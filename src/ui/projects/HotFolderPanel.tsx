@@ -45,7 +45,7 @@ import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
-import { keptFilePort } from './away/keptFiles';
+import { keptFilePort, recordKeptFiles } from './away/keptFiles';
 import { replacePort, reshotPort } from './away/reshot';
 import { startWatchRuntime } from './away/watchRuntime';
 
@@ -152,10 +152,14 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     // A file that comes back with new contents waits for the person's Replace or Add as New Photo.
     reshot: reshotPort(projectId),
     replacePhoto: (documentId, file) => replacePort({ id: projectId }, addPhoto)(documentId, file),
-    // Each written file is remembered for the page's kept-files line and the project's delivery record.
+    // Each written batch is remembered for the page's kept-files line and the project's delivery record in one write.
     onWritten(written) {
       const project = currentProject(projectId);
       if (project) keptFilePort(project)(written);
+    },
+    onWrittenBatch(written) {
+      const project = currentProject(projectId);
+      if (project) recordKeptFiles(project, written);
     },
     async runLook(documentIds) {
       const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([

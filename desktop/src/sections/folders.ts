@@ -85,7 +85,12 @@ export function relativeWatchName(name: string | null): string | null {
 
 // --- File operations (exported for tests) -----------------------------------------------------
 
-export async function listEntries(grant: FolderGrantRecord, maxDepth: number, maxFiles: number): Promise<DesktopFolderEntry[]> {
+export async function listEntries(
+  grant: FolderGrantRecord,
+  maxDepth: number,
+  maxFiles: number,
+  exclude?: string,
+): Promise<DesktopFolderEntry[]> {
   const root = await liveRoot(grant);
   const entries: DesktopFolderEntry[] = [];
   // Breadth first, so a cap keeps the shallow entries. Depth 0 = the root's own children.
@@ -102,6 +107,8 @@ export async function listEntries(grant: FolderGrantRecord, maxDepth: number, ma
       for (const name of names) {
         const relative = folder === '' ? name : `${folder}/${name}`;
         if (!isSafeRelativePath(relative)) continue;
+        // Skip before lstat, entries.push and next.push so the excluded path and its subtree are neither walked nor counted.
+        if (exclude !== undefined && relative === exclude) continue;
         let stat;
         try {
           stat = await nodeFs.lstat(nodePath.join(root, ...relative.split('/')));
@@ -463,7 +470,7 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
         return deps.store.add(chosen);
       },
       'folders.grants': () => deps.store.list(),
-      'folders.entries': request => onGrant(request.grantId, grant => listEntries(grant, request.maxDepth, request.maxFiles)),
+      'folders.entries': request => onGrant(request.grantId, grant => listEntries(grant, request.maxDepth, request.maxFiles, request.exclude)),
       'folders.read': request => onGrant(request.grantId, grant => readInside(grant, request.path, deps.maxReadBytes)),
       'folders.write': request => onGrant(request.grantId, async (grant) => {
         if (request.createParents === true) await ensureParents(grant, request.path);

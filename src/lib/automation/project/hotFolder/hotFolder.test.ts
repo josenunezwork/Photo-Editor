@@ -40,11 +40,26 @@ class FakeFolder {
   emit(paths: string[]) { this.listener?.({ grantId: GRANT, paths }); }
 
   section: HotFolderDeps['folders'] = {
-    entries: async () => {
+    entries: async ({ maxFiles, exclude }) => {
       if (this.gone) return fail('gone');
-      const entries: DesktopFolderEntry[] = [...this.dirs].map(path => ({ path, kind: 'folder', size: 0, modified: 0 }));
-      for (const [path, file] of this.files) entries.push({ path, kind: 'file', size: file.bytes.byteLength, modified: file.modified });
-      for (let i = 0; i < this.extraEntries; i += 1) entries.push({ path: `x/${i}.txt`, kind: 'file', size: 1, modified: 1 });
+      const excluded = (path: string) => exclude !== undefined && (path === exclude || path.startsWith(`${exclude}/`));
+      const entries: DesktopFolderEntry[] = [];
+      for (const path of this.dirs) {
+        if (excluded(path)) continue;
+        entries.push({ path, kind: 'folder', size: 0, modified: 0 });
+        if (entries.length >= maxFiles) return ok(entries);
+      }
+      for (const [path, file] of this.files) {
+        if (excluded(path)) continue;
+        entries.push({ path, kind: 'file', size: file.bytes.byteLength, modified: file.modified });
+        if (entries.length >= maxFiles) return ok(entries);
+      }
+      for (let i = 0; i < this.extraEntries; i += 1) {
+        const path = `x/${i}.txt`;
+        if (excluded(path)) continue;
+        entries.push({ path, kind: 'file', size: 1, modified: 1 });
+        if (entries.length >= maxFiles) return ok(entries);
+      }
       return ok(entries);
     },
     read: async ({ path }) => {
@@ -253,17 +268,52 @@ describe('hot folder', () => {
     expect(h.folder.reads).toEqual([]);
   });
 
-  it('a storm is read in bounded batches', async () => {
+  it('5,000 inputs still pauses with too-many, while 2,500 inputs plus 2,500 outputs does not', async () => {
+    const tooMany = harness();
+    for (let i = 0; i < 5000; i += 1) tooMany.folder.put(`in-${i}.jpg`, 'x');
+    await tooMany.hot.start();
+    expect(tooMany.hot.status()).toMatchObject({ kind: 'paused', reason: 'too-many' });
+    expect(tooMany.folder.reads).toEqual([]);
+
+    const split = harness();
+    for (let i = 0; i < 2500; i += 1) {
+      split.folder.put(`in-${i}.jpg`, 'x');
+      split.folder.put(`${OUT}/out-${i}.png`, 'y');
+    }
+    await split.hot.start();
+    expect(split.hot.status()).toMatchObject({ kind: 'watching' });
+    await split.tick();
+    expect(split.hot.status()).toMatchObject({ kind: 'watching', queued: HOT_FOLDER_BATCH });
+    expect(split.added).toHaveLength(HOT_FOLDER_BATCH);
+  });
+
+  it('a storm is read in bounded batches and submitted as one Look job once drained', async () => {
     const h = harness();
     for (let i = 0; i < 40; i += 1) h.folder.put(`s/${i}.jpg`, `photo${i}`);
     await h.hot.start();
     await h.tick();
     expect(h.added).toHaveLength(HOT_FOLDER_BATCH);
+    // Still draining: Look is not submitted until the last batch finishes.
+    expect(h.runs).toEqual([]);
     let passes = 1;
     while (h.added.length < 40 && passes < 10) { await h.tick(); passes += 1; }
     expect(h.added).toHaveLength(40);
-    expect(Math.max(...h.runs.map(run => run.length))).toBeLessThanOrEqual(HOT_FOLDER_BATCH);
+    expect(h.runs).toHaveLength(1);
+    expect(h.runs[0]).toHaveLength(40);
     expect(passes).toBe(Math.ceil(40 / HOT_FOLDER_BATCH));
+  });
+
+  it('an exact multiple of the batch size drains in two passes and submits one Look job', async () => {
+    const h = harness();
+    for (let i = 0; i < HOT_FOLDER_BATCH * 2; i += 1) h.folder.put(`m/${i}.jpg`, `photo${i}`);
+    await h.hot.start();
+    await h.tick();
+    expect(h.added).toHaveLength(HOT_FOLDER_BATCH);
+    expect(h.runs).toEqual([]);
+    await h.tick();
+    expect(h.added).toHaveLength(HOT_FOLDER_BATCH * 2);
+    expect(h.runs).toHaveLength(1);
+    expect(h.runs[0]).toHaveLength(HOT_FOLDER_BATCH * 2);
   });
 
   it('a busy run is tried again later, not marked failed', async () => {
@@ -603,6 +653,55 @@ describe('hot folder: written files', () => {
       { path: 'b.jpg', documentId: 'doc2', output: `${OUT}/b.png` },
     ]);
     expect(h.hot.status()).toMatchObject({ kind: 'watching', done: 2 });
+  });
+
+  it('calls onWrittenBatch once per collectKept pass with every written file, even if paused mid-pass', async () => {
+    const batches: unknown[][] = [];
+    const single: unknown[] = [];
+    const h = harness(new FakeFolder(), {
+      extra: {
+        onWritten: (w) => { single.push(w); },
+        onWrittenBatch: (items) => { batches.push([...items]); throw new Error('listener'); },
+      },
+    });
+    h.folder.put('a.jpg', 'aaa');
+    h.folder.put('b.jpg', 'bbb');
+    h.folder.put('c.jpg', 'ccc');
+    await h.hot.start();
+    await h.tick();
+    h.heads.set('doc1', 'kept');
+    h.heads.set('doc2', 'kept');
+    h.heads.set('doc3', 'kept');
+    await h.hot.collectKept();
+    expect(single).toEqual([]);
+    expect(batches).toEqual([[
+      { path: 'a.jpg', documentId: 'doc1', output: `${OUT}/a.png` },
+      { path: 'b.jpg', documentId: 'doc2', output: `${OUT}/b.png` },
+      { path: 'c.jpg', documentId: 'doc3', output: `${OUT}/c.png` },
+    ]]);
+    expect(h.hot.status()).toMatchObject({ kind: 'watching', done: 3 });
+
+    // Pause mid-collect: the file already written before pause is still delivered in one batch.
+    const partialBatches: unknown[][] = [];
+    let hotRef: ReturnType<typeof harness>['hot'] | null = null;
+    const h2 = harness(new FakeFolder(), {
+      extra: {
+        exportPhoto: async (id) => {
+          if (id === 'doc2') void hotRef?.pause();
+          return new File([`result-${id}`], 'out.png');
+        },
+        onWrittenBatch: (items) => { partialBatches.push([...items]); },
+      },
+    });
+    hotRef = h2.hot;
+    h2.folder.put('a.jpg', 'aaa');
+    h2.folder.put('b.jpg', 'bbb');
+    await h2.hot.start();
+    await h2.tick();
+    h2.heads.set('doc1', 'kept');
+    h2.heads.set('doc2', 'kept');
+    await h2.hot.collectKept();
+    expect(partialBatches).toEqual([[{ path: 'a.jpg', documentId: 'doc1', output: `${OUT}/a.png` }]]);
   });
 
   it('a collect asked for while another is running runs after it instead of being dropped', async () => {

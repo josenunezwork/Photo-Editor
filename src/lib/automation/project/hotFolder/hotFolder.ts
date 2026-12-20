@@ -130,8 +130,10 @@ export interface HotFolderDeps {
   reshot?(file: HotFolderReshotFile): HotFolderReshotAnswer | Promise<HotFolderReshotAnswer>;
   /** Puts a re-shot file's bytes into the earlier photo. Without it a `replace` answer is treated as `ask`. */
   replacePhoto?(documentId: string, file: File): Promise<HotFolderAddResult>;
-  /** Called after each kept result is written. A listener that throws is ignored. */
+  /** Called after each kept result is written when `onWrittenBatch` is not provided. A listener that throws is ignored. */
   onWritten?(written: HotFolderWritten): void;
+  /** Called once at the end of a collect pass with every kept result written in it. A listener that throws is ignored. */
+  onWrittenBatch?(written: readonly HotFolderWritten[]): void;
   onStatus?(status: HotFolderStatus): void;
   now?(): number;
   /** Runs `run` after `ms`; returns a cancel. Defaults to setTimeout. */
@@ -322,28 +324,53 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     return null;
   };
 
+  /**
+   * Verifies the output subfolder exists before reading a batch: `folders.entries` excludes it so its
+   * entries are neither walked nor counted, so a missing subfolder pauses here before any photo is read.
+   */
+  const ensureOutputFolder = async (): Promise<boolean> => {
+    const written = await folders.write({ grantId, path: ledgerPath, bytes: serializeHotFolderLedger(ledger), replace: true });
+    if (!running) return false;
+    if (written.ok) { dirty = false; return true; }
+    await pauseFor(written.code === 'not-found' || written.code === 'bad-request' ? 'no-output-folder' : reasonFor(written.code));
+    return false;
+  };
+
   const collectKeptNow = async () => {
-    for (const [key, entry] of Object.entries(ledger.entries)) {
-      if (!running) return;
-      if (entry.state !== 'queued' || !entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
-      const path = hotFolderSourcePath(key, entry);
-      const head = deps.photoHead(entry.documentId);
-      if (head === null) { record(key, { ...entry, state: 'failed' }); continue; }
-      if (head === entry.head) continue;
-      let file = null as File | null;
-      try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
-      if (!running) return;
-      if (!file) continue;
-      const output = await writeOutput(key, path, entry.output, file);
-      if (!running) return;
-      if (!output) continue;
-      record(key, { ...entry, state: 'done', output });
-      try { deps.onWritten?.({ path, documentId: entry.documentId, output }); } catch { /* A listener never stops the hot folder. */ }
+    const written: HotFolderWritten[] = [];
+    try {
+      for (const [key, entry] of Object.entries(ledger.entries)) {
+        if (!running) return;
+        if (entry.state !== 'queued' || !entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
+        const path = hotFolderSourcePath(key, entry);
+        const head = deps.photoHead(entry.documentId);
+        if (head === null) { record(key, { ...entry, state: 'failed' }); continue; }
+        if (head === entry.head) continue;
+        let file = null as File | null;
+        try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
+        if (!running) return;
+        if (!file) continue;
+        const output = await writeOutput(key, path, entry.output, file);
+        if (!running) return;
+        if (!output) continue;
+        record(key, { ...entry, state: 'done', output });
+        written.push({ path, documentId: entry.documentId, output });
+      }
+    } finally {
+      if (written.length > 0) {
+        if (deps.onWrittenBatch) {
+          try { deps.onWrittenBatch(written); } catch { /* A listener never stops the hot folder. */ }
+        } else if (deps.onWritten) {
+          for (const item of written) {
+            try { deps.onWritten(item); } catch { /* A listener never stops the hot folder. */ }
+          }
+        }
+      }
     }
   };
 
   const passBody = async () => {
-    const listed = await folders.entries({ grantId, maxDepth: HOT_FOLDER_MAX_DEPTH, maxFiles: DESKTOP_MAX_FILES });
+    const listed = await folders.entries({ grantId, maxDepth: HOT_FOLDER_MAX_DEPTH, maxFiles: DESKTOP_MAX_FILES, exclude: sub });
     if (!running) return;
     if (!listed.ok) { await pauseFor(reasonFor(listed.code)); return; }
     // A full reply may be cut short; the hot folder never works from a partial listing.
@@ -383,7 +410,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       asking.delete(entry.path);
       batch.push({ entry, answer });
     }
-    if (batch.length > 0 && !hasOutputFolder) { await pauseFor('no-output-folder'); return; }
+    if (batch.length > 0 && !hasOutputFolder && !await ensureOutputFolder()) return;
     for (const { entry, answer } of batch) {
       if (!running) break;
       const read = await folders.read({ grantId, path: entry.path });
@@ -432,7 +459,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     if (!await saveLedger() || !running) return;
 
     const waiting = Object.entries(ledger.entries).filter(([, entry]) => isWaiting(entry));
-    if (waiting.length > 0) {
+    // Wait until the drop has drained before submitting, so a multi-batch drop becomes one Look job.
+    if (waiting.length > 0 && !more) {
       let result: HotFolderRunResult;
       try { result = await deps.runLook(waiting.map(([, entry]) => entry.documentId!)); } catch { result = 'failed'; }
       if (!running) return;

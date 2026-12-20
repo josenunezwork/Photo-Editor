@@ -11,6 +11,7 @@ import {
   keepAndSave,
   keptFilePort,
   keptFilesState,
+  recordKeptFiles,
   savedFor,
   subscribeKeptFiles,
   type KeptFilesFolder,
@@ -90,6 +91,38 @@ describe('kept files', () => {
     off();
     keptFilePort({ id: 'project-1', createdAt: 1, documents: [] })(written(2));
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('batches a kept-file delivery into one keptFiles write, one delivery ledger write and one notification', () => {
+    const kept = Array.from({ length: 20 }, (_, index) => photo(index, `tile-kept-${index}`));
+    const project = { id: 'project-1', createdAt: 1_700_000_000_000, documents: kept };
+    const listener = vi.fn();
+    const off = subscribeKeptFiles(listener);
+    const setItem = vi.spyOn(localStorage, 'setItem');
+    try {
+      recordKeptFiles(project, [
+        ...Array.from({ length: 20 }, (_, index) => written(index)),
+        { path: 'bad.jpg', documentId: 'photo-99', output: '/abs/bad.png' },
+      ]);
+      const keptWrites = setItem.mock.calls.filter(([key]) => key === `${KEPT_FILES_KEY_PREFIX}${project.id}`);
+      const ledgerWrites = setItem.mock.calls.filter(([key]) => key === PROJECT_DELIVERY_LEDGER_KEY);
+      expect(keptWrites).toHaveLength(1);
+      expect(ledgerWrites).toHaveLength(1);
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      // Empty or all-invalid batch writes nothing at all.
+      setItem.mockClear();
+      recordKeptFiles(project, []);
+      recordKeptFiles(project, [{ path: 'bad.jpg', documentId: 'a/b', output: 'out/a.png' }]);
+      expect(setItem).not.toHaveBeenCalled();
+    } finally {
+      setItem.mockRestore();
+      off();
+    }
+    expect(savedFor(project.id, ids(20))).toHaveLength(20);
+    const heads = readProjectDeliveryHeads(project.id, project.createdAt);
+    expect(Object.keys(heads?.heads ?? {})).toHaveLength(20);
+    expect(diffProjectDeliveryState(kept, heads).changedOrNew).toEqual([]);
   });
 });
 
