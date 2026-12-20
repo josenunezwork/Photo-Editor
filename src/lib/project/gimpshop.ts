@@ -1147,6 +1147,9 @@ function validateManifestAssets(manifest: GimpshopManifest, files: Record<string
       throw new Error('Project asset "' + layer.rasterAsset + '" is missing.');
     }
     validateDeepLayerAsset(layer, files, manifest.version, DEEP_RASTER_PROJECT_VERSION);
+    if (layer.type === 'raster' && !layer.rasterAsset) {
+      throw new Error('Project layer "' + layer.name + '" is missing its raster asset.');
+    }
 
     if (layer.hasMask && !layer.maskAsset) {
       throw new Error('Project layer "' + layer.name + '" is missing its mask asset.');
