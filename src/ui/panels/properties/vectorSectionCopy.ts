@@ -15,7 +15,7 @@ export const VECTOR_STYLE_COPY = {
   empty: 'This vector layer has no shapes to style.',
   scope: MULTI_SHAPE_VECTOR_SCOPE,
   wholeLayer: 'Path to Selection and Rasterize apply to the whole vector layer.',
-  wholeSelection: 'Convert the whole vector layer’s rendered alpha into a live selection',
+  wholeSelection: 'Select the inside of this layer’s closed paths',
   wholeRasterize: 'Keep the whole vector layer’s pixels and stop editing its vector geometry',
   stale: 'The appearance target changed. Choose a shape again before editing.',
   unavailable: 'This shape cannot be edited. Unlock the layer and try again.',
