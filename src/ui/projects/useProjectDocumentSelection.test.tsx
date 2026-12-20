@@ -14,7 +14,7 @@ import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { peelProjectDetailEscape } from './projectDetailEscape';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
-import { useProjectDocumentSelection } from './useProjectDocumentSelection';
+import { defaultProjectSampleCount, sampleProjectPhotoIds, useProjectDocumentSelection } from './useProjectDocumentSelection';
 
 const photo = (id: string): LibraryDocumentRef => ({ id, title: id, addedAt: 1, width: 4000, height: 3000, layerCount: 1, thumbnail: null, source: { kind: 'placeholder', reason: 'remote-pending' } });
 afterEach(() => { cleanup(); localStorage.clear(); clearProjectDocumentLinks(); useEditorStore.setState({ document: null, dirty: false }); });
@@ -360,4 +360,125 @@ it('clears product details on selected photos through Selection Actions and rest
   expect(result.current.result).toBeNull();
   expect(result.current.markNotice).toBe(PROJECT_DOCUMENT_SELECTION_COPY.productDetailsUndone);
   vi.unstubAllGlobals();
+});
+
+it('inverts shown selection without losing hidden selected photos, selects evenly spaced samples, and replaces selection by ids', () => {
+  const documents = Array.from({ length: 10 }, (_, index) => photo(`p${index + 1}`));
+  showProject('selection-tools', documents);
+  const { result } = renderHook(() => useProjectDocumentSelection('selection-tools', documents,
+    { claim: () => true, release: () => {}, busy: () => false }));
+
+  // Select p1, p2 (shown) plus p10 (hidden outside the shown slice p1..p4).
+  act(() => result.current.selectIds(['p1', 'p2', 'p10', 'missing-id']));
+  expect([...result.current.ids]).toEqual(['p1', 'p2', 'p10']);
+  expect(result.current.enabled).toBe(true);
+
+  const shown = documents.slice(0, 4);
+  act(() => result.current.invertShown(shown));
+  expect([...result.current.ids].sort()).toEqual(['p10', 'p3', 'p4']);
+
+  // Inverting twice restores the exact original selection.
+  act(() => result.current.invertShown(shown));
+  expect([...result.current.ids].sort()).toEqual(['p1', 'p10', 'p2']);
+
+  // Sampling 10 photos picks 3 evenly spaced from first to last; 5,000 photos caps at 25.
+  act(() => result.current.selectSample(documents));
+  expect([...result.current.ids]).toEqual(['p1', 'p5', 'p10']);
+  expect(defaultProjectSampleCount(0)).toBe(0);
+  expect(defaultProjectSampleCount(10)).toBe(3);
+  expect(defaultProjectSampleCount(100)).toBe(10);
+  expect(defaultProjectSampleCount(5000)).toBe(25);
+  const big = Array.from({ length: 5000 }, (_, index) => photo(`b${index}`));
+  const sampled = sampleProjectPhotoIds(big);
+  expect(sampled).toHaveLength(25);
+  expect(new Set(sampled).size).toBe(25);
+  expect(sampled[0]).toBe('b0');
+  expect(sampled[sampled.length - 1]).toBe('b4999');
+});
+
+it('offers Invert Selection, Select Sample, and Select from List with unmatched count in the More menu', async () => {
+  const { TooltipProvider } = await import('@/ui/primitives/Tooltip');
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const { ProjectDocumentSelectionToolbar } = await import('./ProjectDocumentSelectionToolbar');
+
+  const documents: LibraryDocumentRef[] = [
+    { ...photo('p1'), title: 'front-1.jpg', product: { sku: 'SKU-100', handle: 'locker-100' } },
+    { ...photo('p2'), title: 'side-1.jpg', product: { sku: 'SKU-100', handle: 'locker-100' } },
+    { ...photo('p3'), title: 'front-2.jpg', product: { sku: 'SKU-200', handle: 'locker-200' } },
+    { ...photo('p4'), title: 'loose-shot.jpg' },
+  ];
+  showProject('selection-list-ui', documents);
+
+  function Harness() {
+    const selection = useProjectDocumentSelection('selection-list-ui', documents, {
+      claim: () => true,
+      release: () => {},
+      busy: () => false,
+    });
+    const triggerRef = { current: null };
+    return (
+      <TooltipProvider>
+        <div data-selected={[...selection.ids].join(',')} />
+        <ProjectDocumentSelectionToolbar
+          busy={false}
+          canExport={true}
+          documents={documents}
+          enabled={true}
+          hidden={0}
+          inspecting={false}
+          inspectionId="insp-tools"
+          inspectionTriggerRef={selection.inspectionTriggerRef}
+          isCurrentView={selection.isCurrentView}
+          onAddToProject={() => {}}
+          onClear={selection.clear}
+          onCreateProject={() => {}}
+          onCull={() => {}}
+          onExport={() => {}}
+          onFlag={() => {}}
+          onInspect={selection.toggleInspection}
+          onInvertSelection={() => selection.invertShown(documents)}
+          onOpenSelected={() => {}}
+          onRating={() => {}}
+          onRemove={() => {}}
+          onRename={() => {}}
+          onReveal={() => {}}
+          onSelectIds={selection.selectIds}
+          onSelectSample={() => selection.selectSample(documents)}
+          onSelectShown={() => selection.selectShown(documents)}
+          shown={documents.length}
+          total={selection.ids.size}
+          triggerRef={triggerRef}
+        />
+      </TooltipProvider>
+    );
+  }
+
+  const user = userEvent.setup();
+  const { container } = render(<Harness />);
+  const selectedIds = () => container.querySelector('[data-selected]')?.getAttribute('data-selected') ?? '';
+
+  // Invert from empty selects all 4 shown photos.
+  await user.click(screen.getByRole('button', { name: COPY.moreLabel }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Invert Selection' }));
+  expect(selectedIds()).toBe('p1,p2,p3,p4');
+
+  // Select Sample replaces selection with a 3-photo evenly spaced sample.
+  await user.click(screen.getByRole('button', { name: COPY.moreLabel }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Select Sample' }));
+  expect(selectedIds()).toBe('p1,p2,p4');
+
+  // Select from List shows matched & unmatched counts and selects the matched photos.
+  await user.click(screen.getByRole('button', { name: COPY.moreLabel }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Select from List…' }));
+  const input = await screen.findByRole('textbox', { name: 'Photo names, SKUs, or handles' });
+  const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Select Photos' });
+  expect(confirm.disabled).toBe(true);
+
+  await user.type(input, 'SKU-100, MISSING-999');
+  expect(screen.getByRole('status').textContent).toBe('Matches 2 photos. 1 item not found.');
+  expect(document.querySelector('[data-project-selection-list-unmatched="true"]')?.textContent).toContain('Not found (1)');
+  expect(document.querySelector('[data-project-selection-list-unmatched="true"]')?.textContent).toContain('MISSING-999');
+
+  await user.click(screen.getByRole('button', { name: 'Select 2 Photos' }));
+  expect(selectedIds()).toBe('p1,p2');
 });

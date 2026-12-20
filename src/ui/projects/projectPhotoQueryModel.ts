@@ -90,6 +90,25 @@ function capturedTime(ref: LibraryDocumentRef): number | null {
   return value !== null && Number.isFinite(new Date(value).getTime()) ? value : null;
 }
 
+const IMAGE_EXTENSION_RE = /\.(?:jpe?g|png|webp|gif|bmp|tiff?|avif|psd|psb|ora|gimpshop)$/iu;
+const SEARCH_TOKEN_SPLIT_RE = /[,\t\r\n]+/u;
+
+export interface ProjectPhotoListMatchResult {
+  readonly matchedIds: string[];
+  readonly unmatched: string[];
+  readonly entryCount: number;
+}
+
+/** Splits a search query on commas, tabs, or newlines into lowercased non-empty tokens. */
+export function parseProjectPhotoSearchTokens(raw: string): string[] {
+  const tokens: string[] = [];
+  for (const part of raw.split(SEARCH_TOKEN_SPLIT_RE)) {
+    const trimmed = part.trim().toLocaleLowerCase();
+    if (trimmed) tokens.push(trimmed);
+  }
+  return tokens;
+}
+
 function photoMatchesText(ref: LibraryDocumentRef, needle: string): boolean {
   if (ref.title.toLocaleLowerCase().includes(needle)) return true;
   const product = ref.product;
@@ -99,6 +118,74 @@ function photoMatchesText(ref: LibraryDocumentRef, needle: string): boolean {
     || product.handle?.toLocaleLowerCase().includes(needle)
     || product.title?.toLocaleLowerCase().includes(needle),
   );
+}
+
+function stripImageExtension(name: string): string {
+  return name.replace(IMAGE_EXTENSION_RE, '');
+}
+
+/**
+ * Matches a pasted list of photo names, SKUs, or handles (separated by lines, commas, or tabs)
+ * against a project's photos. Prefers exact title, stem, SKU, or handle matches so short codes
+ * like "3700" do not also pull in "37001"; falls back to substring matching when no exact match exists.
+ */
+export function matchPhotosFromList(refs: readonly LibraryDocumentRef[], rawList: string): ProjectPhotoListMatchResult {
+  const entries: { raw: string; lower: string }[] = [];
+  const seen = new Set<string>();
+  for (const part of rawList.split(SEARCH_TOKEN_SPLIT_RE)) {
+    const raw = part.trim();
+    if (!raw) continue;
+    const lower = raw.toLocaleLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    entries.push({ raw, lower });
+  }
+  if (entries.length === 0) return { matchedIds: [], unmatched: [], entryCount: 0 };
+
+  const exactIndex = new Map<string, LibraryDocumentRef[]>();
+  const addExact = (value: string | undefined, ref: LibraryDocumentRef) => {
+    const key = value?.trim().toLocaleLowerCase();
+    if (!key) return;
+    const bucket = exactIndex.get(key);
+    if (bucket) bucket.push(ref);
+    else exactIndex.set(key, [ref]);
+  };
+  for (const ref of refs) {
+    const title = ref.title.trim();
+    addExact(title, ref);
+    const stem = stripImageExtension(title);
+    if (stem !== title) addExact(stem, ref);
+    addExact(ref.product?.sku, ref);
+    addExact(ref.product?.handle, ref);
+  }
+
+  const matched = new Set<string>();
+  const unmatched: string[] = [];
+  for (const entry of entries) {
+    const exact = exactIndex.get(entry.lower)
+      ?? (() => {
+        const stem = stripImageExtension(entry.lower);
+        return stem !== entry.lower ? exactIndex.get(stem) : undefined;
+      })();
+    if (exact && exact.length > 0) {
+      for (const ref of exact) matched.add(ref.id);
+      continue;
+    }
+    let found = false;
+    for (const ref of refs) {
+      if (photoMatchesText(ref, entry.lower)) {
+        matched.add(ref.id);
+        found = true;
+      }
+    }
+    if (!found) unmatched.push(entry.raw);
+  }
+
+  return {
+    matchedIds: refs.filter(ref => matched.has(ref.id)).map(ref => ref.id),
+    unmatched,
+    entryCount: entries.length,
+  };
 }
 
 function matchesSize(ref: LibraryDocumentRef, size: ProjectPhotoSize): boolean {
@@ -118,7 +205,7 @@ function matchesShape(ref: LibraryDocumentRef, shape: ProjectPhotoShape): boolea
   return ref.height > ref.width;
 }
 
-function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: string,
+function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, tokens: readonly string[],
   bounds: ReturnType<typeof dateBounds>, lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
   changedIds?: ReadonlySet<string>): boolean {
   if (bounds.error !== null) return false;
@@ -129,7 +216,7 @@ function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: 
   if (query.lookState === 'changed-since-export') { if (!changedIds?.has(ref.id)) return false; }
   else if (query.lookState === 'left-alone' || query.lookState === 'usual-choice') { if (!leftAlone?.has(ref.id)) return false; }
   else if (query.lookState !== 'any' && (lookStates?.get(ref.id) ?? 'none') !== query.lookState) return false;
-  if (title && !photoMatchesText(ref, title)) return false;
+  if (tokens.length > 0 && !tokens.some(token => photoMatchesText(ref, token))) return false;
   const flag = documentFlag(ref);
   if (query.flag !== 'any' && flag !== (query.flag === 'unflagged' ? null : query.flag)) return false;
   const rating = documentRating(ref);
@@ -155,15 +242,15 @@ export function filterProjectPhotos(refs: readonly LibraryDocumentRef[], query: 
   lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
   changedIds?: ReadonlySet<string>): LibraryDocumentRef[] {
   const bounds = dateBounds(query);
-  const title = query.title.trim().toLocaleLowerCase();
-  return refs.filter(ref => matchesPhoto(ref, query, title, bounds, lookStates, leftAlone, changedIds));
+  const tokens = parseProjectPhotoSearchTokens(query.title);
+  return refs.filter(ref => matchesPhoto(ref, query, tokens, bounds, lookStates, leftAlone, changedIds));
 }
 
 export function projectPhotoHitNeedsReset(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery, refId: string,
   lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
   changedIds?: ReadonlySet<string>): boolean {
   const ref = refs.find(entry => entry.id === refId);
-  return ref !== undefined && !matchesPhoto(ref, query, query.title.trim().toLocaleLowerCase(), dateBounds(query), lookStates, leftAlone, changedIds);
+  return ref !== undefined && !matchesPhoto(ref, query, parseProjectPhotoSearchTokens(query.title), dateBounds(query), lookStates, leftAlone, changedIds);
 }
 
 /** Facets use the whole project; a vanished choice remains selectable as an explicit empty scope. */

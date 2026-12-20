@@ -1151,7 +1151,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const VersionReviewBody = versionReview.view?.Body;
   const [versionReviewFooterHost, setVersionReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork,
-    change => void selection.undoMarks(change), selection.focusPhotos);
+    change => void selection.undoMarks(change), selection.focusPhotos, selection.selectIds);
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
     || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || productList.open;
@@ -4333,7 +4333,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onRename={() => photoRename.begin(captureSelectedDocuments())}
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount} shown={visibleDocuments.length}
         busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
-        onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
+        onSelectShown={() => selection.selectShown(visibleDocuments)}
+        onInvertSelection={() => selection.invertShown(visibleDocuments)}
+        onSelectSample={() => selection.selectSample(visibleDocuments)}
+        onSelectIds={selection.selectIds}
+        documents={project.documents}
+        onClear={selection.clear}
         onReveal={photoQuery.clear}
         onCull={() => {
           if (documentWorkRef.current) return;
