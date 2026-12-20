@@ -345,6 +345,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/HistoryClearLoadBoundary.tsx',
   'src/ui/hooks/useHistoryClearWorkflow.ts',
   'src/ui/hooks/usePrefersReducedMotion.ts',
+  'src/ui/hooks/useScrollViewportPan.ts',
   'src/ui/hosted/HostedAccessContext.ts',
   'src/ui/primitives/ConfirmDialog.tsx',
   'src/ui/primitives/Dialog.tsx',
