@@ -2625,3 +2625,54 @@ describe('Reset Workspace is enabled exactly when the layout differs from the de
     }
   });
 });
+
+describe('Window ▸ Panels checks a panel only while it is visible', () => {
+  function renderPanels(collapsed: Partial<Record<'history' | 'color', boolean>>, showPanels = true) {
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({
+      collapsedPanels: { ...useEditorStore.getState().collapsedPanels, ...collapsed },
+      document: createBlankDocument(16, 8, 'Panels'),
+      experienceMode: 'pro',
+      hubOpen: false,
+      showPanels,
+    });
+    render(<MenuBar />);
+    const history = () => capturedMenu('Window').find(item => item.label === 'Panels')!.children!.find(item => item.label === 'History Panel')!;
+    return { history, restore: () => { cleanup(); localStorage.clear(); useEditorStore.setState(previous, true); } };
+  }
+
+  it('leaves History unchecked while it is folded under Color, and choosing it shows History', () => {
+    const { history, restore } = renderPanels({ history: false, color: false });
+    try {
+      expect(history().checked).toBe(false);
+      act(() => { history().onSelect?.(); });
+      expect(useEditorStore.getState().collapsedPanels).toMatchObject({ history: false, color: true });
+      expect(history().checked).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('checks an open History beside a closed Color, and choosing it closes History', () => {
+    const { history, restore } = renderPanels({ history: false, color: true });
+    try {
+      expect(history().checked).toBe(true);
+      act(() => { history().onSelect?.(); });
+      expect(useEditorStore.getState().collapsedPanels.history).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('leaves an open panel unchecked while the dock is hidden, and choosing it shows the dock', () => {
+    const { history, restore } = renderPanels({ history: false, color: true }, false);
+    try {
+      expect(history().checked).toBe(false);
+      act(() => { history().onSelect?.(); });
+      expect(useEditorStore.getState().showPanels).toBe(true);
+      expect(useEditorStore.getState().collapsedPanels.history).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+});

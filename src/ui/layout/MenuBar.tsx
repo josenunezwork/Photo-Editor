@@ -2783,13 +2783,24 @@ export function MenuBar() {
         };
       }
 
+      // The check means "visible now". The dock folds an open History while Color is open
+      // (PanelDock's colorPriority, off under a saved divider); showing it closes Color.
+      const folded = panel === 'history' && !collapsedPanels.history && !collapsedPanels.color && !hasCustomProSplit;
+      const visible = showPanels && !collapsedPanels[panel] && !folded;
       return {
         commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
         commandId: 'editor.window.toggle-' + panel + '-panel',
         label: panelLabels[panel] + ' Panel',
-        checked: !collapsedPanels[panel],
+        checked: visible,
         standaloneToggle: true,
-        onSelect: () => collapsedPanels[panel] ? openProPanel(panel, false) : togglePanel(panel),
+        onSelect: () => {
+          if (visible) {
+            togglePanel(panel);
+            return;
+          }
+          openProPanel(panel, false);
+          if (folded) togglePanel('color');
+        },
       };
     };
 
@@ -4211,7 +4222,7 @@ export function MenuBar() {
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
-    flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasGuides, hasRasterBelow, hasSelection,
+    flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
     layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
