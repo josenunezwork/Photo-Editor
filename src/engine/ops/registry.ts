@@ -158,7 +158,7 @@ function numberArray(length: number, value = 0): number[] {
   return Array.from({ length }, () => value);
 }
 
-function cloneParamValue(value: AdjustmentParamValue): AdjustmentParamValue {
+export function cloneParamValue(value: AdjustmentParamValue): AdjustmentParamValue {
   if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') {
     return value;
   }

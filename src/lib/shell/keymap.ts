@@ -325,7 +325,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
           if (key === 'u') {
             if (hasDocument && admitEdit()) {
-              store.addEffectToActiveLayer('desaturate');
+              // Same rule as the Image menu's Desaturate row: an untouched top Desaturate is reopened, not stacked.
+              openToneAdjustmentOfType('desaturate', () => store.addEffectToActiveLayer('desaturate'));
             }
             event.preventDefault();
             return;
@@ -495,7 +496,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 'u') {
           if (hasDocument && admitEdit()) {
-            openToneAdjustmentOfType('hue-saturation', () => store.addEffectToActiveLayer('hue-saturation'), false);
+            openToneAdjustmentOfType('hue-saturation', () => store.addEffectToActiveLayer('hue-saturation'));
           }
           event.preventDefault();
           return;
@@ -503,7 +504,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 'b') {
           if (hasDocument && admitEdit()) {
-            store.addEffectToActiveLayer('color-balance');
+            openToneAdjustmentOfType('color-balance', () => store.addEffectToActiveLayer('color-balance'));
           }
           event.preventDefault();
           return;

@@ -16,12 +16,11 @@ function openToneAdjustment(select: () => unknown): void {
 }
 
 /**
- * The Levels / Curves / Hue-Saturation shortcut. Photoshop opens the adjustment each time it is
- * pressed and discards it on Cancel; here the adjustment is a live effect node with its own
- * History step, so pressing the shortcut again after looking — or after Escape, which leaves the
- * node in place — used to stack another identical no-op node and another History step each time,
+ * Parameterised menu adjustments and filters (and tone shortcuts Cmd+L / Cmd+M / Cmd+U / Cmd+B).
+ * Each effect is a live node with its own History step, so choosing the same command again while
+ * the top node is still untouched used to stack another identical no-op node and History entry,
  * and every one of them is a full-resolution compositor pass. When the layer's top effect is an
- * untouched node of the same kind, the shortcut reopens that node instead of adding one.
+ * untouched node of the same kind, reopen and reveal that node instead of adding a duplicate.
  */
 export function openToneAdjustmentOfType(type: AdjustmentOpType, add: () => unknown, reveal = true): void {
   const state = useEditorStore.getState();

@@ -1,4 +1,4 @@
-import { getOpDefinition, splitOpVersionedParams } from '@/engine/ops/registry';
+import { cloneParamValue, getOpDefinition, splitOpVersionedParams, stableParamHash } from '@/engine/ops/registry';
 import { isSeedLocked } from '@/lib/effect/seedLock';
 import {
   INITIAL_TRANSIENT_RENDER_REVISION,
@@ -109,7 +109,7 @@ export function resetEffectParamsValue(document: Document, layerId: string, node
   for (const spec of definition.params) {
     // A locked seed is the one value Reset keeps: the person pinned it so the look stays reproducible.
     params[spec.name] = spec.name === 'seed' && isSeedLocked(nodeId) && typeof node.params.seed === 'number'
-      ? node.params.seed : spec.defaultValue;
+      ? node.params.seed : cloneParamValue(spec.defaultValue);
   }
   // Reset returns the settings, not an older rule: hidden versioned settings (edge-safe Sharpen) stay.
   Object.assign(params, splitOpVersionedParams(node.type, node.params).versioned);
@@ -117,7 +117,7 @@ export function resetEffectParamsValue(document: Document, layerId: string, node
   const opacityAtDefault = (node.opacity ?? 1) === 1;
   const paramsAtDefault =
     Object.keys(node.params).length === Object.keys(params).length &&
-    definition.params.every((spec) => node.params[spec.name] === params[spec.name]);
+    stableParamHash(node.params) === stableParamHash(params);
 
   if (paramsAtDefault && opacityAtDefault) {
     return document;

@@ -521,6 +521,101 @@ describe('named tone adjustments', () => {
     }
   });
 
+  it.each([
+    { menu: 'Image', group: 'Tone', label: 'Exposure', type: 'exposure' },
+    { menu: 'Image', group: 'Color', label: 'Color Temperature', type: 'color-temperature' },
+    { menu: 'Image', group: 'Color', label: 'Hue-Saturation', type: 'hue-saturation' },
+    { menu: 'Image', group: 'Color', label: 'Color Balance', type: 'color-balance' },
+    { menu: 'Filter', group: 'Blur', label: 'Gaussian Blur', type: 'gaussian-blur' },
+    { menu: 'Filter', group: 'Sharpen', label: 'Sharpen', type: 'sharpen' },
+  ] as const)('reveals Inspector and reuses an untouched $label node instead of stacking duplicates', ({ menu, group, label, type }) => {
+    const previous = useEditorStore.getState();
+    const document = createBlankDocument(64, 48, 'Menu effect entry');
+    useEditorStore.setState({
+      document, activeLayerId: document.activeLayerId, selectedEffectId: null, hubOpen: false,
+      experienceMode: 'essentials', activeEssentialPanel: 'layers',
+      collapsedPanels: { ...previous.collapsedPanels, layers: false, properties: true },
+      showPanels: false, panelDockFocusRequest: null,
+    });
+    useEditorStore.getState().clearHistory();
+    const previewRequests: unknown[] = [];
+    canvasActionsMock.current = {
+      previewLookPreset: (request) => { previewRequests.push(request); return true; },
+    };
+    const view = render(<MenuBar />);
+
+    try {
+      const findItem = () => {
+        const rows = capturedMenu(menu);
+        const direct = rows.find((row) => row.label === label && !row.children);
+        if (direct) return direct;
+        return rows.find((row) => row.label === group)!.children!.find((row) => row.label === label)!;
+      };
+      const firstItem = findItem();
+      expect(firstItem.managesFocusOnClose).toBe(true);
+      act(() => firstItem.onSelect?.());
+
+      const afterFirst = useEditorStore.getState();
+      expect(afterFirst.showPanels).toBe(true);
+      expect(afterFirst.activeEssentialPanel).toBe('properties');
+      expect(afterFirst.history.undoStack).toHaveLength(1);
+      expect(afterFirst.document?.layers[0]?.effects.map((node) => node.type)).toEqual([type]);
+      const nodeId = afterFirst.selectedEffectId!;
+      expect(afterFirst.panelDockFocusRequest).toMatchObject({
+        panel: 'properties',
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId },
+      });
+
+      // Collapse back to Layers, hover-preview the same item, then click it again: reopens without stacking.
+      act(() => useEditorStore.setState({ activeEssentialPanel: 'layers', panelDockFocusRequest: null }));
+      const secondItem = findItem();
+      expect(secondItem.preview?.show()).toBe(true);
+      act(() => secondItem.onSelect?.());
+
+      const afterSecond = useEditorStore.getState();
+      expect(afterSecond.document?.layers[0]?.effects.map((node) => node.type)).toEqual([type]);
+      expect(afterSecond.history.undoStack).toHaveLength(1);
+      expect(afterSecond.selectedEffectId).toBe(nodeId);
+      expect(afterSecond.activeEssentialPanel).toBe('properties');
+      expect(afterSecond.panelDockFocusRequest).toMatchObject({
+        panel: 'properties',
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId },
+      });
+      expect(previewRequests.at(-1)).toMatchObject({ kind: 'hide' });
+    } finally {
+      view.unmount();
+      useEditorStore.setState(previous);
+    }
+  });
+
+  it('keeps Invert as an instant command without forcing Inspector open', () => {
+    const previous = useEditorStore.getState();
+    const document = createBlankDocument(64, 48, 'Instant invert');
+    useEditorStore.setState({
+      document, activeLayerId: document.activeLayerId, selectedEffectId: null, hubOpen: false,
+      experienceMode: 'essentials', activeEssentialPanel: 'layers',
+      collapsedPanels: { ...previous.collapsedPanels, layers: false, properties: true },
+      showPanels: false, panelDockFocusRequest: null,
+    });
+    useEditorStore.getState().clearHistory();
+    const view = render(<MenuBar />);
+
+    try {
+      const invert = capturedMenu('Image').find((row) => row.label === 'Tone')!.children!.find((row) => row.label === 'Invert')!;
+      expect(invert.managesFocusOnClose).toBeUndefined();
+      act(() => invert.onSelect?.());
+
+      const state = useEditorStore.getState();
+      expect(state.document?.layers[0]?.effects.map((node) => node.type)).toEqual(['invert-perceptual']);
+      expect(state.showPanels).toBe(false);
+      expect(state.activeEssentialPanel).toBe('layers');
+      expect(state.panelDockFocusRequest).toBeNull();
+    } finally {
+      view.unmount();
+      useEditorStore.setState(previous);
+    }
+  });
+
 });
 
 describe('Window panel commands under the Essentials focus dock', () => {
