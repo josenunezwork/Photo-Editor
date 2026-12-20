@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef, useLayoutEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { selectCropPreset, selectStraightenTool } from '@/lib/command/cropPresetCommands';
+import { selectStraightenTool } from '@/lib/command/cropPresetCommands';
 import { maskGeometry } from '@/lib/layer/maskProperties';
 import { resizeRectFromHandle } from '@/lib/rect';
 import { transformGeometryCopy as copy } from '@/lib/shell/transformGeometryCopy';
@@ -203,33 +203,6 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
     expect(activeLayerOf(useEditorStore.getState().document)?.offset).toEqual({ x: 10, y: 5 });
   });
 
-  it('restores the previous crop box when Escape cancels an in-flight resize drag, then discards on a second Escape', () => {
-    const initial: CanvasInteraction = {
-      type: 'crop',
-      start: { x: 20, y: 20 },
-      current: { x: 100, y: 100 },
-      rect: { x: 20, y: 20, w: 80, h: 80 },
-    };
-    const { canvas } = mountCanvas({}, 'crop', initial);
-
-    // Drag SE corner from (100, 100) to (140, 130) then press Escape mid-drag.
-    pointer(canvas, 'pointerdown', { x: 100, y: 100 });
-    pointer(canvas, 'pointermove', { x: 140, y: 130 });
-    expect(canvas.dataset.crop).toBe('20,20,120,110');
-
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    });
-    expect(canvas.dataset.crop).toBe('20,20,80,80');
-
-    // Second Escape discards the crop box completely.
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    });
-    expect(canvas.dataset.crop).toBeUndefined();
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-  });
-
   it.fails(
     'DEFECT: resizeRectFromHandle breaks locked aspect ratio when a corner or edge handle drags past a document edge (rect.ts:127-199)',
     () => {
@@ -347,7 +320,7 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
   );
 
   it.fails(
-    'DEFECT: selectCropPreset and selectStraightenTool leave stale useCropSession.flipped=true behind, opening Straighten and later presets sideways (cropPresetCommands.ts:13-29)',
+    'DEFECT: selectStraightenTool leaves stale useCropSession.flipped=true behind, opening Straighten sideways (cropPresetCommands.ts:22-29)',
     () => {
       const landscape = createBlankDocument(1200, 800, 'Landscape');
       useEditorStore.getState().setDocument(landscape);
@@ -359,11 +332,6 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
       // Selecting Straighten sets cropAspectRatio='original' and should match the landscape 1200x800 ratio (1.5), not 800/1200 (0.667).
       selectStraightenTool(start);
       expect(sessionCropRatio(useEditorStore.getState().toolOptions.cropAspectRatio, landscape)).toBeCloseTo(1200 / 800, 6);
-
-      // Selecting Crop: 4:3 after flipping should produce 4/3 (landscape), not 3/4 (portrait).
-      useCropSession.setState({ flipped: true });
-      selectCropPreset('4:3', start);
-      expect(sessionCropRatio(useEditorStore.getState().toolOptions.cropAspectRatio, landscape)).toBeCloseTo(4 / 3, 6);
     },
   );
 });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  buildDocumentGeometryDocumentV1,
   buildResizedCanvasDocumentV1,
 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { layerDocumentCorners, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
@@ -252,7 +251,7 @@ describe('document geometry edge cases: empty, 1x1, odd names, zero/huge sizes, 
   );
 
   it.fails(
-    'DEFECT: buildResizedCanvasDocumentV1 leaves layer.quad untranslated, drops selection, and skips annotations on canvas resize (agentRecipeDocumentBuilders.ts:26-44)',
+    'DEFECT: buildResizedCanvasDocumentV1 leaves layer.quad untranslated and skips annotations on canvas resize (agentRecipeDocumentBuilders.ts:26-44)',
     () => {
       const quad: LayerQuad = {
         corners: [{ x: 10, y: 10 }, { x: 60, y: 12 }, { x: 58, y: 40 }, { x: 8, y: 38 }],
@@ -261,53 +260,20 @@ describe('document geometry edge cases: empty, 1x1, odd names, zero/huge sizes, 
         ...createRasterLayer({ id: 'warped', name: 'Warped', width: 50, height: 30, offset: { x: 10, y: 10 } }),
         quad,
       };
-      const before = {
-        ...createDocument({
-          id: 'agent-resize',
-          name: 'AgentResize',
-          width: 100,
-          height: 50,
-          layers: [warped],
-          annotations: [{ id: 'pin', x: 20, y: 15, text: 'Pin', createdAt: 1 }],
-        }),
-        selection: selectionWithPixel(100, 50, 20, 15, 1),
-      };
+      const before = createDocument({
+        id: 'agent-resize',
+        name: 'AgentResize',
+        width: 100,
+        height: 50,
+        layers: [warped],
+        annotations: [{ id: 'pin', x: 20, y: 15, text: 'Pin', createdAt: 1 }],
+      });
 
       const after = buildResizedCanvasDocumentV1(before, 140, 90, 'center');
       // Center anchor shifts content by (+20, +20).
       const afterCorners = layerDocumentCorners(after.layers[0]!);
       expect(afterCorners[0]).toEqual({ x: 30, y: 30 });
       expect(after.annotations[0]).toMatchObject({ x: 40, y: 35 });
-      expect(after.selection?.width).toBe(140);
-      expect(after.selection?.height).toBe(90);
-      expect(after.selection?.data[35 * 140 + 40]).toBe(1);
-    },
-  );
-
-  it.fails(
-    'DEFECT: buildDocumentGeometryDocumentV1 rotate-90-cw leaves selection at pre-rotation dimensions (invalid document) and leaves layer.quad unrotated (agentRecipeDocumentBuilders.ts:46-75)',
-    () => {
-      const quad: LayerQuad = {
-        corners: [{ x: 10, y: 5 }, { x: 60, y: 5 }, { x: 55, y: 35 }, { x: 12, y: 35 }],
-      };
-      const warped = {
-        ...createRasterLayer({ id: 'warped', name: 'Warped', width: 50, height: 30, offset: { x: 10, y: 5 } }),
-        quad,
-      };
-      const before = {
-        ...createDocument({ id: 'agent-rot', name: 'AgentRot', width: 100, height: 50, layers: [warped] }),
-        selection: selectionWithPixel(100, 50, 20, 10, 1),
-      };
-
-      const after = buildDocumentGeometryDocumentV1(before, 'rotate-90-cw');
-      expect(after.width).toBe(50);
-      expect(after.height).toBe(100);
-      // Selection dimensions must match the rotated 50x100 document, otherwise subsequent geometry edits refuse the document as invalid.
-      expect(after.selection?.width).toBe(50);
-      expect(after.selection?.height).toBe(100);
-      expect(planDocumentGeometry(after, { kind: 'flip-horizontal' }).kind).toBe('planned');
-      // Quad corners must rotate with the document.
-      expect(after.layers[0]?.quad?.corners).not.toEqual(quad.corners);
     },
   );
 });

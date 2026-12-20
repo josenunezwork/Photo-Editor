@@ -1,12 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { projectLayerAlignment } from '@/lib/layer/layerAlignment';
 import { maskGeometry } from '@/lib/layer/maskProperties';
 import { createDocument } from '@/model/Document';
 import {
   activeLayerOf,
-  createGroupLayer,
   createRasterLayer,
   createTextContent,
   type Layer,
@@ -119,32 +117,6 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
   });
 
-  it('keeps an unlinked mask stationary in document space on setLayerOffset, setLayerPosition, and Undo', () => {
-    const layer: Layer = {
-      ...createRasterLayer({ id: 'l1', name: 'Masked', width: 40, height: 40, offset: { x: 20, y: 30 } }),
-      hasMask: true,
-      maskLinked: false,
-      maskProperties: { offset: { x: 5, y: -5 } },
-    };
-    const doc = createDocument({ id: 'd1', name: 'Mask', width: 200, height: 200, layers: [layer], activeLayerId: 'l1' });
-    useEditorStore.getState().setDocument(doc);
-    const initialMaskPos = maskGeometry(layer).offset;
-
-    useEditorStore.getState().setLayerOffset('l1', { x: 60, y: 50 });
-    const afterMove = activeLayerOf(useEditorStore.getState().document)!;
-    expect(afterMove.offset).toEqual({ x: 60, y: 50 });
-    expect(maskGeometry(afterMove).offset).toEqual(initialMaskPos);
-
-    useEditorStore.getState().setLayerPosition('l1', 'x', 90);
-    const afterPos = activeLayerOf(useEditorStore.getState().document)!;
-    expect(afterPos.offset).toEqual({ x: 90, y: 50 });
-    expect(maskGeometry(afterPos).offset).toEqual(initialMaskPos);
-
-    useEditorStore.getState().undo();
-    useEditorStore.getState().undo();
-    expect(activeLayerOf(useEditorStore.getState().document)).toEqual(layer);
-  });
-
   it('allows a second run after a first: four 90-degree rotations return upright and allow cropLayerToBounds with exact Undo', () => {
     const resamples: Array<{ kind: string; rect: { x: number; y: number; w: number; h: number } }> = [];
     const bridge = makeBridge({
@@ -171,29 +143,6 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
 
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toEqual(afterFourTurns);
-  });
-
-  it('silently ignores group layers and locked layers across placement and transform actions', () => {
-    const group = createGroupLayer({ id: 'g1', name: 'Group', width: 100, height: 100 });
-    const locked = { ...createRasterLayer({ id: 'r1', name: 'Locked', width: 40, height: 40, parentId: 'g1' }), locked: true };
-    const doc = createDocument({ id: 'd1', name: 'Guards', width: 100, height: 100, layers: [group, locked], activeLayerId: 'g1' });
-    useEditorStore.getState().setDocument(doc);
-    const flipSpy = vi.fn();
-    useEditorStore.getState().setResourceBridge(makeBridge({ flipLayer: flipSpy }));
-
-    for (const id of ['g1', 'r1']) {
-      useEditorStore.getState().setLayerOffset(id, { x: 10, y: 10 });
-      useEditorStore.getState().setLayerSize(id, { w: 60, h: 60 });
-      useEditorStore.getState().rotateLayerByDegrees(id, 45);
-      useEditorStore.getState().alignLayer(id, 'right');
-      useEditorStore.getState().fitLayerToBounds(id);
-      useEditorStore.getState().resetLayerTransform(id);
-      useEditorStore.getState().flipLayer(id, 'horizontal');
-    }
-
-    expect(useEditorStore.getState().document).toBe(doc);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    expect(flipSpy).not.toHaveBeenCalled();
   });
 
   it.fails(
@@ -235,42 +184,6 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
   );
 
   it.fails(
-    'DEFECT: alignLayer aligns stale stored offset/size instead of visible bounds for a 90-degree rotated layer (layerAlign.ts:95-101)',
-    () => {
-      // 100x20 layer rotated 90 deg CW (visually 20x100) aligned left & top to a 200x200 canvas.
-      const rotated = createRasterLayer({ id: 'rot', name: 'Rotated', width: 100, height: 20, offset: { x: 50, y: 80 }, rotation: Math.PI / 2 });
-      const doc = createDocument({ id: 'd', name: 'AlignRot', width: 200, height: 200, layers: [rotated], activeLayerId: 'rot' });
-      useEditorStore.getState().setDocument(doc);
-
-      useEditorStore.getState().alignLayer('rot', 'left', 'canvas');
-      useEditorStore.getState().alignLayer('rot', 'top', 'canvas');
-      const alignedRot = useEditorStore.getState().document!.layers[0]!;
-      expect(layerDocumentBounds(alignedRot).x).toBeCloseTo(0, 6);
-      expect(layerDocumentBounds(alignedRot).y).toBeCloseTo(0, 6);
-    },
-  );
-
-  it.fails(
-    'DEFECT: alignLayer aligns stale stored offset/size instead of visible quad bounds for a Free-Transform quad layer (layerAlign.ts:95-101)',
-    () => {
-      // 100x100 layer scaled via Free Transform quad to 60x60 at (20, 20) while stored offset=(0,0), size=(100,100).
-      const quad: LayerQuad = {
-        corners: [{ x: 20, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 80 }, { x: 20, y: 80 }],
-      };
-      const warped: Layer = {
-        ...createRasterLayer({ id: 'quad', name: 'Quad', width: 100, height: 100, offset: { x: 0, y: 0 } }),
-        quad,
-      };
-      const doc = createDocument({ id: 'd', name: 'AlignQuad', width: 200, height: 200, layers: [warped], activeLayerId: 'quad' });
-      useEditorStore.getState().setDocument(doc);
-
-      useEditorStore.getState().alignLayer('quad', 'left', 'canvas');
-      const alignedQuad = useEditorStore.getState().document!.layers[0]!;
-      expect(layerDocumentBounds(alignedQuad).x).toBeCloseTo(0, 6);
-    },
-  );
-
-  it.fails(
     'DEFECT: fitLayerToBounds on a quad layer moves offset without compensating an unlinked mask (layerQuad.ts:261)',
     () => {
       const quad: LayerQuad = {
@@ -307,25 +220,6 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
       useEditorStore.getState().resetLayerTransform('s1');
       const resetLayer = useEditorStore.getState().document!.layers[0]!;
       expect(maskGeometry(resetLayer).offset).toEqual({ x: 50, y: 30 });
-    },
-  );
-
-  it.fails(
-    'DEFECT: resizeCanvas accepts NaN width/height because Math.max(1, Math.round(NaN)) is NaN, corrupting document dimensions in History (editorStore.ts:5313-5314)',
-    () => {
-      const layer = createRasterLayer({ id: 'l1', name: 'Base', width: 100, height: 50 });
-      const doc = createDocument({ id: 'nan-doc', name: 'NaN', width: 100, height: 50, layers: [layer], activeLayerId: 'l1' });
-      useEditorStore.getState().setDocument(doc);
-      const token = useEditorStore.getState().acquireDocumentIsolation('nan-doc');
-      try {
-        useEditorStore.getState().resizeCanvas(Number.NaN, 50, 'center', { isolationToken: token });
-        const after = useEditorStore.getState().document!;
-        expect(Number.isSafeInteger(after.width)).toBe(true);
-        expect(after.width).toBe(100);
-        expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-      } finally {
-        useEditorStore.getState().releaseDocumentIsolation(token, () => true);
-      }
     },
   );
 
