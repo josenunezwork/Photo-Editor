@@ -805,6 +805,17 @@ export function CullMode() {
             activeWriteRef.current = null;
             clearSlowTimer();
             entry.sessionMark.failed = true;
+            // If the user already pressed Cmd+Z while this mark was in flight, the failed
+            // write left storage in the exact undone state: drop the matching queued undo
+            // and settle without showing a recovery bar or toast.
+            const matchingUndoIndex = writeQueueRef.current.findIndex(
+              (queued) => queued.kind === 'undo' && queued.sessionMark === entry.sessionMark,
+            );
+            if (matchingUndoIndex >= 0) {
+              writeQueueRef.current.splice(matchingUndoIndex, 1);
+              if (mountedRef.current) syncOptimisticMarks();
+              continue;
+            }
             const stillOwned = mountedRef.current
               && cullRequestRef.current === entry.request
               && useLibraryStore.getState().cullRequest === entry.request;
@@ -1087,6 +1098,9 @@ export function CullMode() {
     returnSelectionAfterFailureRef.current = null;
     returnCompletedAfterFailureRef.current = null;
 
+    writeQueueRef.current = writeQueueRef.current.filter(
+      (queued) => !(queued.kind === 'undo' && queued.sessionMark === failed.sessionMark),
+    );
     writeQueueRef.current.unshift(failed);
     syncOptimisticMarks();
 
@@ -1111,6 +1125,9 @@ export function CullMode() {
     returnSelectionAfterFailureRef.current = null;
     returnCompletedAfterFailureRef.current = null;
 
+    writeQueueRef.current = writeQueueRef.current.filter(
+      (queued) => !(queued.kind === 'undo' && queued.sessionMark === failed.sessionMark),
+    );
     syncOptimisticMarks();
     if (failed.advance && savedSelection) {
       const targetId = documentsRef.current[resolveCullSelection(savedSelection, documentsRef.current).focusedIndex]?.id;

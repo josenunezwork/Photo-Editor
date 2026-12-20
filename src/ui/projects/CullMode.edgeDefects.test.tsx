@@ -117,7 +117,7 @@ describe('CullMode real defects exposed by behaviour tests', () => {
     },
   );
 
-  it.fails(
+  it(
     'DEFECT (CullMode.tsx:863-887,1134-1155): clicking Retry on a failed in-flight mark that was undone with Cmd+Z must not save the mark and immediately revert it with the stale queued Undo',
     async () => {
       const docs = [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta')];
