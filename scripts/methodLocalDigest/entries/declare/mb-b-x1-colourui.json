@@ -1,8 +1,0 @@
-{
-  "lane": "mb-b-x1-colourui",
-  "files": [
-    "src/lib/color/color.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Adds parseCssColorInput and isPartialCssColorDraft for UI text/paste input normalization only; existing color math, transfer functions, luma, and saved-Look outputs/holds are untouched and byte-identical."
-}

@@ -1,8 +1,0 @@
-{
-  "lane": "mb-b-x1-filtermenu",
-  "files": [
-    "src/engine/ops/registry.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Export existing cloneParamValue helper in src/engine/ops/registry.ts without changing any op definition, default value, or saved-Look pixel output, matte, tone, or hold."
-}

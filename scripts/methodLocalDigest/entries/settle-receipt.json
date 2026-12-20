@@ -1,41 +1,42 @@
 {
-  "base": "7b614e12f7589b750eb3fc6b35f2f14234dc941ec78772406bfa7cc268aaf7e8",
-  "accepted": "1eaf73fd56d5e691f659202015f129c7f2ed8e47f05353d58b51dd318d448e54",
+  "base": "1eaf73fd56d5e691f659202015f129c7f2ed8e47f05353d58b51dd318d448e54",
+  "accepted": "688cd50da0b4d6763a663f40e197cd95da689ae95c77d6bddce6af9954c39655",
   "declarations": [
     {
-      "lane": "mb-b-w7-clirelease",
+      "lane": "mb-b-x1-colouricc",
       "files": [
-        "scripts/catalogue/methodRun.ts"
+        "src/lib/image/colorProfile.ts",
+        "src/lib/image/open.ts",
+        "src/lib/image/isobmffColorProfile.ts",
+        "src/lib/image/nclxColorProfile.ts",
+        "src/lib/export/srgbProfile.ts"
       ],
       "kind": "equivalent",
-      "reason": "Dotfile filtering, held-out path guards and early resume binding diff checks affect only CLI folder discovery and resume diagnostics; saved-Look pixel outputs, mattes, tones, and holds on valid photos are unchanged."
+      "reason": "colorProfile.ts only adds AVIF colr detection in the unknown-container branch (metadata for the open notice and status bar; the CLI decodes no AVIF and qualification checks only JPEG/PNG outputs) and exports two existing names; open.ts only adds the open notice for a TIFF profile that was not applied. Decoding, pixels, mattes, tones and holds are unchanged. isobmffColorProfile.ts, nclxColorProfile.ts and srgbProfile.ts are listed only because colorProfile.ts now reaches them (source closure)."
     },
     {
-      "lane": "mb-b-w7-memcaches",
+      "lane": "mb-b-x1-colourui",
       "files": [
-        "src/lib/image/fastHeaderProbe.ts",
-        "src/lib/image/open.ts"
+        "src/lib/color/color.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds releaseWarmedImageOpen for unconsumed Hub sample warmups and bounded Classic TIFF / BigTIFF IFD dimension probing with single-buffer TIFF fallback; PNG/JPEG/WebP fast probes are unchanged and TIFF display dimensions match readTiffDimensions byte-for-byte, so no saved Look can produce different output or holds."
+      "reason": "Adds parseCssColorInput and isPartialCssColorDraft for UI text/paste input normalization only; existing color math, transfer functions, luma, and saved-Look outputs/holds are untouched and byte-identical."
     },
     {
-      "lane": "mb-b-w7-secparse",
+      "lane": "mb-b-x1-filtermenu",
       "files": [
-        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
+        "src/engine/ops/registry.ts"
       ],
       "kind": "equivalent",
-      "reason": "Bounds response streaming in readModelBody to SALIENT_OBJECT_MODEL.byteLength before SHA-256 verification; verified model bytes, inference, caching, and saved-Look outputs/holds are byte-identical."
+      "reason": "Export existing cloneParamValue helper in src/engine/ops/registry.ts without changing any op definition, default value, or saved-Look pixel output, matte, tone, or hold."
     },
     {
-      "lane": "mb-textpaid",
+      "lane": "mb-b-x1-paintgpu",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts",
-        "src/lib/automation/generalImage/matteWriteScope.ts",
-        "src/lib/automation/generalImage/paidMarkFootprint.ts"
+        "src/model/Selection.ts"
       ],
       "kind": "equivalent",
-      "reason": "Every change is reached only through a paid removal zone with box: true (the product-cover paid edit) or the new 'box' extent of paidZoneWriteScope, which only that edit asks for; saved Looks and Method runs never register a paid zone, so no saved Look's pixels can change."
+      "reason": "Exported read-only selectionBoundsInWindow wrapper over existing boundsInWindow for Quick Mask bounds recomputation; no existing Selection algorithm or saved-Look output changes."
     }
   ],
   "legacyIdentity": []
