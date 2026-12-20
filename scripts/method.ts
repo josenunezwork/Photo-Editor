@@ -29,6 +29,7 @@ const usage = [
   '  --max-enlargement N   Maximum product scale (1–1.5, default 1.25).',
   '  --when-too-small needs-check|keep-size  Hold or keep native product scale if the Look would enlarge it too much.',
   '  --keep-size-min-fill FRACTION  Minimum share of the margin-allotted span (0.1–1, 0.9 for a new keep-size Look).',
+  '  --anchor-clipped      Anchor a product cut off by the photo edge flush against that edge (transparent background).',
   '  --leave-out-margin-marks FILE  Use only marks approved with method margin-marks.',
   '  --replace-logo PNG    Replace learned marks with a still sRGB PNG (at most 1024 px per edge).',
   '  --remove-logo         Remove learned marks without adding a replacement.',
@@ -205,7 +206,7 @@ async function main() {
       '--file', '--name', '--size', '--margin', '--background', '--shadow', '--max-enlargement',
       '--reference-photo', '--when-too-small', '--keep-size-min-fill', '--leave-out-margin-marks',
       '--replace-logo', '--logo-corner', '--logo-width', '--logo-inset', '--logo-placement',
-    ], ['--remove-logo']);
+    ], ['--remove-logo', '--anchor-clipped']);
     const { createMethodFile } = await import('./catalogue/methodCreate');
     const result = await createMethodFile({
       file: requiredFlag(flags, '--file'),
@@ -219,6 +220,7 @@ async function main() {
       maxEnlargement: flags.get('--max-enlargement'),
       whenTooSmall: flags.get('--when-too-small'),
       keepSizeMinFill: flags.get('--keep-size-min-fill'),
+      ...(flags.has('--anchor-clipped') ? { anchorClipped: true } : {}),
       replacement: flags.get('--replace-logo'),
       removeLogo: flags.has('--remove-logo'),
       logoCorner: flags.get('--logo-corner'),
