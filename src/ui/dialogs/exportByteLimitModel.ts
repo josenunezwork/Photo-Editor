@@ -1,4 +1,4 @@
-import { EXPORT_BYTE_LIMIT_COPY as COPY, exportByteLimitPreview } from './exportByteLimitCopy';
+import { EXPORT_BYTE_LIMIT_COPY as COPY, exportByteLimitEstimate, exportByteLimitPreview } from './exportByteLimitCopy';
 
 export type ExportByteLimitUnit = 'bytes' | 'kB' | 'MB';
 export interface ExportByteLimitDraft {
@@ -25,7 +25,10 @@ export function parseExportByteLimit(draft: ExportByteLimitDraft): { maxBytes: n
   return { maxBytes, error: null };
 }
 
-export function exportByteLimitPreviewGuidance(maxBytes: number | undefined, byteSize: number | null): string | null {
+export function exportByteLimitPreviewGuidance(
+  maxBytes: number | undefined, byteSize: number | null, estimated = false,
+): string | null {
   if (maxBytes === undefined) return null;
-  return byteSize === null ? COPY.unknown : exportByteLimitPreview(byteSize, maxBytes);
+  if (byteSize === null) return COPY.unknown;
+  return estimated ? exportByteLimitEstimate(byteSize, maxBytes) : exportByteLimitPreview(byteSize, maxBytes);
 }

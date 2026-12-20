@@ -24,3 +24,8 @@ export function exportByteLimitSummary(maxBytes: number | undefined): string {
 export function exportByteLimitPreview(byteSize: number, maxBytes: number): string {
   return `Active file preview: ${countNoun(byteSize, 'byte')}, ${byteSize > maxBytes ? 'above' : 'within'} the maximum of ${countNoun(maxBytes, 'byte')}. This is advisory; final encoding is checked again.`;
 }
+
+/** The same check against a size estimated from a reduced preview, never presented as the real file. */
+export function exportByteLimitEstimate(byteSize: number, maxBytes: number): string {
+  return `Estimated file size: about ${countNoun(byteSize, 'byte')}, ${byteSize > maxBytes ? 'above' : 'within'} the maximum of ${countNoun(maxBytes, 'byte')}. Estimated from a reduced preview; the final file is checked again.`;
+}

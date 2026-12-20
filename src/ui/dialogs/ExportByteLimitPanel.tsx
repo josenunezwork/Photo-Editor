@@ -7,15 +7,17 @@ import {
   type ExportByteLimitDraft,
 } from './exportByteLimitModel';
 
-export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, previewBytes, disabled }: {
+export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, previewBytes, previewEstimated = false, disabled }: {
   draft: ExportByteLimitDraft;
   onDraftChange: Dispatch<SetStateAction<ExportByteLimitDraft>>;
   maxBytes: number | undefined;
   error: string | null;
   previewBytes: number | null;
+  /** previewBytes is an estimate from a reduced preview, not the encoded file. */
+  previewEstimated?: boolean;
   disabled: boolean;
 }) {
-  const guidance = exportByteLimitPreviewGuidance(maxBytes, previewBytes);
+  const guidance = exportByteLimitPreviewGuidance(maxBytes, previewBytes, previewEstimated);
   return <section aria-labelledby="export-byte-limit-title" className="space-y-2">
     <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted" id="export-byte-limit-title">{COPY.title}</h3>
     <span title={COPY.presets}>

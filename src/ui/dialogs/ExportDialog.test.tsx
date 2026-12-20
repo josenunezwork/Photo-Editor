@@ -74,7 +74,9 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
-import { EXPORT_BYTE_LIMIT_COPY, exportByteLimitSummary } from './exportByteLimitCopy';
+import { EXPORT_BYTE_LIMIT_COPY, exportByteLimitEstimate, exportByteLimitPreview, exportByteLimitSummary } from './exportByteLimitCopy';
+import { EXPORT_ENCODING_COMPARISON_OWNER_COPY } from './exportEncodingComparisonOwnerCopy';
+import { EXPORT_ENCODING_COMPARISON_COPY } from './export-comparison-lazy/exportEncodingComparisonCopy';
 import { EXPORT_FORMAT_SET_COPY, exportCompanionFormatLabel as exportFormatSetCompanion } from './exportFormatSetCopy';
 import { EXPORT_PRESET_INVENTORY_COPY } from './exportPresetInventoryCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
@@ -477,7 +479,7 @@ describe('ExportDialog', () => {
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
     await user.click(width());
     fireEvent.change(width(), { target: { value: '600' } });
-    await user.keyboard('{Enter}');
+    await user.tab();
     expect(sizeField(EXPORT_WORKSPACE_COPY.height)).toHaveProperty('value', '600');
     await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
       expect.anything(), expect.objectContaining({ scale: 0.6 }),
@@ -542,7 +544,7 @@ describe('ExportDialog', () => {
 
     await user.click(width());
     fireEvent.change(width(), { target: { value: '700' } });
-    await user.keyboard('{Enter}');
+    await user.tab();
     await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-all');
     await selectValue(user, 'Export format', 'png');
     await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-location');
@@ -867,7 +869,12 @@ describe('ExportDialog', () => {
       try {
         renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
         await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
-        await waitFor(() => expect(samples.at(-1)?.options.squareSize).toBe(2000));
+        // Squares up to 2048 px are encoded whole; a larger one is estimated from sample tiles.
+        const square = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square });
+        await user.click(square);
+        fireEvent.change(square, { target: { value: '3000' } });
+        await user.tab();
+        await waitFor(() => expect(samples.at(-1)?.options.squareSize).toBe(3000));
         expect(samples.at(-1)).toMatchObject({
           sample: { width: 6000, height: 4000 },
           options: { format: 'jpeg', quality: 0.92, flattenAlpha: true, matte: [255, 255, 255], resolution: useEditorStore.getState().document!.dpi },
@@ -1335,7 +1342,7 @@ describe('ExportDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('commits a valid size draft with Enter without submitting the export form', async () => {
+  it('commits a valid size draft with Enter and exports that size, as the other size dialogs do', async () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
@@ -1345,9 +1352,8 @@ describe('ExportDialog', () => {
     fireEvent.change(width, { target: { value: '600' } });
     await user.keyboard('{Enter}');
 
-    await waitFor(() => expect((sizeField('Height') as HTMLInputElement).value).toBe('400'));
-    expect(screen.getByRole('button', { name: exportQueueEditLabel(0, 600, 400) })).toBeTruthy();
-    expect(onSubmit).not.toHaveBeenCalled();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 600, height: 400 });
   });
 
   it('commits a width draft before submitting the canonical export target', async () => {
@@ -2890,5 +2896,87 @@ describe('Export Image real-app findings (2026-12-13)', () => {
       useEditorStore.setState({ hubOpen: prevHubOpen });
       useLibraryStore.setState({ hubSection: prevHubSection, hubProjectId: prevHubProjectId });
     }
+  });
+});
+
+describe('Export Image on a photo larger than 2048 px', () => {
+  const jpeg = (size: number) => {
+    const bytes = new Uint8Array(size);
+    bytes.set([0xff, 0xd8, 0xff]);
+    return new Blob([bytes], { type: 'image/jpeg' });
+  };
+  const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+  const originalArrayBuffer = Object.getOwnPropertyDescriptor(Blob.prototype, 'arrayBuffer');
+  beforeEach(() => {
+    // jsdom's Blob has no arrayBuffer(); the comparison checks the preview's leading bytes with it.
+    Object.defineProperty(Blob.prototype, 'arrayBuffer', { configurable: true, value(this: Blob) {
+      return new Promise<ArrayBuffer>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.readAsArrayBuffer(this);
+      });
+    } });
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() });
+    class PreviewWorker {
+      onmessage: ((event: { data: { id: number; blob: Blob; estimate?: number } }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage(request: { id: number; sample?: unknown }) {
+        queueMicrotask(() => this.onmessage?.({ data: { id: request.id,
+          blob: jpeg(request.sample ? 1000 : 300_000), ...(request.sample ? { estimate: 800_000 } : {}) } }));
+      }
+    }
+    vi.stubGlobal('Worker', PreviewWorker);
+  });
+  afterEach(() => {
+    cleanup(); vi.unstubAllGlobals();
+    Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
+    localStorage.removeItem('gimpshop:export-last-used:v1');
+    if (originalArrayBuffer) Object.defineProperty(Blob.prototype, 'arrayBuffer', originalArrayBuffer);
+    else Reflect.deleteProperty(Blob.prototype, 'arrayBuffer');
+  });
+
+  function openOnPhoto(size: QuickExportPreset['size']) {
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size, maxBytes: 900_000 });
+    const actions = createCanvasActions();
+    actions.readExportPreviewPixels = vi.fn(async (request: ExportPreviewPixelsRequest): Promise<PixelBuffer | null> => request.rects
+      ? { width: 1536, height: 1536, data: new Uint8Array(4) } : request.rect
+      ? { width: request.rect.w, height: request.rect.h, data: new Uint8Array(4) }
+      : { width: 4000, height: 3000, data: new Uint8Array(4) });
+    renderExportDialog({ actions, documentWidth: 4000, documentHeight: 3000 });
+    return actions;
+  }
+  async function showLimit(user: ReturnType<typeof userEvent.setup>) {
+    const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
+    if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
+  }
+  async function holdButton(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: EXPORT_ENCODING_COMPARISON_OWNER_COPY.launch }));
+    return screen.findByRole('button', { name: EXPORT_ENCODING_COMPARISON_COPY.hold });
+  }
+
+  it('measures the real file when the output is 2048 px or smaller, so the size limit and Compare Formats work', async () => {
+    const user = userEvent.setup({ delay: null });
+    const actions = openOnPhoto({ kind: 'long-edge', pixels: 2048 });
+    await showLimit(user);
+    expect(await screen.findByText(exportByteLimitPreview(300_000, 900_000))).toBeTruthy();
+    expect(screen.queryByText(EXPORT_BYTE_LIMIT_COPY.unknown)).toBeNull();
+    expect(vi.mocked(actions.readExportPreviewPixels!).mock.calls.some(([request]) => request.rects)).toBe(false);
+    const hold = await holdButton(user);
+    await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBe('false'));
+  });
+
+  it('checks the limit against an estimate, labelled as one, and says why Compare Formats is off at full size', async () => {
+    const user = userEvent.setup({ delay: null });
+    openOnPhoto({ kind: 'full' });
+    await showLimit(user);
+    expect(await screen.findByText(exportByteLimitEstimate(800_000, 900_000))).toBeTruthy();
+    expect(exportByteLimitEstimate(800_000, 900_000)).toMatch(/^Estimated/u);
+    expect(screen.queryByText(EXPORT_BYTE_LIMIT_COPY.unknown)).toBeNull();
+    const hold = await holdButton(user);
+    expect(hold.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByText(EXPORT_ENCODING_COMPARISON_COPY.waiting)).toBeNull();
+    expect(screen.getByText(/2,048 px/u)).toBeTruthy();
   });
 });
