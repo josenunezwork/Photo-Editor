@@ -35,10 +35,12 @@ is `needs-check`.
 
 Use a folder containing only the source photos.
 Nested product folders are supported. Choose a new output directory outside the input tree
-and put the redirected logs beside it.
+and put the redirected logs beside it. Pass `-- --pipelines` to `automation:agent-preflight` to
+also check local Python (`python3 -I` with NumPy/SciPy), Chromium, `engine.json` model paths, and
+the cached IS-Net weights file.
 
 ```sh
-npm run automation:agent-preflight
+npm run automation:agent-preflight -- --pipelines
 npm --silent run method -- run --help
 
 npm --silent run method -- run --method /shop/studio.look.json \

@@ -101,13 +101,16 @@ below remain available for listing metadata, custom Prepare specs, and manual st
 ## Batch quickstart for a local folder
 
 Run from this checkout with its npm dependencies installed. `automation:agent-preflight` checks
-the agent tools (Codex, agy, Node); the catalogue's own stage requirements (Chromium with WebGL2,
+the agent tools (Codex, agy, Node); pass `-- --pipelines` to also inspect local batch runtime
+capabilities (isolated `python3 -I` with NumPy/SciPy, Playwright Chromium binary, configured
+`engine.json` local model paths, and the local IS-Net weights cache) without launching a browser
+or making network calls. The catalogue's own stage requirements (Chromium with WebGL2,
 NumPy/SciPy) are checked at the start of every Prepare run and saved as `preflight.json`. Set `PHOTO_INPUT` to a flat folder
 of product PNG/JPEG originals. The private work directory must be outside that folder; outputs
 and input JSON live there, while originals stay unchanged. No credentials or provider are needed.
 
 ```sh
-npm run automation:agent-preflight
+npm run automation:agent-preflight -- --pipelines
 export PHOTO_INPUT="/absolute/path/to/product-photos"
 export BATCH_WORK="$(mktemp -d /private/tmp/catalogue-XXXXXX)"
 node --input-type=module <<'JS'
