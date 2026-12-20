@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e427f34f98d92341e846ad7a248a432940793298",
-  "editorRevision": "e427f34f98d92341e846ad7a248a432940793298",
+  "qualifiedBase": "d4a0ea4b901aa592c2631507ca2a84db30664369",
+  "editorRevision": "d4a0ea4b901aa592c2631507ca2a84db30664369",
   "files": [
     {
       "path": "index.html",
@@ -8851,8 +8851,8 @@
     },
     {
       "path": "src/lib/document/documentPresets.ts",
-      "sha256": "2a990d0e614059d1541ea7a5ab027091fcd419fe41c0d5b752d96a9987dd0d8a",
-      "bytes": 1456
+      "sha256": "4a650fccb57535d437b800b7b4829be885c4cd6aebe00ec329c50f8d27d4ad6f",
+      "bytes": 1793
     },
     {
       "path": "src/lib/document/documentReorientation.ts",
@@ -11296,8 +11296,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "6a58ba7e700998968033f6c4646c196bf3927a161f80887067b9649bea484434",
-      "bytes": 29463
+      "sha256": "2d99c7ff9f4495b3f66f4c6a9d5108d8859bae15dc6eedabe3eb8ed7ba93ae0b",
+      "bytes": 30870
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -11471,8 +11471,8 @@
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
-      "sha256": "ae6fd7c05e0dc20477f89e84e465688671fc95fc7ce2ac781219faa43410e7bd",
-      "bytes": 49384
+      "sha256": "d39ac41678fb38fe898feef514783e4c4747e0f619ba8a304266feaf5375c146",
+      "bytes": 49540
     },
     {
       "path": "src/lib/shell/toolbarColors.ts",
@@ -16601,8 +16601,8 @@
     },
     {
       "path": "src/ui/dialogs/DocumentSizeDialog.tsx",
-      "sha256": "1458a090778547ed4605165e0ddc8638406757f791eb3c8888886d665c055897",
-      "bytes": 8173
+      "sha256": "6fbcb390c8de6a0658ff06bfc22526cc4b4e7fd91d9999cf6b5d164c40e7ac18",
+      "bytes": 8287
     },
     {
       "path": "src/ui/dialogs/DuplicateLayerDialog.tsx",
@@ -16796,8 +16796,8 @@
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
-      "sha256": "a63436274ebb1c2dd52b2733ec1f4c386f3828cd039980c63fc2c0d81f4d7be2",
-      "bytes": 19202
+      "sha256": "7112df01bb9e8e7f8dd5a9a0a9f78e77fe47e6a6705b87465e3c6b7994614a4d",
+      "bytes": 20770
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
@@ -17576,8 +17576,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "59af7ff5dba8587bc9db7531b9dd4bff8c572eb086afba605e6b172b6752b019",
-      "bytes": 119060
+      "sha256": "a09f9a8b15554347653a9e710c53ffa17e610e919a79b7c9e134f8173804a7ad",
+      "bytes": 119127
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
