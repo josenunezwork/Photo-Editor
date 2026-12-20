@@ -20,6 +20,7 @@ import {
   parentForNewLayer,
   removeLayerForest,
   reorderLayerSet,
+  restoreLayerVisibilityInDocument,
   setDocumentForLayerMutation,
   updateLayerSet,
   type LayerMutationState,
@@ -99,6 +100,14 @@ export interface LayerStackSlicePorts<State extends LayerStackSliceState> {
 
 export function createLayerStackSlice<State extends LayerStackSliceState>(ports: LayerStackSlicePorts<State>): LayerStackSlice {
   const { get, settlePendingStroke, runDocumentCommand, commitLayerPropertyChange, admitDocumentGrowthOrWarn } = ports;
+  // The visibility every layer had before the last solo, kept in memory only. It is reused only
+  // while the stack still shows exactly what that solo produced; otherwise solo-off shows all.
+  let soloRestore = null as {
+    documentId: string;
+    layerId: string;
+    before: ReadonlyMap<string, boolean>;
+    soloed: ReadonlyMap<string, boolean>;
+  } | null;
 
   return {
     addLayer: (options = {}) => {
@@ -396,7 +405,30 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       );
     },
     isolateLayerVisibility: (layerId) => {
-      runDocumentCommand('Show only layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
+      const before = get().document;
+      if (!before || !before.layers.some((layer) => layer.id === layerId)) return;
+
+      const isolated = isolateLayerVisibilityInDocument(before, layerId);
+      if (isolated !== before) {
+        soloRestore = {
+          documentId: before.id,
+          layerId,
+          before: new Map(before.layers.map((layer) => [layer.id, layer.visible])),
+          soloed: new Map(isolated.layers.map((layer) => [layer.id, layer.visible])),
+        };
+        runDocumentCommand('Show only layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
+        return;
+      }
+
+      // Already soloed on this layer: the same click turns solo off.
+      const snapshot = soloRestore;
+      const saved = snapshot
+        && snapshot.documentId === before.id
+        && snapshot.layerId === layerId
+        && before.layers.every((layer) => (snapshot.soloed.get(layer.id) ?? layer.visible) === layer.visible)
+        ? snapshot.before
+        : null;
+      runDocumentCommand('Restore layer visibility', (document) => restoreLayerVisibilityInDocument(document, saved));
     },
     showAllLayers: () => {
       runDocumentCommand('Show all layers', (document) =>

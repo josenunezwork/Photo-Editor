@@ -522,6 +522,23 @@ export function isolateLayerVisibilityInDocument(document: Document, layerId: st
   return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
 }
 
+/**
+ * Turns solo off: each layer takes its saved visibility, and a layer the snapshot does not
+ * know (added during solo, or no snapshot at all) is shown. Returns `document` when nothing changes.
+ */
+export function restoreLayerVisibilityInDocument(document: Document, savedVisibility: ReadonlyMap<string, boolean> | null): Document {
+  let changed = false;
+  const layers = document.layers.map((layer) => {
+    const visible = savedVisibility?.get(layer.id) ?? true;
+    if (layer.visible === visible) return layer;
+
+    changed = true;
+    return { ...layer, visible };
+  });
+
+  return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
+}
+
 export function removeLayerForest(document: Document, rootIds: readonly string[]): Document {
   const ids = expandedLayerTreeIds(document, rootIds);
   const layers = document.layers.filter((layer) => !ids.has(layer.id));
