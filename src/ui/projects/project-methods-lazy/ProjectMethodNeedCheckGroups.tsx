@@ -1187,7 +1187,9 @@ export function ProjectMethodNeedCheckGroups({
               && source && smallerLocalMethodCanvas(v6Artifact.targetProfile, source);
           }).map(row => row.ordinal)
           : [];
-        const retrySameLookIds = terminal && onRetryGroupSameLook ? sameLookRetryIds(group, eligiblePhotoIds) : [];
+        const sameLookIds = terminal && onRetryGroupSameLook ? sameLookRetryIds(group, eligiblePhotoIds) : [];
+        // One changed photo already has its card's own Apply Look Again, which also checks for unsaved editor edits.
+        const retrySameLookIds = group.kind === 'source-changed' && onRetryChangedPhoto && sameLookIds.length < 2 ? [] : sameLookIds;
         const canTrySettings = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings && groupPhotoIds.length >= 3;
         const showTooFewNote = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings
           && group.kind !== 'capability-held' && !(group.kind === 'source-changed' && onRetryChangedPhoto)

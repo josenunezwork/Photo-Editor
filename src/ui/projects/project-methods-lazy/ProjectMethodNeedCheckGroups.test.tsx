@@ -1394,6 +1394,29 @@ describe('local delivery decisions', () => {
     expect(groupEl('busy-background').querySelector('[data-project-method-group-action="retry-same-look"]')).toBeNull();
   });
 
+  it('leaves one changed photo to its card\'s own Apply Look Again and offers the group action from two', () => {
+    const changedRows = (ids: readonly string[]) => ids.map((id, index) => row(index, id, { state: 'stale', reason: PROJECT_METHOD_COPY.staleSource }));
+    const scopeFor = (ids: readonly string[]): ProjectMethodScope => ({
+      versionJson: '{}', proofJson: '{}', projectCreatedAt: 1, targets: ids.map(id => ({ documentRefId: id, sourceJson: '{}', ...head(id) })),
+    });
+    const onRetryGroupSameLook = vi.fn();
+    const onRetryChangedPhoto = vi.fn();
+    const one = ['c1'];
+    const { container, rerender } = render(<DeliveryGroups {...props} project={makeProject(one)} rows={changedRows(one)} decisionScope={scopeFor(one)}
+      onRetryGroupSameLook={onRetryGroupSameLook} onRetryChangedPhoto={onRetryChangedPhoto} />);
+    const changed = () => container.querySelector<HTMLElement>('[data-project-method-check-group="source-changed"]')!;
+    expect(changed().querySelector('[data-project-method-group-action="retry-same-look"]')).toBeNull();
+    expect(within(changed()).getAllByRole('button', { name: COPY.applyAgain })).toHaveLength(1);
+
+    const two = ['c1', 'c2'];
+    rerender(<DeliveryGroups {...props} project={makeProject(two)} rows={changedRows(two)} decisionScope={scopeFor(two)}
+      onRetryGroupSameLook={onRetryGroupSameLook} onRetryChangedPhoto={onRetryChangedPhoto} />);
+    const groupRetry = changed().querySelector<HTMLButtonElement>('[data-project-method-group-action="retry-same-look"]')!;
+    expect(groupRetry.textContent).toBe(COPY.retryGroupSameLook(2));
+    fireEvent.click(groupRetry);
+    expect(onRetryGroupSameLook).toHaveBeenLastCalledWith(['c1', 'c2']);
+  });
+
   it('withholds Apply Look Again when not terminal or when no handler is provided', () => {
     const retryRows: ProjectMethodResultRow[] = [
       row(0, 'a', { failure: { failures: ['execution-time-limit'] } }),
