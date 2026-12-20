@@ -422,8 +422,10 @@ import type { SpatialRegionalGaussianBlurRequest } from './pixelOps/spatialRegio
 import {
   commitWholeLayerPixelOpTransaction,
   wholeLayerPixelOpPublicationIsExact,
+  wholeLayerPixelOpReadbackMatches,
   WholeLayerPixelOpIntegrityError,
 } from './pixelOps/wholeLayerPixelOpTransaction';
+import { planWholeLayerFilterUpload } from './pixelOps/wholeLayerFilterUploadPlan';
 import { stageWholeLayerReadbackForWorker, type StagedWholeLayerReadback } from './pixelOps/wholeLayerReadbackStaging';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
@@ -8539,12 +8541,13 @@ export function CanvasView() {
           return canvasActionNoOp(reason, revisionBefore);
         }
 
+        const runCoverage = staged.coverage
+          && staged.coverage.width === sourcePixels.width
+          && staged.coverage.height === sourcePixels.height
+          ? staged.coverage.value
+          : wholeLayerFilterCoverage(method, selectionScope, layer, sourcePixels, currentDocument.selection);
         const outcome = await workerHost.run({
-          coverage: staged.coverage
-            && staged.coverage.width === sourcePixels.width
-            && staged.coverage.height === sourcePixels.height
-            ? staged.coverage.value
-            : wholeLayerFilterCoverage(method, selectionScope, layer, sourcePixels, currentDocument.selection),
+          coverage: runCoverage,
           height: sourcePixels.height,
           identity,
           method,
@@ -8569,7 +8572,20 @@ export function CanvasView() {
         const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
         const backupId = createId('op-backup');
         const finalId = createId('op-final');
-        const preparedUpload = output.byteLength > 1_048_576
+        // With a selection, write back only its rectangle: a full 8-bit upload would requantise
+        // every stored texel outside it. Whole scope keeps exactly the full-layer path.
+        const uploadPlan = planWholeLayerFilterUpload({
+          coverage: runCoverage,
+          width: sourcePixels.width,
+          height: sourcePixels.height,
+          regionSupported: !layer.quad && !!resourceBridge.applyImageRegion
+            && !!resourceBridge.captureDrawableTiles && !!resourceBridge.restoreDrawableTilesChecked,
+        });
+        const regionPlan = uploadPlan.kind === 'region' ? uploadPlan : null;
+        const regionExpected = regionPlan
+          ? { width: regionPlan.rect.w, height: regionPlan.rect.h, data: imagePixelsRegion(output, sourcePixels.width, regionPlan.rect) }
+          : null;
+        const preparedUpload = !regionPlan && output.byteLength > 1_048_576
           && await compositor.prepareWholeLayerPixelsAsync(
             backupId,
             finalId,
@@ -8609,9 +8625,35 @@ export function CanvasView() {
             return canvasActionNoOp(reason, revisionBefore);
           }
 
+          // Region write-back (selection scope only): read the live rect inside this fence, upload
+          // only that rect, and verify the same rect. Undo/redo then never touch texels outside it.
+          const regionOriginal = regionPlan ? compositor.readLayerRegionPixelsSrgb(layer, regionPlan.rect) : null;
+          if (regionPlan && regionExpected && (!regionOriginal || wholeLayerPixelOpReadbackMatches(regionExpected, regionOriginal))) {
+            const reason = regionOriginal ? 'The filter did not change the selected area.' : 'Could not read the active layer.';
+            showToast(reason, regionOriginal ? 'info' : 'error');
+            return canvasActionNoOp(reason, revisionBefore);
+          }
+          const uploadRegion = (): boolean => !!regionPlan && !!regionExpected && resourceBridge.applyImageRegion?.(
+            layer.id, 'layer', layer.id, sourcePixels.width, sourcePixels.height, regionPlan.rect, regionExpected.data, 1, true,
+          ) === true;
+          const readRegion = () => regionPlan ? compositor.readLayerRegionPixelsSrgb(layer, regionPlan.rect) : null;
+          const isolation = options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined;
+
           let commitWitness: DocumentCommitWitness;
           try {
-            commitWitness = commitWholeLayerPixelOpTransaction({
+            if (regionPlan?.history === 'tiles' && regionOriginal && regionExpected) commitWitness = commitBoundedRegionPixelOpTransaction({
+              expectedDocumentId: currentDocument.id,
+              expectedRevision: currentDocument.revision + 1,
+              original: regionOriginal,
+              expected: regionExpected,
+              rects: regionPlan.tileRects,
+              captureTiles: (rects) => resourceBridge.captureDrawableTiles!(layer.id, 'layer', layer.id, rects, { preferHalfFloat: true }),
+              uploadReplaceRegion: uploadRegion,
+              readbackRegion: readRegion,
+              restoreTilesChecked: (desired, current) => resourceBridge.restoreDrawableTilesChecked!(layer.id, 'layer', desired, current),
+              commit: (diff) => commitLayerTileCommand(label, layer.id, diff, isolation),
+            });
+            else commitWitness = commitWholeLayerPixelOpTransaction({
               backupId,
               finalId,
               layerId: layer.id,
@@ -8626,7 +8668,9 @@ export function CanvasView() {
               ),
               upload: () => compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output),
               readback: () => compositor.readLayerPixelsSrgb(layer),
-              uploadAndVerify: () => preparedUpload
+              uploadAndVerify: () => regionExpected
+                ? uploadRegion() && wholeLayerPixelOpReadbackMatches(regionExpected, readRegion())
+                : preparedUpload
                 ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, sourcePixels.width, sourcePixels.height)
                 : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, sourcePixels.width, sourcePixels.height, output),
               verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
@@ -8639,14 +8683,14 @@ export function CanvasView() {
                   () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
                   [finalId, backupId],
                   fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
-                  options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
+                  isolation,
                 );
                 if (witness) historyOwnsSnapshots = true;
                 return witness;
               },
             });
           } catch (error) {
-            if (error instanceof WholeLayerPixelOpIntegrityError) {
+            if (error instanceof WholeLayerPixelOpIntegrityError || error instanceof BoundedRegionPixelOpIntegrityError) {
               historyOwnsSnapshots = true;
               throw error;
             }
@@ -8689,7 +8733,7 @@ export function CanvasView() {
         setCancellableBusyWork((current) => current?.owner === busyEntry ? null : current);
       }
     },
-    [healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, setCancellableBusyWork, showToast, strokeRef],
+    [healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, setCancellableBusyWork, showToast, strokeRef],
   );
 
   const wholeLayerFilterActions = useMemo(
