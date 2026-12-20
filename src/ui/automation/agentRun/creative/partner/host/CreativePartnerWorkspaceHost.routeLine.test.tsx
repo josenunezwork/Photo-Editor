@@ -134,4 +134,18 @@ describe('Ask route line', () => {
     fireEvent.change(composer, { target: { value: 'Make it brighter' } });
     expect(line()).toBe(ASK_ROUTE_LINE_COPY.onDevice);
   });
+  it('names the image engine while typing an engine-named request that would otherwise compile on-device', async () => {
+    const composer = await renderAsk(true);
+    fireEvent.change(composer, { target: { value: 'Use the image engine to make the photo a little warmer.' } });
+    expect(line()).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000)}`);
+    cleanup();
+    const unpaidComposer = await renderAsk(false);
+    fireEvent.change(unpaidComposer, { target: { value: 'Use the image engine to make the photo a little warmer.' } });
+    expect(line()).toBe(ASK_ROUTE_LINE_COPY.engine(null));
+  });
+  it('keeps non-photo engine-named requests on the device route line', async () => {
+    const composer = await renderAsk(true);
+    fireEvent.change(composer, { target: { value: 'Use the image engine to export my customer list as a spreadsheet' } });
+    expect(line()).toBe(ASK_ROUTE_LINE_COPY.onDevice);
+  });
 });
