@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "33f2d5426c63dc9e2282dd00a41c39d7efdac142",
-  "editorRevision": "33f2d5426c63dc9e2282dd00a41c39d7efdac142",
+  "qualifiedBase": "3bf72826b0b1294413b23e596aa5a52cae90ed2f",
+  "editorRevision": "3bf72826b0b1294413b23e596aa5a52cae90ed2f",
   "files": [
     {
       "path": "index.html",
@@ -8781,8 +8781,8 @@
     },
     {
       "path": "src/lib/command/commandPalette.ts",
-      "sha256": "81edffbd32a8e595d0f3c2b9d4fd23b79cd413cd5ffb28a13b4a63e633b91fff",
-      "bytes": 29448
+      "sha256": "019a8b925ad76f99492e182703aa7e2249d6559ff11cd4dcb8026ad12320e6ee",
+      "bytes": 29711
     },
     {
       "path": "src/lib/command/commandPaletteCopy.ts",
@@ -11411,8 +11411,8 @@
     },
     {
       "path": "src/lib/shell/propertiesPanelState.ts",
-      "sha256": "94c56bda9df9adfd6c402c2415dc2c888e0b62e56fa988eff021099cc4b3c0a0",
-      "bytes": 3940
+      "sha256": "e4dede4e7356f555b7ef3ffed3bb8fb62d05ef7d10a171b006a6a6b1c588412d",
+      "bytes": 3550
     },
     {
       "path": "src/lib/shell/rulers.ts",
@@ -16796,8 +16796,8 @@
     },
     {
       "path": "src/ui/dialogs/ShortcutsDialog.tsx",
-      "sha256": "a130dbc5b9691fb0c5a525a94f207e22c44c3783596645c2e7d825858229ff7a",
-      "bytes": 11233
+      "sha256": "6d1d6750f2344799c691cdc86c4865e3835f4d2be07f406f84865e1e8c20b0b6",
+      "bytes": 11860
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
@@ -17466,8 +17466,8 @@
     },
     {
       "path": "src/ui/layout/CommandPalette.tsx",
-      "sha256": "255f133e48ebdd727a1c990d9f48539b8dc96277babe7be10f1a70785779d280",
-      "bytes": 60404
+      "sha256": "3c2369dac9c99c2a01f22ce19ed9550ba028402ea2cb79d4bddaccec6ca995e0",
+      "bytes": 61014
     },
     {
       "path": "src/ui/layout/CropSessionOptions.tsx",
@@ -18836,8 +18836,8 @@
     },
     {
       "path": "src/ui/panels/properties/vectorSectionCopy.ts",
-      "sha256": "c4df2aced71cb9b0aef5750d9cc05f5aab4b9db381ee789baf8076757b1fe022",
-      "bytes": 4486
+      "sha256": "3c491f90c6ee31a3b0763d65fae891aeccb5b8aca57e513089bf23de85ba953b",
+      "bytes": 4509
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
