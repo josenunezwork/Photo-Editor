@@ -27,6 +27,7 @@ const CANVAS_KEY_LISTENERS: Record<string, string> = {
   'hooks/useCanvasInteraction.ts#onKeyDown': FENCED,
   'hooks/useCanvasKeyboardInteraction.ts#onKeyDownCapture': FENCED,
   'hooks/useCanvasKeyboardInteraction.ts#onKeyDown': FENCED,
+  'hooks/useInlineTextBox.ts#onKeyDown': FENCED,
   'useAdjustmentBeforePeek.ts#down': FENCED,
   'SelectionRefinementMount.tsx#switchView': 'acts only on targets inside #canvas-workspace, which is inert behind the Hub',
   'document-close-review-lazy/useOpenDocumentCloseReview.ts#gesture': 'notes a user gesture so focus is not restored; changes nothing',

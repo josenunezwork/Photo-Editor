@@ -715,10 +715,6 @@ const MenuBarMenu = memo(function MenuBarMenu({
 });
 
 /**
- * The bar's right-hand launchers, on plain props and stable handlers so a
- * document or colour change re-renders none of their tooltips.
- */
-/**
  * Hands focus back to the Search Commands launcher after the palette closes. The focus is for the
  * keyboard, not a request to explain the button: its tooltip stays shut until the person moves the
  * pointer onto it or focus leaves it, so it is not left hanging over the bar after a command runs.
@@ -732,6 +728,10 @@ function wakePaletteLauncherTooltip(event: { currentTarget: HTMLElement }): void
   delete event.currentTarget.dataset.tooltipQuiet;
 }
 
+/**
+ * The bar's right-hand launchers, on plain props and stable handlers so a
+ * document or colour change re-renders none of their tooltips.
+ */
 export const MenuBarLaunchers = memo(function MenuBarLaunchers({
   commandCount, experienceMode, hubOpen, launch, paletteLauncherRef,
 }: {
