@@ -91,6 +91,21 @@ describe('canvas Space ownership', () => {
     expect(ports.spacePressedRef.current).toBe(false);
   });
 
+  it.each(['checkbox', 'radio'])('leaves Space to a focused native %s under the real isEditableTarget', (type) => {
+    const ports = mountKeyboard({ isEditableTarget });
+    const dock = document.createElement('div');
+    dock.id = 'editor-panel-dock';
+    const input = document.createElement('input');
+    input.type = type;
+    dock.append(input);
+    document.body.append(dock);
+    hoverCanvas();
+    clickToFocus(input);
+
+    expect(pressSpace(input).defaultPrevented).toBe(false);
+    expect(ports.setSpacePanning).not.toHaveBeenCalled();
+  });
+
   it('preserves Space activation for an ARIA button', () => {
     const ports = mountKeyboard();
     const control = document.createElement('div');
