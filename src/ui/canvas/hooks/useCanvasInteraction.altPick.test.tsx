@@ -275,6 +275,83 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
     }
   });
 
+  describe('Eyedropper press-and-drag', () => {
+    // Left half of the photo is red, right half blue.
+    function splitCompositor() {
+      const pixels = (x: number, w: number, h: number) => {
+        const data = new Uint8Array(w * h * 4);
+        const rgba = x < 32 ? [0xff, 0, 0, 0xff] : [0, 0, 0xff, 0xff];
+        for (let i = 0; i < w * h; i += 1) data.set(rgba, i * 4);
+        return { width: w, height: h, data };
+      };
+      return {
+        captureCompositeRectSample: vi.fn((_doc: unknown, rect: { x: number; width: number; height: number }) => pixels(rect.x, rect.width, rect.height)),
+        readCompositeRegionPixelsSrgbAsync: vi.fn((_doc: unknown, rect: { x: number; w: number; h: number }) => Promise.resolve(pixels(rect.x, rect.w, rect.h))),
+      } as unknown as Compositor;
+    }
+    async function drag(options: { altKey?: boolean; end: 'pointerup' | 'pointercancel' }) {
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+      const runFrames = async () => {
+        const due = frames.splice(0);
+        for (const cb of due) cb(performance.now());
+        await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      };
+      useEditorStore.setState({
+        resourceBridge: bridgeRecorder(), document: createBlankDocument(64, 64, 'scrub'), activeTool: 'picker', recentColors: [],
+        toolOptions: { ...useEditorStore.getState().toolOptions, pickerTarget: 'foreground' },
+      });
+      const { result, unmount } = renderHook(() => useHarness({ compositor: splitCompositor() }));
+      const loupe = document.createElement('div');
+      loupe.hidden = true;
+      loupe.innerHTML = '<span data-picker-loupe-swatch></span><span data-picker-loupe-hex></span>';
+      result.current.pickerLoupeRef.current = loupe;
+      const altKey = options.altKey ?? false;
+      const target = altKey ? 'backgroundColor' : 'foregroundColor';
+
+      const down = makePointer('pointerdown', 8, 8, { altKey });
+      act(() => result.current.onPointerDown(down));
+      expect(down.currentTarget.setPointerCapture).toHaveBeenCalledWith(11);
+      expect(useEditorStore.getState()[target]).toBe('#ff0000');
+      // Drag into the blue half with the button held: the loupe stays and the colour follows.
+      act(() => result.current.onPointerMove(makePointer('pointermove', 48, 8, { altKey, buttons: 1 })));
+      await runFrames();
+      expect(loupe.hidden).toBe(false);
+      expect(loupe.dataset.pickerLoupe).toBe('#0000ff');
+      expect(useEditorStore.getState()[target]).toBe('#0000ff');
+      expect(useEditorStore.getState().recentColors).toEqual([]);
+      expect(useEditorStore.getState().lastPickedColor).toBeNull();
+
+      const end = { ...makePointer('pointerup', 50, 8, { altKey }), type: options.end };
+      act(() => result.current.endPointer(end));
+      expect(end.currentTarget.releasePointerCapture).toHaveBeenCalledWith(11);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      unmount();
+    }
+
+    it('updates the foreground live and publishes only the released colour', async () => {
+      await drag({ end: 'pointerup' });
+      expect(useEditorStore.getState().foregroundColor).toBe('#0000ff');
+      expect(useEditorStore.getState().recentColors).toEqual(['#0000ff']);
+      expect(useEditorStore.getState().lastPickedColor?.hex).toBe('#0000ff');
+    });
+
+    it('scrubs the background with Alt held', async () => {
+      await drag({ altKey: true, end: 'pointerup' });
+      expect(useEditorStore.getState().backgroundColor).toBe('#0000ff');
+      expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+      expect(useEditorStore.getState().recentColors).toEqual(['#0000ff']);
+    });
+
+    it('a cancelled drag restores the colour and adds nothing to Recent Colours', async () => {
+      await drag({ end: 'pointercancel' });
+      expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+      expect(useEditorStore.getState().recentColors).toEqual([]);
+      expect(useEditorStore.getState().lastPickedColor).toBeNull();
+    });
+  });
+
   it('leaves Quick Mask painting untouched when Alt is held on Brush', () => {
     const bridge = bridgeRecorder();
     const { compositor, captureCompositeRectSample } = compositorStub([0x44, 0xcc, 0x88, 0xff]);

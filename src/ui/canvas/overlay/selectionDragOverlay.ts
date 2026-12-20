@@ -197,6 +197,23 @@ export function drawMarqueeDragOverlay(
   drawPointerSizeReadout(context, clamped.w, clamped.h, pointer, canvasSize);
 }
 
+/**
+ * Whether the pointer sits on the first vertex's close target: within 4
+ * document px or 8 screen px. Same rule as `lassoStartVertexClose`, which
+ * decides the click (document distance <= max(4, 8 / zoom)).
+ */
+function lassoCloseTargetHit(
+  first: PointShape | undefined,
+  cursor: PointShape | undefined | null,
+  toScreen: (point: LocalPoint) => LocalPoint,
+): boolean {
+  if (!first || !cursor) return false;
+  if (Math.hypot(cursor.x - first.x, cursor.y - first.y) <= 4) return true;
+  const a = toScreen(first);
+  const b = toScreen(cursor);
+  return Math.hypot(b.x - a.x, b.y - a.y) <= 8;
+}
+
 export function drawLassoDragOverlay(
   context: CanvasRenderingContext2D,
   options: {
@@ -245,11 +262,12 @@ export function drawLassoDragOverlay(
   context.stroke();
 
   if (mode === 'polygon') {
-    context.fillStyle = '#1f1f22';
+    const canClose = points.length >= 3 && lassoCloseTargetHit(points[0], preview, toScreen);
     context.strokeStyle = '#6da6ff';
     context.lineWidth = 1;
     for (let i = 0; i < points.length; i += 1) {
       const screen = toScreen(points[i]!);
+      context.fillStyle = i === 0 && canClose ? '#3b82f6' : '#1f1f22';
       context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
       context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
     }
@@ -319,8 +337,7 @@ export function drawMagneticLassoDragOverlay(
   const firstAnchor = interaction.anchors[0];
   const canClose = interaction.anchors.length >= 2
     && interaction.cursor
-    && firstAnchor
-    && Math.hypot(interaction.cursor.x - firstAnchor.x, interaction.cursor.y - firstAnchor.y) <= 4;
+    && lassoCloseTargetHit(firstAnchor, interaction.cursor, toScreen);
 
   context.lineWidth = 1;
   interaction.anchors.forEach((point, index) => {
