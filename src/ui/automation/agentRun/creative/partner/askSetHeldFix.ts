@@ -1,0 +1,53 @@
+import type { ProjectHeldPhotoRun } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { clearFixes, recordFixes } from '@/ui/projects/projectMethodFixes';
+
+/**
+ * A held photo kept from Ask's set review is the person fixing it with Ask, as much as Fix with Ask in the editor is:
+ * it is written as that same "fixed with Ask" record in the project's Fix ledger, which the status line, the tile
+ * ("Fixed") and the need-you row all read. Without it the kept photo got a new version but stayed "held" to the
+ * project, so the line said nothing had changed. The record is ids, heads and a time; the saved photo is untouched.
+ */
+export interface AskSetHeldFix {
+  readonly projectId: string;
+  readonly projectCreatedAt: number;
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly decidedAt: number;
+}
+
+type JobsReader = Pick<AutomationJobsDatabase, 'list' | 'listItems'>;
+
+/** The run holding this photo, read before the Keep writes (its head must still be the one the run recorded). */
+export async function readAskSetHeldRun(project: LibraryProject, refId: string, database?: JobsReader): Promise<ProjectHeldPhotoRun | null> {
+  try {
+    const { readProjectHeldPhotoRun } = await import('@/lib/automation/project/jobs/projectMethodCoverage');
+    return await readProjectHeldPhotoRun(project, refId, database ?? await liveJobsReader());
+  } catch {
+    // An unreadable job ledger records nothing: the Keep itself still stands.
+    return null;
+  }
+}
+
+async function liveJobsReader(): Promise<JobsReader> {
+  const [{ automationJobsDatabase }, { useAutomationJobsStore }] = await Promise.all([
+    import('@/lib/automation/project/jobs/database'), import('@/state/automationJobsStore')]);
+  // The page's own job list, as the grid reads it, so a photo is held here exactly when the grid pins it.
+  return { list: async () => ({ jobs: [...useAutomationJobsStore.getState().jobs], corruptCount: 0 }), listItems: id => automationJobsDatabase.listItems(id) };
+}
+
+/** Records the Keep as "fixed with Ask" under the photo's new head. Null when nothing could be written. */
+export function recordAskSetHeldFix(project: Pick<LibraryProject, 'id' | 'createdAt'>, held: ProjectHeldPhotoRun, saved: LibraryDocumentRef,
+  storage?: Pick<Storage, 'getItem' | 'setItem'>, now?: number): AskSetHeldFix | null {
+  const written = recordFixes({ id: project.id, createdAt: project.createdAt },
+    [{ fix: { jobId: held.jobId, ordinal: held.ordinal, kind: 'ask', recordedHead: held.recordedHead }, photo: saved }], storage, now);
+  const record = written?.[0];
+  return record ? { projectId: project.id, projectCreatedAt: project.createdAt, jobId: record.jobId, ordinal: record.ordinal, decidedAt: record.decidedAt } : null;
+}
+
+/** The tile's Undo: removes that record only while it is still this Keep's (a later fix of the photo stays). */
+export function clearAskSetHeldFix(fix: AskSetHeldFix, storage?: Pick<Storage, 'getItem' | 'setItem'>): boolean {
+  return clearFixes({ id: fix.projectId, createdAt: fix.projectCreatedAt }, fix.jobId,
+    [{ ordinal: fix.ordinal, kind: 'ask', decidedAt: fix.decidedAt }], storage);
+}

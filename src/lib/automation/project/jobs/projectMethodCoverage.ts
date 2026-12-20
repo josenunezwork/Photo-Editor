@@ -308,18 +308,18 @@ function itemLookStateRank(
 }
 
 /**
- * Summarizes each project photo's highest-settled look state across saved job ledgers.
- * Photos with no matching job record are absent from the returned map and read as `'none'`.
+ * Visits every saved item of `project`'s method runs with the look-state rank `readProjectPhotoLookStates` gives it.
+ * One walk for both readers below, so "held" means the same photo in the grid and in a fix recorded from Ask.
  */
-export async function readProjectPhotoLookStates(
+async function visitProjectItemRanks(
   project: LibraryProject,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
-  signal?: AbortSignal,
-): Promise<ReadonlyMap<string, ProjectPhotoLookState>> {
+  signal: AbortSignal | undefined,
+  visit: (job: AutomationJobRecord, item: AutomationJobItem, target: ProjectMethodTarget | undefined, rank: number) => void,
+): Promise<void> {
   const photos = projectMethodPhotos(project);
   const refs = new Map(photos.map(ref => [ref.id, ref]));
   const lineageById = new Map(photos.map(ref => [ref.id, readPhotoReplacementLineageState(ref)]));
-  const ranks = new Map<string, number>();
   const jobs = projectMethodJobs((await database.list()).jobs, project);
   const [catalog, parseStoredVersion] = jobs.length > 0
     ? await Promise.all([
@@ -345,11 +345,60 @@ export async function readProjectPhotoLookStates(
       const ref = refs.get(item.documentRefId);
       if (!ref) continue;
       const lineage = lineageById.get(ref.id)!;
-      const rank = itemLookStateRank(item, targets[item.ordinal], ref, active, lineage, unkeptAllowed);
-      if (rank > (ranks.get(ref.id) ?? 0)) ranks.set(ref.id, rank);
+      visit(job, item, targets[item.ordinal], itemLookStateRank(item, targets[item.ordinal], ref, active, lineage, unkeptAllowed));
     }
   }
+}
+
+/**
+ * Summarizes each project photo's highest-settled look state across saved job ledgers.
+ * Photos with no matching job record are absent from the returned map and read as `'none'`.
+ */
+export async function readProjectPhotoLookStates(
+  project: LibraryProject,
+  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
+  signal?: AbortSignal,
+): Promise<ReadonlyMap<string, ProjectPhotoLookState>> {
+  const ranks = new Map<string, number>();
+  await visitProjectItemRanks(project, database, signal, (_job, item, _target, rank) => {
+    if (rank > (ranks.get(item.documentRefId) ?? 0)) ranks.set(item.documentRefId, rank);
+  });
   return new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!]));
+}
+
+/** The run result that holds a photo for the person: the newest run's needs-check item, with the head it recorded. */
+export interface ProjectHeldPhotoRun {
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly recordedHead: { readonly tileDocumentId: string | null; readonly revisionAtAdd: number | null; readonly versionCount: number };
+}
+
+/**
+ * The run that holds `documentRefId` (its look state is `needs-check`), or null when the photo is not held: kept,
+ * ready, untried or unreadable. The recorded head is the one Review's Fix ledger records for that result.
+ */
+export async function readProjectHeldPhotoRun(
+  project: LibraryProject,
+  documentRefId: string,
+  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
+): Promise<ProjectHeldPhotoRun | null> {
+  let best = 0;
+  let held: (ProjectHeldPhotoRun & { readonly createdAt: number }) | null = null;
+  await visitProjectItemRanks(project, database, undefined, (job, item, target, rank) => {
+    if (item.documentRefId !== documentRefId) return;
+    best = Math.max(best, rank);
+    if (rank !== LOOK_STATE_RANK['needs-check'] || (held && held.createdAt >= job.createdAt)) return;
+    const head = item.methodResult?.sourceHead ?? item.methodFailureSourceHead;
+    const recordedHead = head
+      ? { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd, versionCount: head.versionCount }
+      : target?.headTileDocumentId !== undefined
+        ? { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null, versionCount: target.versionCount ?? 0 }
+        : null;
+    if (recordedHead) held = { jobId: job.id, ordinal: item.ordinal, recordedHead, createdAt: job.createdAt };
+  });
+  const found = held as (ProjectHeldPhotoRun & { readonly createdAt: number }) | null;
+  return best === LOOK_STATE_RANK['needs-check'] && found
+    ? { jobId: found.jobId, ordinal: found.ordinal, recordedHead: found.recordedHead } : null;
 }
 
 const CONTENT_DIGEST_HEX = /^[a-f0-9]{64}$/;
