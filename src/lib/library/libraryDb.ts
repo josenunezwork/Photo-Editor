@@ -189,6 +189,13 @@ export class LibraryProjectMissingError extends Error {
     super('This project no longer exists or is in Recently deleted, so the photos were not added.');
   }
 }
+/** Refuses a write or delete of a project row this build cannot read, so a newer version's project is never replaced. */
+export class ProjectFromNewerVersionError extends Error {
+  override readonly name = 'ProjectFromNewerVersionError';
+  constructor() {
+    super('A newer version of GIMPshop saved this project, so this tab cannot change it. Reload the page and try again.');
+  }
+}
 /** Residency cap for the recent-asset side-table. */
 export const MAX_RECENT_ASSETS = 24;
 /** Cap on unpinned auto-retained per-document versions; pinned versions are kept forever. */
@@ -449,6 +456,8 @@ interface ProjectRows {
   projects: LibraryProject[];
   unreadableLinkedProjects?: ReadonlyMap<string, LibraryProject>;
   unreadableLinkedTileIds?: ReadonlySet<string>;
+  /** Ids of project rows this build cannot read (a newer version's format); see `classifyProjectRows`. */
+  foreignProjectIds?: ReadonlySet<string>;
   maintenance: Map<string, TileMaintenanceRecord>;
   corruptMaintenanceCount: number;
 }
@@ -470,9 +479,31 @@ async function loadedProjectRow(tx: IDBTransaction, row: LibraryProject): Promis
   return (await hydrateProjectRows(tx, [row]))[0]!;
 }
 
+/** Adds every string `tileDocumentId` anywhere in `value`, whatever shape a newer format gives it. */
+function addForeignRowTileIds(value: unknown, ids: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) addForeignRowTileIds(item, ids);
+    return;
+  }
+  if (!isRecord(value)) return;
+  for (const [key, field] of Object.entries(value)) {
+    if (key === 'tileDocumentId' && typeof field === 'string') ids.add(field);
+    else if (typeof field === 'object' && field !== null) addForeignRowTileIds(field, ids);
+  }
+}
+
+/**
+ * Sorts the store's rows. A project-shaped row (one with a `documents` array) this build cannot
+ * read, usually one a newer version wrote with a field or enum value this build does not know, is
+ * not in `projects`, but its tile ids go into `unreadableLinkedTileIds` and its id into
+ * `foreignProjectIds`: dropping it silently would let maintenance treat its photos as unreferenced
+ * and delete them, and let a write here replace it.
+ */
 function classifyProjectRows(values: readonly unknown[]): ProjectRows {
   const projects: LibraryProject[] = [];
   const maintenance = new Map<string, TileMaintenanceRecord>();
+  const foreignTileIds = new Set<string>();
+  const foreignProjectIds = new Set<string>();
   let corruptMaintenanceCount = 0;
   for (const value of values) {
     if (isStoredLibraryProject(value)) {
@@ -485,9 +516,17 @@ function classifyProjectRows(values: readonly unknown[]): ProjectRows {
       continue;
     }
     const id = value && typeof value === 'object' ? (value as { id?: unknown }).id : undefined;
-    if (typeof id === 'string' && isReservedLibraryProjectId(id)) corruptMaintenanceCount += 1;
+    if (typeof id !== 'string') continue;
+    if (isReservedLibraryProjectId(id)) {
+      corruptMaintenanceCount += 1;
+      continue;
+    }
+    // Incarnation, cleanup and other companion rows share this store; only a row shaped like a project counts.
+    if (!isRecord(value) || !Array.isArray(value.documents)) continue;
+    foreignProjectIds.add(id);
+    addForeignRowTileIds(value, foreignTileIds);
   }
-  return { projects, maintenance, corruptMaintenanceCount, values };
+  return { projects, maintenance, corruptMaintenanceCount, values, unreadableLinkedTileIds: foreignTileIds, foreignProjectIds };
 }
 
 function requireIdb(operation: string): void {
@@ -524,8 +563,10 @@ const projectWriteRevisions = new WeakMap<IDBRequest<IDBValidKey>, ProjectStorag
 const committedProjectRevisions = new WeakMap<LibraryProject, ProjectStorageIdentity>();
 
 /** Project rows write and remove their companion records atomically. Other records pass straight through. */
-function projectRowStore(tx: IDBTransaction, store: IDBObjectStore, projects: readonly LibraryProject[], blocked: ReadonlyMap<string, LibraryProject>): IDBObjectStore {
+function projectRowStore(tx: IDBTransaction, store: IDBObjectStore, projects: readonly LibraryProject[], blocked: ReadonlyMap<string, LibraryProject>,
+  foreign: ReadonlySet<string> = new Set()): IDBObjectStore {
   const write = (method: 'put' | 'add') => (value: unknown, key?: IDBValidKey): IDBRequest<IDBValidKey> => {
+    if (isRecord(value) && typeof value.id === 'string' && foreign.has(value.id)) throw new ProjectFromNewerVersionError();
     if (isRecord(value) && typeof value.id === 'string' && blocked.has(value.id)) throw new ProjectFileHandlesCorruptError();
     if (!isLibraryProject(value)) {
       if (isStoredLibraryProject(value)) throw new ProjectFileHandlesCorruptError();
@@ -538,6 +579,7 @@ function projectRowStore(tx: IDBTransaction, store: IDBObjectStore, projects: re
     return request;
   };
   const remove = (key: IDBValidKey | IDBKeyRange): IDBRequest<undefined> => {
+    if (typeof key === 'string' && foreign.has(key)) throw new ProjectFromNewerVersionError();
     if (typeof key === 'string' && !isReservedLibraryProjectId(key)) {
       deleteProjectThumbnails(tx, key);
       deleteProjectFileHandles(tx, key);
@@ -604,7 +646,7 @@ async function scannedProjectRows(tx: IDBTransaction, values: readonly unknown[]
 ): Promise<{ rows: ProjectRows; unreadable: Map<string, LibraryProject> }> {
   const rows = classifyProjectRows(values);
   const unreadable = new Map<string, LibraryProject>();
-  const unreadableTileIds = new Set<string>();
+  const unreadableTileIds = new Set(rows.unreadableLinkedTileIds);
   rows.projects = await hydrateProjectRows(tx, rows.projects, row => {
     const withoutLinks = projectWithoutReadableLinks(row);
     unreadable.set(row.id, withoutLinks);
@@ -687,7 +729,7 @@ async function transactProjectRows<T>(
       rows.creativeExamples = creativeValues;
       rows.creativeContinuity = continuityValues;
     }
-    const result = work(rows, projectRowStore(tx, store, rows.projects, unreadable), tx);
+    const result = work(rows, projectRowStore(tx, store, rows.projects, unreadable, rows.foreignProjectIds), tx);
     if (deleteCreativeProjectId !== undefined && companions && continuity) {
       companions.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
         ...(isRecord(priorLifecycle) && priorLifecycle.memoryClosed === true ? { memoryClosed: true } : {}) });
@@ -1129,7 +1171,7 @@ export async function mutateProject(
 /** Reserves a tile id before any bytes are written to the separate tile DB. */
 export async function reserveTileProvisioning(tileDocumentId: string, now = Date.now()): Promise<void> {
   await withTileIntegrityLock(() => transactTileProvisioning((rows, store) => {
-    if (collectProjectsTileIds(rows.projects).has(tileDocumentId)) {
+    if (collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds).has(tileDocumentId)) {
       throw new Error(`Tile snapshot "${tileDocumentId}" is already referenced and immutable; cannot provision it again.`);
     }
     const existing = rows.maintenance.get(tileDocumentId);
@@ -1162,7 +1204,7 @@ export async function reserveFreshTileProvisioningV1(tileDocumentId: string, now
 /** Reserves the original and result against the same set of durable references. */
 export async function reserveFreshTileProvisioningBatch(tileDocumentIds: readonly string[], now = Date.now()): Promise<readonly number[]> {
   return withTileIntegrityLock(() => transactTileProvisioning((rows, store) => {
-    const referenced = collectProjectsTileIds(rows.projects);
+    const referenced = collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds);
     const maintenanceIds = new Set(rows.values.flatMap(value => isRecord(value) ? [value.id] : []));
     if (new Set(tileDocumentIds).size !== tileDocumentIds.length
       || tileDocumentIds.some(id => referenced.has(id) || maintenanceIds.has(tileMaintenanceId(id)))) {
@@ -1183,7 +1225,7 @@ export async function cancelFreshTileProvisioningV1(tileDocumentId: string, fenc
   return withTileIntegrityLock(() => transactTileProvisioning((rows, store) => {
     const row = rows.maintenance.get(tileDocumentId);
     if (!row || row.fence !== fence || row.phase !== 'provisioning' || row.reason !== 'snapshot-provision'
-      || collectProjectsTileIds(rows.projects).has(tileDocumentId)) return false;
+      || collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds).has(tileDocumentId)) return false;
     store.delete(row.id);
     return true;
   }));
@@ -1195,7 +1237,7 @@ export async function claimFreshTileDeletionV1(tileDocumentId: string, fence: nu
   return withTileIntegrityLock(() => transactTileProvisioning((rows, store) => {
     const record = rows.maintenance.get(tileDocumentId);
     if (!leaseOwner || !record || record.fence !== fence || record.phase !== 'provisioning' || record.reason !== 'snapshot-provision'
-      || collectProjectsTileIds(rows.projects).has(tileDocumentId)) return null;
+      || collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds).has(tileDocumentId)) return null;
     const next: TileMaintenanceRecord = { ...record, phase: 'deleting', updatedAt: now,
       fence: record.fence + 1, leaseOwner, expiresAt: now + TILE_DELETE_LEASE_MS };
     store.put(next);
@@ -1527,7 +1569,7 @@ export async function mutateProjectTileReferences(
         // The transform ran on `project`; the scan's copy of the same row gives way to it.
         rows.projects = rows.projects.map((candidate) => (candidate.id === projectId ? project : candidate));
         return commit(project, planned, rows.maintenance, staleTileMaintenanceIds(values, planned.afterIds),
-          projectRowStore(tx, store, rows.projects, unreadable), tx, rows);
+          projectRowStore(tx, store, rows.projects, unreadable, rows.foreignProjectIds), tx, rows);
       }
       const staleIds = (await tileMaintenanceKeys(store)).filter((key) => planned.afterIds.has(key.slice(TILE_MAINTENANCE_ID_PREFIX.length)));
       const stale = new Set(staleIds);

@@ -8,6 +8,7 @@ import { startProjectTabPresence } from './lib/library/libraryNotifications';
 import { consumeEngineOfferFromLocation } from './lib/shell/engineOffer';
 import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';
+import { isRetiredOfflineCacheName } from './lib/hosted/retiredOfflineCaches';
 import { bootPlatformHost } from './lib/platform/host/platformHost';
 import { startDesktopFileOpen } from './lib/platform/desktopFileOpen';
 import {
@@ -59,7 +60,7 @@ if (import.meta.env.PROD && hostedAccessEnabled) {
   }
   if ('caches' in window) {
     void window.caches.keys().then((keys) => (
-      Promise.all(keys.filter((key) => key.startsWith('gimpshop-')).map((key) => window.caches.delete(key)))
+      Promise.all(keys.filter(isRetiredOfflineCacheName).map((key) => window.caches.delete(key)))
     )).catch(() => {
       /* retiring an older offline build is best-effort; a hosted lease never depends on it */
     });

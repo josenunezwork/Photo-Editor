@@ -13,7 +13,7 @@ import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS, automationDesignerLoopTaskPackComm
 import { AUTOMATION_LLM_TOOL_MANIFEST, automationLlmPrompt } from '@/lib/automation/recipe/llmToolManifest';
 import { automationRecipeJson, automationRecipeMarkdown } from '@/lib/automation/recipe/recipeMarkdown';
 import { automationRecipeStats, automationRecipeStepLabel } from '@/lib/automation/recipe/recipeStats';
-import { CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, loadCustomAutomationRecipes, persistCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
+import { CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, loadCustomAutomationRecipes, persistCustomAutomationRecipesResult } from '@/lib/automation/recipe/recipeStorage';
 import { type AutomationDesignerLoopTaskPack, type AutomationRecipe, type AutomationRecipeVariables } from '@/lib/automation/recipe/recipeTypes';
 import { automationRecipeWithUniqueId, parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import { automationRecipeDefaultVariables, automationRecipeParameterIds, parseAutomationVariablesJson, parseAutomationVariantQueueJson } from '@/lib/automation/recipe/recipeVariables';
@@ -94,7 +94,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LAYER_PROGRAM_RUN_FAILURE, LOCAL_METHOD_RUN_FAILURE, MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
+import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LAYER_PROGRAM_RUN_FAILURE, LOCAL_METHOD_RUN_FAILURE, MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, customRecipeStorageFailure, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
@@ -1418,7 +1418,12 @@ export function AutomationPanel() {
       const recipe = automationRecipeWithUniqueId(validation.recipe, recipes);
       const nextCustomRecipes = [...customRecipes, recipe];
 
-      persistCustomAutomationRecipes(nextCustomRecipes);
+      if (persistCustomAutomationRecipesResult(nextCustomRecipes).status !== 'saved') {
+        const message = customRecipeStorageFailure('save', recipe.name);
+        setAgentCommandErrors([message]);
+        actions?.showToast(message, 'error');
+        return;
+      }
       setCustomRecipes(nextCustomRecipes);
       setSelectedRecipeId(recipe.id);
       setAgentCommandResult(agentCommandResultText({ imported: recipe, ok: true }));
@@ -1431,7 +1436,12 @@ export function AutomationPanel() {
       const deleted = nextCustomRecipes.length !== customRecipes.length;
 
       if (deleted) {
-        persistCustomAutomationRecipes(nextCustomRecipes);
+        if (persistCustomAutomationRecipesResult(nextCustomRecipes).status !== 'saved') {
+          const message = customRecipeStorageFailure('delete', customRecipes.find((recipe) => recipe.id === command.id)?.name ?? command.id);
+          setAgentCommandErrors([message]);
+          actions?.showToast(message, 'error');
+          return;
+        }
         setCustomRecipes(nextCustomRecipes);
         if (selectedRecipeId === command.id) {
           setSelectedRecipeId(BUILT_IN_AUTOMATION_RECIPES[0]?.id ?? nextCustomRecipes[0]?.id ?? '');
@@ -2055,7 +2065,12 @@ export function AutomationPanel() {
     const recipe = automationRecipeWithUniqueId(parsed.recipe, recipes);
     const nextCustomRecipes = [...customRecipes, recipe];
 
-    persistCustomAutomationRecipes(nextCustomRecipes);
+    if (persistCustomAutomationRecipesResult(nextCustomRecipes).status !== 'saved') {
+      const message = customRecipeStorageFailure('save', recipe.name);
+      setImportErrors([message]);
+      actions?.showToast(message, 'error');
+      return;
+    }
     setCustomRecipes(nextCustomRecipes);
     setSelectedRecipeId(recipe.id);
     setImportText('');
@@ -2069,7 +2084,10 @@ export function AutomationPanel() {
 
     const nextCustomRecipes = customRecipes.filter((recipe) => recipe.id !== selectedRecipe.id);
 
-    persistCustomAutomationRecipes(nextCustomRecipes);
+    if (persistCustomAutomationRecipesResult(nextCustomRecipes).status !== 'saved') {
+      actions?.showToast(customRecipeStorageFailure('delete', selectedRecipe.name), 'error');
+      return;
+    }
     setCustomRecipes(nextCustomRecipes);
     setSelectedRecipeId(BUILT_IN_AUTOMATION_RECIPES[0]?.id ?? nextCustomRecipes[0]?.id ?? '');
     actions?.showToast('Deleted ' + selectedRecipe.name, 'success');

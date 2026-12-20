@@ -32,3 +32,8 @@ export const AUTOMATION_FAILURE_COPY = {
   mockCheck: 'The test request couldn’t finish. Check the selected photo and try again.',
   brief: 'The brief couldn’t be read. Your text is still here. Fix it or start from the example.',
 } as const;
+
+/** Shown instead of Saved or Deleted when the browser refused to store the custom recipe list. */
+export function customRecipeStorageFailure(action: 'save' | 'delete', name: string): string {
+  return `Couldn’t ${action} “${name}”. The browser refused to store the change, so storage may be full or turned off. Free some space, then try again.`;
+}

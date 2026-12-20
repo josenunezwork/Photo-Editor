@@ -12,7 +12,7 @@ import { useEffect, useRef } from 'react';
 import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
 import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS, automationDesignerLoopTaskPackCommandJson } from '@/lib/automation/recipe/designerLoopTaskPacks';
 import { AUTOMATION_LLM_TOOL_MANIFEST, automationLlmPrompt } from '@/lib/automation/recipe/llmToolManifest';
-import { loadCustomAutomationRecipes, persistCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
+import { loadCustomAutomationRecipes, persistCustomAutomationRecipesResult } from '@/lib/automation/recipe/recipeStorage';
 import { type AutomationDesignerLoopTaskPack, type AutomationRecipe, type AutomationRecipeVariables, type AutomationValidationResult, type AutomationVariantJob } from '@/lib/automation/recipe/recipeTypes';
 import { automationRecipeWithUniqueId, parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import {
@@ -691,7 +691,9 @@ function createAutomationBridgeInstance({
         return { deleted: false, ok: true };
       }
 
-      persistCustomAutomationRecipes(nextCustomRecipes);
+      if (persistCustomAutomationRecipesResult(nextCustomRecipes).status !== 'saved') {
+        return { deleted: false, ok: false };
+      }
 
       return { deleted: true, ok: true };
     },
@@ -765,7 +767,10 @@ function createAutomationBridgeInstance({
       const recipe = automationRecipeWithUniqueId(parsed.recipe, [...BUILT_IN_AUTOMATION_RECIPES, ...customRecipes]);
       const nextCustomRecipes = [...customRecipes, recipe];
 
-      persistCustomAutomationRecipes(nextCustomRecipes);
+      if (persistCustomAutomationRecipesResult(nextCustomRecipes).status !== 'saved') {
+        // Inline rather than from automationPanelCopy, which would pull the panel chunk into the bridge.
+        return { errors: [`Couldn’t save “${recipe.name}”. The browser refused to store the change, so storage may be full or turned off.`], ok: false };
+      }
 
       return { ok: true, recipe: cloneRecipe(recipe) };
     },
