@@ -32,6 +32,11 @@ export interface FillBarProps {
   negativeTint?: string;
   /** Draw the marker and the zero tick on whole pixels, as crisp lines (bipolar bars). */
   snapMarks?: boolean;
+  /**
+   * Units the typed entry uses per stored unit, so the field takes back what the bar shows: 100 for a 0..1 value
+   * shown as a percent, where typing 50 or 50% stores 0.5. Default 1.
+   */
+  displayScale?: number;
 }
 
 function snapTo(value: number, min: number, max: number, grid: number): number {
@@ -45,7 +50,7 @@ function snapTo(value: number, min: number, max: number, grid: number): number {
  * relative to where it started (no jump), click without dragging to type, double-click to reset. A range that straddles
  * zero fills from zero. Shift snaps to ten steps, Alt moves ten times finer.
  */
-export function FillBar({ label, value, min, max, step, defaultValue, createGesture, onChange, suffix = '', format, disabled = false, className, tint: tintColour, negativeTint, snapMarks = false }: FillBarProps) {
+export function FillBar({ label, value, min, max, step, defaultValue, createGesture, onChange, suffix = '', format, disabled = false, className, tint: tintColour, negativeTint, snapMarks = false, displayScale = 1 }: FillBarProps) {
   const reduced = usePrefersReducedMotion();
   const barRef = useRef<HTMLDivElement>(null);
   const shimmerRef = useRef<HTMLDivElement>(null);
@@ -66,6 +71,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
   const origin = min < 0 && max > 0 ? 0 : min;
   const originFraction = span > 0 ? (origin - min) / span : 0;
   const formatted = format ? format(value) : formatNumber(value, step) + suffix;
+  const draftText = () => formatNumber(Number((value * displayScale).toFixed(6)), step * displayScale);
   const positive = origin < max ? clampFinite((value - origin) / (max - origin), 0, 1) : 0;
   const negative = origin > min ? clampFinite((origin - value) / (origin - min), 0, 1) : 0;
 
@@ -109,7 +115,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
       if (cancel) current.handle.cancel();
       else if (current.handle.commit()) shimmer();
     } else if (!cancel) {
-      setDraft(formatNumber(value, step));
+      setDraft(draftText());
       setEditing(true);
     }
   };
@@ -158,7 +164,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
     if (disabled || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      setDraft(formatNumber(value, step));
+      setDraft(draftText());
       setEditing(true);
       return;
     }
@@ -178,7 +184,9 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
   const commitDraft = () => {
     setEditing(false);
     if (discard.current) { discard.current = false; return; }
-    const typed = evaluateNumberExpression(draft, value);
+    const text = displayScale === 100 ? draft.trim().replace(/%$/, '') : draft;
+    const shown = evaluateNumberExpression(text, value * displayScale);
+    const typed = shown === null ? null : shown / displayScale;
     if (typed !== null && Number.isFinite(typed)) applyOnce(snapTo(clampFinite(typed, min, max), min, max, step / 1000));
   };
 

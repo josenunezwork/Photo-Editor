@@ -358,7 +358,7 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
     case 'fill': {
       const { spec } = item;
       return <FillBar createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
-        format={item.percent ? percentText : undefined} max={spec.max} min={spec.min} step={spec.step} suffix={suffix(spec)}
+        displayScale={item.percent ? 100 : undefined} format={item.percent ? percentText : undefined} max={spec.max} min={spec.min} step={spec.step} suffix={suffix(spec)}
         tint={item.tint} value={num(spec)} />;
     }
     case 'bipolar': {

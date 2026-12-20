@@ -62,6 +62,38 @@ describe('FillBar', () => {
     expect(plain.bar.getAttribute('aria-valuetext')).toBe('0.5 px');
   });
 
+  it('types a percent bar in the percent it shows: seeds 50, takes 25, 75% and +10, and stores the 0..1 value', () => {
+    const { bar, log } = setup({ min: 0, max: 1, step: 0.01, value: 0.5, displayScale: 100, format: v => `${String(Math.round(v * 100))}%` });
+    const type = (text: string) => {
+      fireEvent.keyDown(bar, { key: 'Enter' });
+      const input = screen.getByRole('textbox', { name: 'Strength value' }) as HTMLInputElement;
+      const seeded = input.value;
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      return seeded;
+    };
+    expect(type('25')).toBe('50');
+    type('75%');
+    type('+10');
+    type('250');
+    expect(log.previews).toEqual([0.25, 0.75, 0.6, 1]);
+    expect(log.commits).toBe(4);
+  });
+
+  it('keeps typing on a bar without a display scale as it was: the raw value, a stray % discarded', () => {
+    const { bar, log } = setup({ min: 0, max: 1, step: 0.01, value: 0.5, suffix: ' px' });
+    fireEvent.keyDown(bar, { key: 'Enter' });
+    const input = screen.getByRole('textbox', { name: 'Strength value' }) as HTMLInputElement;
+    expect(input.value).toBe('0.5');
+    fireEvent.change(input, { target: { value: '0.3' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(bar, { key: 'Enter' });
+    const again = screen.getByRole('textbox', { name: 'Strength value' });
+    fireEvent.change(again, { target: { value: '20%' } });
+    fireEvent.keyDown(again, { key: 'Enter' });
+    expect(log.previews).toEqual([0.3]);
+  });
+
   it('steps with the arrows, pages by ten, jumps with Home and End, and clamps', () => {
     const { bar, log } = setup({ value: 99 });
     fireEvent.keyDown(bar, { key: 'ArrowUp' });
