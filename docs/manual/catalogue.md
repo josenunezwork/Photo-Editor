@@ -291,15 +291,22 @@ Four local commands inspect a finished release:
 # Build review.html and review.json inside a flat or --recursive release folder
 npm run catalogue:review -- --release "$BATCH_WORK/release"
 
-# Count each held photo once by the last stage that held it (flat release)
+# Count each held photo once by the last stage that held it (flat or --recursive release)
 npm run catalogue:holds -- --report "$BATCH_WORK/release"
 
 # Compare two flat releases by original source byte hash
 npm run catalogue:compare -- --a "$BATCH_WORK/release-a" --b "$BATCH_WORK/release-b"
 
-# Audit margins, backdrop and route splits across released images
+# Audit margins, backdrop and route splits across released images (add --fail-on-drift for exit 2 on drift)
 npm run catalogue:drift -- --release "$BATCH_WORK/release"
 ```
+
+`catalogue:holds` accepts a flat `report.json`, a recursive `release-tree.json`, or a release
+folder (aggregating across `folders[].report` with folder-prefixed photo paths when
+`release-tree.json` is present). `catalogue:drift` exits `0` after printing the JSON receipt and
+summary table unless `--fail-on-drift` is passed, in which case it exits `2` when any per-row
+flag, route split, backdrop drift against the Look, unreadable image output, or changed sidecar
+is found (and `1` on usage or read errors).
 
 ## Prepare from existing listings
 
