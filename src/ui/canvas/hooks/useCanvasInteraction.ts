@@ -1143,6 +1143,7 @@ interface LayerSessionIdentity {
   readonly backupId: string;
   readonly width: number;
   readonly height: number;
+  readonly sourceSnapshot?: { dispose(): void } | null;
   smoother?: StrokeSmoother;
   lastRaw?: BrushSample;
 }
@@ -1364,10 +1365,18 @@ function createLayerSessionMachine<
     getTarget: () => DrawableTarget | null,
     ports: FinishPorts,
     pointerId: number,
-  ): void => {
+  ): boolean => {
     const session = sessionRef.current;
     const target = getTarget();
-    if (!session || !target || !matchesIdentity(session, target, pointerId)) return;
+    if (!session || session.pointerId !== pointerId) return false;
+    if (!target || !matchesIdentity(session, target, pointerId)) {
+      const bridge = useEditorStore.getState().resourceBridge;
+      bridge?.restoreLayer(session.backupId, session.layerId);
+      session.sourceSnapshot?.dispose();
+      bridge?.disposeBackup(session.backupId);
+      sessionRef.current = null;
+      return true;
+    }
 
     if (definition.motion.kind === 'smoothed') {
       if (!session.smoother || !session.lastRaw) throw new Error('Smoothed session state is unavailable.');
@@ -1376,6 +1385,7 @@ function createLayerSessionMachine<
     }
     const plan = definition.planFinish(ports, session, target);
     settle(sessionRef, ports, session, target, plan);
+    return false;
   };
 
   return { begin, continue: continueSession, finish } as const;
@@ -8006,10 +8016,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
         healing.dabs.release(complete);
       }
-      finishClone(event.pointerId);
-      finishConvolve(event.pointerId);
-      finishSmudge(event.pointerId);
-      finishLiquify(event.pointerId);
+      if (finishClone(event.pointerId)) dirtyRef.current = true;
+      if (finishConvolve(event.pointerId)) dirtyRef.current = true;
+      if (finishSmudge(event.pointerId)) dirtyRef.current = true;
+      if (finishLiquify(event.pointerId)) dirtyRef.current = true;
     }
 
     const move = moveRef.current;

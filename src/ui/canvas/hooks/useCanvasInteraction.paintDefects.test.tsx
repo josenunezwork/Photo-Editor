@@ -930,7 +930,7 @@ describe('real defects exposed by behaviour tests', () => {
   // Clone stroke is down leaves `cloneRef.current` non-null forever, leaves cloned pixels
   // stranded on the layer with no History entry, leaks backup and sourceSnapshot, and causes
   // `onPointerDown` (line 6421) to block future strokes from any other pointerId.
-  it.fails('rolls back, disposes backup/snapshot, and clears cloneRef when a layer is locked mid-Clone-stroke', () => {
+  it('rolls back, disposes backup/snapshot, and clears cloneRef when a layer is locked mid-Clone-stroke', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
     env.fillLayer(layer.id, [0, 0, 0, 255]);
