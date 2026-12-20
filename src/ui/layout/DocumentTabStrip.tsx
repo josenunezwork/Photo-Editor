@@ -240,7 +240,15 @@ export function DocumentTabStrip() {
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (transitionBusy || !actions || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+      // Arrow keys belong to the strip: one the strip does not use (Up, Down,
+      // Shift+arrow) would otherwise reach the canvas and nudge the layer.
+      if (event.key.startsWith('Arrow')) {
+        event.preventDefault();
+      }
+      if (transitionBusy || !actions || event.shiftKey) {
         return;
       }
 
@@ -371,6 +379,10 @@ export function DocumentTabStrip() {
                     event.preventDefault();
                     if (actions) void runStripOperation(() => recovery.run('close', tab.id, (observer) => actions.closeDocumentTab(tab.id, observer)), event.currentTarget);
                   }
+                }}
+                onMouseDown={(event) => {
+                  // A middle press closes on release; without this the browser starts autoscroll first.
+                  if (event.button === 1) event.preventDefault();
                 }}
                 onClick={(event) => {
                   if (actions) void runStripOperation(() => recovery.run('switch', tab.id, (observer) => actions.switchDocumentTab(tab.id, observer)), event.currentTarget);

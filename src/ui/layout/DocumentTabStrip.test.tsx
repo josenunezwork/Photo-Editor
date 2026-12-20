@@ -746,4 +746,45 @@ describe('DocumentTabStrip', () => {
       expect(nav.getAttribute('data-document-tab-strip')).toBe('true');
     });
   });
+
+  describe('keys and presses that belong to the tab, not the canvas', () => {
+    it('keeps up, down and Shift+arrow keys on a focused tab away from the canvas nudge', async () => {
+      const actions = makeActions();
+      renderStrip(actions);
+      const first = await screen.findByRole('tab', { name: 'First draft' });
+      first.focus();
+      // The canvas nudge listens on window and bails on defaultPrevented.
+      const reached: string[] = [];
+      const canvasNudge = (event: KeyboardEvent) => { if (!event.defaultPrevented) reached.push(event.key + (event.shiftKey ? '+shift' : '')); };
+      window.addEventListener('keydown', canvasNudge);
+      try {
+        for (const init of [
+          { key: 'ArrowUp' }, { key: 'ArrowDown' },
+          { key: 'ArrowLeft', shiftKey: true }, { key: 'ArrowRight', shiftKey: true },
+          { key: 'ArrowUp', shiftKey: true }, { key: 'ArrowDown', shiftKey: true },
+        ]) {
+          expect(fireEvent.keyDown(first, init)).toBe(false);
+        }
+        // A chord stays with the app, and Space still hands off to canvas panning.
+        fireEvent.keyDown(first, { key: 'ArrowUp', metaKey: true });
+        expect(fireEvent.keyDown(first, { key: ' ' })).toBe(true);
+      } finally {
+        window.removeEventListener('keydown', canvasNudge);
+      }
+      expect(reached).toEqual(['ArrowUp', ' ']);
+      expect(actions.switchDocumentTab).not.toHaveBeenCalled();
+      expect(actions.closeDocumentTab).not.toHaveBeenCalled();
+    });
+
+    it('stops middle-press autoscroll on a tab and still closes it on release', async () => {
+      const actions = makeActions();
+      renderStrip(actions);
+      const second = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
+      expect(fireEvent.mouseDown(second, { button: 1 })).toBe(false);
+      // A primary press keeps its default so focus and click behave as before.
+      expect(fireEvent.mouseDown(second, { button: 0 })).toBe(true);
+      fireEvent(second, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
+      await waitFor(() => expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-b', undefined));
+    });
+  });
 });
