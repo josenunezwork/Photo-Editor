@@ -46,8 +46,13 @@ function meanNorm(bins: Uint32Array, total: number): number {
 
 function channelStretch(bins: Uint32Array, total: number, clip: number, neutralizeMid: boolean): LevelsChannelState {
   const n = bins.length;
-  const lowInput = clipPoint(bins, total, clip, false) / (n - 1);
-  const highInput = Math.max(lowInput + 0.01, clipPoint(bins, total, clip, true) / (n - 1));
+  const clipLow = clipPoint(bins, total, clip, false) / (n - 1);
+  const clipHigh = clipPoint(bins, total, clip, true) / (n - 1);
+  // Keep highInput inside [0, 1]: pulling lowInput down when the 0.01 minimum span would overshoot 1
+  // prevents pure-white histograms from producing highInput=1.01 and mapping white to black.
+  const rawHigh = Math.max(clipLow + 0.01, clipHigh);
+  const highInput = Math.min(1, rawHigh);
+  const lowInput = rawHigh > 1 ? Math.max(0, highInput - 0.01) : clipLow;
   let gamma = 1;
 
   if (neutralizeMid && total > 0) {
