@@ -94,7 +94,7 @@ export interface PaletteLauncherMeta {
   tooltip: string;
 }
 
-const WORD_BOUNDARY_CHARS = new Set([' ', '-', '_', '/', '.', '(', '+', '&', ':']);
+const WORD_BOUNDARY_CHARS = new Set([' ', '-', '–', '—', '_', '/', '.', '(', '+', '&', ':']);
 
 function mergeRanges(indices: readonly number[]): MatchRange[] {
   const ranges: Array<[number, number]> = [];

@@ -264,7 +264,7 @@ describe('CommandPalette execution and recent-command hygiene', () => {
 });
 
 describe('command search with odd characters, Unicode punctuation, and size boundaries', () => {
-  it.fails(
+  it(
     'matches "Dither (Floyd–Steinberg)" for "dither steinberg" across the en-dash boundary (commandPaletteCore.ts:98)',
     () => {
       // Defect: commandPaletteCore.ts:98 lists ASCII '-' in WORD_BOUNDARY_CHARS, but omits
