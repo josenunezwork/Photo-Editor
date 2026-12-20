@@ -22,6 +22,8 @@ export function insertionIndexAboveClippingRun(
   const activeIndex = layers.findIndex((layer) => layer.id === activeLayerId);
   if (activeIndex < 0) return layers.length;
   const active = layers[activeIndex];
+  // A layer made while a group is active goes to the top of that group, above every child and nested subtree.
+  if (active && active.id === destinationParentId) return lastDescendantIndex(layers, active.id, activeIndex) + 1;
   if (!active || active.parentId !== destinationParentId) return activeIndex + 1;
 
   const siblings = layers.flatMap((layer, index) => layer.parentId === destinationParentId ? [{ layer, index }] : []);
@@ -42,6 +44,21 @@ export function insertionIndexAboveClippingRun(
     if (parentId !== destinationParentId) return index;
   }
   return layers.length;
+}
+
+function lastDescendantIndex(layers: readonly Layer[], groupId: string, groupIndex: number): number {
+  const byId = new Map(layers.map((layer) => [layer.id, layer]));
+  let last = groupIndex;
+  for (let index = 0; index < layers.length; index += 1) {
+    let parentId = layers[index]?.parentId ?? null;
+    const seen = new Set<string>();
+    while (parentId !== null && parentId !== groupId && !seen.has(parentId)) {
+      seen.add(parentId);
+      parentId = byId.get(parentId)?.parentId ?? null;
+    }
+    if (parentId === groupId) last = Math.max(last, index);
+  }
+  return last;
 }
 
 export function layerCanBeClippingBase(layer: Pick<Layer, 'type'>): boolean {
