@@ -38,9 +38,39 @@ export interface FolderWriteOptions {
 }
 
 const MAX_NAME_BYTES = 255;
+const UTF8_ENCODER = new TextEncoder();
 // C0 controls, DEL and C1 controls.
 // eslint-disable-next-line no-control-regex -- control characters are exactly what this rejects.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/u;
+
+function utf8ByteLength(value: string): number {
+  return UTF8_ENCODER.encode(value).length;
+}
+
+/** Trims `value` on Unicode code-point boundaries so its UTF-8 encoding fits within `maxBytes`. */
+function trimUtf8Bytes(value: string, maxBytes: number): string {
+  if (maxBytes <= 0) return '';
+  if (utf8ByteLength(value) <= maxBytes) return value;
+  let bytes = 0;
+  let end = 0;
+  for (const char of value) {
+    const charBytes = utf8ByteLength(char);
+    if (bytes + charBytes > maxBytes) break;
+    bytes += charBytes;
+    end += char.length;
+  }
+  return value.slice(0, end);
+}
+
+/** Keeps de-collided `${stem} (${suffix})${extension}` within MAX_NAME_BYTES on UTF-8 boundaries. */
+function keepBothCandidateName(plannedName: string, stem: string, extension: string, suffix: number): string {
+  const tag = ` (${suffix.toString()})`;
+  const maxStemBytes = MAX_NAME_BYTES - utf8ByteLength(tag) - utf8ByteLength(extension);
+  if (maxStemBytes >= 0) {
+    return `${trimUtf8Bytes(stem, maxStemBytes)}${tag}${extension}`;
+  }
+  return `${trimUtf8Bytes(plannedName, MAX_NAME_BYTES - utf8ByteLength(tag))}${tag}`;
+}
 
 /** The planners' own key, so a planned name and a name found in the folder compare the same way. */
 export const folderNameKey = exportNameKey;
@@ -50,7 +80,7 @@ export function isValidFolderFileName(name: string): boolean {
   if (name.length === 0 || name === '.' || name === '..') return false;
   if (name.includes('/') || name.includes('\\')) return false;
   if (CONTROL_CHARACTER.test(name)) return false;
-  return new TextEncoder().encode(name).length <= MAX_NAME_BYTES;
+  return utf8ByteLength(name) <= MAX_NAME_BYTES;
 }
 
 // A variable, so the `mode` field the DOM typings may lack passes as in delivery.
@@ -165,7 +195,7 @@ async function writeKeepBoth(
       if (outcome === 'written') return { status: 'written', name };
       if (outcome === 'stopped') return { status: 'stopped' };
     }
-    name = `${stem} (${suffix})${extension}`;
+    name = keepBothCandidateName(plannedName, stem, extension, suffix);
   }
   return { status: 'stopped' };
 }

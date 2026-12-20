@@ -103,6 +103,28 @@ function collapsedForwardDeletion(before: TextInputBeforeInput, afterValue: stri
   return { start: caret, end: before.value.length - retainedSuffix.length, insert: '' };
 }
 
+function collapsedEntireSoftLineDeletion(
+  before: TextInputBeforeInput,
+  afterValue: string,
+  selectionAfter: TextInputSelection,
+): TextSplice | null {
+  const caret = before.selection.start;
+  if (
+    before.selection.start !== before.selection.end
+    || selectionAfter.start !== selectionAfter.end
+    || afterValue.length > before.value.length
+  ) {
+    return null;
+  }
+  const start = selectionAfter.start;
+  const end = before.value.length - (afterValue.length - selectionAfter.end);
+  if (start > caret || end < caret) return null;
+  const prefix = before.value.slice(0, start);
+  const suffix = before.value.slice(end);
+  if (!afterValue.startsWith(prefix) || !afterValue.endsWith(suffix)) return null;
+  return { start, end, insert: '' };
+}
+
 function hasGraphemeRange(value: string, start: number, end: number): boolean {
   const boundaries = new Set(graphemeStarts(value));
   boundaries.add(value.length);
@@ -147,6 +169,8 @@ export function deriveTextInputSplice(before: TextInputBeforeInput, afterValue: 
       splice = collapsedBackwardDeletion(before, afterValue);
     } else if (before.inputType.endsWith('Forward')) {
       splice = collapsedForwardDeletion(before, afterValue);
+    } else if (before.inputType === 'deleteEntireSoftLine') {
+      splice = collapsedEntireSoftLineDeletion(before, afterValue, selectionAfter);
     }
   } else {
     return { ok: false, reason: 'unsupported-input-type', restoreSelection: before.selection, restoreValue: before.value };

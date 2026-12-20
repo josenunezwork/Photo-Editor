@@ -205,3 +205,19 @@ it('fits a prepared result that raw-byte accounting would refuse', async () => {
   expect(await s.database.stageNextMethodItem(claim.job.id, claim.fence, record, claim.job.plan)).toMatchObject({ status: 'updated' });
   expect(await storedTotal(s)).toBe(LIMIT);
 });
+
+it('refuses by one byte over the 4 GB limit without altering the stored total or item state', async () => {
+  const { s, claim, record, raw } = await stagedFirst();
+  const { storedBytes } = await encodeStoredCandidate(raw);
+  const held = LIMIT - storedBytes + 1;
+  await holdElsewhere(s, held);
+
+  expect(await s.database.stageNextMethodItem(claim.job.id, claim.fence, record, claim.job.plan)).toEqual({
+    status: 'storage-full',
+    neededBytes: storedBytes,
+    heldByOtherJobs: held,
+  });
+  expect(await storedTotal(s)).toBe(held);
+  expect((await s.database.listItems(claim.job.id)).items[0]).toMatchObject({ status: 'pending' });
+  expect((await s.database.load(claim.job.id)).job?.batchSummary?.candidateStorageBytes).toBe(0);
+});

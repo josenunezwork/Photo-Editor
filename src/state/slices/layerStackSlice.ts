@@ -276,25 +276,41 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         layerCountHistoryLabel('Delete', rootIds.length),
         (current) => removeLayerForest(current, rootIds),
         () => {
-          if (!backupsCaptured) {
-            for (const backup of resourceBackups) {
-              if (backup.layerBackup) {
-                get().resourceBridge?.copyLayer(backup.layer.id, backup.layerBackup);
-              }
+          const bridge = get().resourceBridge;
+          const newlyCaptured: string[] = [];
 
-              if (backup.maskBackup) {
-                get().resourceBridge?.copyMask(backup.layer.id, backup.maskBackup);
+          try {
+            if (!backupsCaptured) {
+              for (const backup of resourceBackups) {
+                if (backup.layerBackup) {
+                  newlyCaptured.push(backup.layerBackup);
+                  bridge?.copyLayer(backup.layer.id, backup.layerBackup);
+                }
+
+                if (backup.maskBackup) {
+                  newlyCaptured.push(backup.maskBackup);
+                  bridge?.copyMask(backup.layer.id, backup.maskBackup);
+                }
               }
             }
 
+            for (const layerId of deletedIds) {
+              bridge?.disposeLayer(layerId);
+            }
+
+            bridge?.invalidateEffectCaches(effectIds);
             backupsCaptured = true;
-          }
+          } catch (error) {
+            for (const backupId of newlyCaptured) {
+              try {
+                bridge?.disposeBackup(backupId);
+              } catch {
+                /* Preserve the layer deletion failure. */
+              }
+            }
 
-          for (const layerId of deletedIds) {
-            get().resourceBridge?.disposeLayer(layerId);
+            throw error;
           }
-
-          get().resourceBridge?.invalidateEffectCaches(effectIds);
         },
         () => {
           for (const backup of resourceBackups) {

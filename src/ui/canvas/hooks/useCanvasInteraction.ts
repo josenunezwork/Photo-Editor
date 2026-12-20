@@ -5285,11 +5285,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       height: currentDocument.height,
       antialias: true,
     });
-    applySelection(
-      applyFeatherRadius(selection, toolOptions.featherRadius, true),
-      combineMode,
-      'Polygon lasso select',
-    );
+    if (selection.bounds) {
+      applySelection(
+        applyFeatherRadius(selection, toolOptions.featherRadius, true),
+        combineMode,
+        'Polygon lasso select',
+      );
+    } else if (combineMode === 'replace' && currentDocument.selection?.bounds) {
+      useEditorStore.getState().selectNone();
+    }
   }, [applySelection, finishLassoTrace, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const commitMagneticLasso = useCallback((session: MagneticLassoInteraction) => {
@@ -5315,11 +5319,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           modifierKeysRef.current,
           toolOptions.selectionMode,
         );
-        applySelection(
-          applyFeatherRadius(selection, toolOptions.featherRadius, true),
-          combineMode,
-          'Magnetic lasso select',
-        );
+        if (selection.bounds) {
+          applySelection(
+            applyFeatherRadius(selection, toolOptions.featherRadius, true),
+            combineMode,
+            'Magnetic lasso select',
+          );
+        } else if (combineMode === 'replace' && currentDocument.selection?.bounds) {
+          useEditorStore.getState().selectNone();
+        }
       }
     }
 
@@ -8028,6 +8036,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (cancelled && interaction) {
+      marqueeGestureRef.current = null;
+      lassoGestureRef.current = null;
       if (interaction.type === 'transform') {
         restoreDragStartDocument(interaction.before);
       }
@@ -8117,11 +8127,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (!cancelled && combineMode === 'replace' && document.selection?.bounds) useEditorStore.getState().selectNone();
       } else if (interaction.points.length >= 3) {
         const selection = rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true });
-        applySelection(
-          applyFeatherRadius(selection, toolOptions.featherRadius, true),
-          combineMode,
-          'Lasso select',
-        );
+        if (selection.bounds) {
+          applySelection(
+            applyFeatherRadius(selection, toolOptions.featherRadius, true),
+            combineMode,
+            'Lasso select',
+          );
+        } else if (!cancelled && combineMode === 'replace' && document.selection?.bounds) {
+          useEditorStore.getState().selectNone();
+        }
       }
 
       setInteraction(null);

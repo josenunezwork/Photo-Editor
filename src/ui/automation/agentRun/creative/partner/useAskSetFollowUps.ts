@@ -26,7 +26,7 @@ import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartne
 import type { MutableRefObject } from 'react';
 
 /** A message that is only a photo number: the answer to "which photo is the reference?". */
-const REFERENCE_ORDINAL_REPLY = /^(?:(?:photo|tile|number)\s*)?#?(\d{1,2})[.!]?$/iu;
+const REFERENCE_ORDINAL_REPLY = /^(?:(?:photo|tile|number)\s*)?#?(\d{1,4})[.!]?$/iu;
 /** Set-level Keep All confirmations (`keep all`, `keep them`, `keep the drafts`), alongside single-draft `keep it`. */
 const SET_KEEP_ALL_REPLY = /^keep (?:all|them(?: all)?|these(?: all)?|the (?:set|drafts))$/u;
 const isSetKeepConfirmation = (text: string) =>
@@ -81,8 +81,9 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
     (ordinals: readonly number[], action: SetFollowUpAction & { readonly type: 'skip' | 'include' }, reply: AskSetReplyHandler | undefined, seq: number) => {
       const ordSet = new Set(ordinals);
       const matchedTiles = tilesRef.current.filter(t => ordSet.has(t.ordinal));
-      // Same rule as toggleSkipTile: a queued photo cannot leave or rejoin the queue while a run dispatches or its task is open.
-      const canToggle = (tile: AskSetTileView) => !isTileFrozen(tile.id) && !isEngineLockedTile(tile);
+      // Same rule as toggleSkipTile: a queued photo cannot leave or rejoin the queue while a run dispatches or its task is open,
+      // and the unchanged reference photo is never skipped or undone out of the set.
+      const canToggle = (tile: AskSetTileView) => !isTileFrozen(tile.id) && !isEngineLockedTile(tile) && !tile.isReferenceSource;
       const mutable = matchedTiles.filter(canToggle).map(tile => tile.ordinal);
       const held = matchedTiles.filter(tile => !canToggle(tile)).map(tile => tile.ordinal);
       for (const tile of matchedTiles) if (canToggle(tile)) recordSkipToggle(tile.id, tile.skipped, seq);
@@ -393,12 +394,12 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
         const unmarked: AskSetTileView[] = [];
         if (action.last) {
           if (!matchedTiles.some(tile => tile.status === 'kept') && !undoNewestSetFollowUp(log, tilesRef.current.length)) {
-            unmarked.push(...matchedTiles.filter(tile => !isEngineLockedTile(tile)));
+            unmarked.push(...matchedTiles.filter(tile => !isEngineLockedTile(tile) && !tile.isReferenceSource));
           }
         } else {
           for (const tile of matchedTiles) {
             const live = tilesRef.current.find(item => item.id === tile.id) ?? tile;
-            if (live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null || isEngineLockedTile(live)) continue;
+            if (live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null || isEngineLockedTile(live) || live.isReferenceSource) continue;
             if (!undoNewestSetFollowUpFor(log, tile.ordinal, tilesRef.current.length)) unmarked.push(live);
           }
         }
@@ -423,7 +424,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
           if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
           const live = tilesRef.current.find(item => item.id === tile.id);
           const internal = internalMapRef.current.get(tile.id);
-          if (!live || !internal || live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null || isEngineLockedTile(live) || toggledSince(tile.id, seq)) continue;
+          if (!live || !internal || live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null || isEngineLockedTile(live) || live.isReferenceSource || toggledSince(tile.id, seq)) continue;
           if (!live.skipped && live.status === 'needs-engine') internal.queuedNote = live.note;
           internal.revision += 1;
           undoneOrdinals.push(live.ordinal);

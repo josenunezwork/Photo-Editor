@@ -68,6 +68,9 @@ export function readProjectGridView(projectId: string): ProjectGridViewState {
       if (!['any', 'snapshot', 'handle', 'remote-pending', 'remote-handle'].includes(state.query.source)) state.query.source = 'any';
       if (!['any', 'editable', 'flattened', 'unspecified'].includes(state.query.structure)) state.query.structure = 'any';
       if (!['any', 'recorded', 'none'].includes(state.query.versions)) state.query.versions = 'any';
+      // Transient browser <input type="date"> validity flags belong only to the live typing session.
+      state.query.fromInvalid = false;
+      state.query.toInvalid = false;
     }
   } catch { /* View persistence is optional when local storage is unavailable. */ }
   return state;
@@ -79,7 +82,10 @@ export function writeProjectGridView(projectId: string, patch: Partial<ProjectGr
     if ('square' in patch && typeof patch.square === 'boolean' && patch.squareExplicit === undefined) {
       next.squareExplicit = true;
     }
-    localStorage.setItem(PREFIX + projectId, JSON.stringify(next));
+    const persistedQuery: Partial<ProjectPhotoQuery> = { ...next.query };
+    delete persistedQuery.fromInvalid;
+    delete persistedQuery.toInvalid;
+    localStorage.setItem(PREFIX + projectId, JSON.stringify({ ...next, query: persistedQuery }));
   }
   catch { /* Browsing remains available when the local preference quota is full. */ }
 }

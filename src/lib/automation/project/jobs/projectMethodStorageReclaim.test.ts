@@ -136,6 +136,30 @@ describe('classifyProjectMethodStorage', () => {
     expect(report.byReason).toEqual({ 'project-deleted': 0, 'job-ended': 8, kept: 0, superseded: 3 });
     expect(report.keepByCause).toEqual({ 'active-job': 16, 'keep-in-flight': 0, ready: 4 + 32 });
   });
+
+  it('breaks createdAt ties deterministically by job id, deduplicates repeated candidateIds, and stays balanced on zero and near-4 GB sizes', () => {
+    const tieA = job('job-a', 'succeeded', 'live', 10, 500, [{ photo: 'p1', bytes: 2 * 1024 ** 3 }]);
+    const tieB = job('job-b', 'succeeded', 'live', 10, 500, [{ photo: 'p1', bytes: 2 * 1024 ** 3 - 1 }]);
+    const zeroJob = job('job-zero', 'failed', 'live', 10, 500, [{ photo: 'p2', bytes: 0 }]);
+    // Duplicate candidateId in the same job's item list must be counted once, not twice.
+    const dupItems = [...tieA.items, tieA.items[0]!];
+    const report = classifyProjectMethodStorage({
+      jobs: [tieB.job, tieA.job, zeroJob.job],
+      itemsByJob: new Map([
+        [tieA.job.id, dupItems],
+        [tieB.job.id, tieB.items],
+        [zeroJob.job.id, zeroJob.items],
+      ]),
+      liveProjects: new Map([['live', 10]]),
+      now: 999,
+    });
+    expect(report.totalBytes).toBe(4 * 1024 ** 3 - 1);
+    expect(report.keepBytes + report.reclaimableBytes).toBe(report.totalBytes);
+    expect(report.byReason.superseded).toBe(2 * 1024 ** 3);
+    expect(report.keepByCause.ready).toBe(2 * 1024 ** 3 - 1);
+    expect(report.reclaimable.find(row => row.jobId === 'job-a')).toMatchObject({ reason: 'superseded', ordinals: [0] });
+    expect(report.reclaimable.find(row => row.jobId === 'job-b')).toBeUndefined();
+  });
 });
 
 describe('projectMethodStorageReclaimReport', () => {

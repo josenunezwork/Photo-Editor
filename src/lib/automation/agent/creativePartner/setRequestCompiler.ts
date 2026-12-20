@@ -81,15 +81,15 @@ function rgbToHex(rgb: readonly [number, number, number]): string {
 function parseReferenceOrdinal(phrase: string): number | null {
   const clean = phrase.trim().toLowerCase();
   if (ORDINAL_WORDS[clean] !== undefined) return ORDINAL_WORDS[clean]!;
-  const nth = /^(\d{1,2})(?:st|nd|rd|th)?$/u.exec(clean);
+  const nth = /^(\d{1,4})(?:st|nd|rd|th)?$/u.exec(clean);
   if (nth) {
     const n = Number(nth[1]);
-    return n >= 1 && n <= 99 ? n : null;
+    return n >= 1 && n <= 9999 ? n : null;
   }
-  const hash = /^#?(\d{1,2})$/u.exec(clean);
+  const hash = /^#?(\d{1,4})$/u.exec(clean);
   if (hash) {
     const n = Number(hash[1]);
-    return n >= 1 && n <= 99 ? n : null;
+    return n >= 1 && n <= 9999 ? n : null;
   }
   return null;
 }
@@ -209,7 +209,7 @@ function parseReferenceLookClause(text: string): {
   readonly remainder: string;
 } | null {
   // e.g. "give every portrait the same warm look as this one", "same look as the first photo"
-  const sameLookAs = /\b(?:give (?:every|all|each|these|them)[^,.]*? )?(?:the )?same ([a-z0-9 -]*?)?(?:look|style|tone|feel|mood|grade|treatment) as (this (?:one|photo|image)|the ([a-z0-9#]+) (?:photo|image|one)|photo #?(\d{1,2})|#(\d{1,2}))/iu.exec(
+  const sameLookAs = /\b(?:give (?:every|all|each|these|them)[^,.]*? )?(?:the )?same ([a-z0-9 -]*?)?(?:look|style|tone|feel|mood|grade|treatment) as (this (?:one|photo|image)|the ([a-z0-9#]+) (?:photo|image|one)|photo #?(\d{1,4})\b|#(\d{1,4})\b)/iu.exec(
     text,
   );
   if (sameLookAs) {
@@ -229,7 +229,7 @@ function parseReferenceLookClause(text: string): {
   }
 
   // e.g. "match these to the first photo", "match all of them to this photo", "match them to #2"
-  const matchTo = /\bmatch (?:all of (?:these|them)|these(?: photos| images)?|them(?: all)?|all (?:open )?photos|every (?:photo|portrait|product)) to (this (?:one|photo|image)|the ([a-z0-9#]+)(?: (?:photo|image|one))?|photo #?(\d{1,2})|#(\d{1,2}))/iu.exec(
+  const matchTo = /\bmatch (?:all of (?:these|them)|these(?: photos| images)?|them(?: all)?|all (?:open )?photos|every (?:photo|portrait|product)) to (this (?:one|photo|image)|the ([a-z0-9#]+)(?: (?:photo|image|one))?|photo #?(\d{1,4})\b|#(\d{1,4})\b)/iu.exec(
     text,
   );
   if (matchTo) {

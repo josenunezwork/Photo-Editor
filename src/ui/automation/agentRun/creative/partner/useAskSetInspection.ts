@@ -1,5 +1,5 @@
 import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { wordsFor } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
 import type { ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { useEditorStore } from '@/state/editorStore';
@@ -57,12 +57,20 @@ interface AskSetInspectionNeeds {
 
 export function useAskSetInspection(needs: AskSetInspectionNeeds) {
   const { transientLeaseDepthRef, tilesRef, setInspection, internalMapRef, followUpStateRef, actionsRef, resolveLiveTileSource, makePngUrl, intent, reviewRevisionRef, referenceProfileRef, preparingRef, prepContextRef, newSetPendingRef, keepAbortRef, inspectionTileRef, inspectionRef, frozenToneSamplesRef, followUpLogRef, fixAbortRef, syncTileWords, settleRetryJudgement, refuseWhileBusy, markDraftNotUpdated, isTileFrozen, isCurrentPrep, commitTiles } = needs;
+  const inspectionRequestIdRef = useRef(0);
+  const closeInspection = useCallback(() => {
+    inspectionRequestIdRef.current += 1;
+    setInspection(null);
+  }, [setInspection]);
   const inspectTile100 = useCallback(
     async (tileId: string) => {
       const actions = actionsRef.current;
       const internal = internalMapRef.current.get(tileId);
       const tile = tilesRef.current.find(t => t.id === tileId);
       if (!actions?.inspectAskSetFullSize || !internal || !tile || !intent) return;
+      const requestId = ++inspectionRequestIdRef.current;
+      const isCurrentInspection = () =>
+        inspectionRequestIdRef.current === requestId && internalMapRef.current.get(tileId) === internal;
 
       followUpStateRef.current = {
         ...followUpStateRef.current,
@@ -152,11 +160,11 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
               beforeHeight = latestTask.source.height;
             }
           }
-          if (internalMapRef.current.get(tileId) !== internal) return;
+          if (!isCurrentInspection()) return;
           const beforeUrl = makePngUrl(beforePng);
           const afterUrl = makePngUrl(afterPng);
           setInspection(current =>
-            current?.tileId === tile.id
+            current?.tileId === tile.id && isCurrentInspection()
               ? {
                   ...current,
                   loading: false,
@@ -173,12 +181,14 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
           return;
         }
 
+        if (!isCurrentInspection()) return;
         const { askSetInspectionRegions } = await import('./askSetInspectionRegions');
+        if (!isCurrentInspection()) return;
         const regions = askSetInspectionRegions(internal.cutout, intent.backgroundFill);
         const beforeUrl = makePngUrl(pair.beforePng);
         const afterUrl = originalOnly ? null : makePngUrl(pair.afterPng);
         setInspection(current =>
-          current?.tileId === tile.id
+          current?.tileId === tile.id && isCurrentInspection()
             ? {
                 ...current,
                 loading: false,
@@ -194,8 +204,9 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
             : current,
         );
       } catch (error) {
+        if (!isCurrentInspection()) return;
         setInspection(current =>
-          current?.tileId === tile.id
+          current?.tileId === tile.id && isCurrentInspection()
             ? {
                 ...current,
                 loading: false,
@@ -408,5 +419,5 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
     [commitTiles, inspectTile100, intent, isCurrentPrep, isTileFrozen, makePngUrl, markDraftNotUpdated, refuseWhileBusy, resolveLiveTileSource,
       settleRetryJudgement, syncTileWords, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, inspectionRef, inspectionTileRef, internalMapRef, keepAbortRef, newSetPendingRef, prepContextRef, preparingRef, referenceProfileRef, reviewRevisionRef, tilesRef],
   );
-  return { inspectTile100, fixTileAtPoint };
+  return { inspectTile100, closeInspection, fixTileAtPoint };
 }

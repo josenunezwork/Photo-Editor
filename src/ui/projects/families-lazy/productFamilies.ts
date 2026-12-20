@@ -78,6 +78,29 @@ const TRAILING_VIEW_WORDS = new Set([
 const SMALL_TITLE_WORDS = new Set(['and', 'or', 'for', 'of', 'on', 'in', 'to', 'with']);
 const ACRONYM_WORDS = /^(?:4b|4c|cbu|ada|usps|ew)$/iu;
 const GENERIC_CAMERA_NAME = /^(?:img|dscn?|pxl|photo|photos|image|images|picture|shot|capture|scan|screenshot|untitled|item)[-_0-9\s]*$/iu;
+/** Matches `MAX_PRODUCT_FAMILY_CHARS` in libraryRecordGuards so generated family ids are always storable. */
+const MAX_PRODUCT_FAMILY_ID_CHARS = 240;
+
+function shortStableHash(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function boundedFamilyId(id: string, maxChars = MAX_PRODUCT_FAMILY_ID_CHARS): string {
+  if (id.length <= maxChars) return id;
+  const suffix = `-${shortStableHash(id)}`;
+  let cut = maxChars - suffix.length;
+  // Never split a UTF-16 surrogate pair at the truncation boundary.
+  if (cut > 0) {
+    const code = id.charCodeAt(cut - 1);
+    if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
+  }
+  return `${id.slice(0, cut)}${suffix}`;
+}
 
 function titleCaseTokens(words: readonly string[]): string {
   return words.map((word, index) => {
@@ -254,7 +277,7 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
 
   return {
     skuCode: null,
-    seriesKey: `stem:${normalized.join('-')}`,
+    seriesKey: boundedFamilyId(`stem:${normalized.join('-')}`),
     label: titleCaseTokens(normalized),
     category,
     genericName: false,
@@ -326,9 +349,10 @@ export function groupProductFamilies(
 
   const stemBuckets = new Map<string, Item[]>();
   for (const item of autoPool) {
-    const key = item.toneGroup && (toneCounts.get(item.toneGroup) ?? 0) >= 2
+    const rawKey = item.toneGroup && (toneCounts.get(item.toneGroup) ?? 0) >= 2
       ? item.toneGroup
       : item.stem.seriesKey;
+    const key = rawKey ? boundedFamilyId(rawKey) : null;
     if (!key) continue;
     const bucket = stemBuckets.get(key) ?? [];
     bucket.push(item);
@@ -375,13 +399,16 @@ export function groupProductFamilies(
       for (const item of studio) assigned.add(item.photo.id);
     }
     if (nonStudio.length >= 2 || (nonStudio.length === 1 && studio.length === 0 && forcedTargetIds.has(key))) {
-      const sceneKey = studio.length >= 2 ? `${key}:scenes` : key;
+      // Check familyMap.has(key) rather than studio.length >= 2 so a 1-photo studio bucket
+      // created for a manual override is not overwritten by the scenes bucket.
+      const hasStudioFamily = familyMap.has(key);
+      const sceneKey = hasStudioFamily ? boundedFamilyId(`${key}:scenes`) : key;
       const baseLabel = key.startsWith('sku-series:')
         ? skuSeriesLabel(nonStudio.map(item => item.stem), nonStudio[0]!.stem.label)
         : key.startsWith('sku:') || key.startsWith('folder:')
           ? cliToneLabel(key)
           : nonStudio[0]!.stem.label;
-      const label = studio.length >= 2 ? `${baseLabel} (Scenes)` : baseLabel;
+      const label = hasStudioFamily ? `${baseLabel} (Scenes)` : baseLabel;
       familyMap.set(sceneKey, { id: sceneKey, label, category: nonStudio[0]!.stem.category, members: [...nonStudio], autoCount: nonStudio.length });
       for (const item of nonStudio) assigned.add(item.photo.id);
     }
@@ -435,7 +462,7 @@ export function groupProductFamilies(
     else shapeCliques.push([item]);
   }
   shapeCliques.filter(clique => clique.length >= 2).forEach((clique, index) => {
-    const id = `shape:${clique[0]!.photo.id}`;
+    const id = boundedFamilyId(`shape:${clique[0]!.photo.id}`);
     familyMap.set(id, {
       id,
       label: `Product ${(index + 1).toString()}`,
@@ -498,6 +525,11 @@ export function groupProductFamilies(
 
 export function customFamilyForPair(anchor: LibraryDocumentRef): { id: string; label: string } {
   const stem = parseProductNameStem(anchor.title);
-  const label = stem.genericName ? anchor.title.replace(/\.[a-z0-9]{2,8}$/iu, '').trim() || 'Product' : stem.label;
-  return { id: stem.seriesKey ?? `manual:${anchor.id}`, label: label.slice(0, 120) };
+  const label = (stem.genericName ? anchor.title.replace(/\.[a-z0-9]{2,8}$/iu, '').trim() || 'Product' : stem.label)
+    .slice(0, 120)
+    .trim() || 'Product';
+  // A photo explicitly removed from its auto family ("Not This Product") must start a fresh
+  // manual family rather than reusing stem.seriesKey and merging back into the old group.
+  const useManualId = anchor.productFamily?.kind === 'loose' || !stem.seriesKey;
+  return { id: boundedFamilyId(useManualId ? `manual:${anchor.id}` : stem.seriesKey!), label };
 }

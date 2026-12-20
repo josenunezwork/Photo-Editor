@@ -22,7 +22,10 @@ function mappedTone(points: CurveMap[CurveChannel], x: number): number {
 export function curveSampleTone(sample: ScopeSourceData, x: number, y: number, channel: CurveChannel, curves: CurveMap, linear: boolean): number | null {
   if (x < 0 || y < 0 || x >= 1 || y >= 1) return null;
   const offset = (Math.floor(y * sample.height) * sample.width + Math.floor(x * sample.width)) * 4;
-  if (!sample.data[offset + 3]) return null;
+  const alpha = sample.data[offset + 3];
+  if (!alpha) return null;
+  // Alpha is always linear and independent of the RGB channel curves.
+  if (channel === 'alpha') return alpha / 255;
   const values = [0, 1, 2].map(index => {
     const value = sample.data[offset + index]! / 255;
     return linear ? srgbToLinearChannel(value) : value;

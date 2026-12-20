@@ -299,7 +299,9 @@ export function photoshopCapabilityReport(): PhotoshopCapabilityReport {
 }
 
 export function photoshopDownloadName(document: Pick<Document, 'name'>): string {
-  return sanitizeBaseName(document.name || 'Untitled') + '.psd';
+  // Only a trailing .psd/.psb (and the spaces after it) is removed, so every other name downloads as before.
+  const withoutExtension = (document.name || '').replace(/(?:\.(?:psd|psb))+\s*$/i, '');
+  return sanitizeBaseName(withoutExtension || 'Untitled') + '.psd';
 }
 
 export function photoshopWarningSummary(warnings: readonly PhotoshopWarning[]): string | null {
@@ -2948,6 +2950,15 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
           positionRelativeToLayer: false,
           top,
         };
+        if (hasNonDefaultMaskProperties(layer.maskProperties)) {
+          addWarning(
+            context.warnings,
+            'mask-properties-not-exported',
+            'Mask invert, feather, density, and offset settings are not saved to PSD; the mask was exported with its raw pixels at the layer position.',
+            'lossy',
+            layer,
+          );
+        }
       } else {
         addWarning(context.warnings, 'mask-pixels-not-exported', 'The layer declares a mask, but no readable mask pixels were supplied; the mask was omitted.', 'lossy', layer);
       }
@@ -2992,6 +3003,33 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
 }
 
 // ── 8. Pixel and Document Metadata ────────────────────────────────────────────
+
+function hasNonDefaultMaskProperties(maskProperties: Layer['maskProperties']): boolean {
+  if (!maskProperties) {
+    return false;
+  }
+
+  if (maskProperties.inverted === true) {
+    return true;
+  }
+
+  if (typeof maskProperties.feather === 'number' && Number.isFinite(maskProperties.feather) && maskProperties.feather > 1e-6) {
+    return true;
+  }
+
+  if (typeof maskProperties.density === 'number' && Number.isFinite(maskProperties.density) && maskProperties.density < 1 - 1e-6) {
+    return true;
+  }
+
+  const offset = maskProperties.offset;
+  return Boolean(
+    offset
+    && (
+      (Number.isFinite(offset.x) && Math.abs(offset.x) > 1e-6)
+      || (Number.isFinite(offset.y) && Math.abs(offset.y) > 1e-6)
+    ),
+  );
+}
 
 function exportPixelData(
   pixels: ReadbackPixels,

@@ -130,7 +130,7 @@ import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, createNewAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
+import { createAdjustmentNode, createNewAdjustmentNode, getOpDefinition, stableParamHash } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -171,7 +171,8 @@ import {
 } from '@/model/VectorContent';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
-import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
+import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
+import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
   croppedLayerRefusal,
@@ -1117,6 +1118,39 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   alphaToSelection: (layerId?: string | null, mode?: SelectionCombineMode) => Promise<LayerSelectionResult>;
   groupActiveLayer: (includeSelection?: boolean, name?: string) => void;
   ungroupLayer: (layerId: string) => void;
+}
+
+function normalizeEffectParamForCompare(type: AdjustmentOpType, key: string, value: AdjustmentParamValue): unknown {
+  if (type === 'curves' && key === 'curves' && value && typeof value === 'object' && !Array.isArray(value)) {
+    const map = value as Record<string, unknown>;
+    const stripped: Record<string, unknown> = {};
+    for (const channel of Object.keys(map)) {
+      const points = map[channel];
+      stripped[channel] = Array.isArray(points)
+        ? points.map((point) => (
+          point && typeof point === 'object' && 'x' in point && 'y' in point
+            ? { x: (point as { x: unknown }).x, y: (point as { y: unknown }).y }
+            : point
+        ))
+        : points;
+    }
+    return stripped;
+  }
+  return value;
+}
+
+function effectNodesEqualByValue(before: AdjustmentNode | null, after: AdjustmentNode | null): boolean {
+  if (before === after) return true;
+  if (!before || !after) return false;
+  if (before.enabled !== after.enabled || (before.opacity ?? 1) !== (after.opacity ?? 1)) return false;
+  const beforeKeys = Object.keys(before.params);
+  const afterKeys = Object.keys(after.params);
+  if (beforeKeys.length !== afterKeys.length) return false;
+  return beforeKeys.every((key) =>
+    Object.prototype.hasOwnProperty.call(after.params, key)
+    && stableParamHash(normalizeEffectParamForCompare(before.type, key, before.params[key]!))
+      === stableParamHash(normalizeEffectParamForCompare(after.type, key, after.params[key]!)),
+  );
 }
 
 // ── 6. Publication identity registries ───────────────────────────────────────
@@ -3519,6 +3553,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       structuralSnapshot: (memoryBytes ?? 0) > 0
         && (
           retainReplayWitness
+          || Boolean(resourceDo || resourceUndo)
           || before.width !== after.width
           || before.height !== after.height
           || before.layers.length !== after.layers.length
@@ -3533,6 +3568,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   const textLayerCreations = new WeakMap<Command, { before: Document; after: Document; epoch: number }>();
+  // Only these commands may be cancelled by Escape as a whole new layer (not a duplicate or paste).
+  const adjustmentLayerCreations = new WeakSet<Command>();
 
   const runTextDocumentCommand = (
     label: string,
@@ -5731,15 +5768,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
       }
 
-      while (get().history.undoStack.length < targetUndoLength) {
+      // Count remaining redo steps upfront so memory-ceiling eviction inside redo()
+      // (which shrinks undoStack.length) never causes the loop to overshoot past the target.
+      let remainingRedo = Math.max(0, targetUndoLength - get().history.undoStack.length);
+      while (remainingRedo > 0) {
         const currentRedo = get().history.redoStack;
         const nextToRedo = currentRedo[currentRedo.length - 1];
         if (nextToRedo?.spill?.needsHydration()) {
-          const stepsNeeded = targetUndoLength - get().history.undoStack.length;
           const needed = currentRedo
-            .slice(Math.max(0, currentRedo.length - stepsNeeded))
+            .slice(Math.max(0, currentRedo.length - remainingRedo))
             .filter((entry) => entry.spill?.needsHydration());
-          waitForSpilledHistorySteps({ jumpTo: entryIndex }, needed);
+          waitForSpilledHistorySteps({ jumpTo: get().history.undoStack.length + remainingRedo - 1 }, needed);
           return;
         }
         const before = get().history;
@@ -5747,6 +5786,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (get().history === before) {
           break;
         }
+        remainingRedo -= 1;
       }
       } finally {
         historyJumpDepth -= 1;
@@ -5818,13 +5858,42 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
       const layer = findLayerById(document?.layers, targetId) ?? null;
 
-      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.locked) {
+      if (!document || !layer || layer.type !== 'raster' || layer.locked) {
         return;
       }
 
       const horizontal = axis === 'horizontal';
       const vertical = axis === 'vertical';
       const label = horizontal ? 'Flip Layer Horizontal' : 'Flip Layer Vertical';
+
+      if (layer.text || layer.vector) {
+        // Text and vector layers re-rasterize from their sidecars on every edit;
+        // reflecting the layer quad preserves the flip non-destructively instead of
+        // mutating source pixels that the next edit would overwrite.
+        const corners = layerDocumentCorners(layer);
+        const xs = corners.map((corner) => corner.x);
+        const ys = corners.map((corner) => corner.y);
+        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+        const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const quad = layerQuadFromCorners(corners.map((corner) => ({
+          x: horizontal ? 2 * cx - corner.x : corner.x,
+          y: vertical ? 2 * cy - corner.y : corner.y,
+        })));
+        if (!quad) {
+          return;
+        }
+        runDocumentCommand(label, (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
+          current.type === 'raster' && !current.locked && (current.text || current.vector)
+            ? { ...current, quad }
+            : current
+        )));
+        return;
+      }
+
+      if (!bridge) {
+        return;
+      }
+
       const runFlip = () => get().resourceBridge?.flipLayer(layer.id, horizontal, vertical);
 
       bridge.flipLayer(layer.id, horizontal, vertical);
@@ -5904,6 +5973,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         },
         dispose: disposeBackups(maskBackup ? [layerBackup, maskBackup] : [layerBackup]),
         memoryBytes: layer.sourceSize.w * layer.sourceSize.h * 8 * (maskBackup ? 2 : 1),
+        structuralSnapshot: true,
       });
     },
     setLayerOpacity: (layerId, opacity) => {
@@ -6100,6 +6170,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
               const { blendIf: _blendIf, ...rest } = layer;
               return rest;
+            }
+
+            const current = layer.blendIf;
+            if (
+              current
+              && current.channel === next.channel
+              && current.thisLayer.blackFull === next.thisLayer.blackFull
+              && current.thisLayer.blackFade === next.thisLayer.blackFade
+              && current.thisLayer.whiteFade === next.thisLayer.whiteFade
+              && current.thisLayer.whiteFull === next.thisLayer.whiteFull
+              && current.underlying.blackFull === next.underlying.blackFull
+              && current.underlying.blackFade === next.underlying.blackFade
+              && current.underlying.whiteFade === next.underlying.whiteFade
+              && current.underlying.whiteFull === next.underlying.whiteFull
+            ) {
+              return layer;
             }
 
             return { ...layer, blendIf: next };
@@ -6496,7 +6582,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         && undoneLayer.effects.every((node, index) => node === layer.effects[index])
         && undone.document.layers.length === document.layers.length
         && undone.document.layers.every((entry, index) => entry === document.layers[index] || entry.id === layerId);
-      if (!removedOnlyThatNode) {
+      const layerIndex = document.layers.indexOf(layer);
+      const removedJustAddedAdjustmentLayer = adjustmentLayerCreations.has(command)
+        && undone.history.redoStack.at(-1) === command && undone.document?.id === document.id
+        && layer.type === 'adjustment' && layer.effects.length === 1 && undoneLayer === undefined
+        && layerIndex >= 0 && undone.document.layers.length === document.layers.length - 1
+        && undone.document.layers.every((entry, index) => entry === document.layers[index < layerIndex ? index : index + 1]);
+      if (!removedOnlyThatNode && !removedJustAddedAdjustmentLayer) {
         // Not the plain addition this gesture expected: put the timeline back exactly as it was.
         if (undone.history.redoStack.at(-1) === command) get().redo();
         return false;
@@ -6580,6 +6672,39 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (runPointTextPlacement(document, layer, TEXT_CENTER_LABELS[axis],
         { x: 0, y: 0, w: document.width, h: document.height },
         axis === 'horizontal' ? 'center-horizontal' : axis === 'vertical' ? 'center-vertical' : 'center-both')) return;
+      const sourceSize = layerSourceSize(layer);
+      // Tightly-sized unmasked unrotated text layers (such as styled point text) would lose their
+      // glyphs if text.x/y moved past sourceSize; center them by translating layer.offset instead.
+      if (!layer.hasMask && layer.rotation === 0 && (sourceSize.w < document.width || sourceSize.h < document.height)) {
+        const localSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
+        if (!localSelection.bounds) {
+          return;
+        }
+        const { x, y, w, h } = localSelection.bounds;
+        const corners = [
+          sourceToDocumentPoint(layer, { x, y }),
+          sourceToDocumentPoint(layer, { x: x + w, y }),
+          sourceToDocumentPoint(layer, { x: x + w, y: y + h }),
+          sourceToDocumentPoint(layer, { x, y: y + h }),
+        ];
+        const xs = corners.map((corner) => corner.x);
+        const ys = corners.map((corner) => corner.y);
+        const inkCenterX = (Math.min(...xs) + Math.max(...xs)) / 2;
+        const inkCenterY = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const dx = axis === 'vertical' ? 0 : document.width / 2 - inkCenterX;
+        const dy = axis === 'horizontal' ? 0 : document.height / 2 - inkCenterY;
+        if (dx === 0 && dy === 0) {
+          return;
+        }
+        const nextOffset = { x: layer.offset.x + dx, y: layer.offset.y + dy };
+        runDocumentCommand(
+          TEXT_CENTER_LABELS[axis],
+          (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
+            current.text && !current.locked ? layerMovedToOffset(current, nextOffset) : current
+          )),
+        );
+        return;
+      }
       const selection = textToSelection(layer.text, document.width, document.height);
 
       if (!selection.bounds) {
@@ -6616,35 +6741,49 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       if (runPointTextPlacement(document, layer, TEXT_FIT_LABELS[target], fitBounds, 'fit-width')) return;
-      const currentSelection = textToSelection(layer.text, document.width, document.height);
+      const sourceSize = layerSourceSize(layer);
+      const currentSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
 
       if (!currentSelection.bounds) {
         return;
       }
 
       const fontSize = fittedTextFontSize(layer.text.fontSize, currentSelection.bounds.w, fitBounds.w, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
-      const sizedText = normalizeTextUpdate(layer.text, { fontSize }, document.width, document.height);
-      const sizedSelection = textToSelection(sizedText, document.width, document.height);
+      const sizedText = normalizeTextUpdate(layer.text, { fontSize }, sourceSize.w, sourceSize.h);
+      const sizedSelection = textToSelection(sizedText, sourceSize.w, sourceSize.h);
 
       if (!sizedSelection.bounds) {
         return;
       }
 
-      const fitCenterX = fitBounds.x + fitBounds.w / 2;
+      const fitCenterX = fitBounds.x + fitBounds.w / 2 - layer.offset.x;
       const patch = {
         ...textPositionForBoundsCenter(sizedText, sizedSelection.bounds, fitCenterX, sizedText.y, 'horizontal'),
         fontSize,
       };
+      const maxX = Math.max(0, sourceSize.w - 1);
+      const residualX = !layer.hasMask && layer.rotation === 0 && !layer.quad
+        ? (patch.x < 0 ? patch.x : patch.x > maxX ? patch.x - maxX : 0)
+        : 0;
+      const nextText = normalizeTextUpdate(layer.text, patch, sourceSize.w, sourceSize.h);
+      const applyFit = (current: Layer): Layer => {
+        if (!current.text || current.locked) return current;
+        const updated = { ...current, text: normalizeTextUpdate(current.text, patch, sourceSize.w, sourceSize.h) };
+        return residualX !== 0 ? layerMovedToOffset(updated, { x: updated.offset.x + residualX, y: updated.offset.y }) : updated;
+      };
 
-      runTextDocumentCommand(
-        TEXT_FIT_LABELS[target], targetId,
-        (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-          current.text && !current.locked
-            ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
-            : current
-        )),
-        { preserveTextSourceSize: true },
-      );
+      if (!textContentEquivalent(layer.text, nextText)) {
+        runTextDocumentCommand(
+          TEXT_FIT_LABELS[target], targetId,
+          (currentDocument) => updateLayer(currentDocument, targetId, applyFit),
+          { preserveTextSourceSize: true },
+        );
+      } else if (residualX !== 0) {
+        runDocumentCommand(
+          TEXT_FIT_LABELS[target],
+          (currentDocument) => updateLayer(currentDocument, targetId, applyFit),
+        );
+      }
     },
     fitTextLayerToBounds: (layerId, target = 'canvas') => {
       const document = get().document;
@@ -6664,15 +6803,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       if (runPointTextPlacement(document, layer, TEXT_BOX_FIT_LABELS[target], fitBounds, 'fit-bounds')) return;
-      const currentSelection = textToSelection(layer.text, document.width, document.height);
+      const sourceSize = layerSourceSize(layer);
+      const currentSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
 
       if (!currentSelection.bounds) {
         return;
       }
 
       const fontSize = fittedTextFontSizeForBounds(layer.text.fontSize, currentSelection.bounds, fitBounds, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
-      const sizedText = normalizeTextUpdate(layer.text, { fontSize }, document.width, document.height);
-      const sizedSelection = textToSelection(sizedText, document.width, document.height);
+      const sizedText = normalizeTextUpdate(layer.text, { fontSize }, sourceSize.w, sourceSize.h);
+      const sizedSelection = textToSelection(sizedText, sourceSize.w, sourceSize.h);
 
       if (!sizedSelection.bounds) {
         return;
@@ -6682,21 +6822,41 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         ...textPositionForBoundsCenter(
           sizedText,
           sizedSelection.bounds,
-          fitBounds.x + fitBounds.w / 2,
-          fitBounds.y + fitBounds.h / 2,
+          fitBounds.x + fitBounds.w / 2 - layer.offset.x,
+          fitBounds.y + fitBounds.h / 2 - layer.offset.y,
         ),
         fontSize,
       };
+      const maxX = Math.max(0, sourceSize.w - 1);
+      const maxY = Math.max(0, sourceSize.h - 1);
+      const canShiftOffset = !layer.hasMask && layer.rotation === 0 && !layer.quad;
+      const residualX = canShiftOffset
+        ? (patch.x < 0 ? patch.x : patch.x > maxX ? patch.x - maxX : 0)
+        : 0;
+      const residualY = canShiftOffset
+        ? (patch.y < 0 ? patch.y : patch.y > maxY ? patch.y - maxY : 0)
+        : 0;
+      const nextText = normalizeTextUpdate(layer.text, patch, sourceSize.w, sourceSize.h);
+      const applyFit = (current: Layer): Layer => {
+        if (!current.text || current.locked) return current;
+        const updated = { ...current, text: normalizeTextUpdate(current.text, patch, sourceSize.w, sourceSize.h) };
+        return residualX !== 0 || residualY !== 0
+          ? layerMovedToOffset(updated, { x: updated.offset.x + residualX, y: updated.offset.y + residualY })
+          : updated;
+      };
 
-      runTextDocumentCommand(
-        TEXT_BOX_FIT_LABELS[target], targetId,
-        (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-          current.text && !current.locked
-            ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
-            : current
-        )),
-        { preserveTextSourceSize: true },
-      );
+      if (!textContentEquivalent(layer.text, nextText)) {
+        runTextDocumentCommand(
+          TEXT_BOX_FIT_LABELS[target], targetId,
+          (currentDocument) => updateLayer(currentDocument, targetId, applyFit),
+          { preserveTextSourceSize: true },
+        );
+      } else if (residualX !== 0 || residualY !== 0) {
+        runDocumentCommand(
+          TEXT_BOX_FIT_LABELS[target],
+          (currentDocument) => updateLayer(currentDocument, targetId, applyFit),
+        );
+      }
     },
     setTextContent: (layerId, partial) => {
       runTextDocumentCommand(
@@ -7272,6 +7432,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         },
       };
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, true));
+      adjustmentLayerCreations.add(command);
       executeCommand(command);
     },
     toggleEffect: (layerId, nodeId) => {
@@ -7430,10 +7591,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const ownerAdmissionGeneration = effectAdmissionGeneration;
       const after = get().document!;
       const committed = committedRevisionAfterPreview(after, draft.before);
-      if (findLayerEffect(draft.before, draft.layerId, draft.nodeId) === findLayerEffect(after, draft.layerId, draft.nodeId)) {
+      const beforeNode = findLayerEffect(draft.before, draft.layerId, draft.nodeId);
+      const afterNode = findLayerEffect(after, draft.layerId, draft.nodeId);
+      if (effectNodesEqualByValue(beforeNode, afterNode)) {
         settleEffectState(draft, (state) => {
           if (!ownsEffectDraft(draft, state)) return state;
-          return { ...(committed === after ? {} : setDocumentForLayerMutation(committed, state)), effectDraft: null };
+          recordIsolationDocument(state, undefined, draft.before);
+          return {
+            ...(after === draft.before ? {} : setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds)),
+            effectDraft: null,
+            historyThumbnailCaptureTarget: null,
+          };
         });
         return effectDraftRefusal(token);
       }

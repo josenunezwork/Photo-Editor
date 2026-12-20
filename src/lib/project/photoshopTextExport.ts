@@ -22,7 +22,7 @@ export function photoshopPointTextFontFamily(name: string): string {
 type PointTextStyle = Pick<TextContent, 'content' | 'fontFamily' | 'fontSize' | 'italic' | 'align'>;
 
 function pointTextFont(family: string) {
-  const match = /^\s*(?:"([^"]+)"|'([^']+)'|([^,]+?))\s*((?:,\s*(?:sans-serif|serif|monospace)\s*)*)$/iu.exec(family);
+  const match = /^\s*(?:"([^"]+)"|'([^']+)'|([^,"']+?))\s*(?:,|$)/u.exec(family);
   const name = match?.[1] ?? match?.[2] ?? match?.[3];
   return FONT_FACES.find((candidate) => candidate.family.toLowerCase() === name?.toLowerCase());
 }

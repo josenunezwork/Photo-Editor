@@ -302,6 +302,9 @@ export function useAskSetController(options: {
     setStorageNotice(null);
   }, [abortPrepRetries, clearPendingEngineReply, revokeAllUrls, engineAbortsRef, engineControllersRef, enginePollFenceRef, engineValidityEpochRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keptRecordsRef, pendingReferenceRef, prepContextRef, referenceProfileRef, reviewRevisionRef, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setInspection, setJudgementRef, setStorageNotice]);
 
+  /** Synchronous count of single-tile keep/undo calls between entry and release, closing the microtask gap before withEngineSourceGate runs. */
+  const pendingTileOpsRef = useRef(0);
+
   /**
    * One change at a time, for every action that changes the set (a typed message, Keep, Keep All, Run, a point fix,
    * Retry, skip/include, the checkbox, Undo): while a new set or scope is pending, the set is preparing, a typed
@@ -315,6 +318,7 @@ export function useAskSetController(options: {
     return preparingRef.current || followUpTurnRef.current !== null || keepAbortRef.current !== null
       || (engineRunActiveRef.current && !engineKeep)
       || prepRetryAbortsRef.current.size > 0 || engineRepliesRunningRef.current > 0
+      || pendingTileOpsRef.current > 0
       || tilesRef.current.some(tile => tile.busyAction !== null) ? 'change' : null;
   }, [engineRepliesRunningRef, engineRunActiveRef, followUpTurnRef, keepAbortRef, newSetPendingRef, prepRetryAbortsRef, preparingRef, tilesRef]);
   const refuseWhileBusy = useCallback((engineKeep = false): boolean => {
@@ -332,6 +336,7 @@ export function useAskSetController(options: {
       || followUpTurnRef.current !== null
       || prepRetryAbortsRef.current.size > 0
       || [...engineControllersRef.current].some(engineTaskWorking)
+      || pendingTileOpsRef.current > 0
       || tilesRef.current.some(tile => tile.busyAction !== null);
     const hadUnkeptEngineResults = tilesRef.current.some(tile => tile.engineDraft && tile.status === 'ready');
     const keptCount = tilesRef.current.filter(tile => tile.status === 'kept').length;
@@ -548,6 +553,7 @@ export function useAskSetController(options: {
     newSetPendingRef,
     keepAbortRef,
     keepingAll,
+    pendingTileOpsRef,
   });
 
   const {
@@ -585,6 +591,7 @@ export function useAskSetController(options: {
 
   const {
     inspectTile100,
+    closeInspection,
     fixTileAtPoint,
   } = useAskSetInspection({
     transientLeaseDepthRef,
@@ -775,6 +782,13 @@ export function useAskSetController(options: {
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
+    engineAssignmentRef.current = null;
+    engineSpendSourceRef.current = null;
+    setEngineRunning(false);
+    setEngineStarted(false);
+    setEngineSpend(null);
+    setEngineSpendUnavailable(false);
+    clearPendingEngineReply();
     prepAbortRef.current?.abort();
     abortPrepRetries();
     keepAbortRef.current?.abort();
@@ -783,15 +797,31 @@ export function useAskSetController(options: {
     reviewRevisionRef.current += 1;
     // The closed set leaves nothing behind, as retire does: no tile stays preparing, and Retry has nothing to run.
     prepContextRef.current = null;
+    setJudgementRef.current = null;
+    referenceProfileRef.current = null;
+    frozenToneSamplesRef.current = new Map();
     internalMapRef.current.clear();
     commitTiles([]);
+    pendingReferenceRef.current = null;
+    followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
+    followUpLogRef.current = emptySetFollowUpLog();
+    bindingRef.current = null;
+    const nextScope = askActiveScope(readAskScopeFacts(), null);
+    scopeRef.current = nextScope;
+    setScope(nextScope);
     revokeAllUrls();
     markPreparing(false);
+    setPreparedCount(0);
     setKeepingAll(false);
     setKeepProgress(null);
+    setStorageNotice(null);
+    setFirstPreviewMs(null);
+    setAllPreviewsMs(null);
     setOpen(false);
+    setIntent(null);
+    setProjectId(null);
     setInspection(null);
-  }, [abortPrepRetries, beginSetLifecycleEvent, commitTiles, markPreparing, revokeAllUrls, engineAbortsRef, engineControllersRef, enginePollFenceRef, engineValidityEpochRef, fixAbortRef, internalMapRef, keepAbortRef, keptRecordsRef, prepAbortRef, prepContextRef, reviewRevisionRef, setInspection, setKeepProgress, setKeepingAll, setOpen]);
+  }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setScope, setStorageNotice]);
 
   // The one scope watcher (useAskSetScope): retires a set that no longer belongs where the person is.
   const { outOfScope } = useAskSetScopeWatcher(askSetScope, {
@@ -919,7 +949,7 @@ export function useAskSetController(options: {
     sendTileToEngine,
     inspectTile100,
     fixTileAtPoint,
-    closeInspection: () => setInspection(null),
+    closeInspection,
     changeScope,
     repeatKeptFix,
     setFidelity,

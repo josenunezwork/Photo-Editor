@@ -174,8 +174,8 @@ function parsePureOrdinalReply(text: string, maxOrdinal: number): {
     const n = WORD_ORDINALS[trimmed]!;
     return n > maxOrdinal ? { ordinals: [], outOfRange: n } : { ordinals: [n] };
   }
-  if (/^(?:#?\d{1,2}(?:st|nd|rd|th)?)(?:\s*(?:,|and|&)\s*#?\d{1,2}(?:st|nd|rd|th)?)*$/iu.test(trimmed)) {
-    const matches = [...trimmed.matchAll(/#?(\d{1,2})(?:st|nd|rd|th)?/giu)].map(m => Number(m[1]));
+  if (/^(?:#?\d{1,4}(?:st|nd|rd|th)?)(?:\s*(?:,|and|&)\s*#?\d{1,4}(?:st|nd|rd|th)?)*$/iu.test(trimmed)) {
+    const matches = [...trimmed.matchAll(/#?(\d{1,4})(?:st|nd|rd|th)?/giu)].map(m => Number(m[1]));
     if (matches.length === 0) return null;
     const bad = matches.find(n => n < 1 || n > maxOrdinal);
     if (bad !== undefined) return { ordinals: [], outOfRange: bad };
@@ -190,7 +190,7 @@ function extractExplicitOrdinals(targetPhrase: string, maxOrdinal: number): {
 } | null {
   const lower = targetPhrase.toLowerCase().trim();
 
-  const firstCount = /^(?:the\s+)?first\s+(two|three|four|five|\d{1,2})(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.exec(lower);
+  const firstCount = /^(?:the\s+)?first\s+(two|three|four|five|\d{1,4})(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.exec(lower);
   if (firstCount) {
     const count = CARDINAL_COUNTS[firstCount[1]!] ?? Number(firstCount[1]);
     if (Number.isInteger(count) && count >= 1) {
@@ -199,7 +199,7 @@ function extractExplicitOrdinals(targetPhrase: string, maxOrdinal: number): {
     }
   }
 
-  const lastCount = /^(?:the\s+)?last\s+(two|three|four|five|\d{1,2})(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.exec(lower);
+  const lastCount = /^(?:the\s+)?last\s+(two|three|four|five|\d{1,4})(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.exec(lower);
   if (lastCount) {
     const count = CARDINAL_COUNTS[lastCount[1]!] ?? Number(lastCount[1]);
     if (Number.isInteger(count) && count >= 1) {
@@ -218,8 +218,8 @@ function extractExplicitOrdinals(targetPhrase: string, maxOrdinal: number): {
     }
   }
 
-  if (/^(?:(?:photos?|tiles?|images?|numbers?|items?)\s+)?#?\d{1,2}(?:st|nd|rd|th)?(?:\s*(?:,|and|&)\s*#?\d{1,2}(?:st|nd|rd|th)?)*(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.test(lower)) {
-    const nums = [...lower.matchAll(/#?(\d{1,2})(?:st|nd|rd|th)?/giu)].map(m => Number(m[1]));
+  if (/^(?:(?:photos?|tiles?|images?|numbers?|items?)\s+)?#?\d{1,4}(?:st|nd|rd|th)?(?:\s*(?:,|and|&)\s*#?\d{1,4}(?:st|nd|rd|th)?)*(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.test(lower)) {
+    const nums = [...lower.matchAll(/#?(\d{1,4})(?:st|nd|rd|th)?/giu)].map(m => Number(m[1]));
     if (nums.length > 0) {
       const bad = nums.find(n => n < 1 || n > maxOrdinal);
       if (bad !== undefined) return { ordinals: [], outOfRange: bad };
@@ -227,7 +227,7 @@ function extractExplicitOrdinals(targetPhrase: string, maxOrdinal: number): {
     }
   }
 
-  const nthOne = /^(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)(?:\s+(?:one|photo|tile|image|product|portrait))?$/iu.exec(lower);
+  const nthOne = /^(?:the\s+)?(\d{1,4})(?:st|nd|rd|th)(?:\s+(?:one|photo|tile|image|product|portrait))?$/iu.exec(lower);
   if (nthOne) {
     const n = Number(nthOne[1]);
     return n < 1 || n > maxOrdinal ? { ordinals: [], outOfRange: n } : { ordinals: [n] };
@@ -508,7 +508,7 @@ export function resolveSetFollowUp(
   }
 
   if (!targetPhrase) {
-    const makeTargetAdj = /^make\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,2}|tile\s+#?\d{1,2}|#\d{1,2})\s+((?:a\s+(?:little|bit|touch)\s+|slightly\s+|much\s+)?(?:warmer|cooler|colder|brighter|lighter|darker|softer|sharper|more\s+[a-z -]+|less\s+[a-z -]+))$/iu.exec(
+    const makeTargetAdj = /^make\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,4}|tile\s+#?\d{1,4}|#\d{1,4})\s+((?:a\s+(?:little|bit|touch)\s+|slightly\s+|much\s+)?(?:warmer|cooler|colder|brighter|lighter|darker|softer|sharper|more\s+[a-z -]+|less\s+[a-z -]+))$/iu.exec(
       text,
     );
     if (makeTargetAdj) {
@@ -518,7 +518,7 @@ export function resolveSetFollowUp(
   }
 
   if (!targetPhrase) {
-    const verbTarget = /^(brighten|lighten|darken|warm(?:\s+up)?|cool(?:\s+down)?|soften|sharpen)\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,2}|tile\s+#?\d{1,2}|#\d{1,2})(?:\s+(a\s+(?:bit|little)|slightly|a\s+lot))?$/iu.exec(
+    const verbTarget = /^(brighten|lighten|darken|warm(?:\s+up)?|cool(?:\s+down)?|soften|sharpen)\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,4}|tile\s+#?\d{1,4}|#\d{1,4})(?:\s+(a\s+(?:bit|little)|slightly|a\s+lot))?$/iu.exec(
       text,
     );
     if (verbTarget) {
@@ -528,7 +528,7 @@ export function resolveSetFollowUp(
   }
 
   if (!targetPhrase) {
-    const prepTarget = /^(.+?)\s+(?:on|for|in)\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,2}|tile\s+#?\d{1,2}|#\d{1,2})(?:\s+only)?$/iu.exec(
+    const prepTarget = /^(.+?)\s+(?:on|for|in)\s+(the\s+.+?|that\s+one|photo\s+#?\d{1,4}|tile\s+#?\d{1,4}|#\d{1,4})(?:\s+only)?$/iu.exec(
       text,
     );
     if (prepTarget) {

@@ -171,9 +171,16 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
   };
   const patch = (edit: PointEdit, value: Partial<CurveControlPoint>): boolean => {
     const points = normalizedPoints(edit.curves[channel]);
-    if (!points.some(point => point.id === edit.pointId)) return refuse();
-    return preview(edit, points.map(point => point.id === edit.pointId ? {
-      ...point, x: clampFinite(value.x ?? point.x, 0, 1), y: clampFinite(value.y ?? point.y, 0, 1),
+    const index = points.findIndex(point => point.id === edit.pointId);
+    if (index < 0) return refuse();
+    const target = points[index]!;
+    // Endpoints anchor the [0, 1] domain; moving their X off 0 or 1 makes normalizedPoints synthesize an extra endpoint.
+    const lockedX = index === 0 ? 0 : index === points.length - 1 ? 1 : null;
+    const nextX = lockedX ?? clampFinite(value.x ?? target.x, 0, 1);
+    const nextY = clampFinite(value.y ?? target.y, 0, 1);
+    if (nextX === target.x && nextY === target.y && !edit.candidateRejected && !edit.refused) return true;
+    return preview(edit, points.map((point, pointIndex) => pointIndex === index ? {
+      ...point, x: nextX, y: nextY,
     } : point));
   };
   const selectPoint = (id: string): boolean => {

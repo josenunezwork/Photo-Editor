@@ -9,6 +9,7 @@ function serializeEnabledEffects(effects: readonly AdjustmentNode[], lutAssets: 
   return effects.filter(effect => effect.enabled).map(effect => ({
     id: effect.id,
     type: effect.type,
+    opacity: effect.opacity ?? 1,
     params: effect.params,
     selection: effect.selection ?? null,
     lutDigest: effect.type === '3d-lut' && typeof effect.params.assetId === 'string'

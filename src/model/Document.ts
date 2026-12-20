@@ -212,8 +212,11 @@ export function updateLayer(document: Document, layerId: string, updater: (layer
       return layer;
     }
 
-    changed = true;
-    return updater(layer);
+    const updated = updater(layer);
+    if (updated !== layer) {
+      changed = true;
+    }
+    return updated;
   });
 
   return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
@@ -324,7 +327,7 @@ const LAYER_COLOR_SEARCH_TEXT: Record<LayerColorLabel, string> = {
 const GROUP_SEARCH_EPSILON = 1e-6;
 
 function normalizeSearchText(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return value.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function layerTypeSearchText(layer: Layer): string {

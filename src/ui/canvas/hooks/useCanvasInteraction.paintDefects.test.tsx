@@ -1,0 +1,1387 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, render, renderHook } from '@testing-library/react';
+import { useRef, type PointerEvent } from 'react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
+import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
+import { createBlankDocument, createDocument } from '@/model/Document';
+import {
+  activeLayerOf,
+  createAdjustmentLayer,
+  createGroupLayer,
+  createRasterLayer,
+  type Layer,
+} from '@/model/Layer';
+import { createSelectionFromMask, rasterizeRectangle } from '@/model/Selection';
+import type { ToolId } from '@/model/toolRegistry';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
+import { loadWandSelectionMath } from '@/tools/select/wandSelectionMathLoader';
+import type { WandSelectWorkerHost, WandSelectWorkerOutcome } from '@/tools/select/wandSelectWorkerHost';
+import { toolPressBlock } from './toolPressBlock';
+import {
+  useCanvasInteraction,
+  useCanvasInteractionState,
+  type CanvasInteractionPorts,
+} from './useCanvasInteraction';
+import { useStraightPaintGesture, type StraightPaintGesturePort } from './useStraightPaintGesture';
+
+beforeAll(async () => {
+  await loadWandSelectionMath();
+});
+
+function createElementTarget(width = 64, height = 64): HTMLDivElement {
+  const target = globalThis.document.createElement('div');
+  target.tabIndex = -1;
+  target.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
+  target.getClientRects = () => [new DOMRect(0, 0, width, height)] as unknown as DOMRectList;
+  target.setPointerCapture = vi.fn();
+  target.releasePointerCapture = vi.fn();
+  target.hasPointerCapture = vi.fn(() => true);
+  globalThis.document.body.appendChild(target);
+  return target;
+}
+
+function pointerEvent(
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  x: number,
+  y: number,
+  options: {
+    target?: HTMLElement;
+    pointerId?: number;
+    pointerType?: 'mouse' | 'pen' | 'touch';
+    shiftKey?: boolean;
+    altKey?: boolean;
+    button?: number;
+  } = {},
+): PointerEvent<HTMLElement> {
+  const target = options.target ?? createElementTarget();
+  return {
+    type,
+    button: options.button ?? 0,
+    buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+    clientX: x,
+    clientY: y,
+    currentTarget: target,
+    target,
+    pointerId: options.pointerId ?? 1,
+    pointerType: options.pointerType ?? 'mouse',
+    pressure: 1,
+    isPrimary: true,
+    shiftKey: options.shiftKey ?? false,
+    altKey: options.altKey ?? false,
+    ctrlKey: false,
+    metaKey: false,
+    preventDefault: vi.fn(),
+  } as unknown as PointerEvent<HTMLElement>;
+}
+
+/**
+ * In-memory RGBA8/mask backing store implementing the LayerResourceBridge and
+ * Compositor readback seams so tests assert real pixel & History outcomes
+ * without mocking the interaction logic under test.
+ */
+function createMemoryPaintEnvironment(width: number, height: number) {
+  const layers = new Map<string, Uint8Array>();
+  const masks = new Map<string, Uint8Array>();
+  const backups = new Map<string, { kind: 'layer' | 'mask'; data: Uint8Array }>();
+  const disposedBackups = new Set<string>();
+  const liveSnapshots: Array<{ disposed: boolean }> = [];
+  let gpuGen = 1;
+
+  const ensureLayer = (id: string): Uint8Array => {
+    let buf = layers.get(id);
+    if (!buf) {
+      buf = new Uint8Array(width * height * 4);
+      layers.set(id, buf);
+    }
+    return buf;
+  };
+
+  const ensureMask = (id: string): Uint8Array => {
+    let buf = masks.get(id);
+    if (!buf) {
+      buf = new Uint8Array(width * height * 4).fill(255);
+      masks.set(id, buf);
+    }
+    return buf;
+  };
+
+  const compositeColor = (
+    dst: Uint8Array,
+    backup: Uint8Array,
+    rect: { x: number; y: number; w: number; h: number },
+    coverageAt: (col: number, row: number) => number,
+    color: readonly [number, number, number, number],
+    opacity: number,
+    erase: boolean,
+    kind: 'layer' | 'mask',
+  ) => {
+    const cr = Math.round(Math.min(1, Math.max(0, color[0])) * 255);
+    const cg = Math.round(Math.min(1, Math.max(0, color[1])) * 255);
+    const cb = Math.round(Math.min(1, Math.max(0, color[2])) * 255);
+    for (let row = 0; row < rect.h; row += 1) {
+      for (let col = 0; col < rect.w; col += 1) {
+        const cov = Math.min(1, Math.max(0, coverageAt(col, row) * opacity));
+        if (cov <= 0) continue;
+        const idx = ((rect.y + row) * width + (rect.x + col)) * 4;
+        if (kind === 'mask') {
+          const base = backup[idx] ?? 255;
+          const next = Math.round(base + (cr - base) * cov);
+          dst[idx] = next;
+          dst[idx + 1] = next;
+          dst[idx + 2] = next;
+          dst[idx + 3] = 255;
+        } else if (erase) {
+          dst[idx] = backup[idx]!;
+          dst[idx + 1] = backup[idx + 1]!;
+          dst[idx + 2] = backup[idx + 2]!;
+          dst[idx + 3] = Math.round((backup[idx + 3] ?? 0) * (1 - cov));
+        } else {
+          const da = (backup[idx + 3] ?? 0) / 255;
+          const outA = cov + da * (1 - cov);
+          if (outA <= 1e-6) {
+            dst[idx] = 0;
+            dst[idx + 1] = 0;
+            dst[idx + 2] = 0;
+            dst[idx + 3] = 0;
+          } else {
+            dst[idx] = Math.round((cr * cov + (backup[idx] ?? 0) * da * (1 - cov)) / outA);
+            dst[idx + 1] = Math.round((cg * cov + (backup[idx + 1] ?? 0) * da * (1 - cov)) / outA);
+            dst[idx + 2] = Math.round((cb * cov + (backup[idx + 2] ?? 0) * da * (1 - cov)) / outA);
+            dst[idx + 3] = Math.round(outA * 255);
+          }
+        }
+      }
+    }
+  };
+
+  const captureTilesFromBuffer = (
+    buf: Uint8Array,
+    kind: 'layer' | 'mask',
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+  ): RawTextureTileSnapshot[] =>
+    rects.map((rect) => {
+      const data = new Uint8Array(rect.width * rect.height * 4);
+      for (let row = 0; row < rect.height; row += 1) {
+        const srcOff = ((rect.y + row) * width + rect.x) * 4;
+        data.set(buf.subarray(srcOff, srcOff + rect.width * 4), row * rect.width * 4);
+      }
+      return {
+        version: 1 as const,
+        role: kind === 'mask' ? 'resource-mask' as const : 'resource-color' as const,
+        storage: 'rgba8' as const,
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        glY: height - (rect.y + rect.height),
+        data,
+      };
+    });
+
+  const bridge: LayerResourceBridge = {
+    createLayer: vi.fn(),
+    duplicateLayer: vi.fn(),
+    disposeLayer: vi.fn(),
+    disposeBackup: vi.fn((backupId: string) => {
+      disposedBackups.add(backupId);
+      backups.delete(backupId);
+    }),
+    flipLayer: vi.fn(),
+    rotateLayer: vi.fn(),
+    clearLayer: vi.fn(),
+    createMask: vi.fn((layer: Layer, fill: number) => {
+      const value = Math.round(Math.min(1, Math.max(0, fill)) * 255);
+      const buf = ensureMask(layer.id);
+      for (let i = 0; i < buf.length; i += 4) {
+        buf[i] = value;
+        buf[i + 1] = value;
+        buf[i + 2] = value;
+        buf[i + 3] = 255;
+      }
+    }),
+    deleteMask: vi.fn(),
+    copyLayer: vi.fn((layerId: string, backupId: string) => {
+      backups.set(backupId, { kind: 'layer', data: ensureLayer(layerId).slice() });
+    }),
+    restoreLayer: vi.fn((backupId: string, layerId: string) => {
+      const snap = backups.get(backupId);
+      if (snap) {
+        ensureLayer(layerId).set(snap.data);
+        gpuGen += 1;
+      }
+    }),
+    replaceLayer: vi.fn(),
+    copyMask: vi.fn((layerId: string, backupId: string) => {
+      backups.set(backupId, { kind: 'mask', data: ensureMask(layerId).slice() });
+    }),
+    restoreMask: vi.fn((backupId: string, layerId: string) => {
+      const snap = backups.get(backupId);
+      if (snap) {
+        ensureMask(layerId).set(snap.data);
+        gpuGen += 1;
+      }
+    }),
+    replaceMask: vi.fn(),
+    uploadMask: vi.fn(),
+    applyMask: vi.fn(),
+    applyCoverage: vi.fn((layerId, kind, _w, _h, coverage, color, opacity, erase) => {
+      const dst = kind === 'mask' ? ensureMask(layerId) : ensureLayer(layerId);
+      const before = dst.slice();
+      compositeColor(
+        dst,
+        before,
+        { x: 0, y: 0, w: width, h: height },
+        (col, row) => (coverage[(row * width + col) * 4] ?? 0) / 255,
+        color,
+        opacity,
+        erase,
+        kind,
+      );
+      gpuGen += 1;
+    }),
+    applyCoverageRegion: vi.fn((layerId, kind, backupId, _w, _h, rect, coverage, color, opacity, erase) => {
+      const dst = kind === 'mask' ? ensureMask(layerId) : ensureLayer(layerId);
+      const backup = backups.get(backupId)?.data ?? dst.slice();
+      compositeColor(
+        dst,
+        backup,
+        rect,
+        (col, row) => (coverage[(row * rect.w + col) * 4] ?? 0) / 255,
+        color,
+        opacity,
+        erase,
+        kind,
+      );
+      gpuGen += 1;
+    }),
+    applySelectionCoverage: vi.fn((layerId, kind, backupId, _w, _h, rect, coverageBytes, color, erase, opacity = 1) => {
+      const dst = kind === 'mask' ? ensureMask(layerId) : ensureLayer(layerId);
+      const backup = backups.get(backupId)?.data ?? dst.slice();
+      compositeColor(
+        dst,
+        backup,
+        rect,
+        (col, row) => (coverageBytes ? (coverageBytes[row * rect.w + col] ?? 0) / 255 : 1),
+        color,
+        opacity,
+        erase,
+        kind,
+      );
+      gpuGen += 1;
+      return true;
+    }),
+    applyImage: vi.fn((layerId, kind, _w, _h, pixels, opacity, replace = false) => {
+      const dst = kind === 'mask' ? ensureMask(layerId) : ensureLayer(layerId);
+      if (replace) {
+        dst.set(pixels);
+      } else {
+        const before = dst.slice();
+        for (let i = 0; i < width * height; i += 1) {
+          const off = i * 4;
+          const srcA = ((pixels[off + 3] ?? 0) / 255) * opacity;
+          if (srcA <= 0) continue;
+          if (kind === 'mask') {
+            const luma = 0.2126 * pixels[off]! + 0.7152 * pixels[off + 1]! + 0.0722 * pixels[off + 2]!;
+            const next = Math.round((before[off] ?? 255) + (luma - (before[off] ?? 255)) * srcA);
+            dst[off] = next;
+            dst[off + 1] = next;
+            dst[off + 2] = next;
+            dst[off + 3] = 255;
+          } else {
+            const da = (before[off + 3] ?? 0) / 255;
+            const outA = srcA + da * (1 - srcA);
+            dst[off] = outA > 1e-6 ? Math.round((pixels[off]! * srcA + before[off]! * da * (1 - srcA)) / outA) : 0;
+            dst[off + 1] = outA > 1e-6 ? Math.round((pixels[off + 1]! * srcA + before[off + 1]! * da * (1 - srcA)) / outA) : 0;
+            dst[off + 2] = outA > 1e-6 ? Math.round((pixels[off + 2]! * srcA + before[off + 2]! * da * (1 - srcA)) / outA) : 0;
+            dst[off + 3] = Math.round(outA * 255);
+          }
+        }
+      }
+      gpuGen += 1;
+    }),
+    applyImageRegion: vi.fn((layerId, kind, sourceId, _w, _h, rect, pixels, opacity, replace = false) => {
+      const dst = kind === 'mask' ? ensureMask(layerId) : ensureLayer(layerId);
+      const source = sourceId === layerId ? dst.slice() : (backups.get(sourceId)?.data ?? dst.slice());
+      for (let row = 0; row < rect.h; row += 1) {
+        for (let col = 0; col < rect.w; col += 1) {
+          const si = (row * rect.w + col) * 4;
+          const di = ((rect.y + row) * width + (rect.x + col)) * 4;
+          if (replace) {
+            dst[di] = pixels[si]!;
+            dst[di + 1] = pixels[si + 1]!;
+            dst[di + 2] = pixels[si + 2]!;
+            dst[di + 3] = pixels[si + 3]!;
+          } else {
+            const srcA = ((pixels[si + 3] ?? 0) / 255) * opacity;
+            if (srcA <= 0) {
+              dst[di] = source[di]!;
+              dst[di + 1] = source[di + 1]!;
+              dst[di + 2] = source[di + 2]!;
+              dst[di + 3] = source[di + 3]!;
+            } else {
+              const da = (source[di + 3] ?? 0) / 255;
+              const outA = srcA + da * (1 - srcA);
+              dst[di] = outA > 1e-6 ? Math.round((pixels[si]! * srcA + source[di]! * da * (1 - srcA)) / outA) : 0;
+              dst[di + 1] = outA > 1e-6 ? Math.round((pixels[si + 1]! * srcA + source[di + 1]! * da * (1 - srcA)) / outA) : 0;
+              dst[di + 2] = outA > 1e-6 ? Math.round((pixels[si + 2]! * srcA + source[di + 2]! * da * (1 - srcA)) / outA) : 0;
+              dst[di + 3] = Math.round(outA * 255);
+            }
+          }
+        }
+      }
+      gpuGen += 1;
+      return true;
+    }),
+    captureDrawableTiles: vi.fn((layerId, kind, sourceId, rects) => {
+      const buf = sourceId === layerId
+        ? (kind === 'mask' ? ensureMask(layerId) : ensureLayer(layerId))
+        : backups.get(sourceId)?.data;
+      if (!buf) return [];
+      return captureTilesFromBuffer(buf, kind, rects);
+    }),
+    restoreDrawableTilesChecked: vi.fn((layerId, kind, desired) => {
+      const dst = kind === 'mask' ? ensureMask(layerId) : ensureLayer(layerId);
+      for (const tile of desired) {
+        const bytes = tile.data as Uint8Array;
+        for (let row = 0; row < tile.height; row += 1) {
+          const dstOff = ((tile.y + row) * width + tile.x) * 4;
+          dst.set(bytes.subarray(row * tile.width * 4, (row + 1) * tile.width * 4), dstOff);
+        }
+      }
+      gpuGen += 1;
+    }),
+    applyDisplacementWarp: vi.fn(),
+    resampleDrawable: vi.fn(),
+    invalidateEffectCache: vi.fn(),
+    invalidateEffectCaches: vi.fn(),
+    captureHistogram: vi.fn(() => null),
+    captureCompositeSample: vi.fn(() => null),
+    getPerfStats: vi.fn(() => null),
+    runBenchmark: vi.fn(() => null),
+  };
+
+  const readLayerPixelsSrgb = vi.fn((layer: Layer): ReadbackPixels | null => {
+    if (layer.type !== 'raster') return null;
+    return { width, height, data: ensureLayer(layer.id).slice() };
+  });
+  const readMaskPixelsSrgb = vi.fn((layer: Layer): ReadbackPixels | null => {
+    if (!layer.hasMask) return null;
+    return { width, height, data: ensureMask(layer.id).slice() };
+  });
+  const readLayerRegionPixelsSrgb = vi.fn((layer: Layer, rect: { x: number; y: number; w: number; h: number }): ReadbackPixels | null => {
+    if (layer.type !== 'raster') return null;
+    const src = ensureLayer(layer.id);
+    const out = new Uint8Array(rect.w * rect.h * 4);
+    for (let row = 0; row < rect.h; row += 1) {
+      const off = ((rect.y + row) * width + rect.x) * 4;
+      out.set(src.subarray(off, off + rect.w * 4), row * rect.w * 4);
+    }
+    return { width: rect.w, height: rect.h, data: out };
+  });
+  const readCompositePixelsSrgb = vi.fn((_doc: unknown): ReadbackPixels => {
+    const active = activeLayerOf(useEditorStore.getState().document);
+    return { width, height, data: (active ? ensureLayer(active.id) : new Uint8Array(width * height * 4)).slice() };
+  });
+  const readCompositeRegionPixelsSrgb = vi.fn((_doc: unknown, rect: { x: number; y: number; w: number; h: number }): ReadbackPixels => {
+    const active = activeLayerOf(useEditorStore.getState().document);
+    const src = active ? ensureLayer(active.id) : new Uint8Array(width * height * 4);
+    const out = new Uint8Array(rect.w * rect.h * 4);
+    for (let row = 0; row < rect.h; row += 1) {
+      const off = ((rect.y + row) * width + rect.x) * 4;
+      out.set(src.subarray(off, off + rect.w * 4), row * rect.w * 4);
+    }
+    return { width: rect.w, height: rect.h, data: out };
+  });
+
+  const compositor = {
+    readLayerPixelsSrgb,
+    readMaskPixelsSrgb,
+    readLayerRegionPixelsSrgb,
+    readCompositePixelsSrgb,
+    readCompositeRegionPixelsSrgb,
+    readLayerPixelsSrgbAsync: vi.fn(async (layer: Layer) => readLayerPixelsSrgb(layer)),
+    readCompositePixelsSrgbAsync: vi.fn(async (doc: unknown) => readCompositePixelsSrgb(doc)),
+    captureLayerResourceWitness: vi.fn(() => ({ gen: gpuGen }) as unknown as LayerResourceResidencyWitnessV1),
+    layerResourceWitnessMatches: vi.fn((witness: LayerResourceResidencyWitnessV1) =>
+      (witness as unknown as { gen: number }).gen === gpuGen),
+    captureCompositeReadbackWitness: vi.fn(() => ({ gen: gpuGen }) as never),
+    compositeReadbackWitnessMatches: vi.fn((witness: { gen: number }) => witness.gen === gpuGen),
+    adoptCachedCompositeRevision: vi.fn(),
+    createRasterStrokeSource: vi.fn((_doc: unknown, layer: Layer, _merged: boolean, backupId: string) => {
+      const record = { disposed: false };
+      liveSnapshots.push(record);
+      return {
+        width,
+        height,
+        readRegion: (rect: { x: number; y: number; w: number; h: number }): ReadbackPixels => {
+          const src = backups.get(backupId)?.data ?? ensureLayer(layer.id);
+          const out = new Uint8Array(rect.w * rect.h * 4);
+          for (let row = 0; row < rect.h; row += 1) {
+            const off = ((rect.y + row) * width + rect.x) * 4;
+            out.set(src.subarray(off, off + rect.w * 4), row * rect.w * 4);
+          }
+          return { width: rect.w, height: rect.h, data: out };
+        },
+        dispose: () => { record.disposed = true; },
+      };
+    }),
+  } as unknown as Compositor;
+
+  return {
+    bridge,
+    compositor,
+    layers,
+    masks,
+    backups,
+    disposedBackups,
+    liveSnapshots,
+    ensureLayer,
+    ensureMask,
+    readLayerPixelsSrgb,
+    readMaskPixelsSrgb,
+    pixelOf: (kind: 'layer' | 'mask', layerId: string, x: number, y: number) => {
+      const buf = kind === 'mask' ? ensureMask(layerId) : ensureLayer(layerId);
+      const off = (y * width + x) * 4;
+      return [buf[off]!, buf[off + 1]!, buf[off + 2]!, buf[off + 3]!] as const;
+    },
+    fillLayer: (layerId: string, rgba: readonly [number, number, number, number]) => {
+      const buf = ensureLayer(layerId);
+      for (let i = 0; i < width * height; i += 1) {
+        const off = i * 4;
+        buf[off] = rgba[0];
+        buf[off + 1] = rgba[1];
+        buf[off + 2] = rgba[2];
+        buf[off + 3] = rgba[3];
+      }
+    },
+    fillMaskRect: (layerId: string, rect: { x: number; y: number; w: number; h: number }, gray: number) => {
+      const buf = ensureMask(layerId);
+      for (let y = rect.y; y < rect.y + rect.h; y += 1) {
+        for (let x = rect.x; x < rect.x + rect.w; x += 1) {
+          const off = (y * width + x) * 4;
+          buf[off] = gray;
+          buf[off + 1] = gray;
+          buf[off + 2] = gray;
+          buf[off + 3] = 255;
+        }
+      }
+    },
+  };
+}
+
+interface HarnessOptions {
+  compositor: Compositor | null;
+  containerEl?: HTMLElement;
+  showToast?: ReturnType<typeof vi.fn>;
+  straight?: StraightPaintGesturePort;
+  resolveWandWorkerHost?: () => Promise<WandSelectWorkerHost | null>;
+}
+
+function usePaintHarness(options: HarnessOptions) {
+  const state = useCanvasInteractionState();
+  const editor = useEditorStore();
+  const containerRef = useRef<HTMLElement | null>(options.containerEl ?? createElementTarget());
+  const compositorRef = useRef<Compositor | null>(options.compositor);
+  compositorRef.current = options.compositor;
+  const ports: CanvasInteractionPorts = {
+    state,
+    containerRef,
+    compositorRef,
+    dirtyRef: useRef(false),
+    tabOperationBusyRef: useRef(false),
+    document: editor.document,
+    viewport: editor.viewport,
+    activeTool: editor.activeTool,
+    activeEditTarget: editor.activeEditTarget,
+    toolOptions: editor.toolOptions,
+    foregroundColor: editor.foregroundColor,
+    backgroundColor: editor.backgroundColor,
+    showRulers: false,
+    showGuides: false,
+    snapToGuides: false,
+    openImageInDocumentTab: async () => undefined,
+    showToast: (options.showToast ?? vi.fn()) as CanvasInteractionPorts['showToast'],
+    setCursor: editor.setCursor,
+    beginInlineTextEdit: vi.fn(() => false),
+    commitInlineTextEdit: vi.fn(),
+    inlineTextEdit: null,
+    showZoomReadout: vi.fn(),
+    setViewport: editor.setViewport,
+    zoomAtPoint: editor.zoomAtPoint,
+    addGuide: editor.addGuide,
+    moveGuide: editor.moveGuide,
+    deleteGuide: editor.deleteGuide,
+    applySelection: editor.applySelection,
+    previewDocument: editor.previewDocument,
+    commitDocumentChange: editor.commitDocumentChange,
+    executeManualDocumentGeometry: vi.fn(),
+    commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+    setForegroundColor: editor.setForegroundColor,
+    setBackgroundColor: editor.setBackgroundColor,
+    recordPickedColor: editor.recordPickedColor,
+    activeRasterLayer: (source) => activeLayerOf(source),
+    straightPaintGesture: options.straight,
+    resolveWandWorkerHost: options.resolveWandWorkerHost,
+  };
+  return { interaction: useCanvasInteraction(ports), state, containerRef };
+}
+
+function defaultStraightPort(): StraightPaintGesturePort {
+  return {
+    prepare: vi.fn(() => null),
+    move: vi.fn(),
+    publishing: vi.fn(),
+    settle: vi.fn(),
+    retire: vi.fn(() => false),
+    leave: vi.fn(),
+    shift: vi.fn(),
+  };
+}
+
+function resetStore(doc: ReturnType<typeof createDocument> | null, tool: ToolId = 'brush') {
+  useEditorStore.getState().setDocument(null);
+  if (doc) {
+    useEditorStore.getState().setDocument(doc);
+  }
+  useEditorStore.setState({
+    viewport: { zoom: 1, panX: 0, panY: 0 },
+    activeTool: tool,
+    activeEditTarget: null,
+    quickMaskActive: false,
+    cloneSource: null,
+    foregroundColor: '#ff0000',
+    backgroundColor: '#0000ff',
+    hubOpen: false,
+    toolOptions: {
+      ...useEditorStore.getState().toolOptions,
+      brushSize: 8,
+      brushHardness: 100,
+      brushOpacity: 100,
+      brushFlow: 100,
+      brushSpacing: 25,
+      brushSmoothing: 0,
+      brushTipId: null,
+      eraserTipId: null,
+      symmetryMode: 'off',
+      fillOpacity: 100,
+      bucketThreshold: 10,
+      bucketContiguous: true,
+      bucketSampleMerged: false,
+      bucketAntialias: false,
+      cloneAligned: false,
+      cloneSampleMerged: false,
+      cloneSourceArmed: false,
+      healAutomatic: true,
+      healHardness: 80,
+      gradientShape: 'linear',
+      gradientColorMode: 'fg-bg',
+      gradientBlendSpace: 'linear',
+      gradientReverse: false,
+      gradientDither: false,
+    },
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setResourceBridge(null);
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.setState({ quickMaskActive: false, activeEditTarget: null, cloneSource: null });
+  globalThis.document.body.innerHTML = '';
+});
+
+describe('paint tools on masks, locked/hidden layers, selections, edges, and Undo per stroke', () => {
+  it('paints and erases on a layer mask with exact Undo and Redo per stroke', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64, hasMask: true });
+    const doc = createDocument({ name: 'Mask doc', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'brush');
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      activeEditTarget: { layerId: layer.id, kind: 'mask' },
+      foregroundColor: '#000000',
+    });
+    env.fillMaskRect(layer.id, { x: 0, y: 0, w: 64, h: 64 }, 255);
+
+    const targetEl = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+
+    // Stroke 1: black brush on white mask
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 16, 16, { target: targetEl, pointerId: 1 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 16, 16, { target: targetEl, pointerId: 1 }));
+    });
+    expect(env.pixelOf('mask', layer.id, 16, 16)[0]).toBe(0);
+    expect(env.pixelOf('mask', layer.id, 48, 48)[0]).toBe(255);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke']);
+
+    // Stroke 2: eraser on mask paints 0 even when foreground is white
+    act(() => {
+      useEditorStore.setState({ activeTool: 'eraser', foregroundColor: '#ffffff' });
+    });
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 48, 48, { target: targetEl, pointerId: 2 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 48, 48, { target: targetEl, pointerId: 2 }));
+    });
+    expect(env.pixelOf('mask', layer.id, 48, 48)[0]).toBe(0);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke', 'Erase stroke']);
+
+    // Undo step 2 restores (48, 48) only; Undo step 1 restores (16, 16); Redo walks back forward
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('mask', layer.id, 48, 48)[0]).toBe(255);
+    expect(env.pixelOf('mask', layer.id, 16, 16)[0]).toBe(0);
+
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('mask', layer.id, 16, 16)[0]).toBe(255);
+
+    act(() => useEditorStore.getState().redo());
+    expect(env.pixelOf('mask', layer.id, 16, 16)[0]).toBe(0);
+    expect(env.pixelOf('mask', layer.id, 48, 48)[0]).toBe(255);
+
+    unmount();
+  });
+
+  it('refuses brush, pencil, eraser, clone, heal, bucket and gradient on locked and hidden layers (including hidden ancestor groups)', () => {
+    const tools: readonly ToolId[] = ['brush', 'pencil', 'eraser', 'clone', 'heal', 'bucket', 'gradient'];
+
+    for (const scenario of ['locked', 'hidden', 'hidden-group'] as const) {
+      const env = createMemoryPaintEnvironment(64, 64);
+      const group = createGroupLayer({
+        id: 'grp',
+        name: 'Group',
+        width: 64,
+        height: 64,
+        visible: scenario !== 'hidden-group',
+      });
+      const layer = createRasterLayer({
+        id: 'photo',
+        name: 'Photo',
+        width: 64,
+        height: 64,
+        locked: scenario === 'locked',
+        visible: scenario !== 'hidden',
+        parentId: scenario === 'hidden-group' ? group.id : null,
+      });
+      env.fillLayer(layer.id, [100, 110, 120, 255]);
+      const before = env.ensureLayer(layer.id).slice();
+      const doc = createDocument({
+        name: `Doc-${scenario}`,
+        width: 64,
+        height: 64,
+        layers: scenario === 'hidden-group' ? [group, layer] : [layer],
+        activeLayerId: layer.id,
+      });
+      resetStore(doc, 'brush');
+      useEditorStore.setState({
+        resourceBridge: env.bridge,
+        cloneSource: { documentId: doc.id, point: { x: 10, y: 10 } },
+      });
+
+      const targetEl = createElementTarget();
+      const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+
+      for (const tool of tools) {
+        act(() => useEditorStore.setState({ activeTool: tool }));
+        act(() => {
+          result.current.interaction.onPointerDown(pointerEvent('pointerdown', 24, 24, { target: targetEl, pointerId: 1 }));
+          result.current.interaction.onPointerMove(pointerEvent('pointermove', 44, 24, { target: targetEl, pointerId: 1 }));
+          result.current.interaction.endPointer(pointerEvent('pointerup', 44, 24, { target: targetEl, pointerId: 1 }));
+        });
+        expect(env.ensureLayer(layer.id), `${scenario}/${tool}`).toEqual(before);
+        expect(useEditorStore.getState().history.undoStack, `${scenario}/${tool}`).toHaveLength(0);
+      }
+
+      unmount();
+    }
+  });
+
+  it('clips brush, bucket and gradient to an active selection and pushes one Undo step per edit', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    env.fillLayer(layer.id, [20, 40, 60, 255]);
+    const selection = rasterizeRectangle({ x: 8, y: 8, w: 16, h: 16 }, { width: 64, height: 64, antialias: false });
+    const doc = {
+      ...createDocument({ name: 'Selection doc', width: 64, height: 64, layers: [layer], activeLayerId: layer.id }),
+      selection,
+    };
+    resetStore(doc, 'brush');
+    useEditorStore.setState({ resourceBridge: env.bridge, foregroundColor: '#ff0000' });
+
+    const targetEl = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+
+    // 1) Brush stroke completely outside selection -> no pixels changed, no History entry
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 50, 50, { target: targetEl, pointerId: 1 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 50, 50, { target: targetEl, pointerId: 1 }));
+    });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // 2) Brush stroke straddling selection boundary (x=22..30) -> only x<24 changes
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 22, 16, { target: targetEl, pointerId: 2 }));
+      result.current.interaction.onPointerMove(pointerEvent('pointermove', 30, 16, { target: targetEl, pointerId: 2 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 30, 16, { target: targetEl, pointerId: 2 }));
+    });
+    expect(env.pixelOf('layer', layer.id, 22, 16)[0]).toBe(255);
+    expect(env.pixelOf('layer', layer.id, 28, 16)).toEqual([20, 40, 60, 255]);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke']);
+
+    // 3) Bucket fill inside selection -> leaves outside selection untouched
+    act(() => useEditorStore.setState({ activeTool: 'bucket', foregroundColor: '#00ff00' }));
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 12, 12, { target: targetEl, pointerId: 3 }));
+    });
+    expect(env.pixelOf('layer', layer.id, 12, 12)[1]).toBe(255);
+    expect(env.pixelOf('layer', layer.id, 4, 4)).toEqual([20, 40, 60, 255]);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke', 'Bucket fill']);
+
+    // 4) Gradient dragged across document edge -> clipped to selection, 1 History step
+    act(() => useEditorStore.setState({ activeTool: 'gradient', foregroundColor: '#ffffff', backgroundColor: '#000000' }));
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 0, 16, { target: targetEl, pointerId: 4 }));
+    });
+    act(() => {
+      result.current.interaction.onPointerMove(pointerEvent('pointermove', 80, 16, { target: targetEl, pointerId: 4 }));
+    });
+    act(() => {
+      result.current.interaction.endPointer(pointerEvent('pointerup', 80, 16, { target: targetEl, pointerId: 4 }));
+    });
+    expect(env.pixelOf('layer', layer.id, 4, 4)).toEqual([20, 40, 60, 255]);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual([
+      'Brush stroke',
+      'Bucket fill',
+      'Gradient fill',
+    ]);
+
+    // Undo all 3 one by one back to original pixels
+    act(() => useEditorStore.getState().undo());
+    act(() => useEditorStore.getState().undo());
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('layer', layer.id, 22, 16)).toEqual([20, 40, 60, 255]);
+    expect(env.pixelOf('layer', layer.id, 12, 12)).toEqual([20, 40, 60, 255]);
+
+    unmount();
+  });
+
+  it('keeps Clone Stamp aligned offsets across strokes, supports Undo per stroke, and rolls back on pointercancel', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    env.fillLayer(layer.id, [10, 10, 10, 255]);
+    // Paint two distinct colour patches at (10, 10) and (20, 10)
+    for (let y = 6; y < 14; y += 1) {
+      for (let x = 6; x < 14; x += 1) {
+        const off = (y * 64 + x) * 4;
+        env.ensureLayer(layer.id).set([250, 0, 0, 255], off);
+      }
+      for (let x = 16; x < 24; x += 1) {
+        const off = (y * 64 + x) * 4;
+        env.ensureLayer(layer.id).set([0, 250, 0, 255], off);
+      }
+    }
+    const doc = createDocument({ name: 'Clone doc', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'clone');
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 4, cloneAligned: true },
+    });
+
+    const targetEl = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+
+    // Alt-click sets source at (10, 10) (red patch)
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 10, 10, { target: targetEl, altKey: true, pointerId: 1 }));
+    });
+
+    // Stroke 1 at (30, 30) copies red patch and captures aligned offset (-20, -20)
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 30, 30, { target: targetEl, pointerId: 2 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 30, 30, { target: targetEl, pointerId: 2 }));
+    });
+    expect(env.pixelOf('layer', layer.id, 30, 30)[0]).toBe(250);
+
+    // Stroke 2 at (40, 30) with aligned=true keeps offset (-20, -20), sampling (20, 10) (green patch)
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 40, 30, { target: targetEl, pointerId: 3 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 40, 30, { target: targetEl, pointerId: 3 }));
+    });
+    expect(env.pixelOf('layer', layer.id, 40, 30)[1]).toBe(250);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Clone stamp', 'Clone stamp']);
+
+    // Stroke 3 cancelled mid-drag rolls back pixels and disposes backup/snapshot
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 50, 50, { target: targetEl, pointerId: 4 }));
+      result.current.interaction.endPointer(pointerEvent('pointercancel', 50, 50, { target: targetEl, pointerId: 4 }));
+    });
+    expect(env.pixelOf('layer', layer.id, 50, 50)).toEqual([10, 10, 10, 255]);
+    expect(env.liveSnapshots.every((snap) => snap.disposed)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+
+    // Undo removes stroke 2 only, leaving stroke 1
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('layer', layer.id, 40, 30)).toEqual([10, 10, 10, 255]);
+    expect(env.pixelOf('layer', layer.id, 30, 30)[0]).toBe(250);
+
+    unmount();
+  });
+
+  it('refuses Healing Brush at the document edge without mutating pixels or History, and undoes a valid heal stroke', () => {
+    const env = createMemoryPaintEnvironment(96, 96);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 96, height: 96 });
+    env.fillLayer(layer.id, [140, 140, 140, 255]);
+    // Plant a dark blemish at (48, 48)
+    for (let y = 46; y <= 50; y += 1) {
+      for (let x = 46; x <= 50; x += 1) {
+        env.ensureLayer(layer.id).set([20, 20, 20, 255], (y * 96 + x) * 4);
+      }
+    }
+    const doc = createDocument({ name: 'Heal doc', width: 96, height: 96, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'heal');
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 12, healAutomatic: true },
+    });
+
+    const targetEl = createElementTarget(96, 96);
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl, showToast }));
+
+    // Press right at the document edge (1, 1): footprint cannot fit -> refused with toast, 0 History
+    const beforeEdge = env.ensureLayer(layer.id).slice();
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 1, 1, { target: targetEl, pointerId: 1 }));
+    });
+    expect(env.ensureLayer(layer.id)).toEqual(beforeEdge);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(showToast).toHaveBeenCalled();
+
+    // Valid heal at the blemish (48, 48): repairs blemish and Undo restores exact pre-heal pixels
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 48, 48, { target: targetEl, pointerId: 2 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 48, 48, { target: targetEl, pointerId: 2 }));
+    });
+    expect(env.pixelOf('layer', layer.id, 48, 48)[0]).toBeGreaterThan(100);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Healing brush']);
+
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('layer', layer.id, 48, 48)).toEqual([20, 20, 20, 255]);
+
+    unmount();
+  });
+});
+
+describe('real defects exposed by behaviour tests', () => {
+  // DEFECT 1a: src/ui/canvas/hooks/useCanvasInteraction.ts:3075-3078 (`finishPaint`).
+  // When the active layer is locked (or active layer / edit target switches) while a
+  // Brush/Pencil/Eraser stroke is still in progress, releasing the pointer hits the early
+  // return without restoring the backup, disposing the backup, or clearing `strokeRef.current`.
+  // The partial stroke stays written on the layer with no Undo entry, the GPU backup leaks,
+  // and `strokeRef.current !== null` permanently blocks every subsequent mouse Brush stroke
+  // (at line 6644) even after unlocking the layer.
+  it.fails('rolls back, disposes backup, and unblocks future strokes when a layer is locked mid-Brush-stroke', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    env.fillLayer(layer.id, [0, 0, 0, 0]);
+    const doc = createDocument({ name: 'Mid-lock brush', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'brush');
+    useEditorStore.setState({ resourceBridge: env.bridge, foregroundColor: '#ff0000' });
+
+    const targetEl = createElementTarget();
+    const straight = defaultStraightPort();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl, straight }));
+
+    // Start painting: writes red pixels to the layer and allocates a backup.
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 20, 20, { target: targetEl, pointerId: 1 }));
+    });
+    expect(env.pixelOf('layer', layer.id, 20, 20)[0]).toBe(255);
+    expect(env.backups.size).toBe(1);
+
+    // Lock the layer while the pointer is still down, then release the pointer.
+    act(() => useEditorStore.getState().setLayerLocked(layer.id, true));
+    act(() => {
+      result.current.interaction.endPointer(pointerEvent('pointerup', 20, 20, { target: targetEl, pointerId: 1 }));
+    });
+
+    // Expected: partial un-undoable stroke is rolled back, backup disposed, and strokeRef cleared.
+    expect(env.pixelOf('layer', layer.id, 20, 20)).toEqual([0, 0, 0, 0]);
+    expect(env.backups.size).toBe(0);
+    expect(result.current.state.strokeRef.current).toBeNull();
+
+    // Expected: unlocking the layer allows painting again immediately.
+    act(() => useEditorStore.getState().setLayerLocked(layer.id, false));
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 40, 40, { target: targetEl, pointerId: 2 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 40, 40, { target: targetEl, pointerId: 2 }));
+    });
+    expect(env.pixelOf('layer', layer.id, 40, 40)[0]).toBe(255);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke']);
+
+    unmount();
+  });
+
+  // DEFECT 1b: src/ui/canvas/hooks/useCanvasInteraction.ts:1322-1326 (`createLayerSessionMachine.finish`).
+  // Same lifecycle leak for Clone Stamp: locking the layer (or switching to its mask) while a
+  // Clone stroke is down leaves `cloneRef.current` non-null forever, leaves cloned pixels
+  // stranded on the layer with no History entry, leaks backup and sourceSnapshot, and causes
+  // `onPointerDown` (line 6421) to block future strokes from any other pointerId.
+  it.fails('rolls back, disposes backup/snapshot, and clears cloneRef when a layer is locked mid-Clone-stroke', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    env.fillLayer(layer.id, [0, 0, 0, 255]);
+    for (let y = 6; y < 14; y += 1) {
+      for (let x = 6; x < 14; x += 1) {
+        env.ensureLayer(layer.id).set([255, 0, 0, 255], (y * 64 + x) * 4);
+      }
+    }
+    const doc = createDocument({ name: 'Mid-lock clone', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'clone');
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      cloneSource: { documentId: doc.id, point: { x: 10, y: 10 } },
+    });
+
+    const targetEl = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 36, 36, { target: targetEl, pointerId: 10 }));
+    });
+    expect(env.pixelOf('layer', layer.id, 36, 36)[0]).toBe(255);
+
+    act(() => useEditorStore.getState().setLayerLocked(layer.id, true));
+    act(() => {
+      result.current.interaction.endPointer(pointerEvent('pointerup', 36, 36, { target: targetEl, pointerId: 10 }));
+    });
+
+    expect(env.pixelOf('layer', layer.id, 36, 36)).toEqual([0, 0, 0, 255]);
+    expect(env.backups.size).toBe(0);
+    expect(env.liveSnapshots.every((snap) => snap.disposed)).toBe(true);
+    expect(result.current.state.cloneRef.current).toBeNull();
+
+    unmount();
+  });
+
+  // DEFECT 3a: src/ui/canvas/hooks/useCanvasInteraction.ts:4148-4154 & 4168-4176 (`startBucketFill`).
+  // When targeting a raster layer's mask (`activeEditTarget.kind === 'mask'`,
+  // `bucketSampleMerged: false`), `startBucketFill` calls `sourceCache.readLayerSync`
+  // (reading the layer's RGB photo pixels) instead of `compositor.readMaskPixelsSrgb`.
+  // Clicking inside a black square on a white mask over a uniform photo therefore floods the
+  // ENTIRE mask instead of staying inside the black square.
+  it.fails('floods a raster layer mask using the mask pixels instead of the underlying layer RGB pixels', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64, hasMask: true });
+    // Layer RGB is completely uniform solid blue; mask is white with a 20x20 black hole at (10..30, 10..30).
+    env.fillLayer(layer.id, [0, 0, 255, 255]);
+    env.fillMaskRect(layer.id, { x: 0, y: 0, w: 64, h: 64 }, 255);
+    env.fillMaskRect(layer.id, { x: 10, y: 10, w: 20, h: 20 }, 0);
+
+    const doc = createDocument({ name: 'Mask bucket', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'bucket');
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      activeEditTarget: { layerId: layer.id, kind: 'mask' },
+      foregroundColor: '#808080',
+    });
+
+    const targetEl = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+
+    // Click inside the black 20x20 mask hole at (20, 20) with mid-gray foreground.
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 20, 20, { target: targetEl, pointerId: 1 }));
+    });
+
+    // Expected: only the black hole becomes mid-gray (~128); the surrounding white mask at (50, 50) stays 255.
+    expect(env.pixelOf('mask', layer.id, 20, 20)[0]).toBeGreaterThan(100);
+    expect(env.pixelOf('mask', layer.id, 20, 20)[0]).toBeLessThan(150);
+    expect(env.pixelOf('mask', layer.id, 50, 50)[0]).toBe(255);
+
+    unmount();
+  });
+
+  // DEFECT 3b: src/ui/canvas/hooks/useCanvasInteraction.ts:4150 + src/tools/select/selectionSourceCache.ts:141.
+  // When targeting an adjustment layer's mask (`layer.type === 'adjustment'`, `hasMask: true`),
+  // `useDrawableTarget` and `toolPressBlock` both admit Bucket Fill, yet `startBucketFill`
+  // calls `sourceCache.readLayerSync` which immediately returns `null` for `layer.type !== 'raster'`.
+  // Result: Bucket Fill on an adjustment or group layer's mask silently does nothing.
+  it.fails('fills an adjustment layer mask with Bucket Fill instead of silently dropping the click', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const adj: Layer = {
+      ...createAdjustmentLayer({ id: 'adj-1', name: 'Curves', width: 64, height: 64, effects: [] }),
+      hasMask: true,
+    };
+    env.fillMaskRect(adj.id, { x: 0, y: 0, w: 64, h: 64 }, 255);
+    const doc = createDocument({ name: 'Adj mask bucket', width: 64, height: 64, layers: [adj], activeLayerId: adj.id });
+    resetStore(doc, 'bucket');
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      activeEditTarget: { layerId: adj.id, kind: 'mask' },
+      foregroundColor: '#000000',
+    });
+
+    const targetEl = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 20, 20, { target: targetEl, pointerId: 1 }));
+    });
+
+    expect(env.pixelOf('mask', adj.id, 20, 20)[0]).toBe(0);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Bucket fill']);
+
+    unmount();
+  });
+
+  // DEFECT 4: src/model/toolRegistry.ts:70,218 & src/ui/canvas/hooks/toolPressBlock.ts:52,86 vs
+  // src/ui/canvas/hooks/useCanvasInteraction.ts:1569 (`cloneSessionMachine.prepareBegin`).
+  // `toolRegistry` omits `layer-pixels-only` from `clone`, so `toolPressBlock` reports `null`
+  // (allowed, no refusal cursor/hint) on a layer mask, yet `cloneSessionMachine` hard-refuses
+  // `target.kind !== 'layer'` and silently drops every Clone stroke on a mask.
+  it.fails('agrees between toolPressBlock and canvas press when Clone Stamp is used on a layer mask', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64, hasMask: true });
+    env.fillMaskRect(layer.id, { x: 0, y: 0, w: 64, h: 64 }, 255);
+    env.fillMaskRect(layer.id, { x: 4, y: 4, w: 12, h: 12 }, 0);
+    const doc = createDocument({ name: 'Clone mask', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    const maskTarget = { layerId: layer.id, kind: 'mask' as const };
+    resetStore(doc, 'clone');
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      activeEditTarget: maskTarget,
+      cloneSource: { documentId: doc.id, point: { x: 10, y: 10 } },
+    });
+
+    const block = toolPressBlock({
+      activeTool: 'clone',
+      document: doc,
+      activeEditTarget: maskTarget,
+      quickMaskActive: false,
+      settingSource: false,
+      cloneSourceSet: true,
+    });
+
+    const targetEl = createElementTarget();
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl, showToast }));
+
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 40, 40, { target: targetEl, pointerId: 1 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 40, 40, { target: targetEl, pointerId: 1 }));
+    });
+
+    // Either toolPressBlock refuses Clone on masks (matching clonePaintLayerIsEligible &
+    // cloneSessionMachine), OR the press actually clones onto the mask. Doing neither is a silent lie.
+    const paintedMask = env.pixelOf('mask', layer.id, 40, 40)[0] !== 255;
+    expect(block?.kind === 'mask' || paintedMask).toBe(true);
+
+    unmount();
+  });
+
+  // DEFECT 5: src/ui/canvas/hooks/useStraightPaintGesture.ts:80 (`ownerMatches`).
+  // `ownerMatches` requires `layer.type === 'raster'` unconditionally even when `kind === 'mask'`,
+  // so Shift-click straight-line Brush/Pencil/Eraser painting fails on Adjustment and Group masks
+  // even though ordinary strokes on those masks work.
+  it.fails('connects Shift-click straight-line brush strokes on an adjustment layer mask', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const adj: Layer = {
+      ...createAdjustmentLayer({ id: 'adj-1', name: 'Exposure', width: 64, height: 64, effects: [] }),
+      hasMask: true,
+    };
+    env.fillMaskRect(adj.id, { x: 0, y: 0, w: 64, h: 64 }, 255);
+    const doc = createDocument({ name: 'Straight adj mask', width: 64, height: 64, layers: [adj], activeLayerId: adj.id });
+    resetStore(doc, 'brush');
+    useDocumentTabsStore.setState({
+      activeTabId: null,
+      busy: false,
+      transitioning: false,
+      automationLease: false,
+      automationIsolation: false,
+    });
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      activeEditTarget: { layerId: adj.id, kind: 'mask' },
+      foregroundColor: '#000000',
+      canvasSize: { width: 64, height: 64, dpr: 1 },
+    });
+    const hasFocusSpy = vi.spyOn(globalThis.document, 'hasFocus').mockReturnValue(true);
+
+    let interactionRef = null as ReturnType<typeof useCanvasInteraction> | null;
+    function Probe() {
+      const containerRef = useRef<HTMLDivElement | null>(null);
+      const state = useCanvasInteractionState();
+      const editor = useEditorStore();
+      const straight = useStraightPaintGesture({
+        enabled: true,
+        containerRef,
+        spacePressedRef: state.spacePressedRef,
+        tabOperationBusyRef: useRef(false),
+      });
+      interactionRef = useCanvasInteraction({
+        state,
+        containerRef,
+        compositorRef: useRef(env.compositor),
+        dirtyRef: useRef(false),
+        tabOperationBusyRef: useRef(false),
+        document: editor.document,
+        viewport: editor.viewport,
+        activeTool: editor.activeTool,
+        activeEditTarget: editor.activeEditTarget,
+        toolOptions: editor.toolOptions,
+        foregroundColor: editor.foregroundColor,
+        backgroundColor: editor.backgroundColor,
+        showRulers: false,
+        showGuides: false,
+        snapToGuides: false,
+        openImageInDocumentTab: async () => undefined,
+        showToast: vi.fn(),
+        setCursor: editor.setCursor,
+        beginInlineTextEdit: vi.fn(() => false),
+        commitInlineTextEdit: vi.fn(),
+        inlineTextEdit: null,
+        showZoomReadout: vi.fn(),
+        setViewport: editor.setViewport,
+        zoomAtPoint: editor.zoomAtPoint,
+        addGuide: editor.addGuide,
+        moveGuide: editor.moveGuide,
+        deleteGuide: editor.deleteGuide,
+        applySelection: editor.applySelection,
+        previewDocument: editor.previewDocument,
+        commitDocumentChange: editor.commitDocumentChange,
+        executeManualDocumentGeometry: vi.fn(),
+        commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+        setForegroundColor: editor.setForegroundColor,
+        setBackgroundColor: editor.setBackgroundColor,
+        recordPickedColor: editor.recordPickedColor,
+        activeRasterLayer: (source) => activeLayerOf(source),
+        straightPaintGesture: straight.gesture,
+      });
+      return <div data-testid="canvas" ref={containerRef} tabIndex={-1} />;
+    }
+
+    try {
+      const { getByTestId } = render(<Probe />);
+      const canvasEl = getByTestId('canvas');
+      canvasEl.getBoundingClientRect = () => new DOMRect(0, 0, 64, 64);
+      canvasEl.getClientRects = () => [new DOMRect(0, 0, 64, 64)] as unknown as DOMRectList;
+      canvasEl.setPointerCapture = vi.fn();
+      canvasEl.releasePointerCapture = vi.fn();
+      canvasEl.hasPointerCapture = vi.fn(() => true);
+
+      // Click 1 at (10, 32) establishes anchor; Shift-click at (50, 32) should paint the line through (30, 32).
+      act(() => {
+        interactionRef!.onPointerDown(pointerEvent('pointerdown', 10, 32, { target: canvasEl, pointerId: 1 }));
+        interactionRef!.endPointer(pointerEvent('pointerup', 10, 32, { target: canvasEl, pointerId: 1 }));
+      });
+      expect(env.pixelOf('mask', adj.id, 10, 32)[0]).toBe(0);
+
+      act(() => {
+        interactionRef!.onPointerDown(pointerEvent('pointerdown', 50, 32, { target: canvasEl, pointerId: 2, shiftKey: true }));
+        interactionRef!.endPointer(pointerEvent('pointerup', 50, 32, { target: canvasEl, pointerId: 2, shiftKey: true }));
+      });
+
+      // Midpoint (30, 32) must be painted black by the straight line segment.
+      expect(env.pixelOf('mask', adj.id, 30, 32)[0]).toBe(0);
+    } finally {
+      hasFocusSpy.mockRestore();
+    }
+  });
+
+  // DEFECT 6a: src/ui/canvas/hooks/useCanvasInteraction.ts:4165-4196 (`startBucketFill` async path).
+  // Toggling Quick Mask while an async (>1 MP) Bucket Fill worker request is in flight does not
+  // replace `document`, so `isStale()` stays false and `commitBucketFill` writes pixels onto the
+  // layer while Quick Mask is active.
+  it.fails('drops an in-flight async Bucket Fill when Quick Mask is entered before the worker resolves', async () => {
+    const width = 1004;
+    const height = 1000;
+    const layer = createRasterLayer({ id: 'large', name: 'Large', width, height });
+    const doc = createDocument({ name: 'Large bucket qm', width, height, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'bucket');
+
+    let resolveWorker = null as ((outcome: WandSelectWorkerOutcome) => void) | null;
+    const workerHost = {
+      nextIdentity: () => ({ requestId: 1, generation: 0, documentId: doc.id, revision: doc.revision }),
+      run: vi.fn(() => new Promise<WandSelectWorkerOutcome>((resolve) => { resolveWorker = resolve; })),
+    } as unknown as WandSelectWorkerHost;
+
+    const applySelectionCoverage = vi.fn(() => true);
+    const bridge: LayerResourceBridge = {
+      createLayer: vi.fn(), duplicateLayer: vi.fn(), disposeLayer: vi.fn(), disposeBackup: vi.fn(),
+      flipLayer: vi.fn(), rotateLayer: vi.fn(), clearLayer: vi.fn(), createMask: vi.fn(), deleteMask: vi.fn(),
+      copyLayer: vi.fn(), restoreLayer: vi.fn(), replaceLayer: vi.fn(), copyMask: vi.fn(), restoreMask: vi.fn(),
+      replaceMask: vi.fn(), uploadMask: vi.fn(), applyMask: vi.fn(),
+      applyCoverage: vi.fn(), applyCoverageRegion: vi.fn(), applySelectionCoverage,
+      applyImage: vi.fn(), applyDisplacementWarp: vi.fn(), resampleDrawable: vi.fn(),
+      invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null),
+      captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
+    };
+    const witness = { gen: 1 } as unknown as LayerResourceResidencyWitnessV1;
+    const compositor = {
+      readLayerPixelsSrgb: vi.fn(() => ({ width, height, data: new Uint8Array(width * height * 4) })),
+      readLayerPixelsSrgbAsync: vi.fn(async () => ({ width, height, data: new Uint8Array(width * height * 4) })),
+      readCompositePixelsSrgb: vi.fn(() => ({ width, height, data: new Uint8Array(width * height * 4) })),
+      captureLayerResourceWitness: vi.fn(() => witness),
+      layerResourceWitnessMatches: vi.fn((candidate: LayerResourceResidencyWitnessV1) => candidate === witness),
+    } as unknown as Compositor;
+
+    useEditorStore.setState({ resourceBridge: bridge });
+    const targetEl = createElementTarget(width, height);
+    const { result, unmount } = renderHook(() => usePaintHarness({
+      compositor,
+      containerEl: targetEl,
+      resolveWandWorkerHost: async () => workerHost,
+    }));
+
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 10, 10, { target: targetEl, pointerId: 1 }));
+    });
+    await vi.waitFor(() => expect(resolveWorker).not.toBeNull());
+
+    // Enter Quick Mask while Bucket Fill is still waiting on the worker.
+    act(() => useEditorStore.setState({ quickMaskActive: true }));
+
+    const tinyRegion = rasterizeRectangle({ x: 8, y: 8, w: 8, h: 8 }, { width, height, antialias: false });
+    await act(async () => {
+      resolveWorker!({
+        kind: 'ok',
+        selection: tinyRegion,
+        timings: { fillMs: 0, transformMs: 0, featherMs: 0, summaryMs: 0, totalMs: 0 },
+        uploadedSourceBytes: 0,
+      });
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    });
+
+    // Expected: no layer mutation while Quick Mask is active.
+    expect(applySelectionCoverage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    unmount();
+  });
+
+  // DEFECT 6b: src/ui/canvas/hooks/useCanvasInteraction.ts:4115-4215 (`startBucketFill` + `bucketFillQueueRef`).
+  // When a second Bucket Fill click queues behind an in-flight async click (>1 MP) and the active
+  // layer is hidden before click 1 finishes, click 1 drops as stale, then the queued click 2 runs
+  // `startBucketFill` directly — bypassing `onPointerDown`'s hidden-layer refusal — and mutates
+  // the hidden layer!
+  it.fails('refuses a queued second Bucket Fill click if the active layer is hidden before it starts', async () => {
+    const width = 1004;
+    const height = 1000;
+    const layer = createRasterLayer({ id: 'large', name: 'Large', width, height });
+    const doc = createDocument({ name: 'Large queued bucket', width, height, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'bucket');
+
+    const pendingResolvers: Array<(outcome: WandSelectWorkerOutcome) => void> = [];
+    const workerHost = {
+      nextIdentity: () => ({ requestId: pendingResolvers.length + 1, generation: 0, documentId: doc.id, revision: 1 }),
+      run: vi.fn(() => new Promise<WandSelectWorkerOutcome>((resolve) => { pendingResolvers.push(resolve); })),
+    } as unknown as WandSelectWorkerHost;
+
+    const applySelectionCoverage = vi.fn(() => true);
+    const bridge: LayerResourceBridge = {
+      createLayer: vi.fn(), duplicateLayer: vi.fn(), disposeLayer: vi.fn(), disposeBackup: vi.fn(),
+      flipLayer: vi.fn(), rotateLayer: vi.fn(), clearLayer: vi.fn(), createMask: vi.fn(), deleteMask: vi.fn(),
+      copyLayer: vi.fn(), restoreLayer: vi.fn(), replaceLayer: vi.fn(), copyMask: vi.fn(), restoreMask: vi.fn(),
+      replaceMask: vi.fn(), uploadMask: vi.fn(), applyMask: vi.fn(),
+      applyCoverage: vi.fn(), applyCoverageRegion: vi.fn(), applySelectionCoverage,
+      applyImage: vi.fn(), applyDisplacementWarp: vi.fn(), resampleDrawable: vi.fn(),
+      invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null),
+      captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
+    };
+    const witness = { gen: 1 } as unknown as LayerResourceResidencyWitnessV1;
+    const compositor = {
+      readLayerPixelsSrgb: vi.fn(() => ({ width, height, data: new Uint8Array(width * height * 4) })),
+      readLayerPixelsSrgbAsync: vi.fn(async () => ({ width, height, data: new Uint8Array(width * height * 4) })),
+      readCompositePixelsSrgb: vi.fn(() => ({ width, height, data: new Uint8Array(width * height * 4) })),
+      captureLayerResourceWitness: vi.fn(() => witness),
+      layerResourceWitnessMatches: vi.fn((candidate: LayerResourceResidencyWitnessV1) => candidate === witness),
+    } as unknown as Compositor;
+
+    useEditorStore.setState({ resourceBridge: bridge });
+    const targetEl = createElementTarget(width, height);
+    const { result, unmount } = renderHook(() => usePaintHarness({
+      compositor,
+      containerEl: targetEl,
+      resolveWandWorkerHost: async () => workerHost,
+    }));
+
+    // Click 1 starts async; Click 2 queues behind Click 1.
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 10, 10, { target: targetEl, pointerId: 1 }));
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 20, 20, { target: targetEl, pointerId: 2 }));
+    });
+    await vi.waitFor(() => expect(pendingResolvers).toHaveLength(1));
+
+    // Hide the layer before Click 1 resolves.
+    act(() => useEditorStore.getState().setLayerVisibility(layer.id, false));
+
+    const tinyRegion = rasterizeRectangle({ x: 16, y: 16, w: 8, h: 8 }, { width, height, antialias: false });
+    await act(async () => {
+      pendingResolvers[0]!({
+        kind: 'ok',
+        selection: tinyRegion,
+        timings: { fillMs: 0, transformMs: 0, featherMs: 0, summaryMs: 0, totalMs: 0 },
+        uploadedSourceBytes: 0,
+      });
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    });
+
+    if (pendingResolvers[1]) {
+      await act(async () => {
+        pendingResolvers[1]!({
+          kind: 'ok',
+          selection: tinyRegion,
+          timings: { fillMs: 0, transformMs: 0, featherMs: 0, summaryMs: 0, totalMs: 0 },
+          uploadedSourceBytes: 0,
+        });
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+    }
+
+    // Expected: neither Click 1 nor queued Click 2 mutates the now-hidden layer.
+    expect(applySelectionCoverage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack.some((c) => c.label === 'Bucket fill')).toBe(false);
+
+    unmount();
+  });
+
+  // DEFECT 8: src/ui/canvas/hooks/useCanvasInteraction.ts:3480-3491 (`finishQuickMaskPaint`).
+  // Erasing (or painting black) in Quick Mask completely outside the active selection leaves
+  // every pixel of the selection mask byte-identical, yet `finishQuickMaskPaint` hands a newly
+  // allocated identical Selection to `setSelectionDirect` and pushes a spurious
+  // `'Quick mask paint'` History entry.
+  it.fails('does not push a spurious Quick mask paint History entry when erasing outside the active selection changes nothing', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const mask = new Float32Array(64 * 64);
+    for (let y = 0; y < 12; y += 1) {
+      for (let x = 0; x < 12; x += 1) {
+        mask[y * 64 + x] = 1;
+      }
+    }
+    const selection = createSelectionFromMask(64, 64, mask);
+    const doc = {
+      ...createBlankDocument(64, 64, 'Quick mask noop'),
+      selection,
+    };
+    resetStore(doc, 'eraser');
+    useEditorStore.setState({ resourceBridge: env.bridge, quickMaskActive: true });
+
+    const targetEl = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+
+    // Erase at (48, 48), far away from the [0..12, 0..12] selection.
+    act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 48, 48, { target: targetEl, pointerId: 1 }));
+      result.current.interaction.endPointer(pointerEvent('pointerup', 48, 48, { target: targetEl, pointerId: 1 }));
+    });
+
+    // Selection bytes did not change, so no History entry should be pushed.
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    unmount();
+  });
+});

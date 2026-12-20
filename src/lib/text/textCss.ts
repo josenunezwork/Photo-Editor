@@ -262,13 +262,17 @@ function svgFragmentAttributes(overrides: Array<[string, string]>): string {
   return attributes.join('');
 }
 
+function svgTextAnchor(align: TextContent['align']): 'start' | 'middle' | 'end' {
+  return align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
+}
+
 export function textLayerSvg(text: TextContent, layerName: string, width: number, height: number): string {
   const className = textLayerCssClassName(layerName);
   // SVG 1.1 has no justification: there is no `text-anchor` value that spreads
   // word space, and no renderer obligation to. A justified paragraph is
   // therefore emitted `start`-anchored — ragged right, honestly flat — rather
   // than labelled with a value that would silently do nothing.
-  const textAnchor = text.align === 'center' ? 'middle' : text.align === 'right' ? 'end' : 'start';
+  const textAnchor = svgTextAnchor(text.align);
   const layout = handoffTextLayout(text);
   const paragraphed = textCarriesParagraphTypography(text);
   // A uniform line keeps its single flat tspan; only a mixed line nests
@@ -282,7 +286,9 @@ export function textLayerSvg(text: TextContent, layerName: string, width: number
       ? cssNumber(line.top - (index === 0 ? 0 : handoff[index - 1]?.line?.top ?? 0)) + 'px'
       : index === 0 ? '0' : cssNumber(layout.lineHeight) + 'px';
     const anchor = paragraphed && line ? line.anchorX : layout.anchorX;
-    const open = '    <tspan x="' + cssNumber(anchor) + '" dy="' + step + '">';
+    const lineAnchor = paragraphed && line ? svgTextAnchor(line.align) : textAnchor;
+    const anchorAttribute = lineAnchor !== textAnchor ? ' text-anchor="' + lineAnchor + '"' : '';
+    const open = '    <tspan x="' + cssNumber(anchor) + '" dy="' + step + '"' + anchorAttribute + '>';
     if (!line || line.uniform) return open + escapeHtmlText(source) + '</tspan>';
     const body = line.fragments.map((fragment) => {
       const overrides = svgFragmentAttributes(fragmentStyleOverrides(text, fragment));

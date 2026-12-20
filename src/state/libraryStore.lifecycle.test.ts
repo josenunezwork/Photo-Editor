@@ -120,8 +120,8 @@ it('records the archive for its Undo bar and clears it on Unarchive, delete and 
   expect(state().lastArchivedProjectId).toBeNull();
   expect(state().lastDeletedProjectId).toBe(b.id);
   // Unarchiving a different project leaves this one's Undo alone.
-  await store.archiveProject(a.id, false);
   await store.restoreDeletedProject(b.id);
+  await store.archiveProject(b.id, false);
   await store.archiveProject(b.id, true);
   await store.archiveProject(a.id, false);
   expect(state().lastArchivedProjectId).toBe(b.id);

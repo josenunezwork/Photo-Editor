@@ -11,7 +11,11 @@ interface DuplicateOwner { view: ProjectDuplicateView; active: boolean; pending:
 
 function isDuplicateGrid(library = useLibraryStore.getState()): boolean {
   return useEditorStore.getState().hubOpen && library.hubSection === 'projects'
-    && library.hubProjectId === null && library.cullRequest === null && library.projectAutomationProjectId === null;
+    && !library.projects.some(
+      project => project.id === library.hubProjectId
+        && project.archivedAt === undefined && project.deletedAt === undefined,
+    )
+    && library.cullRequest === null && library.projectAutomationProjectId === null;
 }
 
 /** Section ownership survives card filtering; departure retires presentation without cancelling native insertion. */

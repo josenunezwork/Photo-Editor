@@ -28,6 +28,20 @@ afterEach(() => {
 });
 
 describe('native Ungroup projection', () => {
+  it('keeps the stored layer order of an unmoved group, nested subgroups included', () => {
+    const layers = [
+      createRasterLayer({ id: 'bg', name: 'Background', width: 4, height: 4 }),
+      createGroupLayer({ id: 'g', name: 'Group', width: 4, height: 4 }),
+      createGroupLayer({ id: 's', name: 'Subgroup', width: 4, height: 4, parentId: 'g' }),
+      createRasterLayer({ id: 'x', name: 'Inner', width: 4, height: 4, parentId: 's' }),
+      createRasterLayer({ id: 'c', name: 'Child', width: 4, height: 4, parentId: 'g' }),
+      createRasterLayer({ id: 'top', name: 'Top', width: 4, height: 4 }),
+    ];
+    const next = projectLayerUngroup(createDocument({ name: 'Nested', width: 4, height: 4, layers }), 'g');
+    expect(next.layers.map((layer) => `${layer.id}:${layer.parentId ?? '-'}`))
+      .toEqual(['bg:-', 's:-', 'x:s', 'c:-', 'top:-']);
+  });
+
   it('reparents only direct children and selects the parent for a nested group', () => {
     const parent = createGroupLayer({ id: 'parent', name: 'Parent', width: 10, height: 10 });
     const group = createGroupLayer({ id: 'group', name: 'Nested', width: 10, height: 10, parentId: parent.id });

@@ -45,3 +45,64 @@ it('says nothing was removed when freeing fails', async () => {
   await waitFor(() => expect(result.current.message).toBe(COPY.failed));
   await waitFor(() => expect(result.current.offer?.pending).toBe(false));
 });
+
+it('hides the offer when dry-run measurement rejects or finds zero releasable bytes, and re-measures on measureKey change', async () => {
+  let dryRuns = 0;
+  const release = vi.fn(async (_projectId: string, options?: { readonly dryRun?: boolean }) => {
+    expect(options?.dryRun).toBe(true);
+    dryRuns += 1;
+    if (dryRuns === 1 || dryRuns === 3) return { runs: 1, results: 2, bytes: HELD };
+    if (dryRuns === 2) throw new Error('idb busy');
+    return { runs: 0, results: 0, bytes: 0 };
+  });
+  const database = { releaseStoppedRunCandidates: release };
+  const { result, rerender } = renderHook(
+    ({ measureKey }: { measureKey: number }) => useProjectMethodStorageRelease(database, 'project', true, measureKey),
+    { initialProps: { measureKey: 1 } },
+  );
+  await waitFor(() => expect(result.current.offer).toMatchObject({ bytes: HELD, runs: 1, pending: false }));
+
+  rerender({ measureKey: 2 });
+  await waitFor(() => expect(result.current.offer).toBeUndefined());
+
+  rerender({ measureKey: 3 });
+  await waitFor(() => expect(result.current.offer).toMatchObject({ bytes: HELD, runs: 1, pending: false }));
+
+  rerender({ measureKey: 4 });
+  await waitFor(() => expect(result.current.offer).toBeUndefined());
+  expect(dryRuns).toBe(4);
+});
+
+it('ignores a same-tick double-trigger of onFree so freeing runs once and does not erase its confirmation message', async () => {
+  // Defect at src/ui/projects/project-methods-lazy/projectMethodStorageRelease.ts:42-53:
+  // onFree guards on React state `pending` instead of a ref. Calling onFree twice before React commits the
+  // `setPending(true)` render fires two concurrent release calls; if the second sees 0 bytes left and resolves
+  // second, it overwrites `message` to null.
+  let held = HELD;
+  const resolvers: Array<() => void> = [];
+  const release = vi.fn((_projectId: string, options?: { readonly dryRun?: boolean }) => {
+    if (options?.dryRun) return Promise.resolve({ runs: held ? 1 : 0, results: held ? 3 : 0, bytes: held });
+    const bytes = held;
+    held = 0;
+    return new Promise<{ runs: number; results: number; bytes: number }>((resolve) => {
+      resolvers.push(() => resolve({ runs: bytes ? 1 : 0, results: bytes ? 3 : 0, bytes }));
+    });
+  });
+  const database = { releaseStoppedRunCandidates: release };
+  const { result } = renderHook(() => useProjectMethodStorageRelease(database, 'project', true, 1));
+  await waitFor(() => expect(result.current.offer).toBeDefined());
+
+  // Same-tick double click before React re-renders with pending: true.
+  act(() => {
+    result.current.offer!.onFree();
+    result.current.offer!.onFree();
+  });
+
+  await waitFor(() => expect(resolvers.length).toBeGreaterThan(0));
+  act(() => { resolvers.forEach((resolve) => resolve()); });
+  await waitFor(() => expect(result.current.offer).toBeUndefined());
+
+  const nonDryRunCalls = release.mock.calls.filter(([, options]) => !options?.dryRun);
+  expect(nonDryRunCalls).toHaveLength(1);
+  expect(result.current.message).toBe(COPY.freed(HELD));
+});

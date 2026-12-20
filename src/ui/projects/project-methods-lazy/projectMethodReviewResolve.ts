@@ -33,13 +33,14 @@ import {
   type GeneralImageMethodMarginText,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { projectMethodFolderSource, sameProjectMethodFolderWitness } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import {
   isMarginTextReviewOverride,
   isMethodPersonFlagFailure,
@@ -68,6 +69,18 @@ import {
 } from './projectMethodFlow';
 
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
+
+/** Desktop folder reads stamp a fresh read-time lastModified, so folder-linked photos compare via sameProjectMethodFolderWitness. */
+function reviewSourceWitnessMatches(
+  project: LibraryProject,
+  documentRefId: string,
+  expected: MethodSampleWitness,
+  actual: MethodSampleWitness | null,
+): boolean {
+  const folder = projectMethodFolderSource(project, documentRefId);
+  if (folder) return sameProjectMethodFolderWitness(expected, actual, folder, folder);
+  return actual !== null && methodJobJson(actual) === methodJobJson(expected);
+}
 
 export interface ReviewMarginMarkOption {
   readonly id: string;
@@ -156,8 +169,9 @@ export async function scanMarginTextGroupMarks(input: {
     try {
       const source = await readSource(project, target.documentRefId);
       signal?.throwIfAborted();
-      const witness = await methodSampleWitness(projectMethodSource(target).id, source);
-      if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) continue;
+      const expected = projectMethodSource(target);
+      const witness = await methodSampleWitness(expected.id, source);
+      if (!witness || !reviewSourceWitnessMatches(project, target.documentRefId, expected, witness)) continue;
 
       let workingRgba = source.rgba;
       if (learnedMarkSet) {
@@ -293,7 +307,7 @@ export async function preparePointCutoutInReview(input: ReviewResolveContext & {
   signal.throwIfAborted();
   const source = await readSource(project, documentRefId);
   const witness = await methodSampleWitness(expected.id, source);
-  if (!witness || methodJobJson(witness) !== methodJobJson(expected)) return null;
+  if (!witness || !reviewSourceWitnessMatches(project, documentRefId, expected, witness)) return null;
   signal.throwIfAborted();
   return {
     source,
@@ -568,12 +582,16 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
       try {
         const source = await readSource(project, target.documentRefId);
         signal?.throwIfAborted();
-        const witness = await methodSampleWitness(projectMethodSource(target).id, source);
-        if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) {
+        const expected = projectMethodSource(target);
+        const witness = await methodSampleWitness(expected.id, source);
+        if (!witness || !reviewSourceWitnessMatches(project, target.documentRefId, expected, witness)) {
           stillNeedsCheck++;
           onProgress?.(i + 1, total);
           continue;
         }
+        // A verified desktop folder read differs only in read-time lastModified; align revision to the frozen run
+        // witness so candidate validation accepts the staged draft without relaxing non-folder witness checks.
+        const verifiedSource = source.revision === expected.revision ? source : { ...source, revision: expected.revision };
         const definition = useSmallerResult ? deriveReviewedMethodDefinition(derivedDefinition, reviewOverride, witness) : derivedDefinition;
         if (!definition) {
           stillNeedsCheck++;
@@ -581,12 +599,12 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
           continue;
         }
         const markEvidence = learnedMarkSet
-          ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
+          ? await buildLocalMethodMarkEvidence(verifiedSource, learnedMarkSet, witness.pixelDigest)
           : undefined;
-        const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
+        const sourceWithMark = markEvidence ? { ...verifiedSource, markEvidence } : verifiedSource;
         const effectiveSubjectEvidence = scope.offlineOnly ? undefined : subjectEvidence;
         const evidence = pointRetry
-          ? await pointCutoutEvidence(source, witness.pixelDigest, pointRetry.point, pointRetry.signal,
+          ? await pointCutoutEvidence(verifiedSource, witness.pixelDigest, pointRetry.point, pointRetry.signal,
             personFlagHoldOnPlainBackdrop(item.methodFailureJson, project.documents.find(doc => doc.id === target.documentRefId)))
           : await (
           capabilityRunOptions

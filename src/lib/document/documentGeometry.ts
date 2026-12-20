@@ -425,5 +425,6 @@ export function materializeDocumentGeometryPlan(
   current: Document,
 ): Document | null {
   if (current !== plan.expectedDocument || current.id !== plan.expectedDocumentId || current.revision !== plan.expectedRevision) return null;
-  return { ...plan.after, selection: plan.selectionPlan ? materializeSelectionGeometry(plan.selectionPlan) : current.selection };
+  const nextSelection = plan.selectionPlan ? materializeSelectionGeometry(plan.selectionPlan) : current.selection;
+  return { ...plan.after, selection: nextSelection?.bounds ? nextSelection : null };
 }

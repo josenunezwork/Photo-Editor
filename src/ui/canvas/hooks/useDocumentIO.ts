@@ -124,6 +124,7 @@ import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectH
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type {
   DocumentIsolationToken,
@@ -332,7 +333,7 @@ export interface DocumentIOPorts {
   readonly openProject: (file: File, options?: BatchOpenFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
   readonly openOpenRaster: (file: File, options?: BatchOpenFileOptions) => Promise<boolean | void>;
   /** `layeredTiff` is a TIFF's Photoshop layers already read by `readTiffPhotoshopLayersFromFile`. */
-  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
+  readonly openPhotoshop: (file: File, options?: BatchOpenFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
   readonly showToast: ShowNotification;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
@@ -833,11 +834,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         compositor.disposeLayerResource(layer.id);
         throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
       }
-      const activeIndex = currentDocument.layers.findIndex((candidate) => candidate.id === currentDocument.activeLayerId);
-      const insertIndex = activeIndex >= 0 ? activeIndex + 1 : currentDocument.layers.length;
+      const parentId = parentForNewLayer(currentDocument);
+      const insertIndex = insertionIndexAboveActive(currentDocument, parentId);
       const layers = [...currentDocument.layers];
       layers.splice(insertIndex, 0, {
         ...layer,
+        parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
         offset: {
           x: Math.round((currentDocument.width - layer.size.w) * 0.5),
@@ -2287,13 +2289,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return opened;
   }, [openOpenRaster, runAsNewDocumentTab]);
 
-  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
+  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
     const tabName = layeredTiff ? file.name.replace(/\.[^.]+$/, '') || 'Image' : file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop';
     const opened = await runAsNewDocumentTab(tabName, async (transitionToken) => {
       await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken, layeredTiff);
     }, {
       origin: { kind: 'opened-file', name: file.name },
+      onFailure: options.onOpenFailure,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       failureAction: (error) => error instanceof PhotoshopSupportUnavailableError
