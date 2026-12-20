@@ -12,6 +12,8 @@ const view = {
     { route: 'review-finding', layerId: 'remove-cable', admitted: true, gate: null, reason: `Admitted for ${GOAL}`, stage: 'finding', witness: 'escalate: halo' },
     { route: 'review-finding', layerId: 'remove-cable', admitted: false, gate: null, reason: 'Local draft kept.', stage: 'comparison' },
     { route: 'followup', layerId: 'remove-cable', admitted: false, gate: 'spent', reason: 'Already paid for this layer.' },
+    { route: 'product-cover', layerId: 'remove-cable', admitted: false, gate: null, reason: 'Paid vs local: local.', stage: 'comparison',
+      coverCheck: { check: 'lettering-left', numbers: { kept: 40, ink: 1000, keptShare: 0.04, maxKeptShare: 0.02 } } },
   ],
   workerSourceOutcomes: [{ kind: 'inpaint:lama', refused: false, removalMethod: 3, summary: `LaMa filled ${GOAL}` }],
   fringeGrowth: [{ id: 'cable', grownPx: 4, ringResidueBefore: 30, ringResidueAfter: 3 }],
@@ -29,6 +31,8 @@ describe('support diagnostic', () => {
       { route: 'review-finding', admitted: true, gate: null, stage: 'finding' },
       { route: 'review-finding', admitted: false, gate: null, stage: 'comparison' },
       { route: 'followup', admitted: false, gate: 'spent', stage: null },
+      { route: 'product-cover', admitted: false, gate: null, stage: 'comparison',
+        coverCheck: { check: 'lettering-left', numbers: { kept: 40, ink: 1000, keptShare: 0.04, maxKeptShare: 0.02 } } },
     ]);
     expect(receipt.workerSourceOutcomes).toEqual([{ kind: 'inpaint:lama', refused: false, removalMethod: 3 }]);
     expect(receipt.fringeGrowthCount).toBe(1);

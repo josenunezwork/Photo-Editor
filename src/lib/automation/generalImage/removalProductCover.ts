@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
-import { isMarkOrOverlayNoun } from './markSegmentGrounding';
+import { isMarkOrOverlayNoun, isOverlayNoun } from './markSegmentGrounding';
 import { isRemovalRequest } from './removalRequest';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
 import type { MatteExpr, MatteGrid, PartAtlas, PartAtlasPartMeta, PartRef, PixelRect, ResolvedMatte, Source } from './layerProgramTypes';
@@ -63,11 +63,20 @@ export interface CheckedRemovalWrite {
 
 const REMOVAL_VERB = /^(?:please\s+)?(?:remove|erase|delete|clean(?:\s+up)?|clear(?:\s+away)?|get\s+rid\s+of|take\s+(?:out|away|off)|hide|wipe(?:\s+(?:off|out|away))?|strip|lose|eliminate|cut\s+out|drop)\s+/;
 const DETERMINER = /^(?:the|a|an|all|any|this|that|these|those|its|their|every|each|both)\s+/;
-const PHRASE_END = /\s+(?:and|or|but|on|of|from|in|over|near|at|with|across|along|above|below|under|to|printed|written|that|which|placed|shown|sitting|behind|beside|so)\b|[,.;:!?]/;
+/**
+ * Where a removal's first noun phrase ends: a conjunction, preposition or relative word, or a participle that places the
+ * noun ("text printed over the unit", "logo stamped on the door"). A participle ends it only before a place word: before
+ * the noun it is an adjective ("the red stamped logo", "the big overlaid text") and the phrase runs on to the noun.
+ */
+const PHRASE_END = new RegExp(String.raw`\s+(?:and|or|but|on|of|from|in|over|near|at|with|across|along|above|below|under|to|that|which|behind|beside|so)\b`
+  + String.raw`|\s+(?:printed|written|overlaid|overlayed|superimposed|stamped|placed|shown|sitting)`
+  + String.raw`(?=\s+(?:on|onto|upon|over|across|along|in|into|inside|at|near|by|with|from|to|above|below|under|beneath|underneath|behind|beside|alongside|around|against|atop|throughout|here|there)\b)`
+  + String.raw`|[,.;:!?]`);
 
 /**
  * The head noun of what a layer's intent removes: the last word of its first noun phrase ("Remove the extra mailbox and
- * its logo" is "mailbox", "Remove the dust bin" is "bin", "Remove the red text printed over the unit" is "text").
+ * its logo" is "mailbox", "Remove the dust bin" is "bin", "Remove the red text printed over the unit" is "text", and so is
+ * "Remove the red 'Sale' text overlaid on the unit": a planner's wording seen live 2026-12-19).
  */
 export function removalTargetHead(intent: string): string {
   return removalTargetPhrase(intent).split(/\s+/).at(-1) ?? '';
@@ -103,6 +112,17 @@ export function intentRemovesMark(intent: string | undefined): boolean {
   if (!intent) return false;
   const head = removalTargetHead(intent);
   return head.length > 0 && isMarkOrOverlayNoun(head);
+}
+
+/**
+ * Whether a layer's own intent removes lettering or a logo-style overlay: its head noun is an overlay noun (text,
+ * letters, words, a caption, a promo, an overlay, a watermark) or a logo noun (a logo, brand or branding, badge, emblem,
+ * trademark, or a corner, brand, company or maker's mark). Narrower than `intentRemovesMark`: dust, a scuff, a stain, a scratch, a dent or a label is not lettering.
+ */
+export function intentRemovesLettering(intent: string | undefined): boolean {
+  if (!intent) return false;
+  const head = removalTargetHead(intent);
+  return head.length > 0 && (isOverlayNoun(head) || LOGO_NOUN.test(head));
 }
 
 /** The refs `where` selects as its subject: alone, in a union, or the first term of a minus. */

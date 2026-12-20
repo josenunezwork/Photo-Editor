@@ -39,6 +39,8 @@ export function generalImageDiagnostic(view: GeneralImageTaskView) {
       gate: event.gate,
       stage: event.stage ?? null,
       ...(event.dropped ? { dropped: event.dropped } : {}),
+      // Product-cover device-check refusals: the check's name and its numbers (no pixels, no request text).
+      ...(event.coverCheck ? { coverCheck: event.coverCheck } : {}),
     })),
     workerSourceOutcomes: (view.workerSourceOutcomes ?? []).map(outcome => ({
       kind: outcome.kind,
