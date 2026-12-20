@@ -91,4 +91,34 @@ describe('selected adjustment before view', () => {
     expect(useEditorStore.getState().compareEffectsPeek).toBe(false);
     slider.remove();
   });
+  it('peeks the selected adjustment with Shift+Backslash after a panel checkbox took focus, but not from a text field', () => {
+    const selected = createAdjustmentNode('exposure');
+    const layer = createRasterLayer({ name: 'Photo', width: 40, height: 30 });
+    layer.effects = [selected];
+    const source = createDocument({ name: 'Photo', width: 40, height: 30, layers: [layer] });
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ hubOpen: false, selectedEffectId: selected.id });
+    const { result, unmount } = renderHook(() => {
+      const document = useEditorStore(state => state.document);
+      const selectedEffectId = useEditorStore(state => state.selectedEffectId);
+      const peeking = useEditorStore(state => state.compareEffectsPeek);
+      return useAdjustmentBeforePeek(document, selectedEffectId, peeking);
+    });
+    const field = document.createElement('input');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    document.body.append(field, checkbox);
+
+    fireEvent.keyDown(field, { key: '|', code: 'Backslash', shiftKey: true });
+    expect(result.current).toBeNull();
+    expect(useEditorStore.getState().compareEffectsPeek).toBe(false);
+
+    fireEvent.keyDown(checkbox, { key: '|', code: 'Backslash', shiftKey: true });
+    expect(result.current?.nodeId).toBe(selected.id);
+    fireEvent.keyUp(checkbox, { key: '|', code: 'Backslash', shiftKey: true });
+    expect(result.current).toBeNull();
+    unmount();
+    field.remove();
+    checkbox.remove();
+  });
 });

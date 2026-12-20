@@ -145,13 +145,35 @@ function isNonTextInput(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && NON_TEXT_INPUT_TYPES.has((target.type || '').toLowerCase());
 }
 
+/** Keys every non-text control keeps: focus moves, Space activation, and value or group navigation. */
+const NON_TEXT_INPUT_OWN_KEYS = new Set(['Tab', ' ', 'Spacebar', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
+/** A slider or radio has no Enter of its own, so Enter there commits the canvas operation. */
+const NON_TEXT_INPUT_WITHOUT_ENTER = new Set(['range', 'radio']);
+
 /**
- * The canvas listeners ask this. A focused checkbox, radio or slider stays editable here so its own
- * Space and arrow keys never pan or nudge the canvas; the global keymap asks
- * {@link isStandardEditableTarget}, which lets editor shortcuts through from those controls.
+ * Whether a focused non-text control keeps the event the browser is dispatching to it now. The canvas
+ * listeners pass only the target, so this reads `window.event`, and only when that event is aimed at
+ * this control. Any other call (no event, or another element's event) answers as before: the control keeps it.
+ */
+function nonTextInputKeepsCurrentEvent(control: HTMLInputElement): boolean {
+  const current = (globalThis as { event?: unknown }).event;
+  if (typeof Event === 'undefined' || !(current instanceof Event) || current.target !== control) return true;
+  if (current.type === 'paste') return false;
+  if (typeof KeyboardEvent === 'undefined' || !(current instanceof KeyboardEvent)) return true;
+  if (current.code === 'Space' || NON_TEXT_INPUT_OWN_KEYS.has(current.key)) return true;
+  if (current.key === 'Enter') return !NON_TEXT_INPUT_WITHOUT_ENTER.has((control.type || '').toLowerCase());
+  return false;
+}
+
+/**
+ * The canvas listeners ask this. A focused checkbox, radio or slider stays editable for the keys it
+ * needs (Space, arrows, Enter on a checkbox or button) so they never pan or nudge the canvas. Delete,
+ * Escape, Enter on a slider or radio, and a paste go to the canvas as if it had focus. The global keymap
+ * asks {@link isStandardEditableTarget}, which lets editor shortcuts through from those controls.
  */
 export function isEditableTarget(target: EventTarget | null): boolean {
-  return isNonTextInput(target) || isEditableExceptNonTextInput(target);
+  return (isNonTextInput(target) && nonTextInputKeepsCurrentEvent(target as HTMLInputElement))
+    || isEditableExceptNonTextInput(target);
 }
 
 function isEditableExceptNonTextInput(target: EventTarget | null): boolean {
