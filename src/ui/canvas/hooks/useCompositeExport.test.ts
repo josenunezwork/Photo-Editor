@@ -424,11 +424,11 @@ describe('native export handoff evidence and byte limits', () => {
     const { result } = renderHook(() => useCompositeExport(native.ports));
     try {
       const receipt = await result.current.exportCompositeWithMetadata({
-        bitDepth: 16, format: 'tiff', fileName: 'final', metadata: privateMetadata, ...policy,
+        bitDepth: 16, format: 'tiff', fileName: 'final', quality: 1, metadata: privateMetadata, ...policy,
       });
       expect(receipt).toMatchObject({ status: 'download-requested' });
       expect(encodeDeep).toHaveBeenCalledOnce();
-      const options = encodeDeep.mock.calls[0]![1];
+      const options = encodeDeep.mock.calls[0]![1]!;
       if (kept) expect(options.metadata).toEqual(privateMetadata);
       else expect(options).not.toHaveProperty('metadata');
     } finally { encodeDeep.mockRestore(); }
@@ -445,7 +445,7 @@ describe('native export handoff evidence and byte limits', () => {
     downloadBlob.mockReset();
     const { result } = renderHook(() => useCompositeExport(native.ports));
     try {
-      const receipt = await result.current.exportCompositeWithMetadata({ bitDepth: 16, format: 'tiff', fileName: 'final', ...size });
+      const receipt = await result.current.exportCompositeWithMetadata({ bitDepth: 16, format: 'tiff', fileName: 'final', quality: 1, ...size });
       expect(receipt).toMatchObject({ status: 'not-requested', reason: EXPORT_DELIVERY_COPY.deepNative });
       expect(encodeDeep).not.toHaveBeenCalled();
       expect(downloadBlob).not.toHaveBeenCalled();
@@ -463,7 +463,7 @@ describe('native export handoff evidence and byte limits', () => {
     downloadBlob.mockReset();
     const { result } = renderHook(() => useCompositeExport(native.ports));
     try {
-      const receipt = await result.current.exportCompositeWithMetadata({ bitDepth: 16, format: 'tiff', fileName: 'final', ...size });
+      const receipt = await result.current.exportCompositeWithMetadata({ bitDepth: 16, format: 'tiff', fileName: 'final', quality: 1, ...size });
       expect(receipt).toMatchObject({ status: 'download-requested' });
       expect(encodeDeep).toHaveBeenCalledOnce();
     } finally { encodeDeep.mockRestore(); }
