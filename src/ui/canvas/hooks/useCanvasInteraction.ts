@@ -8028,6 +8028,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (cancelled && interaction) {
+      marqueeGestureRef.current = null;
+      lassoGestureRef.current = null;
       if (interaction.type === 'transform') {
         restoreDragStartDocument(interaction.before);
       }

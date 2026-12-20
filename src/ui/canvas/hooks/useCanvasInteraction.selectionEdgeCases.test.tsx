@@ -157,7 +157,7 @@ afterEach(() => {
 });
 
 describe('Canvas selection interaction defects', () => {
-  it.fails(
+  it(
     'pointercancel during a marquee drag should clear marqueeGestureRef so Space on focused toolbar buttons is not hijacked forever',
     () => {
       const { canvas } = mountEditor('marquee');
