@@ -248,7 +248,7 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     // 164,180 B raw / 63,911 B gzip, under the 64 kB precache ceiling.
     feature: 'filters',
     sourcePath: 'native/filters-wasm/filters.wasm',
-    sha256: '3e2f6dc6ffa651e0361c2150ca81d62347f42b64b6b1d304ce40d8dd5f1c0340',
+    sha256: 'e83e9784e5dfae27cee86006d595846021200ccc4855f1acb24ace8364b1bc76',
     rawBudgetBytes: 168 * KB,
     gzipBudgetBytes: 64 * KB,
   },

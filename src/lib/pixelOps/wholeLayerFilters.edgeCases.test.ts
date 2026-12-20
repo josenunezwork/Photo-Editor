@@ -186,7 +186,7 @@ describe('real defects in whole-layer filter kernels', () => {
   // Real defect: kuwahara.ts:95-98 reads raw RGB of alpha-0 pixels into the structure tensor
   // (leaking hidden RGB into visible opaque pixels' orientation/anisotropy/output), and
   // kuwahara.ts:240-248 overwrites alpha-0 pixels' RGB instead of leaving them untouched.
-  it.fails('anisotropicKuwahara (Oil Paint) ignores hidden RGB under alpha 0 and leaves alpha-0 RGB untouched', () => {
+  it('anisotropicKuwahara (Oil Paint) ignores hidden RGB under alpha 0 and leaves alpha-0 RGB untouched', () => {
     const build = (hiddenRgb: [number, number, number]) => makeImage(24, 24, (x, y) => {
       if (x < 12) return [hiddenRgb[0], hiddenRgb[1], hiddenRgb[2], 0];
       const shade = 80 + ((x * 11 + y * 7) % 120);

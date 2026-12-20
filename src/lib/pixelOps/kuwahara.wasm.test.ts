@@ -114,14 +114,51 @@ describe('anisotropicKuwahara WASM path', () => {
       [edge(37, 29, 45, 2), { radius: 3, tensorRadius: 1, anisotropy: 6 }],
       [flat(20, 12), { radius: 8, anisotropy: 0 }],
     ];
-    // FNV-1a of main's (pre-WASM) anisotropicKuwahara output on these inputs.
-    const mainDigests = ['5a28f4b8', '06d1e20f', 'af915425'];
+    // FNV-1a of anisotropicKuwahara output on these inputs (the first two contain alpha-0 holes whose hidden RGB is
+    // now ignored in the structure tensor and left untouched in the output; flat is fully opaque and unchanged).
+    const mainDigests = ['2dce4234', '8c585f5f', 'af915425'];
     resetFiltersWasmForTests(async () => { throw new Error('offline'); });
     expect(await loadFiltersWasm()).toBe(false);
     expect(cases.map(([img, o]) => fnv(anisotropicKuwahara(img, o).data))).toEqual(mainDigests);
     expect(filtersWasmCallCount()).toBe(0);
     resetFiltersWasmForTests();
     expect(cases.map(([img, o]) => fnv(jsOnly(() => anisotropicKuwahara(img, o)).data))).toEqual(mainDigests);
+  });
+
+  it('ignores hidden RGB under alpha 0 and leaves alpha-0 RGB untouched in both WASM and JS', async () => {
+    resetFiltersWasmForTests();
+    expect(await loadFiltersWasm()).toBe(true);
+    const build = (hidden: [number, number, number]): RgbaImage => {
+      const data = new Uint8ClampedArray(24 * 24 * 4);
+      for (let y = 0; y < 24; y += 1) {
+        for (let x = 0; x < 24; x += 1) {
+          const i = (y * 24 + x) * 4;
+          if (x < 12) data.set([hidden[0], hidden[1], hidden[2], 0], i);
+          else {
+            const shade = 80 + ((x * 11 + y * 7) % 120);
+            data.set([shade, (shade + 30) % 256, (shade + 70) % 256, 255], i);
+          }
+        }
+      }
+      return { width: 24, height: 24, data };
+    };
+    const opts: KuwaharaOptions = { radius: 4, tensorRadius: 2, anisotropy: 3 };
+    const before = filtersWasmCallCount();
+    const wasmA = anisotropicKuwahara(build([0, 0, 0]), opts);
+    const wasmB = anisotropicKuwahara(build([255, 0, 255]), opts);
+    expect(filtersWasmCallCount()).toBe(before + 2);
+    const jsB = jsOnly(() => anisotropicKuwahara(build([255, 0, 255]), opts));
+    for (let y = 0; y < 24; y += 1) {
+      for (let x = 0; x < 24; x += 1) {
+        const i = (y * 24 + x) * 4;
+        if (x < 12) {
+          expect([...wasmB.data.slice(i, i + 4)]).toEqual([255, 0, 255, 0]);
+        } else {
+          expect([...wasmA.data.slice(i, i + 4)]).toEqual([...wasmB.data.slice(i, i + 4)]);
+          expect([...wasmB.data.slice(i, i + 4)]).toEqual([...jsB.data.slice(i, i + 4)]);
+        }
+      }
+    }
   });
 
   it('latches its path at the first call of the session; non-finite anisotropy and huge radii run JS', async () => {

@@ -95,10 +95,11 @@ export function anisotropicKuwahara(img: RgbaImage, options: KuwaharaOptions = {
   if (fast) return { width, height, data: fast };
   const n = width * height;
 
-  // Luminance field.
+  // Luminance field (skip alpha-0 pixels so hidden RGB never reaches the structure tensor).
   const lum = new Float32Array(n);
   for (let p = 0; p < n; p += 1) {
     const i = p * 4;
+    if (data[i + 3] === 0) continue;
     lum[p] = data[i] * REC709[0] + data[i + 1] * REC709[1] + data[i + 2] * REC709[2];
   }
 
@@ -107,14 +108,20 @@ export function anisotropicKuwahara(img: RgbaImage, options: KuwaharaOptions = {
   const Eyy = new Float32Array(n);
   const Exy = new Float32Array(n);
   for (let y = 0; y < height; y += 1) {
+    const ym = y > 0 ? y - 1 : 0;
+    const yp = y < height - 1 ? y + 1 : height - 1;
     for (let x = 0; x < width; x += 1) {
+      const p = y * width + x;
+      if (data[p * 4 + 3] === 0) continue;
       const xm = x > 0 ? x - 1 : 0;
       const xp = x < width - 1 ? x + 1 : width - 1;
-      const ym = y > 0 ? y - 1 : 0;
-      const yp = y < height - 1 ? y + 1 : height - 1;
-      const gx = (lum[y * width + xp] - lum[y * width + xm]) * 0.5;
-      const gy = (lum[yp * width + x] - lum[ym * width + x]) * 0.5;
-      const p = y * width + x;
+      const lp = lum[p];
+      const lxm = data[(y * width + xm) * 4 + 3] !== 0 ? lum[y * width + xm] : lp;
+      const lxp = data[(y * width + xp) * 4 + 3] !== 0 ? lum[y * width + xp] : lp;
+      const lym = data[(ym * width + x) * 4 + 3] !== 0 ? lum[ym * width + x] : lp;
+      const lyp = data[(yp * width + x) * 4 + 3] !== 0 ? lum[yp * width + x] : lp;
+      const gx = (lxp - lxm) * 0.5;
+      const gy = (lyp - lym) * 0.5;
       Exx[p] = gx * gx;
       Eyy[p] = gy * gy;
       Exy[p] = gx * gy;
@@ -161,6 +168,8 @@ export function anisotropicKuwahara(img: RgbaImage, options: KuwaharaOptions = {
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const p = y * width + x;
+      const o = p * 4;
+      if (data[o + 3] === 0) continue;
       const cphi = cosP[p];
       const sphi = sinP[p];
       // Compress the across-edge (gradient) axis → ellipse elongated along the edge.
@@ -241,7 +250,6 @@ export function anisotropicKuwahara(img: RgbaImage, options: KuwaharaOptions = {
       }
       if (bestS < 0) bestS = fallbackS;
 
-      const o = p * 4;
       if (bestS < 0) {
         // Degenerate (no samples) — keep original RGB.
         continue;

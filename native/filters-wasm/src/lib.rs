@@ -1607,13 +1607,13 @@ fn kuwahara(src: *const u8, dst: *mut u8, w: usize, h: usize, radius: usize, tr:
     // 17² = 289 samples, so each channel sum stays under 289 · 255 < 2¹⁷ and the count under 2¹¹. A fully
     // transparent pixel (skipped in JS) is all zeros: adding +0.0 to a non-negative f64 sum and 0 to the packed sums
     // leaves them unchanged.
-    let mut lum = try_vec(n, 0f32)?;
+    let mut lum = try_vec(n, -1f32)?;
     let mut cells = try_vec(n, KuwaharaCell { ll: [0.0; 2], rgb: 0 })?;
     for p in 0..n {
         let i = p * 4;
-        let v = data[i] as f64 * REC709[0] + data[i + 1] as f64 * REC709[1] + data[i + 2] as f64 * REC709[2];
-        lum[p] = v as f32;
         if data[i + 3] != 0 {
+            let v = data[i] as f64 * REC709[0] + data[i + 1] as f64 * REC709[1] + data[i + 2] as f64 * REC709[2];
+            lum[p] = v as f32;
             let rgb = data[i] as u64 | (data[i + 1] as u64) << 17 | (data[i + 2] as u64) << 34 | 1 << 51;
             cells[p] = KuwaharaCell { ll: [v, v * v], rgb };
         }
@@ -1625,14 +1625,24 @@ fn kuwahara(src: *const u8, dst: *mut u8, w: usize, h: usize, radius: usize, tr:
         let ym = y.saturating_sub(1);
         let yp = (y + 1).min(h - 1);
         for x in 0..w {
+            let p = y * w + x;
+            let lp = unsafe { *lum.get_unchecked(p) };
+            if lp < 0.0 {
+                continue;
+            }
             let xm = x.saturating_sub(1);
             let xp = (x + 1).min(w - 1);
-            let gx = (lum[y * w + xp] as f64 - lum[y * w + xm] as f64) * 0.5;
-            let gy = (lum[yp * w + x] as f64 - lum[ym * w + x] as f64) * 0.5;
-            let p = y * w + x;
-            exx[p] = (gx * gx) as f32;
-            eyy[p] = (gy * gy) as f32;
-            exy[p] = (gx * gy) as f32;
+            let at = |q: usize| {
+                let v = unsafe { *lum.get_unchecked(q) };
+                (if v < 0.0 { lp } else { v }) as f64
+            };
+            let gx = (at(y * w + xp) - at(y * w + xm)) * 0.5;
+            let gy = (at(yp * w + x) - at(ym * w + x)) * 0.5;
+            unsafe {
+                *exx.get_unchecked_mut(p) = (gx * gx) as f32;
+                *eyy.get_unchecked_mut(p) = (gy * gy) as f32;
+                *exy.get_unchecked_mut(p) = (gx * gy) as f32;
+            }
         }
     }
     drop(lum);
@@ -1727,7 +1737,6 @@ fn kuwahara_slot(dxf: f64, dyf: f64, cphi: f64, sphi: f64, gscale: f64, r2: f64)
 /// f64x2, the same IEEE products and sums as the scalar form); pass 2 adds the samples in JS's order, each pixel
 /// into its own sums, so the pixels' add chains overlap. Slot 8 takes the samples outside the ellipse, and a fully
 /// transparent cell adds nothing, so pass 2 has no data-dependent branch.
-#[inline(always)]
 fn kuwahara_block<const B: usize>(c: &KuwaharaCtx, out: &mut [u8], slots: &mut [u8], x0: usize, y: usize) {
     let (w, h, radius) = (c.w, c.h, c.radius);
     let interior = y >= radius && y + radius < h && x0 >= radius && x0 + B - 1 + radius < w;
@@ -1837,9 +1846,12 @@ fn kuwahara_block<const B: usize>(c: &KuwaharaCtx, out: &mut [u8], slots: &mut [
         }
         let packed = sum_rgb[j][best];
         let cf = (packed >> 51) as f64;
-        let o = (y * w + x0 + j) * 4;
+        if unsafe { c.cells.get_unchecked(p0 + j).rgb } == 0 {
+            continue;
+        }
+        let o = (p0 + j) * 4;
         for ch in 0..3 {
-            out[o + ch] = js_round(((packed >> (17 * ch)) & 0x1_ffff) as f64 / cf) as u8;
+            unsafe { *out.get_unchecked_mut(o + ch) = js_round(((packed >> (17 * ch)) & 0x1_ffff) as f64 / cf) as u8; }
         }
     }
 }
