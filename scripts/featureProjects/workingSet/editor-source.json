@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6973723600a9e98cdf540c96b3efaae9d2a39185",
-  "editorRevision": "6973723600a9e98cdf540c96b3efaae9d2a39185",
+  "qualifiedBase": "53a543326642db0de9d43849accdcd0287d57432",
+  "editorRevision": "53a543326642db0de9d43849accdcd0287d57432",
   "files": [
     {
       "path": "index.html",
@@ -11296,8 +11296,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "2d99c7ff9f4495b3f66f4c6a9d5108d8859bae15dc6eedabe3eb8ed7ba93ae0b",
-      "bytes": 30870
+      "sha256": "d5462477f374fcbf638ab9f25c44a3de1880637770e6857ed4bed5ba0244da07",
+      "bytes": 35374
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -11446,8 +11446,8 @@
     },
     {
       "path": "src/lib/shell/shortcutHelp.ts",
-      "sha256": "48d8dbbd7dbcfd7e2959b73bdbe1f5228b347f69af4ffc722fb423e3fbea3183",
-      "bytes": 21536
+      "sha256": "abd41bf36ca66bc9b134bc3ed8f6cfe9454e2faa0b3d01f3cc8689e0ac9d1a0f",
+      "bytes": 21622
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
@@ -11801,8 +11801,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "45831a98710fc561f163c7acf89871e88d4eb215cda1908fa33c76e2ad53e63c",
-      "bytes": 393822
+      "sha256": "e849fc1502f4bf1a8d00d54e86e3d509890866fcc99b706a4b7d045844816400",
+      "bytes": 394611
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -21766,8 +21766,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "a7cd8d43c402b0163e6bdac1b932c690372a8b59d0226ff8af3baa3cb7819518",
-      "bytes": 202327
+      "sha256": "1f1386f953f02854c63fd3ec0f13a42682cb73e6420cdffb48cb6d99ae4e9453",
+      "bytes": 202548
     }
   ]
 }
