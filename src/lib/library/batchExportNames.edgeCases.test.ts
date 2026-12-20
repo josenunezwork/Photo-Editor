@@ -133,7 +133,7 @@ describe('batch export naming edge cases and folder-writer contract', () => {
 
   // Product defect: folderConflictWriter.ts:147-164 (writeKeepBoth) appends " (2)" to an already-255-byte
   // valid plannedName without checking MAX_NAME_BYTES or trimming the stem, passing a 259-byte name to getFileHandle.
-  it.fails('keep-both trims a 255-byte planned filename before adding a collision suffix so folder write succeeds', async () => {
+  it('keep-both trims a 255-byte planned filename before adding a collision suffix so folder write succeeds', async () => {
     const atLimit = `${'x'.repeat(251)}.jpg`; // exactly 255 UTF-8 bytes
     expect(isValidFolderFileName(atLimit)).toBe(true);
     const folder = strictMemoryFolder([[atLimit, 'existing-bytes']]);

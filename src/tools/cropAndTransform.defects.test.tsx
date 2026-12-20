@@ -264,7 +264,7 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: LayerTransformFields linked W/H silently drops edits when the proportional partner falls below 1 px with no refusal status or aria-invalid (LayerTransformFields.tsx:66-73,146)',
     () => {
       const doc = createBlankDocument(200, 100, 'Banner');

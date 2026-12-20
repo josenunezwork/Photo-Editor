@@ -223,7 +223,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: flipLayer on an editable text layer mutates only transient GPU bytes without recording reflection in document model (editorStore.ts:5813-5832)',
     () => {
       const textLayer: Layer = {

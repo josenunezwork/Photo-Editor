@@ -80,7 +80,7 @@ describe('hotFolder — real race defects on pause during start / runLook', () =
   // `folders.unwatch()` BEFORE `watch()` resolves. When `watch()` resolves `{ ok: true }`, line 507
   // returns early (`if (!running) return;`) without calling `folders.unwatch({ grantId })`,
   // leaking an active OS folder watcher even though the hot folder is paused.
-  it.fails('calls folders.unwatch when pause() interrupts an in-flight folders.watch() during start()', async () => {
+  it('calls folders.unwatch when pause() interrupts an in-flight folders.watch() during start()', async () => {
     const fake = new FakeWatchFolder();
     fake.blockNextWatch = true;
     let scheduled: (() => void) | null = null;

@@ -73,7 +73,7 @@ it('hides the offer when dry-run measurement rejects or finds zero releasable by
   expect(dryRuns).toBe(4);
 });
 
-it.fails('ignores a same-tick double-trigger of onFree so freeing runs once and does not erase its confirmation message', async () => {
+it('ignores a same-tick double-trigger of onFree so freeing runs once and does not erase its confirmation message', async () => {
   // Defect at src/ui/projects/project-methods-lazy/projectMethodStorageRelease.ts:42-53:
   // onFree guards on React state `pending` instead of a ref. Calling onFree twice before React commits the
   // `setPending(true)` render fires two concurrent release calls; if the second sees 0 bytes left and resolves

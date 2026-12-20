@@ -97,7 +97,7 @@ describe('effect draft preview, cancel, re-edit, and racing actions', () => {
   // `group()`, not `parameter()` or `opacity()`. Dragging a slider away and back to its starting
   // value therefore commits a phantom no-op History entry ("Brightness-Contrast: Parameters" with
   // zero changed params) and marks the document dirty.
-  it.fails('dragging a parameter slider away and back to its starting value leaves zero History entries', () => {
+  it('dragging a parameter slider away and back to its starting value leaves zero History entries', () => {
     const { layerId, nodeId } = setupLayerWithEffect('brightness-contrast');
     const beforeDoc = store().document!;
     const initialBrightness = activeLayer().effects[0]!.params.brightness;
@@ -115,7 +115,7 @@ describe('effect draft preview, cancel, re-edit, and racing actions', () => {
   });
 
   // Real defect: same reference-equality bug in editorStore.ts:7432 for opacity drags.
-  it.fails('dragging an effect opacity slider away and back to 100% leaves zero History entries', () => {
+  it('dragging an effect opacity slider away and back to 100% leaves zero History entries', () => {
     const { layerId, nodeId } = setupLayerWithEffect('brightness-contrast');
     const beforeDoc = store().document!;
 
