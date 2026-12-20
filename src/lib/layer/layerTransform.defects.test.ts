@@ -279,7 +279,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: cropLayerToBounds accepts vector layers and crops offset/sourceSize while leaving layer.vector paths in old uncropped coordinates (editorStore.ts:5841)',
     () => {
       const bridge = makeBridge();

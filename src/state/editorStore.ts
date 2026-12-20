@@ -5947,7 +5947,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const layer = findLayerById(document?.layers, targetId) ?? null;
       const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
-      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
+      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.vector || layer.locked || !bounds) {
         return;
       }
 
