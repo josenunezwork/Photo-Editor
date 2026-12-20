@@ -1037,6 +1037,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       <div data-inspector-primary={activeLayer.text ? 'effects-secondary' : 'effects'} ref={effectSectionRef}>
         <input
           accept=".cube,text/plain"
+          aria-hidden="true"
           aria-label={LUT_IMPORT_INPUT_LABEL}
           className="sr-only"
           onChange={(event) => {

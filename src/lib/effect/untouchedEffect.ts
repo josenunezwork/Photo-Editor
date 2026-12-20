@@ -12,7 +12,7 @@ import { activeLayerOf } from '@/model/Layer';
 export function untouchedTopEffectId(document: Document | null, type: AdjustmentOpType): string | null {
   const layer = activeLayerOf(document);
   const top = layer?.effects.at(-1);
-  if (!top || top.type !== type || !top.enabled || top.disabledReason || (top.opacity ?? 1) !== 1) return null;
+  if (!top || top.type !== type || !top.enabled || top.disabledReason || top.selection || (top.opacity ?? 1) !== 1) return null;
   const { settings } = splitOpVersionedParams(type, top.params);
   const seeded = opUsesSeed(getOpDefinition(type));
   const defaults = createAdjustmentNode(type).params;

@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
+import { createId } from '@/model/Layer';
+import { createLutAsset } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
@@ -68,6 +70,39 @@ describe('Escape in a freshly added parameterised adjustment or filter panel', (
     fireEvent.keyDown(region, { key: 'Escape' });
 
     expect(effects().map(effect => effect.type)).toEqual(['vibrance', 'invert-perceptual']);
+    expect(history().undoStack).toHaveLength(1);
+  });
+
+  it('does not cancel a freshly imported 3D LUT on Escape', async () => {
+    useEditorStore.getState().newDocument(40, 30, 'white');
+    useEditorStore.getState().addEffectToActiveLayer('vibrance');
+    useEditorStore.getState().clearHistory();
+    const { container } = render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+    const doc = useEditorStore.getState().document!;
+    const asset = await createLutAsset(createId('lut'), {
+      title: 'Keep Me',
+      size: 2,
+      domainMin: [0, 0, 0],
+      domainMax: [1, 1, 1],
+      data: new Float32Array([
+        0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0,
+        0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1,
+      ]),
+    });
+    act(() => {
+      expect(useEditorStore.getState().addLutEffect(asset, {
+        documentId: doc.id,
+        revision: doc.revision,
+        layerId: doc.activeLayerId!,
+      })).toBe(true);
+    });
+    const node = effects().at(-1)!;
+    const region = container.querySelector<HTMLElement>(`[data-effect-editor="${node.id}"]`)!;
+    region.focus();
+
+    fireEvent.keyDown(region, { key: 'Escape' });
+
+    expect(effects().map(effect => effect.type)).toEqual(['vibrance', '3d-lut']);
     expect(history().undoStack).toHaveLength(1);
   });
 

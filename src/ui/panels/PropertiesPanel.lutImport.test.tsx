@@ -104,9 +104,11 @@ describe('Inspector 3D LUT import', () => {
     const file = makeCubeFile('warm.cube', VALID_CUBE_TEXT);
     fireEvent.change(fileInput, { target: { files: [file] } });
 
-    await waitFor(() => expect(activeEffects().map((node) => node.type)).toEqual(['3d-lut']));
-    expect(useEditorStore.getState().selectedEffectId).toBe(activeEffects()[0]?.id);
-    expect(showToast.mock.calls[0]?.slice(0, 2)).toEqual(['Imported 3D LUT.', 'success']);
+    await waitFor(() => {
+      expect(activeEffects().map((node) => node.type)).toEqual(['3d-lut']);
+      expect(useEditorStore.getState().selectedEffectId).toBe(activeEffects()[0]?.id);
+      expect(showToast.mock.calls[0]?.slice(0, 2)).toEqual(['Imported 3D LUT.', 'success']);
+    });
   });
 
   it('closes the Add popover and selects the newly imported 3D LUT node on success', async () => {
@@ -120,9 +122,11 @@ describe('Inspector 3D LUT import', () => {
     const file = makeCubeFile('warm.cube', VALID_CUBE_TEXT);
     fireEvent.change(fileInput, { target: { files: [file] } });
 
-    await waitFor(() => expect(activeEffects().map((node) => node.type)).toEqual(['3d-lut']));
-    expect(useEditorStore.getState().selectedEffectId).toBe(activeEffects()[0]?.id);
-    expect(screen.queryByRole('button', { name: LUT_IMPORT_ACTION_LABEL })).toBeNull();
+    await waitFor(() => {
+      expect(activeEffects().map((node) => node.type)).toEqual(['3d-lut']);
+      expect(useEditorStore.getState().selectedEffectId).toBe(activeEffects()[0]?.id);
+      expect(screen.queryByRole('button', { name: LUT_IMPORT_ACTION_LABEL })).toBeNull();
+    });
   });
 
   it.each([
@@ -147,5 +151,6 @@ describe('Inspector 3D LUT import', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expected, 'error'));
     expect(showToast).not.toHaveBeenCalledWith(LUT_IMPORT_FAILED, 'error');
     expect(activeEffects()).toEqual([]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });
