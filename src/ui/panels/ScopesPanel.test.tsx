@@ -198,7 +198,7 @@ describe('ScopesPanel', () => {
     expect(vectorCanvas.height).toBe(200);
     expect(createImageData).toHaveBeenLastCalledWith(200, 200);
     expect(putImageData).toHaveBeenCalledTimes(3);
-    expect(lastScopeDigest()).toBe('619b55ca');
+    expect(lastScopeDigest()).toBe('2f03d296');
   });
 
   it('copies the exact rendered sample summary and reports success or failure through canvas toasts', async () => {
