@@ -1245,8 +1245,9 @@ export function MenuBar() {
   const hasSelection = Boolean(document?.selection?.bounds);
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
   const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
+  const canCropPixelLayer = canFitPixelLayer && !activeLayer.vector;
   const layerBlocks = useMemo(() => {
-    const crop = (target: LayerAlignTarget) => document && activeLayer && canFitPixelLayer
+    const crop = (target: LayerAlignTarget) => document && activeLayer && canCropPixelLayer
       ? croppedLayerRefusal(activeLayer, layerAlignTargetBounds(document, target), target)
       : null;
     // Arrange moves the whole selection when the active layer is in it (`moveActiveLayer`), so refuse only when none of it can move.
@@ -1255,13 +1256,14 @@ export function MenuBar() {
       : activeLayer ? [activeLayer] : [];
     const move = (direction: -1 | 1) => document && activeLayer ? layerSetMoveEndRefusal(document.layers, moving, direction) : null;
     return { cropCanvas: crop('canvas'), cropSelection: crop('selection'), moveDown: move(-1), moveUp: move(1) };
-  }, [activeLayer, canFitPixelLayer, document, selectedLayerIds]);
+  }, [activeLayer, canCropPixelLayer, document, selectedLayerIds]);
   const canFitViewToSelection = hasDocument && hasSelection;
   const canFitViewToActiveLayer = activeLayer !== null && activeLayer.type !== 'group';
   const canCombineTextWithSelection = canTextToSelection && hasSelection;
   const canCombineLayerBoundsWithSelection = canLayerBoundsToSelection && hasSelection;
   const canAlignLayerToSelection = canAlignLayer && hasSelection;
   const canFitPixelLayerToSelection = canFitPixelLayer && hasSelection;
+  const canCropPixelLayerToSelection = canCropPixelLayer && hasSelection;
   const canFitTextToSelection = canFitText && hasSelection;
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
@@ -3392,7 +3394,7 @@ export function MenuBar() {
               {
                 label: 'Crop Layer to Canvas',
                 sideEffect: 'destructive',
-                disabled: !canFitPixelLayer,
+                disabled: !canCropPixelLayer,
                 disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Canvas'),
                 ...blockedRow(layerBlocks.cropCanvas),
                 onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId)),
@@ -3400,7 +3402,7 @@ export function MenuBar() {
               {
                 label: 'Crop Layer to Selection',
                 sideEffect: 'destructive',
-                disabled: !canFitPixelLayerToSelection,
+                disabled: !canCropPixelLayerToSelection,
                 disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Selection'),
                 ...blockedRow(layerBlocks.cropSelection),
                 onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId, 'selection')),
@@ -4175,7 +4177,8 @@ export function MenuBar() {
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
     canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
-    canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCutPixels,
+    canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
+    canCropPixelLayerToSelection, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
     canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,

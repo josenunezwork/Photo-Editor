@@ -268,6 +268,35 @@ describe('MenuBar disabled reasons and AskEditorTools tooltip integrity', () => 
       expect(disabledWithoutReason, `disabled commands missing reason in state "${s.label}"`).toEqual([]);
     }
   });
+
+  it('disables Crop Layer to Canvas and Crop Layer to Selection on vector layers while keeping Fit Layer enabled', () => {
+    const vectorLayer = {
+      ...createRasterLayer({ id: 'vec', name: 'Shape', width: 32, height: 32, offset: { x: -10, y: 0 } }),
+      vector: { shapes: [] },
+    };
+    const doc = createDocument({
+      name: 'Vector Doc',
+      width: 32,
+      height: 32,
+      layers: [vectorLayer],
+      activeLayerId: vectorLayer.id,
+    });
+    useEditorStore.getState().setDocument(doc);
+    renderRealMenuBar();
+
+    const byId = new Map(
+      capturedRegistry!.getCommands().map((cmd) => [editorCommandDescriptor(cmd).id, cmd]),
+    );
+    const cropCanvas = byId.get('editor.layer.crop-layer-to-canvas')!;
+    const cropSelection = byId.get('editor.layer.crop-layer-to-selection')!;
+    const fitCanvas = byId.get('editor.layer.fit-layer-to-canvas')!;
+
+    expect(cropCanvas.enabled).toBe(false);
+    expect(cropCanvas.disabledReason?.trim().length).toBeGreaterThan(0);
+    expect(cropSelection.enabled).toBe(false);
+    expect(cropSelection.disabledReason?.trim().length).toBeGreaterThan(0);
+    expect(fitCanvas.enabled).toBe(true);
+  });
 });
 
 describe('MenuBar command count, focus return, and menu state on Hub transition', () => {
