@@ -277,7 +277,10 @@ it('shows real hold reasons while a run is live and disables Use Originals and L
   expect(onOpenInAsk).toHaveBeenCalledExactlyOnceWith('p0');
 });
 
-it.each(['paused', 'interrupted'] as const)('disables Use Originals and Leave Out on a %s run with the paused refusal reason and never alerts Nothing was decided', async status => {
+it.each([
+  ['paused', NEED_YOU_COPY.pausedDecisionsRefusal],
+  ['interrupted', NEED_YOU_COPY.stoppedDecisionsRefusal],
+] as const)('disables Use Originals and Leave Out on a %s run with its refusal reason and never alerts Nothing was decided', async (status, refusal) => {
   const [current] = useAutomationJobsStore.getState().jobs;
   useAutomationJobsStore.setState({ jobs: [{ ...current!, status, lease: null }] as AutomationJobRecord[] });
 
@@ -287,9 +290,9 @@ it.each(['paused', 'interrupted'] as const)('disables Use Originals and Leave Ou
   const leaveOut = edge.querySelector<HTMLButtonElement>('[data-need-you-action="leave-out"]')!;
 
   expect(originals.getAttribute('aria-disabled')).toBe('true');
-  expect(originals.title).toBe(NEED_YOU_COPY.pausedDecisionsRefusal);
+  expect(originals.title).toBe(refusal);
   expect(leaveOut.getAttribute('aria-disabled')).toBe('true');
-  expect(leaveOut.title).toBe(NEED_YOU_COPY.pausedDecisionsRefusal);
+  expect(leaveOut.title).toBe(refusal);
 
   await userEvent.click(originals);
   await userEvent.click(leaveOut);

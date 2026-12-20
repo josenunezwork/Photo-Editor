@@ -14,7 +14,8 @@ import { captureGroupDecision, decideOnePhoto, groupDecisionRowKey, holdFailureR
 import { groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 
-export type CatalogueDeliveryUnavailableReason = 'running' | 'paused' | null;
+/** `stopped` is a run a closed tab or crash left `interrupted`, which the page calls stopped, not paused. */
+export type CatalogueDeliveryUnavailableReason = 'running' | 'paused' | 'stopped' | null;
 
 export interface CatalogueCheckEntry {
   readonly row: ProjectMethodResultRow;
@@ -83,7 +84,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
   const scope = job?.plan.projectMethod;
   const terminal = job ? !projectMethodReviewIsLive(job) : false;
   const deliveryTerminal = job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled';
-  const deliveryUnavailableReason: CatalogueDeliveryUnavailableReason = !job ? null : !terminal ? 'running' : !deliveryTerminal ? 'paused' : null;
+  const deliveryUnavailableReason: CatalogueDeliveryUnavailableReason = !job ? null : !terminal ? 'running' : job.status === 'interrupted' ? 'stopped' : !deliveryTerminal ? 'paused' : null;
   const decisions = useProjectMethodGroupDecisions(project, jobId);
   const fixes = useProjectMethodFixes(project, jobId);
   const [loaded, setLoaded] = useState<Rows | null>(null);

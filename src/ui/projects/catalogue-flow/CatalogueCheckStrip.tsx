@@ -461,7 +461,9 @@ export function CatalogueNeedYou({
     ? NEED_YOU_COPY.runningDecisionsRefusal
     : queue.deliveryUnavailableReason === 'paused'
       ? NEED_YOU_COPY.pausedDecisionsRefusal
-      : null;
+      : queue.deliveryUnavailableReason === 'stopped'
+        ? NEED_YOU_COPY.stoppedDecisionsRefusal
+        : null;
   // What the record says was last sent to the image engine for this run, for the line under the row.
   const lastSend = useLastGroupSend(project, jobId);
   const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
