@@ -1,5 +1,5 @@
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
-import { findLayerById } from '@/model/Layer';
+import { findLayerById, type Layer } from '@/model/Layer';
 import { insertionIndexAboveClippingRun } from '@/model/LayerClipping';
 
 export interface StampVisibleActionMeta {
@@ -86,6 +86,41 @@ export function stampVisibleInsertIndex(document: Document): number {
   return Math.max(lastIndex + 1, insertionIndexAboveClippingRun(document.layers, rootId, null));
 }
 
+function isLayerEffectivelyVisible(layersById: ReadonlyMap<string, Layer>, layer: Layer): boolean {
+  if (!layer.visible) {
+    return false;
+  }
+
+  const seen = new Set<string>([layer.id]);
+  let parentId = layer.parentId;
+
+  while (parentId) {
+    if (seen.has(parentId)) {
+      return false;
+    }
+
+    seen.add(parentId);
+    const parent = layersById.get(parentId);
+
+    if (!parent) {
+      break;
+    }
+
+    if (!parent.visible) {
+      return false;
+    }
+
+    parentId = parent.parentId;
+  }
+
+  return true;
+}
+
+function effectivelyVisibleLayers(document: Document): Layer[] {
+  const layersById = new Map(document.layers.map((layer) => [layer.id, layer]));
+  return document.layers.filter((layer) => isLayerEffectivelyVisible(layersById, layer));
+}
+
 export function stampVisibleActionMeta(document: Document | null): StampVisibleActionMeta {
   const label = 'Stamp Visible';
 
@@ -97,7 +132,7 @@ export function stampVisibleActionMeta(document: Document | null): StampVisibleA
     };
   }
 
-  if (!document.layers.some((layer) => layer.visible)) {
+  if (effectivelyVisibleLayers(document).length === 0) {
     return {
       disabled: true,
       disabledReason: 'Show at least one layer first',
@@ -112,11 +147,15 @@ export function stampVisibleActionMeta(document: Document | null): StampVisibleA
 }
 
 export function stampVisibleSummary(document: Document | null): StampVisibleSummary | null {
-  if (!document || !document.layers.some((layer) => layer.visible)) {
+  if (!document) {
     return null;
   }
 
-  const visibleLayers = document.layers.filter((layer) => layer.visible);
+  const visibleLayers = effectivelyVisibleLayers(document);
+
+  if (visibleLayers.length === 0) {
+    return null;
+  }
 
   return {
     effectCount: visibleLayers.reduce((count, layer) => count + layer.effects.length, 0),

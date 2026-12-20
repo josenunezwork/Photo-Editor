@@ -90,9 +90,7 @@ describe('merge, flatten, and stampVisible defects exposed by behaviour tests', 
     expect(clippingBaseForLayer(after.layers, clip2.id)?.id).toBe(base.id);
   });
 
-  // Defect: src/lib/stampVisible.ts:99,112 — stampVisibleActionMeta and stampVisibleSummary only check
-  // layer.visible without checking ancestor group visibility, treating a child inside a hidden group as visible.
-  it.fails('treats a visible child inside a hidden group as invisible for Stamp Visible availability', () => {
+  it('treats a visible child inside a hidden group as invisible for Stamp Visible availability', () => {
     const hiddenGroup = createGroupLayer({ id: 'group', name: 'Hidden group', width: 8, height: 8, visible: false });
     const child = createRasterLayer({ id: 'child', name: 'Child', width: 8, height: 8, parentId: hiddenGroup.id, visible: true });
     const document = createDocument({
