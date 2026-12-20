@@ -56,21 +56,55 @@ describe('testFast edge extraction', () => {
     expect(edges.has('src/u.ts')).toBe(false);
   });
 
-  it('follows test-side dynamic import(), vi.mock() and quoted file literals', () => {
+  it('follows test-side dynamic import(), vi.mock() and quoted file literals including .css', () => {
     const root = makeRepo({
       'src/dyn.ts': 'export const d = 1;\n',
       'src/mocked.ts': 'export const m = 2;\n',
       'scripts/tool.mjs': 'export const t = 3;\n',
+      'src/theme/tokens.css': ':root { --x: 1; }\n',
+      'src/index.css': '@import "./theme/tokens.css";\n',
     });
     const source = [
       "vi.mock('@/mocked', () => ({ m: 9 }));",
       "const mod = await import('./dyn');",
       "const script = 'scripts/tool.mjs';",
+      "const tokens = readFileSync('src/theme/tokens.css', 'utf8');",
+      "const styles = readFileSync(resolve(import.meta.dirname, './index.css'), 'utf8');",
     ].join('\n');
     const edges: Set<string> = testFast.extractEdges('src/sample.test.ts', source, root, { isTest: true });
     expect(edges.has('src/mocked.ts')).toBe(true);
     expect(edges.has('src/dyn.ts')).toBe(true);
     expect(edges.has('scripts/tool.mjs')).toBe(true);
+    expect(edges.has('src/theme/tokens.css')).toBe(true);
+    expect(edges.has('src/index.css')).toBe(true);
+  });
+
+  it('extracts new URL(..., import.meta.url) edges in sources and tests while ignoring directories, schemes, and node_modules', () => {
+    const root = makeRepo({
+      'src/away/timer.worker.ts': 'export {};\n',
+      'src/away/helper.ts': 'export const h = 1;\n',
+      'src/theme/tokens.css': ':root {}\n',
+      'src/away/index.ts': 'export const idx = 1;\n',
+    });
+    const srcCode = [
+      "const w = new Worker(new URL('./timer.worker.ts', import.meta.url), { type: 'module' });",
+      "const h = new URL('helper.js', import.meta.url);",
+      "const dir1 = new URL('.', import.meta.url);",
+      "const dir2 = new URL('../..', import.meta.url);",
+      "const dir3 = new URL('../', import.meta.url);",
+      "const ext = new URL('https://example.invalid/a.js', import.meta.url);",
+      "const pkg = new URL('../../node_modules/pkg/entry.mjs', import.meta.url);",
+      "const held = new URL('../heldout/secret.ts', import.meta.url);",
+    ].join('\n');
+    const srcEdges: Set<string> = testFast.extractEdges('src/away/timer.ts', srcCode, root, { isTest: false });
+    expect(srcEdges.has('src/away/timer.worker.ts')).toBe(true);
+    expect(srcEdges.has('src/away/helper.ts')).toBe(true);
+    expect(srcEdges.has('src/away/index.ts')).toBe(false);
+    expect([...srcEdges].some(e => e.includes('node_modules') || e.includes('heldout') || e.includes('example.invalid'))).toBe(false);
+
+    const testCode = "const css = readFileSync(new URL('../theme/tokens.css', import.meta.url), 'utf8');\n";
+    const testEdges: Set<string> = testFast.extractEdges('src/away/timer.test.ts', testCode, root, { isTest: true });
+    expect(testEdges.has('src/theme/tokens.css')).toBe(true);
   });
 });
 
@@ -147,19 +181,127 @@ describe('testFast bounded selection', () => {
     expect(result.selected).toEqual(['src/consumer.test.ts']);
   });
 
-  it('follows hop-2 importers through non-hub modules (<= 20 importers) and stops at hubs (> 20 importers)', () => {
+  it('counts only non-test importers for the hop-2 hub gate and caps heavily tested parents cheapest-first', () => {
     const files: Record<string, string> = {
       'src/leaf.ts': 'export const leaf = 1;\n',
       'src/smallMid.ts': "import { leaf } from './leaf';\nexport const s = leaf;\n",
       'src/smallMidConsumer.test.ts': "import { s } from './smallMid';\nexport const x = s;\n",
-      'src/bigMid.ts': "import { leaf } from './leaf';\nexport const b = leaf;\n",
+      // 1 non-test importer + 22 test importers: NOT a hub (non-test count <= 20), capped cheapest-first per parent.
+      'src/testedParent.ts': "import { leaf } from './leaf';\nexport const p = leaf;\n",
+      'src/testedParentHost.ts': "import { p } from './testedParent';\nexport const h = p;\n",
+      // 22 non-test importers: IS a hub (non-test count > 20), so hop-2 stops here.
+      'src/nonTestHub.ts': "import { leaf } from './leaf';\nexport const n = leaf;\n",
+      'src/nonTestHub.test.ts': "import { n } from './nonTestHub';\nexport const nh = n;\n",
     };
     for (let i = 0; i < 22; i++) {
-      files[`src/big/t${String(i).padStart(2, '0')}.test.ts`] = "import { b } from '../bigMid';\nexport const v = b;\n";
+      const idx = String(i).padStart(2, '0');
+      files[`src/parentTests/t${idx}.test.ts`] = `import { p } from '../testedParent';\n// ${'x'.repeat(i * 20)}\nexport const v = p;\n`;
+      files[`src/hubUsers/u${idx}.ts`] = `import { n } from '../nonTestHub';\nexport const u = n;\n`;
     }
     const root = makeRepo(files);
     const result = testFast.selectFastTests({ root, changed: ['src/leaf.ts'] });
-    expect(result.selected).toEqual(['src/smallMidConsumer.test.ts']);
+    expect(result.selected).toContain('src/smallMidConsumer.test.ts');
+    expect(result.selected).not.toContain('src/nonTestHub.test.ts');
+    const parentSelected = result.selected.filter((f: string) => f.startsWith('src/parentTests/'));
+    expect(parentSelected).toHaveLength(testFast.HOP2_PER_PARENT_LIMIT);
+    // Cheapest (smallest byte size) parent tests win the per-parent cap.
+    expect(parentSelected).toContain('src/parentTests/t00.test.ts');
+    expect(parentSelected).not.toContain('src/parentTests/t21.test.ts');
+
+    // `--all` lifts both the non-test hub gate and the per-parent cap.
+    const allResult = testFast.selectFastTests({ root, changed: ['src/leaf.ts'], all: true });
+    expect(allResult.selected).toContain('src/nonTestHub.test.ts');
+    expect(allResult.selected.filter((f: string) => f.startsWith('src/parentTests/'))).toHaveLength(22);
+  });
+
+  it('selects worker host tests through new URL(..., import.meta.url) and stylesheet tests through .css references', () => {
+    const root = makeRepo({
+      'src/away/timer.worker.ts': 'export const tick = 1;\n',
+      'src/away/timer.ts': "export const start = () => new Worker(new URL('./timer.worker.ts', import.meta.url), { type: 'module' });\n",
+      'src/away/timer.test.ts': "import { start } from './timer';\nexport const t = start;\n",
+      'src/theme/tokens.css': ':root { --accent: #fff; }\n',
+      'src/theme/motionGrammar.test.ts': "const tokens = readFileSync('src/theme/tokens.css', 'utf8');\nexport const m = tokens;\n",
+      'src/theme/buttonStyles.test.ts': "const tokens = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');\nexport const b = tokens;\n",
+    });
+
+    expect(testFast.selectFastTests({ root, changed: ['src/away/timer.worker.ts'] }).selected)
+      .toEqual(['src/away/timer.test.ts']);
+    expect(testFast.selectFastTests({ root, changed: ['src/theme/tokens.css'] }).selected)
+      .toEqual(['src/theme/buttonStyles.test.ts', 'src/theme/motionGrammar.test.ts']);
+  });
+
+  it('follows barrel re-exports only to importers whose clause names the changed file exports', () => {
+    const files: Record<string, string> = {
+      'src/ui/primitives/Slider.tsx': 'export const Slider = () => null;\nexport type SliderProps = {};\n',
+      'src/ui/primitives/Dialog.tsx': 'export const Dialog = () => null;\n',
+      'src/ui/primitives/index.ts': [
+        "export { Slider } from './Slider';",
+        "export type { SliderProps } from './Slider';",
+        "export { Dialog } from './Dialog';",
+      ].join('\n'),
+      // Direct test importing Slider (aliased) from the barrel.
+      'src/ui/sliderDirect.test.tsx': "import { Slider as MySlider } from '@/ui/primitives';\nexport const a = MySlider;\n",
+      // Non-test consumer importing Slider from the barrel -> its test should be reached at hop 2.
+      'src/ui/FeatureDialog.tsx': "import { Dialog, Slider } from '@/ui/primitives';\nexport const F = [Dialog, Slider];\n",
+      'src/ui/FeatureDialog.test.tsx': "import { F } from './FeatureDialog';\nexport const b = F;\n",
+      // Namespace import of the barrel -> matches any export.
+      'src/ui/primitivesSurface.test.ts': "import * as primitives from '@/ui/primitives';\nexport const s = primitives;\n",
+      // Unrelated consumer & test importing only Dialog, type-only SliderProps, or mocking the barrel -> must NOT match.
+      'src/ui/DialogOnly.tsx': "import { Dialog, type SliderProps } from '@/ui/primitives';\nexport const D = Dialog;\nexport type P = SliderProps;\n",
+      'src/ui/DialogOnly.test.tsx': "import { D } from './DialogOnly';\nexport const c = D;\n",
+      'src/ui/MockOnly.test.tsx': "vi.mock('@/ui/primitives', () => ({ Dialog: () => null }));\nexport const m = 1;\n",
+    };
+    // Add 25 unrelated Dialog consumers so the barrel has > 20 non-test importers and would be blocked without barrel filtering.
+    for (let i = 0; i < 25; i++) {
+      files[`src/ui/other/d${i}.tsx`] = "import { Dialog } from '@/ui/primitives';\nexport const d = Dialog;\n";
+    }
+    const root = makeRepo(files);
+
+    const result = testFast.selectFastTests({ root, changed: ['src/ui/primitives/Slider.tsx'] });
+    expect(result.selected).toEqual([
+      'src/ui/FeatureDialog.test.tsx',
+      'src/ui/primitivesSurface.test.ts',
+      'src/ui/sliderDirect.test.tsx',
+    ]);
+  });
+
+  it('handles renamed re-exports, wildcard export * barrels, chained barrels, circular barrels, and mixed import+reexport modules', () => {
+    const root = makeRepo({
+      // Renamed re-export: `rawFn as publicFn`
+      'src/lib/raw.ts': 'export function rawFn() { return 1; }\n',
+      'src/lib/index.ts': "export { rawFn as publicFn } from './raw';\n",
+      'src/lib/outer.ts': "export { publicFn as outerFn } from './index';\n",
+      'src/lib/usesPublic.test.ts': "import { publicFn } from './index';\nexport const a = publicFn;\n",
+      'src/lib/usesOuter.test.ts': "import { outerFn } from './outer';\nexport const b = outerFn;\n",
+      'src/lib/usesRawName.test.ts': "import { rawFn } from './index';\nexport const c = rawFn;\n",
+      // Wildcard `export * from` barrel
+      'src/star/alpha.ts': 'export const ALPHA_CONST = 1;\nexport function alphaRun() { return 2; }\nexport interface AlphaType { x: number }\n',
+      'src/star/beta.ts': 'export const BETA_CONST = 2;\n',
+      'src/star/typesOnly.ts': 'export interface OnlyType { a: string }\nexport type AliasType = number;\n',
+      'src/star/index.ts': "export * from './alpha';\nexport * from './beta';\nexport * from './typesOnly';\n",
+      'src/star/usesAlpha.test.ts': "import { alphaRun } from './index';\nexport const a = alphaRun;\n",
+      'src/star/usesBeta.test.ts': "import { BETA_CONST } from './index';\nexport const b = BETA_CONST;\n",
+      // Circular `export *` barrels must terminate cleanly
+      'src/cycle/leaf.ts': 'export const CYC = 1;\n',
+      'src/cycle/a.ts': "export * from './leaf';\nexport * from './b';\n",
+      'src/cycle/b.ts': "export * from './a';\n",
+      'src/cycle/useCyc.test.ts': "import { CYC } from './b';\nexport const c = CYC;\n",
+      // Mixed module that both imports and re-exports a dependency still exposes its own consumers
+      'src/mixed/dep.ts': 'export const dep = 1;\n',
+      'src/mixed/host.ts': "import { dep } from './dep';\nexport { dep } from './dep';\nexport const hostFn = () => dep;\n",
+      'src/mixed/hostConsumer.test.ts': "import { hostFn } from './host';\nexport const h = hostFn;\n",
+    });
+
+    expect(testFast.selectFastTests({ root, changed: ['src/lib/raw.ts'] }).selected)
+      .toEqual(['src/lib/usesOuter.test.ts', 'src/lib/usesPublic.test.ts']);
+    expect(testFast.selectFastTests({ root, changed: ['src/star/alpha.ts'] }).selected)
+      .toEqual(['src/star/usesAlpha.test.ts']);
+    expect(testFast.selectFastTests({ root, changed: ['src/star/typesOnly.ts'] }).selected)
+      .toEqual([]);
+    expect(testFast.selectFastTests({ root, changed: ['src/cycle/leaf.ts'] }).selected)
+      .toEqual(['src/cycle/useCyc.test.ts']);
+    expect(testFast.selectFastTests({ root, changed: ['src/mixed/dep.ts'] }).selected)
+      .toEqual(['src/mixed/hostConsumer.test.ts']);
   });
 
   it('never walks photo fixtures, .tmp, or heldout folders and normalizes Windows separators', () => {
@@ -231,6 +373,62 @@ describe('testFast CLI runner', () => {
     writeFileSync(resolve(root, 'tests/fixtures/photos/smb/fake.ts'), 'export {};\n');
 
     expect(testFast.readChangedFiles(root)).toEqual(['src/base.ts']);
+    expect(testFast.readChangedFilesWithBase(root)).toEqual({ files: ['src/base.ts'], base: null });
+  });
+
+  it('diffs committed branch changes against merge-base with origin/main (or main) when the working tree is clean', () => {
+    const root = makeRepo({
+      'src/base.ts': 'export const base = 1;\n',
+      'src/base.test.ts': "import { base } from './base';\nexport const x = base;\n",
+    });
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'test');
+    git('add', 'src/base.ts', 'src/base.test.ts');
+    git('commit', '-q', '-m', 'init');
+
+    // Clean tree on main with no commits ahead -> empty diff against main.
+    expect(testFast.readChangedFilesWithBase(root)).toEqual({ files: [], base: 'main' });
+
+    // Commit a change on a feature branch without origin/main -> falls back to `main`.
+    git('checkout', '-q', '-b', 'feat');
+    writeFileSync(resolve(root, 'src/base.ts'), 'export const base = 2;\n');
+    git('add', 'src/base.ts');
+    git('commit', '-q', '-m', 'feat change');
+
+    expect(testFast.readChangedFilesWithBase(root)).toEqual({ files: ['src/base.ts'], base: 'main' });
+    const logsMain: string[] = [];
+    const runVitestMain = vi.fn(() => 0);
+    expect(testFast.runTestFast([], { root, runVitest: runVitestMain, log: (line: string) => logsMain.push(line) })).toBe(0);
+    expect(logsMain.join('\n')).toContain('merge-base with main');
+    expect(runVitestMain).toHaveBeenCalledWith(['src/base.test.ts'], root);
+
+    // When origin/main exists, prefer origin/main over main.
+    const mainSha = execFileSync('git', ['rev-parse', 'main'], { cwd: root, encoding: 'utf8' }).trim();
+    git('update-ref', 'refs/remotes/origin/main', mainSha);
+    expect(testFast.readChangedFilesWithBase(root)).toEqual({ files: ['src/base.ts'], base: 'origin/main' });
+    const logsOrigin: string[] = [];
+    const runVitestOrigin = vi.fn(() => 0);
+    expect(testFast.runTestFast([], { root, runVitest: runVitestOrigin, log: (line: string) => logsOrigin.push(line) })).toBe(0);
+    expect(logsOrigin.join('\n')).toContain('merge-base with origin/main');
+    expect(runVitestOrigin).toHaveBeenCalledWith(['src/base.test.ts'], root);
+
+    // Uncommitted edits take precedence over merge-base fallback.
+    writeFileSync(resolve(root, 'src/dirty.ts'), 'export const dirty = 1;\n');
+    expect(testFast.readChangedFilesWithBase(root)).toEqual({ files: ['src/dirty.ts'], base: null });
+  });
+
+  it('returns empty without throwing when clean and neither origin/main nor main exists', () => {
+    const root = makeRepo({ 'src/a.ts': 'export const a = 1;\n' });
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+    git('init', '-q', '-b', 'trunk');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'test');
+    git('add', 'src/a.ts');
+    git('commit', '-q', '-m', 'init');
+
+    expect(testFast.readChangedFilesWithBase(root)).toEqual({ files: [], base: null });
   });
 });
 
