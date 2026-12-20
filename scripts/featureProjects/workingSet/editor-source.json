@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8869bbf3e50b0f1d3572ce5989b37ff03ec21e5c",
-  "editorRevision": "8869bbf3e50b0f1d3572ce5989b37ff03ec21e5c",
+  "qualifiedBase": "1fd63d2985ef0ef8fd41d05ad471df294538e698",
+  "editorRevision": "1fd63d2985ef0ef8fd41d05ad471df294538e698",
   "files": [
     {
       "path": "index.html",
@@ -15056,13 +15056,13 @@
     },
     {
       "path": "src/ui/canvas/CanvasActionsContext.tsx",
-      "sha256": "0cd59b947f4a87652070acf84fc9d6696700419cf1fcda74c936c5b6ab032738",
-      "bytes": 43974
+      "sha256": "e34a90ac08514559bdc65b0bbb5fec5575f261940b4dd62f7619e5f67bc692c5",
+      "bytes": 44091
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "794b8584f67f7675f707e8ff17ccdad9c498442b5aa93add8571c654f4b8df16",
-      "bytes": 606712
+      "sha256": "1d517db8f05a27f28342a017927bf8dbcbf6767f0b1abc415f5b0b7fb4eadc73",
+      "bytes": 606915
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15701,8 +15701,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useInlineTextBox.ts",
-      "sha256": "a4046c1cb8affa6cafbd2f67f1cef82cf69c24e768718c555d7e76af61d533a2",
-      "bytes": 4886
+      "sha256": "e20d34a58fdab83bca80dce8de215302ddb9016b3a261ef6b276b17688f2e1e2",
+      "bytes": 7944
     },
     {
       "path": "src/ui/canvas/hooks/useLayerMergeActions.ts",
@@ -15826,8 +15826,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextBoxControls.tsx",
-      "sha256": "bed1e5142b6364618b5d3ff1b0c2e7e4857fcdd3495ea67654a5f611b82126ea",
-      "bytes": 1220
+      "sha256": "47c82cb015c6b52acbe0adfda8c33d0d64b96bd330e1d456750c9e24966982f5",
+      "bytes": 1377
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditor.tsx",
@@ -17581,8 +17581,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "a09f9a8b15554347653a9e710c53ffa17e610e919a79b7c9e134f8173804a7ad",
-      "bytes": 119127
+      "sha256": "8fb6af164a167ca62587dbc25b0de5bf2750821c881aae0f705b4f3b73deffd0",
+      "bytes": 119689
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
