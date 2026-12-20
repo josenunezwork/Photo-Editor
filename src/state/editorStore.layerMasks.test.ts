@@ -423,7 +423,17 @@ describe('layer mask history', () => {
       const rotA = { ...createRasterLayer({ id: 'ra', name: 'RA', width: 4, height: 4, offset: { x: 1, y: -1 } }), size: { w: 6, h: 5 }, rotation: 0.45 };
       const rotB = { ...createRasterLayer({ id: 'rb', name: 'RB', width: 4, height: 4, offset: { x: 1, y: -1 } }), size: { w: 6, h: 5 }, rotation: 0.45 };
       const quadA = { ...createRasterLayer({ id: 'qa', name: 'QA', width: 4, height: 4 }), quad };
-      const quadB = { ...createRasterLayer({ id: 'qb', name: 'QB', width: 4, height: 4 }), quad: { corners: quad.corners.map(c => ({ ...c })) as typeof quad.corners } };
+      const quadB = {
+        ...createRasterLayer({ id: 'qb', name: 'QB', width: 4, height: 4 }),
+        quad: {
+          corners: [
+            { ...quad.corners[0] },
+            { ...quad.corners[1] },
+            { ...quad.corners[2] },
+            { ...quad.corners[3] },
+          ] as const,
+        },
+      };
       state().setDocument(createDocument({ name: 'Transformed', width: 4, height: 4, activeLayerId: 'ra', layers: [rotA, rotB, quadA, quadB] }));
       state().setResourceBridge(sizedBridge);
 
