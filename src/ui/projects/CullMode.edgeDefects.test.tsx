@@ -180,7 +180,7 @@ describe('CullMode real defects exposed by behaviour tests', () => {
     },
   );
 
-  it.fails(
+  it(
     'DEFECT (CullMode.tsx:1031-1061,1084-1129): pressing Cmd+Z while a no-op mark is queued behind a slow write must skip the no-op and undo the previous real mark',
     async () => {
       // Alpha is unflagged; Beta is ALREADY flagged pick from before this Cull session.

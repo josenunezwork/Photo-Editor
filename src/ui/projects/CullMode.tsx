@@ -1018,7 +1018,11 @@ export function CullMode() {
     sessionMark.writeEntry = writeEntry;
 
     writeQueueRef.current.push(writeEntry);
-    sessionUndoStackRef.current.push(sessionMark);
+    // Only real state changes belong on the session undo stack; no-op presses still
+    // advance normally without consuming the next Cmd+Z.
+    if (value !== previousValue) {
+      sessionUndoStackRef.current.push(sessionMark);
+    }
     syncOptimisticMarks();
 
     // Instant visual advance: never wait on IndexedDB commit before moving to the next photo.
@@ -1051,7 +1055,7 @@ export function CullMode() {
     if (!request || persistenceFailureRef.current !== null || closingRef.current) return;
     while (sessionUndoStackRef.current.length > 0) {
       const mark = sessionUndoStackRef.current.pop()!;
-      if (mark.request !== request || mark.failed) continue;
+      if (mark.request !== request || mark.failed || mark.before === mark.after) continue;
       if (mark.settled && !mark.receipt) continue;
 
       if (completedRef.current !== null) {
@@ -1059,11 +1063,26 @@ export function CullMode() {
         setCompletedDocumentId(null);
       }
 
-      // If this mark has not started writing to IndexedDB yet, cancel it before dispatch (0 writes).
+      // If this mark has not started writing to IndexedDB yet, cancel it before dispatch (0 writes),
+      // along with any trailing queued no-op writes that repeated its value.
       const queuedIndex = writeQueueRef.current.indexOf(mark.writeEntry);
       if (queuedIndex >= 0) {
         mark.writeEntry.cancelled = true;
         writeQueueRef.current.splice(queuedIndex, 1);
+        for (let i = writeQueueRef.current.length - 1; i >= queuedIndex; i -= 1) {
+          const queued = writeQueueRef.current[i]!;
+          if (
+            queued.kind === 'mark'
+            && queued.request === request
+            && queued.documentId === mark.documentId
+            && queued.action === mark.field
+            && queued.value === queued.previousValue
+            && queued.value === mark.after
+          ) {
+            queued.cancelled = true;
+            writeQueueRef.current.splice(i, 1);
+          }
+        }
       } else {
         writeQueueRef.current.push({
           kind: 'undo',
