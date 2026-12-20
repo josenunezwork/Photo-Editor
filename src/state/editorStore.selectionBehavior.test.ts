@@ -136,6 +136,34 @@ describe('real selection defects', () => {
   );
 });
 
+describe('Select All and keyed selection runs', () => {
+  it('Select All over an already full, unfeathered selection is a no-op with no History entry', () => {
+    useEditorStore.getState().selectAll();
+    const first = useEditorStore.getState().document!.selection;
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+    useEditorStore.getState().selectAll();
+
+    expect(useEditorStore.getState().document!.selection).toBe(first);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('Select All still replaces a full-canvas partial or feathered selection', () => {
+    const half = rectSelection(0, 0, 32, 24);
+    half.data.fill(0.5);
+    useEditorStore.getState().setSelectionDirect(half, 'Half');
+    useEditorStore.getState().selectAll();
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Select all');
+    expect(useEditorStore.getState().document!.selection!.data.every((value) => value === 1)).toBe(true);
+
+    const feathered = { ...rectSelection(0, 0, 32, 24), feather: 2 };
+    useEditorStore.getState().setSelectionDirect(feathered, 'Feathered');
+    useEditorStore.getState().selectAll();
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Select all');
+    expect(useEditorStore.getState().document!.selection!.feather).toBe(0);
+  });
+});
+
 describe('selection to mask round-trip and concurrent races', () => {
   it('round-trips Selection -> Layer Mask -> Mask to Selection on an offset layer with exact Undo/Redo', async () => {
     const base = makeDoc(32, 24);

@@ -307,6 +307,21 @@ export type TextSpliceCommitStatus =
   | 'final-content-mismatch'
   | 'publication-unconfirmed';
 
+// True when `selection` already selects every pixel fully and unfeathered, so Select All has
+// nothing to change. A uniform 0.5 mask fails on its first value; only a real full mask is scanned.
+function selectionIsFullyOpaque(selection: Selection | null, width: number, height: number): boolean {
+  const bounds = selection?.bounds;
+  if (!selection || selection.width !== width || selection.height !== height || selection.feather !== 0
+    || !bounds || bounds.x !== 0 || bounds.y !== 0 || bounds.w !== width || bounds.h !== height) {
+    return false;
+  }
+  const { data } = selection;
+  for (let index = 0; index < data.length; index += 1) {
+    if (data[index] !== 1) return false;
+  }
+  return true;
+}
+
 function sameTextStyleFields(left: object, right: object): boolean {
   const leftEntries = Object.entries(left);
   const rightEntries = Object.entries(right);
@@ -5506,7 +5521,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     selectAll: () => {
       const document = get().document;
 
-      if (!document) {
+      if (!document || selectionIsFullyOpaque(document.selection, document.width, document.height)) {
         return;
       }
 
