@@ -1732,6 +1732,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!view.source && canAdmitProjectSet && !setReviewOpen ? <Suspense fallback={null}><AskSetStartingPoints
           pinned={hasRequests} label={projectSetLabel} sendable={starterSendable} onChoose={chooseStarter}
           onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} imageRouteAvailable={props.imageRouteAvailable === true} onLeave={onClose} /></Suspense> : null}
+        {!view.source && canAdmitProjectSet && !setReviewOpen && !jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
         {!view.source && !unboundAdmission && !checkingPhoto ? <AskOpenPhotoTarget onOpenPhoto={onOpenPhoto}
           onCreateDocument={onCreateDocument} onTrySample={onTrySample} waitingWords={Boolean(draft.text)} /> : null}
         {!setReviewOpen && view.sourceStatus === 'changed' && !ownPhotoChange && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
@@ -1853,6 +1854,7 @@ export function AskExperience(props: AskExperienceProps) {
           measuredEnhance={jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null}
           recent={jobListRecent} thumbnails={jobListMode === 'photo' ? starterThumbnails : null}
           setPhotos={jobListMode === 'set' ? setJobPhotos : undefined} />
+        {jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
       </div> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? onEngineFollowUp !== undefined && draft.text.trim().length > 0 : canSubmit}
