@@ -120,7 +120,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
   }, []);
 
   useEffect(() => {
+    const opacityChord = { current: null as OpacityDigitChord | null, repeat: false };
     const onKeyDown = (event: KeyboardEvent) => {
+      // Any key other than a bare digit ends a pending two-digit layer opacity.
+      if (!/^[0-9]$/.test(event.key) || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
+        opacityChord.current = null;
+      }
+
       // Keep isolated and local shortcuts behind their automation boundary.
       if (shouldIgnoreGlobalEditorKeymapEvent(event)) {
         return;
@@ -618,9 +624,10 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
 
       // Bare digit keys set the active paint/fill tool's opacity when one is active,
-      // or the active layer's opacity otherwise (1–9 → 10–90%, 0 → 100%).
+      // or the active layer's opacity otherwise (1–9 → 10–90%, 0 → 100%; two quick digits → 0–99%).
       if (/^[0-9]$/.test(event.key) && !event.shiftKey) {
-        if (applyOpacityKey(store, Number(event.key), admitEdit)) {
+        opacityChord.repeat = event.repeat;
+        if (applyOpacityKey(store, Number(event.key), admitEdit, opacityChord)) {
           event.preventDefault();
         }
 
@@ -809,7 +816,26 @@ export function adjacentLayerId(document: Document, direction: -1 | 1): string |
   return document.layers[index + direction]?.id ?? null;
 }
 
-/** Apply a bare 0–9 opacity key to the active paint/fill tool, or the active layer otherwise. */
+/** How soon a second layer-opacity digit must follow the first to make a two-digit percentage. */
+export const OPACITY_DIGIT_CHORD_MS = 500;
+
+/** The first digit of a layer-opacity chord, still waiting for a second. */
+export interface OpacityDigitChord {
+  readonly documentId: string;
+  readonly layerId: string;
+  readonly digit: number;
+  readonly atMs: number;
+  readonly coalesceKey: string;
+}
+
+let opacityDigitChordSerial = 0;
+
+/**
+ * Apply a bare 0–9 opacity key to the active paint/fill tool, or the active layer otherwise.
+ * With `layerChord`, a second digit within {@link OPACITY_DIGIT_CHORD_MS} on the same layer makes a
+ * two-digit percentage (`3` `5` → 35%, `0` `0` → 0%) and merges into the first digit's History entry.
+ * Paint and fill tools keep the single-digit mapping.
+ */
 export function applyOpacityKey(
   store: Pick<
     ReturnType<typeof useEditorStore.getState>,
@@ -817,6 +843,7 @@ export function applyOpacityKey(
   >,
   digit: number,
   admitLayerEdit: () => boolean = () => true,
+  layerChord?: { current: OpacityDigitChord | null; repeat?: boolean; nowMs?: number },
 ): boolean {
   const percent = digit === 0 ? 100 : digit * 10;
 
@@ -836,7 +863,26 @@ export function applyOpacityKey(
     return false;
   }
 
-  if (admitLayerEdit()) store.setLayerOpacity(activeLayer.id, percent / 100);
+  if (!layerChord || !store.document) {
+    if (admitLayerEdit()) store.setLayerOpacity(activeLayer.id, percent / 100);
+    return true;
+  }
+
+  // A held key repeats: it must not turn `4` into 44%, nor undo a finished chord.
+  if (layerChord.repeat) return true;
+
+  const nowMs = layerChord.nowMs ?? Date.now();
+  const previous = layerChord.current;
+  const combines = previous !== null
+    && nowMs - previous.atMs <= OPACITY_DIGIT_CHORD_MS
+    && previous.documentId === store.document.id
+    && previous.layerId === activeLayer.id;
+  const coalesceKey = combines ? previous.coalesceKey : `opacity-digits:${++opacityDigitChordSerial}`;
+  layerChord.current = combines
+    ? null
+    : { documentId: store.document.id, layerId: activeLayer.id, digit, atMs: nowMs, coalesceKey };
+  const layerPercent = combines ? previous.digit * 10 + digit : percent;
+  if (admitLayerEdit()) store.setLayerOpacity(activeLayer.id, layerPercent / 100, { coalesceKey });
   return true;
 }
 
