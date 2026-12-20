@@ -5410,6 +5410,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setInteraction(null);
   }, [interactionRef, setInteraction]);
 
+  // A tool, Lasso mode or photo change drops an unfinished polygon draft, so
+  // Enter can never close it onto another photo.
+  useEffect(() => {
+    const live = interactionRef.current;
+    if (live?.type === 'lasso' && live.mode === 'polygon') finishLassoTrace();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
+  }, [activeTool, toolOptions.lassoMode, document?.id, finishLassoTrace, interactionRef]);
+
   const commitPolygonLasso = useCallback((points: readonly PointShape[]) => {
     const currentDocument = useEditorStore.getState().document;
     const combineMode = effectiveLassoCombineMode(
@@ -6362,6 +6370,50 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (container?.hasPointerCapture(stroke.pointerId)) container.releasePointerCapture(stroke.pointerId);
     return true;
   }, [containerRef, dirtyRef, retireGradientGesture, straightPaintGesture, strokeRef]);
+
+  // A stroke whose pointer is still down. A released heal still waiting on its
+  // dabs already owns its History entry, so it is not live.
+  const liveStrokePointerId = useCallback((): number | null => {
+    const heal = healStrokeRef.current;
+    const live = strokeRef.current ?? (heal && !heal.retirePending ? heal : null) ?? cloneRef.current
+      ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current ?? quickMaskStrokeRef.current;
+    return live?.pointerId ?? null;
+  }, [cloneRef, convolveRef, healStrokeRef, liquifyRef, quickMaskStrokeRef, smudgeRef, strokeRef]);
+
+  // Escape rolls the live stroke back exactly as a pointercancel would.
+  const cancelLiveStroke = useCallback((): boolean => {
+    const pointerId = liveStrokePointerId();
+    if (pointerId === null) return false;
+    straightPaintGesture?.retire();
+    if (healStrokeRef.current?.pointerId === pointerId) cancelHealStroke();
+    const bridge = useEditorStore.getState().resourceBridge;
+    const stroke = strokeRef.current;
+    if (stroke?.pointerId === pointerId) {
+      if (stroke.targetKind === 'mask') bridge?.restoreMask(stroke.backupId, stroke.layerId);
+      else bridge?.restoreLayer(stroke.backupId, stroke.layerId);
+      bridge?.disposeBackup(stroke.backupId);
+      strokeRef.current = null;
+    }
+    for (const ref of [cloneRef, convolveRef, smudgeRef] as const) {
+      const session = ref.current;
+      if (session?.pointerId !== pointerId) continue;
+      bridge?.restoreLayer(session.backupId, session.layerId);
+      session.sourceSnapshot?.dispose();
+      bridge?.disposeBackup(session.backupId);
+      ref.current = null;
+    }
+    const liquify = liquifyRef.current;
+    if (liquify?.pointerId === pointerId) {
+      bridge?.restoreLayer(liquify.backupId, liquify.layerId);
+      bridge?.disposeBackup(liquify.backupId);
+      liquifyRef.current = null;
+    }
+    finishQuickMaskPaint(pointerId, true);
+    dirtyRef.current = true;
+    const container = containerRef.current;
+    if (container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
+    return true;
+  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, straightPaintGesture, strokeRef]);
 
   const cancelActiveMutationForTouchGesture = () => {
     straightPaintGesture?.retire();
@@ -7986,12 +8038,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const currentDocument = useEditorStore.getState().document;
       const cancelled = event.type === 'pointercancel';
+      // Only the guide's own axis decides: the pointer may wander over the
+      // pasteboard beside the photo without dropping or deleting the guide.
       const insideDocument = Boolean(
         currentDocument &&
-        guideDrag.point.x >= 0 &&
-        guideDrag.point.y >= 0 &&
-        guideDrag.point.x <= currentDocument.width &&
-        guideDrag.point.y <= currentDocument.height &&
         guidePositionInBounds(guideDrag.orientation, guideDrag.position, currentDocument),
       );
 
@@ -8400,6 +8450,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // Escape mid guide drag leaves the guides as they were.
+      const liveGuideDrag = guideDragRef.current;
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && liveGuideDrag) {
+        guideDragRef.current = null;
+        setGuideDraft(null);
+        const container = containerRef.current;
+        if (container?.hasPointerCapture(liveGuideDrag.pointerId)) container.releasePointerCapture(liveGuideDrag.pointerId);
+        event.preventDefault();
+        return;
+      }
+
       if (selectedGuideId) {
         const currentDocument = useEditorStore.getState().document;
         const guide = currentDocument?.guides.find((candidate) => candidate.id === selectedGuideId) ?? null;
@@ -8626,7 +8687,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
-        if (cancelPaintGesture() || straightPaintGesture?.retire()) {
+        if (cancelPaintGesture() || cancelLiveStroke() || straightPaintGesture?.retire()) {
           event.preventDefault();
           return;
         }
@@ -8683,7 +8744,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction) {
         // A layer or selection drag lives outside `interaction`; filling under
         // it would commit the live drag preview as the fill's before-document.
-        if (moveRef.current || selectionMoveRef.current) {
+        // A live stroke is still writing pixels; a fill under it is refused.
+        if (moveRef.current || selectionMoveRef.current || liveStrokePointerId() !== null) {
           event.preventDefault();
           return;
         }
@@ -8851,7 +8913,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;
