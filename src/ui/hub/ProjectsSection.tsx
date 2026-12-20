@@ -75,6 +75,7 @@ import { DROP_PREVIEW_LIMIT, DROP_STAGING_PROJECT_ID, clearPendingDropProjects, 
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
+import { useReportHubProjectsCount } from './hubProjectsCountContext';
 import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
 import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
 
@@ -1378,19 +1379,19 @@ export function ProjectsSection() {
         persistRequestInFlightRef.current = false;
       });
   };
-  // One header row for the whole Projects page: title, count, scope, then the actions. The
-  // actions belong to the Active grid, so Archived and Recently deleted keep only the scope.
-  const showProjectActions = !hasNothing && lifecycleView === 'active';
-  const pageHeader = (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2 pt-4" data-projects-header="true">
-      <h2 className="shrink-0 whitespace-nowrap text-[20px] font-semibold leading-7 text-primary">{PROJECTS_SECTION_COPY.title}</h2>
-      {showProjectActions ? (
-        <span className="numeric whitespace-nowrap text-[11px] text-secondary" data-project-count>
-          {PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)}
-        </span>
-      ) : null}
+  // The section title and count live in ProjectHub's top bar. This row holds only the scope switch
+  // (once archived or deleted projects exist) and the right-aligned Active grid actions.
+  const projectsReady = !(hydrationStatus === 'loading' && !hydrated) && hydrationStatus !== 'error';
+  const showProjectActions = projectsReady && !hasNothing && lifecycleView === 'active';
+  const showLifecycleNav = projectsReady && (lifecycleView !== 'active' || allProjects.some(project => project.archivedAt !== undefined || project.deletedAt !== undefined));
+  const projectsHeaderCount = !selectedProject && showProjectActions
+    ? PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)
+    : null;
+  useReportHubProjectsCount(projectsHeaderCount);
+  const pageHeader = showProjectActions || showLifecycleNav ? (
+    <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2" data-projects-header="true">
       {/* The scope switch only earns its place once something is archived or deleted (or is being viewed). */}
-      {lifecycleView !== 'active' || allProjects.some(project => project.archivedAt !== undefined || project.deletedAt !== undefined) ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
+      {showLifecycleNav ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
         if (archivedSearchId) selectHubProject(null);
         lifecycleViewRef.current = view;
         setLifecycleView(view);
@@ -1451,7 +1452,7 @@ export function ProjectsSection() {
         </span>
       ) : null}
     </header>
-  );
+  ) : null;
   // `hydrationFailure` is null on every non-error status; the pane below renders
   // only for `error`, where an unclassified failure reads as `unknown`.
   const loadErrorCause = hydrationFailure ?? 'unknown';
