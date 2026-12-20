@@ -589,6 +589,9 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
           onProgress?.(i + 1, total);
           continue;
         }
+        // A verified desktop folder read differs only in read-time lastModified; align revision to the frozen run
+        // witness so candidate validation accepts the staged draft without relaxing non-folder witness checks.
+        const verifiedSource = source.revision === expected.revision ? source : { ...source, revision: expected.revision };
         const definition = useSmallerResult ? deriveReviewedMethodDefinition(derivedDefinition, reviewOverride, witness) : derivedDefinition;
         if (!definition) {
           stillNeedsCheck++;
@@ -596,12 +599,12 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
           continue;
         }
         const markEvidence = learnedMarkSet
-          ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
+          ? await buildLocalMethodMarkEvidence(verifiedSource, learnedMarkSet, witness.pixelDigest)
           : undefined;
-        const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
+        const sourceWithMark = markEvidence ? { ...verifiedSource, markEvidence } : verifiedSource;
         const effectiveSubjectEvidence = scope.offlineOnly ? undefined : subjectEvidence;
         const evidence = pointRetry
-          ? await pointCutoutEvidence(source, witness.pixelDigest, pointRetry.point, pointRetry.signal,
+          ? await pointCutoutEvidence(verifiedSource, witness.pixelDigest, pointRetry.point, pointRetry.signal,
             personFlagHoldOnPlainBackdrop(item.methodFailureJson, project.documents.find(doc => doc.id === target.documentRefId)))
           : await (
           capabilityRunOptions

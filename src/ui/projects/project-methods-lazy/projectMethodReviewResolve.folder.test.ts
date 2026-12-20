@@ -163,8 +163,9 @@ describe('Review resolution on desktop folder-linked photos (fresh read-time las
     const s = await methodJobTestSetup(undefined, 'folder');
     const source = s.sources[0]!;
     const pixelDigest = await sha256Bytes(source.rgba);
-    const runRead = { ...source, revision: `file:1000:${source.originalByteLength}` };
-    const reviewRead = { ...source, revision: `file:2000:${source.originalByteLength}` };
+    const byteLength = source.originalByteLength ?? source.rgba.byteLength;
+    const runRead = { ...source, revision: `file:1000:${byteLength}` };
+    const reviewRead = { ...source, revision: `file:2000:${byteLength}` };
 
     // Run fails subject cutout so photo 0 lands in Need a check.
     s.publication.readSource.mockResolvedValueOnce({
