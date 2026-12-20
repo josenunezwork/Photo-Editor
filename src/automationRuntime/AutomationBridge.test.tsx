@@ -12,6 +12,7 @@ import {
 } from '@/lib/automation/recipe/bridge';
 import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
 import {
   EditorCommandRegistryProvider,
   useEditorCommandRegistry,
@@ -373,5 +374,27 @@ describe('AutomationBridge DOM-event gateway', () => {
     const { results } = dispatchAutomationCommand({ command: 'list-editor-commands', id: 'list-2', payload: {} });
 
     expect(results[0]).toMatchObject({ id: 'list-2', ok: true, result: { catalogState: 'populated', total: 1 } });
+  });
+});
+
+describe('AutomationBridge custom recipe storage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('reports a refused recipe write instead of ok', () => {
+    render(<Harness />);
+    const api = installedApi();
+    const json = JSON.stringify({ ...BUILT_IN_AUTOMATION_RECIPES[0], id: 'client-square', name: 'Client Square' });
+    const saved = api.importRecipeJson(json);
+    expect(saved).toMatchObject({ ok: true });
+    const id = saved.ok ? saved.recipe.id : '';
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+    expect(api.importRecipeJson(JSON.stringify({ ...BUILT_IN_AUTOMATION_RECIPES[0], id: 'client-wide', name: 'Client Wide' })))
+      .toEqual({ errors: [expect.stringContaining('Couldn’t save “Client Wide”')], ok: false });
+    expect(api.deleteCustomRecipe(id)).toEqual({ deleted: false, ok: false });
   });
 });

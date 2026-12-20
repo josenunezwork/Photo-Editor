@@ -24,7 +24,7 @@ import {
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { editorCommandFeedback } from './automationPanelCopy';
+import { customRecipeStorageFailure, editorCommandFeedback } from './automationPanelCopy';
 
 const canvasMock = vi.hoisted(() => ({ current: null as CanvasActions | null }));
 vi.mock('@/ui/canvas/CanvasActionsContext', async (original) => ({
@@ -301,6 +301,48 @@ describe('AutomationPanel read-only Agent Commands', () => {
     );
     expect(readOnlyStateWitness()).toBe(stateBefore);
     expect(inspectCommandRun).not.toHaveBeenCalled();
+  });
+});
+
+describe('AutomationPanel custom recipe storage', () => {
+  const recipeJson = JSON.stringify({ ...BUILT_IN_AUTOMATION_RECIPES[0], id: 'client-square', name: 'Client Square' });
+  const refuseStorage = () => vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+  });
+  const refusal = customRecipeStorageFailure('save', 'Client Square');
+
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('reports a refused Agent Command import instead of claiming it was saved', async () => {
+    const showToast = vi.fn();
+    canvasMock.current = { showToast } as unknown as CanvasActions;
+    renderPanel();
+    refuseStorage();
+    expect(await runCommandForError({ command: 'import-recipe-json', json: recipeJson })).toContain(refusal);
+    expect(showToast).toHaveBeenLastCalledWith(refusal, 'error');
+    expect(showToast).not.toHaveBeenCalledWith(expect.any(String), 'success');
+  });
+
+  it('keeps the pasted recipe and says why when Validate and Save is refused', async () => {
+    const showToast = vi.fn();
+    canvasMock.current = { showToast } as unknown as CanvasActions;
+    renderPanel();
+    fireEvent.change(screen.getByLabelText('Import recipe JSON'), { target: { value: recipeJson } });
+    refuseStorage();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Validate and Save' })); });
+    expect(showToast).toHaveBeenLastCalledWith(refusal, 'error');
+    expect(showToast).not.toHaveBeenCalledWith('Saved Client Square', 'success');
+    expect((screen.getByLabelText('Import recipe JSON') as HTMLTextAreaElement).value).toBe(recipeJson);
+    expect(screen.getByText(refusal)).toBeTruthy();
+  });
+
+  it('still says Saved when the browser stores the recipe', async () => {
+    const showToast = vi.fn();
+    canvasMock.current = { showToast } as unknown as CanvasActions;
+    renderPanel();
+    fireEvent.change(screen.getByLabelText('Import recipe JSON'), { target: { value: recipeJson } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Validate and Save' })); });
+    expect(showToast).toHaveBeenLastCalledWith('Saved Client Square', 'success');
   });
 });
 
