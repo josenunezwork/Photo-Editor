@@ -33,9 +33,9 @@ export function AskSetRuntime(props: {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
   const { startSetDraft, repeatKeptFix } = controller;
   const { request } = props;
-  // The host marks the set open as it asks; a repeat that starts nothing (no photos left to try, a set busy) changes
-  // no state here, so the last answer is said again or the host would stay open with a dead Keep (see `onOpenChange`).
-  const reported = useRef({ open: false, onGrid: false, say: props.onOpenChange });
+  // The host marks the set open as it asks; a request or repeat that starts nothing (cap exceeded, no photos left
+  // to try, a set busy) changes no state here, so the last answer is said again or the host would stay open.
+  const reported = useRef({ id: 0, open: false, onGrid: false, say: props.onOpenChange });
   // Each request starts once (takeAskSetRequest): a repeat drafts (or queues for the engine) only on the person's one press.
   useEffect(() => {
     const start = takeAskSetRequest(request);
@@ -45,7 +45,9 @@ export function AskSetRuntime(props: {
         if (result === null) reported.current.say(reported.current.open, reported.current.onGrid);
         start.settle?.(result !== null);
       }, () => { start.settle?.(false); });
-    } else void startSetDraft(start.intent, undefined, start.onReply);
+    } else void Promise.resolve(startSetDraft(start.intent, undefined, start.onReply)).then(() => {
+      if (reported.current.id === start.id) reported.current.say(reported.current.open, reported.current.onGrid);
+    });
   }, [request, repeatKeptFix, startSetDraft]);
   const view = controller.view;
   // Sent and spent rows go to the project's record, which loads only when a group run first writes.
@@ -84,7 +86,7 @@ export function AskSetRuntime(props: {
   );
   useEffect(() => (engineUnloadGuarded ? registerUnloadGuard(() => true) : undefined), [engineUnloadGuarded]);
   const onGrid = view.onGrid === true;
-  reported.current = { open: effectiveOpen, onGrid, say: onOpenChange };
+  reported.current = { id: request.id, open: effectiveOpen, onGrid, say: onOpenChange };
   useEffect(() => { onOpenChange(effectiveOpen, onGrid); }, [effectiveOpen, onGrid, onOpenChange]);
   // The first set on a device waits on the look model's one-time download; the status says so.
   const modelDownload = useObjectModelDownload();

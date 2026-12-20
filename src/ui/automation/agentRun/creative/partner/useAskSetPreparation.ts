@@ -3,7 +3,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { readAskSetBindingFacts } from './scope/askScopeFacts';
 import { bindAskSet } from './scope/askSetScope';
 import type { AskSetVia, AskSetBinding, AskScopeFacts } from './scope/askSetScope';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { deriveReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
 import type { ReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
@@ -21,6 +21,8 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
+import { openProjectHub } from '@/lib/shell/projectHub';
+import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { projectAskPhotoStorageKey } from '@/ui/projects/projectAskPhotoMemory';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
@@ -67,6 +69,14 @@ import type { AskSetSettledJudgement, PreservedKeptRecord } from './askSetTypes'
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { SetFollowUpLog } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
+
+/** Maximum photos Ask Set prepares in one review; larger sets use a Project Look run instead. */
+export const MAX_ASK_SET_PHOTOS = 300;
+/** Provisional tone runs on every photo up to this count so small sets stay unchanged. */
+export const PROVISIONAL_TONE_IMMEDIATE_COUNT = 4;
+/** Above the immediate count, provisional tone re-plans at most once per stride and interval. */
+export const PROVISIONAL_TONE_STRIDE = 10;
+export const PROVISIONAL_TONE_MIN_INTERVAL_MS = 250;
 
 interface AskSetSourceReadsNeeds {
   readonly actionsRef: MutableRefObject<CanvasActions | null>;
@@ -256,6 +266,8 @@ interface AskSetPreparationNeeds {
 
 export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
   const { internalMapRef, isTileFrozen, commitTiles, judgementOf, readWorkingPixelsForTarget, frozenToneSamplesRef, followUpLogRef, makePngUrl, draftNote, settleJudgement, isCurrentPrep, tilesRef, setScope, setProjectId, setPreparedCount, setOpen, setIntent, setFirstPreviewMs, setAllPreviewsMs, scopeRef, referenceProfileRef, prepGenerationRef, prepContextRef, prepAbortRef, pendingReferenceRef, pendingEngineReplyRef, newSetPendingRef, keptRecordsRef, followUpTurnRef, chosenScopeRef, bindingBeforeNewSetRef, actionsRef, tearDownReplacedSet, stopEngineWork, settleAt, markPreparing, markDraftNotUpdated, haltSetChanges, endNewSetWindow, captureReply, boundProjectId, bindingRef, beginSetLifecycleEvent } = needs;
+  /** Tracks the last provisional tone plan for the current run so large sets avoid O(N²) re-planning. */
+  const provisionalTonePlanRef = useRef<{ generation: number; count: number; at: number }>({ generation: 0, count: 0, at: 0 });
   /**
    * The set-level blur check, applied once when the set's median settles (the run's settle pass, or the first Retry
    * after a Stop that came before it): every ready photo not kept is judged against the median. It sets only isBlurry
@@ -525,9 +537,19 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         let provisionalTone: ImageToneAdjustment | null = null;
         if (toneMatchMod && mode === 'set') {
           collectedToneSamples.set(entry.id, internal.toneSample);
-          const provisionalPlan = toneMatchMod.planSetToneMatch([...collectedToneSamples.values()], toneBounds);
-          provisionalTone = provisionalPlan.adjustments.get(entry.id) ?? null;
-          if (provisionalTone) provisionalAdjustments.set(entry.id, provisionalTone);
+          const sampleCount = collectedToneSamples.size;
+          const now = performance.now();
+          const last = provisionalTonePlanRef.current;
+          const freshRun = last.generation !== ctx.generation;
+          const shouldPlanProvisional = sampleCount <= PROVISIONAL_TONE_IMMEDIATE_COUNT
+            || freshRun
+            || (sampleCount - last.count >= PROVISIONAL_TONE_STRIDE && now - last.at >= PROVISIONAL_TONE_MIN_INTERVAL_MS);
+          if (shouldPlanProvisional) {
+            provisionalTonePlanRef.current = { generation: ctx.generation, count: sampleCount, at: now };
+            const provisionalPlan = toneMatchMod.planSetToneMatch([...collectedToneSamples.values()], toneBounds);
+            provisionalTone = provisionalPlan.adjustments.get(entry.id) ?? null;
+            if (provisionalTone) provisionalAdjustments.set(entry.id, provisionalTone);
+          }
         } else if (toneMatchMod && pointLanded) {
           // A point-fixed photo is planned from outside the frozen samples, exactly as its point fix planned it.
           provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, [...frozenToneSamplesRef.current.values()], internal.toneSample, compiled);
@@ -776,31 +798,6 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           ...(reusable.operations.length > 0 ? { reusedOperations: reusable.operations } : {}),
         });
       }
-      // The lifecycle moment. The message, Keep, point fix, Retry or set run in progress on the old set ends as Stop
-      // ends it, the old set's engine Run included (stopEngineWork, the same abort Stop uses), and the window marker
-      // locks the old tiles (messages and per-photo actions are refused) until the new tiles show. The old set's
-      // assignment, spend line and Retry context are not touched here: that teardown happens only when the new tiles
-      // replace the old ones (tearDownReplacedSet below). A Stop or close during the read ends the window and leaves
-      // the old set with its engine photos waiting for the next Run.
-      const turnRunning = followUpTurnRef.current !== null;
-      const windowOpen = newSetPendingRef.current !== null;
-      beginSetLifecycleEvent('prepare');
-      haltSetChanges(turnRunning);
-      stopEngineWork();
-      // From here until the window ends, an old-set write still in flight (a Keep, an Undo) is refused at its next
-      // write point (oldSetWritable); the message, Keep All, point fix, Retry and engine Run were stopped above. The
-      // review itself moves only at the commit point, so a new set stopped or closed before its tiles show leaves
-      // every old-set action working.
-      const newSetToken = {};
-      newSetPendingRef.current = newSetToken;
-      markPreparing(true);
-      const abort = new AbortController();
-      prepAbortRef.current = abort;
-      let replyPending = false;
-      abort.signal.addEventListener('abort', () => {
-        if (replyPending) reply(COPY.replyPreparationStopped, false);
-      }, { once: true });
-      const t0 = performance.now();
       const linkedLink = openDoc ? getProjectDocumentLink(openDoc.id) : null;
       const linkedProjectRefId = linkedLink?.refId ?? null;
       const referenceDocument = projectScopeId ? null : openDoc;
@@ -842,6 +839,60 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         else chosenScope = 'tabs';
       }
 
+      const chosenProjectDocs = chosenScope !== 'tabs' && project
+        ? project.documents.filter(ref => ref.source.kind !== 'placeholder' && (chosenScope === 'project' || selectedIds.has(ref.id)))
+        : [];
+      const targetCount = chosenScope === 'tabs' ? docTabs.length : chosenProjectDocs.length;
+      // Refuse sets over the interactive cap before the lifecycle moment so any open set stays intact and
+      // thumbnails are never read for thousands of photos. Offer a Project Look run for project sets instead.
+      if (targetCount > MAX_ASK_SET_PHOTOS) {
+        const canUseProjectLook = Boolean(project && chosenScope !== 'tabs');
+        const message = COPY.replySetTooLarge(targetCount, MAX_ASK_SET_PHOTOS, canUseProjectLook);
+        reply(message, false);
+        if (canUseProjectLook && project) {
+          const projectIdForLook = project.id;
+          const targetPhotoIds = chosenScope === 'selection' ? chosenProjectDocs.map(ref => ref.id) : undefined;
+          actionsRef.current?.showToast?.(message, 'info', {
+            label: COPY.openProjectLookAction,
+            run: () => {
+              if (!useLibraryStore.getState().projects.some(item => item.id === projectIdForLook && item.deletedAt === undefined)) return;
+              openProjectHub({
+                section: 'projects',
+                projectId: projectIdForLook,
+                onApplied: () => requestProjectMethods(projectIdForLook, targetPhotoIds ? { targetPhotoIds } : undefined),
+              });
+            },
+          });
+        }
+        return;
+      }
+
+      // The lifecycle moment. The message, Keep, point fix, Retry or set run in progress on the old set ends as Stop
+      // ends it, the old set's engine Run included (stopEngineWork, the same abort Stop uses), and the window marker
+      // locks the old tiles (messages and per-photo actions are refused) until the new tiles show. The old set's
+      // assignment, spend line and Retry context are not touched here: that teardown happens only when the new tiles
+      // replace the old ones (tearDownReplacedSet below). A Stop or close during the read ends the window and leaves
+      // the old set with its engine photos waiting for the next Run.
+      const turnRunning = followUpTurnRef.current !== null;
+      const windowOpen = newSetPendingRef.current !== null;
+      beginSetLifecycleEvent('prepare');
+      haltSetChanges(turnRunning);
+      stopEngineWork();
+      // From here until the window ends, an old-set write still in flight (a Keep, an Undo) is refused at its next
+      // write point (oldSetWritable); the message, Keep All, point fix, Retry and engine Run were stopped above. The
+      // review itself moves only at the commit point, so a new set stopped or closed before its tiles show leaves
+      // every old-set action working.
+      const newSetToken = {};
+      newSetPendingRef.current = newSetToken;
+      markPreparing(true);
+      const abort = new AbortController();
+      prepAbortRef.current = abort;
+      let replyPending = false;
+      abort.signal.addEventListener('abort', () => {
+        if (replyPending) reply(COPY.replyPreparationStopped, false);
+      }, { once: true });
+      const t0 = performance.now();
+
       // The review is bound to the new set's project from this moment, not from when its tiles show: switching to
       // that project is what retires the old set, and it must not also fence the new set's first read. A project
       // removed or rescoped during that read still retires it (and the fence after the read holds). Stop during the
@@ -869,11 +920,8 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       } else if (project) {
         // Targets show their stored thumbnail as the before image until a draft exists. An unreadable
         // thumbnail only leaves that before image empty; the draft itself does not depend on it.
-        const chosen = project.documents.filter(
-          ref => ref.source.kind !== 'placeholder' && (chosenScope === 'project' || selectedIds.has(ref.id)),
-        );
-        const docs = await refsWithLibraryThumbnailDataUrls(chosen)
-          .catch(() => chosen.map(ref => ({ ...ref, thumbnail: null })));
+        const docs = await refsWithLibraryThumbnailDataUrls(chosenProjectDocs)
+          .catch(() => chosenProjectDocs.map(ref => ({ ...ref, thumbnail: null })));
         // A newer preparation took over during the read, or Stop, close or retire ended this one: it publishes
         // nothing, posts nothing and leaves `preparing` as they set it. Stop and close also ended the window
         // (beginSetLifecycleEvent), so the set on screen, if any, is the old one, unlocked, with its own Retry context.
