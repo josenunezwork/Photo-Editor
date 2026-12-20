@@ -39,3 +39,23 @@ it('says how much other runs hold once in the list and does not put Use the Orig
   expect(needCheckDeliveryChoices('storage-full')).toEqual(['omit', 'original']);
   expect(needCheckDeliveryChoices('source-unreadable')).toEqual(['original', 'omit']);
 });
+
+it('blames this run instead of other runs when the refusal reason reports no space held by other runs', () => {
+  const ownLimit = PROJECT_METHOD_COPY.storageLimit(0);
+  const [ownGroup] = groupNeedCheckRows([row(0, ownLimit), row(1, ownLimit)]);
+  expect(ownGroup).toMatchObject({
+    groupKey: 'storage-full',
+    title: 'Not prepared: no room left',
+    fix: PROJECT_METHOD_STORAGE_FULL_GROUP.fixThisRun,
+  });
+  expect(ownGroup!.fix).not.toMatch(/other runs/i);
+  expect(ownGroup!.fix).toMatch(/this run/i);
+  expect(ownGroup!.fix).not.toMatch(/original file/i);
+  expect(needCheckCardDetail(ownGroup!.rows[0]!, ownGroup!, true)).toBe(ownLimit);
+
+  // When any row reports space held by other runs, keep the other-runs sentence.
+  const otherLimit = PROJECT_METHOD_COPY.storageLimit(50 * 1024 ** 2);
+  const [mixedGroup] = groupNeedCheckRows([row(0, ownLimit), row(1, otherLimit)]);
+  expect(mixedGroup!.fix).toBe(PROJECT_METHOD_STORAGE_FULL_GROUP.fix);
+  expect(mixedGroup!.fix).toMatch(/other runs/i);
+});

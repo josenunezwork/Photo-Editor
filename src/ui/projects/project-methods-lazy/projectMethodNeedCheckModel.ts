@@ -704,11 +704,17 @@ export function groupNeedCheckRows(
         };
       }
       const meta = bucket.kind === 'storage-full' ? PROJECT_METHOD_STORAGE_FULL_GROUP : PROJECT_METHOD_NEED_CHECK_GROUPS[bucket.kind];
+      // `storageLimit(0)` ends after the opening sentence; a non-zero other-runs figure appends a second sentence.
+      const storageFullFix = bucket.kind === 'storage-full'
+        ? (ordered.some(row => isProjectMethodStorageLimitReason(row.reason) && row.reason !== PROJECT_METHOD_COPY.storageLimit(0))
+          ? PROJECT_METHOD_STORAGE_FULL_GROUP.fix
+          : PROJECT_METHOD_STORAGE_FULL_GROUP.fixThisRun)
+        : null;
       return {
         kind: bucket.kind,
         groupKey,
         title: meta.title,
-        fix: bucket.kind === 'logo-overlap' ? logoOverlapFix : meta.fix,
+        fix: bucket.kind === 'logo-overlap' ? logoOverlapFix : (storageFullFix ?? meta.fix),
         canRetryWithSettings: SETTINGS_RETRYABLE_GROUPS.has(bucket.kind),
         rows: ordered,
       };
