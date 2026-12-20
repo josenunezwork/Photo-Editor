@@ -18,7 +18,7 @@ describe('ExportDepartureConfirm edge cases (racing departures and unmount)', ()
   // first caller's onCancel1. For example, if the user clicked Reload on the app-update toast
   // (whose onCancel re-offers the update toast) and another guarded departure triggers before
   // they answer, the first onCancel is permanently lost.
-  it.fails('calls the first caller onCancel when a second departure request replaces a pending confirmation', async () => {
+  it('calls the first caller onCancel when a second departure request replaces a pending confirmation', async () => {
     const onProceed1 = vi.fn();
     const onCancel1 = vi.fn();
     const onProceed2 = vi.fn();
