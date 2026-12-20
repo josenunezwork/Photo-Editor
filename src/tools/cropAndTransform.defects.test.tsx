@@ -242,7 +242,7 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: typing a negative width in CropActionStrip with a locked aspect ratio expands the crop to full document size because ratioScale goes negative (useCanvasInteraction.ts:8702-8707)',
     () => {
       const initial: CanvasInteraction = {
@@ -294,7 +294,7 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: Free Transform body drag moves an unlinked mask with the layer instead of compensating maskProperties.offset (useCanvasInteraction.ts:5930-5940)',
     () => {
       const { canvas, layer } = mountCanvas({

@@ -883,7 +883,7 @@ describe('real defects exposed by behaviour tests', () => {
   // The partial stroke stays written on the layer with no Undo entry, the GPU backup leaks,
   // and `strokeRef.current !== null` permanently blocks every subsequent mouse Brush stroke
   // (at line 6644) even after unlocking the layer.
-  it.fails('rolls back, disposes backup, and unblocks future strokes when a layer is locked mid-Brush-stroke', () => {
+  it('rolls back, disposes backup, and unblocks future strokes when a layer is locked mid-Brush-stroke', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
     env.fillLayer(layer.id, [0, 0, 0, 0]);
@@ -920,7 +920,7 @@ describe('real defects exposed by behaviour tests', () => {
       result.current.interaction.endPointer(pointerEvent('pointerup', 40, 40, { target: targetEl, pointerId: 2 }));
     });
     expect(env.pixelOf('layer', layer.id, 40, 40)[0]).toBe(255);
-    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke']);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Lock layer', 'Unlock layer', 'Brush stroke']);
 
     unmount();
   });
@@ -930,7 +930,7 @@ describe('real defects exposed by behaviour tests', () => {
   // Clone stroke is down leaves `cloneRef.current` non-null forever, leaves cloned pixels
   // stranded on the layer with no History entry, leaks backup and sourceSnapshot, and causes
   // `onPointerDown` (line 6421) to block future strokes from any other pointerId.
-  it.fails('rolls back, disposes backup/snapshot, and clears cloneRef when a layer is locked mid-Clone-stroke', () => {
+  it('rolls back, disposes backup/snapshot, and clears cloneRef when a layer is locked mid-Clone-stroke', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
     env.fillLayer(layer.id, [0, 0, 0, 255]);
@@ -973,7 +973,7 @@ describe('real defects exposed by behaviour tests', () => {
   // (reading the layer's RGB photo pixels) instead of `compositor.readMaskPixelsSrgb`.
   // Clicking inside a black square on a white mask over a uniform photo therefore floods the
   // ENTIRE mask instead of staying inside the black square.
-  it.fails('floods a raster layer mask using the mask pixels instead of the underlying layer RGB pixels', () => {
+  it('floods a raster layer mask using the mask pixels instead of the underlying layer RGB pixels', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64, hasMask: true });
     // Layer RGB is completely uniform solid blue; mask is white with a 20x20 black hole at (10..30, 10..30).
@@ -1010,7 +1010,7 @@ describe('real defects exposed by behaviour tests', () => {
   // `useDrawableTarget` and `toolPressBlock` both admit Bucket Fill, yet `startBucketFill`
   // calls `sourceCache.readLayerSync` which immediately returns `null` for `layer.type !== 'raster'`.
   // Result: Bucket Fill on an adjustment or group layer's mask silently does nothing.
-  it.fails('fills an adjustment layer mask with Bucket Fill instead of silently dropping the click', () => {
+  it('fills an adjustment layer mask with Bucket Fill instead of silently dropping the click', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const adj: Layer = {
       ...createAdjustmentLayer({ id: 'adj-1', name: 'Curves', width: 64, height: 64, effects: [] }),
@@ -1034,6 +1034,79 @@ describe('real defects exposed by behaviour tests', () => {
 
     expect(env.pixelOf('mask', adj.id, 20, 20)[0]).toBe(0);
     expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Bucket fill']);
+
+    unmount();
+  });
+
+  it('reads mask pixels asynchronously for >1 MP Bucket Fill on a mask instead of reading layer RGB', async () => {
+    const width = 1004;
+    const height = 1000;
+    const layer = createRasterLayer({ id: 'large-mask', name: 'Large', width, height, hasMask: true });
+    const doc = createDocument({ name: 'Large mask bucket', width, height, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'bucket');
+
+    const maskPixels = { width, height, data: new Uint8Array(width * height * 4).fill(255) };
+    const readLayerPixelsSrgb = vi.fn(() => ({ width, height, data: new Uint8Array(width * height * 4) }));
+    const readLayerPixelsSrgbAsync = vi.fn(async () => ({ width, height, data: new Uint8Array(width * height * 4) }));
+    const readMaskPixelsSrgb = vi.fn(() => maskPixels);
+    const readMaskPixelsSrgbAsync = vi.fn(async () => maskPixels);
+    const witness = { gen: 1 } as unknown as LayerResourceResidencyWitnessV1;
+    const compositor = {
+      readLayerPixelsSrgb,
+      readLayerPixelsSrgbAsync,
+      readMaskPixelsSrgb,
+      readMaskPixelsSrgbAsync,
+      readCompositePixelsSrgb: vi.fn(() => ({ width, height, data: new Uint8Array(width * height * 4) })),
+      captureLayerResourceWitness: vi.fn(() => witness),
+      layerResourceWitnessMatches: vi.fn((candidate: LayerResourceResidencyWitnessV1) => candidate === witness),
+    } as unknown as Compositor;
+
+    const tinyRegion = rasterizeRectangle({ x: 8, y: 8, w: 8, h: 8 }, { width, height, antialias: false });
+    const workerRun = vi.fn(async (): Promise<WandSelectWorkerOutcome> => ({
+      kind: 'ok',
+      selection: tinyRegion,
+      timings: { fillMs: 0, transformMs: 0, featherMs: 0, summaryMs: 0, totalMs: 0 },
+      uploadedSourceBytes: 0,
+    }));
+    const workerHost = {
+      nextIdentity: () => ({ requestId: 1, generation: 0, documentId: doc.id, revision: doc.revision }),
+      run: workerRun,
+    } as unknown as WandSelectWorkerHost;
+
+    const applyCoverage = vi.fn();
+    const bridge: LayerResourceBridge = {
+      createLayer: vi.fn(), duplicateLayer: vi.fn(), disposeLayer: vi.fn(), disposeBackup: vi.fn(),
+      flipLayer: vi.fn(), rotateLayer: vi.fn(), clearLayer: vi.fn(), createMask: vi.fn(), deleteMask: vi.fn(),
+      copyLayer: vi.fn(), restoreLayer: vi.fn(), replaceLayer: vi.fn(), copyMask: vi.fn(), restoreMask: vi.fn(),
+      replaceMask: vi.fn(), uploadMask: vi.fn(), applyMask: vi.fn(),
+      applyCoverage, applyCoverageRegion: vi.fn(), applySelectionCoverage: vi.fn(() => true),
+      applyImage: vi.fn(), applyDisplacementWarp: vi.fn(), resampleDrawable: vi.fn(),
+      invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null),
+      captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
+    };
+
+    useEditorStore.setState({
+      resourceBridge: bridge,
+      activeEditTarget: { layerId: layer.id, kind: 'mask' },
+      foregroundColor: '#000000',
+    });
+    const targetEl = createElementTarget(width, height);
+    const { result, unmount } = renderHook(() => usePaintHarness({
+      compositor,
+      containerEl: targetEl,
+      resolveWandWorkerHost: async () => workerHost,
+    }));
+
+    await act(async () => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', 10, 10, { target: targetEl, pointerId: 1 }));
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    });
+
+    expect(readMaskPixelsSrgbAsync).toHaveBeenCalledTimes(1);
+    expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
+    expect(readLayerPixelsSrgbAsync).not.toHaveBeenCalled();
+    expect(workerRun).toHaveBeenCalledTimes(1);
+    expect(applyCoverage).toHaveBeenCalledTimes(1);
 
     unmount();
   });
@@ -1196,7 +1269,7 @@ describe('real defects exposed by behaviour tests', () => {
   // Toggling Quick Mask while an async (>1 MP) Bucket Fill worker request is in flight does not
   // replace `document`, so `isStale()` stays false and `commitBucketFill` writes pixels onto the
   // layer while Quick Mask is active.
-  it.fails('drops an in-flight async Bucket Fill when Quick Mask is entered before the worker resolves', async () => {
+  it('drops an in-flight async Bucket Fill when Quick Mask is entered before the worker resolves', async () => {
     const width = 1004;
     const height = 1000;
     const layer = createRasterLayer({ id: 'large', name: 'Large', width, height });
@@ -1268,7 +1341,7 @@ describe('real defects exposed by behaviour tests', () => {
   // layer is hidden before click 1 finishes, click 1 drops as stale, then the queued click 2 runs
   // `startBucketFill` directly — bypassing `onPointerDown`'s hidden-layer refusal — and mutates
   // the hidden layer!
-  it.fails('refuses a queued second Bucket Fill click if the active layer is hidden before it starts', async () => {
+  it('refuses a queued second Bucket Fill click if the active layer is hidden before it starts', async () => {
     const width = 1004;
     const height = 1000;
     const layer = createRasterLayer({ id: 'large', name: 'Large', width, height });
@@ -1354,7 +1427,7 @@ describe('real defects exposed by behaviour tests', () => {
   // every pixel of the selection mask byte-identical, yet `finishQuickMaskPaint` hands a newly
   // allocated identical Selection to `setSelectionDirect` and pushes a spurious
   // `'Quick mask paint'` History entry.
-  it.fails('does not push a spurious Quick mask paint History entry when erasing outside the active selection changes nothing', () => {
+  it('does not push a spurious Quick mask paint History entry when erasing outside the active selection changes nothing', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const mask = new Float32Array(64 * 64);
     for (let y = 0; y < 12; y += 1) {

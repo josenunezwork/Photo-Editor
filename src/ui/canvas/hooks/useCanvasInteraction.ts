@@ -483,6 +483,50 @@ function drawableBecameHidden(startedIn: EditorDocument | null, layerId: string)
   return live !== startedIn && documentDrawableIsHidden(live, layerId);
 }
 
+function bucketTargetIsBlocked(live: EditorState, candidate: DrawableTarget | null): boolean {
+  if (live.quickMaskActive || live.activeTool !== 'bucket' || !live.document || !candidate) {
+    return true;
+  }
+  const liveLayer = activeLayerOf(live.document);
+  if (!liveLayer || liveLayer.id !== candidate.layer.id || liveLayer.locked) {
+    return true;
+  }
+  if (documentDrawableIsHidden(live.document, liveLayer.id)) {
+    return true;
+  }
+  if (candidate.kind === 'layer' && (liveLayer.smartObject || liveLayer.text || liveLayer.vector)) {
+    return true;
+  }
+  if (candidate.kind === 'mask' && !liveLayer.hasMask) {
+    return true;
+  }
+  return false;
+}
+
+function quickMaskSelectionChangedInRect(
+  base: Selection | null,
+  composed: Selection | null,
+  width: number,
+  height: number,
+  dirtyRect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
+): boolean {
+  if (base === composed) return false;
+  if (!base || !composed) return true;
+  if (base.width !== composed.width || base.height !== composed.height) return true;
+  const rect = dirtyRect ?? { x: 0, y: 0, w: width, h: height };
+  const x0 = Math.max(0, rect.x);
+  const y0 = Math.max(0, rect.y);
+  const x1 = Math.min(width, rect.x + rect.w);
+  const y1 = Math.min(height, rect.y + rect.h);
+  for (let y = y0; y < y1; y += 1) {
+    const row = y * width;
+    for (let x = x0; x < x1; x += 1) {
+      if (base.data[row + x] !== composed.data[row + x]) return true;
+    }
+  }
+  return false;
+}
+
 interface CoalescedDocSample {
   readonly docPoint: LocalPoint;
   readonly pressure: number;
@@ -1143,6 +1187,7 @@ interface LayerSessionIdentity {
   readonly backupId: string;
   readonly width: number;
   readonly height: number;
+  readonly sourceSnapshot?: { dispose(): void } | null;
   smoother?: StrokeSmoother;
   lastRaw?: BrushSample;
 }
@@ -1364,10 +1409,18 @@ function createLayerSessionMachine<
     getTarget: () => DrawableTarget | null,
     ports: FinishPorts,
     pointerId: number,
-  ): void => {
+  ): boolean => {
     const session = sessionRef.current;
     const target = getTarget();
-    if (!session || !target || !matchesIdentity(session, target, pointerId)) return;
+    if (!session || session.pointerId !== pointerId) return false;
+    if (!target || !matchesIdentity(session, target, pointerId)) {
+      const bridge = useEditorStore.getState().resourceBridge;
+      bridge?.restoreLayer(session.backupId, session.layerId);
+      session.sourceSnapshot?.dispose();
+      bridge?.disposeBackup(session.backupId);
+      sessionRef.current = null;
+      return true;
+    }
 
     if (definition.motion.kind === 'smoothed') {
       if (!session.smoother || !session.lastRaw) throw new Error('Smoothed session state is unavailable.');
@@ -1376,6 +1429,7 @@ function createLayerSessionMachine<
     }
     const plan = definition.planFinish(ports, session, target);
     settle(sessionRef, ports, session, target, plan);
+    return false;
   };
 
   return { begin, continue: continueSession, finish } as const;
@@ -3080,6 +3134,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (!session || session.pointerId !== pointerId) return;
       if (!target || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
+        const bridge = useEditorStore.getState().resourceBridge;
+        if (session.targetKind === 'mask') bridge?.restoreMask(session.backupId, session.layerId);
+        else bridge?.restoreLayer(session.backupId, session.layerId);
+        bridge?.disposeBackup(session.backupId);
+        strokeRef.current = null;
+        dirtyRef.current = true;
         straightPaintGesture?.retire();
         return;
       }
@@ -3287,7 +3347,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       strokeRef.current = null;
       straightPaintGesture?.settle(pointerId, witness, endpoint);
     },
-    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, showToast, straightPaintGesture, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, document, getDrawableTarget, planTileHistory, restoreTarget, showToast, straightPaintGesture, strokeRef, toolOptions],
   );
 
   // GPU dab evaluation is fetched when a tool that uses it is first chosen, so it
@@ -3508,6 +3568,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return true;
       }
 
+      const dirtyRect = strokeDirtyRect(session.stroke);
       const composed = composeQuickMaskSelection(
         session.baseSelection,
         currentDocument.width,
@@ -3516,9 +3577,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         session.gray,
         session.kind,
         session.opacity,
-        strokeDirtyRect(session.stroke),
+        dirtyRect,
       );
-      useEditorStore.getState().setSelectionDirect(composed, 'Quick mask paint');
+      const nextSelection = quickMaskSelectionChangedInRect(
+        session.baseSelection,
+        composed,
+        currentDocument.width,
+        currentDocument.height,
+        dirtyRect,
+      )
+        ? composed
+        : session.baseSelection;
+      useEditorStore.getState().setSelectionDirect(nextSelection, 'Quick mask paint');
       return true;
     },
     [quickMaskPaintOptions, quickMaskStrokeRef],
@@ -4189,6 +4259,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const startBucketFill = useCallback(
     (docPoint: LocalPoint): Promise<void> | undefined => {
+      const liveState = useEditorStore.getState();
+      const target = getDrawableTarget();
+      if (bucketTargetIsBlocked(liveState, target)) {
+        return undefined;
+      }
       // A fill at 0% opacity paints nothing: say so once per click, before any wand work.
       if (toolOptions.fillOpacity <= 0) {
         showToast(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
@@ -4196,8 +4271,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       const { computeWandSelection } = wandSelectionMathIfLoaded()!;
       const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      const target = getDrawableTarget();
+      const currentDocument = liveState.document;
 
       if (!compositor || !currentDocument || !target) {
         return undefined;
@@ -4222,7 +4296,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const fillOnMainThread = () => {
         const sourcePixels = sourceIsDocument
           ? sourceCache.readCompositeSync(compositor, currentDocument).pixels
-          : sourceCache.readLayerSync(compositor, target.layer)?.pixels ?? null;
+          : target.kind === 'mask'
+            ? compositor.readMaskPixelsSrgb(target.layer)
+            : sourceCache.readLayerSync(compositor, target.layer)?.pixels ?? null;
         const sample = sourcePixels && samplePoint(sourcePixels.width, sourcePixels.height);
         if (!sourcePixels || !sample) return;
         const pixelBuffer: ExportPixelBuffer = sourcePixels;
@@ -4237,9 +4313,62 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return undefined;
       }
 
-      const isStale = () => !bucketFillMountedRef.current
-        || compositorRef.current !== compositor
-        || useEditorStore.getState().document !== currentDocument;
+      const isStale = () => {
+        const live = useEditorStore.getState();
+        return !bucketFillMountedRef.current
+          || compositorRef.current !== compositor
+          || live.document !== currentDocument
+          || bucketTargetIsBlocked(live, latestDrawableTargetRef.current());
+      };
+      const targetIsLive = () => {
+        const liveTarget = latestDrawableTargetRef.current();
+        return !isStale()
+          && liveTarget !== null
+          && liveTarget.layer.id === target.layer.id
+          && liveTarget.kind === target.kind
+          && liveTarget.width === target.width
+          && liveTarget.height === target.height;
+      };
+      if (!sourceIsDocument && target.kind === 'mask') {
+        const witness = compositor.captureLayerResourceWitness?.(target.layer.id, target.width, target.height) ?? null;
+        if (!witness || typeof compositor.layerResourceWitnessMatches !== 'function') {
+          fillOnMainThread();
+          return undefined;
+        }
+        const readMask = typeof compositor.readMaskPixelsSrgbAsync === 'function'
+          ? compositor.readMaskPixelsSrgbAsync(target.layer)
+          : Promise.resolve(compositor.readMaskPixelsSrgb(target.layer));
+        return readMask.then(async (maskPixels) => {
+          if (!maskPixels || !targetIsLive() || !compositor.layerResourceWitnessMatches?.(witness)) return;
+          const sample = samplePoint(maskPixels.width, maskPixels.height);
+          if (!sample) return;
+          let region = null as Selection | null;
+          const host = await resolveWandWorkerHost().catch(() => null);
+          if (!targetIsLive() || !compositor.layerResourceWitnessMatches?.(witness)) return;
+          if (host) {
+            const outcome = await host.run({
+              identity: host.nextIdentity(currentDocument.id, currentDocument.revision),
+              sourceKey: createId('bucket-mask'),
+              sourcePixels: maskPixels,
+              expectedWidth: maskPixels.width,
+              expectedHeight: maskPixels.height,
+              operation: {
+                kind: 'wand',
+                x: sample.x,
+                y: sample.y,
+                options,
+                layerToDocument: null,
+                featherRadius: 0,
+                buildBlockSummary: false,
+              },
+            });
+            if (!targetIsLive() || !compositor.layerResourceWitnessMatches?.(witness)) return;
+            if (outcome.kind === 'ok') region = outcome.selection;
+          }
+          region ??= computeWandSelection(maskPixels, sample.x, sample.y, options);
+          commitBucketFill(target, region, currentDocument.selection, false);
+        });
+      }
       return computeBucketFillRegion({
         compositor,
         document: currentDocument,
@@ -4253,15 +4382,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }).then((outcome) => {
         if (outcome.kind === 'dropped') return;
         // The edit target can move between pixels and mask without a new document.
-        const liveTarget = latestDrawableTargetRef.current();
-        if (
-          isStale()
-          || !liveTarget
-          || liveTarget.layer.id !== target.layer.id
-          || liveTarget.kind !== target.kind
-          || liveTarget.width !== target.width
-          || liveTarget.height !== target.height
-        ) {
+        if (!targetIsLive()) {
           return;
         }
         if (outcome.kind === 'unwitnessed') {
@@ -6010,7 +6131,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const start = draft.startCorners!;
         const delta = Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x)
           - Math.atan2(start[1].y - start[0].y, start[1].x - start[0].x);
-        return { ...layer, quad: { corners }, rotation: draft.mode === 'rotate' ? draft.startRotation + delta : layer.rotation };
+        const maskProperties = draft.mode === 'quad-move' && layer.hasMask && layer.maskLinked === false
+          ? {
+              ...layer.maskProperties,
+              offset: {
+                x: (layer.maskProperties?.offset?.x ?? 0) - (corners[0].x - start[0].x),
+                y: (layer.maskProperties?.offset?.y ?? 0) - (corners[0].y - start[0].y),
+              },
+            }
+          : layer.maskProperties;
+        return {
+          ...layer,
+          quad: { corners },
+          rotation: draft.mode === 'rotate' ? draft.startRotation + delta : layer.rotation,
+          ...(maskProperties !== layer.maskProperties ? { maskProperties } : {}),
+        };
       },
     ),
     [],
@@ -8000,10 +8135,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
         healing.dabs.release(complete);
       }
-      finishClone(event.pointerId);
-      finishConvolve(event.pointerId);
-      finishSmudge(event.pointerId);
-      finishLiquify(event.pointerId);
+      if (finishClone(event.pointerId)) dirtyRef.current = true;
+      if (finishConvolve(event.pointerId)) dirtyRef.current = true;
+      if (finishSmudge(event.pointerId)) dirtyRef.current = true;
+      if (finishLiquify(event.pointerId)) dirtyRef.current = true;
     }
 
     const move = moveRef.current;
@@ -8788,12 +8923,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;
+    const positiveRect = { ...rect, w: Math.max(1, rect.w), h: Math.max(1, rect.h) };
     const aspectRatio = sessionCropRatio(toolOptions.cropAspectRatio, document);
     const ratioLockedRect = aspectRatio && changedDimension === 'width'
-      ? { ...rect, h: rect.w / aspectRatio }
+      ? { ...positiveRect, h: positiveRect.w / aspectRatio }
       : aspectRatio && changedDimension === 'height'
-        ? { ...rect, w: rect.h * aspectRatio }
-        : rect;
+        ? { ...positiveRect, w: positiveRect.h * aspectRatio }
+        : positiveRect;
     const ratioScale = aspectRatio && changedDimension
       ? Math.min(1, document.width / ratioLockedRect.w, document.height / ratioLockedRect.h)
       : 1;
