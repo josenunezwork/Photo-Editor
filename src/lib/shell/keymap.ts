@@ -23,6 +23,7 @@ import {
   isCommandPaletteShortcut,
   isDocumentNavigationBoundary,
   isGridNavigationBoundary,
+  isClosedSelectTrigger,
   isLocalShortcutBoundary,
   isStandardEditableTarget,
   shouldIgnoreGlobalEditorKeymapEvent,
@@ -125,7 +126,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+      if ((event.defaultPrevented && !isClosedSelectTrigger(event.target)) || event.isComposing || event.keyCode === 229) {
         return;
       }
 

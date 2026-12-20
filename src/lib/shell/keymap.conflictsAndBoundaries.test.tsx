@@ -127,6 +127,17 @@ describe('shortcut modifier bleed and conflicts', () => {
     },
   );
 
+  it('still fires a tool key when a closed Select trigger has focus and prevented the event itself', () => {
+    const actions = makeActions();
+    const dialogs = makeDialogs();
+    render(<><KeymapHost actions={actions} dialogs={dialogs} /><button aria-expanded="false" data-testid="sel" role="combobox" type="button" /></>);
+    const trigger = document.querySelector('[data-testid="sel"]')!;
+    trigger.addEventListener('keydown', (e) => e.preventDefault());
+    (trigger as HTMLElement).focus();
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', cancelable: true, bubbles: true }));
+    expect(useEditorStore.getState().activeTool).toBe('brush');
+  });
+
   it(
     'ignores global shortcuts while an IME composition is active (keymap.ts:122-670)',
     () => {
