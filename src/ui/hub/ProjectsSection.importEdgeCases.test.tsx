@@ -99,12 +99,7 @@ afterEach(() => {
 });
 
 describe('ProjectsSection card drop — real defects exposed by edge cases', () => {
-  // DEFECT (ProjectsSection.tsx:743, 752):
-  // When scanning a dropped directory onto a project card, line 743 records every nested file's
-  // basename in `handledNames`. The plain-File fallback loop at line 752 then skips any loose file
-  // whose name appears in `handledNames`, so dropping a folder containing `cover.png` together with
-  // a separate loose `cover.png` (whose handle resolved null) silently drops the loose file.
-  it.fails('does not silently drop a loose file that shares a basename with a file inside a co-dropped folder', async () => {
+  it('does not silently drop a loose file that shares a basename with a file inside a co-dropped folder', async () => {
     const folderCover = new File(['from-folder'], 'cover.png', { type: 'image/png' });
     const looseCover = new File(['loose-different-photo'], 'cover.png', { type: 'image/png' });
     const dirHandle = makeDirHandle('shoot', [folderCover]);
