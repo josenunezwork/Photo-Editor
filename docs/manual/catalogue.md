@@ -30,7 +30,9 @@ npm run catalogue:release -- --in /absolute/path/to/product-photos --out /privat
 Flags: `--concurrency N` (Prepare photos at a time, 1 to 8) and `--jobs N` (Method workers, 1 to 32; the person check
 uses up to 4 of them where memory allows)
 default to this machine's cores and memory, capped at 8; they are not part of the saved run, so a
-resume may use different numbers. `--brand-marks FILE` passes a saved brand-mark file (made by
+resume may use different numbers. `--baseline FRACTION` (greater than 0, at most 1) aligns product
+ground lines at that fraction of output height in both Prepare and Method and is bound to the saved
+run on resume. `--brand-marks FILE` passes a saved brand-mark file (made by
 `--save-brand-marks` on a flat folder of at least three distinct products) to Method so small or
 per-SKU `--recursive` folders can still remove shared corner logos; it is bound to the saved run on
 resume. `--save-brand-marks FILE` writes marks learned by Method from a flat folder to a new file

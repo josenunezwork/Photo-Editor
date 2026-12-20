@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { learnBrandMarks, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { parseListings } from './identity';
 import type { ImageRow } from './report';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import { parseReleaseArgs, planCatalogueRelease, runCatalogueRelease } from './release';
@@ -164,5 +165,67 @@ describe('catalogue release --brand-marks and --save-brand-marks', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('catalogue release --baseline', () => {
+  it('parses fractions in (0, 1] and refuses invalid values', () => {
+    expect(parseReleaseArgs(['--in', 'a', '--out', 'b', '--baseline', '0.85']))
+      .toEqual({ input: resolve('a'), out: resolve('b'), baseline: 0.85 });
+    expect(parseReleaseArgs(['--in', 'a', '--out', 'b', '--baseline', '.9']))
+      .toEqual({ input: resolve('a'), out: resolve('b'), baseline: 0.9 });
+    expect(parseReleaseArgs(['--in', 'a', '--out', 'b', '--baseline', '1']))
+      .toEqual({ input: resolve('a'), out: resolve('b'), baseline: 1 });
+    for (const bad of ['0', '-0.5', '1.01', 'abc', 'NaN', '0.85px', '1e0']) {
+      expect(() => parseReleaseArgs(['--in', 'a', '--out', 'b', '--baseline', bad]), bad).toThrow(/--baseline/u);
+    }
+  });
+
+  it('forwards --baseline to Prepare spec/listings and both Method passes, binds on resume, and keeps defaults untouched when omitted', async () => {
+    const plain = await fixture(['a.jpg', 'b.jpg']);
+    const prepare = vi.fn(async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'held')]);
+    const runMethodPlain = vi.fn(async (opts: MethodRunOptions) => (opts.sources ?? []).map(source => methodRow(source, 'written')));
+    const plainPlan = await planCatalogueRelease({ ...plain, dryRun: true, jobs: 1, concurrency: 1 });
+    expect(plainPlan.look).not.toHaveProperty('baseline');
+    await runCatalogueRelease({ ...plain, jobs: 1, concurrency: 1 }, { prepare, method: runMethodPlain });
+    expect(JSON.parse(await readFile(join(plain.out, 'spec.json'), 'utf8')).framing).not.toHaveProperty('baseline');
+    expect(JSON.parse(await readFile(join(plain.out, 'listings.json'), 'utf8')).listings[0].images[0]).toEqual({ path: 'a.jpg' });
+    expect(JSON.parse(await readFile(join(plain.out, 'release-run.json'), 'utf8'))).not.toHaveProperty('baseline');
+    expect(runMethodPlain.mock.calls[0]![0]).not.toHaveProperty('baseline');
+
+    const withBase = await fixture(['a.jpg', 'b.jpg']);
+    await expect(runCatalogueRelease({ ...withBase, baseline: 0 }, { prepare, method: runMethodPlain }))
+      .rejects.toThrow(/--baseline/u);
+    const plan = await planCatalogueRelease({ ...withBase, baseline: 0.85, dryRun: true, jobs: 1, concurrency: 1 });
+    expect(plan.look).toMatchObject({ baseline: 0.85 });
+
+    const runMethod = vi.fn(async (opts: MethodRunOptions) => (opts.sources ?? []).map(source => methodRow(source, 'needs-check', ['not-separated'])));
+    const outline = vi.fn(async () => ({
+      admittedSources: ['b.jpg'],
+      mattes: join(withBase.root, 'mattes'),
+      summary: { sent: 1, admitted: 1, refused: 0, cached: 0, notSent: 0, spend: { thisRunMicros: 1000, ledgerMicros: 1000, capMicros: 1_000_000 }, photos: [] },
+    }));
+    await runCatalogueRelease(
+      { ...withBase, baseline: 0.85, paidOutlineCapMicros: 1_000_000, jobs: 1, concurrency: 1 },
+      { prepare, method: runMethod, outline },
+    );
+
+    const spec = JSON.parse(await readFile(join(withBase.out, 'spec.json'), 'utf8')) as { framing: { baseline?: unknown } };
+    expect(spec.framing.baseline).toEqual({ fraction: 0.85, role: 'product', view: 'catalogue' });
+    const listingsJson = JSON.parse(await readFile(join(withBase.out, 'listings.json'), 'utf8')) as unknown;
+    const parsedListings = parseListings(listingsJson);
+    expect(parsedListings.map(l => l.images[0])).toEqual([
+      { path: 'a.jpg', role: 'product', view: 'catalogue' },
+      { path: 'b.jpg', role: 'product', view: 'catalogue' },
+    ]);
+    expect(runMethod).toHaveBeenCalledTimes(2);
+    expect(runMethod.mock.calls[0]![0]).toMatchObject({ baseline: 0.85 });
+    expect(runMethod.mock.calls[1]![0]).toMatchObject({ baseline: 0.85 });
+
+    // Resuming with a different or omitted --baseline refuses with --baseline changed.
+    await expect(runCatalogueRelease({ ...withBase, baseline: 0.9, jobs: 1, concurrency: 1 }, { prepare, method: runMethod }))
+      .rejects.toThrow(/--baseline changed/u);
+    await expect(runCatalogueRelease({ ...withBase, jobs: 1, concurrency: 1 }, { prepare, method: runMethod }))
+      .rejects.toThrow(/--baseline changed/u);
   });
 });

@@ -1,5 +1,5 @@
 // Kept free of imports so `--help` answers before the heavy import graph loads.
-export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run] [--recursive] [--no-smaller]
+export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--baseline FRACTION] [--concurrency N] [--jobs N] [--dry-run] [--recursive] [--no-smaller]
     [--brand-marks FILE | --save-brand-marks FILE] [--paid-outline --spend-cap USD [--paid-outline-max N]]
 Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given.
 Input is a flat folder of PNG, JPEG, WebP, HEIC or DNG originals. --recursive also reads subfolders: each folder that holds
@@ -17,6 +17,8 @@ The fallback Look enlarges a product by at most 1.5x to fill the frame. A photo 
   summary counts them. Below that it is held as source-too-small with the
   factor it needs, and wants a larger original or a --look with a smaller size.
 --no-smaller  Hold every photo too small for the frame instead (the behaviour before the smaller-frame default).
+--baseline FRACTION  Align product ground lines at this fraction of output height (greater than 0, at most 1)
+  in both Prepare and Method. Bound to the saved run on resume.
 A photo with a person or a hand in it is held as a lifestyle photo (room-scene:lifestyle-source), whichever stage
   made it; a person-model mask on the product is set aside only when SAM 3.1 confidently sees no person or animal.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.

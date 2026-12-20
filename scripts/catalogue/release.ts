@@ -2,6 +2,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
+import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { fileHeaderLongEdge, folderCanvasEdge, headerLongEdge, skippedEntries } from './auditSet';
@@ -34,6 +35,8 @@ export interface ReleaseOptions {
   brandMarks?: string;
   /** `--save-brand-marks`: save marks learned by Method from this flat folder to a new file. */
   saveBrandMarks?: string;
+  /** `--baseline`: align product ground lines at this fraction of output height (0 < fraction <= 1). */
+  baseline?: number;
 }
 
 /**
@@ -160,11 +163,17 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
       continue;
     }
     const value = args[++i];
-    if (!['--in', '--out', '--look', '--concurrency', '--jobs', '--spend-cap', '--paid-outline-max', '--brand-marks', '--save-brand-marks'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
+    if (!['--in', '--out', '--look', '--concurrency', '--jobs', '--spend-cap', '--paid-outline-max', '--brand-marks', '--save-brand-marks', '--baseline'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
       throw new Error('Unknown, repeated or missing argument: ' + key);
     }
     if (key === '--concurrency' || key === '--jobs' || key === '--paid-outline-max') {
       if (!/^[1-9]\d{0,2}$/u.test(value)) throw new Error(key + ' must be a positive integer.');
+      values.set(key, value);
+    } else if (key === '--baseline') {
+      const parsed = Number(value);
+      if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/u.test(value) || !validBaselineFraction(parsed)) {
+        throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
+      }
       values.set(key, value);
     } else values.set(key, key === '--spend-cap' ? value : refuseHeldOutPath(resolve(value)));
   }
@@ -181,7 +190,8 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
     ...(values.has('--paid-outline-max') ? { paidOutlineMaxPhotos: Number(values.get('--paid-outline-max')) } : {}),
     ...(values.has('--recursive') ? { recursive: true } : {}), ...(values.has('--no-smaller') ? { noSmaller: true } : {}),
     ...(values.has('--brand-marks') ? { brandMarks: values.get('--brand-marks')! } : {}),
-    ...(values.has('--save-brand-marks') ? { saveBrandMarks: values.get('--save-brand-marks')! } : {}) };
+    ...(values.has('--save-brand-marks') ? { saveBrandMarks: values.get('--save-brand-marks')! } : {}),
+    ...(values.has('--baseline') ? { baseline: Number(values.get('--baseline')) } : {}) };
 }
 
 function sourceName(source: string): string {
@@ -423,6 +433,9 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   if (options.brandMarks !== undefined && options.saveBrandMarks !== undefined) {
     throw new Error('--save-brand-marks saves marks learned from this run and cannot be combined with --brand-marks.');
   }
+  if (options.baseline !== undefined && !validBaselineFraction(options.baseline)) {
+    throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
+  }
   const brandMarksPath = options.brandMarks !== undefined ? refuseHeldOutPath(resolve(options.brandMarks)) : undefined;
   const importedMarks = brandMarksPath !== undefined ? await readBrandMarkFile(brandMarksPath) : undefined;
   const saveBrandMarksPath = options.saveBrandMarks !== undefined
@@ -442,20 +455,25 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   const margin = typeof frame.margin === 'number' ? frame.margin : invocation.parameters[frame.margin.parameter];
   const spec = parseSpec({ version: 1, background: target.background, shadow: target.shadow === 'add' ? 'rebuild' : target.shadow === 'remove' ? 'none' : 'keep',
     sizes: [{ name: 'square', width: target.width, height: target.height }], format: 'jpeg', quality: 95,
-    framing: { rule: 'centre', margin }, mark: null, filename: '{listingId}-{n}.{ext}',
+    framing: { rule: 'centre', margin,
+      ...(options.baseline !== undefined ? { baseline: { fraction: options.baseline, role: 'product', view: 'catalogue' } } : {}) },
+    mark: null, filename: '{listingId}-{n}.{ext}',
     blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' } });
-  const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path: source }] })) };
+  const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`,
+    images: [{ path: source, ...(options.baseline !== undefined ? { role: 'product', view: 'catalogue' } : {}) }] })) };
   // Worker numbers are deliberately not part of the binding: a resumed run may use different ones.
   const binding = { schema: 'catalogue-release-run-v1', input, sources, method: invocation.method, spec, listings,
     ...(options.noSmaller ? {} : { allowSmaller: true as const }),
-    ...(importedMarks ? { brandMarksDigest: importedMarks.digest } : {}) };
+    ...(importedMarks ? { brandMarksDigest: importedMarks.digest } : {}),
+    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}) };
   const existed = await lstat(out).catch(error => { if (!missing(error)) throw error; });
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
   const ownEntry = (name: string) => name !== '.batch-locks' && !tree?.nested.includes(name);
   return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed), ownEntry,
     brandMarksPath, importedMarks, saveBrandMarksPath,
     frame: { width: target.width, height: target.height },
-    look: { background: target.background, margin, shadow: target.shadow, allowSmaller: !options.noSmaller } };
+    look: { background: target.background, margin, shadow: target.shadow, allowSmaller: !options.noSmaller,
+      ...(options.baseline !== undefined ? { baseline: options.baseline } : {}) } };
 }
 
 function formatChangedSources(label: string, names: readonly string[]): string {
@@ -473,6 +491,7 @@ function assertSameRelease(
     readonly spec: unknown;
     readonly allowSmaller?: boolean;
     readonly brandMarksDigest?: string;
+    readonly baseline?: number;
   },
 ): void {
   if (canonical(saved) === canonical(binding)) return;
@@ -505,10 +524,18 @@ function assertSameRelease(
   } else {
     reasons.push('sources changed');
   }
-  if (canonical(savedRecord.method) !== canonical(binding.method) || canonical(savedRecord.spec) !== canonical(binding.spec)) {
+  const specWithoutBaseline = (value: unknown) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const record = value as Record<string, unknown>;
+    if (!record.framing || typeof record.framing !== 'object' || Array.isArray(record.framing)) return value;
+    const { baseline: _baseline, ...framing } = record.framing as Record<string, unknown>;
+    return { ...record, framing };
+  };
+  if (canonical(savedRecord.method) !== canonical(binding.method) || canonical(specWithoutBaseline(savedRecord.spec)) !== canonical(specWithoutBaseline(binding.spec))) {
     reasons.push('Look or settings changed');
   }
   if (savedRecord.brandMarksDigest !== binding.brandMarksDigest) reasons.push('--brand-marks changed');
+  if (savedRecord.baseline !== binding.baseline) reasons.push('--baseline changed');
   if (savedSmaller !== (binding.allowSmaller === true)) reasons.push('smaller-frame setting changed');
   throw new Error(reasons.length
     ? `Release sources or Look changed (${reasons.join('; ')}); use a fresh --out.`
@@ -555,6 +582,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
   const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry, frame, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
   const smaller = options.noSmaller ? {} : { allowSmaller: true };
   const brandMarksOption = brandMarksPath ? { brandMarks: brandMarksPath } : {};
+  const baselineOption = options.baseline !== undefined ? { baseline: options.baseline } : {};
   const workers = await folderWorkers(options, input, sources, ports.machine);
   if (!existed) await directory(out);
   const unlock = await batchLock(out);
@@ -587,7 +615,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       await atomic(out, 'prepare-held-sources.json', held);
       if (held.length) method = await ports.method({ method: invocation.method, input, out: join(out, 'method'),
         sources: held, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs,
-        ...smaller, ...brandMarksOption, ...(saveBrandMarksPath ? { saveBrandMarks: saveBrandMarksPath } : {}) });
+        ...smaller, ...brandMarksOption, ...baselineOption, ...(saveBrandMarksPath ? { saveBrandMarks: saveBrandMarksPath } : {}) });
       else if (saveBrandMarksPath) {
         console.error('--save-brand-marks: Prepare released every photo, so Method did not run and no brand-mark file was written.');
       }
@@ -600,7 +628,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
         // journal (and every output it already wrote) is left exactly as it was.
         if (paid.admittedSources.length) outline = { summary: paid.summary, rows: await ports.method({ method: invocation.method, input,
           out: join(out, 'outline', 'method'), sources: [...paid.admittedSources], witnessSources: sources.map(({ source }) => source),
-          catalogueRelease: true, resume: true, jobs: workers.jobs, mattes: paid.mattes, ...smaller, ...brandMarksOption }) };
+          catalogueRelease: true, resume: true, jobs: workers.jobs, mattes: paid.mattes, ...smaller, ...brandMarksOption, ...baselineOption }) };
       }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }

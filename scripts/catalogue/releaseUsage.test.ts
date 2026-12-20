@@ -13,13 +13,13 @@ describe('release usage text', () => {
   it('names only flags the parser accepts', () => {
     const flags = flagsNamed(RELEASE_USAGE);
     expect(flags.length).toBeGreaterThanOrEqual(6);
-    const needsValue = new Set(['--in', '--out', '--look', '--concurrency', '--jobs', '--brand-marks', '--save-brand-marks']);
+    const needsValue = new Set(['--in', '--out', '--look', '--baseline', '--concurrency', '--jobs', '--brand-marks', '--save-brand-marks']);
     for (const flag of flags) {
       if (flag === '--help') continue; // handled by releaseCli before parsing
       const args = ['--in', '/tmp/a', '--out', '/tmp/b'];
       // The paid outline pair is only valid together.
       if (flag === '--paid-outline' || flag === '--spend-cap' || flag === '--paid-outline-max') args.push('--paid-outline', '--spend-cap', '2', '--paid-outline-max', '3');
-      else if (flag !== '--in' && flag !== '--out') args.push(flag, ...(needsValue.has(flag) ? [flag === '--look' || flag === '--brand-marks' || flag === '--save-brand-marks' ? '/tmp/l.json' : '2'] : []));
+      else if (flag !== '--in' && flag !== '--out') args.push(flag, ...(needsValue.has(flag) ? [flag === '--look' || flag === '--brand-marks' || flag === '--save-brand-marks' ? '/tmp/l.json' : flag === '--baseline' ? '0.85' : '2'] : []));
       expect(() => parseReleaseArgs(args), flag).not.toThrow();
     }
   });
