@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "60504fc9c30b2d91322388d96f796d3bfb4ad7d1",
-  "editorRevision": "60504fc9c30b2d91322388d96f796d3bfb4ad7d1",
+  "qualifiedBase": "10db3a2820b1b61115d454d5a70bbcf4fb366267",
+  "editorRevision": "10db3a2820b1b61115d454d5a70bbcf4fb366267",
   "files": [
     {
       "path": "index.html",
@@ -11466,8 +11466,8 @@
     },
     {
       "path": "src/lib/shell/toolHints.ts",
-      "sha256": "847b1fe891dd2ee4f920c753c7a9d28865d6540abd8a4b248410216a41127c90",
-      "bytes": 14470
+      "sha256": "a2ba5c7a3b89c63a43e9df0bac6c1fa6be4924cd44cb54a97b3f1b0fa796d053",
+      "bytes": 14491
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
@@ -15556,8 +15556,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
-      "sha256": "3eb39e6be0ec2260ebc5888721bd0de15963fa288263f09bd927257b22730ca5",
-      "bytes": 13491
+      "sha256": "770c2419ea5d7e09dd298c47c0f5b484d1f9c9f0cbf39cb70f5bb72f5800209b",
+      "bytes": 14663
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
@@ -15646,8 +15646,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "e37243dbb039081ef7fd131ba9059c6bc9c9d38d709451706875316af10dfe03",
-      "bytes": 374281
+      "sha256": "05fc5ab8079a49c6508316dd333bacbf56973731f6f137251b57f39ad3c69e10",
+      "bytes": 377428
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -15966,8 +15966,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/selectionDragOverlay.ts",
-      "sha256": "8be84a8927c6c803dc02f5437edb2b9201bbbb03cdfd1109b5060dc313009e5f",
-      "bytes": 12154
+      "sha256": "fc525cc58108c2ab1433c41910ad3fa94b7e8acb42b8ff368e7b15d095e15fca",
+      "bytes": 12843
     },
     {
       "path": "src/ui/canvas/overlay/selectionOutline.ts",
