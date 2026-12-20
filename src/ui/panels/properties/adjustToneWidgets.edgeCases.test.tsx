@@ -146,7 +146,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel rea
     expect(curves().value).toHaveLength(2);
   });
 
-  it.fails('Defect: dragging a newly placed Curves point straight off the graph commits 0 History', () => {
+  it('Defect: dragging a newly placed Curves point straight off the graph commits 0 History', () => {
     // src/ui/panels/properties/ToneWidgets.tsx:501-518 adds a point on pointerDown, removes it on
     // pointerUp when outside [-0.06, 1.06], and calls finishPointer(false) -> commitEffectParamChange.
     // Because commitEffectParamChange checks reference equality and normalizedPoints stamps ids onto

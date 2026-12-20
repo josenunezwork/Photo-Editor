@@ -506,15 +506,27 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         onPointerMove={(event) => editing.movePointer(event.pointerId, eventPoint(event))}
         onPointerUp={(event) => {
           const point = eventPoint(event);
-          if (point.x < -0.06 || point.x > 1.06 || point.y < -0.06 || point.y > 1.06) editing.removePointer(event.pointerId);
-          editing.finishPointer(event.pointerId);
+          const removed = (point.x < -0.06 || point.x > 1.06 || point.y < -0.06 || point.y > 1.06)
+            && editing.removePointer(event.pointerId);
+          // Discarding a point that was just placed in this same drag returns the curve
+          // to its pre-drag state, so cancel the gesture instead of committing a no-op step.
+          const cancelAdded = Boolean(removed && addedPointerPoint.current);
+          editing.finishPointer(event.pointerId, cancelAdded);
           if (addedPointerPoint.current) {
-            svgRef.current?.querySelector<SVGCircleElement>(`[data-curve-point-id="${addedPointerPoint.current}"]`)?.focus();
+            if (!cancelAdded) {
+              svgRef.current?.querySelector<SVGCircleElement>(`[data-curve-point-id="${addedPointerPoint.current}"]`)?.focus();
+            }
             addedPointerPoint.current = null;
           }
         }}
-        onPointerCancel={(event) => editing.finishPointer(event.pointerId, true)}
-        onLostPointerCapture={(event) => editing.finishPointer(event.pointerId)}
+        onPointerCancel={(event) => {
+          addedPointerPoint.current = null;
+          editing.finishPointer(event.pointerId, true);
+        }}
+        onLostPointerCapture={(event) => {
+          addedPointerPoint.current = null;
+          editing.finishPointer(event.pointerId);
+        }}
         ref={svgRef}
         aria-label={CURVE_EDIT_COPY.editor}
         aria-describedby={feedbackId}
