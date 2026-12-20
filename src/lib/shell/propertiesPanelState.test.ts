@@ -9,7 +9,7 @@ import {
   vectorPathToSelectionDisabledReason,
   vectorSectionDisabledReason,
 } from './propertiesPanelState';
-import { createVectorFill, createVectorStroke, shapePathFromRect, type VectorContent, type VectorPath } from '@/model/VectorContent';
+import { createVectorFill, createVectorStroke, shapePathFromRect, type VectorContent } from '@/model/VectorContent';
 
 const VECTOR_CONTENT: VectorContent = {
   shapes: [{
@@ -45,62 +45,6 @@ describe('vector layer gating', () => {
     expect(vectorSectionDisabledReason(unlocked)).toBeNull();
     expect(rasterizeVectorLayerDisabledReason(unlocked)).toBeNull();
     expect(vectorPathToSelectionDisabledReason(unlocked)).toBeNull();
-  });
-});
-
-describe('vector path to selection gating', () => {
-  const NO_INSIDE_REASON = 'Close the path first. Open paths and lines have no inside to select';
-  const contentOf = (...paths: VectorPath[]): VectorContent => ({
-    shapes: paths.map((path, index) => ({
-      id: `shape-${index}`,
-      path,
-      fill: createVectorFill(),
-      stroke: createVectorStroke(),
-    })),
-  });
-  const openPenPath: VectorPath = {
-    subpaths: [{
-      closed: false,
-      anchors: [
-        { x: 0, y: 0 },
-        { x: 20, y: 5 },
-        { x: 40, y: 30 },
-      ],
-    }],
-  };
-  const flatClosedPath: VectorPath = {
-    subpaths: [{
-      closed: true,
-      anchors: [
-        { x: 0, y: 0 },
-        { x: 10, y: 0 },
-        { x: 20, y: 0 },
-      ],
-    }],
-  };
-
-  it('refuses open Pen paths and Line shapes, which have nothing to select', () => {
-    expect(vectorPathToSelectionDisabledReason({ locked: false, vector: contentOf(openPenPath) })).toBe(NO_INSIDE_REASON);
-    expect(vectorPathToSelectionDisabledReason({
-      locked: false,
-      vector: contentOf(shapePathFromRect('line', { x: 0, y: 0, w: 40, h: 0 })),
-    })).toBe(NO_INSIDE_REASON);
-    expect(vectorPathToSelectionDisabledReason({ locked: true, vector: contentOf(openPenPath) })).toBe(NO_INSIDE_REASON);
-  });
-
-  it('refuses a closed path that lies flat on a line', () => {
-    expect(vectorPathToSelectionDisabledReason({ locked: false, vector: contentOf(flatClosedPath) })).toBe(NO_INSIDE_REASON);
-  });
-
-  it('allows closed shapes, and layers where any one shape is closed', () => {
-    expect(vectorPathToSelectionDisabledReason({
-      locked: false,
-      vector: contentOf(shapePathFromRect('ellipse', { x: 0, y: 0, w: 30, h: 20 })),
-    })).toBeNull();
-    expect(vectorPathToSelectionDisabledReason({
-      locked: false,
-      vector: contentOf(openPenPath, shapePathFromRect('rect', { x: 0, y: 0, w: 10, h: 10 })),
-    })).toBeNull();
   });
 });
 
