@@ -19,6 +19,7 @@ import {
   assertAdaptiveEnvelopeFingerprint,
   validateProjectBatchSubmissionReview,
   type AutomationJobControlAction,
+  type AutomationJobHeartbeatTimer,
   type AutomationJobMutationResult,
   type AutomationJobRecord,
   type AutomationJobSubmission,
@@ -55,6 +56,7 @@ import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, ty
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { noteRunsWorking, runStoppedByQuit } from '@/ui/projects/away/quitMarker';
+import { createSteadyTimer } from '@/ui/projects/away/steadyTimer';
 import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { createProjectLookRolloutGateV1, publishProjectLookRolloutPumpV1 } from '@/automationRuntime/agentProjectLookRolloutController';
@@ -769,6 +771,15 @@ export function createProjectMethodContextShadow(deps: ProjectMethodContextShado
   };
 }
 
+/**
+ * Worker-backed lease heartbeat so backgrounded tabs keep renewing their lease
+ * when main-thread timers are throttled; absent `Worker` leaves the coordinator
+ * on its page `setInterval` default.
+ */
+export function createCoordinatorHeartbeatTimer(): AutomationJobHeartbeatTimer | undefined {
+  return typeof Worker !== 'undefined' ? createSteadyTimer() : undefined;
+}
+
 export function AutomationJobCoordinatorProvider({ children }: { children: ReactNode }) {
   const [runner, setRunner] = useState<AutomationJobRunnerState>(() => ({ capability: automationExecutionGate.getCapability(), latestPumpFailure: null }));
   const canvasActions = useCanvasActions();
@@ -836,6 +847,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     coordinatorRef.current = new AutomationJobCoordinator({
       database: automationJobsDatabase,
       ownerId: ownerIdRef.current,
+      heartbeatTimer: createCoordinatorHeartbeatTimer(),
       getProject: (projectId) => loadProjectStrict(projectId),
       getRuntime: () => runtimeWhenExecutionAvailable(automationExecutionGate.getCapability(), runtimeRef.current),
       canClaim: job => {
