@@ -70,6 +70,7 @@ import {
   type ProPanelDockLowerPanelId,
   type ProPanelDockRoom,
   persistProPanelDockSplitPercent,
+  clearProPanelDockSplitPercent,
   visiblePanelDockPanelIds,
   type EssentialPanelDockPanelId,
   type PanelDockBadgeInput,
@@ -266,6 +267,9 @@ export function PanelDock({
   const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
   const colorPriority = !customProSplit && !collapsedPanels.color;
   const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : 84) + (collapsedPanels.color ? 37 : colorHeight);
+  // A saved divider never hides an upper header or the Layers footer: the row keeps each panel's
+  // own minimum (Layers 216, an open History or Color 84, a closed header 37) and the lower group scrolls.
+  const userStackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history ? 37 : 84) + (collapsedPanels.color ? 37 : 84);
   const effectiveSplitPercent = customProSplit ? proSplitPercent : defaultSplitPercent;
   const proDockRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -492,6 +496,12 @@ export function PanelDock({
     setProSplitPercent(next);
     setCustomProSplit(true);
     persistProPanelDockSplitPercent(next);
+  };
+  // Double-click means "reset": forget the saved divider rather than saving the default as one.
+  const resetProSplitPercent = () => {
+    clearProPanelDockSplitPercent();
+    setProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+    setCustomProSplit(false);
   };
   const handleProSplitPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const dock = proDockRef.current;
@@ -780,7 +790,7 @@ export function PanelDock({
             : !customProSplit && defaultStackHeight !== null && !collapsedPanels.layers
               ? `${Math.max(defaultStackHeight, stackMinimum) - (room?.stackGive ?? 0)}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
             : `minmax(${
-              (customProSplit ? 0 : stackMinimum).toString() + 'px'
+              (customProSplit ? userStackMinimum : stackMinimum).toString() + 'px'
             }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
@@ -850,9 +860,7 @@ export function PanelDock({
             // x 0 -> -1) while correctly leaving the split alone.
             // Inset horizontally so its 24x24 target spacing clears the vertical dock resize handle.
             data-automation-workspace-host="true"
-            onDoubleClick={() =>
-              updateProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT)
-            }
+            onDoubleClick={resetProSplitPercent}
             onKeyDown={handleProSplitKeyDown}
             onPointerCancel={endProSplitPointer}
             onPointerDown={handleProSplitPointerDown}
