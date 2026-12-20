@@ -30,7 +30,13 @@ npm run catalogue:release -- --in /absolute/path/to/product-photos --out /privat
 Flags: `--concurrency N` (Prepare photos at a time, 1 to 8) and `--jobs N` (Method workers, 1 to 32; the person check
 uses up to 4 of them where memory allows)
 default to this machine's cores and memory, capped at 8; they are not part of the saved run, so a
-resume may use different numbers. `--dry-run` checks the originals, Look and output folder, prints the
+resume may use different numbers. `--baseline FRACTION` (greater than 0, at most 1) aligns product
+ground lines at that fraction of output height in both Prepare and Method and is bound to the saved
+run on resume. `--brand-marks FILE` passes a saved brand-mark file (made by
+`--save-brand-marks` on a flat folder of at least three distinct products) to Method so small or
+per-SKU `--recursive` folders can still remove shared corner logos; it is bound to the saved run on
+resume. `--save-brand-marks FILE` writes marks learned by Method from a flat folder to a new file
+(never overwritten, and cannot be combined with `--brand-marks` or `--recursive`). `--dry-run` checks the originals, Look and output folder, prints the
 plan (photo count, source bytes, worker numbers) as JSON, and writes nothing to `--out`. `--help` anywhere
 on the command line prints usage and exits 0.
 
@@ -55,7 +61,7 @@ a folder whose headers can be read shows the same size in both. When no header i
 by design: this fallback keeps 2000 px, while `audit-set` derives its size from the photos it decodes. The quickstart below is a separate, hand-written
 2000 px example. Method writes PNGs and editable projects. A supplied Look's size,
 background, default margin and shadow also configure Prepare; its other settings apply to Method.
-The Look must use `logos: remove`. Neither stage calls a provider.
+The Look must use `logos: remove` (to run a replace-logo Look, use `npm run method -- run --method LOOK --in DIR --out DIR` instead). Neither stage calls a provider.
 
 A photo too small for the frame (its product would need more than the Look's enlargement limit, 1.5x for the
 fallback Look) is released on a smaller frame of the same shape, no larger than the original, instead of being
