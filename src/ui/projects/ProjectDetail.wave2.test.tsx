@@ -353,7 +353,7 @@ describe('ProjectDetail: Details counts a set-aside result as the band does (re-
     mocks.waiting = readyWaiting(0);
     useAutomationJobsStore.setState({ jobs: [finishedRun(photoIds)] });
     await mount(project);
-    await waitFor(() => expect(band()).toContain('2 need you · 1 set aside · 3 photos kept, not exported yet'));
+    await waitFor(() => expect(band()).toContain('2 need you · 1 set aside · 3 kept so far'));
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-project-detail] [data-catalogue-band-details]')!);
     const run = await waitFor(() => { const found = document.querySelector('[data-catalogue-band-detail="this-run"]'); expect(found).not.toBeNull(); return found!; });
     await waitFor(() => expect(run.textContent).toContain('2 need you · 1 set aside · 3 kept'));
