@@ -139,6 +139,85 @@ describe('autoColorMap', () => {
   });
 });
 
+/** Synthetic image: a grey ramp over [0.05, 0.95] with a per-channel power cast (exponent < 1 lifts a channel). */
+function castImage(exponents: [number, number, number], pixels = 4096): { rgb: Float64Array; base: Float64Array } {
+  const rgb = new Float64Array(pixels * 3);
+  const base = new Float64Array(pixels);
+  for (let i = 0; i < pixels; i += 1) {
+    const t = 0.05 + (0.9 * i) / (pixels - 1);
+    base[i] = t;
+    for (let c = 0; c < 3; c += 1) rgb[i * 3 + c] = Math.round(Math.pow(t, exponents[c] ?? 1) * 255) / 255;
+  }
+  return { rgb, base };
+}
+
+function histogramOf(rgb: Float64Array): HistogramData {
+  const h = emptyHistogramData(256);
+  const pixels = rgb.length / 3;
+  for (let i = 0; i < pixels; i += 1) {
+    const [r, g, b] = [0, 1, 2].map((c) => Math.round((rgb[i * 3 + c] ?? 0) * 255)) as [number, number, number];
+    const lum = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    h.red[r] = (h.red[r] ?? 0) + 1;
+    h.green[g] = (h.green[g] ?? 0) + 1;
+    h.blue[b] = (h.blue[b] ?? 0) + 1;
+    h.luminance[lum] = (h.luminance[lum] ?? 0) + 1;
+  }
+  h.sampleCount = pixels;
+  return h;
+}
+
+/** Mean of (max channel - min channel) over the midtone pixels (base grey in [0.3, 0.7]). */
+function midtoneCast(rgb: Float64Array, base: Float64Array): number {
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < base.length; i += 1) {
+    const t = base[i] ?? 0;
+    if (t < 0.3 || t > 0.7) continue;
+    const r = rgb[i * 3] ?? 0;
+    const g = rgb[i * 3 + 1] ?? 0;
+    const b = rgb[i * 3 + 2] ?? 0;
+    sum += Math.max(r, g, b) - Math.min(r, g, b);
+    count += 1;
+  }
+  return sum / count;
+}
+
+function applyAutoColor(rgb: Float64Array): Float64Array {
+  const map = autoColorMap(histogramOf(rgb));
+  const channels = [map.red, map.green, map.blue];
+  return rgb.map((v, i) => applyLevelsChannel(v, channels[i % 3] ?? map.red));
+}
+
+describe('autoColorMap neutralizes colour casts (GIMP levels gray-point gamma)', () => {
+  it('maps a dark-skewed channel mean up to the midpoint and a bright-skewed one down', () => {
+    const { rgb } = castImage([0.6, 1, 1.8]);
+    const h = histogramOf(rgb);
+    const map = autoColorMap(h, 0.001);
+    expect(map.red.gamma).toBeLessThan(1);
+    expect(map.blue.gamma).toBeGreaterThan(1);
+    const mean = (bins: Uint32Array) => bins.reduce((acc, n, i) => acc + n * (i / 255), 0) / h.sampleCount;
+    expect(applyLevelsChannel(mean(h.red), map.red)).toBeCloseTo(0.5, 2);
+    expect(applyLevelsChannel(mean(h.blue), map.blue)).toBeCloseTo(0.5, 2);
+  });
+
+  it.each([
+    ['warm (tungsten)', [0.6, 0.9, 1.8]],
+    ['cool (shade)', [1.6, 1.05, 0.7]],
+  ] as const)('shrinks the midtone channel spread on a %s cast', (_name, exponents) => {
+    const { rgb, base } = castImage([...exponents]);
+    const before = midtoneCast(rgb, base);
+    const after = midtoneCast(applyAutoColor(rgb), base);
+    expect(before).toBeGreaterThan(0.1);
+    expect(after).toBeLessThan(before * 0.5);
+  });
+
+  it('keeps a neutral grey image neutral', () => {
+    const { rgb, base } = castImage([1, 1, 1]);
+    const out = applyAutoColor(rgb);
+    expect(midtoneCast(out, base)).toBeLessThan(1e-9);
+  });
+});
+
 describe('autoContrastMap', () => {
   it('stretches the luminance channel and leaves color channels at identity', () => {
     const h = rangeHistogram({ luminance: [32, 224] });
@@ -204,7 +283,12 @@ describe('flat histograms vs ordinary ramps and noise', () => {
     for (const h of cases) {
       const legacy = legacyAutoMaps(h);
       expect(autoLevelsMap(h)).toEqual(legacy.levels);
-      expect(autoColorMap(h)).toEqual(legacy.color);
+      // Auto Color keeps the legacy stretch; only its midtone gamma is the reciprocal (the old ratio was inverted).
+      const color = autoColorMap(h);
+      for (const channel of ['red', 'green', 'blue'] as const) {
+        expect({ ...color[channel], gamma: 0 }).toEqual({ ...legacy.color[channel], gamma: 0 });
+        expect(color[channel].gamma).toBeCloseTo(1 / legacy.color[channel].gamma, 12);
+      }
       expect(autoContrastMap(h)).toEqual(legacy.contrast);
     }
   });
