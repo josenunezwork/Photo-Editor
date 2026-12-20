@@ -560,7 +560,8 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
     retained,
   );
   const evictedCommands = uniqueDetachedCommands(
-    trimmedCommands.filter((entry) => entry !== superseded && !redoSet.has(entry)),
+    bottomPrefixOf(mergedUndoStack, undoStack, trimmedCommands)
+      .filter((entry) => entry !== superseded && !redoSet.has(entry)),
     retained,
   );
 
@@ -577,6 +578,9 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
   }
   for (const entry of history.redoStack) {
     commandCurrentlyUndone.add(entry);
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  for (const entry of retiredCommands) {
     commandEligibleForBottomEviction.delete(entry);
   }
   for (const entry of evictedCommands) {
@@ -714,12 +718,19 @@ export function redoCommand(history: HistoryState): {
   // a malformed external caller can reuse command identities.
   const retained = new Set<Command>([...undoStack, ...redoStack]);
   const retiredCommands = uniqueDetachedCommands(trimmedCommands, retained);
+  const evictedCommands = uniqueDetachedCommands(
+    bottomPrefixOf([...history.undoStack, command], undoStack, trimmedCommands),
+    retained,
+  );
   commandCurrentlyUndone.delete(command);
   commandEligibleForBottomEviction.delete(command);
   for (const entry of retained) {
     commandEligibleForBottomEviction.delete(entry);
   }
   for (const entry of retiredCommands) {
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  for (const entry of evictedCommands) {
     if (!commandCurrentlyUndone.has(entry)) {
       commandEligibleForBottomEviction.add(entry);
     }
@@ -740,7 +751,7 @@ export function redoCommand(history: HistoryState): {
     command,
     history: nextHistory,
     retiredCommands,
-    evictedCommands: retiredCommands,
+    evictedCommands,
     spilledCommands: spilledCommands.filter((entry) => retained.has(entry)),
     trimSignal: keptOversizedEntry || evictedForMemory > 0 ? { evictedForMemory, keptOversizedEntry } : null,
   };
@@ -1100,6 +1111,21 @@ export function historyPanelSearchMeta(hasDocument: boolean, timelineEntryCount:
     ariaLabel: 'Search history',
     tooltip: 'Search undo and redo history states by label or kind',
   };
+}
+
+/**
+ * Trimmed commands older than every kept undo step. Memory trim can drop a heavy
+ * step from the middle; older kept steps can still undo to its pre-command
+ * state, so only this prefix may free bottom-eviction resources.
+ */
+function bottomPrefixOf(
+  before: readonly Command[],
+  kept: readonly Command[],
+  trimmed: readonly Command[],
+): Command[] {
+  const firstKept = kept.length > 0 ? before.indexOf(kept[0]!) : before.length;
+  const prefix = new Set<Command>(firstKept < 0 ? [] : before.slice(0, firstKept));
+  return trimmed.filter((entry) => prefix.has(entry));
 }
 
 function disposeBottomEvictionEntries(

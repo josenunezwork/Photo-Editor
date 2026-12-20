@@ -1096,3 +1096,81 @@ describe('bottom-eviction-only command resource retirement', () => {
     expect(afterThrow).toEqual(['s1', 's2']);
   });
 });
+
+describe('bottom-eviction resources under random push/undo/redo/evict/clear', () => {
+  // Small deterministic PRNG so a failure replays exactly.
+  function rng(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+  }
+
+  it('never frees a resource while its command or any older step is still on the undo or redo stack', () => {
+    for (let seed = 1; seed <= 300; seed += 1) {
+      const random = rng(seed);
+      const sequence = new WeakMap<Command, number>();
+      const disposed = new Map<number, number>();
+      let next = 0;
+      let history = createHistoryState(2 + Math.floor(random() * 5), 100);
+
+      const reachableSequences = (): number[] =>
+        [...history.undoStack, ...history.redoStack].map((entry) => sequence.get(entry)!);
+      const makeCommand = (): Command => {
+        next += 1;
+        const heavy = random() < 0.5;
+        const command = cmd('step ' + next, undefined, {
+          memoryBytes: heavy ? 30 + Math.floor(random() * 50) : random() < 0.5 ? 0 : 1,
+          structuralSnapshot: heavy && random() < 0.5 ? true : undefined,
+          coalesceKey: random() < 0.1 ? 'stroke' : undefined,
+        });
+        sequence.set(command, next);
+        const id = next;
+        registerCommandBottomEvictionResources(command, ['r' + id], () => {
+          disposed.set(id, (disposed.get(id) ?? 0) + 1);
+        });
+        return command;
+      };
+
+      for (let step = 0; step < 60; step += 1) {
+        const roll = random();
+        if (roll < 0.45) {
+          const plan = planPushCommand(history, makeCommand());
+          history = plan.history;
+          disposeHistoryCommands(plan.retiredCommands);
+        } else if (roll < 0.62) {
+          history = undoCommand(history).history;
+        } else if (roll < 0.78) {
+          const redone = redoCommand(history);
+          history = redone.history;
+          disposeHistoryCommands(redone.retiredCommands);
+        } else if (roll < 0.88) {
+          // Speculative plans (expected-history checks) are computed and never published.
+          planPushCommand(history, makeCommand());
+        } else if (roll < 0.94) {
+          // Clear History as the store does it: detach, publish, then dispose both stacks.
+          const applied = history.undoStack.map((entry) => sequence.get(entry)!);
+          const undone = history.redoStack.map((entry) => sequence.get(entry)!);
+          const detached = detachHistory(history);
+          disposeHistoryCommands([...history.undoStack, ...history.redoStack]);
+          history = detached;
+          for (const id of applied) expect(disposed.get(id), `seed ${seed}: applied step ${id} freed on clear`).toBe(1);
+          for (const id of undone) expect(disposed.has(id), `seed ${seed}: undone step ${id} freed on clear`).toBe(false);
+        } else {
+          // Document close.
+          const undone = history.redoStack.map((entry) => sequence.get(entry)!);
+          clearHistory(history);
+          history = createHistoryState(history.maxDepth, history.maxMemoryBytes);
+          for (const id of undone) expect(disposed.has(id), `seed ${seed}: undone step ${id} freed on close`).toBe(false);
+        }
+
+        const oldestReachable = Math.min(...reachableSequences());
+        for (const [id, count] of disposed) {
+          expect(count, `seed ${seed}: r${id} freed twice`).toBe(1);
+          expect(id < oldestReachable, `seed ${seed} step ${step}: r${id} freed while step ${oldestReachable} can still reach it`).toBe(true);
+        }
+      }
+    }
+  });
+});
