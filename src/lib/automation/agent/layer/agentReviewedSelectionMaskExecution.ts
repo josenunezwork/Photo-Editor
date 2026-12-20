@@ -195,7 +195,7 @@ export async function executeAgentReviewedSelectionMaskV1(
   if (!useEditorStore.getState().resourceBridge) return result('resource-bridge-unavailable');
 
   const uploadData = reviewedMaskUploadDataV1(input.approvedAlpha8);
-  const maskedLayer: Layer = { ...preflight, hasMask: true, maskEnabled: true, maskLinked: true };
+  const maskedLayer: Layer = { ...preflight, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined };
 
   /**
    * Create, upload, and prove — in that order, on one bridge identity.
@@ -251,7 +251,7 @@ export async function executeAgentReviewedSelectionMaskV1(
     build: (before) => {
       const target = agentReviewedMaskTargetV1(before, input.targetLayerId);
       if (typeof target === 'string') return { ok: false, code: target };
-      const afterLayer: Layer = { ...target, hasMask: true, maskEnabled: true, maskLinked: true };
+      const afterLayer: Layer = { ...target, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined };
       const after = { ...before, layers: before.layers.map((layer) => (layer.id === target.id ? afterLayer : layer)) };
       if (!admitDocumentByteGrowth({
         beforeDocument: before,

@@ -104,7 +104,9 @@ export async function executeAgentManageLayerMaskV1(input: unknown, options: Exe
       // The plane above was allocated for that exact layer; a different active
       // layer now would leave an invisible mask on the layer we allocated for.
       if (creating && layer.id !== target?.id) return { ok: false as const, code: 'active-layer-missing' as const };
-      const afterLayer = action.operation === 'set-mask-enabled' ? { ...layer, maskEnabled: action.enabled } : { ...layer, hasMask: true, maskEnabled: true, maskLinked: true };
+      const afterLayer = action.operation === 'set-mask-enabled'
+        ? { ...layer, maskEnabled: action.enabled }
+        : { ...layer, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined };
       const after = { ...before, layers: before.layers.map((candidate) => candidate.id === layer.id ? afterLayer : candidate) };
       return { ok: true as const, after, receipt: { operation: action.operation, revisionBefore: before.revision, revisionAfter: before.revision + 1, hasMask: afterLayer.hasMask, maskEnabled: afterLayer.maskEnabled } };
     },
