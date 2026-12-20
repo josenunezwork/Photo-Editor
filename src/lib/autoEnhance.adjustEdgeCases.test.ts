@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe('autoEnhance extreme histograms and store workflows', () => {
-  it.fails('Defect: autoLevelsMap on a pure-white histogram produces highInput > 1 (1.01) instead of staying within [0, 1]', () => {
+  it('Defect: autoLevelsMap on a pure-white histogram produces highInput > 1 (1.01) instead of staying within [0, 1]', () => {
     // src/lib/autoEnhance.ts:50 computes `Math.max(lowInput + 0.01, clipHigh)` without clamping
     // `highInput` to <= 1 or pulling `lowInput` down, so all-255 white produces lowInput=1,
     // highInput=1.01 — outside the [0, 1] Levels range and mapping white (1.0) to black (0.0)
@@ -38,9 +38,12 @@ describe('autoEnhance extreme histograms and store workflows', () => {
     expect(levelsChannelOutOfRange(levels, 'red')).toBe(false);
     expect(levelsChannelOutOfRange(levels, 'green')).toBe(false);
     expect(levelsChannelOutOfRange(levels, 'blue')).toBe(false);
+    for (const ch of [levels.red, levels.green, levels.blue]) {
+      expect((1 - ch.lowInput) / (ch.highInput - ch.lowInput)).toBeCloseTo(1, 5);
+    }
   });
 
-  it.fails('Defect: autoColorMap and autoContrastMap on near-white/pure-white histograms produce highInput > 1', () => {
+  it('Defect: autoColorMap and autoContrastMap on near-white/pure-white histograms produce highInput > 1', () => {
     // Same unclamped `lowInput + 0.01` in src/lib/autoEnhance.ts:50 hits bin 254 (0.996 + 0.01 = 1.006)
     // and bin 255 (1.01) across autoColorMap and autoContrastMap.
     const nearWhite = solidHistogram(254, 255, 254, 400);
@@ -49,6 +52,9 @@ describe('autoEnhance extreme histograms and store workflows', () => {
     expect(color.red.highInput).toBeLessThanOrEqual(1);
     expect(color.green.highInput).toBeLessThanOrEqual(1);
     expect(contrast.value.highInput).toBeLessThanOrEqual(1);
+    expect(levelsChannelOutOfRange(color, 'red')).toBe(false);
+    expect(levelsChannelOutOfRange(color, 'green')).toBe(false);
+    expect(levelsChannelOutOfRange(contrast, 'value')).toBe(false);
   });
 
   it('keeps solid-black, single-pixel, and extreme-clip histograms finite and within [0, 1]', () => {
