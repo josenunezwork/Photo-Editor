@@ -151,6 +151,12 @@ describe('CullMode real defects exposed by behaviour tests', () => {
         fireEvent.keyDown(window, { key: 'z', metaKey: true });
         await waitFor(() => expect(failFirst).not.toBeNull());
         await act(async () => { failFirst?.(new Error('transient disk error')); });
+        await waitFor(() => {
+          const hasError = document.querySelector('[data-cull-persistence-error]') !== null;
+          const unload = new Event('beforeunload', { cancelable: true });
+          window.dispatchEvent(unload);
+          expect(hasError || !unload.defaultPrevented).toBe(true);
+        });
 
         // If Cull offers Retry for Alpha and the user clicks Retry, Alpha should end up saved as 'pick' (not saved then silently undone by the stale queued undo).
         const retryBtn = document.querySelector<HTMLButtonElement>('button[aria-label*="Retry"]');

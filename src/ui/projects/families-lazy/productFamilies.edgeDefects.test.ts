@@ -103,8 +103,10 @@ describe('product family grouping real defects', () => {
   it.fails(
     'DEFECT (productFamilies.ts:499-503 vs libraryRecordGuards.ts:493-507): pairing or moving a photo into a family derived from a >240-char photo title must be storable in Library storage',
     async () => {
-      const longTitle = `${Array.from({ length: 28 }, (_, i) => `industrial${i + 1}`).join('-')}.jpg`;
-      expect(longTitle.length).toBeGreaterThan(250);
+      // 254 chars: valid OS filename (<=255) and in-app Rename length (<=256), yet stem:<slug> exceeds MAX_PRODUCT_FAMILY_CHARS (240).
+      const longTitle = `${Array.from({ length: 20 }, (_, i) => `industrial${i + 1}`).join('-')}.jpg`;
+      expect(longTitle.length).toBeGreaterThan(240);
+      expect(longTitle.length).toBeLessThanOrEqual(255);
 
       const anchor = makePhoto('anchor', longTitle);
       const other = makePhoto('other', 'companion-photo.jpg');
