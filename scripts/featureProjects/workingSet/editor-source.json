@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cb47431b158c920d23a260211811d8a77f76eba2",
-  "editorRevision": "cb47431b158c920d23a260211811d8a77f76eba2",
+  "qualifiedBase": "6d57fba1ab2112f548ac7274252eb5e7e14504d8",
+  "editorRevision": "6d57fba1ab2112f548ac7274252eb5e7e14504d8",
   "files": [
     {
       "path": "index.html",
@@ -8951,8 +8951,8 @@
     },
     {
       "path": "src/lib/export/encoderWorker.ts",
-      "sha256": "7f8ac9eef3659f3ab02ada1fc00ec3c776a1675ab08825f6ba296afb4825604e",
-      "bytes": 11521
+      "sha256": "b6f298da9b68ca6e07e5004ad4c177f16afb8f34117b690c132d5212d3186006",
+      "bytes": 12263
     },
     {
       "path": "src/lib/export/encoding.ts",
@@ -16636,8 +16636,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "6413243dd94951a27fec5b6f9d3ced690b96dac99709a6698a2d381b55ba2653",
-      "bytes": 149412
+      "sha256": "9aab6648eb7e08f78b717da0febdd9170ac4f909409cad39893e749405aaea71",
+      "bytes": 149622
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
