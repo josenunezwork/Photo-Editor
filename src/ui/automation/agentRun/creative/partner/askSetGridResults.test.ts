@@ -83,6 +83,32 @@ describe('askSetGridResults', () => {
     expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { subjectReview: 'choose-product' })] })).toBe(true);
     expect(askSetNeedsPanel({ ...base, engineStarted: true })).toBe(true);
   });
+
+  it('opens Ask review when any active photo needs edge checks, scene review, Retry, or a smaller-version keep', () => {
+    const base = { tiles: six(), inspection: null, engineRunning: false, engineStarted: false };
+    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { subjectReview: 'check-edges', checked: false })] })).toBe(true);
+    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { matteConfidence: 'low', checked: false })] })).toBe(true);
+    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { subjectReview: 'scene-photo', afterUrl: null, checked: false })] })).toBe(true);
+    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { status: 'error', afterUrl: null, checked: false, prepRetry: true })] })).toBe(true);
+    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { smallerVersionAvailable: true })] })).toBe(true);
+  });
+
+  it('keeps clean sets on the grid, including skipped, kept, or reference photos carrying review flags', () => {
+    const base = { tiles: six(), inspection: null, engineRunning: false, engineStarted: false };
+    expect(askSetNeedsPanel({ ...base, tiles: six().map(item => ({ ...item, matteConfidence: 'high', subjectReview: null })) })).toBe(false);
+    expect(askSetNeedsPanel({
+      ...base,
+      tiles: [
+        tile(1, { skipped: true, subjectReview: 'check-edges', matteConfidence: 'low', checked: false }),
+        tile(2, { skipped: true, subjectReview: 'scene-photo', afterUrl: null, checked: false }),
+        tile(3, { skipped: true, status: 'error', afterUrl: null, checked: false }),
+        tile(4, { skipped: true, smallerVersionAvailable: true, checked: false }),
+        tile(5, { status: 'kept', subjectReview: 'check-edges', matteConfidence: 'low', smallerVersionAvailable: true, checked: false }),
+        tile(6, { isReferenceSource: true, matteConfidence: 'low', checked: false }),
+      ],
+    })).toBe(false);
+    expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { status: 'kept', engineDraft: true, checked: false })] })).toBe(true);
+  });
 });
 
 describe('the bar\'s Keep button', () => {
