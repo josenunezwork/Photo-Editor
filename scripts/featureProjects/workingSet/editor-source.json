@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d287230e5ba50a46c671f5c5b1534f93973b6b49",
-  "editorRevision": "d287230e5ba50a46c671f5c5b1534f93973b6b49",
+  "qualifiedBase": "93058dcb836156ec7f2c276cf7d2fc866b3a1ff5",
+  "editorRevision": "93058dcb836156ec7f2c276cf7d2fc866b3a1ff5",
   "files": [
     {
       "path": "index.html",
@@ -11681,8 +11681,8 @@
     },
     {
       "path": "src/model/EditorValueTypes.ts",
-      "sha256": "5d60b1d0f9573e070d773ee6d035db4c09a2e236b1f24c73a477cf2ff941ca3d",
-      "bytes": 10897
+      "sha256": "74359ac1466f2c78308e3e8766856a92d2d153268bdf4ee877db1e9f748ed253",
+      "bytes": 11018
     },
     {
       "path": "src/model/EmbeddedSource.ts",
@@ -11841,8 +11841,8 @@
     },
     {
       "path": "src/state/layerStateHelpers.ts",
-      "sha256": "5dd352832c148329de31a3cce2ac60175dc004b5df24b12352ca16510ba098ae",
-      "bytes": 25748
+      "sha256": "ec9303ae96fa548ba08e8e3933c4da7775a1846cc53e5535644d8dc28f38548b",
+      "bytes": 26419
     },
     {
       "path": "src/state/libraryStore.ts",
@@ -11916,8 +11916,8 @@
     },
     {
       "path": "src/state/slices/layerStackSlice.ts",
-      "sha256": "568144c5730588396cdcbc4b5bf3b3e78932567a32437726cf43922efeb0696b",
-      "bytes": 21795
+      "sha256": "bf43342ff8a7bb61b6467d82431b1d2c5fa6914c5739136d01eaf44832715efc",
+      "bytes": 26175
     },
     {
       "path": "src/state/slices/layerStyleSelectionSlice.ts",
@@ -17016,8 +17016,8 @@
     },
     {
       "path": "src/ui/dialogs/layerDuplicateCopy.ts",
-      "sha256": "29f41ae66b2f8bf7e8cb04cfc11974366d79a76f6f49cdf73531ad106da2220b",
-      "bytes": 2559
+      "sha256": "8c01d3b46caa9e8e3231bc20085f22303ee1bc35b980d5434915ac87526e4d55",
+      "bytes": 2651
     },
     {
       "path": "src/ui/dialogs/layerDuplicateReviewModel.ts",
@@ -17676,8 +17676,8 @@
     },
     {
       "path": "src/ui/layout/menuBar/useLayerDuplicateWorkflow.ts",
-      "sha256": "a6e683f54eea8024ae9e33c2d0566d5d33ab2bd99877294565d0f2963116fcde",
-      "bytes": 19521
+      "sha256": "6e89321d7c235a83c6da0bea8339e82a5741e2a8ae08e4859a786e9eeb33e55e",
+      "bytes": 20372
     },
     {
       "path": "src/ui/layout/menuBarCopy.ts",
