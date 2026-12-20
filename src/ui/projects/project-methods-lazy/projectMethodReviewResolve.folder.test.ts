@@ -159,11 +159,7 @@ async function runSingleFolderPhotoJob(sourceAtRun: LocalMethodSource) {
 }
 
 describe('Review resolution on desktop folder-linked photos (fresh read-time lastModified)', () => {
-  // DEFECT: projectMethodReviewResolve.ts:296 (`preparePointCutoutInReview`) compares witnesses with raw
-  // `methodJobJson(witness) !== methodJobJson(expected)` instead of `sameProjectMethodFolderWitness`.
-  // A desktop folder File's `lastModified` is the time it was read (`file:<now>:<size>`), so a second read
-  // of the identical unchanged file always has a different `revision` and `preparePointCutoutInReview` returns null.
-  it.fails('preparePointCutoutInReview opens and retries a desktop folder-linked photo when readSource stamps a fresh lastModified', async () => {
+  it('preparePointCutoutInReview opens and retries a desktop folder-linked photo when readSource stamps a fresh lastModified', async () => {
     const s = await methodJobTestSetup(undefined, 'folder');
     const source = s.sources[0]!;
     const pixelDigest = await sha256Bytes(source.rgba);
@@ -202,10 +198,7 @@ describe('Review resolution on desktop folder-linked photos (fresh read-time las
     expect(await review!.retry({ x: 0.42, y: 0.54 }, new AbortController().signal)).toBe(true);
   });
 
-  // DEFECT: projectMethodReviewResolve.ts:572 (`resolveHeldReviewRows` / `resolveNeedCheckGroupInReview`)
-  // uses raw `methodJobJson(witness) !== methodJobJson(projectMethodSource(target))` instead of
-  // `sameProjectMethodFolderWitness`, rejecting every desktop folder-linked photo as `stillNeedsCheck`.
-  it.fails('resolveNeedCheckGroupInReview promotes a desktop folder-linked photo held for enlargement when readSource stamps a fresh lastModified', async () => {
+  it('resolveNeedCheckGroupInReview promotes a desktop folder-linked photo held for enlargement when readSource stamps a fresh lastModified', async () => {
     const smallAtRun = await makeFolderSmallEligibleSource('photo-0', 1000);
     const { database, project } = await runSingleFolderPhotoJob(smallAtRun);
 
@@ -225,10 +218,7 @@ describe('Review resolution on desktop folder-linked photos (fresh read-time las
     expect(outcome).toEqual({ promoted: 1, stillNeedsCheck: 0, total: 1 });
   });
 
-  // DEFECT: projectMethodReviewResolve.ts:160 (`scanMarginTextGroupMarks`) uses raw
-  // `methodJobJson(witness) !== methodJobJson(projectMethodSource(target))` instead of
-  // `sameProjectMethodFolderWitness`, skipping every desktop folder-linked photo during margin-text scan.
-  it.fails('scanMarginTextGroupMarks scans a desktop folder-linked photo when readSource stamps a fresh lastModified', async () => {
+  it('scanMarginTextGroupMarks scans a desktop folder-linked photo when readSource stamps a fresh lastModified', async () => {
     const marginAtRun = await makeFolderMarginTextSource('photo-0', 1000);
     const { database, project } = await runSingleFolderPhotoJob(marginAtRun);
 
