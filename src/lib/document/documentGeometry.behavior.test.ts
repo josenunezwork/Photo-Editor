@@ -8,9 +8,12 @@ import { createDocument } from '@/model/Document';
 import {
   createAdjustmentLayer,
   createGroupLayer,
+  createLayerStyle,
   createRasterLayer,
   createTextContent,
   type LayerQuad,
+  type LayerStyle,
+  type LayerStyleType,
 } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createVectorFill, createVectorStroke, shapePathFromRect, type VectorContent } from '@/model/VectorContent';
@@ -287,4 +290,106 @@ describe('document geometry edge cases: empty, 1x1, odd names, zero/huge sizes, 
       expect(shrunk.annotations.map((annotation) => annotation.id)).toEqual(['pin']);
     },
   );
+});
+
+describe('document geometry carries layer styles with the picture', () => {
+  function styled(params: Partial<Record<LayerStyleType, Record<string, number | string | boolean>>>): LayerStyle[] {
+    return (Object.keys(params) as LayerStyleType[]).map((type) => ({ ...createLayerStyle(type), params: { ...createLayerStyle(type).params, ...params[type] } }));
+  }
+
+  function styledDocument() {
+    const raster = {
+      ...createRasterLayer({ id: 'r', name: 'Photo', width: 400, height: 300 }),
+      styles: styled({
+        'drop-shadow': { distance: 24, size: 12, angle: 135 },
+        'inner-shadow': { distance: 10, size: 6, angle: 30 },
+        'outer-glow': { size: 16 },
+        'inner-glow': { size: 14 },
+        'bevel-emboss': { size: 8, angle: 60, depth: 1.5 },
+        stroke: { width: 16, placement: 'inside' },
+        'gradient-overlay': { angle: 90 },
+      }),
+    };
+    const group = { ...createGroupLayer({ id: 'g', name: 'Group', width: 400, height: 300 }), styles: styled({ 'drop-shadow': { distance: 40, angle: -45 } }) };
+    return createDocument({ id: 'styled', name: 'Styled', width: 400, height: 300, layers: [group, raster] });
+  }
+
+  const param = (layer: { styles: readonly LayerStyle[] }, type: LayerStyleType, name: string) => layer.styles.find((style) => style.type === type)?.params[name];
+
+  it('Image Size scales pixel-sized style parameters with the picture and leaves the rest alone', () => {
+    const before = styledDocument();
+    const snapshot = structuredClone(before.layers.map((layer) => layer.styles));
+    const plan = planDocumentGeometry(before, { kind: 'scale-image', width: 40, height: 30 });
+    expect(plan.kind).toBe('planned');
+    if (plan.kind !== 'planned') return;
+    const raster = plan.after.layers[1]!;
+    expect(param(raster, 'drop-shadow', 'distance')).toBe(2.4);
+    expect(param(raster, 'drop-shadow', 'size')).toBe(1.2);
+    expect(param(raster, 'drop-shadow', 'angle')).toBe(135);
+    expect(param(raster, 'inner-shadow', 'distance')).toBe(1);
+    expect(param(raster, 'outer-glow', 'size')).toBe(1.6);
+    expect(param(raster, 'inner-glow', 'size')).toBe(1.4);
+    expect(param(raster, 'bevel-emboss', 'size')).toBe(0.8);
+    expect(param(raster, 'bevel-emboss', 'depth')).toBe(1.5);
+    expect(param(raster, 'stroke', 'width')).toBe(1.6);
+    expect(raster.styles.find((style) => style.type === 'stroke')?.params).toEqual({ ...snapshot[1]!.find((style) => style.type === 'stroke')!.params, width: 1.6 });
+    expect(param(plan.after.layers[0]!, 'drop-shadow', 'distance')).toBe(4);
+    // Undo restores the before snapshot: it must be untouched.
+    expect(before.layers.map((layer) => layer.styles)).toEqual(snapshot);
+    // Scaling back up restores the original values.
+    const back = planDocumentGeometry(plan.after, { kind: 'scale-image', width: 400, height: 300 });
+    if (back.kind !== 'planned') throw new Error('expected a plan');
+    expect(back.after.layers.map((layer) => layer.styles)).toEqual(snapshot);
+  });
+
+  it('Rotate and Flip turn style directions the same way the pixels turn', () => {
+    const before = styledDocument();
+    const snapshot = structuredClone(before.layers.map((layer) => layer.styles));
+    // Direction in document space (x right, y down) as the renderer draws it on bottom-up textures.
+    const shadowDir = (deg: number) => ({ x: Math.cos(deg * Math.PI / 180), y: Math.sin(deg * Math.PI / 180) });
+    const gradientDir = (deg: number) => ({ x: Math.cos(deg * Math.PI / 180), y: -Math.sin(deg * Math.PI / 180) });
+    const turn: Record<'rotate-90-cw' | 'rotate-90-ccw' | 'rotate-180' | 'flip-horizontal' | 'flip-vertical', (v: { x: number; y: number }) => { x: number; y: number }> = {
+      'rotate-90-cw': (v) => ({ x: -v.y, y: v.x }),
+      'rotate-90-ccw': (v) => ({ x: v.y, y: -v.x }),
+      'rotate-180': (v) => ({ x: -v.x, y: -v.y }),
+      'flip-horizontal': (v) => ({ x: -v.x, y: v.y }),
+      'flip-vertical': (v) => ({ x: v.x, y: -v.y }),
+    };
+    for (const kind of Object.keys(turn) as (keyof typeof turn)[]) {
+      const plan = planDocumentGeometry(before, { kind });
+      if (plan.kind !== 'planned') throw new Error('expected a plan');
+      plan.after.layers.forEach((layer, index) => {
+        for (const style of layer.styles) {
+          const original = snapshot[index]!.find((candidate) => candidate.id === style.id)!;
+          if (original.params.angle === undefined) {
+            expect(style.params).toEqual(original.params);
+            continue;
+          }
+          const dir = style.type === 'gradient-overlay' ? gradientDir : shadowDir;
+          const want = turn[kind](dir(Number(original.params.angle)));
+          const got = dir(Number(style.params.angle));
+          expect(got.x).toBeCloseTo(want.x, 9);
+          expect(got.y).toBeCloseTo(want.y, 9);
+          expect(Number(style.params.angle)).toBeGreaterThan(-180);
+          expect(Number(style.params.angle)).toBeLessThanOrEqual(180);
+          expect({ ...style.params, angle: 0 }).toEqual({ ...original.params, angle: 0 });
+        }
+      });
+    }
+    const cw = planDocumentGeometry(before, { kind: 'rotate-90-cw' });
+    if (cw.kind !== 'planned') throw new Error('expected a plan');
+    expect(param(cw.after.layers[1]!, 'drop-shadow', 'angle')).toBe(-135);
+    expect(param(cw.after.layers[1]!, 'gradient-overlay', 'angle')).toBe(0);
+    const ccw = planDocumentGeometry(cw.after, { kind: 'rotate-90-ccw' });
+    if (ccw.kind !== 'planned') throw new Error('expected a plan');
+    expect(ccw.after.layers.map((layer) => layer.styles)).toEqual(snapshot);
+    expect(before.layers.map((layer) => layer.styles)).toEqual(snapshot);
+  });
+
+  it('Canvas Size keeps the styles untouched', () => {
+    const before = styledDocument();
+    const plan = planDocumentGeometry(before, { kind: 'resize-canvas', width: 500, height: 300, anchor: 'center' });
+    if (plan.kind !== 'planned') throw new Error('expected a plan');
+    plan.after.layers.forEach((layer, index) => expect(layer.styles).toBe(before.layers[index]!.styles));
+  });
 });
