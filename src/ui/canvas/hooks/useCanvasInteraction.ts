@@ -5410,6 +5410,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setInteraction(null);
   }, [interactionRef, setInteraction]);
 
+  // A tool, Lasso mode or photo change drops an unfinished polygon draft, so
+  // Enter can never close it onto another photo.
+  useEffect(() => {
+    const live = interactionRef.current;
+    if (live?.type === 'lasso' && live.mode === 'polygon') finishLassoTrace();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
+  }, [activeTool, toolOptions.lassoMode, document?.id, finishLassoTrace, interactionRef]);
+
   const commitPolygonLasso = useCallback((points: readonly PointShape[]) => {
     const currentDocument = useEditorStore.getState().document;
     const combineMode = effectiveLassoCombineMode(

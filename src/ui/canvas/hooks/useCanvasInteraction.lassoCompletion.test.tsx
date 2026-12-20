@@ -295,4 +295,35 @@ describe('anchored lasso completion', () => {
     expect(finalSelection!.data[75 * 100 + 75]).toBe(0);
     expect(finalSelection!.data[20 * 100 + 30]).toBe(1);
   });
+
+  it.each([
+    ['a tool switch', () => useEditorStore.getState().setActiveTool('brush')],
+    ['a Lasso mode switch', () => useEditorStore.getState().updateToolOptions({ lassoMode: 'freehand' })],
+    ['a switch to another photo', () => useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Other photo'))],
+  ] as const)('drops an unfinished Polygon Lasso draft on %s, so Enter and Backspace do nothing to it', (_name, leave) => {
+    const { canvas } = openEditor();
+    corners.slice(0, 3).forEach((point) => click(canvas, point));
+    expect(canvas.dataset.vertices).toBe('3');
+
+    act(() => leave());
+    expect(canvas.dataset.vertices).toBe('0');
+    const before = useEditorStore.getState();
+
+    const backspace = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true });
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    act(() => { window.dispatchEvent(enter); });
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    act(() => { window.dispatchEvent(backspace); });
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  it('keeps the Polygon Lasso draft through a content edit of the same photo', () => {
+    const { canvas } = openEditor();
+    corners.slice(0, 3).forEach((point) => click(canvas, point));
+    const priorSelection = rasterizePolygon([{ x: 60, y: 60 }, { x: 90, y: 60 }, { x: 60, y: 90 }], { width: 100, height: 100 });
+    act(() => useEditorStore.getState().setSelectionDirect(priorSelection));
+    expect(canvas.dataset.vertices).toBe('3');
+  });
+
 });
