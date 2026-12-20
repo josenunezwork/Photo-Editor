@@ -6,6 +6,14 @@ import type { Texture } from './texture';
 /** Only allocate/sample the display pyramid once one screen pixel spans more than 2 source texels. */
 export const DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD = 2.0;
 
+/**
+ * Footprints above this threshold (50 MP Fit ~7.1x, 100 MP Fit ~11.1x, 5%..2% zoom) pay back
+ * pyramid build cost on the first frame. Moderate footprints in (2.0, 6.0] defer allocation
+ * until a second present of the same composite so one-shot renders (e.g. Before/After comparison
+ * snapshots or single settle frames) do not shade an unused pyramid.
+ */
+export const DISPLAY_PYRAMID_IMMEDIATE_FOOTPRINT_THRESHOLD = 6.0;
+
 /** Stop halving once the longest level edge reaches 256 px (small enough that exact box taps are trivial). */
 export const DISPLAY_PYRAMID_MIN_EDGE = 256;
 
@@ -249,6 +257,7 @@ export class DisplayPyramid {
   private program: Program | null = null;
   private levels: Framebuffer[] = [];
   private cachedKey: DisplayPyramidKey | null = null;
+  private deferredKey: DisplayPyramidKey | null = null;
   private pendingDirtyRect: GlScissorRect | null = null;
   private dirtyContentGeneration = -1;
   private needsFullRebuild = false;
@@ -310,6 +319,7 @@ export class DisplayPyramid {
   markFullDirty(): void {
     this.pendingDirtyRect = null;
     this.dirtyContentGeneration = -1;
+    this.deferredKey = null;
     this.needsFullRebuild = true;
   }
 
@@ -377,6 +387,9 @@ export class DisplayPyramid {
       && this.cachedKey.width === key.width
       && this.cachedKey.height === key.height
       && this.levels.length > 0;
+    const shouldBuildNow = Math.max(footprintX, footprintY) > DISPLAY_PYRAMID_IMMEDIATE_FOOTPRINT_THRESHOLD
+      || sameDimensions
+      || keysMatch(this.deferredKey, key);
     if (!sameDimensions) {
       this.releaseLevels();
     } else {
@@ -385,6 +398,12 @@ export class DisplayPyramid {
       }
     }
 
+    if (!shouldBuildNow) {
+      this.deferredKey = key;
+      return null;
+    }
+
+    this.deferredKey = null;
     this.cachedKey = key;
     this.pendingDirtyRect = null;
     this.dirtyContentGeneration = -1;
@@ -419,6 +438,7 @@ export class DisplayPyramid {
     }
     this.levels = [];
     this.cachedKey = null;
+    this.deferredKey = null;
     this.pendingDirtyRect = null;
     this.dirtyContentGeneration = -1;
     this.needsFullRebuild = false;

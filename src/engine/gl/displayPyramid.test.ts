@@ -361,14 +361,17 @@ describe('DisplayPyramid', () => {
     expect(pyramid.levelCount).toBe(1);
     expect(pyramid.retainedBytes()).toBe(4344 * 2896 * 8);
 
-    // Resizing the document releases the old FBO and allocates new dimensions cleanly.
+    // Resizing the document releases the old FBO immediately; at moderate footprint <= 6.0 it
+    // defers building until a second present of the same composite (pan/zoom), then allocates cleanly.
     const resizedSource = mockSourceTexture(4000, 3000, 1);
     const resizedKey = { ...nextKey, source: resizedSource, width: 4000, height: 3000 };
+    expect(pyramid.resolve(resizedKey, 3.5, 3.5)).toBeNull();
+    expect(mock.deletedFbos.size).toBe(3);
+    expect(mock.deletedTextures.size).toBe(3);
+    expect(pyramid.retainedBytes()).toBe(0);
     const resized = pyramid.resolve(resizedKey, 3.5, 3.5);
     expect(resized?.width).toBe(2000);
     expect(resized?.height).toBe(1500);
-    expect(mock.deletedFbos.size).toBe(3);
-    expect(mock.deletedTextures.size).toBe(3);
 
     // releaseLevels() and dispose() free all GPU targets and shader program.
     pyramid.releaseLevels();
@@ -380,6 +383,40 @@ describe('DisplayPyramid', () => {
     pyramid.dispose();
     expect(mock.deletedPrograms.size).toBe(1);
     expect(pyramid.resolve(resizedKey, 8.0, 8.0)).toBeNull();
+  });
+
+  it('defers allocation on one-shot moderate footprints (2.0 < fp <= 6.0) and builds on the second pan/zoom frame', () => {
+    const mock = createMockGl();
+    const pyramid = new DisplayPyramid(mock.gl, mock.quad, GL_CONST.RGBA16F, GL_CONST.RGBA, GL_CONST.HALF_FLOAT);
+    const source = mockSourceTexture(6000, 4000, 1);
+    const key1 = {
+      source,
+      documentId: 'doc-24mp',
+      revision: 1,
+      contentGeneration: 1,
+      storageMutationGeneration: 1,
+      width: 6000,
+      height: 4000,
+    };
+
+    // Single-shot present at 4.44x footprint (e.g. 24 MP comparison or settle) skips pyramid build.
+    expect(pyramid.resolve(key1, 4.44, 4.44)).toBeNull();
+    expect(mock.drawCalls).toHaveLength(0);
+    expect(mock.createdFbos.size).toBe(0);
+
+    // A different revision (another one-shot settle) also skips pyramid build.
+    const key2 = { ...key1, revision: 2 };
+    expect(pyramid.resolve(key2, 4.44, 4.44)).toBeNull();
+    expect(mock.drawCalls).toHaveLength(0);
+
+    // Second present of the same composite (panning/zooming) builds and caches the pyramid.
+    const level2 = pyramid.resolve(key2, 4.44, 4.44);
+    expect(level2?.width).toBe(1500);
+    expect(level2?.height).toBe(1000);
+    expect(mock.drawCalls).toHaveLength(2);
+    // Subsequent pan frames reuse the cached pyramid with zero draws.
+    expect(pyramid.resolve(key2, 4.44, 4.44)).toBe(level2);
+    expect(mock.drawCalls).toHaveLength(2);
   });
 
   it('projects odd-dimension dirty regions conservatively so every affected output cell is redrawn', () => {
