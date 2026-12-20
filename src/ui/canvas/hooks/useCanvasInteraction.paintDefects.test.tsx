@@ -1269,7 +1269,7 @@ describe('real defects exposed by behaviour tests', () => {
   // Toggling Quick Mask while an async (>1 MP) Bucket Fill worker request is in flight does not
   // replace `document`, so `isStale()` stays false and `commitBucketFill` writes pixels onto the
   // layer while Quick Mask is active.
-  it.fails('drops an in-flight async Bucket Fill when Quick Mask is entered before the worker resolves', async () => {
+  it('drops an in-flight async Bucket Fill when Quick Mask is entered before the worker resolves', async () => {
     const width = 1004;
     const height = 1000;
     const layer = createRasterLayer({ id: 'large', name: 'Large', width, height });

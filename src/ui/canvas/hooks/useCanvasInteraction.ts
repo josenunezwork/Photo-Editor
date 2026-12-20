@@ -4257,7 +4257,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const isStale = () => !bucketFillMountedRef.current
         || compositorRef.current !== compositor
-        || useEditorStore.getState().document !== currentDocument;
+        || useEditorStore.getState().document !== currentDocument
+        || useEditorStore.getState().quickMaskActive;
       const targetIsLive = () => {
         const liveTarget = latestDrawableTargetRef.current();
         return !isStale()
