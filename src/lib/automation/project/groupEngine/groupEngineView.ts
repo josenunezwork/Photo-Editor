@@ -36,6 +36,12 @@ export interface GroupEngineCardView {
    */
   readonly first: (GroupEngineMemberView & { readonly resultUrl: string | null; readonly shown: boolean }) | null;
   readonly cameBack: number;
+  /** Results from this run currently kept by the person. */
+  readonly kept?: number;
+  /** Results from this run still waiting to be kept (excludes kept, skipped, undone and failed). */
+  readonly leftToKeep?: number;
+  /** Photos in this run that cannot be kept (failed, skipped or undone). */
+  readonly notKept?: number;
   readonly failed: number;
   /** Dispatched to the image engine and stopped before a result came back or failed. */
   readonly stoppedWithEngine: number;
@@ -54,4 +60,10 @@ export interface GroupEngineBoardView {
   /** Photos the set has actually dispatched to the image engine so far. */
   readonly sent: number;
   readonly cameBack: number;
+  /** Results from this run currently kept by the person. */
+  readonly kept?: number;
+  /** Results from this run still waiting to be kept (excludes kept, skipped, undone and failed). */
+  readonly leftToKeep?: number;
+  /** Photos in this run that cannot be kept (failed, skipped or undone). */
+  readonly notKept?: number;
 }

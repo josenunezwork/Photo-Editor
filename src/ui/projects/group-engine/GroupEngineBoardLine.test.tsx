@@ -60,23 +60,48 @@ describe('GroupEngineBoardLine', () => {
     expect(openAgentWorkspace).not.toHaveBeenCalled();
   });
 
-  it('opens the first result once the group is done, with Ask opened for it', () => {
+  it('opens the next result once the group is done, with Ask opened for it', () => {
     const onOpenAsk = vi.fn(() => true);
     const onOpenFirst = vi.fn();
     render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" onOpenAsk={onOpenAsk} />);
     publish({ phase: 'done', cameBack: 12, onOpenFirst });
-    expect(screen.getByRole('status').textContent).toBe('Made by the image engine · 12, open each to keep');
+    expect(screen.getByRole('status').textContent).toBe('Made by the image engine · 12 of 12 left to keep');
     const buttons = screen.getAllByRole('button');
-    expect(buttons.map(each => each.textContent)).toEqual(['Open the First']);
+    expect(buttons.map(each => each.textContent)).toEqual(['Open the Next']);
     fireEvent.click(buttons[0]!);
     expect(onOpenFirst).toHaveBeenCalledTimes(1);
     expect(onOpenAsk).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to Open Ask when a done group gives no way to open the first', () => {
+  it('counts down left to keep, ends cleanly with no button when all are kept, and shows not-kept counts quietly', () => {
+    const onOpenFirst = vi.fn();
     render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" />);
-    publish({ phase: 'done', cameBack: 1 });
-    expect(screen.getByRole('status').textContent).toBe('Made by the image engine · 1, open it to keep');
+    publish({ phase: 'done', count: 5, cameBack: 5, kept: 2, leftToKeep: 3, notKept: 0, onOpenFirst });
+    expect(screen.getByRole('status').textContent).toBe('Made by the image engine · 3 of 5 left to keep');
+    expect(screen.getAllByRole('button').map(each => each.textContent)).toEqual(['Open the Next']);
+
+    publish({ phase: 'done', count: 5, cameBack: 5, kept: 5, leftToKeep: 0, notKept: 0, onOpenFirst });
+    expect(screen.getByRole('status').textContent).toBe('Made by the image engine · all 5 kept');
+    expect(screen.queryByRole('button')).toBeNull();
+
+    publish({ phase: 'done', count: 5, cameBack: 2, kept: 2, leftToKeep: 0, notKept: 3, onOpenFirst });
+    expect(screen.getByRole('status').textContent).toBe('Made by the image engine · 2 kept · 3 not kept');
+    expect(screen.queryByRole('button')).toBeNull();
+    const status = screen.getByRole('status');
+    expect(status.className).toContain('text-secondary');
+    expect(status.className).not.toMatch(/warn|danger|error/i);
+    const mark = line()!.querySelector('[data-ask-mark]')!;
+    expect(mark.hasAttribute('data-ask-mark-live')).toBe(false);
+
+    publish({ phase: 'done', count: 1, cameBack: 1, kept: 1, leftToKeep: 0, notKept: 0, onOpenFirst });
+    expect(screen.getByRole('status').textContent).toBe('Made by the image engine · 1 kept');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('falls back to Open Ask when a done group gives no way to open the next', () => {
+    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" />);
+    publish({ phase: 'done', count: 1, cameBack: 1 });
+    expect(screen.getByRole('status').textContent).toBe('Made by the image engine · 1 left to keep');
     fireEvent.click(screen.getByRole('button', { name: 'Open Ask' }));
     expect(openAgentWorkspace).toHaveBeenCalledTimes(1);
   });
@@ -147,7 +172,7 @@ describe('GroupEngineBoardLine', () => {
     render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" lastSend={{ count: 12, at: 0, spentMicros: null }} />);
     for (const phase of phases) {
       publish({ phase, cameBack: 1, onOpenFirst: () => undefined, onStop: () => undefined });
-      for (const button of screen.getAllByRole('button')) expect(['Open Ask', 'Open the First', 'Stop', 'Stop the Rest']).toContain(button.textContent);
+      for (const button of screen.getAllByRole('button')) expect(['Open Ask', 'Open the Next', 'Stop', 'Stop the Rest']).toContain(button.textContent);
     }
   });
 
