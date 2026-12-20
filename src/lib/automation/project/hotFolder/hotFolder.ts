@@ -470,15 +470,20 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     if (waiting.length > 0 && !more) {
       let result: HotFolderRunResult;
       try { result = await deps.runLook(waiting.map(([, entry]) => entry.documentId!)); } catch { result = 'failed'; }
-      if (!running) return;
-      if (result === 'busy') more = true;
-      // Not allowed to start by itself: the photos wait as they are, with no retry loop.
-      else if (result === 'not-turned-on') { /* Tried again on the next change, recheck() or Resume. */ }
-      else for (const [path, entry] of waiting) record(path, result === 'started' ? { ...entry, submitted: true } : { ...entry, state: 'failed' });
+      if (result === 'started') {
+        // Recorded even if a pause arrived meanwhile: the Look is already running on these photos.
+        for (const [path, entry] of waiting) record(path, { ...entry, submitted: true });
+        if (!running) { await saveLedger(); return; }
+      } else {
+        if (!running) return;
+        if (result === 'busy') more = true;
+        // Not allowed to start by itself: the photos wait as they are, with no retry loop.
+        else if (result === 'not-turned-on') { /* Tried again on the next change, recheck() or Resume. */ }
+        else for (const [path, entry] of waiting) record(path, { ...entry, state: 'failed' });
+      }
     }
     await collectKeptNow();
-    if (!running) return;
-    if (!await saveLedger()) return;
+    if (!await saveLedger() || !running) return;
     report();
     if (more) later(HOT_FOLDER_DEBOUNCE_MS);
   };

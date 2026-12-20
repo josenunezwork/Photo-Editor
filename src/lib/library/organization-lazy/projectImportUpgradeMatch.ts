@@ -86,7 +86,7 @@ export function normalizePhotoUpgradeStem(rawName: string): string | null {
     stem = stripped;
   }
   stem = stem.replace(/\s+/gu, ' ').trim();
-  if (stem.length < 2 || !/[a-z0-9]/u.test(stem)) return null;
+  if (stem.length < 2 || !/[\p{L}\p{N}]/u.test(stem)) return null;
   if (SHORT_PURE_DIGITS.test(stem)) return null;
   if (GENERIC_WORD_STEM.test(stem) || CAMERA_IMG_STEM.test(stem) || CAMERA_DSC_STEM.test(stem)) {
     return null;
@@ -262,7 +262,8 @@ export async function findImportUpgradeMatches(
       await pause();
       sliceStart = performance.now();
     }
-    if (ref.source.kind === 'placeholder' || idCounts.get(ref.id) !== 1) continue;
+    // Folder-linked photos are refused by replaceProjectImportUpgrades until their Keep/Undo twin lands.
+    if (ref.source.kind === 'placeholder' || ref.source.kind === 'folder' || idCounts.get(ref.id) !== 1) continue;
     if (priorDocumentIds.has(ref.id)) {
       const rawName = ref.title || (linkedSourceName(ref) ?? '');
       const exactStem = extractExactUpgradeStem(rawName);

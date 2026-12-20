@@ -4783,33 +4783,15 @@ async function resolveDropSources(
 ): Promise<ResolvedDropSources> {
   const handles = await Promise.all(handlePromises);
   signal.throwIfAborted();
-  const fileHandles = handles.filter(
-    (handle): handle is FileSystemFileHandle => handle?.kind === 'file',
-  );
-  const dirHandles = handles.filter(
-    (handle): handle is FileSystemDirectoryHandle => handle?.kind === 'directory',
-  );
-
-  if (fileHandles.length === 0 && dirHandles.length === 0) {
-    // No File System Access handles (Safari/Firefox) → snapshot path per file.
-    return {
-      sources: files.map((file) => ({ file })),
-      truncated: false,
-      skippedDirectoriesAtMaxDepth: 0,
-      unreadableFiles: [] as UnreadableDirectoryFile[],
-      unreadableDirectories: 0,
-      skippedImages: [] as PreSkippedImportFile[],
-    };
-  }
-
   const sources: IngestSource[] = [];
+  const dirHandles: FileSystemDirectoryHandle[] = [];
   const unreadableFiles: UnreadableDirectoryFile[] = [];
   const skippedImages: PreSkippedImportFile[] = [];
   let truncated = false;
   let skippedDirectoriesAtMaxDepth = 0;
   let unreadableDirectories = 0;
 
-  for (const handle of fileHandles) {
+  const appendFileHandle = async (handle: FileSystemFileHandle): Promise<void> => {
     signal.throwIfAborted();
     try {
       sources.push({ file: await handle.getFile(), handle });
@@ -4817,6 +4799,37 @@ async function resolveDropSources(
       if (signal.aborted) throw error;
       // Handle went stale (moved/denied) — record it and keep the rest of the batch.
       unreadableFiles.push({ name: handle.name, path: handle.name, error });
+    }
+  };
+
+  // Match each resolved item to its File fallback (mirrors useDocumentIO.ts) so a mixed drop
+  // where only some items expose a FileSystemHandle never silently discards handleless files.
+  if (handles.length === files.length) {
+    for (let index = 0; index < files.length; index += 1) {
+      const handle = handles[index] ?? null;
+      if (handle?.kind === 'directory') {
+        dirHandles.push(handle);
+      } else if (handle?.kind === 'file') {
+        await appendFileHandle(handle);
+      } else {
+        sources.push({ file: files[index]! });
+      }
+    }
+  } else {
+    let fileIndex = 0;
+    for (const handle of handles) {
+      if (handle?.kind === 'directory') {
+        dirHandles.push(handle);
+      } else if (handle?.kind === 'file') {
+        await appendFileHandle(handle);
+        if (fileIndex < files.length) fileIndex += 1;
+      } else if (fileIndex < files.length) {
+        sources.push({ file: files[fileIndex]! });
+        fileIndex += 1;
+      }
+    }
+    for (; fileIndex < files.length; fileIndex += 1) {
+      sources.push({ file: files[fileIndex]! });
     }
   }
 
