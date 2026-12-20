@@ -178,25 +178,57 @@ describe('exact straight-alpha PNG worker encoding', () => {
     vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
     vi.stubGlobal('Worker', ExactFakeWorker);
 
-    const { encodeExactPngInWorker, encodeExactPngsInWorker } = await import('./encoderWorker');
-    const lowAlpha = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 1, 15, 240, 88, 3]) };
-    const second = { width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) };
+    const { encodeExactPngInWorker, encodeExactPngsInWorker, exportEncodePool } = await import('./encoderWorker');
+    try {
+      const lowAlpha = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 1, 15, 240, 88, 3]) };
+      const second = { width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) };
 
-    const single = await encodeExactPngInWorker(lowAlpha);
-    expect(single).toEqual(encodeRgba8Png(lowAlpha));
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.request).toMatchObject({ exactPng: true, options: { format: 'png' } });
-    expect(requests[0]!.transfer).toEqual([]);
-    expect(lowAlpha.data.byteLength).toBe(8);
+      const single = await encodeExactPngInWorker(lowAlpha);
+      expect(single).toEqual(encodeRgba8Png(lowAlpha));
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.request).toMatchObject({ exactPng: true, options: { format: 'png' } });
+      expect(requests[0]!.transfer).toEqual([]);
+      expect(lowAlpha.data.byteLength).toBe(8);
 
-    // Parallel batch dispatches across separate pool workers concurrently without transferring buffers.
-    const batch = await encodeExactPngsInWorker([lowAlpha, second]);
-    expect(ExactFakeWorker.instances.length).toBeGreaterThanOrEqual(2);
-    expect(batch).toEqual([encodeRgba8Png(lowAlpha), encodeRgba8Png(second)]);
-    expect(requests[1]!.request.exactPng).toBe(true);
-    expect(requests[2]!.request.exactPng).toBe(true);
-    expect(requests[1]!.transfer).toEqual([]);
-    expect(requests[2]!.transfer).toEqual([]);
+      // Parallel batch dispatches across separate pool workers concurrently without transferring buffers.
+      const batch = await encodeExactPngsInWorker([lowAlpha, second]);
+      expect(ExactFakeWorker.instances.length).toBeGreaterThanOrEqual(2);
+      expect(batch).toEqual([encodeRgba8Png(lowAlpha), encodeRgba8Png(second)]);
+      expect(requests[1]!.request.exactPng).toBe(true);
+      expect(requests[2]!.request.exactPng).toBe(true);
+      expect(requests[1]!.transfer).toEqual([]);
+      expect(requests[2]!.transfer).toEqual([]);
+    } finally {
+      exportEncodePool().dispose();
+    }
+  });
+
+  it('cancels in-flight sibling workers in encodeExactPngsInWorker when one job fails', async () => {
+    class FailingPairWorker {
+      static instances: FailingPairWorker[] = [];
+      onmessage: ((event: { data: { id: number; error?: string; blob?: Blob } }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage = vi.fn((request: { id: number }) => {
+        if (FailingPairWorker.instances[0] === this) {
+          queueMicrotask(() => this.onmessage?.({ data: { id: request.id, error: 'encode failed' } }));
+        }
+      });
+      constructor() { FailingPairWorker.instances.push(this); }
+    }
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal('Worker', FailingPairWorker);
+
+    const { encodeExactPngsInWorker, exportEncodePool } = await import('./encoderWorker');
+    try {
+      const a = { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) };
+      const b = { width: 1, height: 1, data: new Uint8Array([4, 5, 6, 255]) };
+      await expect(encodeExactPngsInWorker([a, b])).rejects.toThrow('encode failed');
+      expect(FailingPairWorker.instances).toHaveLength(2);
+      expect(FailingPairWorker.instances[1]!.terminate).toHaveBeenCalledOnce();
+    } finally {
+      exportEncodePool().dispose();
+    }
   });
 
   it('falls back inline to encodeRgba8Png when Worker is absent and matches bit-for-bit including low-alpha straight RGB', async () => {

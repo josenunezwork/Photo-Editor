@@ -1266,8 +1266,11 @@ describe('OpenRaster worker-pooled exact PNG export', () => {
     }
     vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
     vi.stubGlobal('Worker', PoolFakeWorker);
+    let disposePool: (() => void) | undefined;
     try {
       vi.resetModules();
+      const { exportEncodePool } = await import('@/lib/export/encoderWorker');
+      disposePool = () => exportEncodePool().dispose();
       const { createOpenRasterArchive: createOraInWorker } = await import('./openRaster');
       const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 2, height: 1 });
       const top = createRasterLayer({ id: 'top', name: 'Top', width: 2, height: 1 });
@@ -1292,6 +1295,7 @@ describe('OpenRaster worker-pooled exact PNG export', () => {
       expect(files['data/layer0002.png']).toEqual(encodeRgba8Png(lowAlpha));
       expect(files['mergedimage.png']).toEqual(encodeRgba8Png(lowAlpha));
     } finally {
+      disposePool?.();
       vi.unstubAllGlobals();
       vi.resetModules();
     }

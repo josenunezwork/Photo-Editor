@@ -237,34 +237,64 @@ describe('.gimpshop archive entry compression', () => {
     vi.stubGlobal('Worker', PoolFakeWorker);
     vi.resetModules();
 
-    const { createGimpshopArchive: createArchiveInWorker } = await import('./gimpshop');
-    const bottom = createRasterLayer({ id: 'l1', name: 'Bottom', width: 2, height: 1 });
-    const top = createRasterLayer({ id: 'l2', name: 'Top', width: 2, height: 1 });
-    const doc = createDocument({ name: 'Worker save', width: 2, height: 1, layers: [bottom, top] });
-    const lowAlphaPixels = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 1, 10, 20, 30, 255]) };
-    const topPixels = { width: 2, height: 1, data: new Uint8Array([50, 60, 70, 2, 80, 90, 100, 255]) };
+    const { exportEncodePool } = await import('@/lib/export/encoderWorker');
+    try {
+      const { createGimpshopArchive: createArchiveInWorker } = await import('./gimpshop');
+      const bottom = createRasterLayer({ id: 'l1', name: 'Bottom', width: 2, height: 1 });
+      const top = createRasterLayer({ id: 'l2', name: 'Top', width: 2, height: 1 });
+      const doc = createDocument({ name: 'Worker save', width: 2, height: 1, layers: [bottom, top] });
+      const lowAlphaPixels = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 1, 10, 20, 30, 255]) };
+      const topPixels = { width: 2, height: 1, data: new Uint8Array([50, 60, 70, 2, 80, 90, 100, 255]) };
 
-    const archive = await createArchiveInWorker({
-      document: doc,
-      viewport: { zoom: 1, panX: 0, panY: 0 },
-      readLayerPixels: (layer) => (layer.id === 'l1' ? lowAlphaPixels : topPixels),
-      readMaskPixels: () => null,
-      compositePixels: lowAlphaPixels,
-    });
+      const archive = await createArchiveInWorker({
+        document: doc,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: (layer) => (layer.id === 'l1' ? lowAlphaPixels : topPixels),
+        readMaskPixels: () => null,
+        compositePixels: lowAlphaPixels,
+      });
 
-    expect(dispatched).toHaveLength(3);
-    expect(dispatched.every((call) => call.exactPng === true && (call.transfer?.length ?? 0) === 0)).toBe(true);
-    expect(maxConcurrent).toBeGreaterThanOrEqual(2);
-    expect(lowAlphaPixels.data.byteLength).toBe(8);
+      expect(dispatched).toHaveLength(3);
+      expect(dispatched.every((call) => call.exactPng === true && (call.transfer?.length ?? 0) === 0)).toBe(true);
+      expect(maxConcurrent).toBeGreaterThanOrEqual(2);
+      expect(lowAlphaPixels.data.byteLength).toBe(8);
 
-    const methods = entryCompressionMethods(archive);
-    expect(methods.get('layers/l1.png')).toBe(ZIP_METHOD_STORE);
-    expect(methods.get('layers/l2.png')).toBe(ZIP_METHOD_STORE);
-    expect(methods.get('composite.png')).toBe(ZIP_METHOD_STORE);
+      const methods = entryCompressionMethods(archive);
+      expect(methods.get('layers/l1.png')).toBe(ZIP_METHOD_STORE);
+      expect(methods.get('layers/l2.png')).toBe(ZIP_METHOD_STORE);
+      expect(methods.get('composite.png')).toBe(ZIP_METHOD_STORE);
 
-    const extracted = unzipSync(archive);
-    expect(extracted['layers/l1.png']).toEqual(encodeRgba8Png(lowAlphaPixels));
-    expect(extracted['layers/l2.png']).toEqual(encodeRgba8Png(topPixels));
-    expect(extracted['composite.png']).toEqual(encodeRgba8Png(lowAlphaPixels));
+      const extracted = unzipSync(archive);
+      expect(extracted['layers/l1.png']).toEqual(encodeRgba8Png(lowAlphaPixels));
+      expect(extracted['layers/l2.png']).toEqual(encodeRgba8Png(topPixels));
+      expect(extracted['composite.png']).toEqual(encodeRgba8Png(lowAlphaPixels));
+
+      // Ordinary save (no compositePixels, matching File -> Save Project) produces byte-for-byte
+      // identical archive contents to the synchronous encodeRgba8Png baseline and writes no composite.png.
+      const fixedNow = new Date('2026-12-01T12:00:00.000Z');
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(fixedNow);
+      try {
+        const ordinaryWorker = await createArchiveInWorker({
+          document: doc,
+          viewport: { zoom: 1, panX: 0, panY: 0 },
+          readLayerPixels: (layer) => (layer.id === 'l1' ? lowAlphaPixels : topPixels),
+          readMaskPixels: () => null,
+        });
+        const ordinarySync = await createArchiveInWorker({
+          document: doc,
+          viewport: { zoom: 1, panX: 0, panY: 0 },
+          readLayerPixels: (layer) => (layer.id === 'l1' ? lowAlphaPixels : topPixels),
+          readMaskPixels: () => null,
+          encodePixels: async (pixels) => encodeRgba8Png(pixels),
+        });
+        expect(ordinaryWorker).toEqual(ordinarySync);
+        expect(unzipSync(ordinaryWorker)['composite.png']).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    } finally {
+      exportEncodePool().dispose();
+    }
   });
 });
