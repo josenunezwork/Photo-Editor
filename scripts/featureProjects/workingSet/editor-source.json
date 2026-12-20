@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6d57fba1ab2112f548ac7274252eb5e7e14504d8",
-  "editorRevision": "6d57fba1ab2112f548ac7274252eb5e7e14504d8",
+  "qualifiedBase": "31ed14b23038b151ad8cc58b54b39d46ff9b8925",
+  "editorRevision": "31ed14b23038b151ad8cc58b54b39d46ff9b8925",
   "files": [
     {
       "path": "index.html",
@@ -9511,8 +9511,8 @@
     },
     {
       "path": "src/lib/layer/layerGrouping.ts",
-      "sha256": "272e60679228b09b900d5683cde8cb811faecc62f8d9d0dddb35d03d159ee278",
-      "bytes": 1693
+      "sha256": "1df1892d7deb2dec7137ae512cab676c7ed8e80b4be49f4215353f32ce93a4d7",
+      "bytes": 2712
     },
     {
       "path": "src/lib/layer/layerMaskActions.ts",
@@ -11706,8 +11706,8 @@
     },
     {
       "path": "src/model/LayerClipping.ts",
-      "sha256": "af4d397ada350520c5cffcd871e7ec88323bc032a441a7b6227ff959a44f0538",
-      "bytes": 8178
+      "sha256": "c6c7638a1e65c35ebb25692fd5c94d52f6cca3dc83d565e3e805879eb0df7f95",
+      "bytes": 8992
     },
     {
       "path": "src/model/LayoutFrame.ts",
@@ -16116,8 +16116,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/selectionEdit.ts",
-      "sha256": "38e7c089c22030874a10afbf317576e5fa3fcf54fce921fed336767ea1cc6bee",
-      "bytes": 9062
+      "sha256": "81814244a77fbae75cdf3c05676df8ee4d358693f295602e91495192582bf3c5",
+      "bytes": 9663
     },
     {
       "path": "src/ui/canvas/pixelOps/selectionFill.ts",
