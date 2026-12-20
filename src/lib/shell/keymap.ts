@@ -524,7 +524,15 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'i') {
-          if (hasDocument && admitEdit()) {
+          const layer = activeLayerOf(store.document);
+          const editingMask = Boolean(layer?.hasMask && store.activeEditTarget?.kind === 'mask' && store.activeEditTarget.layerId === layer.id);
+          // On a mask target the chord inverts the mask, as in Photoshop and GIMP. A locked
+          // layer gets nothing: never the colour Invert in its place.
+          if (editingMask && layer) {
+            if (!layer.locked && admitEdit()) {
+              store.setLayerMaskProperties(layer.id, { inverted: !layer.maskProperties?.inverted });
+            }
+          } else if (hasDocument && admitEdit()) {
             store.addEffectToActiveLayer('invert-perceptual');
           }
           event.preventDefault();
