@@ -39,6 +39,15 @@ describe.skipIf(!work || !approval || !digest)('retained working-set refusals', 
   it('refuses an incomplete native working set before producer reconstruction', async () => {
     await expect(execute({ ...options(), command: 'verify', out: root })).rejects.toThrow('unexpected-or-missing');
   });
+  it('never starts after cancellation', async () => {
+    await expect(execute(options(), () => { throw new Error('interrupted'); })).rejects.toThrow('interrupted');
+  });
+});
+
+describe('working-set local source and dependency refusals', () => {
+  let root: string;
+  beforeAll(async () => { root = await mkdtemp(join(await realpath(tmpdir()), 'working-set-local-refusals-')); });
+  afterAll(async () => { await rm(root, { recursive: true, force: true }); });
   it('rejects unqualified local source bytes, independent of any git claim', async () => {
     const copy = join(root, 'wrong-source'); await cp(new URL('./editor-source.json', import.meta.url), join(root, 'pin.json'));
     const pin = JSON.parse(await readFile(join(root, 'pin.json'), 'utf8'));
@@ -50,8 +59,5 @@ describe.skipIf(!work || !approval || !digest)('retained working-set refusals', 
     const copy = join(root, 'wrong-dependencies'); await mkdir(copy);
     await writeFile(join(copy, 'package.json'), '{}');
     await expect(dependencies(copy)).rejects.toThrow('dependencies mismatch');
-  });
-  it('never starts after cancellation', async () => {
-    await expect(execute(options(), () => { throw new Error('interrupted'); })).rejects.toThrow('interrupted');
   });
 });

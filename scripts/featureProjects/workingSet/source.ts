@@ -50,7 +50,7 @@ async function sourceBytes(root: string, file: typeof sourcePin.files[number], s
 }
 
 export async function checkSource(root = repo) {
-  demand(sourcePin.files.length <= 4096 && sourcePin.files.reduce((n, f) => n + f.bytes, 0) <= 128 * 1024 ** 2, 'editor source closure cap');
+  demand(sourcePin.files.length <= 8192 && sourcePin.files.reduce((n, f) => n + f.bytes, 0) <= 128 * 1024 ** 2, 'editor source closure cap');
   for (const f of sourcePin.files) await sourceBytes(root, f);
 }
 
