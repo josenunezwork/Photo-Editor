@@ -6580,7 +6580,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         && undoneLayer.effects.every((node, index) => node === layer.effects[index])
         && undone.document.layers.length === document.layers.length
         && undone.document.layers.every((entry, index) => entry === document.layers[index] || entry.id === layerId);
-      if (!removedOnlyThatNode) {
+      const layerIndex = document.layers.indexOf(layer);
+      const removedJustAddedAdjustmentLayer = undone.history.redoStack.at(-1) === command && undone.document?.id === document.id
+        && layer.type === 'adjustment' && layer.effects.length === 1 && undoneLayer === undefined
+        && layerIndex >= 0 && undone.document.layers.length === document.layers.length - 1
+        && undone.document.layers.every((entry, index) => entry === document.layers[index < layerIndex ? index : index + 1]);
+      if (!removedOnlyThatNode && !removedJustAddedAdjustmentLayer) {
         // Not the plain addition this gesture expected: put the timeline back exactly as it was.
         if (undone.history.redoStack.at(-1) === command) get().redo();
         return false;

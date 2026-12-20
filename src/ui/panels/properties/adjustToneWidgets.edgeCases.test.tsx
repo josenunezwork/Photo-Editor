@@ -180,7 +180,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel rea
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it.fails('Defect: Escape on an untouched freshly-added Levels adjustment layer cancels it cleanly without a spurious undo/redo round-trip', () => {
+  it('Defect: Escape on an untouched freshly-added Levels adjustment layer cancels it cleanly without a spurious undo/redo round-trip', () => {
     // src/ui/panels/PropertiesPanel.tsx:1296-1305 calls `discardJustAddedEffect` on Escape for
     // Levels/Curves/Hue-Saturation. On an adjustment layer, `discardJustAddedEffect`
     // (src/state/editorStore.ts:6492-6502) runs `undo()` (removing the layer), sees `undoneLayer`
