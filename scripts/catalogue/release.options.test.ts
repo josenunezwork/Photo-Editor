@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { learnBrandMarks, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { parseListings } from './identity';
 import { createMethodFile } from './methodCreate';
 import { STALE_METHOD_FILE } from './methodSubjectAdmission';
@@ -244,6 +245,23 @@ describe('catalogue release Look refusals', () => {
     const prepare = vi.fn();
     await expect(planCatalogueRelease({ ...options, look: lookPath, dryRun: true })).rejects.toThrow(STALE_METHOD_FILE);
     await expect(runCatalogueRelease({ ...options, look: lookPath }, { prepare, method: vi.fn() })).rejects.toThrow(STALE_METHOD_FILE);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('directs replace-logo Looks to method run while keeping the logos: remove refusal', async () => {
+    const options = await fixture(['a.jpg']);
+    const logoPath = join(options.root, 'logo.png');
+    const rgba = new Uint8Array(64 * 32 * 4);
+    for (let i = 0; i < rgba.length; i += 4) rgba.set([18, 72, 138, 255], i);
+    await writeFile(logoPath, encodeRgba8Png({ width: 64, height: 32, data: rgba }));
+    const replaceLook = join(options.root, 'replace.look.json');
+    await createMethodFile({ file: replaceLook, name: 'Replace', size: '1000x1000', replacement: logoPath, removeLogo: false });
+
+    const prepare = vi.fn();
+    await expect(planCatalogueRelease({ ...options, look: replaceLook, dryRun: true }))
+      .rejects.toThrow(/logos: remove.*npm run method -- run --method LOOK/u);
+    await expect(runCatalogueRelease({ ...options, look: replaceLook }, { prepare, method: vi.fn() }))
+      .rejects.toThrow(/logos: remove.*npm run method -- run --method LOOK/u);
     expect(prepare).not.toHaveBeenCalled();
   });
 });

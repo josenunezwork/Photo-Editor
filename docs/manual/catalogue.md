@@ -61,7 +61,7 @@ a folder whose headers can be read shows the same size in both. When no header i
 by design: this fallback keeps 2000 px, while `audit-set` derives its size from the photos it decodes. The quickstart below is a separate, hand-written
 2000 px example. Method writes PNGs and editable projects. A supplied Look's size,
 background, default margin and shadow also configure Prepare; its other settings apply to Method.
-The Look must use `logos: remove`. Neither stage calls a provider.
+The Look must use `logos: remove` (to run a replace-logo Look, use `npm run method -- run --method LOOK --in DIR --out DIR` instead). Neither stage calls a provider.
 
 A photo too small for the frame (its product would need more than the Look's enlargement limit, 1.5x for the
 fallback Look) is released on a smaller frame of the same shape, no larger than the original, instead of being

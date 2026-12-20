@@ -453,6 +453,9 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
     if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
     throw error;
   });
+  if (invocation.method.artifact.logos?.policy === 'replace') {
+    throw new Error('The release Look must use logos: remove (Prepare cannot stamp a replacement logo). To run a replace-logo Look, use `npm run method -- run --method LOOK --in DIR --out DIR`.');
+  }
   if (invocation.method.artifact.logos?.policy !== 'remove') throw new Error('The release Look must use logos: remove.');
   const target = invocation.method.artifact.targetProfile;
   const frame = invocation.method.artifact.helpers.find(helper => helper.op === 'frame-subject');
