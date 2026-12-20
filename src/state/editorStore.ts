@@ -983,7 +983,12 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
   setActiveEditTarget: (target: ActiveEditTarget | null) => void;
   applySelection: (selection: Selection, mode?: SelectionCombineMode, label?: string) => void;
-  setSelectionDirect: (selection: Selection | null, label?: string) => void;
+  /** A keyed run (`coalesceKey`) merges into one History entry that undoes to `undoDocument`, the run's start. */
+  setSelectionDirect: (
+    selection: Selection | null,
+    label?: string,
+    options?: Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>,
+  ) => void;
   selectAll: () => void;
   selectNone: () => void;
   invertSelection: () => void;
@@ -5505,7 +5510,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, resolvedMode, selection.bounds, before.width, before.height, get().toolOptions.marqueeShape), before, after);
       executeCommand(command);
     },
-    setSelectionDirect: (selection, label = 'Change selection') => {
+    setSelectionDirect: (selection, label = 'Change selection', options) => {
       flushPendingRasterCommit();
       const before = get().document;
 
@@ -5513,10 +5518,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
+      const resolved = resolveGestureUndoOptions(options);
+      const undoDocument = resolved?.undoDocument ?? before;
       const after = setDocumentSelection(before, selection);
-      const command = selectionHistoryCommand(label, before, after);
-      attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, 'replace', selection?.bounds, before.width, before.height, get().toolOptions.marqueeShape), before, after);
-      executeCommand(command);
+      const command = selectionHistoryCommand(label, undoDocument, after);
+      attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, 'replace', selection?.bounds, before.width, before.height, get().toolOptions.marqueeShape), undoDocument, after);
+      if (resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
+      executeCommand(command, resolved);
     },
     selectAll: () => {
       const document = get().document;

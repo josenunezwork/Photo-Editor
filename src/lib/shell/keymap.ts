@@ -10,6 +10,8 @@ import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
+import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
+import { isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
@@ -703,6 +705,26 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
+      // Arrow keys nudge the selection outline under a selection tool (Shift: 10 px). The Move
+      // tool, crop and a focused guide (which owns Arrow from any tool) keep their canvas nudges.
+      const nudge = arrowNudge(event.key, event.shiftKey);
+      if (nudge) {
+        const selection = store.document?.selection;
+        const guideFocused = event.target instanceof Element && event.target.closest('[data-canvas-guide-id]') !== null;
+        if (isSelectionTool(store.activeTool) && !store.quickMaskActive && !guideFocused && selection?.bounds) {
+          event.preventDefault();
+          const delta = clampSelectionNudge(selection, nudge);
+          if ((delta.x !== 0 || delta.y !== 0) && admitEdit() && store.document) {
+            // Consecutive nudges merge into one entry that undoes to where the run started.
+            store.setSelectionDirect(shiftSelection(selection, delta), 'Move selection', {
+              coalesceKey: SELECTION_NUDGE_KEY,
+              undoDocument: store.document,
+            });
+          }
+        }
+        return;
+      }
+
       const tool = toolForKey(key, event.shiftKey, store.activeTool);
 
       if (tool) {
@@ -761,6 +783,43 @@ export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): 
   }
 
   return tool;
+}
+
+const SELECTION_NUDGE_KEY = 'keymap-selection-nudge';
+
+/** The document-pixel step an unmodified or Shift-held Arrow key asks for, or null for other keys. */
+function arrowNudge(key: string, shiftKey: boolean): { x: number; y: number } | null {
+  const step = shiftKey ? 10 : 1;
+  switch (key) {
+    case 'ArrowLeft': return { x: -step, y: 0 };
+    case 'ArrowRight': return { x: step, y: 0 };
+    case 'ArrowUp': return { x: 0, y: -step };
+    case 'ArrowDown': return { x: 0, y: step };
+    default: return null;
+  }
+}
+
+// Mirrors the canvas drag's `selectionMoveDelta` (src/ui/canvas/hooks/gestureGeometry.ts), which
+// lib/shell cannot import: the outline stops at the canvas edge rather than being cut by it.
+function clampSelectionNudge(selection: Selection, delta: { x: number; y: number }): { x: number; y: number } {
+  const bounds = selection.bounds;
+  if (!bounds) return { x: 0, y: 0 };
+  return {
+    x: Math.min(Math.max(delta.x, -bounds.x), selection.width - bounds.x - bounds.w),
+    y: Math.min(Math.max(delta.y, -bounds.y), selection.height - bounds.y - bounds.h),
+  };
+}
+
+// The same mask moved by an in-bounds whole-pixel delta; only the bounds rows are copied.
+function shiftSelection(selection: Selection, delta: { x: number; y: number }): Selection {
+  const bounds = selection.bounds!;
+  const data = new Float32Array(selection.width * selection.height);
+  for (let row = 0; row < bounds.h; row += 1) {
+    const from = (bounds.y + row) * selection.width + bounds.x;
+    data.set(selection.data.subarray(from, from + bounds.w), (bounds.y + row + delta.y) * selection.width + bounds.x + delta.x);
+  }
+  return createSelectionFromNormalizedMask(selection.width, selection.height, data, selection.feather,
+    { x: bounds.x + delta.x, y: bounds.y + delta.y, w: bounds.w, h: bounds.h });
 }
 
 function cycleMarqueeShape(): ToolId {

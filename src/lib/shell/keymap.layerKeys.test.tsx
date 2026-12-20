@@ -125,3 +125,77 @@ describe('Cmd/Ctrl+Option+G over several selected layers', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
   });
 });
+
+describe('Arrow keys with a selection tool', () => {
+  function installSelection(tool: string): void {
+    const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: 100, height: 100 });
+    install([photo], photo.id);
+    useEditorStore.getState().setSelectionDirect(rasterizeRectangle({ x: 20, y: 20, w: 10, h: 10 }, { width: 100, height: 100, antialias: false }), 'Start');
+    useEditorStore.setState({ activeTool: tool as never });
+  }
+  const bounds = () => useEditorStore.getState().document!.selection?.bounds;
+  const labels = () => useEditorStore.getState().history.undoStack.map((command) => command.label);
+
+  it('nudges the outline 1 px, 10 px with Shift, as one Undo step', () => {
+    installSelection('marquee');
+
+    expect(press({ key: 'ArrowRight', code: 'ArrowRight' })).toBe(false);
+    expect(bounds()).toEqual({ x: 21, y: 20, w: 10, h: 10 });
+    press({ key: 'ArrowDown', code: 'ArrowDown', shiftKey: true });
+    expect(bounds()).toEqual({ x: 21, y: 30, w: 10, h: 10 });
+    expect(labels()).toEqual(['Start', 'Move selection']);
+
+    useEditorStore.getState().undo();
+    expect(bounds()).toEqual({ x: 20, y: 20, w: 10, h: 10 });
+  });
+
+  it('works for the lasso and wand tools as well', () => {
+    installSelection('lasso');
+    press({ key: 'ArrowLeft', code: 'ArrowLeft' });
+    expect(bounds()).toEqual({ x: 19, y: 20, w: 10, h: 10 });
+    useEditorStore.setState({ activeTool: 'wand' });
+    press({ key: 'ArrowUp', code: 'ArrowUp' });
+    expect(bounds()).toEqual({ x: 19, y: 19, w: 10, h: 10 });
+  });
+
+  it('stops at the canvas edge without a History entry', () => {
+    const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: 100, height: 100 });
+    install([photo], photo.id);
+    useEditorStore.getState().setSelectionDirect(rasterizeRectangle({ x: 0, y: 5, w: 10, h: 10 }, { width: 100, height: 100, antialias: false }), 'Start');
+    useEditorStore.setState({ activeTool: 'marquee' });
+
+    expect(press({ key: 'ArrowLeft', code: 'ArrowLeft' })).toBe(false);
+    expect(bounds()).toEqual({ x: 0, y: 5, w: 10, h: 10 });
+    expect(labels()).toEqual(['Start']);
+  });
+
+  it('leaves the selection alone under Move, Brush and Quick Mask', () => {
+    installSelection('move');
+    press({ key: 'ArrowRight', code: 'ArrowRight' });
+    useEditorStore.setState({ activeTool: 'brush' });
+    press({ key: 'ArrowRight', code: 'ArrowRight' });
+    useEditorStore.setState({ activeTool: 'marquee', quickMaskActive: true });
+    press({ key: 'ArrowRight', code: 'ArrowRight' });
+
+    expect(bounds()).toEqual({ x: 20, y: 20, w: 10, h: 10 });
+    expect(labels()).toEqual(['Start']);
+  });
+
+  it('leaves Arrow keys to a focused canvas guide', () => {
+    installSelection('marquee');
+    const guide = document.createElement('button');
+    guide.setAttribute('data-canvas-guide-id', 'g1');
+    document.body.appendChild(guide);
+    fireEvent.keyDown(guide, { key: 'ArrowRight', code: 'ArrowRight' });
+    guide.remove();
+    expect(bounds()).toEqual({ x: 20, y: 20, w: 10, h: 10 });
+  });
+
+  it('leaves Arrow keys alone when something earlier already handled them', () => {
+    installSelection('marquee');
+    const event = new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true });
+    event.preventDefault();
+    window.dispatchEvent(event);
+    expect(bounds()).toEqual({ x: 20, y: 20, w: 10, h: 10 });
+  });
+});

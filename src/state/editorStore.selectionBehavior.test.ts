@@ -162,6 +162,22 @@ describe('Select All and keyed selection runs', () => {
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Select all');
     expect(useEditorStore.getState().document!.selection!.feather).toBe(0);
   });
+
+  it('merges keyed setSelectionDirect calls into one entry that undoes to the run start', () => {
+    useEditorStore.getState().setSelectionDirect(rectSelection(4, 4, 6, 6), 'Start');
+    const start = useEditorStore.getState().document!;
+    useEditorStore.getState().setSelectionDirect(rectSelection(5, 4, 6, 6), 'Move selection', { coalesceKey: 'nudge', undoDocument: start });
+    useEditorStore.getState().setSelectionDirect(rectSelection(5, 14, 6, 6), 'Move selection', { coalesceKey: 'nudge', undoDocument: useEditorStore.getState().document! });
+
+    const stack = useEditorStore.getState().history.undoStack;
+    expect(stack.map((command) => command.label)).toEqual(['Start', 'Move selection']);
+    expect(useEditorStore.getState().document!.selection!.bounds).toEqual({ x: 5, y: 14, w: 6, h: 6 });
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.selection!.bounds).toEqual({ x: 4, y: 4, w: 6, h: 6 });
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.selection!.bounds).toEqual({ x: 5, y: 14, w: 6, h: 6 });
+  });
 });
 
 describe('selection to mask round-trip and concurrent races', () => {
