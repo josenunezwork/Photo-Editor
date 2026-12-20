@@ -192,6 +192,9 @@ let loadedGpuPaintModule: typeof import('./gpuPaint') | null = null;
 
 export type DrawableKind = 'layer' | 'mask';
 
+/** Transfer encoding of the 8-bit RGB bytes passed to `applyImage*` in composite mode. */
+export type PaintImageEncoding = 'linear' | 'srgb';
+
 type CompositeVariant = 'full' | 'effects-bypassed';
 
 /**
@@ -5315,6 +5318,7 @@ export class Compositor {
     pixels: Uint8Array,
     opacity: number,
     replace = false,
+    paintEncoding: PaintImageEncoding = 'linear',
   ): void {
     this.materializeLazyBackupsForSource(layerId, kind);
     const destination = this.drawableTexture(layerId, kind);
@@ -5344,7 +5348,7 @@ export class Compositor {
       program.setUniform('uPaintOriginX', { kind: 'int', value: 0 });
       program.setUniform('uPaintOriginY', { kind: 'int', value: 0 });
       program.setUniform('uOpacity', opacity);
-      program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : 0 });
+      program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : paintEncoding === 'srgb' ? 1 : 0 });
     }
     this.quad.drawFullscreen(program);
     this.copyTexture(temp.texture, destination);
@@ -5416,6 +5420,7 @@ export class Compositor {
     pixels: Uint8Array,
     opacity: number,
     replace = false,
+    paintEncoding: PaintImageEncoding = 'linear',
   ): boolean {
     if (kind === 'layer') {
       this.materializeLayerPreviewTexture(layerId);
@@ -5496,7 +5501,7 @@ export class Compositor {
           program.setUniform('uPaintOriginX', { kind: 'int', value: rx });
           program.setUniform('uPaintOriginY', { kind: 'int', value: ry });
           program.setUniform('uOpacity', opacity);
-          program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : 0 });
+          program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : paintEncoding === 'srgb' ? 1 : 0 });
         }
         this.quad.drawFullscreen(program);
       } finally {

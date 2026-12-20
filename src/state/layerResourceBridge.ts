@@ -3,7 +3,7 @@
 // mask and snapshot those changes need is reached through this interface, resolved afresh from
 // `resourceBridge` on each history invocation so a restored GL context owns redo and undo.
 // Types only: nothing here runs.
-import type { DisplacementWarpDirtyRegion, DrawableKind } from '@/engine/Compositor';
+import type { DisplacementWarpDirtyRegion, DrawableKind, PaintImageEncoding } from '@/engine/Compositor';
 import type { LayerSelectionPixels } from '@/engine/CompositorReadback';
 import type { CaptureRawTextureTilesOptions, RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
@@ -162,7 +162,16 @@ export interface LayerResourceBridge {
     backupId: string,
     rect: { x: number; y: number; w: number; h: number },
   ) => import('@/engine/gl/drawableDifference').PendingDrawableDifference | null;
-  applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
+  applyImage: (
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    pixels: Uint8Array,
+    opacity: number,
+    replace?: boolean,
+    paintEncoding?: PaintImageEncoding,
+  ) => void;
   /**
    * The Gradient tool's fill drawn by a shader. `selection` is passed only when the
    * drawable maps to the document by translation alone. False means nothing was
@@ -194,6 +203,7 @@ export interface LayerResourceBridge {
     pixels: Uint8Array,
     opacity: number,
     replace?: boolean,
+    paintEncoding?: PaintImageEncoding,
   ) => boolean;
   applyDisplacementWarp: (
     layerId: string,
