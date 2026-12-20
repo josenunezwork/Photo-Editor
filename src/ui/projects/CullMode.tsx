@@ -608,17 +608,14 @@ export function CullMode() {
   }, [requestClose]);
 
   const closeNow = useCallback(() => {
+    // Cancel only unstarted marks; keep queued undos so an undone in-flight mark
+    // still reverts in storage instead of leaving the rejected state persisted.
     for (const entry of writeQueueRef.current) {
       if (entry.kind === 'mark') entry.cancelled = true;
     }
-    writeQueueRef.current = [];
-    const active = activeWriteRef.current;
-    if (!active || active.request !== cullRequestRef.current) {
-      onClose();
-      return;
-    }
+    writeQueueRef.current = writeQueueRef.current.filter((entry) => entry.kind === 'undo');
     finishClose(pendingExitActionRef.current);
-  }, [finishClose, onClose]);
+  }, [finishClose]);
 
   useLayoutEffect(function focusRetryAfterQueuedFailure() {
     if (persistenceFailure && focusQueuedFailureRef.current) {
