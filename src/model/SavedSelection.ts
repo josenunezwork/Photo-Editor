@@ -114,7 +114,12 @@ export function isSavedSelectionEncoding(value: unknown): value is SavedSelectio
  * produces a usable entry.
  */
 export function normalizeSavedSelectionName(value: string): string {
-  const collapsed = value.trim().replace(/\s+/g, ' ').slice(0, MAX_SAVED_SELECTION_NAME_LENGTH).trim();
+  let clamped = value.trim().replace(/\s+/g, ' ').slice(0, MAX_SAVED_SELECTION_NAME_LENGTH);
+  const lastCodeUnit = clamped.length > 0 ? clamped.charCodeAt(clamped.length - 1) : -1;
+  if (lastCodeUnit >= 0xd800 && lastCodeUnit <= 0xdbff) {
+    clamped = clamped.slice(0, -1);
+  }
+  const collapsed = clamped.trim();
   return collapsed.length > 0 ? collapsed : 'Selection';
 }
 

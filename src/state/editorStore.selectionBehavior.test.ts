@@ -124,7 +124,7 @@ describe('real selection defects', () => {
     },
   );
 
-  it.fails(
+  it(
     'normalizeSavedSelectionName should not split a UTF-16 surrogate pair at the 64-code-unit cap',
     () => {
       const nameWithEmojiAtBoundary = `${'a'.repeat(63)}😀`;
