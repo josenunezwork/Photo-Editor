@@ -373,10 +373,7 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
     }
   });
 
-  it.fails('compositeExportActions does not emit a hidden dotfile ".png" when exporting a document named ".pdf"', async () => {
-    // Defect: src/ui/canvas/hooks/compositeExportActions.ts:97-99 strips a subset of extensions
-    // (omitting .bmp/.pdf) before sanitizeFileName, then passes that to canonicalExportFileName
-    // which strips ".pdf" leaving an empty stem -> ".png" (hidden dotfile).
+  it('compositeExportActions does not emit a hidden dotfile ".png" when exporting a document named ".pdf"', async () => {
     const doc = createBlankDocument(4, 4, '.pdf');
     useEditorStore.getState().setDocument(doc);
     const { compositor } = makeCompositorStub();
