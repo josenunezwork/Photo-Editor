@@ -346,7 +346,7 @@ async function savedLookRefusal(version: GeneralImageMethodVersion, projectId: s
     latestVersion = await timed(() => ports.currentLookVersion!(projectId, version.methodId));
   } else {
     const stored = await timed(() => ports.readSavedLooks(projectId));
-    if (stored.status === 'corrupt') return 'look-unreadable';
+    if (stored.status === 'corrupt' || stored.status === 'unavailable') return 'look-unreadable';
     if (stored.status === 'ready') {
       for (const candidateVersion of stored.methods) {
         if (candidateVersion.methodId === version.methodId
