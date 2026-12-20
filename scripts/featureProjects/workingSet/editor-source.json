@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6ce16dc32c20a5764c43dbacdc4795fef260c4a9",
-  "editorRevision": "6ce16dc32c20a5764c43dbacdc4795fef260c4a9",
+  "qualifiedBase": "6e34578cef1e6d4acd4fd689ac157144671289a6",
+  "editorRevision": "6e34578cef1e6d4acd4fd689ac157144671289a6",
   "files": [
     {
       "path": "index.html",
@@ -11376,8 +11376,8 @@
     },
     {
       "path": "src/lib/shell/panelDock.ts",
-      "sha256": "ad041956519544f690c9ff35924eea877dd4002b95cb48cb49de43a2b2e1a107",
-      "bytes": 31896
+      "sha256": "49d69c9baebecc469a3e7d4bd9e3aaa640e3cb6cfe4f70dec9915ce35593d051",
+      "bytes": 32283
     },
     {
       "path": "src/lib/shell/penDraft.ts",
@@ -11526,8 +11526,8 @@
     },
     {
       "path": "src/lib/shell/workspaceReset.ts",
-      "sha256": "bf902dd8e6086d7a884ed6a9e5b9881b825c11977d9c7bd18b5d38ff1293517b",
-      "bytes": 5389
+      "sha256": "e88e2da8681b4a269762f6751c8ce5ada0681375f36a33e7574eb4100d12714e",
+      "bytes": 5827
     },
     {
       "path": "src/lib/shell/workspaceSummary.ts",
@@ -15646,8 +15646,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "05fc5ab8079a49c6508316dd333bacbf56973731f6f137251b57f39ad3c69e10",
-      "bytes": 377428
+      "sha256": "92baac11146373e9713769ddfd36f65cf0a06406d091ad101f54634d987c2377",
+      "bytes": 378000
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -15656,8 +15656,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasKeyboardInteraction.ts",
-      "sha256": "b4e8b7a44151c17afb11eacc4014b884d092b8503901a3e1f0dadafa585507ad",
-      "bytes": 11461
+      "sha256": "ddb06e96e139818be8d6660527fa891ebb67710ca2c21ae69c880fe5035f16a6",
+      "bytes": 11620
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasPointerBoundary.ts",
@@ -17556,8 +17556,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "37b453c946e8a150574e499259b12510180e0afc1e683b37387735d4763f9f90",
-      "bytes": 270051
+      "sha256": "27fe45596a79d3ddf202d00f03ef614238ec7c5c3c0b0d8d161e4b359af40049",
+      "bytes": 271787
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -17661,8 +17661,8 @@
     },
     {
       "path": "src/ui/layout/menuBar/paletteDisabledReason.ts",
-      "sha256": "c9ddd77080cf7c44bef6802b520749bd9a1446f4715489b9d832d6c959efa021",
-      "bytes": 10723
+      "sha256": "423eacd91c51b07ec1a2196cc643b30d2550de1ac2c7e7d3b3d19e61d8a170f6",
+      "bytes": 10860
     },
     {
       "path": "src/ui/layout/menuBar/recentFilesCopy.ts",
