@@ -8,8 +8,8 @@ import {
   writeFolderFile,
 } from '@/lib/export/folderConflictWriter';
 import { exportFileNamePreview } from '@/lib/export/summary';
-import { exportTargetFileName } from '@/lib/export/workspace';
-import { planUniqueExportNames } from '@/lib/library/batchExportNames';
+import { exportTargetFileName, suggestedExportSuffix } from '@/lib/export/workspace';
+import { planUniqueExportNames, reserveExportFileName } from '@/lib/library/batchExportNames';
 import { photoshopDownloadName } from '@/lib/project/photoshop';
 
 function makeMemoryDirectory(initial: readonly (readonly [string, string | null])[], maxBytes = 255) {
@@ -50,34 +50,27 @@ function makeMemoryDirectory(initial: readonly (readonly [string, string | null]
 }
 
 describe('file name handling — uncovered edge cases and defects', () => {
-  it.fails('photoshopDownloadName strips an existing .psd or .psb extension instead of doubling it', () => {
-    // Defect: src/lib/project/photoshop.ts:285-287 appends `.psd` without stripping `.psd`/`.psb`,
-    // unlike openRasterDownloadName, projectFileNamePreview, and exportFileNamePreview.
+  it('photoshopDownloadName strips an existing .psd or .psb extension instead of doubling it', () => {
     expect(photoshopDownloadName({ name: 'portrait.psd' })).toBe('portrait.psd');
     expect(photoshopDownloadName({ name: 'banner.PSB' })).toBe('banner.psd');
+    expect(photoshopDownloadName({ name: 'layered.psd.psb' })).toBe('layered.psd');
+    expect(photoshopDownloadName({ name: '.psd' })).toBe('Untitled.psd');
   });
 
-  it.fails('exportTargetFileName agrees with exportFileNamePreview for double-extension names and preserves suffix text', () => {
-    // Defect: src/lib/export/workspace.ts:221-232 passes the stripped stem back into exportFileNamePreview,
-    // which strips a second extension ("photo.jpg.png" -> "photo.png" instead of "photo.jpg.png") and
-    // strips extensions from user suffixes ("-web.jpg" -> "-web").
+  it('exportTargetFileName agrees with exportFileNamePreview for double-extension names and preserves suffix text', () => {
     const singlePreview = exportFileNamePreview('photo.jpg.png', 'png').downloadName;
     expect(singlePreview).toBe('photo.jpg.png');
     expect(exportTargetFileName('photo.jpg.png', 'png', { scale: 1, suffix: '' }, 1)).toBe(singlePreview);
     expect(exportTargetFileName('photo', 'png', { scale: 1, suffix: '-web.jpg' }, 1)).toBe('photo-web.jpg.png');
   });
 
-  it.fails('exportFileNameDraft and canonicalExportFileName fall back to Untitled for extension-only names', () => {
-    // Defect: src/lib/export/encode.ts:161-166 strips the extension without falling back when the stem
-    // becomes empty, yielding hidden dotfiles ".jpg" and ".png".
+  it('exportFileNameDraft and canonicalExportFileName fall back to Untitled for extension-only names', () => {
     expect(exportFileNameDraft('.png', 'jpeg')).toBe('Untitled.jpg');
     expect(canonicalExportFileName('.png', 'png')).toBe('Untitled.png');
+    expect(canonicalExportFileName('  .PDF  ', 'pdf')).toBe('Untitled.pdf');
   });
 
-  it.fails('writeFolderFile keep-both keeps de-collided names within the 255-byte filesystem limit', async () => {
-    // Defect: src/lib/export/folderConflictWriter.ts:154-166 validates plannedName <= 255 bytes, then
-    // appends ` (2)` when occupied without trimming the stem or re-checking isValidFolderFileName,
-    // generating a 259-byte name that filesystems reject.
+  it('writeFolderFile keep-both keeps de-collided names within the 255-byte filesystem limit', async () => {
     const existing = `${'b'.repeat(251)}.jpg`;
     expect(isValidFolderFileName(existing)).toBe(true);
     const folder = makeMemoryDirectory([[existing, 'old']]);
@@ -92,16 +85,31 @@ describe('file name handling — uncovered edge cases and defects', () => {
     if (result.status === 'written') {
       expect(isValidFolderFileName(result.name)).toBe(true);
     }
+
+    // Multi-byte / surrogate-pair stems trim cleanly on code-point boundaries.
+    const emojiExisting = `${'🎨'.repeat(62)}abc.jpg`;
+    expect(isValidFolderFileName(emojiExisting)).toBe(true);
+    const emojiFolder = makeMemoryDirectory([[emojiExisting, 'old']]);
+    const emojiResult = await writeFolderFile(emojiFolder.directory, new File(['new'], emojiExisting), emojiExisting, {
+      policy: 'keep-both',
+      current: () => true,
+      names: new Set([folderNameKey(emojiExisting)]),
+      plannedNames: new Set([folderNameKey(emojiExisting)]),
+    });
+    expect(emojiResult.status).toBe('written');
+    if (emojiResult.status === 'written') {
+      expect(isValidFolderFileName(emojiResult.name)).toBe(true);
+      expect(emojiResult.name).toBe(`${'🎨'.repeat(61)} (2).jpg`);
+    }
   });
 
-  it.fails('planUniqueExportNames produces folder-valid names for titles with C1 control chars or >255 UTF-8 bytes', async () => {
-    // Defect: src/lib/library/batchExportNames.ts:16-39 does not strip C1 control characters (\u0080-\u009f)
-    // or cap UTF-8 byte length to 255 bytes, so writeFolderFile (folderConflictWriter.ts:43-55) refuses them
-    // with FolderConflictWriteError('invalid-name').
+  it('planUniqueExportNames produces folder-valid names for titles with C1 control chars or >255 UTF-8 bytes', async () => {
     const plan = planUniqueExportNames([
       { id: 'c1', title: 'Look \u0085 Name' },
       { id: 'long', title: 'é'.repeat(130) },
+      { id: 'long-dup', title: 'é'.repeat(130) },
     ], '.png');
+    expect(new Set(plan.map((entry) => folderNameKey(entry.fileName))).size).toBe(plan.length);
     for (const entry of plan) {
       expect(isValidFolderFileName(entry.fileName)).toBe(true);
       const folder = makeMemoryDirectory([]);
@@ -113,6 +121,21 @@ describe('file name handling — uncovered edge cases and defects', () => {
       });
       expect(result).toEqual({ status: 'written', name: entry.fileName });
     }
+  });
+
+  it('leaves names that already fit unchanged and trims only the file name of a folder-prefixed ZIP entry', () => {
+    const fitsLeaf = 'a'.repeat(240);
+    expect(reserveExportFileName(`Large/${fitsLeaf}`, '.png', new Set())).toBe(`Large/${fitsLeaf}.png`);
+    const used = new Set<string>();
+    expect(reserveExportFileName('Photo', '.png', used)).toBe('Photo.png');
+    expect(reserveExportFileName('Photo', '.png', used)).toBe('Photo (2).png');
+    // Only the file name is trimmed; the folder prefix stays whole.
+    expect(reserveExportFileName(`Large/${'a'.repeat(260)}`, '.png', new Set())).toBe(`Large/${'a'.repeat(251)}.png`);
+    expect(photoshopDownloadName({ name: 'photo ' })).toBe('photo_.psd');
+    expect(photoshopDownloadName({ name: '  Cover  ' })).toBe('Cover.psd');
+    expect(photoshopDownloadName({ name: 'cover.psd ' })).toBe('cover.psd');
+    expect(exportTargetFileName('photo', 'jpeg', { scale: 0.5, suffix: '' }, 2)).toBe(`photo${suggestedExportSuffix(0.5)}.jpg`);
+    expect(canonicalExportFileName('Holiday.jpeg', 'jpeg')).toBe('Holiday.jpg');
   });
 
   it('writeFolderFile rejects C1 control characters before touching the directory', async () => {

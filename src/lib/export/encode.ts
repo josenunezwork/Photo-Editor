@@ -159,7 +159,8 @@ export function stripExportExtension(name: string): string {
  * downloads. In particular, JPEG/TIFF use their conventional short forms.
  */
 export function canonicalExportFileName(name: string, format: ExportFormat): string {
-  return `${stripExportExtension(name)}.${exportExtension(format)}`;
+  const stem = stripExportExtension(name) || 'Untitled';
+  return `${stem}.${exportExtension(format)}`;
 }
 
 export function exportFileNameDraft(documentName: string, format: ExportFormat): string {

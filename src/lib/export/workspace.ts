@@ -2,6 +2,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
+import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { parseExportDeliveryPreset, type ExportDeliveryPreset } from './exportDeliveryPreset';
 import { clampExportScale, MAX_EXPORT_SCALE, MIN_EXPORT_SCALE } from './resolution';
 
@@ -229,7 +230,7 @@ export function exportTargetFileName(
   const stem = normalizedName.slice(0, -extension.length);
   const suffix = target.suffix.trim() || (targetCount > 1 ? suggestedExportSuffix(target.scale) : '');
 
-  return exportFileNamePreview(stem + suffix, format).downloadName;
+  return sanitizeFileName(stem + suffix) + extension;
 }
 
 export function createExportWorkspacePreset(

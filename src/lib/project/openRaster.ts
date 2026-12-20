@@ -1468,6 +1468,11 @@ function readXmlName(
   return name;
 }
 
+/** XML 1.0 `Char`: tab, line feed, carriage return and the non-surrogate code points except U+FFFE and U+FFFF. */
+function isValidXml10CodePoint(c: number): boolean {
+  return c === 0x09 || c === 0x0a || c === 0x0d || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
+}
+
 function decodeXmlEntities(value: string): string {
   return value.replace(/&([^;]+);/g, (_match: string, entity: string) => {
     if (entity === 'amp') return '&';
@@ -1476,13 +1481,13 @@ function decodeXmlEntities(value: string): string {
     if (entity === 'quot') return '"';
     if (entity === 'apos') return "'";
 
-    const numeric = entity.startsWith('#x')
+    const numeric = /^#x[0-9a-fA-F]+$/.test(entity)
       ? Number.parseInt(entity.slice(2), 16)
-      : entity.startsWith('#')
+      : /^#[0-9]+$/.test(entity)
         ? Number.parseInt(entity.slice(1), 10)
         : Number.NaN;
 
-    if (!Number.isInteger(numeric) || numeric < 0 || numeric > 0x10ffff || numeric >= 0xd800 && numeric <= 0xdfff) {
+    if (!Number.isSafeInteger(numeric) || !isValidXml10CodePoint(numeric)) {
       throw new Error(`Unsupported OpenRaster XML entity "&${entity};".`);
     }
 
