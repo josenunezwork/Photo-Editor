@@ -929,4 +929,22 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await undoKey(tile('a'));
     await reaches(id, [[null, null], [null, null], [null, null], [3, null]]);
   });
+
+  it('shows the undo notice inside the status band row without adding a sibling block above the grid', async () => {
+    const id = await open();
+    await press('a', '4');
+    await reaches(id, [[4, null], [null, null]]);
+    await undoKey();
+    const notice = await screen.findByText(SELECTION.marksUndone);
+    const band = document.querySelector<HTMLElement>('[data-catalogue-band]')!;
+    expect(band).not.toBeNull();
+    expect(band.contains(notice)).toBe(true);
+    expect(notice.getAttribute('aria-live')).toBe('polite');
+    expect(notice.getAttribute('aria-atomic')).toBe('true');
+    expect(notice.className).toContain('text-secondary');
+    expect(notice.className).toContain('truncate');
+    expect(notice.className).toContain('text-right');
+    // No duplicate or stray notice rendered outside the status band.
+    expect(screen.getAllByText(SELECTION.marksUndone)).toHaveLength(1);
+  });
 });

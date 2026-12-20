@@ -5,14 +5,14 @@ import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
-import { CatalogueBand, CatalogueBeforeButton, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
+import { CatalogueBand, CatalogueBeforeButton, CatalogueInlineNotice, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
 import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid,
   type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
 import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStageHidesCleanImport, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStageHidesCleanImport, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
@@ -542,7 +542,14 @@ function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; col
  * A project Ask result's one bar, in the band's seat across the top of the grid: what was made, Keep All (the ticked
  * drafts) and Discard, both the set's own handlers. Busy buttons refuse with aria-disabled, as the band's do.
  */
-function AskSetGridBar({ set, results, before }: { set: AskSetGridPublication; results: AskSetGridResults; before: CatalogueBefore | null }) {
+function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onNoticeDone }: {
+  set: AskSetGridPublication;
+  results: AskSetGridResults;
+  before: CatalogueBefore | null;
+  notice?: string | null;
+  noticeKey?: number;
+  onNoticeDone?: () => void;
+}) {
   const keeping = set.keepingAll;
   const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
     : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label);
@@ -553,6 +560,7 @@ function AskSetGridBar({ set, results, before }: { set: AskSetGridPublication; r
     className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
     data-ask-set-grid-bar="true">
     <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1 truncate" title={line}>{line}</p>
+    <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} />
     <span className="flex shrink-0 items-center gap-1">
       {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
       {set.preparing ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
@@ -2738,9 +2746,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ? { key: 'backup', ...projectSavedResult('backup', archive.receipt.includedCount, archive.receipt.filename) } : null,
   ].filter(result => result !== null);
   // One stage band in place of the stacked strips: import, waiting, last export and the export run.
-  // A finished export's receipt joins the status band's Details; removal, progress and mark notices stay on the page.
+  // A finished export's receipt joins the status band's Details; removal and progress stay on the page.
+  // Undo notices render inline in the status band itself, so they never pull an export receipt back onto the page.
   const exportResultInBand = selection.result?.operation.kind === 'export' && selection.removal === null
-    && selection.progress === null && !selection.markNotice;
+    && selection.progress === null;
   // Which of the running export's photos failed, so the band's track draws them warn (the band reads only counts from its words).
   const exportFailureTrail = useRef<ExportFailureTrail>(NO_EXPORT_FAILURES);
   exportFailureTrail.current = exportView ? advanceExportFailures(exportFailureTrail.current, exportView) : NO_EXPORT_FAILURES;
@@ -3211,7 +3220,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     };
   });
 
-  const selectionResults = selection.result !== null || selection.removal !== null || selection.progress !== null || Boolean(selection.markNotice)
+  const selectionResults = selection.result !== null || selection.removal !== null || selection.progress !== null
       ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
         exportProjectName={batchExport.view?.projectName}
         exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
@@ -3223,7 +3232,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} onStop={selection.stopRemoval}
         onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
-        notice={selection.markNotice} onUndoFocusLost={selection.focusPhotos}
+        onUndoFocusLost={selection.focusPhotos}
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
   // One tile, shared by the pinned row and the windowed grid.
   // A pinned tile sits outside the grid's roving focus, so each one is its own Tab stop.
@@ -3901,7 +3910,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div>
 
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} /> : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
+      {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
+        notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)} />
+        : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
+          notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)}
+          primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
           'this-run': runDetails ? <Suspense fallback={<div className="min-h-7" />}><RunSummary input={runDetails} /></Suspense> : null,
           remembered: remembered.active.length ? <Suspense fallback={<div className="min-h-7" />}><RememberedList
@@ -3980,6 +3993,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onQuickExport: runQuickExport,
           onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
         }} />}
+      {!(askSet && askResults) && !catalogueBandShown(stageModel) && selection.markNotice ? (
+        <CatalogueInlineNotice notice={selection.markNotice} noticeKey={selection.markNoticeId}
+          onDone={() => selection.clearMarkNotice(selection.markNoticeId)} srOnly />
+      ) : null}
 
       {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 text-[11px]" data-project-saved-result="true">
         {savedResults.map(result => <div key={result.key} className="flex flex-wrap items-center gap-2">

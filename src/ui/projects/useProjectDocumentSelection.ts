@@ -136,8 +136,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   }, []);
   const newestChange = useProjectChanges(projectId)[0];
   const undoable = resultChange !== null && newestChange === resultChange ? resultChange : null;
+  const markNoticeSeq = useRef(0);
   // `newest` is the change left on top by the undo: the notice goes once another change is saved.
-  const [markNotice, setMarkNotice] = useState<{ projectId: string; message: string; createdAt: number; newest: ProjectChange | null } | null>(null);
+  const [markNotice, setMarkNotice] = useState<{ id: number; projectId: string; message: string; createdAt: number; newest: ProjectChange | null } | null>(null);
 
   useLayoutEffect(() => {
     mounted.current = true;
@@ -150,7 +151,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       present = false;
       visitRef.current += 1;
       if (owner.current?.projectId === projectId) owner.current.active = false;
-      setResult(null); setProgress(null); setRemoval(null);
+      setResult(null); setProgress(null); setRemoval(null); setMarkNotice(null);
       setInspection({ projectId, open: false, visit: visitRef.current });
     };
     const unsubscribe = useLibraryStore.subscribe((next, previous) => {
@@ -366,7 +367,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const undoMarks = (asked?: ProjectChange): Promise<boolean> => {
     const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
     if (createdAt === undefined) return Promise.resolve(false);
-    const say = (message: string) => setMarkNotice({ projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
+    const say = (message: string) => setMarkNotice({ id: ++markNoticeSeq.current, projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
     if (projectTriageFlagging(projectId)) {
       say(PROJECT_DOCUMENT_SELECTION_COPY.undoWhileFlagging);
       return Promise.resolve(false);
@@ -440,6 +441,8 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     if (result.operation.kind === 'export') reviewExport?.(refs);
     else run(result.operation, refs);
   };
+  const activeMarkNotice = markNotice?.projectId === projectId && newestProjectChange(projectId, markNotice.createdAt) === markNotice.newest
+    ? markNotice : null;
   return {
     inspectionId, inspectionTriggerRef, inspecting,
     toggleInspection: () => {
@@ -569,7 +572,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     /** The shown result's change while it can be undone. */
     undoable,
     undoMarks,
-    markNotice: markNotice?.projectId === projectId && newestProjectChange(projectId, markNotice.createdAt) === markNotice.newest ? markNotice.message : null,
+    markNotice: activeMarkNotice?.message ?? null,
+    markNoticeId: activeMarkNotice?.id ?? 0,
+    /** Clears the current notice (or only the notice matching `id`, so an expired timer never wipes a newer one). */
+    clearMarkNotice: (id?: number) => setMarkNotice(current => (id === undefined || current?.id === id) ? null : current),
     removal: removal?.projectId === projectId ? removal : null,
     result: result?.projectId === projectId ? result : null,
     progress: progress?.projectId === projectId ? progress : null,
