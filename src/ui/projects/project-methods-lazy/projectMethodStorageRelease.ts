@@ -31,6 +31,7 @@ export function useProjectMethodStorageRelease(
   const [message, setMessage] = useState<string | null>(null);
   const [freedCount, setFreedCount] = useState(0);
   const mounted = useRef(true);
+  const pendingRef = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     if (!wanted) { setMeasured(null); return; }
@@ -40,13 +41,15 @@ export function useProjectMethodStorageRelease(
     return () => { active = false; };
   }, [database, projectId, wanted, measureKey, freedCount]);
   const onFree = useCallback(() => {
-    if (pending) return;
+    if (pendingRef.current || pending) return;
+    pendingRef.current = true;
     setPending(true);
     setMessage(null);
     Promise.resolve().then(() => database.releaseStoppedRunCandidates(projectId)).then(
       result => { if (mounted.current) setMessage(result.bytes > 0 ? COPY.freed(result.bytes) : null); },
       () => { if (mounted.current) setMessage(COPY.failed); },
     ).finally(() => {
+      pendingRef.current = false;
       if (!mounted.current) return;
       setPending(false);
       setFreedCount(count => count + 1);

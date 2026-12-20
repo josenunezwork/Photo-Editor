@@ -19,10 +19,7 @@ const HELD_A = 2 * 1024 ** 3;
 const HELD_B = 512 * 1024 ** 2;
 
 describe('useProjectMethodStorageRelease races and project switching', () => {
-  // DEFECT: projectMethodStorageRelease.ts:42-44 guards `onFree` with React state `if (pending) return;`
-  // instead of a ref. Calling `onFree` twice synchronously (e.g. a double-click before React re-renders)
-  // triggers two concurrent destructive `releaseStoppedRunCandidates` calls.
-  it.fails('prevents two rapid clicks on onFree from starting two concurrent releases', async () => {
+  it('prevents two rapid clicks on onFree from starting two concurrent releases', async () => {
     let resolveFree!: (value: { runs: number; results: number; bytes: number }) => void;
     const release = vi.fn(async (_projectId: string, options?: { readonly dryRun?: boolean }) => {
       if (options?.dryRun) return { runs: 1, results: 3, bytes: HELD_A };
