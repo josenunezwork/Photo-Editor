@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "31ed14b23038b151ad8cc58b54b39d46ff9b8925",
-  "editorRevision": "31ed14b23038b151ad8cc58b54b39d46ff9b8925",
+  "qualifiedBase": "4017dbf8e300c1513224d380acab056dfe371a87",
+  "editorRevision": "4017dbf8e300c1513224d380acab056dfe371a87",
   "files": [
     {
       "path": "index.html",
@@ -3206,8 +3206,8 @@
     },
     {
       "path": "src/engine/gl/gradientFill.ts",
-      "sha256": "fcbb9cd476d253f90387c4c3944173ab52ef4b7c81f5f2f84796ef6aaad9e797",
-      "bytes": 8727
+      "sha256": "b94169b5113c3ec348564216257957ec3563cf7427c2a460bd8f3970791bc82e",
+      "bytes": 9036
     },
     {
       "path": "src/engine/gl/gradientFillShape.ts",
@@ -12041,8 +12041,8 @@
     },
     {
       "path": "src/tools/paint/gradientRamp.ts",
-      "sha256": "c561eb76df37fd161dac6b3343da3c7d7627701c1e62b988646791021f8b1e27",
-      "bytes": 4495
+      "sha256": "61cae751ee9cf4c9ae5fc1b93c6125ac4591ae3dcef7e6875a624579fdc871c8",
+      "bytes": 4980
     },
     {
       "path": "src/tools/paint/heal.ts",
