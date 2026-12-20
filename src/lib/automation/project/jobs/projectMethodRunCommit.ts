@@ -68,6 +68,7 @@ export function createProjectMethodRunCommitter(input: {
 }) {
   const { parsed: { scope }, job, fence, database, photoSetDigest, guard, signal, contextNotes } = input;
   let markCheckError = input.markCheckError;
+  let storageExhaustedReason = null as string | null;
   let stopped = false;
   let hold = null as ProjectMethodStorageHold | null;
   let firstReady = false;
@@ -102,6 +103,7 @@ export function createProjectMethodRunCommitter(input: {
     get stopped() { return stopped; },
     get hold() { return hold; },
     get markCheckError() { return markCheckError; },
+    get storageExhaustedReason() { return storageExhaustedReason; },
     honorControl,
 
     /** A photo whose driver failed twice: its own outcome, and counted toward the run's consecutive-failure rule. */
@@ -155,18 +157,29 @@ export function createProjectMethodRunCommitter(input: {
           throw error;
         }
         if (result.status === 'storage-full') {
-          const current = (await database.load(job.id)).job;
-          const ownBytes = current?.batchSummary?.candidateStorageBytes;
-          // A pause helps only when removing other runs' results would make room. A run that has filled the
-          // limit with its own results, or a result too large for it, would be refused again on every Resume,
-          // so that photo is skipped and the run finishes reviewable.
-          if (result.heldByOtherJobs > 0 && ownBytes !== undefined
-            && ownBytes + result.neededBytes <= PREPARED_RESULTS_LIMIT_BYTES) {
-            await holdForStorage({ kind: 'storage-full', ordinal, reason: COPY.storageLimit(result.heldByOtherJobs),
-              heldByOtherJobs: result.heldByOtherJobs, neededBytes: result.neededBytes }, current);
+          const reason = COPY.storageLimit(result.heldByOtherJobs);
+          let ownLimitExhausted = result.heldByOtherJobs === 0 && result.neededBytes < PREPARED_RESULTS_LIMIT_BYTES;
+          if (result.heldByOtherJobs > 0) {
+            const current = (await database.load(job.id)).job;
+            const ownBytes = current?.batchSummary?.candidateStorageBytes;
+            // A pause helps only when removing other runs' results would make room. A run that has filled the
+            // limit with its own results, or a result too large for it, would be refused again on every Resume,
+            // so that photo is skipped and the run finishes reviewable.
+            if (ownBytes !== undefined && ownBytes + result.neededBytes <= PREPARED_RESULTS_LIMIT_BYTES) {
+              await holdForStorage({ kind: 'storage-full', ordinal, reason,
+                heldByOtherJobs: result.heldByOtherJobs, neededBytes: result.neededBytes }, current);
+              return false;
+            }
+            ownLimitExhausted = result.neededBytes < PREPARED_RESULTS_LIMIT_BYTES
+              && ownBytes !== undefined && ownBytes + result.neededBytes > PREPARED_RESULTS_LIMIT_BYTES;
+          }
+          // Latch before the skip write so look-ahead workers do not start preparing later photos while this skips;
+          // clear it if a waiting control beats the skip so the stopped run stays pending at this ordinal.
+          if (ownLimitExhausted) storageExhaustedReason = reason;
+          if (!await accept(await skip(ordinal, reason))) {
+            storageExhaustedReason = null;
             return false;
           }
-          if (!await accept(await skip(ordinal, COPY.storageLimit(result.heldByOtherJobs)))) return false;
         } else if (result.status === 'invalid-transition') {
           if (!await accept(await skip(ordinal, COPY.storageRefused))) return false;
         } else {
@@ -187,6 +200,23 @@ export function createProjectMethodRunCommitter(input: {
         signal?.throwIfAborted();
         await guard.checkpoint?.(); guard.assertActive();
         if (!await accept(await skip(ordinal, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON))) return false;
+        onProgress?.();
+      }
+      return true;
+    },
+
+    /**
+     * After this run's own results fill the prepared-results limit, every photo from `from` on is skipped with the
+     * same storage-limit reason without preparing it. False when a control was honoured on the way, and then `stopped`
+     * says so.
+     */
+    async skipAfterStorageExhausted(from: number, onProgress?: () => void): Promise<boolean> {
+      const reason = storageExhaustedReason;
+      if (reason === null) return true;
+      for (let ordinal = from; ordinal < scope.targets.length; ordinal++) {
+        signal?.throwIfAborted();
+        await guard.checkpoint?.(); guard.assertActive();
+        if (!await accept(await skip(ordinal, reason))) return false;
         onProgress?.();
       }
       return true;

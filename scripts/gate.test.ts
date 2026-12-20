@@ -300,7 +300,7 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
   // The desktop step is red without installed dependencies; a fixture has them unless a case says otherwise.
   if (options.desktopDeps !== false) mkdirSync(resolve(root, 'desktop/node_modules'), { recursive: true });
-  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
+  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/contractLinks.json', 'scripts/gate/contractLinks.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
   for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
   if (options.requiredNode) {
     const runtimePath = resolve(root, 'scripts/featureProjects/workingSet/entry-runtime.json');
@@ -561,6 +561,12 @@ describe('related unit planning', () => {
     expect(selectUnitFiles([], all)).toHaveLength(UNIT_GUARDS.length);
     expect(() => selectUnitFiles([], all.slice(1))).toThrow('Missing required unit guard');
   });
+  it('adds contract-linked scanners matching changed files, including .test.tsx edits', () => {
+    const extraScanner = 'src/test/nodeRunnerGlProbe.contract.test.ts';
+    const allWithContract = [...all, extraScanner];
+    expect(selectUnitFiles([], allWithContract, ['src/ui/dialogs/dialogParts.test.tsx'])).toContain(extraScanner);
+    expect(selectUnitFiles([], allWithContract, ['docs/README.md'])).not.toContain(extraScanner);
+  });
   it('falls back for full, infrastructure, unknown and broad changes but keeps bounded source edits related', () => {
     expect(unitFallback({}, ['src/ordinary.ts'])).toBeNull();
     expect(unitFallback({}, Array.from({ length: MAX_CHANGED_FILES }, (_, i) => `src/${i}.ts`))).toBeNull();
@@ -610,6 +616,15 @@ it('pins mandatory safety families independently of the production table', () =>
     'scripts/source-closure.test.ts',
     'src/lib/automation/recipe/recipes.surfacePin.test.ts',
     'src/state/editorStore.publicSurface.test.ts',
+    'src/ui/displayNumber.contract.test.ts',
+    'src/ui/dialogs/dialogTitles.contract.test.ts',
+    'src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts',
+    'src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts',
+    'src/ui/automation/agentRun/creative/partner/askSetEffects.test.ts',
+    'src/engine/canvas2dBoundary.contract.test.ts',
+    'src/lib/platform/host/platformSeam.contract.test.ts',
+    'src/ui/projects/projectDocumentCommitRoutes.test.ts',
+    'src/lib/automation/generalImage/methodLocalCatalogClosure.test.ts',
   ]));
   for (const [guard] of UNIT_GUARDS) {
     expect(classifyUnitTest(guard), guard).toBe('editor-unit');

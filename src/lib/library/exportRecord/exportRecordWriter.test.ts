@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { describe, expect, it, vi } from 'vitest';
 
+import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { EXPORT_EVENT_RULES } from '@/lib/automation/project/record/exportEvents';
-import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
+import { createProjectRecordDb, type ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
+import type { RecordEventType } from '@/lib/automation/project/record/recordEvents';
 import type { PhotoLatestV1 } from '@/lib/automation/project/record/recordStores';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { SettledExportResult } from './exportAccount';
@@ -157,6 +160,80 @@ describe('writeExportRecord', () => {
     });
     expect(rows.every(valid)).toBe(true);
   });
+
+  it('batches single- and multi-preset export rows in transactions of at most 250 against the real record store', async () => {
+    const database = new AutomationJobsDatabase({ databaseName: 'export-writer-batch-1', indexedDb: new IDBFactory() });
+    await database.list();
+    let txCount = 0;
+    const record = createProjectRecordDb({
+      transactProjectRecord: (stores, mode, work) => {
+        txCount += 1;
+        return database.transactProjectRecord(stores, mode, work);
+      },
+    }, { now: () => 50, keyRange: IDBKeyRange });
+
+    const ids = Array.from({ length: 300 }, (_, i) => `p${i}`);
+    await writeExportRecord(input({
+      port: async () => record, projectPhotoIds: ids, askedIds: ids, tee: teeOf(ids.map(teeFile)), result: result({ summary: { total: 300, succeeded: 300, failed: [] } }),
+    }));
+    // 300 exported rows -> 2 batch transactions (250 + 50), plus 1 export-finished transaction = 3 total.
+    expect(txCount).toBe(3);
+    const exported = (await record.readEventsOfType(PROJECT, 'exported' as RecordEventType)).rows;
+    const finished = (await record.readEventsOfType(PROJECT, 'export-finished' as RecordEventType)).rows;
+    expect(exported).toHaveLength(300);
+    expect(exported.map(r => r.seq)).toEqual(Array.from({ length: 300 }, (_, i) => i + 1));
+    expect(finished).toHaveLength(1);
+    expect(finished[0]!.seq).toBe(301);
+
+    // Multi-preset: 2 presets x 150 photos = 300 exported rows across 2 batch transactions + 1 export-finished = 3.
+    const multiIds = Array.from({ length: 150 }, (_, i) => `m${i}`);
+    const multiFiles = (prefix: string) => multiIds.map(id => ({ photoId: id, fileName: `${prefix}/${id}.jpg`, fileDigest: H('b'), fileByteLength: 5 }));
+    const multiResult = result({
+      summary: { total: 150, succeeded: 150, failed: [] },
+      delivery: { kind: 'folder', written: multiIds, skipped: [] },
+    });
+    txCount = 0;
+    await writeMultiPresetExportRecord({
+      port: async () => record, project: PROJECT, receiptId: 'receipt-multi-batch', destination: 'folder', outcome: 'completed',
+      projectPhotoIds: multiIds, askedIds: multiIds, mergedResult: multiResult, deliveredIds: new Set(multiIds),
+      parts: [
+        { tee: teeOf(multiFiles('Large')), result: multiResult },
+        { tee: teeOf(multiFiles('Thumb')), result: multiResult },
+      ],
+      contentKeys: Promise.resolve(new Map()),
+    });
+    expect(txCount).toBe(3);
+    const allExported = (await record.readEventsOfType(PROJECT, 'exported' as RecordEventType)).rows;
+    expect(allExported).toHaveLength(600);
+    expect((await record.readEventsOfType(PROJECT, 'export-finished' as RecordEventType)).rows).toHaveLength(2);
+  });
+
+  it('falls back per row when a batch write refuses one row, keeping valid rows and counting unhashed accurately', async () => {
+    const rows: Record<string, unknown>[] = [];
+    let batchCalls = 0;
+    const port: ExportRecordPort = {
+      appendEvent: async event => {
+        const row = event as Record<string, unknown>;
+        if (row.refId === 'b') return { ok: false };
+        rows.push(row);
+        return { ok: true };
+      },
+      appendEvents: async events => {
+        batchCalls += 1;
+        const list = events as readonly Record<string, unknown>[];
+        if (list.some(row => row.refId === 'b')) return { ok: false };
+        rows.push(...list);
+        return { ok: true };
+      },
+    };
+    await writeExportRecord(input({
+      port: async () => port, tee: teeOf([teeFile('a'), teeFile('b'), teeFile('c')]),
+      result: result({ delivery: { kind: 'folder', written: ['a', 'b', 'c'], skipped: [] } }),
+    }));
+    expect(batchCalls).toBe(1);
+    expect(rows.map(row => row.refId)).toEqual(['a', 'c', null]);
+    expect(rows.at(-1)).toMatchObject({ written: 3, unhashed: 1 });
+  });
 });
 
 describe('file names', () => {
@@ -204,5 +281,33 @@ describe('content keys', () => {
   it('gives null to every photo when any row is unreadable, and the default gives null throughout', async () => {
     expect([...(await reader([latest('one', H('1'))], 1)(PROJECT, [photo('one')])).values()]).toEqual([null]);
     expect([...(await NO_EXPORT_CONTENT_KEYS(PROJECT, [photo('a'), photo('b')])).values()]).toEqual([null, null]);
+  });
+
+  it('stops before reading or hashing when its AbortSignal is aborted', async () => {
+    const readPhotoLatest = vi.fn(async () => ({ rows: [latest('one', H('1'))], unreadable: 0, truncated: false }));
+    const keysFn = exportContentKeysFromRecord(async () => ({ readPhotoLatest }) as unknown as Pick<ProjectRecordDb, 'readPhotoLatest'>);
+    const alreadyAborted = new AbortController();
+    alreadyAborted.abort();
+    const res1 = await keysFn(PROJECT, [photo('one')], alreadyAborted.signal);
+    expect(readPhotoLatest).not.toHaveBeenCalled();
+    expect(res1.get('one')).toBeNull();
+
+    // Abort while readPhotoLatest is in flight: must not hash after it resolves.
+    const midAbort = new AbortController();
+    let resolveLatest = null as ((v: { rows: PhotoLatestV1[]; unreadable: number; truncated: boolean }) => void) | null;
+    const slowLatest = vi.fn(() => new Promise<{ rows: PhotoLatestV1[]; unreadable: number; truncated: boolean }>(resolve => { resolveLatest = resolve; }));
+    const slowKeys = exportContentKeysFromRecord(async () => ({ readPhotoLatest: slowLatest }) as unknown as Pick<ProjectRecordDb, 'readPhotoLatest'>);
+    const digestSpy = vi.spyOn(crypto.subtle, 'digest');
+    try {
+      const pending = slowKeys(PROJECT, [photo('one')], midAbort.signal);
+      await vi.waitFor(() => expect(resolveLatest).not.toBeNull());
+      midAbort.abort();
+      resolveLatest!({ rows: [latest('one', H('1'))], unreadable: 0, truncated: false });
+      const res2 = await pending;
+      expect(res2.get('one')).toBeNull();
+      expect(digestSpy).not.toHaveBeenCalled();
+    } finally {
+      digestSpy.mockRestore();
+    }
   });
 });

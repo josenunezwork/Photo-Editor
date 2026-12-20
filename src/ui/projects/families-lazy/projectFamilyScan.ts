@@ -20,7 +20,8 @@ import { extractProductShape, type ScannedProductShape } from './productFamilySh
 
 const MAX_SHAPE_EDGE = 192;
 const SCAN_BATCH_SIZE = 8;
-const MAX_CACHED_SHAPES = 1024;
+const MAX_CACHED_SHAPES = 5120;
+const PROGRESS_INTERVAL_MS = 250;
 
 const shapeCache = new Map<string, ScannedProductShape>();
 
@@ -30,7 +31,7 @@ export function cachedProductShape(thumbnail: string | null | undefined): Scanne
 }
 
 function rememberShape(key: string, value: ScannedProductShape): ScannedProductShape {
-  if (shapeCache.size >= MAX_CACHED_SHAPES) {
+  if (!shapeCache.has(key) && shapeCache.size >= MAX_CACHED_SHAPES) {
     const oldest = shapeCache.keys().next().value;
     if (oldest !== undefined) shapeCache.delete(oldest);
   }
@@ -129,8 +130,11 @@ export async function scanProjectFamilyShapes(
 
   const total = documents.length;
   let done = total - pending.length;
-  onProgress?.(new Map(result), done, total);
+  if (onProgress) onProgress(new Map(result), done, total);
   if (pending.length === 0) return result;
+
+  // Throttle intermediate updates to ~4/s so large scans do not regroup all photos on every 8-item batch.
+  let lastProgressAt = performance.now();
 
   for (let start = 0; start < pending.length; start += SCAN_BATCH_SIZE) {
     await pauseUntilIdle(signal);
@@ -152,7 +156,13 @@ export async function scanProjectFamilyShapes(
       result.set(entry.id, entry.shape);
     }
     done += batch.length;
-    onProgress?.(new Map(result), done, total);
+    if (onProgress) {
+      const now = performance.now();
+      if (done >= total || now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
+        lastProgressAt = now;
+        onProgress(new Map(result), done, total);
+      }
+    }
   }
 
   return result;

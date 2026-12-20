@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
-  EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoCameraOptions,
-  projectPhotoDateError, projectPhotoHitNeedsReset, projectPhotoQueryActive, type ProjectPhotoQuery,
+  EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, matchPhotosFromList, parseProjectPhotoSearchTokens,
+  projectPhotoCameraOptions, projectPhotoDateError, projectPhotoHitNeedsReset, projectPhotoQueryActive,
+  type ProjectPhotoQuery,
 } from './projectPhotoQueryModel';
 import { projectPhotoFilterSummary } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
@@ -234,5 +235,67 @@ describe('changed-since-export photo filter', () => {
     expect(projectPhotoHitNeedsReset(refs, narrowed, 'b', states, undefined, new Set(['b']))).toBe(false);
     expect(projectPhotoHitNeedsReset(refs, narrowed, 'a', states, undefined, new Set(['b']))).toBe(true);
     expect(projectPhotoHitNeedsReset(refs, narrowed, 'b', states)).toBe(true);
+  });
+});
+
+describe('multi-token search and list matching', () => {
+  const lockerA = ref('img-01', {
+    title: 'photo-001.jpg',
+    flag: 'pick',
+    product: { sku: '3700', handle: 'locker-3700', title: 'Single Tier Locker' },
+  });
+  const lockerB = ref('img-02', {
+    title: 'photo-002.jpg',
+    product: { sku: '3700', handle: 'locker-3700', title: 'Single Tier Locker' },
+  });
+  const lockerLong = ref('img-03', {
+    title: 'photo-003.jpg',
+    product: { sku: '37001', handle: 'locker-37001', title: 'Double Tier Locker' },
+  });
+  const mailbox = ref('img-04', {
+    title: 'MB-3705D',
+    product: { sku: 'MB-3705D', handle: 'vertical-mailbox', title: 'Surface Mounted Mailbox' },
+  });
+  const bench = ref('img-05', { title: 'bench-oak-shot.png' });
+  const all = [lockerA, lockerB, lockerLong, mailbox, bench];
+
+  it('splits queries on comma, tab, or newline and matches any token while preserving spaces inside tokens', () => {
+    expect(parseProjectPhotoSearchTokens(' 37001, vertical-mailbox\tbench-oak\nSingle Tier ')).toEqual([
+      '37001', 'vertical-mailbox', 'bench-oak', 'single tier',
+    ]);
+    expect(parseProjectPhotoSearchTokens(' , \t \n ')).toEqual([]);
+
+    expect(filterProjectPhotos(all, query({ title: '37001, vertical-mailbox' }))).toEqual([lockerLong, mailbox]);
+    expect(filterProjectPhotos(all, query({ title: 'bench-oak\tSingle Tier' }))).toEqual([lockerA, lockerB, bench]);
+    expect(filterProjectPhotos(all, query({ title: '37001\nbench-oak\n' }))).toEqual([lockerLong, bench]);
+    expect(filterProjectPhotos(all, query({ title: '37001, vertical-mailbox', flag: 'pick' }))).toEqual([]);
+    expect(filterProjectPhotos(all, query({ title: 'Single Tier, vertical-mailbox', flag: 'pick' }))).toEqual([lockerA]);
+    // Delimiter-only queries produce no tokens and do not wipe out the grid.
+    expect(filterProjectPhotos(all, query({ title: ',,,\t' }))).toEqual(all);
+    expect(projectPhotoHitNeedsReset(all, query({ title: '37001, vertical-mailbox' }), 'img-04')).toBe(false);
+    expect(projectPhotoHitNeedsReset(all, query({ title: '37001, vertical-mailbox' }), 'img-05')).toBe(true);
+  });
+
+  it('matches pasted lists by exact SKU, handle, title, or stem first, falls back to substring, and reports unmatched entries', () => {
+    const result = matchPhotosFromList(all, [
+      '3700',
+      'MB-3705D.jpg',
+      'bench-oak-shot',
+      'MISSING-SKU-1',
+      '3700',
+      'missing-sku-1',
+      'Double Tier',
+    ].join('\n'));
+    // Exact "3700" matches both angles of SKU 3700 without pulling in 37001; "Double Tier" falls back to substring.
+    expect(result.matchedIds).toEqual(['img-01', 'img-02', 'img-03', 'img-04', 'img-05']);
+    expect(result.unmatched).toEqual(['MISSING-SKU-1']);
+    expect(result.entryCount).toBe(5);
+
+    const exactOnly = matchPhotosFromList(all, '3700, NO-SUCH-ITEM');
+    expect(exactOnly.matchedIds).toEqual(['img-01', 'img-02']);
+    expect(exactOnly.unmatched).toEqual(['NO-SUCH-ITEM']);
+    expect(exactOnly.entryCount).toBe(2);
+
+    expect(matchPhotosFromList(all, '  , \n \t ')).toEqual({ matchedIds: [], unmatched: [], entryCount: 0 });
   });
 });

@@ -109,4 +109,47 @@ describe('photo rename busy controls', () => {
     expect(renameProjectPhotos).toHaveBeenCalledTimes(1);
     expect(undo.getAttribute('aria-disabled')).toBeNull();
   });
+
+  it('preserves product metadata for {sku}, {handle}, {title}, and {nnnn} previews and disables save if any target is empty', async () => {
+    const user = userEvent.setup();
+    const docs: LibraryDocumentRef[] = [
+      { ...ref, id: 'doc-1', title: 'shot-a', product: { sku: 'SKU-01', handle: 'locker-gray' } },
+      { ...ref, id: 'doc-2', title: 'shot-b' },
+    ];
+    const project: LibraryProject = { ...makeProject(), documents: docs };
+    function MultiHost() {
+      const rename = useProjectPhotoRename(project, () => ({ finish: () => undefined, current: () => true }), undoChange, () => undefined);
+      return <TooltipProvider>
+        <button type="button" onClick={() => rename.begin(docs)}>Begin Multi</button>
+        {rename.dialog}
+      </TooltipProvider>;
+    }
+    render(<MultiHost />);
+    await user.click(screen.getByRole('button', { name: 'Begin Multi' }));
+    const input = await screen.findByRole('textbox', { name: COPY.pattern });
+
+    // Pattern using only {sku} leaves doc-2 empty, disabling Rename and showing guidance.
+    // In user-event v14, "{{" escapes a literal "{" while "}" is already literal.
+    await user.clear(input);
+    await user.type(input, '{{sku}');
+    expect((input as HTMLInputElement).value).toBe('{sku}');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.save }).disabled).toBe(true);
+    expect(document.querySelector('[data-photo-rename-empty-hint="true"]')?.textContent).toContain('empty name');
+
+    // Pattern combining tokens previews expanded values and submits them.
+    await user.clear(input);
+    await user.type(input, '{{sku}-{{title}-{{nnnn}');
+    expect((input as HTMLInputElement).value).toBe('{sku}-{title}-{nnnn}');
+    expect(screen.getByText('SKU-01-shot-a-0001')).toBeTruthy();
+    expect(screen.getByText('-shot-b-0002')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: COPY.save }));
+    expect(renameProjectPhotos).toHaveBeenCalledWith({
+      projectId: project.id,
+      createdAt: project.createdAt,
+      changes: [
+        { id: 'doc-1', before: 'shot-a', after: 'SKU-01-shot-a-0001' },
+        { id: 'doc-2', before: 'shot-b', after: '-shot-b-0002' },
+      ],
+    });
+  });
 });

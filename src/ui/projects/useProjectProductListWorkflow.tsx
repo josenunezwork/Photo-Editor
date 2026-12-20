@@ -26,6 +26,7 @@ export function useProjectProductListWorkflow(
   reserveWork: () => { current: () => boolean; finish: () => void } | null,
   onUndo: (change: ProductListSaveReceipt) => void,
   onUndoFocusLost: () => void,
+  onSelectUnmatched?: (photoIds: readonly string[]) => void,
 ) {
   const [openForProjectId, setOpenForProjectId] = useState<string | null>(null);
   const [savedState, setSavedState] = useState<{
@@ -66,6 +67,7 @@ export function useProjectProductListWorkflow(
           onClose={() => setOpenForProjectId(null)}
           onLoadClose={() => setOpenForProjectId(null)}
           onSaved={receipt => setSavedState({ projectId: project.id, receipt })}
+          onSelectUnmatched={onSelectUnmatched}
           open={true}
           project={project}
           reserveWork={reserveWork}

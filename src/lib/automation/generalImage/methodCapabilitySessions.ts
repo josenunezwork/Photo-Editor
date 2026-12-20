@@ -14,6 +14,7 @@ import {
 const CAPABILITY_MAX_INPUT_PIXELS = 64_000_000;
 
 export const CAPABILITY_SET_EDGE = 256;
+export const CAPABILITY_SET_READ_CONCURRENCY = 3;
 export const MAX_CAPABILITY_SET_TILES = Math.floor(
   CAPABILITY_MAX_INPUT_PIXELS / (CAPABILITY_SET_EDGE * CAPABILITY_SET_EDGE),
 );
@@ -87,18 +88,52 @@ export async function buildCapabilitySetRasters<T>(
     : Array.from({ length: MAX_CAPABILITY_SET_TILES }, (_, i) =>
         items[Math.floor((i * (items.length - 1)) / (MAX_CAPABILITY_SET_TILES - 1))]!,
       );
-  const tiles: Uint8Array[] = [];
-  for (const item of sampled) {
-    assertActive?.();
+  assertActive?.();
+  // Read at most CAPABILITY_SET_READ_CONCURRENCY full-resolution rasters at once and store
+  // each 256x256 tile by its sampled index so out-of-order reads cannot permute the tile stack.
+  const slots = new Array<Uint8Array | null>(sampled.length).fill(null);
+  let nextIndex = 0;
+  let aborted = false;
+  const checkActive = () => {
     try {
-      const raster = await readRaster(item);
       assertActive?.();
-      if (raster) {
-        tiles.push(downsampleCapabilitySetTile(raster.width, raster.height, raster.rgba));
-      }
-    } catch {
-      assertActive?.();
+    } catch (error) {
+      aborted = true;
+      throw error;
     }
+  };
+  const workerCount = Math.min(CAPABILITY_SET_READ_CONCURRENCY, sampled.length);
+  const runWorker = async (): Promise<void> => {
+    while (!aborted) {
+      const idx = nextIndex;
+      if (idx >= sampled.length) return;
+      nextIndex += 1;
+      checkActive();
+      let raster: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null = null;
+      try {
+        raster = await readRaster(sampled[idx]!);
+      } catch {
+        if (aborted) return;
+        checkActive();
+        continue;
+      }
+      if (aborted) return;
+      checkActive();
+      if (raster) {
+        try {
+          slots[idx] = downsampleCapabilitySetTile(raster.width, raster.height, raster.rgba);
+        } catch {
+          if (aborted) return;
+          checkActive();
+        }
+        raster = null;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  const tiles: Uint8Array[] = [];
+  for (const tile of slots) {
+    if (tile) tiles.push(tile);
   }
   return packCapabilitySetRasters(tiles);
 }

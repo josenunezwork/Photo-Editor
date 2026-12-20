@@ -524,12 +524,25 @@ export const DESKTOP_CHANNELS = Object.freeze({
   },
   'folders.entries': {
     section: 'folders',
-    request: (input: unknown): { readonly grantId: string; readonly maxDepth: number; readonly maxFiles: number } | undefined => (
-      hasExactKeys(input, ['grantId', 'maxDepth', 'maxFiles']) && isGrantId(input.grantId)
-        && isCount(input.maxDepth, DESKTOP_MAX_DEPTH) && isPositiveCount(input.maxFiles, DESKTOP_MAX_FILES)
-        ? { grantId: input.grantId, maxDepth: input.maxDepth, maxFiles: input.maxFiles }
-        : undefined
-    ),
+    // Optional `exclude`: a safe relative path (such as a watched folder's output subfolder) that
+    // is neither walked nor counted against `maxFiles`.
+    request: (input: unknown): {
+      readonly grantId: string;
+      readonly maxDepth: number;
+      readonly maxFiles: number;
+      readonly exclude?: string;
+    } | undefined => {
+      if (!hasExactKeys(input, ['grantId', 'maxDepth', 'maxFiles'], ['exclude'])) return undefined;
+      if (!isGrantId(input.grantId) || !isCount(input.maxDepth, DESKTOP_MAX_DEPTH) || !isPositiveCount(input.maxFiles, DESKTOP_MAX_FILES)) {
+        return undefined;
+      }
+      if (!Object.prototype.hasOwnProperty.call(input, 'exclude')) {
+        return { grantId: input.grantId, maxDepth: input.maxDepth, maxFiles: input.maxFiles };
+      }
+      return isSafeRelativePath(input.exclude)
+        ? { grantId: input.grantId, maxDepth: input.maxDepth, maxFiles: input.maxFiles, exclude: input.exclude }
+        : undefined;
+    },
     response: (input: unknown): readonly DesktopFolderEntry[] | undefined => (
       arrayOf(input, DESKTOP_MAX_FILES, isEntry)
         ? input.map(entry => ({ path: entry.path, kind: entry.kind, size: entry.size, modified: entry.modified }))

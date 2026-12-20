@@ -44,6 +44,7 @@ export interface ProjectRecordDb {
   readOrCreateInstallId(): Promise<RecordWrite<string>>;
 
   appendEvent(event: NewRecordEvent): Promise<RecordWrite<RecordEventV1>>;
+  appendEvents(events: readonly NewRecordEvent[]): Promise<RecordWrite<readonly RecordEventV1[]>>;
   readEvents(project: ProjectKeyV1, options?: ReadOptions): Promise<RecordRead<RecordEventV1>>;
   readEventsOfType(project: ProjectKeyV1, type: RecordEventType, options?: ReadOptions): Promise<RecordRead<RecordEventV1>>;
   readEventsOfPhoto(project: ProjectKeyV1, refId: string, options?: ReadOptions): Promise<RecordRead<RecordEventV1>>;
@@ -84,6 +85,8 @@ const META = 'recordMeta' as const satisfies AutomationProjectRecordStoreName;
 /** Byte caps per store (section 5 of the ADR draft). */
 const CAP = { record: MAX_RECORD_EVENT_BYTES, fixes: 4_096, features: 2_048, latest: 4_096, evidence: 32_768, bindings: 98_304, meta: 512 } as const;
 const MAX_READ = 10_000;
+/** Most events one `appendEvents` call takes; each call is one readwrite transaction, kept short. */
+export const MAX_APPEND_EVENTS_BATCH = 250;
 const INSTALL_KEY = 'install';
 
 class Refused extends Error {
@@ -135,19 +138,37 @@ export function createProjectRecordDb(port: ProjectRecordDbPort, options: Projec
     return row.installId;
   }
 
-  async function appendIn(tx: IDBTransaction, event: NewRecordEvent): Promise<RecordEventV1> {
+  async function appendManyIn(tx: IDBTransaction, events: readonly NewRecordEvent[]): Promise<RecordEventV1[]> {
+    if (events.length === 0) return [];
     const installId = await installIdIn(tx);
     const store = tx.objectStore(RECORD);
-    // `seq` comes from the key, never from a decoded value, so appends continue past an unreadable row.
-    const cursor = await ask(store.openKeyCursor(projectRange(event), 'prev'));
-    const last = cursor ? (cursor.primaryKey as readonly unknown[])[2] : 0;
-    if (typeof last !== 'number' || !Number.isSafeInteger(last)) throw new Refused('unreadable-row');
-    if (last >= MAX_PROJECT_RECORD_EVENTS) throw new Refused('record-full');
-    const row = { v: 1, ...event, seq: last + 1, at: options.now(), installId };
-    check(row, decodeRecordEvent, CAP.record);
+    const lastByProject = new Map<string, number>();
+    const prepared: { readonly raw: Record<string, unknown>; readonly decoded: RecordEventV1 }[] = [];
+    for (const event of events) {
+      const key = `${event.projectCreatedAt}:${event.projectId}`;
+      let last = lastByProject.get(key);
+      if (last === undefined) {
+        // `seq` comes from the key, never from a decoded value, so appends continue past an unreadable row.
+        const cursor = await ask(store.openKeyCursor(projectRange(event), 'prev'));
+        const existing = cursor ? (cursor.primaryKey as readonly unknown[])[2] : 0;
+        if (typeof existing !== 'number' || !Number.isSafeInteger(existing)) throw new Refused('unreadable-row');
+        last = existing;
+      }
+      if (last >= MAX_PROJECT_RECORD_EVENTS) throw new Refused('record-full');
+      const next = last + 1;
+      const row = { v: 1, ...event, seq: next, at: options.now(), installId };
+      check(row, decodeRecordEvent, CAP.record);
+      lastByProject.set(key, next);
+      prepared.push({ raw: row, decoded: decodeRecordEvent(row)! });
+    }
     // `add`, never `put`: a key that exists aborts the transaction instead of replacing a recorded event.
-    await ask(store.add(row));
-    return decodeRecordEvent(row)!;
+    await Promise.all(prepared.map(entry => ask(store.add(entry.raw))));
+    return prepared.map(entry => entry.decoded);
+  }
+
+  async function appendIn(tx: IDBTransaction, event: NewRecordEvent): Promise<RecordEventV1> {
+    const [row] = await appendManyIn(tx, [event]);
+    return row!;
   }
 
   async function readRange<T>(source: IDBObjectStore | IDBIndex, range: IDBKeyRange, decode: (value: unknown) => T | null, options: ReadOptions = {}): Promise<RecordRead<T>> {
@@ -210,6 +231,14 @@ export function createProjectRecordDb(port: ProjectRecordDbPort, options: Projec
     readOrCreateInstallId: () => refusing(() => port.transactProjectRecord([META], 'readwrite', installIdIn)),
 
     appendEvent: event => refusing(() => port.transactProjectRecord([RECORD, META], 'readwrite', tx => appendIn(tx, event))),
+
+    // One transaction per call, so a refusal or failure means no row of the call was written. A longer list throws
+    // rather than commit some transactions and then report the whole call as refused.
+    async appendEvents(events) {
+      if (events.length > MAX_APPEND_EVENTS_BATCH) throw new RangeError(`appendEvents takes at most ${MAX_APPEND_EVENTS_BATCH} events.`);
+      if (events.length === 0) return { ok: true, value: [] };
+      return refusing(() => port.transactProjectRecord([RECORD, META], 'readwrite', tx => appendManyIn(tx, events)));
+    },
 
     readEvents: (project, readOptions) => port.transactProjectRecord([RECORD], 'readonly', tx =>
       readRange(tx.objectStore(RECORD), projectRange(project), decodeRecordEvent, readOptions)),

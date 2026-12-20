@@ -1,0 +1,8 @@
+{
+  "lane": "mb-b-p2-g",
+  "files": [
+    "src/lib/automation/generalImage/methodCapabilitySessions.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "buildCapabilitySetRasters now reads up to 3 full-resolution rasters concurrently and writes each downsampled 256x256 tile into its sampled-index slot before packing, producing a byte-identical CapabilitySetRastersInput buffer and preserving null/error skipping and assertActive abort semantics; saved-Look outputs, mattes, tones, and holds are unchanged."
+}

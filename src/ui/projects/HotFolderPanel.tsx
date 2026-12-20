@@ -45,7 +45,7 @@ import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
-import { keptFilePort } from './away/keptFiles';
+import { keptFilePort, recordKeptFiles } from './away/keptFiles';
 import { replacePort, reshotPort } from './away/reshot';
 import { startWatchRuntime } from './away/watchRuntime';
 
@@ -152,10 +152,22 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     // A file that comes back with new contents waits for the person's Replace or Add as New Photo.
     reshot: reshotPort(projectId),
     replacePhoto: (documentId, file) => replacePort({ id: projectId }, addPhoto)(documentId, file),
-    // Each written file is remembered for the page's kept-files line and the project's delivery record.
+    // Each written batch is remembered for the page's kept-files line and the project's delivery record in one write.
     onWritten(written) {
       const project = currentProject(projectId);
       if (project) keptFilePort(project)(written);
+    },
+    onWrittenBatch(written) {
+      const project = currentProject(projectId);
+      if (!project) return;
+      // The project is read once at the end of the batch: a photo kept again since its file was written keeps its
+      // file on the page but does not go on the delivery record at a head that file does not hold.
+      const byId = new Map(project.documents.map(ref => [ref.id, ref]));
+      const stale = new Set(written.filter((item) => {
+        const ref = byId.get(item.documentId);
+        return ref !== undefined && item.head !== undefined && headOf(ref) !== item.head;
+      }).map(item => item.documentId));
+      recordKeptFiles(stale.size === 0 ? project : { ...project, documents: project.documents.filter(ref => !stale.has(ref.id)) }, written);
     },
     async runLook(documentIds) {
       const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([

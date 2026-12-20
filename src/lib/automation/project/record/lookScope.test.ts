@@ -95,4 +95,31 @@ describe('readLeftAlone and writeLeftAlone', () => {
     await deleteProjectRecord(database, PROJECT, IDBKeyRange);
     expect(await readLeftAlone(record, PROJECT)).toEqual({ byLook: new Map(), complete: true });
   });
+
+  it('batches writes into transactions of at most 250 rows', async () => {
+    const { database } = await freshRecord();
+    let txCount = 0;
+    const counting = createProjectRecordDb({
+      transactProjectRecord: (stores, mode, work) => {
+        txCount += 1;
+        return database.transactProjectRecord(stores, mode, work);
+      },
+    }, { now: () => 10, keyRange: IDBKeyRange });
+    const ids = Array.from({ length: 520 }, (_, i) => `photo-${i}`);
+    expect(await writeLeftAlone(counting, PROJECT, 'look-1', ids, 'leave')).toEqual({ written: 520, refused: 0 });
+    expect(txCount).toBe(3);
+    const read = await readLeftAlone(counting, PROJECT);
+    expect(read.complete).toBe(true);
+    expect(read.byLook.get('look-1')?.size).toBe(520);
+  });
+
+  it('falls back per row when a batch hits record-full so remaining slots still land', async () => {
+    const { database, record } = await freshRecord();
+    await database.transactProjectRecord(['projectRecord'], 'readwrite', async tx => {
+      tx.objectStore('projectRecord').put({ ...decided(499_998, 'seed', 'leave') });
+    });
+    expect(await writeLeftAlone(record, PROJECT, 'look-1', ['a', 'b', 'c', 'd', 'e'], 'leave')).toEqual({ written: 2, refused: 3 });
+    const rows = (await record.readEventsOfType(PROJECT, 'left-alone-decided')).rows;
+    expect(rows.map(row => [row.seq, row.refId])).toEqual([[499_998, 'seed'], [499_999, 'a'], [500_000, 'b']]);
+  });
 });

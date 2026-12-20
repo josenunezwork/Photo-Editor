@@ -383,6 +383,13 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
       { grantId: GRANT, maxDepth: 2, maxFiles: 0 }, { grantId: GRANT, maxDepth: 2, maxFiles: DESKTOP_MAX_FILES + 1 },
       { grantId: GRANT, maxDepth: '2', maxFiles: 10 }, { grantId: 'abc', maxDepth: 2, maxFiles: 10 },
       { grantId: GRANT, maxDepth: 2 }, { grantId: GRANT, maxDepth: 2, maxFiles: 10, root: '/' },
+      { grantId: GRANT, maxDepth: 2, maxFiles: 10, exclude: '' },
+      { grantId: GRANT, maxDepth: 2, maxFiles: 10, exclude: '../out' },
+      { grantId: GRANT, maxDepth: 2, maxFiles: 10, exclude: '/out' },
+      { grantId: GRANT, maxDepth: 2, maxFiles: 10, exclude: 'a\\b' },
+      { grantId: GRANT, maxDepth: 2, maxFiles: 10, exclude: null },
+      { grantId: GRANT, maxDepth: 2, maxFiles: 10, exclude: undefined },
+      { grantId: GRANT, maxDepth: 2, maxFiles: 10, exclude: 123 },
     ],
     goodReply: [{ path: 'a/b.jpg', kind: 'file', size: 10, modified: 1_700_000_000_000 }, { path: 'a', kind: 'folder', size: 0, modified: 0 }],
     badReplies: [
@@ -651,6 +658,19 @@ describe('channel parsers', () => {
       expect(parseResponse(channel, { ok: true, value: cases.goodReply, extra: 1 })).toEqual({ ok: false, code: 'bad-reply' });
       expect(parseResponse(channel, { ok: 'true', value: cases.goodReply })).toEqual({ ok: false, code: 'bad-reply' });
     });
+  });
+
+  it('folders.entries carries optional exclude only as a safe relative path', () => {
+    const plain = parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000 });
+    expect(plain).toEqual({ ok: true, value: { grantId: GRANT, maxDepth: 3, maxFiles: 5000 } });
+    expect(plain.ok && Object.prototype.hasOwnProperty.call(plain.value, 'exclude')).toBe(false);
+    expect(parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude: 'GIMPshop output' }))
+      .toEqual({ ok: true, value: { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude: 'GIMPshop output' } });
+    expect(parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude: 'nested/out' }))
+      .toEqual({ ok: true, value: { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude: 'nested/out' } });
+    for (const exclude of ['', '../out', '/out', 'a\\b', 'a/./b', null, undefined, 1]) {
+      expect(parseRequest('folders.entries', { grantId: GRANT, maxDepth: 3, maxFiles: 5000, exclude }).ok).toBe(false);
+    }
   });
 
   it('folders.write carries replace only as the literal true', () => {

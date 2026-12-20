@@ -3,7 +3,7 @@ import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTes
 import { StorageFullError, STORAGE_FULL_OPERATION } from '@/lib/platform/storageFullCopy';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { ProjectMethodBatchPool } from './projectMethodBatchPool';
-import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
+import { AUTOMATION_JOBS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
 import { runProjectMethodJob, type ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { realPreparedOutcome } from './projectMethodBatchWorker.testFixture';
@@ -248,4 +248,48 @@ it('ends the no-Worker path cancelled, with no warning and no hold, when a cance
   expect('methodHold' in cancelled).toBe(false);
   expect((await s.database.listEvents('method-job')).events.filter(event => event.payload.type === 'warning')).toEqual([]);
   expect(await statuses(s)).toEqual(heldStatuses);
+}, 60_000);
+
+it('skips remaining photos without reading or preparing them on the no-Worker path once own results fill the limit', async () => {
+  const { s, skips } = await eightPhotos();
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  const refused: number[] = [];
+  const fillOwn = (bytes: number) => new Promise<void>((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction([AUTOMATION_JOBS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite');
+      const jobs = tx.objectStore(AUTOMATION_JOBS_STORE);
+      const read = jobs.get('method-job');
+      read.onsuccess = () => {
+        const record = read.result as { batchSummary: { candidateStorageBytes: number } };
+        jobs.put({ ...record, batchSummary: { ...record.batchSummary, candidateStorageBytes: bytes } });
+        tx.objectStore(AUTOMATION_METHOD_CANDIDATES_STORE).put({ id: TOTAL_ID, bytes });
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    if (args[2].ordinal === FULL_AT) await fillOwn(LIMIT - 1);
+    const result = await stage(...args);
+    if (result.status === 'storage-full') refused.push(args[2].ordinal);
+    return result;
+  });
+
+  await run(s);
+
+  expect(refused).toEqual([FULL_AT]);
+  expect(sourceReads(s)).toContain(s.sources[FULL_AT]!.identity);
+  for (let ordinal = FULL_AT + 1; ordinal < TOTAL; ordinal++) {
+    expect(sourceReads(s)).not.toContain(s.sources[ordinal]!.identity);
+  }
+  expect(skips.mock.calls.map(call => call[2])).toEqual(Array.from({ length: TOTAL - FULL_AT }, (_, index) => index + FULL_AT));
+  const { items } = await s.database.listItems('method-job');
+  expect(items.map(item => item.status)).toEqual([...Array(FULL_AT).fill('succeeded'), ...Array(TOTAL - FULL_AT).fill('skipped')]);
+  for (const item of items.slice(FULL_AT)) expect(item).toMatchObject({ needsCheck: true, skipReason: COPY.storageLimit(0) });
+  const finished = (await s.database.load('method-job')).job!;
+  expect(finished).toMatchObject({ status: 'succeeded', batchSummary: { processed: FULL_AT, skipped: TOTAL - FULL_AT, nextOrdinal: TOTAL } });
+  expect('methodHold' in finished).toBe(false);
 }, 60_000);

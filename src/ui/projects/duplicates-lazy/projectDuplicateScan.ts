@@ -11,7 +11,8 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { groupDuplicates, type DuplicatePhoto } from './duplicateGroups';
 import { duplicateSignature, SIGNATURE_INPUT_EDGE, type DuplicateSignature } from './duplicateSignatures';
 
-const MAX_CACHED_SIGNATURES = 512;
+// Each cached signature is about 80 KB, so 1,536 entries hold about 120 MB.
+const MAX_CACHED_SIGNATURES = 1536;
 const MAX_LINKED_DIGEST_BYTES = 16 * 1024 * 1024;
 const signatures = new Map<string, DuplicateSignature>();
 
@@ -56,7 +57,7 @@ async function thumbnailSignature(ref: LibraryDocumentRef, record: StoredDocumen
     if (!context) return null;
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const signature = duplicateSignature(context.getImageData(0, 0, canvas.width, canvas.height));
-    if (signatures.size >= MAX_CACHED_SIGNATURES) signatures.delete(signatures.keys().next().value!);
+    if (!signatures.has(value) && signatures.size >= MAX_CACHED_SIGNATURES) signatures.delete(signatures.keys().next().value!);
     signatures.set(value, signature);
     return signature;
   } finally {
@@ -69,7 +70,16 @@ async function grantedOnly(handle: FileSystemFileHandle) {
   return await handle.queryPermission?.({ mode: 'read' }) === 'granted';
 }
 
-export async function photoDetails(ref: LibraryDocumentRef, signal: AbortSignal) {
+interface ReadPhotoDetails {
+  readonly exact: string | null;
+  readonly fileBytes: number | null;
+  readonly notes: readonly string[];
+  readonly edits: boolean;
+  readonly hashableHandleFile: File | null;
+  readonly hashableLinked: boolean;
+}
+
+async function readPhotoDetails(ref: LibraryDocumentRef, signal: AbortSignal, hashLinked: boolean): Promise<ReadPhotoDetails> {
   if (ref.source.kind === 'snapshot') {
     const header = await loadProjectDocumentSnapshotHeader(ref.source.tileDocumentId);
     if (!header) throw new Error('Stored photo is unavailable.');
@@ -79,6 +89,8 @@ export async function photoDetails(ref: LibraryDocumentRef, signal: AbortSignal)
       notes: header.document.annotations.map(note => JSON.stringify([note.text, note.x, note.y])),
       edits: ref.layerCount > 1 || !!ref.originalHandle || !!ref.originalFolder || !!ref.versions?.length
         || header.document.layers.some(layer => layer.type !== 'raster' || layer.hasMask),
+      hashableHandleFile: null,
+      hashableLinked: false,
     };
   }
   const read = isAnyLinkedSource(ref.source) ? await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly }) : null;
@@ -86,16 +98,51 @@ export async function photoDetails(ref: LibraryDocumentRef, signal: AbortSignal)
   if (read?.ok) {
     const { file } = read;
     signal.throwIfAborted();
-    const exact = file.size <= MAX_LINKED_DIGEST_BYTES ? 'file:' + await sha256Blob(file) : null;
-    return { exact, fileBytes: file.size, notes: [], edits: ref.layerCount > 1 || !!ref.versions?.length };
+    const hashableLinked = file.size <= MAX_LINKED_DIGEST_BYTES;
+    const exact = hashLinked && hashableLinked ? 'file:' + await sha256Blob(file) : null;
+    return {
+      exact,
+      fileBytes: file.size,
+      notes: [],
+      edits: ref.layerCount > 1 || !!ref.versions?.length,
+      // Keep only disk-backed handle Files until the size-collision pass; folder reads hold in-memory bytes and must not stay pinned.
+      hashableHandleFile: !hashLinked && hashableLinked && ref.source.kind === 'handle' ? file : null,
+      hashableLinked,
+    };
   }
-  return { exact: null, fileBytes: null, notes: [], edits: ref.layerCount > 1 || !!ref.versions?.length };
+  return {
+    exact: null,
+    fileBytes: null,
+    notes: [],
+    edits: ref.layerCount > 1 || !!ref.versions?.length,
+    hashableHandleFile: null,
+    hashableLinked: false,
+  };
+}
+
+export async function photoDetails(ref: LibraryDocumentRef, signal: AbortSignal) {
+  const { exact, fileBytes, notes, edits } = await readPhotoDetails(ref, signal, true);
+  return { exact, fileBytes, notes, edits };
+}
+
+interface PendingDuplicatePhoto {
+  readonly ref: LibraryDocumentRef;
+  readonly signature: DuplicateSignature | null;
+  exact: string | null;
+  readonly fileBytes: number | null;
+  readonly notes: readonly string[];
+  readonly looks: readonly string[];
+  readonly edits: boolean;
+  hashableHandleFile: File | null;
+  readonly hashableLinked: boolean;
+  hashFailed: boolean;
 }
 
 export async function scanProjectDuplicates(project: LibraryProject, signal: AbortSignal,
   progress: (done: number, total: number) => void) {
   const refs = projectMethodPhotos(project);
-  const photos: DuplicatePhoto[] = [];
+  const pending: PendingDuplicatePhoto[] = [];
+  const sizeCounts = new Map<number, number>();
   let done = 0, unavailable = project.documents.length - refs.length;
   progress(done, project.documents.length);
   await pauseUntilIdle(signal);
@@ -105,19 +152,96 @@ export async function scanProjectDuplicates(project: LibraryProject, signal: Abo
     const batch = refs.slice(start, start + 8);
     const records = await readLibraryThumbnailRecords(batch.map(ref => ref.thumbnail).filter(value => value && !signatures.has(value)));
     signal.throwIfAborted();
-    const measured = await Promise.all(batch.map(async (ref): Promise<DuplicatePhoto | null> => {
+    const measured = await Promise.all(batch.map(async (ref): Promise<PendingDuplicatePhoto | null> => {
       const [signature, details] = await Promise.all([
         thumbnailSignature(ref, records.get(ref.thumbnail ?? ''), signal).catch(() => null),
-        photoDetails(ref, signal).catch(() => null),
+        readPhotoDetails(ref, signal, false).catch(() => null),
       ]);
       signal.throwIfAborted();
-      return details && (signature || details.exact) ? { ref, signature, ...details, looks: kept.get(ref.id) ?? [] } : null;
+      if (!details || !(signature || details.exact || details.hashableLinked)) return null;
+      return {
+        ref,
+        signature,
+        exact: details.exact,
+        fileBytes: details.fileBytes,
+        notes: details.notes,
+        edits: details.edits,
+        looks: kept.get(ref.id) ?? [],
+        hashableHandleFile: details.hashableHandleFile,
+        hashableLinked: details.hashableLinked,
+        hashFailed: false,
+      };
     }));
     for (const photo of measured) {
-      if (photo) photos.push(photo); else unavailable++;
+      if (photo) {
+        pending.push(photo);
+        if (photo.hashableLinked && photo.fileBytes !== null) {
+          sizeCounts.set(photo.fileBytes, (sizeCounts.get(photo.fileBytes) ?? 0) + 1);
+        }
+      } else {
+        unavailable++;
+      }
     }
     done += batch.length;
     progress(done + project.documents.length - refs.length, project.documents.length);
+  }
+
+  // Exact file matches require equal byte size: hash linked files only when another photo has the same size.
+  const colliding: PendingDuplicatePhoto[] = [];
+  for (const entry of pending) {
+    if (entry.hashableLinked && entry.fileBytes !== null && (sizeCounts.get(entry.fileBytes) ?? 0) > 1) {
+      colliding.push(entry);
+    } else {
+      entry.hashableHandleFile = null;
+    }
+  }
+  for (let start = 0; start < colliding.length; start += 8) {
+    await pauseUntilIdle(signal);
+    const batch = colliding.slice(start, start + 8);
+    await Promise.all(batch.map(async entry => {
+      const handleFile = entry.hashableHandleFile;
+      entry.hashableHandleFile = null;
+      try {
+        let file = handleFile;
+        if (!file) {
+          const read = isAnyLinkedSource(entry.ref.source)
+            ? await readLinkedFile(entry.ref.source, { prompt: false, permission: grantedOnly })
+            : null;
+          if (!read?.ok) {
+            if (read && (read.reason === 'missing' || read.reason === 'no-access')) throw read.error;
+            return;
+          }
+          file = read.file;
+        }
+        signal.throwIfAborted();
+        if (file.size <= MAX_LINKED_DIGEST_BYTES) {
+          entry.exact = 'file:' + await sha256Blob(file);
+        }
+      } catch (error) {
+        if (signal.aborted) throw error;
+        entry.hashFailed = true;
+      }
+    }));
+    signal.throwIfAborted();
+  }
+
+  const photos: DuplicatePhoto[] = [];
+  for (const entry of pending) {
+    if (entry.hashFailed) {
+      unavailable++;
+      continue;
+    }
+    // A unique-sized linked photo without a thumbnail is accessible (not unavailable) but cannot match any photo.
+    if (!entry.signature && !entry.exact) continue;
+    photos.push({
+      ref: entry.ref,
+      signature: entry.signature,
+      exact: entry.exact,
+      fileBytes: entry.fileBytes,
+      notes: entry.notes,
+      looks: entry.looks,
+      edits: entry.edits,
+    });
   }
   const groups = await groupDuplicates(photos, () => pauseUntilIdle(signal));
   signal.throwIfAborted();
