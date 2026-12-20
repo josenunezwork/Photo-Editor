@@ -1779,6 +1779,10 @@ export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Ob
     stem: 'assets/groundedContactShadow',
     reason: 'A main-pass worker chunk (project photo prep) imports it; it needs a worker-safe first-use home first.',
   },
+  {
+    stem: 'assets/useScrollViewportPan',
+    reason: 'Pan hook shared by the Cull preview and Ask inspection lazy roots, which load no common first-use chunk.',
+  },
 ]);
 
 /**
