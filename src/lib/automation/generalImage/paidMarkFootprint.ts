@@ -365,8 +365,25 @@ const LIFTED_LETTERING_MAX_SHOW_THROUGH = 0.9;
 const LIFTED_LETTERING_MIN_CAST = 24;
 /** The least colour fit tolerance (sRGB levels); otherwise the found letters' own 90th-percentile spread. */
 const LIFTED_LETTERING_MIN_TOLERANCE = 16;
+/**
+ * The most colour fit tolerance (sRGB levels): found letters over two surfaces spread widely, and an uncapped spread
+ * took a neutral grey part as the caption (review 6).
+ */
+const LIFTED_LETTERING_MAX_TOLERANCE = 32;
 /** The fewest found letter pixels the caption's look is read from, and the fewest pixels a lifted piece needs. */
 const LIFTED_LETTERING_MIN_PIXELS = 24;
+/**
+ * A lifted piece's stroke depth (90th percentile, px) may be at most this many times the found letters' own: a letter
+ * is drawn with the caption's stroke, a filled product part is not.
+ */
+const LIFTED_LETTERING_MAX_DEPTH_RATIO = 1.5;
+/** A lifted piece may be at most this many glyph heights tall (the found letters' median piece height). */
+const LIFTED_LETTERING_MAX_HEIGHT_GLYPHS = 1.5;
+/**
+ * The most lettering an answer may lift, as a share of the found letters: a few letters the strokes missed, not a
+ * product's worth. Above it nothing is lifted, so what the answer erased is held to the detail check.
+ */
+const LIFTED_LETTERING_MAX_SHARE = 0.25;
 
 /**
  * The lettering a box answer lifted where the strokes missed it (crop grid, 255 or 0): a translucent caption over a much
@@ -377,8 +394,13 @@ const LIFTED_LETTERING_MIN_PIXELS = 24;
  * A pixel is lifted lettering when the answer changed it on the caption's rows (`letters` rows, inside `within`), its
  * surface differs from `A0` by `LIFTED_LETTERING_MIN_SURFACE_STEP`, and the photo is the same caption over the answer's
  * surface: `P - P0 = k (A - A0)` on all three channels with one show-through `k` in range, within the found letters'
- * own colour spread. Only a coloured caption is read (`LIFTED_LETTERING_MIN_CAST`): its cast over the new surface is what
- * a product mark or edge the answer erased does not carry. Pieces under `LIFTED_LETTERING_MIN_PIXELS` are dropped.
+ * own colour spread (capped, `LIFTED_LETTERING_MAX_TOLERANCE`). Only a coloured caption is read
+ * (`LIFTED_LETTERING_MIN_CAST`): its cast over the new surface is what a product mark or edge the answer erased does not
+ * carry. The colour alone leaves lightness free, so a maroon or brown part on the caption's rows fit it (review 6, H);
+ * a piece is tied to the caption too: on a found letter's rows within one glyph height of it (a letter between found
+ * letters over a dark opening is), no thicker than `LIFTED_LETTERING_MAX_DEPTH_RATIO` times the found strokes, no
+ * taller than `LIFTED_LETTERING_MAX_HEIGHT_GLYPHS` glyphs, and at least `LIFTED_LETTERING_MIN_PIXELS`. When the pieces
+ * add up to more than `LIFTED_LETTERING_MAX_SHARE` of the found letters, none is lifted.
  */
 export function answerLiftedLettering(
   photo: Readonly<{ width: number; height: number; data: Uint8Array }>, answer: Readonly<{ data: Uint8Array }>,
@@ -402,7 +424,8 @@ export function answerLiftedLettering(
   const lookCast = cast(look), underCast = cast(under);
   if (Math.hypot(...[0, 1, 2].map(c => lookCast[c]! - underCast[c]!)) < LIFTED_LETTERING_MIN_CAST) return lifted;
   const spread = found.map(at => Math.hypot(...[0, 1, 2].map(c => data[at * 4 + c]! - look[c]!))).sort((a, b) => a - b);
-  const tolerance = Math.max(LIFTED_LETTERING_MIN_TOLERANCE, spread[Math.floor(0.9 * (spread.length - 1))]!);
+  const tolerance = Math.min(LIFTED_LETTERING_MAX_TOLERANCE,
+    Math.max(LIFTED_LETTERING_MIN_TOLERANCE, spread[Math.floor(0.9 * (spread.length - 1))]!));
   const candidate = new Uint8Array(width * height);
   for (let at = 0; at < candidate.length; at++) {
     if (letters[at] || !within[at] || !letterRow[Math.floor(at / width)] || !moved(at)) continue;
@@ -414,8 +437,48 @@ export function answerLiftedLettering(
     if (k < LIFTED_LETTERING_MIN_SHOW_THROUGH || k > LIFTED_LETTERING_MAX_SHOW_THROUGH) continue;
     if (Math.hypot(...[0, 1, 2].map(c => shift[c]! - k * surface[c]!)) <= tolerance) candidate[at] = 1;
   }
+  // The caption's glyph height (its found pieces' median height) and stroke depth (90th percentile), and per pixel the
+  // distance along its row to the nearest found letter pixel.
+  const glyphs = labelComponents(Uint8Array.from(letters, value => value ? 1 : 0), width, height, 8).components
+    .filter(piece => piece.pixels >= LIFTED_LETTERING_MIN_PIXELS).map(piece => piece.box.height).sort((a, b) => a - b);
+  if (!glyphs.length) return lifted;
+  const glyph = glyphs[Math.floor(glyphs.length / 2)]!;
+  const depthOf = (mask: Uint8Array) => {
+    const outside = chamferDistance(Uint8Array.from(mask, value => value ? 0 : 1), width, { x: 0, y: 0, width, height });
+    return (at: number) => outside[at]! / 3;
+  };
+  const letterDepth = depthOf(letters);
+  const letterDepths: number[] = [];
+  letters.forEach((value, at) => { if (value) letterDepths.push(letterDepth(at)); });
+  letterDepths.sort((a, b) => a - b);
+  const maxDepth = LIFTED_LETTERING_MAX_DEPTH_RATIO * Math.max(1, letterDepths[Math.floor(0.9 * (letterDepths.length - 1))]!);
+  const rowGap = new Float32Array(width * height).fill(Infinity);
+  for (let y = 0; y < height; y++) {
+    let last = -Infinity;
+    for (let x = 0; x < width; x++) { if (letters[y * width + x]) last = x; rowGap[y * width + x] = x - last; }
+    last = Infinity;
+    for (let x = width - 1; x >= 0; x--) { if (letters[y * width + x]) last = x; rowGap[y * width + x] = Math.min(rowGap[y * width + x]!, last - x); }
+  }
   const { labels, components } = labelComponents(candidate, width, height, 8);
-  const kept = new Set(components.filter(piece => piece.pixels >= LIFTED_LETTERING_MIN_PIXELS).map(piece => piece.id));
+  const pieceDepth = depthOf(candidate);
+  const depths = new Map<number, number[]>();
+  const nearest = new Map<number, number>();
+  labels.forEach((label, at) => {
+    if (!label) return;
+    (depths.get(label) ?? depths.set(label, []).get(label)!).push(pieceDepth(at));
+    nearest.set(label, Math.min(nearest.get(label) ?? Infinity, rowGap[at]!));
+  });
+  const kept = new Set<number>();
+  let total = 0;
+  for (const piece of components) {
+    if (piece.pixels < LIFTED_LETTERING_MIN_PIXELS || piece.box.height > LIFTED_LETTERING_MAX_HEIGHT_GLYPHS * glyph) continue;
+    if (!(nearest.get(piece.id)! <= glyph)) continue;
+    const own = depths.get(piece.id)!.sort((a, b) => a - b);
+    if (own[Math.floor(0.9 * (own.length - 1))]! > maxDepth) continue;
+    kept.add(piece.id);
+    total += piece.pixels;
+  }
+  if (total > LIFTED_LETTERING_MAX_SHARE * letterDepths.length) return lifted;
   labels.forEach((label, at) => { if (kept.has(label)) lifted[at] = 255; });
   return lifted;
 }
@@ -445,8 +508,8 @@ const BOX_ANSWER_RIM_TILE = 24;
 /** The fewest rim pixels a tile needs for its tone step to be read. */
 const BOX_ANSWER_RIM_MIN_PIXELS = 24;
 /**
- * A rim pixel whose photo or answer differs from a neighbour by this many sRGB levels (largest channel) lies on an edge
- * and is not read: the step is the surface's.
+ * A rim pixel where both the photo and the answer have an edge of this many sRGB levels (largest channel, to a neighbour)
+ * within 1 px lies on a product edge, kept or redrawn a pixel off, and is not read as flat.
  */
 const BOX_ANSWER_RIM_EDGE_LEVELS = 24;
 
@@ -454,10 +517,14 @@ const BOX_ANSWER_RIM_EDGE_LEVELS = 24;
  * The largest tone step (sRGB levels, largest channel) a lettering box answer leaves where its write area (`area`, crop
  * grid) ends: per tile of the rim just outside the area (2 px wide), the median of the answer less the photo there, per
  * channel. Inside the area the answer is written and outside it the photo stays, so a surface the answer shifted in tone
- * or tinted beyond the area meets the photo in a letter-shaped step that size. Only flat rim pixels are read (no edge of
- * `BOX_ANSWER_RIM_EDGE_LEVELS` to a neighbour in the photo or the answer): a product edge the answer redrew a pixel off
- * runs along the rim where the area ends at it, and there it took most of a tile's rim (live 2026-12-19: a door's top
- * edge under a line of letters read 45 levels in a clean answer).
+ * or tinted beyond the area meets the photo in a letter-shaped step that size. A rim pixel where the photo and the answer
+ * both have an edge within 1 px (`BOX_ANSWER_RIM_EDGE_LEVELS`) is not read as flat: a product edge the answer redrew a
+ * pixel off runs along the rim where the area ends at it, and there it took most of a tile's rim (live 2026-12-19: a
+ * door's top edge under a line of letters read 45 levels in a clean answer). An edge in one image only is read, so
+ * texture an answer adds at its rim does not hide its tint (review 6). A tile with too few flat pixels (a textured
+ * surface, or an edge along the whole rim) is read on all its rim pixels as the step its middle half of differences
+ * shows: 0 when they straddle 0 (an edge a pixel off changes at most half the rim, re-drawn texture both ways), else
+ * the one nearer 0, so a tint over texture still reads.
  */
 export function boxAnswerRimStep(
   photo: Readonly<{ width: number; height: number; data: Uint8Array }>, answer: Readonly<{ data: Uint8Array }>, area: Uint8Array,
@@ -465,32 +532,50 @@ export function boxAnswerRimStep(
   const { width, height, data } = photo;
   const near = dilateSquare(area.map(value => value ? 1 : 0), width, height, 2);
   const columns = Math.ceil(width / BOX_ANSWER_RIM_TILE);
-  const tiles = new Map<number, number[][]>();
-  const onEdge = (image: Uint8Array, x: number, y: number) => {
-    const at = (y * width + x) * 4;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const nx = x + dx, ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-      const to = (ny * width + nx) * 4;
-      for (let c = 0; c < 3; c++) if (Math.abs(image[to + c]! - image[at + c]!) >= BOX_ANSWER_RIM_EDGE_LEVELS) return true;
+  const edgeMap = (image: Uint8Array) => {
+    const edge = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      for (const [nx, ny] of [[x + 1, y], [x, y + 1]] as const) {
+        if (nx >= width || ny >= height) continue;
+        const to = (ny * width + nx) * 4;
+        let step = 0;
+        for (let c = 0; c < 3; c++) step = Math.max(step, Math.abs(image[to + c]! - image[at + c]!));
+        if (step >= BOX_ANSWER_RIM_EDGE_LEVELS) { edge[y * width + x] = 1; edge[ny * width + nx] = 1; }
+      }
     }
-    return false;
+    return dilateSquare(edge, width, height, 1);
+  };
+  const photoEdge = edgeMap(data), answerEdge = edgeMap(answer.data);
+  const flat = new Map<number, number[][]>(), all = new Map<number, number[][]>();
+  const push = (tiles: Map<number, number[][]>, tile: number, at: number) => {
+    const gaps = tiles.get(tile) ?? [[], [], []];
+    for (let c = 0; c < 3; c++) gaps[c]!.push(answer.data[at * 4 + c]! - data[at * 4 + c]!);
+    tiles.set(tile, gaps);
   };
   for (let at = 0; at < area.length; at++) {
     if (area[at] || !near[at]) continue;
     const x = at % width, y = (at - x) / width;
-    if (onEdge(data, x, y) || onEdge(answer.data, x, y)) continue;
     const tile = Math.floor(y / BOX_ANSWER_RIM_TILE) * columns + Math.floor(x / BOX_ANSWER_RIM_TILE);
-    const gaps = tiles.get(tile) ?? [[], [], []];
-    for (let c = 0; c < 3; c++) gaps[c]!.push(answer.data[at * 4 + c]! - data[at * 4 + c]!);
-    tiles.set(tile, gaps);
+    push(all, tile, at);
+    if (!(photoEdge[at] && answerEdge[at])) push(flat, tile, at);
   }
+  const quantile = (sorted: readonly number[], q: number) => sorted[Math.floor(q * (sorted.length - 1))]!;
   let step = 0;
-  for (const gaps of tiles.values()) {
+  for (const [tile, gaps] of all) {
+    const flatGaps = flat.get(tile);
+    if (flatGaps && flatGaps[0]!.length >= BOX_ANSWER_RIM_MIN_PIXELS) {
+      for (const channel of flatGaps) {
+        channel.sort((a, b) => a - b);
+        step = Math.max(step, Math.abs(channel[Math.floor(channel.length / 2)]!));
+      }
+      continue;
+    }
     if (gaps[0]!.length < BOX_ANSWER_RIM_MIN_PIXELS) continue;
     for (const channel of gaps) {
       channel.sort((a, b) => a - b);
-      step = Math.max(step, Math.abs(channel[Math.floor(channel.length / 2)]!));
+      const low = quantile(channel, 0.25), high = quantile(channel, 0.75);
+      step = Math.max(step, low > 0 ? low : high < 0 ? -high : 0);
     }
   }
   return step;

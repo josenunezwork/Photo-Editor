@@ -609,6 +609,42 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(erased).toBeLessThan(0.25 * away);
   });
 
+  it('an answer that erases a caption-coloured product part off the letters on a dark panel is not delivered (review 6)', async () => {
+    // The caption on the left of the product only; on its first line's rows, right of it, a dark panel holding a thick
+    // part the colour the half-opacity caption takes over that panel (a maroon or brown product part), clear of every
+    // letter. Its colour fits the caption over that panel; its stroke and place do not.
+    const base = bandScene(makeScene(COLOURS.red!, 12, 212, false), { x: BAND.x, y: BAND.y, width: 135, height: BAND.height });
+    const clean = base.clean.slice(), marked = base.marked.slice();
+    const panel = { x0: 222, x1: 288, y0: 152, y1: 196 }, part = { x0: 240, x1: 272, y0: 158, y1: 190 };
+    const red = COLOURS.red!;
+    const inPart = (x: number, y: number) => x >= part.x0 && x < part.x1 && y >= part.y0 && y < part.y1;
+    for (let y = panel.y0; y < panel.y1; y++) for (let x = panel.x0; x < panel.x1; x++) {
+      const rgb = inPart(x, y) ? [150, 90, 60] : [60, 60, 61];
+      clean.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * W + x) * 4);
+      marked.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * W + x) * 4);
+    }
+    // The caption at half opacity, as photographed (`doorScene`).
+    for (let i = 0; i < W * H; i++) if (base.ink[i]) for (let c = 0; c < 3; c++) marked[i * 4 + c] = Math.round(0.5 * red[c]! + 0.5 * clean[i * 4 + c]!);
+    const scene: Scene = { ...base, clean, marked };
+    const erasePart: Provider = (s, roi, inZone, crop) => {
+      const out = cleanProvider(s, roi, inZone, crop);
+      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+        if (inZone(x + roi.x, y + roi.y) && inPart(x + roi.x, y + roi.y)) out.set([60, 60, 61, 255], (y * crop.width + x) * 4);
+      }
+      return out;
+    };
+    const run = await runTextRemoval(scene, { liveShaped: true, localFill: 'ghost', provider: erasePart, extraParts: { 'corner-logo': { x: W - 40, y: H - 30, width: 32, height: 22 } } });
+    expect(run.paid).toHaveLength(1);
+    // The part is not lifted as lettering, so the answer's erasure there is not written: the part stays the photo's
+    // (before the fix all 1,024 of its pixels were delivered as the answer's surround).
+    const after = delivered(run)!;
+    let erased = 0;
+    for (let y = part.y0; y < part.y1; y++) for (let x = part.x0; x < part.x1; x++) {
+      if (Math.max(...[0, 1, 2].map(c => Math.abs(after[(y * W + x) * 4 + c]! - marked[(y * W + x) * 4 + c]!))) > 20) erased++;
+    }
+    expect(erased).toBe(0);
+  });
+
   it('a second paid try asks for a wider box than the first, as main widens its second halo', async () => {
     const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
     const partial: Provider = (s, roi, inZone, crop) => {

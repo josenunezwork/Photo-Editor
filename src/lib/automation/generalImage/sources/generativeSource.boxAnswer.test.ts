@@ -157,4 +157,22 @@ describe('a lettering box answer is written where it changed the photo', () => {
     // A tint of the surface past the area still reads, beside the same redrawn edge.
     expect(boxAnswerRimStep(panel(22), panel(23, 30), area)).toBeGreaterThanOrEqual(28);
   });
+
+  it('reads a tint past the area on a textured surface, and through texture the answer adds at its rim (review 6)', () => {
+    const size = { width: W, height: H };
+    const image = (level: (x: number, y: number) => number) => {
+      const data = new Uint8Array(W * H * 4);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) grey(data, y * W + x, Math.min(255, level(x, y)));
+      return { ...size, data };
+    };
+    const area = new Uint8Array(W * H);
+    area.fill(255, 0, 20 * W);
+    // A surface with a 30-level texture (grain, perforation), and the answer the same texture tinted 60 levels lighter.
+    const checker = (x: number, y: number) => (x + y) % 2 ? 180 : 150;
+    expect(boxAnswerRimStep(image(checker), image((x, y) => checker(x, y) + 60), area)).toBeGreaterThan(40);
+    // The same texture redrawn a pixel off, untinted, is no step.
+    expect(boxAnswerRimStep(image(checker), image((x, y) => checker(x + 1, y)), area)).toBe(0);
+    // A flat surface, and an answer that tints it 60 levels and adds a 30-level texture at its rim.
+    expect(boxAnswerRimStep(image(() => 150), image((x, y) => checker(x, y) + 60), area)).toBeGreaterThan(40);
+  });
 });
