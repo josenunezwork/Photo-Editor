@@ -6679,35 +6679,49 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       if (runPointTextPlacement(document, layer, TEXT_FIT_LABELS[target], fitBounds, 'fit-width')) return;
-      const currentSelection = textToSelection(layer.text, document.width, document.height);
+      const sourceSize = layerSourceSize(layer);
+      const currentSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
 
       if (!currentSelection.bounds) {
         return;
       }
 
       const fontSize = fittedTextFontSize(layer.text.fontSize, currentSelection.bounds.w, fitBounds.w, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
-      const sizedText = normalizeTextUpdate(layer.text, { fontSize }, document.width, document.height);
-      const sizedSelection = textToSelection(sizedText, document.width, document.height);
+      const sizedText = normalizeTextUpdate(layer.text, { fontSize }, sourceSize.w, sourceSize.h);
+      const sizedSelection = textToSelection(sizedText, sourceSize.w, sourceSize.h);
 
       if (!sizedSelection.bounds) {
         return;
       }
 
-      const fitCenterX = fitBounds.x + fitBounds.w / 2;
+      const fitCenterX = fitBounds.x + fitBounds.w / 2 - layer.offset.x;
       const patch = {
         ...textPositionForBoundsCenter(sizedText, sizedSelection.bounds, fitCenterX, sizedText.y, 'horizontal'),
         fontSize,
       };
+      const maxX = Math.max(0, sourceSize.w - 1);
+      const residualX = !layer.hasMask && layer.rotation === 0 && !layer.quad
+        ? (patch.x < 0 ? patch.x : patch.x > maxX ? patch.x - maxX : 0)
+        : 0;
+      const nextText = normalizeTextUpdate(layer.text, patch, sourceSize.w, sourceSize.h);
+      const applyFit = (current: Layer): Layer => {
+        if (!current.text || current.locked) return current;
+        const updated = { ...current, text: normalizeTextUpdate(current.text, patch, sourceSize.w, sourceSize.h) };
+        return residualX !== 0 ? layerMovedToOffset(updated, { x: updated.offset.x + residualX, y: updated.offset.y }) : updated;
+      };
 
-      runTextDocumentCommand(
-        TEXT_FIT_LABELS[target], targetId,
-        (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-          current.text && !current.locked
-            ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
-            : current
-        )),
-        { preserveTextSourceSize: true },
-      );
+      if (!textContentEquivalent(layer.text, nextText)) {
+        runTextDocumentCommand(
+          TEXT_FIT_LABELS[target], targetId,
+          (currentDocument) => updateLayer(currentDocument, targetId, applyFit),
+          { preserveTextSourceSize: true },
+        );
+      } else if (residualX !== 0) {
+        runDocumentCommand(
+          TEXT_FIT_LABELS[target],
+          (currentDocument) => updateLayer(currentDocument, targetId, applyFit),
+        );
+      }
     },
     fitTextLayerToBounds: (layerId, target = 'canvas') => {
       const document = get().document;
@@ -6727,15 +6741,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       if (runPointTextPlacement(document, layer, TEXT_BOX_FIT_LABELS[target], fitBounds, 'fit-bounds')) return;
-      const currentSelection = textToSelection(layer.text, document.width, document.height);
+      const sourceSize = layerSourceSize(layer);
+      const currentSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
 
       if (!currentSelection.bounds) {
         return;
       }
 
       const fontSize = fittedTextFontSizeForBounds(layer.text.fontSize, currentSelection.bounds, fitBounds, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
-      const sizedText = normalizeTextUpdate(layer.text, { fontSize }, document.width, document.height);
-      const sizedSelection = textToSelection(sizedText, document.width, document.height);
+      const sizedText = normalizeTextUpdate(layer.text, { fontSize }, sourceSize.w, sourceSize.h);
+      const sizedSelection = textToSelection(sizedText, sourceSize.w, sourceSize.h);
 
       if (!sizedSelection.bounds) {
         return;
@@ -6745,21 +6760,41 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         ...textPositionForBoundsCenter(
           sizedText,
           sizedSelection.bounds,
-          fitBounds.x + fitBounds.w / 2,
-          fitBounds.y + fitBounds.h / 2,
+          fitBounds.x + fitBounds.w / 2 - layer.offset.x,
+          fitBounds.y + fitBounds.h / 2 - layer.offset.y,
         ),
         fontSize,
       };
+      const maxX = Math.max(0, sourceSize.w - 1);
+      const maxY = Math.max(0, sourceSize.h - 1);
+      const canShiftOffset = !layer.hasMask && layer.rotation === 0 && !layer.quad;
+      const residualX = canShiftOffset
+        ? (patch.x < 0 ? patch.x : patch.x > maxX ? patch.x - maxX : 0)
+        : 0;
+      const residualY = canShiftOffset
+        ? (patch.y < 0 ? patch.y : patch.y > maxY ? patch.y - maxY : 0)
+        : 0;
+      const nextText = normalizeTextUpdate(layer.text, patch, sourceSize.w, sourceSize.h);
+      const applyFit = (current: Layer): Layer => {
+        if (!current.text || current.locked) return current;
+        const updated = { ...current, text: normalizeTextUpdate(current.text, patch, sourceSize.w, sourceSize.h) };
+        return residualX !== 0 || residualY !== 0
+          ? layerMovedToOffset(updated, { x: updated.offset.x + residualX, y: updated.offset.y + residualY })
+          : updated;
+      };
 
-      runTextDocumentCommand(
-        TEXT_BOX_FIT_LABELS[target], targetId,
-        (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-          current.text && !current.locked
-            ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
-            : current
-        )),
-        { preserveTextSourceSize: true },
-      );
+      if (!textContentEquivalent(layer.text, nextText)) {
+        runTextDocumentCommand(
+          TEXT_BOX_FIT_LABELS[target], targetId,
+          (currentDocument) => updateLayer(currentDocument, targetId, applyFit),
+          { preserveTextSourceSize: true },
+        );
+      } else if (residualX !== 0 || residualY !== 0) {
+        runDocumentCommand(
+          TEXT_BOX_FIT_LABELS[target],
+          (currentDocument) => updateLayer(currentDocument, targetId, applyFit),
+        );
+      }
     },
     setTextContent: (layerId, partial) => {
       runTextDocumentCommand(

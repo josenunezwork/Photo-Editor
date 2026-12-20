@@ -208,7 +208,7 @@ describe('text layer create, transform, style, and rasterise defects', () => {
   // Defect: src/state/editorStore.ts:6619-6647 (fitTextLayerToWidth fallback path)
   // On a moved text layer with a box (or style), fitTextLayerToWidth ignores layer.offset when
   // computing the horizontal center, placing the visible text off-center by layer.offset.x.
-  it.fails('fitTextLayerToWidth accounts for layer.offset on a moved text layer instead of centering off-canvas', () => {
+  it('fitTextLayerToWidth accounts for layer.offset on a moved text layer instead of centering off-canvas', () => {
     stubCanvas2D();
     const layer = createRasterLayer({ id: 'moved', name: 'Caption', width: 400, height: 200, offset: { x: 100, y: 0 } });
     layer.text = { ...createTextContent(400, 200), content: 'Hi', fontSize: 24, x: 2, y: 2, boxWidth: 120, boxHeight: 60 };
