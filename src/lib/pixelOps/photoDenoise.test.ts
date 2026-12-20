@@ -132,6 +132,31 @@ describe('photoDenoise', () => {
     expect(moved[0]!).toBeLessThan(moved[1]! * 0.8);
     expect(moved[1]!).toBeLessThan(moved[2]!);
   });
+
+  it('preserves an isolated bright opaque pixel surrounded by transparency in both WASM and JS', () => {
+    const profile = new Float64Array(34);
+    for (let k = 0; k < 8; k += 1) {
+      profile[k] = 400;
+      profile[17 + k] = 400;
+    }
+    for (let k = 8; k < 17; k += 1) {
+      profile[k] = 0.5;
+      profile[17 + k] = 0.5;
+    }
+    const noise = encodeNoiseProfile(profile);
+    const data = new Uint8ClampedArray(16 * 16 * 4);
+    const c = (8 * 16 + 8) * 4;
+    data.set([255, 255, 255, 255], c);
+    const img: RgbaImage = { width: 16, height: 16, data };
+
+    resetFilters2WasmForTests(null);
+    const wasm = photoDenoise(img, { ...DEFAULTS, noise });
+    expect(filters2WasmCallCount()).toBe(1);
+    setFilters2WasmEnabled(false);
+    const js = photoDenoise(img, { ...DEFAULTS, noise });
+    expect([...wasm.data.slice(c, c + 4)]).toEqual([255, 255, 255, 255]);
+    expect([...js.data.slice(c, c + 4)]).toEqual([255, 255, 255, 255]);
+  });
 });
 
 describe('measurePhotoNoise', () => {

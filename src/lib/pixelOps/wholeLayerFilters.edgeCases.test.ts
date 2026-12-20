@@ -160,7 +160,7 @@ describe('real defects in whole-layer filter kernels', () => {
   // brightness band quieter than the photo's average noise, `farY >= 1` and `farC >= 1` even at
   // self-shift, leaving `weightY[i] === 0` and `weightC[i] === 0` so `0 / 0 = NaN` wipes the
   // visible opaque pixel to solid black `[0, 0, 0, 255]`.
-  it.fails('photoDenoise preserves an isolated bright opaque pixel surrounded by transparency instead of turning it black', () => {
+  it('photoDenoise preserves an isolated bright opaque pixel surrounded by transparency instead of turning it black', () => {
     setFilters2WasmEnabled(false);
     // Bright knot (Y = 1020, index 16) is clean (variance 0.5); dark shadows (index 0..4) are noisy (variance 400).
     const profile = new Float64Array(NOISE_KNOTS * 2);
@@ -186,7 +186,7 @@ describe('real defects in whole-layer filter kernels', () => {
   // Real defect: kuwahara.ts:95-98 reads raw RGB of alpha-0 pixels into the structure tensor
   // (leaking hidden RGB into visible opaque pixels' orientation/anisotropy/output), and
   // kuwahara.ts:240-248 overwrites alpha-0 pixels' RGB instead of leaving them untouched.
-  it.fails('anisotropicKuwahara (Oil Paint) ignores hidden RGB under alpha 0 and leaves alpha-0 RGB untouched', () => {
+  it('anisotropicKuwahara (Oil Paint) ignores hidden RGB under alpha 0 and leaves alpha-0 RGB untouched', () => {
     const build = (hiddenRgb: [number, number, number]) => makeImage(24, 24, (x, y) => {
       if (x < 12) return [hiddenRgb[0], hiddenRgb[1], hiddenRgb[2], 0];
       const shade = 80 + ((x * 11 + y * 7) % 120);
@@ -252,7 +252,7 @@ describe('real defects in whole-layer filter kernels', () => {
   // Real defect: slic.ts:74-83 seeds centres starting at `Math.floor(S / 2)`, so on any small layer
   // with `width <= regionSize / 2` or `height <= regionSize / 2` (e.g., 12x12 at default
   // `regionSize: 28`), `centers.length === 0` and Superpixel Mosaic silently becomes a no-op.
-  it.fails('slicMosaic (Superpixel Mosaic) still averages colors on a 12x12 layer at default regionSize 28', () => {
+  it('slicMosaic (Superpixel Mosaic) still averages colors on a 12x12 layer at default regionSize 28', () => {
     const img = makeImage(12, 12, (x, y) => ((x + y) % 2 === 0 ? [20, 40, 60, 255] : [220, 200, 180, 255]));
     const out = slicMosaic(img, { regionSize: 28, compactness: 12, iterations: 10 });
     expect(out.data).not.toEqual(img.data);

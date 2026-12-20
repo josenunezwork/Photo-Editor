@@ -19,7 +19,7 @@
  */
 
 /** sha256 of native/filters2-wasm/filters2.wasm as built by native/filters2-wasm/build.sh. */
-export const FILTERS2_WASM_SHA256 = 'bf2a45de2e2720b0c3177a10999ada760d5ce5c348d17eca764266e21c3ff524';
+export const FILTERS2_WASM_SHA256 = '74814c6156887f50570f1dfcd28dab54dcac2d2c1174dba9527d1e3ec94ee204';
 
 /** Larger single-channel planes run in JS so 1-2 Float32 planes stay comfortably inside wasm32 linear memory. */
 export const FILTERS2_WASM_MAX_PIXELS = 40_000_000;

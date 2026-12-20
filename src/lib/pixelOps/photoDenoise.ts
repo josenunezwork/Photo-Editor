@@ -155,10 +155,15 @@ function denoiseStrip(
     for (let dx = -search; dx <= search; dx += 1) {
       const shift = dy * pw + dx;
       columnsY.fill(0); columnsC.fill(0);
-      for (let row = pad - patch; row < pad + patch; row += 1) addRow(row, shift, 1);
+      // At self-shift (p === q), a patch matches itself with zero difference even next to transparency.
+      if (shift !== 0) {
+        for (let row = pad - patch; row < pad + patch; row += 1) addRow(row, shift, 1);
+      }
       for (let y = 0; y < keepRows; y += 1) {
-        addRow(y + pad + patch, shift, 1);
-        if (y > 0) addRow(y + pad - patch - 1, shift, -1);
+        if (shift !== 0) {
+          addRow(y + pad + patch, shift, 1);
+          if (y > 0) addRow(y + pad - patch - 1, shift, -1);
+        }
         for (let x = 0; x < width; x += 1) {
           const q = (y + pad) * pw + x + pad + shift;
           if (solid[q] === 0) continue;
@@ -188,9 +193,9 @@ function denoiseStrip(
     if (data[s + 3] === 0) { out[d] = data[s]!; out[d + 1] = data[s + 1]!; out[d + 2] = data[s + 2]!; continue; }
     const r = data[s]!, g = data[s + 1]!, b = data[s + 2]!;
     const y0 = r + 2 * g + b, o0 = r - b, g0 = 2 * g - r - b;
-    const y = y0 + amount * (sumY[i]! / weightY[i]! - y0);
-    const o = o0 + amount * (sumO[i]! / weightC[i]! - o0);
-    const c = g0 + amount * (sumG[i]! / weightC[i]! - g0);
+    const y = weightY[i]! > 0 ? y0 + amount * (sumY[i]! / weightY[i]! - y0) : y0;
+    const o = weightC[i]! > 0 ? o0 + amount * (sumO[i]! / weightC[i]! - o0) : o0;
+    const c = weightC[i]! > 0 ? g0 + amount * (sumG[i]! / weightC[i]! - g0) : g0;
     out[d] = Math.floor((y - c) / 4 + o / 2 + 0.5);
     out[d + 1] = Math.floor((y + c) / 4 + 0.5);
     out[d + 2] = Math.floor((y - c) / 4 - o / 2 + 0.5);

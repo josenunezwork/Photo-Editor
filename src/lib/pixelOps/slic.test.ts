@@ -72,6 +72,23 @@ describe('slicMosaic', () => {
     const b = slicMosaic(build(), { regionSize: 12 });
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
   });
+
+  it('averages colours on small icons and narrow strips when regionSize exceeds the dimension', () => {
+    const icon = makeImage(12, 12, (x, y) => ((x + y) % 2 === 0 ? [20, 40, 60, 255] : [220, 200, 180, 255]));
+    const outIcon = slicMosaic(icon, { regionSize: 28, compactness: 12, iterations: 10 });
+    expect(outIcon.data).not.toEqual(icon.data);
+    // All 144 pixels average to [120, 120, 120, 255].
+    for (let p = 0; p < 12 * 12; p += 1) {
+      expect([outIcon.data[p * 4], outIcon.data[p * 4 + 1], outIcon.data[p * 4 + 2], outIcon.data[p * 4 + 3]]).toEqual([
+        120, 120, 120, 255,
+      ]);
+    }
+
+    const strip = makeImage(12, 120, (x, y) => (y < 60 ? [200, 40 + x * 4, 40, 255] : [40, 40 + x * 4, 200, 255]));
+    const outStrip = slicMosaic(strip, { regionSize: 28, compactness: 12, iterations: 10 });
+    expect(outStrip.data).not.toEqual(strip.data);
+    expect(distinctColors(outStrip)).toBeLessThan(distinctColors(strip));
+  });
 });
 
 describe('slicMosaic hidden RGB under alpha 0', () => {
