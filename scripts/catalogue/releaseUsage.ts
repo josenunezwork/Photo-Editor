@@ -1,6 +1,6 @@
 // Kept free of imports so `--help` answers before the heavy import graph loads.
 export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run] [--recursive] [--no-smaller]
-    [--paid-outline --spend-cap USD [--paid-outline-max N]]
+    [--brand-marks FILE | --save-brand-marks FILE] [--paid-outline --spend-cap USD [--paid-outline-max N]]
 Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given.
 Input is a flat folder of PNG, JPEG, WebP, HEIC or DNG originals. --recursive also reads subfolders: each folder that holds
   originals is released into the same relative folder under --out (with its own report.json), all with one canvas
@@ -21,6 +21,10 @@ A photo with a person or a hand in it is held as a lifestyle photo (room-scene:l
   made it; a person-model mask on the product is set aside only when SAM 3.1 confidently sees no person or animal.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
 Method learns shared marks and captions from every original in the folder; release sets that itself.
+--brand-marks FILE  Reuse a saved brand-mark file (created with --save-brand-marks) instead of learning marks
+  per folder. Useful for 1-2 photo subfolders under --recursive. Bound to the saved run on resume.
+--save-brand-marks FILE  Save marks learned by Method from a flat folder to a new file (never overwritten);
+  cannot be combined with --brand-marks or --recursive.
 --concurrency N  Prepare photos at a time (1-8). --jobs N  Method workers (1-32), and person-check workers up
   to 4 where memory allows. Defaults follow this machine's cores and memory, capped at 8. Neither is part of the saved
   run, so a resume may change them.
