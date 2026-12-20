@@ -51,7 +51,7 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
 }
 
 export function ProjectDocumentSelectionResults({ result, removal, projectName, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose, onStop,
-  notice = null, onUndo, onUndoFocusLost, exportProjectName = projectName, exportProgressShown = false }: {
+  onUndo, onUndoFocusLost, exportProjectName = projectName, exportProgressShown = false }: {
   result: ProjectDocumentBatchResult | null;
   removal: { targets: readonly ProjectDocumentTarget[] } | null;
   projectName: string;
@@ -62,8 +62,6 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   returnFocusFallback: () => HTMLElement | null; isCurrentView: () => boolean;
   onRetry: () => void; onDismiss: () => void; onConfirm: () => Promise<boolean>; onClose: () => void;
   onStop?: () => void;
-  /** What the last Undo did. It is newer than any result still shown, so it takes the result's summary line. */
-  notice?: string | null;
   /** Present while the shown rating or flag result can still be undone as one step. */
   onUndo?: () => void;
   onUndoFocusLost: () => void;
@@ -124,7 +122,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
     ? <p className="min-w-0 break-words font-medium text-primary">{COPY.zipSaved(projection.written, `${batchExportBaseName(exportProjectName)}.zip`)}</p>
     : null;
   const statusLine = progress && !exportProgressShown ? COPY.progress(progress.done, progress.total)
-    : notice ?? (result ? projection.summary : null);
+    : result ? projection.summary : null;
   const renderOutcome = (target: ProjectDocumentTarget) => {
     const outcome = projection.outcomes.get(target.id);
     const label = outcome
@@ -134,7 +132,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
   };
   return <>
-    {notice || (progress && !exportProgressShown) || (!compact && (progress || result)) ? <p aria-live="polite" aria-atomic="true"
+    {(progress && !exportProgressShown) || (!compact && (progress || result)) ? <p aria-live="polite" aria-atomic="true"
       className={statusLine ? 'mt-1.5 text-[12px] text-secondary' : 'sr-only'}>{statusLine}</p> : null}
     {result && compactExport ? <section aria-label={COPY.results} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

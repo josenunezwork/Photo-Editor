@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PRIMARY } from '@/ui/projects/projectButtonStyles';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
-import { CatalogueBand } from './CatalogueBand';
+import { CATALOGUE_NOTICE_FADE_MS, CATALOGUE_NOTICE_HOLD_MS, CatalogueBand } from './CatalogueBand';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
 
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia);
+  else delete (window as { matchMedia?: unknown }).matchMedia;
+});
 
 const base: CatalogueStageInputs = {
   photoCount: 14, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
@@ -150,5 +157,147 @@ describe('CatalogueBand: throttled live announcements', () => {
     vi.setSystemTime(300);
     rerender(<CatalogueBand model={runModel(5, 300, true)} {...props} />);
     expect(screen.getByRole('status').textContent).toBe(`${COPY.stoppingRun} · 5 ready`);
+  });
+});
+
+describe('CatalogueBand: inline notice', () => {
+  const ready8 = { ...base, withLook: 0, waiting: ready } as const;
+  const stubReducedMotion = (reduced: boolean) => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn((query: string) => ({
+        matches: reduced && query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+  };
+
+  it('renders the notice inside the status row before Before / Keep / Details, right-aligned, truncated, polite, and reserves no node when empty', () => {
+    const { rerender } = render(
+      <CatalogueBand
+        model={catalogueStage(ready8)}
+        before={{ held: false, onHold: vi.fn() }}
+        details={{ 'full-review': <p>Full Review…</p> }}
+        handlers={handlers()}
+        notice="Earlier ratings and flags restored."
+        noticeKey={1}
+      />,
+    );
+    const band = screen.getByRole('region');
+    const noticeEl = band.querySelector<HTMLElement>('[data-catalogue-band-notice="shown"]')!;
+    expect(noticeEl).not.toBeNull();
+    expect(noticeEl.textContent).toBe('Earlier ratings and flags restored.');
+    expect(noticeEl.getAttribute('aria-live')).toBe('polite');
+    expect(noticeEl.getAttribute('aria-atomic')).toBe('true');
+    expect(noticeEl.className).toContain('text-secondary');
+    expect(noticeEl.className).toContain('truncate');
+    expect(noticeEl.className).toContain('text-right');
+    expect(noticeEl.className).toContain('min-w-0');
+    expect(noticeEl.className).toContain('max-w-[45%]');
+    const beforeBtn = band.querySelector<HTMLElement>('[data-catalogue-band-before]')!;
+    const keepBtn = band.querySelector<HTMLElement>('[data-catalogue-band-primary="keep-ready"]')!;
+    const detailsBtn = band.querySelector<HTMLElement>('[data-catalogue-band-details]')!;
+    expect(noticeEl.compareDocumentPosition(beforeBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(noticeEl.compareDocumentPosition(keepBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(noticeEl.compareDocumentPosition(detailsBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Single role="status" remains the sr-only band announcer.
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+
+    rerender(
+      <CatalogueBand
+        model={catalogueStage(ready8)}
+        before={{ held: false, onHold: vi.fn() }}
+        details={{ 'full-review': <p>Full Review…</p> }}
+        handlers={handlers()}
+        notice={null}
+      />,
+    );
+    expect(band.querySelector('[data-catalogue-band-notice]')).toBeNull();
+  });
+
+  it('fades out after 4 seconds, removes itself after the fade, and resets the timer on a new noticeKey with identical text', () => {
+    vi.useFakeTimers();
+    stubReducedMotion(false);
+    const onDone = vi.fn();
+    const { rerender } = render(
+      <CatalogueBand
+        model={catalogueStage(ready8)}
+        details={{}}
+        handlers={handlers()}
+        notice="Earlier ratings and flags restored."
+        noticeKey={1}
+        onNoticeDone={onDone}
+      />,
+    );
+    act(() => { vi.advanceTimersByTime(CATALOGUE_NOTICE_HOLD_MS - 1); });
+    expect(document.querySelector('[data-catalogue-band-notice]')?.getAttribute('data-catalogue-band-notice')).toBe('shown');
+    expect(onDone).not.toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(1); });
+    const fading = document.querySelector<HTMLElement>('[data-catalogue-band-notice="fading"]')!;
+    expect(fading).not.toBeNull();
+    expect(fading.className).toContain('opacity-0');
+    expect(onDone).not.toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(CATALOGUE_NOTICE_FADE_MS); });
+    expect(document.querySelector('[data-catalogue-band-notice]')).toBeNull();
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <CatalogueBand
+        model={catalogueStage(ready8)}
+        details={{}}
+        handlers={handlers()}
+        notice="Earlier ratings and flags restored."
+        noticeKey={2}
+        onNoticeDone={onDone}
+      />,
+    );
+    act(() => { vi.advanceTimersByTime(3000); });
+    rerender(
+      <CatalogueBand
+        model={catalogueStage(ready8)}
+        details={{}}
+        handlers={handlers()}
+        notice="Earlier ratings and flags restored."
+        noticeKey={3}
+        onNoticeDone={onDone}
+      />,
+    );
+    act(() => { vi.advanceTimersByTime(3000); });
+    expect(document.querySelector('[data-catalogue-band-notice]')?.getAttribute('data-catalogue-band-notice')).toBe('shown');
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    act(() => { vi.advanceTimersByTime(1000 + CATALOGUE_NOTICE_FADE_MS); });
+    expect(document.querySelector('[data-catalogue-band-notice]')).toBeNull();
+    expect(onDone).toHaveBeenCalledTimes(2);
+  });
+
+  it('removes the notice immediately at 4 seconds with no fade step under prefers-reduced-motion: reduce', () => {
+    vi.useFakeTimers();
+    stubReducedMotion(true);
+    const onDone = vi.fn();
+    render(
+      <CatalogueBand
+        model={catalogueStage(ready8)}
+        details={{}}
+        handlers={handlers()}
+        notice="Earlier ratings and flags restored."
+        noticeKey={1}
+        onNoticeDone={onDone}
+      />,
+    );
+    act(() => { vi.advanceTimersByTime(CATALOGUE_NOTICE_HOLD_MS - 1); });
+    expect(document.querySelector('[data-catalogue-band-notice]')?.getAttribute('data-catalogue-band-notice')).toBe('shown');
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(document.querySelector('[data-catalogue-band-notice]')).toBeNull();
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });
