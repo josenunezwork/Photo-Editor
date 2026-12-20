@@ -14,7 +14,7 @@ type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title' | 'product'>;
 const RENAME_PATTERN_HELP =
   'Tokens: {n} (1, 2…), {nnnn} (0001, 0002…), {title}, {sku}, {handle}. Only display names change; files on disk keep their names.';
 const RENAME_EMPTY_RESULT_HINT =
-  'At least one photo would have an empty name. Add text or another token such as {title} or {n}.';
+  'At least one photo would have an empty name or share a name with another. Add {n} or {nnnn} to tell them apart.';
 
 /** `undoChange` is the page's own Undo: it takes the reservation and reports the outcome for every kind of change. `focusPhotos` places focus once its button goes. */
 export function useProjectPhotoRename(project: LibraryProject, reserve: () => { finish: () => void; current: () => boolean } | null,

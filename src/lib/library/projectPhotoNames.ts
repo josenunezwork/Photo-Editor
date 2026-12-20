@@ -34,6 +34,8 @@ export function photoNameChanges(refs: readonly PhotoNameSource[], pattern: stri
     if (!after) return [];
     changes.push({ id: ref.id, before: ref.title, after });
   }
+  // Name tokens can repeat across photos (shared SKU, same title); refuse rather than give two photos one name.
+  if (/\{(?:title|sku|handle)\}/.test(name) && new Set(changes.map(change => change.after)).size !== changes.length) return [];
   return changes;
 }
 

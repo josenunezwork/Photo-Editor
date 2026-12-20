@@ -74,4 +74,12 @@ describe('atomic photo display names', () => {
     expect(photoNameChanges(mixed, '{handle}')).toEqual([]);
     expect(photoNameChanges(mixed, '{sku} {nnnn}').map(c => c.after)).toEqual(['SKU-1 0001', '0002']);
   });
+  it('refuses name tokens that would give two photos the same name', () => {
+    const shared = [
+      { id: '1', title: 'One', product: { sku: 'S' } },
+      { id: '2', title: 'Two', product: { sku: 'S' } },
+    ];
+    expect(photoNameChanges(shared, '{sku}')).toEqual([]);
+    expect(photoNameChanges(shared, '{sku}-{n}').map(c => c.after)).toEqual(['S-1', 'S-2']);
+  });
 });
