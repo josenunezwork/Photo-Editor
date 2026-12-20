@@ -61,15 +61,27 @@ describe('text export and import defects', () => {
   // regex rejects any CSS stack with a named secondary fallback. Every built-in Font Browser choice
   // in FALLBACK_FONT_CATALOG ('Arial, Helvetica, sans-serif', '"Times New Roman", Times, serif',
   // '"Courier New", Courier, monospace') therefore returns null and is silently rasterized on PSD export.
-  it.fails('exportPhotoshopPointText exports editable PSD text for built-in Font Browser stacks of Arial, Times New Roman, and Courier New', () => {
+  it('exportPhotoshopPointText exports editable PSD text for built-in Font Browser stacks of Arial, Times New Roman, and Courier New', () => {
     stubPointTextMetricsCanvas();
-    const builtInIds = ['fallback:arial', 'fallback:times', 'fallback:courier-new'];
+    const expectedFaces: Record<string, string> = {
+      'fallback:arial': 'ArialMT',
+      'fallback:times': 'TimesNewRomanPSMT',
+      'fallback:courier-new': 'CourierNewPSMT',
+    };
 
-    for (const id of builtInIds) {
+    for (const [id, expectedFace] of Object.entries(expectedFaces)) {
       const entry = FALLBACK_FONT_CATALOG.find((item) => item.id === id);
       expect(entry).toBeDefined();
       const exported = exportPhotoshopPointText(makePlainPointTextLayer(entry!.value));
       expect(exported).not.toBeNull();
+      expect(exported?.style?.font?.name).toBe(expectedFace);
+    }
+
+    // Stacks whose primary family is unsupported must still stay raster even when a fallback is supported.
+    for (const id of ['fallback:helvetica-neue', 'fallback:georgia', 'fallback:trebuchet']) {
+      const entry = FALLBACK_FONT_CATALOG.find((item) => item.id === id);
+      expect(entry).toBeDefined();
+      expect(exportPhotoshopPointText(makePlainPointTextLayer(entry!.value))).toBeNull();
     }
   });
 
