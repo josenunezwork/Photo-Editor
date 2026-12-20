@@ -92,6 +92,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   actionsRef.current = actions;
   const busyRef = useRef(false);
   const knownTargets = useRef<ReadonlySet<string>>(new Set());
+  const ownedPreviewTabs = useRef(new Map<string, Document>());
   const [previewTabs] = useState(() => createAskSetPreviewTabs(() => actionsRef.current));
   useEffect(() => {
     previewTabs.mount();
@@ -114,7 +115,9 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       const selectedIds = new Set(projectId ? projectPhotoSelection(projectId) : []);
       const documents = scope === 'tabs' ? tabs.tabs.flatMap(tab => {
         const document = tab.id === tabs.activeTabId ? live : tab.session?.document;
-        return document && document.id !== look.sourceDocumentId ? [{ id: tab.id, name: tab.title, document }] : [];
+        if (!document || document.id === look.sourceDocumentId) return [];
+        if (ownedPreviewTabs.current.get(tab.id) === document) return [];
+        return [{ id: tab.id, name: tab.title, document }];
       }) : [];
       const sourceRefId = getProjectDocumentLink(look.sourceDocumentId)?.refId;
       const refs = scope !== 'tabs' ? projectSnapshot?.documents.filter(ref => ref.id !== sourceRefId && (scope === 'project' || selectedIds.has(ref.id))) ?? [] : [];
@@ -128,8 +131,14 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           if (abort.signal.aborted) return;
           let target: AskSetTarget;
           try {
-            const item = entry.document ? { ...entry, document: entry.document }
-              : await previewTabs.open(() => openAskSetProjectPhoto(projectSnapshot!, entry.id, actionsRef.current));
+            let item: { id: string; name: string; document: Document; projectRefId?: string };
+            if (entry.document) {
+              item = { ...entry, document: entry.document };
+            } else {
+              const beforeTabs = new Set(useDocumentTabsStore.getState().tabs.map(tab => tab.id));
+              item = await previewTabs.open(() => openAskSetProjectPhoto(projectSnapshot!, entry.id, actionsRef.current));
+              if (!beforeTabs.has(item.id)) ownedPreviewTabs.current.set(item.id, item.document);
+            }
             if (abort.signal.aborted) return;
             const briefRules = mapProjectBriefRules(projectSnapshot?.brief);
             if (briefRules.protectLabelColours || briefRules.protectWhiteBackground) throw new Error(briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked : ASK_PROJECT_COPY.whiteBlocked);

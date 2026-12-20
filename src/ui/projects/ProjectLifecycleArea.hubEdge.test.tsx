@@ -134,7 +134,7 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
 describe('stale hubProjectId after cross-tab delete breaks New Project and Duplicate on the active grid', () => {
   // Defect: src/ui/projects/useProjectCreationWorkflow.ts:24-25 checks library.projects.some(p => p.id === hubProjectId)
   // without excluding deleted/archived projects, silently disabling New Project when hubProjectId is stale.
-  it.fails('still allows starting New Project when hubProjectId holds a project another tab moved to Recently deleted', async () => {
+  it('still allows starting New Project when hubProjectId holds a project another tab moved to Recently deleted', async () => {
     const store = useLibraryStore.getState();
     const opened = await store.createProject('Opened in detail');
     await store.createProject('Other active');
@@ -153,7 +153,7 @@ describe('stale hubProjectId after cross-tab delete breaks New Project and Dupli
 
   // Defect: src/ui/projects/useProjectDuplicateWorkflow.ts:13 requires library.hubProjectId === null, silently
   // disabling Duplicate on every card when hubProjectId still names a project deleted in another tab.
-  it.fails('still allows Duplicating an active project when hubProjectId holds a project another tab deleted', async () => {
+  it('still allows Duplicating an active project when hubProjectId holds a project another tab deleted', async () => {
     const store = useLibraryStore.getState();
     const opened = await store.createProject('Opened in detail');
     const survivor = await store.createProject('Survivor');
@@ -175,7 +175,7 @@ describe('stale hubProjectId after cross-tab delete breaks New Project and Dupli
 describe('ProjectDuplicateDialog copy cover tile', () => {
   // Defect: src/ui/projects/ProjectDuplicateDialog.tsx:69 passes view.source.id instead of copyTarget.id to the
   // right-hand ProjectCoverTile, so the copy's cover disappears if the source project is removed.
-  it.fails('renders the created copy cover from copy.id rather than source.id when source is gone', () => {
+  it('renders the created copy cover from copy.id rather than source.id when source is gone', () => {
     const thumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     const copyProject: LibraryProject = {
       id: 'copy-id',

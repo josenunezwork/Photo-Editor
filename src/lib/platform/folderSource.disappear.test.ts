@@ -77,7 +77,7 @@ afterEach(async () => {
 describe('watched folder watch lifecycle races', () => {
   // Defect: src/lib/automation/project/hotFolder/hotFolder.ts:498-499 returns without calling folders.unwatch
   // when pause() ran while folders.watch() was still pending, leaking the active host watch.
-  it.fails('unwatches the host folder when createHotFolder.pause() runs while folders.watch() is still pending', async () => {
+  it('unwatches the host folder when createHotFolder.pause() runs while folders.watch() is still pending', async () => {
     const watchEntered = deferred<void>();
     const watchGate = deferred<{ ok: true; value: null }>();
     const { folders, unwatched } = makeFakeFolders({
@@ -103,7 +103,7 @@ describe('watched folder watch lifecycle races', () => {
 
   // Defect: src/lib/automation/project/hotFolder/hotFolder.ts:615-628 has no generation guard across the
   // pause() await, so switchOffHotFolder during switchOnHotFolder still registers and starts the new folder.
-  it.fails('does not revive a stopped hot folder when switchOffHotFolder runs while switchOnHotFolder awaits previous pause', async () => {
+  it('does not revive a stopped hot folder when switchOffHotFolder runs while switchOnHotFolder awaits previous pause', async () => {
     const unwatchEntered = deferred<void>();
     const unwatchGate = deferred<{ ok: true; value: null }>();
     let unwatchCalls = 0;

@@ -101,7 +101,7 @@ afterEach(() => {
 
 describe('AskSetSheet scope switch with temporary preview tabs', () => {
   // Defect: AskSetSheet.tsx:110-113 reads all tabs from useDocumentTabsStore without closing or excluding previewTabs's own temporary project preview tabs when switching scope to 'tabs'.
-  it.fails('does not leak the sheet\'s own temporary project preview tabs into Open Photos when switching scope from Selected Photos to Open Photos', async () => {
+  it('does not leak the sheet\'s own temporary project preview tabs into Open Photos when switching scope from Selected Photos to Open Photos', async () => {
     const project: LibraryProject = {
       id: 'project',
       name: 'Spring',

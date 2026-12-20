@@ -209,6 +209,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let ledgerLoaded = false;
   let dirty = false;
   let running = false;
+  let startEpoch = 0;
   let pauseReason: HotFolderPauseReason | null = null;
   let started = false;
   let cancelTimer = null as (() => void) | null;
@@ -491,12 +492,18 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     config,
     async start() {
       if (running) return;
+      const epoch = ++startEpoch;
       started = true;
       running = true;
       pauseReason = null;
       if (!await loadLedger()) return;
+      if (!running || epoch !== startEpoch) return;
       const watched = await folders.watch({ grantId });
-      if (!running) return;
+      if (!running) {
+        if (watched.ok) await folders.unwatch({ grantId }).catch(() => undefined);
+        return;
+      }
+      if (epoch !== startEpoch) return;
       if (!watched.ok) { await pauseFor(reasonFor(watched.code)); return; }
       offChanged = folders.onChanged((change) => {
         if (change.grantId !== grantId || !running) return;
@@ -594,8 +601,14 @@ export function forgetSavedHotFolder(storage: StorageLike | null, projectId: str
 // One per project, kept outside React so it keeps working when the project page is closed.
 
 const active = new Map<string, HotFolder>();
+const generations = new Map<string, number>();
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of listeners) listener(); };
+const bumpGeneration = (projectId: string): number => {
+  const next = (generations.get(projectId) ?? 0) + 1;
+  generations.set(projectId, next);
+  return next;
+};
 
 export function runningHotFolder(projectId: string): HotFolder | null {
   return active.get(projectId) ?? null;
@@ -613,15 +626,23 @@ export function subscribeHotFolders(listener: () => void): () => void {
 
 /** Switches a hot folder on. Call only from a person's click in the project page. */
 export async function switchOnHotFolder(config: HotFolderConfig, deps: HotFolderDeps): Promise<HotFolder> {
+  const generation = bumpGeneration(config.projectId);
   await active.get(config.projectId)?.pause();
   const folder = createHotFolder(config, { ...deps, onStatus: (next) => { deps.onStatus?.(next); notify(); } });
+  if (generations.get(config.projectId) !== generation) return folder;
   active.set(config.projectId, folder);
   notify();
   await folder.start();
+  if (generations.get(config.projectId) !== generation) {
+    if (active.get(config.projectId) === folder) active.delete(config.projectId);
+    await folder.pause();
+    notify();
+  }
   return folder;
 }
 
 export async function switchOffHotFolder(projectId: string): Promise<void> {
+  bumpGeneration(projectId);
   const folder = active.get(projectId);
   active.delete(projectId);
   await folder?.pause();

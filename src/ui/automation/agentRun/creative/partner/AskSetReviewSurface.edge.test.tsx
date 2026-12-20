@@ -165,7 +165,7 @@ afterEach(() => {
 
 describe('AskSetReviewSurface windowed grid and keyboard stepping defects', () => {
   // Defect: askSetTileKeys.ts:12-18 only queries mounted DOM [data-ask-set-tile] elements, so pressing ] on the last mounted tile wraps back to #1 instead of stepping to the next photo in a windowed set (>48 tiles).
-  it.fails('pressing ] on the last mounted tile of a windowed 60-photo set advances to the next photo instead of wrapping back to #1', () => {
+  it('pressing ] on the last mounted tile of a windowed 60-photo set advances to the next photo instead of wrapping back to #1', () => {
     vi.stubGlobal('ResizeObserver', class {
       observe() {}
       unobserve() {}
@@ -254,7 +254,7 @@ describe('AskSetReviewSurface windowed grid and keyboard stepping defects', () =
 
 describe('AskSetReviewSurface closing with unpresented engine drafts / open engine tasks', () => {
   // Defect: AskSetReviewSurface.tsx:1244-1248 close guard checks only status==='ready' && engineDraft and omits engineTaskOpen / unpresented engineDraft tiles, closing immediately without confirmation.
-  it.fails('guards Close Review when an off-screen engine draft has not yet finished presenting (engineDraft + engineTaskOpen, engineRunning false)', () => {
+  it('guards Close Review when an off-screen engine draft has not yet finished presenting (engineDraft + engineTaskOpen, engineRunning false)', () => {
     const props = makeProps(makeView([
       makeTile(0, {
         status: 'needs-engine',
@@ -274,7 +274,7 @@ describe('AskSetReviewSurface closing with unpresented engine drafts / open engi
   });
 
   // Defect: AskSetReviewSurface.tsx:1245-1248 omits tile.engineTaskOpen from engineSending even though line 1322 shows Stop and AskSetRuntime.tsx:70 registers the unload guard for it.
-  it.fails('guards Escape when an active engine task is still open after dispatch finished (Stop button shown)', () => {
+  it('guards Escape when an active engine task is still open after dispatch finished (Stop button shown)', () => {
     const props = makeProps(makeView([
       makeTile(0, {
         status: 'needs-engine',

@@ -1,5 +1,5 @@
 import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight } from 'lucide-react';
-import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
@@ -27,6 +27,7 @@ import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSe
 import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetReviewCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
+import { ASK_SET_TILE_CONTROL_SELECTOR } from './askSetTileKeys';
 import {
   ASK_SET_GRID_ESTIMATED_HEIGHT,
   ASK_SET_GRID_GAP,
@@ -829,6 +830,7 @@ const SetTileCard = memo(function SetTileCard({
 
 function AskSetTileGrid({
   scrollContainerRef,
+  stepTileRef,
   tiles,
   inline,
   inspectedTileId,
@@ -859,6 +861,7 @@ function AskSetTileGrid({
   onEnginePreviewPresented,
 }: Omit<SetTileCardProps, 'tile' | 'waitingTurn' | 'stoppedWithEngine' | 'notSent' | 'onHeightMeasured' | 'posInSet' | 'setSize'> & {
   readonly scrollContainerRef: RefObject<HTMLDivElement>;
+  readonly stepTileRef?: MutableRefObject<((step: 1 | -1, target: Element) => boolean) | null>;
   readonly tiles: readonly AskSetTileView[];
   readonly inline: boolean;
   readonly inspectedTileId: string | null;
@@ -954,14 +957,18 @@ function AskSetTileGrid({
   // When 100% inspection closes after stepping to a tile outside the current window, bring that tile's row into view
   // without altering scrollTop if it is already visible.
   const prevInspectedId = useRef<string | null>(inspectedTileId);
-  const pendingFocusTileId = useRef<string | null>(null);
+  const pendingFocusTileId = useRef<
+    | { readonly id: string; readonly mode: 'restore' }
+    | { readonly id: string; readonly mode: 'step'; readonly step: 1 | -1; readonly remaining: number }
+    | null
+  >(null);
   const focusedTileId = useRef<string | null>(null);
   useLayoutEffect(() => {
     const previous = prevInspectedId.current;
     prevInspectedId.current = inspectedTileId;
     if (!previous || inspectedTileId !== null) return;
     const doc = gridRef.current?.ownerDocument;
-    if (doc && (!doc.activeElement || doc.activeElement === doc.body)) pendingFocusTileId.current = previous;
+    if (doc && (!doc.activeElement || doc.activeElement === doc.body)) pendingFocusTileId.current = { id: previous, mode: 'restore' };
     const pane = resolveScrollPane();
     const grid = gridRef.current;
     const { layout: currentLayout, tiles: currentTiles } = latest.current;
@@ -1011,21 +1018,95 @@ function AskSetTileGrid({
     setHeightRevision(revision => revision + 1);
   }, [scrollContainerRef]);
 
+  const stepFocus = useCallback((step: 1 | -1, target: Element, maxHops?: number): boolean => {
+    const pane = resolveScrollPane();
+    const grid = gridRef.current;
+    const { tiles: currentTiles, layout: currentLayout } = latest.current;
+    if (!pane || !grid || !currentLayout || currentTiles.length === 0) return false;
+    const currentOrdinal = target.closest<HTMLElement>('[data-ask-set-tile]')?.dataset.askSetTile;
+    const at = currentOrdinal !== undefined
+      ? currentTiles.findIndex(tile => String(tile.ordinal) === currentOrdinal)
+      : -1;
+    const mountedArticles = new Map<string, HTMLElement>();
+    for (const article of grid.querySelectorAll<HTMLElement>(':scope > [data-ask-set-tile]')) {
+      if (article.dataset.askSetTile) mountedArticles.set(article.dataset.askSetTile, article);
+    }
+    const limit = maxHops ?? currentTiles.length;
+    for (let offset = 1; offset <= limit; offset += 1) {
+      const index = at < 0
+        ? (step > 0 ? offset - 1 : currentTiles.length - offset)
+        : (at + step * offset + currentTiles.length * offset) % currentTiles.length;
+      const candidate = currentTiles[index];
+      if (!candidate) continue;
+      const article = mountedArticles.get(String(candidate.ordinal));
+      const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
+      const gridOffsetTop = Math.round(grid.getBoundingClientRect().top - paneTop + pane.scrollTop);
+      const targetTop = askSetRowScrollTarget(currentLayout, index, gridOffsetTop, pane.clientHeight, pane.scrollTop, 'nearest');
+      if (article) {
+        const control = article.querySelector<HTMLElement>(ASK_SET_TILE_CONTROL_SELECTOR);
+        if (!control) continue;
+        pendingFocusTileId.current = null;
+        if (targetTop !== null) {
+          pane.scrollTop = targetTop;
+          syncViewport();
+        }
+        control.focus({ preventScroll: targetTop !== null });
+        if (targetTop === null) control.scrollIntoView?.({ block: 'nearest' });
+        return true;
+      }
+      pendingFocusTileId.current = { id: candidate.id, mode: 'step', step, remaining: limit - offset };
+      if (targetTop !== null) {
+        pane.scrollTop = targetTop;
+        syncViewport();
+      }
+      return true;
+    }
+    return false;
+  }, [resolveScrollPane, syncViewport]);
+
+  useLayoutEffect(() => {
+    if (!stepTileRef) return;
+    stepTileRef.current = (step, target) => stepFocus(step, target);
+    return () => {
+      stepTileRef.current = null;
+    };
+  }, [stepTileRef, stepFocus]);
+
   const mountedTiles = range ? tiles.slice(range.startIndex, range.endIndex) : tiles;
   const mountedIds = new Set(mountedTiles.map(tile => tile.id));
   const firstVisibleId = range && layout ? tiles[Math.min(tiles.length - 1, range.firstVisibleRow * layout.columns)]?.id ?? null : null;
-  // Focus lands on a tile's own controls: after the 100% view closes (on the photo it ended on), or when the focused
-  // tile scrolls out of the window and unmounts (on the first visible tile), so the keyboard never drops to <body>.
+  // Focus lands on a tile's own controls: after `]`/`[` scrolls an unmounted photo into the window, after the 100%
+  // view closes (on the photo it ended on), or when the focused tile scrolls out of the window and unmounts (on the
+  // first visible tile), so the keyboard never drops to <body>.
   useLayoutEffect(() => {
     const grid = gridRef.current;
     if (!grid) return;
     const doc = grid.ownerDocument;
+    const pending = pendingFocusTileId.current;
+    if (pending?.mode === 'step') {
+      const ordinal = tiles.find(tile => tile.id === pending.id)?.ordinal;
+      if (ordinal === undefined) {
+        pendingFocusTileId.current = null;
+        return;
+      }
+      const article = Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-ask-set-tile]'))
+        .find(element => element.dataset.askSetTile === String(ordinal));
+      if (!article) return;
+      pendingFocusTileId.current = null;
+      const control = article.querySelector<HTMLElement>(ASK_SET_TILE_CONTROL_SELECTOR);
+      if (control) {
+        control.focus({ preventScroll: true });
+      } else if (pending.remaining > 0) {
+        stepFocus(pending.step, article, pending.remaining);
+      }
+      return;
+    }
     if (doc.activeElement && doc.activeElement !== doc.body) {
       pendingFocusTileId.current = null;
       return;
     }
     const lost = focusedTileId.current !== null && !mountedIds.has(focusedTileId.current) ? firstVisibleId : null;
-    const targetId = pendingFocusTileId.current ?? lost;
+    const targetId = pending?.id ?? lost;
     if (!targetId) return;
     const ordinal = tiles.find(tile => tile.id === targetId)?.ordinal;
     const article = Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-ask-set-tile]'))
@@ -1147,6 +1228,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const inspectionOpenerRef = useRef<HTMLElement | null>(null);
   const wasInspectionOpenRef = useRef(false);
   const gridScrollRef = useRef<HTMLDivElement>(null);
+  const stepTileRef = useRef<((step: 1 | -1, target: Element) => boolean) | null>(null);
   const savedResultsScrollTop = useRef(0);
   // Stable tile-card dispatchers keep memo(SetTileCard) effective even when callers recreate callbacks on progress ticks.
   const tileHandlersRef = useRef({
@@ -1315,9 +1397,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     && totalEngineMicros > engineCost.spendingLimitMicros;
   const engineStatus = engineState ? ENGINE_CONNECTION_STATES[engineState] : null;
   const groupLocked = Boolean(groupLockedProp || (waitingTurnTileIds && waitingTurnTileIds.size > 0));
-  const unkeptEngineDraftCount = view.tiles.filter(tile => tile.engineDraft && tile.status === 'ready').length;
+  const unkeptEngineDraftCount = view.tiles.filter(
+    tile => tile.engineDraft && (tile.status === 'ready' || tile.status === 'needs-engine'),
+  ).length;
   const engineSending = Boolean(
-    view.engineRunning || groupLocked || view.tiles.some(tile => tile.engineQuestion || tile.engineWholePhotoQuestion),
+    view.engineRunning
+    || groupLocked
+    || (view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen))
+    || view.tiles.some(tile => tile.engineQuestion || tile.engineWholePhotoQuestion),
   );
   const engineWorkAtRisk = engineSending || unkeptEngineDraftCount > 0;
   const requestClose = () => {
@@ -1341,9 +1428,17 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       data-ask-set-first-ms={view.firstPreviewMs !== null ? String(view.firstPreviewMs) : ''}
       data-ask-set-ready-ms={view.allPreviewsMs !== null ? String(view.allPreviewsMs) : ''}
       onKeyDown={event => {
-        if (event.defaultPrevented || view.inspection || view.keepingAll || confirmClose) return;
+        if (event.defaultPrevented || view.inspection || confirmClose) return;
         const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey,
           target: event.target, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
+        if ((action === 'next' || action === 'previous') && event.target instanceof Element) {
+          if (stepTileRef.current?.(action === 'next' ? 1 : -1, event.target)) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+          return;
+        }
+        if (view.keepingAll) return;
         if (action === 'keep' && event.target instanceof Element) {
           const keep = event.target.closest<HTMLButtonElement>('[data-ask-set-keep-all]')
             ?? event.target.closest('[data-ask-set-tile]')?.querySelector<HTMLButtonElement>('[data-ask-set-keep]');
@@ -1550,6 +1645,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         ) : (
           <AskSetTileGrid
             scrollContainerRef={gridScrollRef}
+            stepTileRef={stepTileRef}
             tiles={view.tiles}
             inline={inline}
             inspectedTileId={view.inspection?.tileId ?? null}
