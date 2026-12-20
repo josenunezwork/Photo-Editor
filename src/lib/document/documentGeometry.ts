@@ -188,6 +188,48 @@ function resourceEntry(
   return { layerId: layer.id, source, mask, operation: source || mask ? operation.kind : 'none' };
 }
 
+const STYLE_PIXEL_PARAMS = ['distance', 'size', 'width'] as const;
+
+/** Angle in (-180, 180], the range the style panel's slider shows. */
+function normalizedStyleAngle(degrees: number): number {
+  const wrapped = ((degrees + 180) % 360 + 360) % 360 - 180;
+  return wrapped === -180 ? 180 : wrapped;
+}
+
+/**
+ * Turns a style angle with the picture. Layer textures are bottom-up, so shadows
+ * and bevel light point along (cos, sin) in y-down document space while the
+ * gradient overlay points along (cos, -sin): a quarter turn moves them opposite ways.
+ */
+function reorientedStyleAngle(angle: number, type: Layer['styles'][number]['type'], kind: DocumentGeometryKind): number {
+  const quarter = type === 'gradient-overlay' ? -90 : 90;
+  const turned = kind === 'flip-horizontal' ? 180 - angle
+    : kind === 'flip-vertical' ? -angle
+      : kind === 'rotate-90-cw' ? angle + quarter
+        : kind === 'rotate-90-ccw' ? angle - quarter
+          : kind === 'rotate-180' ? angle + 180 : angle;
+  return normalizedStyleAngle(turned);
+}
+
+/** Pixel sizes follow the picture's scale; directions follow its turn or flip. Never mutates. */
+function transformLayerStyles(styles: Layer['styles'], kind: DocumentGeometryKind, scale: number): Layer['styles'] {
+  const reorients = isFlip(kind) || isRotation(kind);
+  if (styles.length === 0 || (scale === 1 && !reorients)) return styles;
+  return styles.map((style) => {
+    const params = { ...style.params };
+    if (scale !== 1) {
+      for (const name of STYLE_PIXEL_PARAMS) {
+        const value = params[name];
+        if (typeof value === 'number' && Number.isFinite(value)) params[name] = Math.round(value * scale * 100) / 100;
+      }
+    }
+    if (reorients && typeof params.angle === 'number' && Number.isFinite(params.angle)) {
+      params.angle = reorientedStyleAngle(params.angle, style.type, kind);
+    }
+    return { ...style, params };
+  });
+}
+
 function mappedAnnotations(document: Document, map: DocumentPointMap, output: Size, clip: boolean): Document['annotations'] {
   return document.annotations.flatMap((annotation) => {
     const point = map(annotation);
@@ -304,6 +346,11 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   const quarterTurn = isQuarterTurn(operation.kind);
   const rotation = isRotation(operation.kind);
   const resourceEntries: DocumentGeometryResourceEntry[] = [];
+  const styleScale = operation.kind === 'scale-image' ? Math.sqrt(scaleX * scaleY) : operation.kind === 'crop' ? cropScale : 1;
+  const withStyles = (layer: Layer): Layer => {
+    const styles = transformLayerStyles(layer.styles, operation.kind, styleScale);
+    return styles === layer.styles ? layer : { ...layer, styles };
+  };
   const layers: Layer[] = [];
   for (const layer of before.layers) {
     if (layer.type !== 'raster') {
@@ -312,8 +359,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
         : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, effects: moveFloorShadow(layer.effects, map, { w: before.width, h: before.height }, output) };
       const movedCrop = operation.kind === 'crop' ? movedMaskCrop(layer, operation) : null;
       // The cut mask lies in place again, so nothing is left of the move.
-      layers.push(operation.kind === 'crop' && layer.hasMask ? { ...next, offset: { x: 0, y: 0 }, rotation: 0,
-        ...(next.maskProperties?.offset ? { maskProperties: { ...next.maskProperties, offset: undefined } } : {}) } : placeMask(layer, next));
+      layers.push(withStyles(operation.kind === 'crop' && layer.hasMask ? { ...next, offset: { x: 0, y: 0 }, rotation: 0,
+        ...(next.maskProperties?.offset ? { maskProperties: { ...next.maskProperties, offset: undefined } } : {}) } : placeMask(layer, next)));
       // A non-raster mask lives beside ResourceManager's mandatory dummy colour
       // carrier. Dimension-changing document-grid work must replace both.
       resourceEntries.push({ ...resourceEntry(layer, operation, layer.hasMask && !sameSize({ w: before.width, h: before.height }, output)
@@ -394,7 +441,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation + (operation.kind === 'crop' ? operation.angle ?? 0 : 0)) };
     }
     if (!validComputedLayerGeometry(next)) return { kind: 'refused', reason: 'invalid-document' };
-    layers.push(placeMask(layer, next));
+    layers.push(withStyles(placeMask(layer, next)));
     resourceEntries.push(resourceEntry(layer, operation,
       physical ? { from: layer.sourceSize, to: nextSource } : null,
       layer.hasMask && physical
