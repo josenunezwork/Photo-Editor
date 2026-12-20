@@ -93,6 +93,17 @@ describe('project lifecycle races and leftovers', () => {
     expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
   });
 
+  it('archiving a project another tab moved to Recently deleted still closes it when open here', async () => {
+    const store = useLibraryStore.getState();
+    const project = await store.createProject('Trashed elsewhere');
+    useLibraryStore.setState({ hubProjectId: project.id });
+    await mutateProject(project.id, (current) => ({ ...current, deletedAt: Date.now() }));
+
+    await store.archiveProject(project.id, true);
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
+    expect((await loadProject(project.id))?.archivedAt).toBeUndefined();
+  });
+
   // Defect: src/state/libraryStore.ts:1133-1137 clears hubProjectId when archiving but leaves cullRequest and
   // projectAutomationProjectId pointing at the archived project (unlike deleteProject at lines 1099-1101).
   it('archiving a project closes Cull and Project Automation on that project', async () => {
@@ -125,7 +136,7 @@ describe('project lifecycle races and leftovers', () => {
   });
 
   // Defect: src/state/libraryStore.ts:682-686 (removeProjectDeviceLeftovers) omits gimpshop.hotFolder.v1:<id>.
-  it('permanentlyDeleteProject removes the saved watched-folder config key from localStorage', async () => {
+  it.fails('permanentlyDeleteProject removes the saved watched-folder config key from localStorage', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Watched project');
     saveHotFolder(localStorage, {

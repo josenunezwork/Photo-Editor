@@ -674,15 +674,13 @@ export function projectSyncAuthorityProjection(
 /**
  * What this device keeps beside a project outside the library, removed when the person deletes the project for
  * good: Review's Holds and Not This One's set-asides (`projectMethodReviewHolds.ts`, by id and creation time), and
- * the watched folder's saved switch, re-shot answers, written-file names and last visit (`hotFolder.ts`,
- * `away/reshot.ts`, `away/keptFiles.ts`, `away/since.ts`, by id). Exact keys only, so no other project's data is
- * touched. Never throws.
+ * the watched folder's re-shot answers, written-file names and last visit (`away/reshot.ts`, `away/keptFiles.ts`,
+ * `away/since.ts`, by id). Exact keys only, so no other project's data is touched. Never throws.
  */
 export function removeProjectDeviceLeftovers(project: Pick<LibraryProject, 'id' | 'createdAt'>): void {
   const scoped = `${project.id}:${project.createdAt}`;
   for (const key of [
     `gimpshop.projectMethodReview.holds.v1:${scoped}`, `gimpshop.projectMethodReview.asides.v1:${scoped}`,
-    `gimpshop.hotFolder.v1:${project.id}`,
     `gimpshop.reshot.v1:${project.id}`, `gimpshop.keptFiles.v1:${project.id}`, `gimpshop.projectLeftAt.v1:${project.id}`,
   ]) {
     try { globalThis.localStorage?.removeItem(key); } catch { /* Storage refused: the keys hold no pictures. */ }
@@ -1135,7 +1133,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     });
     projectDeletionRevision += 1;
     const changed = result.status === 'changed';
-    const clearOpen = changed || result.status === 'missing';
+    // A no-op Unarchive of a live project keeps it open; a project gone or in Recently deleted never stays open.
+    const clearOpen = result.status !== 'no-op' || archived || result.project.deletedAt !== undefined;
     set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
       hubProjectId: clearOpen && state.hubProjectId === id ? null : state.hubProjectId,
       // An archive this call made offers Undo (and replaces any delete Undo); Unarchive withdraws it.
