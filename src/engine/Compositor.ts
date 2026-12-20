@@ -17,7 +17,7 @@ import {
   layerSourceSize,
   type Layer,
 } from '@/model/Layer';
-import { buildLayerSequence, type LayerSequenceEntry } from '@/model/LayerClipping';
+import { buildLayerSequence, clippingBaseForLayer, type LayerSequenceEntry } from '@/model/LayerClipping';
 import type { BlendMode } from '@/model/types';
 import {
   ALL_CHANNELS_TARGETED,
@@ -6507,6 +6507,8 @@ export class Compositor {
     const inputLayer = { ...layer, effects: layer.effects.slice(0, index) };
     if (layer.type === 'raster') return { kind: 'raster', layer: inputLayer };
     if (layer.type !== 'adjustment') return null;
+    const scoped = this.scopedCurveInputLayers(document, layer, inputLayer);
+    if (scoped) return { kind: 'adjustment', document: { ...document, layers: scoped } };
     const ordered = flattenLayerTreeTopDown({ ...document, layers: document.layers.map(entry => entry.type === 'group' ? { ...entry, collapsed: false } : entry) });
     const startIndex = ordered.findIndex(entry => entry.id === layer.id);
     const below = new Set(startIndex >= 0 ? ordered.slice(startIndex).map(entry => entry.id) : [layer.id]);
@@ -6522,6 +6524,42 @@ export class Compositor {
         .map(entry => entry.id === layer.id ? inputLayer : entry),
     };
     return { kind: 'adjustment', document: inputDocument };
+  }
+
+  /**
+   * A clipped or group-scoped adjustment reads only what `drawClippingRun` / `drawGroup` feed it: the isolated
+   * clipping base and earlier clipped siblings, or the layers below it inside its group. Null for backdrop scope.
+   */
+  private scopedCurveInputLayers(document: Document, layer: Layer, inputLayer: Layer): Layer[] | null {
+    const parentById = new Map(document.layers.map(entry => [entry.id, entry.parentId ?? null] as const));
+    const inside = (entry: Layer, roots: ReadonlySet<string>): boolean => {
+      const seen = new Set<string>();
+      for (let id = entry.parentId ?? null; id !== null && !seen.has(id); id = parentById.get(id) ?? null) {
+        if (roots.has(id)) return true;
+        seen.add(id);
+      }
+      return false;
+    };
+    const base = clippingBaseForLayer(document.layers, layer.id);
+    if (base) {
+      const baseIndex = document.layers.indexOf(base);
+      const layerIndex = document.layers.findIndex(entry => entry.id === layer.id);
+      const run = new Set(document.layers.slice(baseIndex, layerIndex + 1).filter(entry => entry.parentId === layer.parentId).map(entry => entry.id));
+      return document.layers.filter(entry => run.has(entry.id) || inside(entry, run)).map((entry): Layer => {
+        if (entry.id === base.id) return { ...base, parentId: null, clipToBelow: false, adjustmentScope: 'backdrop', blendMode: 'normal', opacity: 1, blendIf: undefined };
+        if (!run.has(entry.id)) return entry;
+        return { ...(entry.id === layer.id ? inputLayer : entry), parentId: null };
+      });
+    }
+    const group = layer.adjustmentScope === 'group' && layer.parentId ? document.layers.find(entry => entry.id === layer.parentId) : undefined;
+    if (!group || group.type !== 'group') return null;
+    const ordered = flattenLayerTreeTopDown({ ...document, layers: document.layers.map(entry => entry.type === 'group' ? { ...entry, collapsed: false } : entry) });
+    const below = new Set(ordered.slice(ordered.findIndex(entry => entry.id === layer.id)).map(entry => entry.id));
+    const roots = new Set([group.id]);
+    return document.layers.filter(entry => entry.id === group.id || (below.has(entry.id) && inside(entry, roots))).map((entry): Layer => {
+      if (entry.id === group.id) return { ...group, parentId: null, clipToBelow: false, blendMode: 'normal', opacity: 1, blendIf: undefined, hasMask: false, effects: [], styles: [] };
+      return entry.id === layer.id ? inputLayer : entry;
+    });
   }
 
   private flipRgbaRows(pixels: Uint8Array, width: number, height: number): Uint8Array {
