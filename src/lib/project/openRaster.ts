@@ -1468,15 +1468,9 @@ function readXmlName(
   return name;
 }
 
-function isValidXml10CodePoint(codePoint: number): boolean {
-  return (
-    codePoint === 0x09
-    || codePoint === 0x0a
-    || codePoint === 0x0d
-    || (codePoint >= 0x20 && codePoint <= 0xd7ff)
-    || (codePoint >= 0xe000 && codePoint <= 0xfffd)
-    || (codePoint >= 0x10000 && codePoint <= 0x10ffff)
-  );
+/** XML 1.0 `Char`: tab, line feed, carriage return and the non-surrogate code points except U+FFFE and U+FFFF. */
+function isValidXml10CodePoint(c: number): boolean {
+  return c === 0x09 || c === 0x0a || c === 0x0d || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
 }
 
 function decodeXmlEntities(value: string): string {
