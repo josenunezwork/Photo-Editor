@@ -40,6 +40,10 @@ import {
   LIBRARY_STORAGE_COPY,
   requestBrowserStoragePersistence,
 } from '@/lib/library/storageUsage';
+import {
+  askToKeepProjectsAfterSave,
+  resetKeepProjectsAskForTests,
+} from '@/lib/library/storagePersistence';
 import { ProjectsSection } from './ProjectsSection';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 
@@ -316,5 +320,45 @@ describe('ProjectsSection leave and storage feedback', () => {
     await act(async () => pending.resolve(true));
     await waitFor(() => expect(container.querySelector('[data-project-keep-on-device]')).toBeNull());
     expect(document.activeElement).toBe(importButton);
+  });
+
+  it.fails('does not let a stale initial browserStoragePersisted(false) overwrite a grant received from askToKeepProjectsAfterSave', async () => {
+    // Defect at src/ui/hub/ProjectsSection.tsx:1058-1063:
+    // The mount effect reads browserStoragePersisted() and blindly calls setPersisted(value).
+    // If onProjectsKeptAfterSave fires (setPersisted(true)) before that read resolves with a stale false,
+    // the stale false overwrites persisted back to false and reverts the storage status to best-effort.
+    resetKeepProjectsAskForTests();
+    useLibraryStore.setState({ projects: [] });
+    const staleCheck = deferredBoolean();
+    persistedMock.mockReturnValueOnce(staleCheck.promise);
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0 Safari/537.36',
+      userActivation: { hasBeenActive: true },
+      storage: {
+        persisted: () => Promise.resolve(false),
+        persist: () => Promise.resolve(true),
+      },
+    });
+    try {
+      const { container } = renderProjects();
+      expect(container.textContent).toContain(LIBRARY_STORAGE_COPY.bestEffort);
+
+      // A save grants persistence while ProjectsSection's initial persisted() check is still pending.
+      await act(async () => {
+        askToKeepProjectsAfterSave();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      // Confirm the grant listener took effect before the stale check resolves.
+      expect(container.textContent).toContain(LIBRARY_STORAGE_COPY.persisted);
+
+      // The slower initial persisted() check settles with its pre-grant `false`.
+      await act(async () => staleCheck.resolve(false));
+      await flushMicrotasks();
+
+      expect(container.textContent).toContain(LIBRARY_STORAGE_COPY.persisted);
+    } finally {
+      vi.unstubAllGlobals();
+      resetKeepProjectsAskForTests();
+    }
   });
 });

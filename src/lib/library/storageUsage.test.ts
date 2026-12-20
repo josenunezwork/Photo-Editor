@@ -53,6 +53,18 @@ describe('estimateBrowserStorage', () => {
 
     expect(await estimateBrowserStorage()).toBeNull();
   });
+
+  it('clamps negative and infinite estimate values to zero, and returns null if estimate resolves to null', async () => {
+    vi.stubGlobal('navigator', {
+      storage: { estimate: () => Promise.resolve({ usage: -50, quota: Number.POSITIVE_INFINITY }) },
+    });
+    expect(await estimateBrowserStorage()).toEqual({ usageBytes: 0, quotaBytes: 0 });
+
+    vi.stubGlobal('navigator', {
+      storage: { estimate: () => Promise.resolve(null as unknown as StorageEstimate) },
+    });
+    expect(await estimateBrowserStorage()).toBeNull();
+  });
 });
 
 describe('browserStoragePersisted', () => {
@@ -223,6 +235,36 @@ describe('askToKeepProjectsAfterSave', () => {
     expect(() => askToKeepProjectsAfterSave()).not.toThrow();
     await settle();
     expect(kept).not.toHaveBeenCalled();
+  });
+
+  it('stops notifying a listener after it unsubscribes before the persistence grant resolves', async () => {
+    let resolvePersist!: (granted: boolean) => void;
+    browser(CHROME, () => new Promise<boolean>((resolve) => { resolvePersist = resolve; }));
+    const kept = vi.fn();
+    const unsubscribe = onProjectsKeptAfterSave(kept);
+
+    askToKeepProjectsAfterSave();
+    await settle();
+    unsubscribe();
+    resolvePersist(true);
+    await settle();
+
+    expect(kept).not.toHaveBeenCalled();
+  });
+
+  it.fails('still notifies later grant listeners if an earlier onProjectsKeptAfterSave listener throws', async () => {
+    // Defect at src/lib/library/storagePersistence.ts:91:
+    // `grantListeners.forEach((listener) => listener())` aborts on the first throwing listener and `.catch(() => undefined)`
+    // swallows the error, so later subscribers never learn that persistent storage was granted.
+    browser(CHROME, () => Promise.resolve(true));
+    const second = vi.fn();
+    onProjectsKeptAfterSave(() => { throw new Error('stale subscriber failed'); });
+    onProjectsKeptAfterSave(second);
+
+    askToKeepProjectsAfterSave();
+    await settle();
+
+    expect(second).toHaveBeenCalledTimes(1);
   });
 });
 

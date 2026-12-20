@@ -3,7 +3,7 @@ import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { ProjectMethodBatchPool } from './projectMethodBatchPool';
 import { createMethodCandidateRecord, methodCandidateByteLength } from './projectMethodCandidate';
 import { encodeStoredCandidate } from './projectMethodCandidateCodec';
-import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
+import { AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_JOBS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
 import { runProjectMethodJob } from './projectMethodExecutor';
 import { applyProjectMethodItems } from './projectMethodApplyParallel';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
@@ -204,4 +204,99 @@ it('fits a prepared result that raw-byte accounting would refuse', async () => {
   await holdElsewhere(s, LIMIT - room);
   expect(await s.database.stageNextMethodItem(claim.job.id, claim.fence, record, claim.job.plan)).toMatchObject({ status: 'updated' });
   expect(await storedTotal(s)).toBe(LIMIT);
+});
+
+it('refuses by one byte over the 4 GB limit without altering the stored total or item state', async () => {
+  const { s, claim, record, raw } = await stagedFirst();
+  const { storedBytes } = await encodeStoredCandidate(raw);
+  const held = LIMIT - storedBytes + 1;
+  await holdElsewhere(s, held);
+
+  expect(await s.database.stageNextMethodItem(claim.job.id, claim.fence, record, claim.job.plan)).toEqual({
+    status: 'storage-full',
+    neededBytes: storedBytes,
+    heldByOtherJobs: held,
+  });
+  expect(await storedTotal(s)).toBe(held);
+  expect((await s.database.listItems(claim.job.id)).items[0]).toMatchObject({ status: 'pending' });
+  expect((await s.database.load(claim.job.id)).job?.batchSummary?.candidateStorageBytes).toBe(0);
+});
+
+it('refuses recordProjectMethodHold after Resume or with an older attempt fence so a later manual pause is never relabelled', async () => {
+  const s = await methodJobTestSetup(() => 5_000);
+  const firstClaim = await s.database.claim('method-job', 'tab-1', 100_000);
+  if (firstClaim.status !== 'claimed') throw new Error('Missing method job');
+  expect(await s.database.requestControl('method-job', 'pause', 'prepared-results-storage')).toMatchObject({ status: 'updated' });
+  expect(await s.database.transition('method-job', firstClaim.fence, { status: 'paused' })).toMatchObject({ status: 'updated' });
+
+  // Resume and claim a second attempt, then pause manually.
+  expect(await s.database.requestControl('method-job', 'resume', 'person')).toMatchObject({ status: 'updated' });
+  const secondClaim = await s.database.claim('method-job', 'tab-2', 100_000);
+  if (secondClaim.status !== 'claimed') throw new Error('Second claim failed');
+  expect(await s.database.requestControl('method-job', 'pause', 'person')).toMatchObject({ status: 'updated' });
+  expect(await s.database.transition('method-job', secondClaim.fence, { status: 'paused' })).toMatchObject({ status: 'updated' });
+
+  // The earlier attempt's delayed hold write must be refused.
+  expect(await s.database.recordProjectMethodHold('method-job', firstClaim.fence, {
+    kind: 'storage-full',
+    ordinal: 0,
+    heldByOtherJobs: LIMIT - 1,
+    neededBytes: 4_096,
+  })).toEqual({ status: 'invalid-transition' });
+  const loaded = (await s.database.load('method-job')).job!;
+  expect(loaded.status).toBe('paused');
+  expect('methodHold' in loaded).toBe(false);
+});
+
+it.fails('does not report results > 0 with runs === 0 in releaseStoppedRunCandidates dryRun when a releasable item has zero storageBytes', async () => {
+  // Defect at src/lib/automation/project/jobs/projectMethodStorage.ts:1025-1052:
+  // decodeProjectMethodResult permits storageBytes === 0 (projectMethodTypes.ts:249,312).
+  // In releaseStoppedRunCandidates, `released += 1` runs before `if (!removedBytes) continue;`,
+  // so dryRun returns `{ runs: 0, results: 1, bytes: 0 }` (1 result across 0 runs).
+  const s = await methodJobTestSetup(() => 2_000);
+  // Stage item 0 on setup `s` via a normal run, then cancel and set item 0's storageBytes to 0 (valid per schema).
+  const claimS = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimS.status !== 'claimed') throw new Error('Missing method job');
+  const target = claimS.job.plan.projectMethod!.targets[0]!;
+  const prepared = await prepareProjectMethodItem({
+    source: s.sources[0]!,
+    expected: projectMethodSource(target),
+    definition: s.version.definition,
+    parameters: s.proof.parameters,
+    markSet: null,
+    assertActive: () => undefined,
+  });
+  if (prepared.kind !== 'passed') throw new Error('Expected candidate');
+  const rec0 = await createMethodCandidateRecord(claimS.job.id, 0, prepared.result, undefined, projectMethodTargetHead(target));
+  expect(await s.database.stageNextMethodItem(claimS.job.id, claimS.fence, rec0, claimS.job.plan)).toMatchObject({ status: 'updated' });
+  expect(await s.database.requestControl('method-job', 'cancel', 'person')).toMatchObject({ status: 'updated' });
+  expect(await s.database.finalizeProjectBatchCancellation('method-job', claimS.fence, 'Cancelled')).toMatchObject({ status: 'updated' });
+
+  // Rewrite item 0's valid storageBytes to 0 (allowed by decodeProjectMethodResult) and job candidateStorageBytes to 0.
+  await new Promise<void>((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite');
+      const items = tx.objectStore(AUTOMATION_JOB_ITEMS_STORE);
+      const jobs = tx.objectStore(AUTOMATION_JOBS_STORE);
+      const rItem = items.get(['method-job', 0]);
+      rItem.onsuccess = () => {
+        const item = rItem.result as { methodResult: { storageBytes: number } };
+        items.put({ ...item, methodResult: { ...item.methodResult, storageBytes: 0 } });
+      };
+      const rJob = jobs.get('method-job');
+      rJob.onsuccess = () => {
+        const job = rJob.result as { batchSummary: { candidateStorageBytes: number } };
+        jobs.put({ ...job, batchSummary: { ...job.batchSummary, candidateStorageBytes: 0 } });
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+
+  const dryRun = await s.database.releaseStoppedRunCandidates('project', { dryRun: true });
+  // Either the zero-byte item is skipped consistently (0 runs, 0 results) or counted in both (1 run, 1 result).
+  expect(dryRun.runs === 0 ? dryRun.results === 0 : dryRun.results === 1).toBe(true);
 });

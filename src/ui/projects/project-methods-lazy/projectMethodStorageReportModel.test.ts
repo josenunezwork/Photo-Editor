@@ -4,6 +4,7 @@ import {
   type ProjectMethodStorageReclaimReport,
 } from '@/lib/automation/project/jobs/projectMethodStorageReclaim';
 import { PROJECT_METHOD_STORAGE_REPORT_COPY as COPY, projectMethodStorageReportView } from './projectMethodStorageReportModel';
+import { formatPreparedResultBytes } from './projectMethodStorageFullCopy';
 
 const MB = 1024 ** 2;
 const GB = 1024 ** 3;
@@ -128,5 +129,58 @@ describe('projectMethodStorageReportView', () => {
     expect(byReason.get('kept')).toEqual([
       'Warm Matte — 1 photo, 10 MB',
     ]);
+  });
+
+  it('handles whitespace-only and odd-character project/look names cleanly', () => {
+    const odd = report({
+      totalBytes: 25 * MB,
+      reclaimableBytes: 25 * MB,
+      byReason: { 'project-deleted': 0, 'job-ended': 25 * MB, kept: 0, superseded: 0 },
+      reclaimable: [
+        {
+          reason: 'job-ended', jobId: 'j1', projectId: 'p1', projectName: '   ', lookName: '\t\n',
+          ordinals: [0], bytes: 10 * MB, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['job-ended'],
+        },
+        {
+          reason: 'job-ended', jobId: 'j2', projectId: 'p2', projectName: '  Café & “Bags” — 100%  ', lookName: '  Bright / #2  ',
+          ordinals: [0, 1], bytes: 15 * MB, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['job-ended'],
+        },
+      ],
+    });
+    const view = projectMethodStorageReportView(odd);
+    expect(view.freeable?.reasons[0]?.rows).toEqual([
+      '1 photo, 10 MB',
+      'Café & “Bags” — 100% · Bright / #2 — 2 photos, 15 MB',
+    ]);
+  });
+
+  it('switches from MB to GB right at the 0.1 GB boundary', () => {
+    expect(formatPreparedResultBytes(Math.floor(0.1 * GB) - 1)).toBe('102 MB');
+    expect(formatPreparedResultBytes(Math.ceil(0.1 * GB))).toBe('0.1 GB');
+  });
+
+  it.fails('formats zero bytes as "0 MB" rather than "1 MB" and guards non-finite sizes', () => {
+    // Defect at src/ui/projects/project-methods-lazy/projectMethodStorageFullCopy.ts:11-14:
+    // formatPreparedResultBytes(0) returns "1 MB" (unlike formatRoomBytes(0) -> "0 MB") and returns "NaN MB"
+    // for non-finite inputs, so a 0-byte reclaimable row alongside another row renders "1 photo, 1 MB".
+    expect(formatPreparedResultBytes(0)).toBe('0 MB');
+    expect(formatPreparedResultBytes(Number.NaN)).toBe('0 MB');
+
+    const withZeroRow = report({
+      totalBytes: 10 * MB,
+      reclaimableBytes: 10 * MB,
+      byReason: { 'project-deleted': 0, 'job-ended': 10 * MB, kept: 0, superseded: 0 },
+      reclaimable: [
+        {
+          reason: 'job-ended', jobId: 'j-zero', projectId: 'p1', projectName: 'Empty Run',
+          ordinals: [0], bytes: 0, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['job-ended'],
+        },
+        {
+          reason: 'job-ended', jobId: 'j-full', projectId: 'p1', projectName: 'Full Run',
+          ordinals: [1], bytes: 10 * MB, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['job-ended'],
+        },
+      ],
+    });
+    expect(projectMethodStorageReportView(withZeroRow).freeable?.reasons[0]?.rows[0]).toBe('Empty Run — 1 photo, 0 MB');
   });
 });
