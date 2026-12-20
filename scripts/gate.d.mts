@@ -44,7 +44,7 @@ export function invokedScriptReferences(root?: string): Set<string>;
 export function packageManifestChange(root?: string, baseRef?: string): string | null;
 export function failedUnitFiles(report: string, expected: string[], root?: string): string[] | null;
 export function narrowRetry(step: GateStep, output: string, root?: string): GateStep;
-export function selectUnitFiles(related: string[], all: string[]): string[];
+export function selectUnitFiles(related: string[], all: string[], changed?: readonly string[]): string[];
 export function scriptGroupSelection(selectedGroups: string[], files: string[], changed: string[] | null, wholeGroups: string | null, root?: string): { selected: Set<string>; lines: string[] };
 export function discoverUnitFiles(groups: string[], base?: string): string[];
 export function scopeLine(scope: string, units: {related: boolean; selected: number; total: number; proven?: boolean}, ran: string[]): string;
