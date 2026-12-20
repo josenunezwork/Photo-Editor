@@ -97,7 +97,7 @@ describe('CommandPalette state left behind after Ask failure or cancel', () => {
     },
   );
 
-  it.fails(
+  it(
     'clears the stale Ask draft failure banner when clicking a group filter chip (CommandPalette.tsx:886-890)',
     () => {
       // Defect: CommandPalette.tsx:886-890 updates groupFilter and resets navigation without

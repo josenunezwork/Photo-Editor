@@ -886,6 +886,7 @@ export function CommandPalette({
                     data-command-palette-filter-chip={item.group ?? 'all'}
                     key={item.group ?? 'all'}
                     onClick={() => {
+                      setAskDraftFailure(null);
                       setGroupFilter(item.group);
                       resetSearchNavigation();
                       inputRef.current?.focus();
