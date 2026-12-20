@@ -1,8 +1,0 @@
-{
-  "lane": "mb-b-c2-method",
-  "files": [
-    "scripts/catalogue/methodSubjectAdmission.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Appended the CLI method upgrade command to the STALE_METHOD_FILE error message only; no saved Look output pixels, mattes, tones, holds, or recorded proof can change."
-}
