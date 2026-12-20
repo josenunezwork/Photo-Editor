@@ -78,11 +78,7 @@ describe('AskProjectExport edge cases', () => {
     expect(onReply).toHaveBeenCalledWith(COPY.exportedWithIssues(1, 1), ['photo-1']);
   });
 
-  // Product defect: askProjectExportFile.ts:32 unconditionally passes resize: { mode: 'long-edge', value: pixels }
-  // for long-edge presets (e.g. Web 2048 px) even when the source photo is smaller (600x400), causing
-  // exportResizeDimensions to upscale the small photo to 2048x1365 instead of keeping native 600x400
-  // (unlike quickExportScale in quickPresets.ts:137 and plannedBatchExportOutput in batchExportDimensions.ts:24).
-  it.fails('does not upscale a small photo on a long-edge Ask export preset', async () => {
+  it('does not upscale a small photo on a long-edge Ask export preset', async () => {
     const smallRef = makeRef('small-1', 'Thumbnail.png');
     const sourceFile = { type: 'image/png', arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File;
     vi.spyOn(projectEditExport, 'projectEditExportFile').mockResolvedValue(sourceFile);
