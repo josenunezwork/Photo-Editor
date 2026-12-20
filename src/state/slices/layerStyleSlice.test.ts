@@ -186,3 +186,100 @@ describe('layer styles only go where they can be seen', () => {
     expect(store().documentByteAdmissionWarning?.message).toBe('Unlock the text layer to change its style.');
   });
 });
+
+describe('Copy, Paste and Clear Layer Style', () => {
+  beforeEach(() => useEditorStore.setState({ documentByteAdmissionWarning: null, layerStyleClipboard: null, resourceBridge: null }));
+
+  function installPair(extra: Layer[] = []): void {
+    install([raster('a'), raster('b'), ...extra], 'a');
+    store().addLayerStyle('drop-shadow');
+    store().addLayerStyle('stroke');
+  }
+
+  it('pastes an unaliased copy with fresh ids as one undoable step', () => {
+    installPair();
+    const source = layerById('a').styles;
+    store().copyLayerStyles('a');
+    store().setLayerStyleParam(source[0]!.id, 'distance', 99);
+    const depth = undoDepth();
+
+    store().pasteLayerStyles(['b']);
+
+    const pasted = layerById('b').styles;
+    expect(pasted.map((style) => style.type)).toEqual(['drop-shadow', 'stroke']);
+    expect(layerById('a').styles[0]!.params.distance).toBe(99);
+    expect(pasted[0]!.params).toEqual(source[0]!.params);
+    expect(pasted[0]!.params).not.toBe(source[0]!.params);
+    expect(new Set([...pasted, ...layerById('a').styles].map((style) => style.id)).size).toBe(4);
+    expect(undoDepth()).toBe(depth + 1);
+    expect(lastLabel()).toBe('Paste layer style');
+
+    store().undo();
+    expect(layerById('b').styles).toEqual([]);
+  });
+
+  it('replaces each target stack, onto several selected layers (text and locked included), in one step', () => {
+    installPair([textLayer('c'), raster('d', true)]);
+    store().copyLayerStyles('a');
+    store().setActiveLayer('b');
+    store().addLayerStyle('outer-glow');
+    const depth = undoDepth();
+
+    store().pasteLayerStyles(['b', 'c', 'd']);
+
+    for (const id of ['b', 'c', 'd']) expect(layerById(id).styles.map((style) => style.type)).toEqual(['drop-shadow', 'stroke']);
+    expect(new Set(['b', 'c', 'd'].flatMap((id) => layerById(id).styles.map((style) => style.id))).size).toBe(6);
+    expect(undoDepth()).toBe(depth + 1);
+
+    store().undo();
+    expect(layerById('b').styles.map((style) => style.type)).toEqual(['outer-glow']);
+    expect(layerById('c').styles).toEqual([]);
+    expect(layerById('d').styles).toEqual([]);
+  });
+
+  it('refuses Paste on an adjustment layer, and skips it inside a mixed selection', () => {
+    installPair([adjustmentLayer('adj')]);
+    store().copyLayerStyles('a');
+    const depth = undoDepth();
+
+    store().pasteLayerStyles(['adj']);
+    expect(layerById('adj').styles).toEqual([]);
+    expect(undoDepth()).toBe(depth);
+    expect(store().documentByteAdmissionWarning?.message).toBe(ADJUSTMENT_REFUSAL);
+
+    store().pasteLayerStyles(['b', 'adj']);
+    expect(layerById('b').styles).toHaveLength(2);
+    expect(layerById('adj').styles).toEqual([]);
+    expect(undoDepth()).toBe(depth + 1);
+  });
+
+  it('adds no History row when there is nothing to copy, paste or clear', () => {
+    installPair();
+    store().copyLayerStyles('b');
+    expect(store().layerStyleClipboard).toBeNull();
+    const depth = undoDepth();
+
+    store().pasteLayerStyles(['b']);
+    store().clearLayerStyles(['b']);
+
+    expect(undoDepth()).toBe(depth);
+  });
+
+  it('clears every style on the chosen layers as one undoable step', () => {
+    installPair([raster('c')]);
+    store().copyLayerStyles('a');
+    store().pasteLayerStyles(['c']);
+    const styles = layerById('a').styles;
+    const depth = undoDepth();
+
+    store().clearLayerStyles(['a', 'c']);
+
+    expect(layerById('a').styles).toEqual([]);
+    expect(layerById('c').styles).toEqual([]);
+    expect(undoDepth()).toBe(depth + 1);
+    expect(lastLabel()).toBe('Clear layer styles');
+    store().undo();
+    expect(layerById('a').styles).toEqual(styles);
+    expect(layerById('c').styles).toHaveLength(2);
+  });
+});

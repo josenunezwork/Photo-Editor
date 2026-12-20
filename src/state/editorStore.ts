@@ -7907,6 +7907,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
     }), createLayerStyleSlice({
       get,
+      set,
       refuse: (message) => refuseDocumentEdit(message),
       commitDocumentChange: (label, buildNext, resourceDo, resourceUndo, backupIds, memoryBytes, options) => runDocumentCommand(
         label,

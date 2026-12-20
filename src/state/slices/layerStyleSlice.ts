@@ -1,11 +1,12 @@
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import { updateLayer, type Document } from '@/model/Document';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
-import { activeLayerOf, createLayerStyle, findLayerById, type Layer, type LayerStyleType } from '@/model/Layer';
+import { activeLayerOf, createId, createLayerStyle, findLayerById, type Layer, type LayerStyle, type LayerStyleType } from '@/model/Layer';
 import { reorderLayerStyle, resetLayerStyleParamsValue, setLayerStylesEnabledValue } from '@/state/effectStateHelpers';
 
 export interface LayerStyleSliceState {
   document: Document | null;
+  layerStyleClipboard: readonly LayerStyle[] | null;
 }
 
 /** Why a layer cannot show layer styles (the compositor draws them on pixel and text layers only), or null. */
@@ -15,7 +16,13 @@ export function layerStyleTargetRefusal(layer: Pick<Layer, 'type'>): string | nu
 }
 
 export interface LayerStyleSlice {
+  /** In-memory only: styles copied by Copy Layer Style, never saved with the document. */
+  layerStyleClipboard: readonly LayerStyle[] | null;
   addLayerStyle: (type: LayerStyleType) => void;
+  copyLayerStyles: (layerId: string) => void;
+  /** Replaces each target's styles with fresh copies of the clipboard, as one History step. */
+  pasteLayerStyles: (layerIds: readonly string[]) => void;
+  clearLayerStyles: (layerIds: readonly string[]) => void;
   toggleLayerStyle: (styleId: string) => void;
   setLayerStylesEnabled: (layerId: string, enabled: boolean) => void;
   reorderLayerStyle: (layerId: string, styleId: string, targetStyleId: string, position?: EffectDropPosition) => void;
@@ -49,6 +56,7 @@ export interface LayerStyleCommitOptions {
 
 export interface LayerStyleSlicePorts<State extends LayerStyleSliceState> {
   get: () => State;
+  set: (partial: Pick<LayerStyleSliceState, 'layerStyleClipboard'>) => void;
   /** Tells the person why an action did nothing (the store's refused-edit toast). */
   refuse: (message: string) => void;
   /**
@@ -81,7 +89,8 @@ export function layerStyleParamLabel(param: string): string {
 }
 
 export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports: LayerStyleSlicePorts<State>): LayerStyleSlice {
-  const { get, refuse, commitDocumentChange } = ports;
+  const { get, set, refuse, commitDocumentChange } = ports;
+  const cloneStyle = (style: LayerStyle): LayerStyle => ({ ...style, id: createId('style'), params: { ...style.params } });
   /** The active layer's style with this id, read before the commit so its History row can name it. */
   const activeStyle = (styleId: string) => {
     const document = get().document;
@@ -90,6 +99,7 @@ export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports:
   };
 
   return {
+    layerStyleClipboard: null,
     addLayerStyle: (type) => {
       const target = activeLayerOf(get().document);
       const refusal = target ? layerStyleTargetRefusal(target) : null;
@@ -106,6 +116,40 @@ export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports:
         }
 
         return updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, style] }));
+      });
+    },
+    copyLayerStyles: (layerId) => {
+      const document = get().document;
+      const source = document ? findLayerById(document.layers, layerId) : null;
+      if (!source || source.styles.length === 0) return;
+      set({ layerStyleClipboard: source.styles.map((style) => ({ ...style, params: { ...style.params } })) });
+    },
+    pasteLayerStyles: (layerIds) => {
+      const clipboard = get().layerStyleClipboard;
+      const document = get().document;
+      if (!clipboard || clipboard.length === 0 || !document) return;
+      const targets = layerIds.map((id) => findLayerById(document.layers, id)).filter((layer): layer is Layer => Boolean(layer));
+      const shown = targets.filter((layer) => !layerStyleTargetRefusal(layer));
+      if (shown.length === 0) {
+        const refusal = targets[0] ? layerStyleTargetRefusal(targets[0]) : null;
+        if (refusal) refuse(refusal);
+        return;
+      }
+      const pasted = new Map(shown.map((layer) => [layer.id, clipboard.map(cloneStyle)]));
+      commitDocumentChange('Paste layer style', (current) => {
+        let next = current;
+        for (const [id, styles] of pasted) next = updateLayer(next, id, (layer) => (layer.type === 'raster' ? { ...layer, styles } : layer));
+        return next;
+      });
+    },
+    clearLayerStyles: (layerIds) => {
+      const ids = new Set(layerIds);
+      commitDocumentChange('Clear layer styles', (document) => {
+        let next = document;
+        for (const id of ids) {
+          if (findLayerById(next.layers, id)?.styles.length) next = updateLayer(next, id, (layer) => ({ ...layer, styles: [] }));
+        }
+        return next;
       });
     },
     toggleLayerStyle: (styleId) => {
