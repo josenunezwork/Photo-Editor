@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
@@ -103,12 +103,12 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
     // Must not falsely tell the user the jump was refused while Stroke 2 is merely hydrating.
     expect(screen.queryByText((content) => content.includes(HISTORY_TIMELINE_RETURN_REFUSED))).toBeNull();
 
-    await act(async () => {
+    act(() => {
       step2.finish();
-      await Promise.resolve();
-      await Promise.resolve();
     });
-    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Stroke 1']);
+    await waitFor(() => {
+      expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Stroke 1']);
+    });
   });
 
   // DEFECT (src/ui/panels/useHistorySnapshotWorkflow.ts:194-205):
@@ -144,12 +144,12 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
 
     expect(screen.queryByText((content) => content.includes(HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE))).toBeNull();
 
-    await act(async () => {
+    act(() => {
       step2.finish();
-      await Promise.resolve();
-      await Promise.resolve();
     });
-    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Stroke 1']);
+    await waitFor(() => {
+      expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Stroke 1']);
+    });
   });
 
   // DEFECT (src/state/editorStore.ts:5703-5756, src/ui/panels/useHistoryTimelineReturn.ts:242-255):

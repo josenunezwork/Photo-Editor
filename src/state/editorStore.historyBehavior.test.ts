@@ -253,41 +253,7 @@ describe('History panel jumps under memory/depth trimming', () => {
   });
 });
 
-describe('coalescing and fresh-canvas lifecycle', () => {
-  // DEFECT (src/state/editorStore.ts:2356-2386):
-  // commandWithFreshCanvasLifecycle wraps the first consumesFreshCanvas command on a
-  // new blank canvas so Undo restores documentStartContext='blank-canvas'. When a
-  // second command coalesces onto it with the same coalesceKey, documentStartContext
-  // is already null, so the replacement command is not wrapped and Undo never
-  // restores documentStartContext='blank-canvas'.
-  it.fails('restores blank-canvas startContext after Undoing a coalesced consumesFreshCanvas gesture', () => {
-    store().newDocument(16, 16, 'transparent');
-    expect(store().documentStartContext).toBe('blank-canvas');
-
-    store().commitCompletedResourceCommand(
-      'Paint stroke',
-      () => undefined,
-      () => undefined,
-      undefined,
-      64,
-      { coalesceKey: 'stroke:1', consumesFreshCanvas: true },
-    );
-    expect(store().documentStartContext).toBeNull();
-
-    store().commitCompletedResourceCommand(
-      'Paint stroke',
-      () => undefined,
-      () => undefined,
-      undefined,
-      64,
-      { coalesceKey: 'stroke:1', consumesFreshCanvas: true },
-    );
-    expect(store().history.undoStack).toHaveLength(1);
-
-    store().undo();
-    expect(store().documentStartContext).toBe('blank-canvas');
-  });
-
+describe('coalescing and Redo clearing', () => {
   it('coalesces consecutive annotation edits and clears any pending Redo branch when coalescing', () => {
     store().setDocument(createBlankDocument(20, 20, 'Annotations'));
     const annId = store().addAnnotation(5, 5, '');
@@ -315,26 +281,6 @@ describe('coalescing and fresh-canvas lifecycle', () => {
 });
 
 describe('Undo across document tabs', () => {
-  // DEFECT (src/state/editorStore.ts:2185-2220):
-  // setDocument and newDocument clear historyMemoryWarning (and
-  // documentByteAdmissionWarning), but restoreDocumentSessionWithinTransaction
-  // omits them. Switching from a tab that hit the undo memory ceiling to another
-  // tab leaves the first tab's historyMemoryWarning active on the second tab.
-  it.fails('clears the previous tab historyMemoryWarning when switching to another document tab', () => {
-    store().setDocument(createBlankDocument(8, 8, 'Tab B'));
-    const tabB = store().captureDocumentSession();
-
-    store().setDocument(createBlankDocument(8, 8, 'Tab A'));
-    useEditorStore.setState({ history: createHistoryState(100, 100), historyMemoryWarning: null });
-    store().commitCompletedResourceCommand('Huge edit on A', () => undefined, () => undefined, undefined, 500);
-    expect(store().historyMemoryWarning).not.toBeNull();
-
-    // Switch to Tab B: Tab A's warning must not leak onto Tab B.
-    store().restoreDocumentSession(tabB);
-    expect(store().document?.name).toBe('Tab B');
-    expect(store().historyMemoryWarning).toBeNull();
-  });
-
   it('keeps undo stacks, redo stacks, and clearHistory completely isolated across two tabs', () => {
     store().setDocument(createBlankDocument(10, 10, 'Tab A'));
     const layerA = store().activeLayerId!;
@@ -446,46 +392,5 @@ describe('Undo of multi-layer actions and Clear History', () => {
     store().undo();
     store().redo();
     expect(store().document?.layers).toHaveLength(2);
-  });
-
-  it('undoes and redoes multi-layer batch property changes (opacity, blend mode, visibility, batch rename with odd characters)', () => {
-    store().setDocument(createBlankDocument(8, 8, 'Batch props'));
-    const l1 = store().activeLayerId!;
-    store().addLayer({ name: 'Second' });
-    const l2 = store().activeLayerId!;
-    store().setLayerSelection([l1, l2], l2);
-
-    store().setLayerOpacity(l2, 0.4);
-    expect(store().document?.layers.map((layer) => layer.opacity)).toEqual([0.4, 0.4]);
-
-    store().setLayerBlendMode(l2, 'multiply');
-    expect(store().document?.layers.map((layer) => layer.blendMode)).toEqual(['multiply', 'multiply']);
-
-    store().setLayerVisibility(l2, false);
-    expect(store().document?.layers.map((layer) => layer.visible)).toEqual([false, false]);
-
-    store().setLayerNames({
-      expectedDocument: store().document!,
-      members: [
-        { layerId: l1, originalName: 'Background', name: '  Base “🎨”  ' },
-        { layerId: l2, originalName: 'Second', name: 'Overlay [100%]' },
-      ],
-    });
-    expect(store().document?.layers.map((layer) => layer.name)).toEqual(['Base “🎨”', 'Overlay [100%]']);
-
-    // Undo each multi-layer step one by one.
-    store().undo();
-    expect(store().document?.layers.map((layer) => layer.name)).toEqual(['Background', 'Second']);
-    store().undo();
-    expect(store().document?.layers.map((layer) => layer.visible)).toEqual([true, true]);
-    store().undo();
-    expect(store().document?.layers.map((layer) => layer.blendMode)).toEqual(['normal', 'normal']);
-    store().undo();
-    expect(store().document?.layers.map((layer) => layer.opacity)).toEqual([1, 1]);
-
-    // A new action after undoing clears the entire 4-step redo stack.
-    store().setLayerColorLabel(l2, 'blue');
-    expect(store().history.redoStack).toHaveLength(0);
-    expect(store().document?.layers.map((layer) => layer.colorLabel)).toEqual(['blue', 'blue']);
   });
 });

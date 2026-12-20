@@ -90,7 +90,7 @@ describe('multi-layer merge/flatten GPU layer cleanup on Undo and History retire
     expect(uploadedIds.has(stampedLayerId)).toBe(false);
   });
 
-  // DEFECT (src/ui/canvas/hooks/useLayerMergeActions.ts:587-598):
+  // DEFECT (src/ui/canvas/hooks/useLayerMergeActions.ts:624-633):
   // Same GPU resource leak for Merge down when undone and discarded from history.
   it.fails('disposes the merged layer GPU resource when Merge down is undone and retired from Redo', () => {
     const store = useEditorStore.getState();
