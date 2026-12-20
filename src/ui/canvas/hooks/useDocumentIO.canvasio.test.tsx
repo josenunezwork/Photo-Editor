@@ -386,10 +386,7 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
     expect(downloadBlobSpy).toHaveBeenLastCalledWith(expect.any(Blob), 'Untitled.png');
   });
 
-  it.fails('compositeExportActions agrees with exportFileNamePreview instead of double-stripping "photo.jpg.png"', async () => {
-    // Defect: src/ui/canvas/hooks/compositeExportActions.ts:97-99 strips .png before sanitizeFileName
-    // and then canonicalExportFileName strips .jpg a second time, downloading "photo.png" while
-    // exportFileNamePreview("photo.jpg.png", "png").downloadName promises "photo.jpg.png".
+  it('compositeExportActions agrees with exportFileNamePreview instead of double-stripping "photo.jpg.png"', async () => {
     const doc = createBlankDocument(4, 4, 'Canvas');
     useEditorStore.getState().setDocument(doc);
     const { compositor } = makeCompositorStub();
