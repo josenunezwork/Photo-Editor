@@ -485,8 +485,7 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
     expect(result.current.view.inspection?.width).toBe(200);
   });
 
-  // Defect: useAskSetFollowUps.ts:27 REFERENCE_ORDINAL_REPLY caps at \d{1,2} (1..99), so classifyFollowUp silently swallows "#100" on a 105-photo set.
-  it.fails('accepts a 3-digit reference-photo reply ("#100") on a 105-photo set instead of silently swallowing it', async () => {
+  it('accepts a 3-digit reference-photo reply ("#100") on a 105-photo set instead of silently swallowing it', async () => {
     const bigProject = makeProject(105);
     useLibraryStore.setState({ projects: [bigProject], hubProjectId: bigProject.id });
     const reply = vi.fn();

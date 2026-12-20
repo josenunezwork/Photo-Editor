@@ -26,7 +26,7 @@ import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartne
 import type { MutableRefObject } from 'react';
 
 /** A message that is only a photo number: the answer to "which photo is the reference?". */
-const REFERENCE_ORDINAL_REPLY = /^(?:(?:photo|tile|number)\s*)?#?(\d{1,2})[.!]?$/iu;
+const REFERENCE_ORDINAL_REPLY = /^(?:(?:photo|tile|number)\s*)?#?(\d{1,4})[.!]?$/iu;
 /** Set-level Keep All confirmations (`keep all`, `keep them`, `keep the drafts`), alongside single-draft `keep it`. */
 const SET_KEEP_ALL_REPLY = /^keep (?:all|them(?: all)?|these(?: all)?|the (?:set|drafts))$/u;
 const isSetKeepConfirmation = (text: string) =>
