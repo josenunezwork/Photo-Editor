@@ -258,7 +258,7 @@ it('shows real hold reasons while a run is live and disables Use Originals and L
   act(() => {
     const [current] = useAutomationJobsStore.getState().jobs;
     useAutomationJobsStore.setState({
-      jobs: [{ ...current!, batchSummary: { ...current!.batchSummary!, completed: 3, skipped: 3, remaining: 0 }, updatedAt: 2 }] as AutomationJobRecord[],
+      jobs: [{ ...current!, batchSummary: { ...current!.batchSummary!, completed: 3, skipped: 3 }, updatedAt: 2 }] as AutomationJobRecord[],
     });
   });
   view.rerender(<CatalogueNeedYou project={liveProject} jobId={JOB} held={liveDocs} runOrdinal={id => Number(id.slice(1))}

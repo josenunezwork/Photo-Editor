@@ -1349,7 +1349,7 @@ describe('local delivery decisions', () => {
       versionJson: '{}',
       proofJson: '{}',
       projectCreatedAt: 1,
-      targets: ids.map(id => ({ documentRefId: id, ...head(id) })),
+      targets: ids.map(id => ({ documentRefId: id, sourceJson: '{}', ...head(id) })),
     };
     const onRetryGroupSameLook = vi.fn();
     const { container } = render(
@@ -1357,7 +1357,7 @@ describe('local delivery decisions', () => {
         {...props}
         project={retryProject}
         rows={retryRows}
-        scope={retryScope}
+        decisionScope={retryScope}
         onRetryGroupSameLook={onRetryGroupSameLook}
         storageRelease={{ bytes: 50 * 1024 ** 2, runs: 1, pending: false, onFree: vi.fn() }}
       />,
