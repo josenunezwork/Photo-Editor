@@ -74,6 +74,23 @@ export function subscribeExportRecord(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+const projectWriteQueues = new Map<string, Promise<void>>();
+
+/**
+ * Serializes record appends per project in settlement order so a slower earlier export cannot append after a faster
+ * later export and overwrite it as the newest export, content baseline, or written-name owner.
+ */
+function enqueueProjectWrite(project: ProjectKeyV1, task: () => Promise<void>): Promise<void> {
+  const key = `${project.projectCreatedAt}\u0000${project.projectId}`;
+  const previous = projectWriteQueues.get(key) ?? Promise.resolve();
+  const run = previous.then(task, task);
+  const settled = run.finally(() => {
+    if (projectWriteQueues.get(key) === settled) projectWriteQueues.delete(key);
+  });
+  projectWriteQueues.set(key, settled);
+  return settled;
+}
+
 export async function writeExportRecord(input: {
   readonly port: () => Promise<ExportRecordPort>;
   readonly project: ProjectKeyV1;
@@ -86,46 +103,54 @@ export async function writeExportRecord(input: {
   readonly tee: ExportTee;
   readonly contentKeys: Promise<ReadonlyMap<string, Sha256Hex | null>>;
 }): Promise<void> {
-  try {
-    const { project, receiptId } = input;
-    const [{ files, handedOff }, keys, port] = await Promise.all([
-      input.tee.settle(),
-      input.contentKeys.catch(() => new Map<string, Sha256Hex | null>()),
-      input.port(),
-    ]);
-    const account = exportAccount(input.projectPhotoIds, input.askedIds, new Set(handedOff), input.result);
-    const written = new Set(account.written);
-    const base = { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', jobId: null } as const;
-    let rows = 0;
-    let tried = 0;
-    for (const file of files) {
-      if (!written.has(file.photoId)) continue;
-      // One row per photo: the account lists a photo once even if a broken writer handed it off twice.
-      written.delete(file.photoId);
-      if (tried > 0 && tried % ROWS_PER_SLICE === 0) await yieldToPage();
-      tried += 1;
-      try {
-        const appended = await port.appendEvent({
-          ...base, refId: file.photoId, type: 'exported', receiptId, fileName: await storedExportFileName(file.fileName),
-          fileDigest: file.fileDigest, fileByteLength: file.fileByteLength, contentKey: keys.get(file.photoId) ?? null,
-        });
-        if (appended.ok) rows += 1;
-      } catch {
-        // A refused or failed row does not stop the others; it counts in `unhashed` below.
+  const prepared = Promise.all([
+    input.tee.settle(),
+    input.contentKeys.catch(() => new Map<string, Sha256Hex | null>()),
+    input.port(),
+  ]).then(
+    value => ({ ok: true as const, value }),
+    () => ({ ok: false as const }),
+  );
+  return enqueueProjectWrite(input.project, async () => {
+    try {
+      const ready = await prepared;
+      if (!ready.ok) return;
+      const { project, receiptId } = input;
+      const [{ files, handedOff }, keys, port] = ready.value;
+      const account = exportAccount(input.projectPhotoIds, input.askedIds, new Set(handedOff), input.result);
+      const written = new Set(account.written);
+      const base = { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', jobId: null } as const;
+      let rows = 0;
+      let tried = 0;
+      for (const file of files) {
+        if (!written.has(file.photoId)) continue;
+        // One row per photo: the account lists a photo once even if a broken writer handed it off twice.
+        written.delete(file.photoId);
+        if (tried > 0 && tried % ROWS_PER_SLICE === 0) await yieldToPage();
+        tried += 1;
+        try {
+          const appended = await port.appendEvent({
+            ...base, refId: file.photoId, type: 'exported', receiptId, fileName: await storedExportFileName(file.fileName),
+            fileDigest: file.fileDigest, fileByteLength: file.fileByteLength, contentKey: keys.get(file.photoId) ?? null,
+          });
+          if (appended.ok) rows += 1;
+        } catch {
+          // A refused or failed row does not stop the others; it counts in `unhashed` below.
+        }
+      }
+      await port.appendEvent({
+        ...base, refId: null, type: 'export-finished', receiptId, destination: input.destination, outcome: input.outcome,
+        inProject: account.inProject, asked: account.asked, written: account.written.length, failed: account.failed.length,
+        notReached: account.notReached.length, leftOut: account.leftOut.length, unhashed: account.written.length - rows,
+      });
+    } catch {
+      // The record is a by-product of the export; losing it changes nothing the person was told.
+    } finally {
+      for (const listener of [...listeners]) {
+        try { listener(); } catch { /* a reader's failure is the reader's */ }
       }
     }
-    await port.appendEvent({
-      ...base, refId: null, type: 'export-finished', receiptId, destination: input.destination, outcome: input.outcome,
-      inProject: account.inProject, asked: account.asked, written: account.written.length, failed: account.failed.length,
-      notReached: account.notReached.length, leftOut: account.leftOut.length, unhashed: account.written.length - rows,
-    });
-  } catch {
-    // The record is a by-product of the export; losing it changes nothing the person was told.
-  } finally {
-    for (const listener of [...listeners]) {
-      try { listener(); } catch { /* a reader's failure is the reader's */ }
-    }
-  }
+  });
 }
 
 export interface MultiPresetExportRecordPart {
@@ -151,71 +176,79 @@ export async function writeMultiPresetExportRecord(input: {
   readonly parts: readonly MultiPresetExportRecordPart[];
   readonly contentKeys: Promise<ReadonlyMap<string, Sha256Hex | null>>;
 }): Promise<void> {
-  try {
-    const { project, receiptId } = input;
-    const [settledParts, keys, port] = await Promise.all([
-      Promise.all(input.parts.map(async part => ({ part, settled: await part.tee.settle() }))),
-      input.contentKeys.catch(() => new Map<string, Sha256Hex | null>()),
-      input.port(),
-    ]);
-    // Photos handed off by every settled preset (or union when unconfirmed with no merged result).
-    let handedOffAll: Set<string>;
-    if (settledParts.length === 0) {
-      handedOffAll = new Set();
-    } else if (input.mergedResult === null) {
-      handedOffAll = new Set(settledParts.flatMap(({ settled }) => settled.handedOff));
-    } else {
-      handedOffAll = new Set(settledParts[0]!.settled.handedOff);
-      for (const { settled } of settledParts.slice(1)) {
-        const next = new Set(settled.handedOff);
-        for (const id of [...handedOffAll]) if (!next.has(id)) handedOffAll.delete(id);
-      }
-    }
-    const account = exportAccount(input.projectPhotoIds, input.askedIds, handedOffAll, input.mergedResult);
-    const writtenPhotos = new Set(account.written);
-    const unhashedPhotos = new Set<string>();
-    const base = { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', jobId: null } as const;
-    let tried = 0;
-    for (const { part, settled } of settledParts) {
-      const partAccount = exportAccount(input.projectPhotoIds, input.askedIds, new Set(settled.handedOff), part.result);
-      const partWritten = new Set(partAccount.written);
-      const appendedInPart = new Set<string>();
-      for (const file of settled.files) {
-        if (!partWritten.has(file.photoId)) continue;
-        // At most one row per photo per preset.
-        partWritten.delete(file.photoId);
-        if (tried > 0 && tried % ROWS_PER_SLICE === 0) await yieldToPage();
-        tried += 1;
-        try {
-          const appended = await port.appendEvent({
-            ...base,
-            refId: file.photoId,
-            type: 'exported',
-            receiptId,
-            fileName: await storedExportFileName(file.fileName),
-            fileDigest: file.fileDigest,
-            fileByteLength: file.fileByteLength,
-            contentKey: input.deliveredIds.has(file.photoId) ? (keys.get(file.photoId) ?? null) : null,
-          });
-          if (appended.ok) appendedInPart.add(file.photoId);
-        } catch {
-          // A refused or failed row does not stop the others; counted in `unhashed` below.
+  const prepared = Promise.all([
+    Promise.all(input.parts.map(async part => ({ part, settled: await part.tee.settle() }))),
+    input.contentKeys.catch(() => new Map<string, Sha256Hex | null>()),
+    input.port(),
+  ]).then(
+    value => ({ ok: true as const, value }),
+    () => ({ ok: false as const }),
+  );
+  return enqueueProjectWrite(input.project, async () => {
+    try {
+      const ready = await prepared;
+      if (!ready.ok) return;
+      const { project, receiptId } = input;
+      const [settledParts, keys, port] = ready.value;
+      // Photos handed off by every settled preset (or union when unconfirmed with no merged result).
+      let handedOffAll: Set<string>;
+      if (settledParts.length === 0) {
+        handedOffAll = new Set();
+      } else if (input.mergedResult === null) {
+        handedOffAll = new Set(settledParts.flatMap(({ settled }) => settled.handedOff));
+      } else {
+        handedOffAll = new Set(settledParts[0]!.settled.handedOff);
+        for (const { settled } of settledParts.slice(1)) {
+          const next = new Set(settled.handedOff);
+          for (const id of [...handedOffAll]) if (!next.has(id)) handedOffAll.delete(id);
         }
       }
-      for (const photoId of writtenPhotos) {
-        if (!appendedInPart.has(photoId)) unhashedPhotos.add(photoId);
+      const account = exportAccount(input.projectPhotoIds, input.askedIds, handedOffAll, input.mergedResult);
+      const writtenPhotos = new Set(account.written);
+      const unhashedPhotos = new Set<string>();
+      const base = { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', jobId: null } as const;
+      let tried = 0;
+      for (const { part, settled } of settledParts) {
+        const partAccount = exportAccount(input.projectPhotoIds, input.askedIds, new Set(settled.handedOff), part.result);
+        const partWritten = new Set(partAccount.written);
+        const appendedInPart = new Set<string>();
+        for (const file of settled.files) {
+          if (!partWritten.has(file.photoId)) continue;
+          // At most one row per photo per preset.
+          partWritten.delete(file.photoId);
+          if (tried > 0 && tried % ROWS_PER_SLICE === 0) await yieldToPage();
+          tried += 1;
+          try {
+            const appended = await port.appendEvent({
+              ...base,
+              refId: file.photoId,
+              type: 'exported',
+              receiptId,
+              fileName: await storedExportFileName(file.fileName),
+              fileDigest: file.fileDigest,
+              fileByteLength: file.fileByteLength,
+              contentKey: input.deliveredIds.has(file.photoId) ? (keys.get(file.photoId) ?? null) : null,
+            });
+            if (appended.ok) appendedInPart.add(file.photoId);
+          } catch {
+            // A refused or failed row does not stop the others; counted in `unhashed` below.
+          }
+        }
+        for (const photoId of writtenPhotos) {
+          if (!appendedInPart.has(photoId)) unhashedPhotos.add(photoId);
+        }
+      }
+      await port.appendEvent({
+        ...base, refId: null, type: 'export-finished', receiptId, destination: input.destination, outcome: input.outcome,
+        inProject: account.inProject, asked: account.asked, written: account.written.length, failed: account.failed.length,
+        notReached: account.notReached.length, leftOut: account.leftOut.length, unhashed: unhashedPhotos.size,
+      });
+    } catch {
+      // The record is a by-product of the export; losing it changes nothing the person was told.
+    } finally {
+      for (const listener of [...listeners]) {
+        try { listener(); } catch { /* a reader's failure is the reader's */ }
       }
     }
-    await port.appendEvent({
-      ...base, refId: null, type: 'export-finished', receiptId, destination: input.destination, outcome: input.outcome,
-      inProject: account.inProject, asked: account.asked, written: account.written.length, failed: account.failed.length,
-      notReached: account.notReached.length, leftOut: account.leftOut.length, unhashed: unhashedPhotos.size,
-    });
-  } catch {
-    // The record is a by-product of the export; losing it changes nothing the person was told.
-  } finally {
-    for (const listener of [...listeners]) {
-      try { listener(); } catch { /* a reader's failure is the reader's */ }
-    }
-  }
+  });
 }
