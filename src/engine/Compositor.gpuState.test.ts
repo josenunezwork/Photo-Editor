@@ -327,7 +327,7 @@ describe('Compositor pooled allocation cleanup', () => {
     expect(stats.estimatedMainTextureBytes).toBe(3 * blurBytes);
   });
 
-  it('builds display pyramid lazily in presentTexture when footprint > 2, accounts it in creativeNativeAllocationStats, and releases on invalidate/destroyCompositeTargets', () => {
+  it('builds display pyramid lazily in presentTexture when footprint > 6, accounts it in creativeNativeAllocationStats, and releases on invalidate/destroyCompositeTargets', () => {
     let nextTexId = 1;
     let nextFboId = 1;
     const deletedTextures: unknown[] = [];
@@ -434,22 +434,22 @@ describe('Compositor pooled allocation cleanup', () => {
     const doc = { id: 'big', width: 8688, height: 5792, revision: 1, layers: [], selection: null } as unknown as Parameters<Compositor['present']>[3];
     const fb = { texture: sourceTex } as unknown as Parameters<Compositor['present']>[0];
 
-    // At 100% zoom (footprint = 1.0 <= 2.0): exact base path, uAccumulatorPremul = 0, zero pyramid VRAM.
+    // At 100% zoom (footprint = 1.0 <= 6.0): exact base path, uAccumulatorPremul = 0, zero pyramid VRAM.
     compositor.present(fb, { zoom: 1, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
     expect(presentProgram.setUniform).toHaveBeenCalledWith('uAccumulatorPremul', { kind: 'int', value: 0 });
     expect(presentProgram.setUniform).toHaveBeenCalledWith('uFootprint', [1, 1]);
     expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
 
-    // At Fit zoom (zoom = 0.14 -> footprint ~7.14): pyramid level 2 (2172x1448) bound with uAccumulatorPremul = 1 and footprint <= 2.0.
+    // At Fit zoom (zoom = 0.14 -> footprint ~7.14): pyramid level 1 (4344x2896) bound with uAccumulatorPremul = 1 and footprint <= 4.0.
     presentProgram.setUniform.mockClear();
     compositor.present(fb, { zoom: 0.14, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
     expect(presentProgram.setUniform).toHaveBeenCalledWith('uAccumulatorPremul', { kind: 'int', value: 1 });
     const footprintCall = presentProgram.setUniform.mock.calls.find(([name]) => name === 'uFootprint');
     expect(footprintCall).toBeDefined();
     const [fx, fy] = footprintCall![1] as [number, number];
-    expect(Math.max(fx, fy)).toBeLessThanOrEqual(2.0);
-    expect(Math.max(fx, fy)).toBeGreaterThan(1.0);
-    const expectedPyramidBytes = (4344 * 2896 + 2172 * 1448) * 8;
+    expect(Math.max(fx, fy)).toBeLessThanOrEqual(4.0);
+    expect(Math.max(fx, fy)).toBeGreaterThan(2.0);
+    const expectedPyramidBytes = 4344 * 2896 * 8;
     const statsAfterZoomOut = compositor.creativeNativeAllocationStats();
     expect(statsAfterZoomOut.displayPyramidBytes).toBe(expectedPyramidBytes);
     expect(statsAfterZoomOut.estimatedMainTextureBytes).toBe(expectedPyramidBytes);
@@ -459,19 +459,26 @@ describe('Compositor pooled allocation cleanup', () => {
     compositor.present(fb, { zoom: 0.14, panX: 40, panY: -25 }, { width: 1440, height: 900, dpr: 1 }, doc);
     expect(gl.createFramebuffer.mock.calls.length).toBe(fbosBeforePan);
 
+    // Ordinary zoom (zoom = 0.3 -> footprint ~3.33) keeps the exact base texture even with a cached pyramid.
+    presentProgram.setUniform.mockClear();
+    compositor.present(fb, { zoom: 0.3, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
+    expect(presentProgram.setUniform).toHaveBeenCalledWith('uAccumulatorPremul', { kind: 'int', value: 0 });
+    const ordinaryFootprint = presentProgram.setUniform.mock.calls.find(([name]) => name === 'uFootprint')![1] as [number, number];
+    expect(ordinaryFootprint[0]).toBeCloseTo(1 / 0.3, 6);
+
     // Composite invalidation releases pyramid targets cleanly.
     compositor.invalidate();
     expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
-    expect(deletedFbos).toHaveLength(2);
-    expect(deletedTextures).toHaveLength(2);
+    expect(deletedFbos).toHaveLength(1);
+    expect(deletedTextures).toHaveLength(1);
 
     // Rebuild and verify destroyCompositeTargets releases them as well.
     compositor.present(fb, { zoom: 0.14, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 }, doc);
     expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(expectedPyramidBytes);
     (compositor as unknown as { destroyCompositeTargets: () => void }).destroyCompositeTargets();
     expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
-    expect(deletedFbos).toHaveLength(4);
-    expect(deletedTextures).toHaveLength(4);
+    expect(deletedFbos).toHaveLength(2);
+    expect(deletedTextures).toHaveLength(2);
 
     // Non-region GPU mutation on a directly-presented layer must still invalidate the cached pyramid
     // even when cachedLayers belongs to a previous document.
@@ -479,7 +486,7 @@ describe('Compositor pooled allocation cleanup', () => {
     expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(expectedPyramidBytes);
     (compositor as unknown as { bumpLayerSourceRevision: (layerId: string) => void }).bumpLayerSourceRevision('direct-layer');
     expect(compositor.creativeNativeAllocationStats().displayPyramidBytes).toBe(0);
-    expect(deletedFbos).toHaveLength(6);
-    expect(deletedTextures).toHaveLength(6);
+    expect(deletedFbos).toHaveLength(3);
+    expect(deletedTextures).toHaveLength(3);
   });
 });

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { presentFragmentShader } from '@/engine/Compositor.shaders';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
+  DISPLAY_PYRAMID_LEVEL_FOOTPRINT,
   DISPLAY_PYRAMID_MIN_EDGE,
   DisplayPyramid,
   displayPyramidDownsampleFragmentShader,
@@ -246,29 +247,27 @@ function presentDocumentColorCpu(
 }
 
 describe('DisplayPyramid', () => {
-  it('bounds zoomed-out fetch footprints to <= 2.0 on 50 MP and 100 MP photos from Fit zoom to MIN_ZOOM=0.02', () => {
-    expect(DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD).toBe(2.0);
+  it('bounds zoomed-out fetch footprints to <= 4.0 on 50 MP and 100 MP photos from Fit zoom to MIN_ZOOM=0.02', () => {
+    expect(DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD).toBe(6.0);
+    expect(DISPLAY_PYRAMID_LEVEL_FOOTPRINT).toBe(4.0);
     expect(DISPLAY_PYRAMID_MIN_EDGE).toBe(256);
 
-    // 100 MP (11648x8736) at Fit zoom (~0.09 -> footprint 11.11) and MIN_ZOOM=0.02 (footprint 50)
-    const levelsFit100Mp = selectDisplayPyramidLevelCount(11648, 8736, 11.11, 11.11);
-    expect(levelsFit100Mp).toBe(3); // 5824 -> 2912 -> 1456 (footprint 1.39 <= 2.0)
-
-    const levelsMin100Mp = selectDisplayPyramidLevelCount(11648, 8736, 50, 50);
-    expect(levelsMin100Mp).toBe(5); // 5824 -> 2912 -> 1456 -> 728 -> 364 (footprint 1.56 <= 2.0)
+    // 100 MP (11648x8736) at Fit zoom on a 1x display (~0.09 -> footprint 11.11) and MIN_ZOOM=0.02 (footprint 50)
+    expect(selectDisplayPyramidLevelCount(11648, 8736, 11.11, 11.11)).toBe(2); // 5824 -> 2912 (footprint 2.78)
+    expect(selectDisplayPyramidLevelCount(11648, 8736, 50, 50)).toBe(4); // ... -> 728 (footprint 3.13)
 
     // 50 MP (8688x5792) at Fit zoom (~0.14 -> footprint 7.14)
-    const levelsFit50Mp = selectDisplayPyramidLevelCount(8688, 5792, 7.14, 7.14);
-    expect(levelsFit50Mp).toBe(2); // 4344 -> 2172 (footprint 1.79 <= 2.0)
+    expect(selectDisplayPyramidLevelCount(8688, 5792, 7.14, 7.14)).toBe(1); // 4344 (footprint 3.57)
 
-    // At or below footprint 2.0 (including 100% zoom), zero pyramid levels are needed.
-    expect(selectDisplayPyramidLevelCount(11648, 8736, 2.0, 2.0)).toBe(0);
+    // At or below footprint 6.0 (24 MP at Fit, any photo at 100%), presentation stays on the exact path.
+    expect(selectDisplayPyramidLevelCount(11648, 8736, 6.0, 6.0)).toBe(0);
+    expect(selectDisplayPyramidLevelCount(6000, 4000, 4.44, 4.44)).toBe(0);
     expect(selectDisplayPyramidLevelCount(11648, 8736, 1.0, 1.0)).toBe(0);
     // Small documents already <= 256 px skip pyramid allocation.
     expect(selectDisplayPyramidLevelCount(256, 256, 8.0, 8.0)).toBe(0);
   });
 
-  it('builds levels lazily only when max(uFootprint) > 2.0 and reuses them across pan/zoom frames', () => {
+  it('builds levels lazily only when max(uFootprint) > 6.0 and reuses them across pan/zoom frames', () => {
     const mock = createMockGl();
     const pyramid = new DisplayPyramid(mock.gl, mock.quad, GL_CONST.RGBA16F, GL_CONST.RGBA, GL_CONST.HALF_FLOAT);
     const source = mockSourceTexture(8688, 5792, 1);
@@ -282,50 +281,47 @@ describe('DisplayPyramid', () => {
       height: 5792,
     };
 
-    // Footprint <= 2.0 allocates nothing and returns null (exact base path).
+    // Footprint <= 6.0 allocates nothing and returns null (exact base path).
     expect(pyramid.resolve(key, 1.0, 1.0)).toBeNull();
     expect(pyramid.resolve(key, 2.0, 1.8)).toBeNull();
+    expect(pyramid.resolve(key, 6.0, 5.5)).toBeNull();
     expect(mock.createdFbos.size).toBe(0);
     expect(pyramid.retainedBytes()).toBe(0);
     expect(mock.drawCalls).toHaveLength(0);
 
-    // Zoom out to Fit zoom (footprint ~7.14): lazily builds levels 1 and 2 only.
-    // Level 0 -> 1 premultiplies input (uPremultiplyInput = 1); level 1 -> 2 averages premul (0).
+    // Zoom out to Fit zoom (footprint ~7.14): lazily builds level 1 only, premultiplying its input.
     mock.setScissor(true);
     mock.setBlend(true);
-    const level2 = pyramid.resolve(key, 7.14, 7.14);
-    expect(level2).not.toBeNull();
-    expect(level2?.width).toBe(2172);
-    expect(level2?.height).toBe(1448);
+    const level1 = pyramid.resolve(key, 7.14, 7.14);
+    expect(level1?.width).toBe(4344);
+    expect(level1?.height).toBe(2896);
     expect(mock.getScissor()).toBe(true);
     expect(mock.getBlend()).toBe(true);
     expect(mock.drawCalls.map(({ dstW, dstH, premul }) => ({ dstW, dstH, premul }))).toEqual([
       { dstW: 4344, dstH: 2896, premul: 1 },
-      { dstW: 2172, dstH: 1448, premul: 0 },
     ]);
-    const expectedLevel1And2Bytes = (4344 * 2896 + 2172 * 1448) * 8;
-    expect(pyramid.retainedBytes()).toBe(expectedLevel1And2Bytes);
+    expect(pyramid.retainedBytes()).toBe(4344 * 2896 * 8);
 
-    // Pan/zoom frames at the same or shallower footprint reuse existing levels with zero draws/allocs.
-    expect(pyramid.resolve(key, 7.14, 7.14)).toBe(level2);
-    const level1 = pyramid.resolve(key, 3.5, 3.5);
-    expect(level1?.width).toBe(4344);
-    expect(level1?.height).toBe(2896);
-    expect(mock.drawCalls).toHaveLength(2);
-    expect(mock.createdFbos.size).toBe(2);
+    // Pan frames reuse the level with zero draws/allocs; zooming back in to <= 6.0 takes the exact path.
+    expect(pyramid.resolve(key, 7.14, 7.14)).toBe(level1);
+    expect(pyramid.resolve(key, 3.5, 3.5)).toBeNull();
+    expect(mock.drawCalls).toHaveLength(1);
+    expect(mock.createdFbos.size).toBe(1);
 
-    // Zooming further out extends from level 2 -> level 3 without rebuilding levels 1 and 2.
-    const level3 = pyramid.resolve(key, 14.0, 14.0);
+    // Zooming further out extends level 1 -> 2 -> 3 without rebuilding level 1; deeper levels average premul.
+    const level3 = pyramid.resolve(key, 28.0, 28.0);
     expect(level3?.width).toBe(1086);
     expect(level3?.height).toBe(724);
     expect(mock.drawCalls).toHaveLength(3);
+    expect(mock.drawCalls[1]).toMatchObject({ dstW: 2172, dstH: 1448, premul: 0, scissorEnabled: false });
     expect(mock.drawCalls[2]).toMatchObject({ dstW: 1086, dstH: 724, premul: 0, scissorEnabled: false });
-    expect(pyramid.retainedBytes()).toBe(expectedLevel1And2Bytes + 1086 * 724 * 8);
+    const expectedThreeLevelBytes = (4344 * 2896 + 2172 * 1448 + 1086 * 724) * 8;
+    expect(pyramid.retainedBytes()).toBe(expectedThreeLevelBytes);
 
     // Incremental dirty-region edit updates cached levels under a tight GL scissor with 0 FBO reallocs.
     const fbosBeforeDirty = mock.createdFbos.size;
     pyramid.noteDirtyRegion(source, { x: 400, y: 200, w: 160, h: 120 }, 8688, 5792, 2);
-    const dirtyLevel = pyramid.resolve({ ...key, contentGeneration: 2 }, 14.0, 14.0);
+    const dirtyLevel = pyramid.resolve({ ...key, contentGeneration: 2 }, 28.0, 28.0);
     expect(dirtyLevel).toBe(level3);
     expect(mock.createdFbos.size).toBe(fbosBeforeDirty);
     expect(mock.drawCalls).toHaveLength(6);
@@ -353,7 +349,7 @@ describe('DisplayPyramid', () => {
 
     // Changing revision with the same dimensions reuses level 1 FBO in-place and trims surplus deeper levels.
     const nextKey = { ...key, revision: 2 };
-    const rebuilt = pyramid.resolve(nextKey, 3.5, 3.5);
+    const rebuilt = pyramid.resolve(nextKey, 7.14, 7.14);
     expect(rebuilt?.width).toBe(4344);
     expect(mock.createdFbos.size).toBe(fbosBeforeDirty);
     expect(mock.deletedFbos.size).toBe(2);
@@ -361,17 +357,14 @@ describe('DisplayPyramid', () => {
     expect(pyramid.levelCount).toBe(1);
     expect(pyramid.retainedBytes()).toBe(4344 * 2896 * 8);
 
-    // Resizing the document releases the old FBO immediately; at moderate footprint <= 6.0 it
-    // defers building until a second present of the same composite (pan/zoom), then allocates cleanly.
+    // Resizing the document releases the old FBO and allocates the new size cleanly.
     const resizedSource = mockSourceTexture(4000, 3000, 1);
     const resizedKey = { ...nextKey, source: resizedSource, width: 4000, height: 3000 };
-    expect(pyramid.resolve(resizedKey, 3.5, 3.5)).toBeNull();
-    expect(mock.deletedFbos.size).toBe(3);
-    expect(mock.deletedTextures.size).toBe(3);
-    expect(pyramid.retainedBytes()).toBe(0);
-    const resized = pyramid.resolve(resizedKey, 3.5, 3.5);
+    const resized = pyramid.resolve(resizedKey, 8.0, 8.0);
     expect(resized?.width).toBe(2000);
     expect(resized?.height).toBe(1500);
+    expect(mock.deletedFbos.size).toBe(3);
+    expect(mock.deletedTextures.size).toBe(3);
 
     // releaseLevels() and dispose() free all GPU targets and shader program.
     pyramid.releaseLevels();
@@ -383,40 +376,6 @@ describe('DisplayPyramid', () => {
     pyramid.dispose();
     expect(mock.deletedPrograms.size).toBe(1);
     expect(pyramid.resolve(resizedKey, 8.0, 8.0)).toBeNull();
-  });
-
-  it('defers allocation on one-shot moderate footprints (2.0 < fp <= 6.0) and builds on the second pan/zoom frame', () => {
-    const mock = createMockGl();
-    const pyramid = new DisplayPyramid(mock.gl, mock.quad, GL_CONST.RGBA16F, GL_CONST.RGBA, GL_CONST.HALF_FLOAT);
-    const source = mockSourceTexture(6000, 4000, 1);
-    const key1 = {
-      source,
-      documentId: 'doc-24mp',
-      revision: 1,
-      contentGeneration: 1,
-      storageMutationGeneration: 1,
-      width: 6000,
-      height: 4000,
-    };
-
-    // Single-shot present at 4.44x footprint (e.g. 24 MP comparison or settle) skips pyramid build.
-    expect(pyramid.resolve(key1, 4.44, 4.44)).toBeNull();
-    expect(mock.drawCalls).toHaveLength(0);
-    expect(mock.createdFbos.size).toBe(0);
-
-    // A different revision (another one-shot settle) also skips pyramid build.
-    const key2 = { ...key1, revision: 2 };
-    expect(pyramid.resolve(key2, 4.44, 4.44)).toBeNull();
-    expect(mock.drawCalls).toHaveLength(0);
-
-    // Second present of the same composite (panning/zooming) builds and caches the pyramid.
-    const level2 = pyramid.resolve(key2, 4.44, 4.44);
-    expect(level2?.width).toBe(1500);
-    expect(level2?.height).toBe(1000);
-    expect(mock.drawCalls).toHaveLength(2);
-    // Subsequent pan frames reuse the cached pyramid with zero draws.
-    expect(pyramid.resolve(key2, 4.44, 4.44)).toBe(level2);
-    expect(mock.drawCalls).toHaveLength(2);
   });
 
   it('projects odd-dimension dirty regions conservatively so every affected output cell is redrawn', () => {

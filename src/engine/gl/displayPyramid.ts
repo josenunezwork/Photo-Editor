@@ -3,16 +3,18 @@ import { Program } from './program';
 import type { FullscreenQuad } from './quad';
 import type { Texture } from './texture';
 
-/** Only allocate/sample the display pyramid once one screen pixel spans more than 2 source texels. */
-export const DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD = 2.0;
+/**
+ * The pyramid is used only once one screen pixel spans more than 6 document texels (100 MP at Fit on a
+ * 1x display, any large photo zoomed well below Fit). At or below this, presentation takes the exact
+ * per-pixel average it always has, so ordinary photos at ordinary zoom look exactly as before.
+ */
+export const DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD = 6.0;
 
 /**
- * Footprints above this threshold (50 MP Fit ~7.1x, 100 MP Fit ~11.1x, 5%..2% zoom) pay back
- * pyramid build cost on the first frame. Moderate footprints in (2.0, 6.0] defer allocation
- * until a second present of the same composite so one-shot renders (e.g. Before/After comparison
- * snapshots or single settle frames) do not shade an unused pyramid.
+ * Levels are halved until a screen pixel spans at most 4 level texels (9–25 taps). Stopping at 4 rather
+ * than 2 keeps the extra softness from the level's own box prefilter to at most 1.5x the exact average.
  */
-export const DISPLAY_PYRAMID_IMMEDIATE_FOOTPRINT_THRESHOLD = 6.0;
+export const DISPLAY_PYRAMID_LEVEL_FOOTPRINT = 4.0;
 
 /** Stop halving once the longest level edge reaches 256 px (small enough that exact box taps are trivial). */
 export const DISPLAY_PYRAMID_MIN_EDGE = 256;
@@ -117,8 +119,9 @@ export function nextDisplayPyramidLevelSize(width: number, height: number): { wi
 }
 
 /**
- * Returns how many halved levels are needed to bring `max(footprintX, footprintY)` within
- * {@link DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD}, stopping once `max(width, height) <= minEdge`.
+ * Returns how many halved levels bring `max(footprintX, footprintY)` within
+ * {@link DISPLAY_PYRAMID_LEVEL_FOOTPRINT}, or 0 at or below {@link DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD};
+ * stops once `max(width, height) <= minEdge`.
  */
 export function selectDisplayPyramidLevelCount(
   sourceWidth: number,
@@ -143,7 +146,7 @@ export function selectDisplayPyramidLevelCount(
   let levels = 0;
 
   while (
-    Math.max(levelFootprintX, levelFootprintY) > DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD
+    Math.max(levelFootprintX, levelFootprintY) > DISPLAY_PYRAMID_LEVEL_FOOTPRINT
     && Math.max(width, height) > minEdge
   ) {
     const next = nextDisplayPyramidLevelSize(width, height);
@@ -257,7 +260,6 @@ export class DisplayPyramid {
   private program: Program | null = null;
   private levels: Framebuffer[] = [];
   private cachedKey: DisplayPyramidKey | null = null;
-  private deferredKey: DisplayPyramidKey | null = null;
   private pendingDirtyRect: GlScissorRect | null = null;
   private dirtyContentGeneration = -1;
   private needsFullRebuild = false;
@@ -319,7 +321,6 @@ export class DisplayPyramid {
   markFullDirty(): void {
     this.pendingDirtyRect = null;
     this.dirtyContentGeneration = -1;
-    this.deferredKey = null;
     this.needsFullRebuild = true;
   }
 
@@ -387,9 +388,6 @@ export class DisplayPyramid {
       && this.cachedKey.width === key.width
       && this.cachedKey.height === key.height
       && this.levels.length > 0;
-    const shouldBuildNow = Math.max(footprintX, footprintY) > DISPLAY_PYRAMID_IMMEDIATE_FOOTPRINT_THRESHOLD
-      || sameDimensions
-      || keysMatch(this.deferredKey, key);
     if (!sameDimensions) {
       this.releaseLevels();
     } else {
@@ -398,12 +396,6 @@ export class DisplayPyramid {
       }
     }
 
-    if (!shouldBuildNow) {
-      this.deferredKey = key;
-      return null;
-    }
-
-    this.deferredKey = null;
     this.cachedKey = key;
     this.pendingDirtyRect = null;
     this.dirtyContentGeneration = -1;
@@ -438,7 +430,6 @@ export class DisplayPyramid {
     }
     this.levels = [];
     this.cachedKey = null;
-    this.deferredKey = null;
     this.pendingDirtyRect = null;
     this.dirtyContentGeneration = -1;
     this.needsFullRebuild = false;
