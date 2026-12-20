@@ -198,7 +198,7 @@ describe('ScopesPanel', () => {
     expect(vectorCanvas.height).toBe(200);
     expect(createImageData).toHaveBeenLastCalledWith(200, 200);
     expect(putImageData).toHaveBeenCalledTimes(3);
-    expect(lastScopeDigest()).toBe('619b55ca');
+    expect(lastScopeDigest()).toBe('2f03d296');
   });
 
   it('copies the exact rendered sample summary and reports success or failure through canvas toasts', async () => {
@@ -259,6 +259,23 @@ describe('ScopesPanel', () => {
     expect(capture).toHaveBeenCalledTimes(2);
     expect(clearRect).toHaveBeenCalled();
     expect(screen.queryByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output')).toBeNull();
+    expect(screen.getByLabelText('Luma waveform built from a 2 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+  });
+
+  it('refreshes the scope when a same-id, same-revision document replaces the open one', () => {
+    const replacementSample = { data: sample.data.slice(0, 16), height: 2, width: 2 };
+    let currentSample = sample;
+    const capture = installSampleBridge(vi.fn(() => currentSample));
+    render(<ScopesPanel />);
+    expect(screen.getByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+
+    currentSample = replacementSample;
+    const state = useEditorStore.getState();
+    const replacement = { ...state.document!, name: 'Reopened scope document' };
+    act(() => useEditorStore.setState({ document: replacement, documentReplacementEpoch: state.documentReplacementEpoch + 1 }));
+
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(clearRect).toHaveBeenCalled();
     expect(screen.getByLabelText('Luma waveform built from a 2 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
   });
 

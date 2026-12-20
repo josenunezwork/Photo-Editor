@@ -62,6 +62,12 @@ export interface VectorscopeOptions {
 const LUMA_R = 0.2126;
 const LUMA_G = 0.7152;
 const LUMA_B = 0.0722;
+// Rec. 709 Pb/Pr divisors, 2·(1 − Kb) and 2·(1 − Kr), so chroma uses the same matrix as the luma
+// above (sRGB shares the Rec. 709 primaries). Each axis then spans about ±0.5.
+const PB_DIVISOR = 2 * (1 - LUMA_B);
+const PR_DIVISOR = 2 * (1 - LUMA_R);
+// The skin-tone ("I") line: 123° counter-clockwise from +B−Y, in the upper-left quadrant.
+const SKIN_TONE_ANGLE = (123 * Math.PI) / 180;
 const SCOPE_MODE_LABELS: Record<ScopeMode, string> = {
   parade: 'RGB parade',
   vectorscope: 'Vectorscope',
@@ -263,6 +269,12 @@ export function buildRgbParade(source: ScopeSource, outWidth: number, outHeight:
   return image;
 }
 
+/** Rec. 709 B−Y (u) and R−Y (v) chroma of a 0..1 sRGB colour; trace and targets both use this. */
+function rec709Chroma(r: number, g: number, b: number): { u: number; v: number } {
+  const y = r * LUMA_R + g * LUMA_G + b * LUMA_B;
+  return { u: (b - y) / PB_DIVISOR, v: (r - y) / PR_DIVISOR };
+}
+
 /**
  * Vectorscope: plots every pixel by chroma (B-Y on X, R-Y on Y) so hue is angle
  * and saturation is radius. Skin tones land near the "I" line; primaries land at
@@ -298,11 +310,10 @@ export function buildVectorscope(source: ScopeSource, size: number, options: Vec
     const r = data[offset] / 255;
     const g = data[offset + 1] / 255;
     const b = data[offset + 2] / 255;
-    const y = r * LUMA_R + g * LUMA_G + b * LUMA_B;
-    // The Rec. 601 Pb/Pr divisors bring B-Y and R-Y to about ±0.5, so a full-saturation
-    // primary plots near half the radius (pure red at ~0.57), inside the 0.75 target boxes.
-    const u = ((b - y) / 1.772) * scale;
-    const v = ((r - y) / 1.402) * scale;
+    // A full-saturation primary plots near half the radius, on its target box.
+    const chroma = rec709Chroma(r, g, b);
+    const u = chroma.u * scale;
+    const v = chroma.v * scale;
     const px = Math.round(center + u * radius);
     const py = Math.round(center - v * radius);
 
@@ -321,7 +332,7 @@ export function buildVectorscope(source: ScopeSource, size: number, options: Vec
   }
 
   if (options.graticule ?? true) {
-    drawVectorscopeGraticule(image, center, radius);
+    drawVectorscopeGraticule(image, center, radius, scale);
   }
 
   for (let i = 0; i < density.length; i += 1) {
@@ -361,7 +372,7 @@ function drawGraticuleLines(image: ScopeImage, levels: readonly number[]): void 
   }
 }
 
-function drawVectorscopeGraticule(image: ScopeImage, center: number, radius: number): void {
+function drawVectorscopeGraticule(image: ScopeImage, center: number, radius: number, scale: number): void {
   const ring: readonly [number, number, number, number] = [120, 130, 150, 0.16];
   drawCircle(image, center, center, radius * 0.75, ring);
   drawCircle(image, center, center, radius * 0.5, [120, 130, 150, 0.1]);
@@ -375,19 +386,28 @@ function drawVectorscopeGraticule(image: ScopeImage, center: number, radius: num
     blend(image, Math.round(center), y, [120, 130, 150, 0.08]);
   }
 
-  // Primary/secondary target boxes at their standard chroma angles.
-  const targets: ReadonlyArray<{ u: number; v: number; rgb: readonly [number, number, number] }> = [
-    { u: 0, v: 0.75, rgb: [255, 80, 80] }, // Red
-    { u: 0.65, v: 0.37, rgb: [255, 80, 255] }, // Magenta
-    { u: 0.65, v: -0.37, rgb: [120, 120, 255] }, // Blue
-    { u: 0, v: -0.75, rgb: [120, 255, 255] }, // Cyan
-    { u: -0.65, v: -0.37, rgb: [120, 255, 120] }, // Green
-    { u: -0.65, v: 0.37, rgb: [255, 255, 120] }, // Yellow
+  // Skin-tone line from the center out to the 75% ring.
+  const skinLength = radius * 0.75;
+  const skinSteps = Math.max(1, Math.ceil(skinLength * 2));
+  for (let i = 1; i <= skinSteps; i += 1) {
+    const t = (i / skinSteps) * skinLength;
+    blend(image, Math.round(center + Math.cos(SKIN_TONE_ANGLE) * t), Math.round(center - Math.sin(SKIN_TONE_ANGLE) * t), [230, 170, 130, 0.3]);
+  }
+
+  // Primary/secondary target boxes where a full-saturation patch plots, from the trace's own matrix.
+  const targets: ReadonlyArray<{ color: readonly [number, number, number]; rgb: readonly [number, number, number] }> = [
+    { color: [1, 0, 0], rgb: [255, 80, 80] }, // Red
+    { color: [1, 0, 1], rgb: [255, 80, 255] }, // Magenta
+    { color: [0, 0, 1], rgb: [120, 120, 255] }, // Blue
+    { color: [0, 1, 1], rgb: [120, 255, 255] }, // Cyan
+    { color: [0, 1, 0], rgb: [120, 255, 120] }, // Green
+    { color: [1, 1, 0], rgb: [255, 255, 120] }, // Yellow
   ];
 
   for (const target of targets) {
-    const px = Math.round(center + target.u * radius);
-    const py = Math.round(center - target.v * radius);
+    const chroma = rec709Chroma(target.color[0], target.color[1], target.color[2]);
+    const px = Math.round(center + chroma.u * scale * radius);
+    const py = Math.round(center - chroma.v * scale * radius);
 
     for (let dx = -2; dx <= 2; dx += 1) {
       blend(image, px + dx, py, [target.rgb[0], target.rgb[1], target.rgb[2], 0.5]);

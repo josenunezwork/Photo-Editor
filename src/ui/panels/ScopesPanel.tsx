@@ -53,6 +53,8 @@ export function ScopesPanel() {
   const bridge = useEditorStore((state) => state.resourceBridge);
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const revision = useEditorStore((state) => state.document?.revision ?? null);
+  // A replacement can keep the id and revision (a reopened document), so the epoch is part of the owner.
+  const documentEpoch = useEditorStore((state) => state.documentReplacementEpoch);
   const hasDocument = documentId !== null;
   const [mode, setMode] = useState<ScopeMode>('waveform');
   const [sample, setSample] = useState<{
@@ -63,7 +65,7 @@ export function ScopesPanel() {
   } | null>(null);
   const [noSample, setNoSample] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const canvasOwnerRef = useRef({ documentId, bridge });
+  const canvasOwnerRef = useRef({ documentId, documentEpoch, bridge });
   const renderedSampleOwnerRef = useRef<{ documentId: string; bridge: LayerResourceBridge; mode: ScopeMode } | null>(null);
   const sampleMeta = sample?.documentId === documentId && sample.bridge === bridge && sample.mode === mode
     ? sample.meta
@@ -71,15 +73,15 @@ export function ScopesPanel() {
 
   useLayoutEffect(() => {
     const previousOwner = canvasOwnerRef.current;
-    if (previousOwner.documentId === documentId && previousOwner.bridge === bridge) return;
+    if (previousOwner.documentId === documentId && previousOwner.documentEpoch === documentEpoch && previousOwner.bridge === bridge) return;
 
-    canvasOwnerRef.current = { documentId, bridge };
+    canvasOwnerRef.current = { documentId, documentEpoch, bridge };
     renderedSampleOwnerRef.current = null;
     setSample(null);
     setNoSample(false);
     const canvas = canvasRef.current;
     canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
-  }, [bridge, documentId]);
+  }, [bridge, documentEpoch, documentId]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -113,7 +115,8 @@ export function ScopesPanel() {
     let cancelled = false;
     const ownerIsCurrent = () => {
       const current = useEditorStore.getState();
-      return current.document?.id === documentId && current.resourceBridge === bridge;
+      return current.document?.id === documentId && current.documentReplacementEpoch === documentEpoch
+        && current.resourceBridge === bridge;
     };
     // Coalesce bursts of revision bumps into one readback per frame.
     const frame = window.requestAnimationFrame(() => {
@@ -156,7 +159,7 @@ export function ScopesPanel() {
       cancelled = true;
       window.cancelAnimationFrame(frame);
     };
-  }, [bridge, documentId, revision, mode]);
+  }, [bridge, documentEpoch, documentId, revision, mode]);
 
   const copyScopeSampleSummary = () => {
     if (!sampleMeta) {
