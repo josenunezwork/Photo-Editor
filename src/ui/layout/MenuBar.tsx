@@ -96,7 +96,10 @@ import {
   essentialPanelDockPanelLabel,
   isAutomationPanelVisibilityEventDetail,
   isEssentialPanelDockPanelId,
+  hasSavedProPanelDockSplit,
   loadAutomationPanelCollapsed,
+  PANEL_DOCK_AUXILIARY_RESET_EVENT,
+  PRO_PANEL_DOCK_SPLIT_EVENT,
   visiblePanelDockPanelIds,
 } from '@/lib/shell/panelDock';
 import { APPEARANCE_CHOICES, APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
@@ -914,6 +917,7 @@ export function MenuBar() {
   }, []);
 
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
+  const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const { visit: documentNavigatorVisit, openDocumentNavigator, closeDocumentNavigator,
     loadFailed: documentNavigatorLoadFailed, failDocumentNavigatorLoad, dismissDocumentNavigatorLoadFailure } = useDocumentNavigatorLauncher();
@@ -1170,8 +1174,20 @@ export function MenuBar() {
       }
     };
 
+    // Reset Workspace clears the stored dock prefs without a visibility event; read them back.
+    const syncDockPrefs = () => {
+      setAutomationPanelCollapsed(loadAutomationPanelCollapsed());
+      setHasCustomProSplit(hasSavedProPanelDockSplit());
+    };
+
     window.addEventListener(AUTOMATION_PANEL_VISIBILITY_EVENT, syncAutomationPanelVisibility);
-    return () => window.removeEventListener(AUTOMATION_PANEL_VISIBILITY_EVENT, syncAutomationPanelVisibility);
+    window.addEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, syncDockPrefs);
+    window.addEventListener(PRO_PANEL_DOCK_SPLIT_EVENT, syncDockPrefs);
+    return () => {
+      window.removeEventListener(AUTOMATION_PANEL_VISIBILITY_EVENT, syncAutomationPanelVisibility);
+      window.removeEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, syncDockPrefs);
+      window.removeEventListener(PRO_PANEL_DOCK_SPLIT_EVENT, syncDockPrefs);
+    };
   }, []);
 
   const focusCommandPaletteLauncher = useCallback(() => {
@@ -1276,10 +1292,10 @@ export function MenuBar() {
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
     () => includeAutomationInWorkspaceReset(
-      workspaceResetSummary({ activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
+      workspaceResetSummary({ activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, hasCustomProSplit, panelWidth, showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
       automationPanelCollapsed,
     ),
-    [activeEssentialPanel, automationPanelCollapsed, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
+    [activeEssentialPanel, automationPanelCollapsed, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, hasCustomProSplit, panelWidth, showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
   );
   const canResetWorkspace = currentWorkspaceResetSummary !== null;
   const pendingClearRecent = useMemo(
@@ -1576,7 +1592,9 @@ export function MenuBar() {
         compareEffectsPeek: state.compareEffectsPeek,
         compareEffectsSplit: state.compareEffectsSplit,
         experienceMode: state.experienceMode,
+        hasCustomProSplit: hasSavedProPanelDockSplit(),
         panelWidth: state.panelWidth,
+        showAnnotations: state.showAnnotations,
         showPanels: state.showPanels,
         showPerfHud: state.showPerfHud,
         showPixelGrid: state.showPixelGrid,

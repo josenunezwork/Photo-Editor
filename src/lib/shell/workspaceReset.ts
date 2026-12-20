@@ -28,6 +28,9 @@ export interface WorkspaceResetState {
   compareEffectsEnabled?: boolean;
   compareEffectsSplit?: number;
   compareEffectsPeek?: boolean;
+  showAnnotations?: boolean;
+  /** A saved Pro dock divider; Essentials does not show it. */
+  hasCustomProSplit?: boolean;
 }
 
 export interface WorkspaceResetSummary {
@@ -88,6 +91,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
   const restoresPerfHud = state.showPerfHud;
   const restoresEffectComparison = state.compareEffectsEnabled === true || state.compareEffectsPeek === true;
   const restoresEffectComparisonSplit = normalizeEffectComparisonSplit(state.compareEffectsSplit ?? 0.5) !== 0.5;
+  const restoresAnnotations = state.showAnnotations === false;
+  const restoresProSplit = !isEssentials && state.hasCustomProSplit === true;
   const restoresEssentialPanel = isEssentials &&
     (state.activeEssentialPanel ?? DEFAULT_ACTIVE_ESSENTIAL_PANEL) !== DEFAULT_ACTIVE_ESSENTIAL_PANEL;
 
@@ -103,7 +108,9 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     !restoresPerfHud &&
     !restoresEffectComparison &&
     !restoresEffectComparisonSplit &&
-    !restoresEssentialPanel
+    !restoresEssentialPanel &&
+    !restoresAnnotations &&
+    !restoresProSplit
   ) {
     return null;
   }
@@ -111,11 +118,13 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
   const resetActions = [
     restoresPanelDock ? 'show the panel dock' : null,
     restoresPanelWidth ? 'restore panel width to ' + PANEL_DOCK_DEFAULT_WIDTH.toString() + ' px' : null,
+    restoresProSplit ? 'restore the automatic panel split' : null,
     collapsedPanelLabels.length > 0 ? 'expand ' + countNoun(collapsedPanelLabels.length, 'panel') + ' (' + formatList(collapsedPanelLabels) + ')' : null,
     expandedPanelLabels.length > 0 ? 'collapse ' + countNoun(expandedPanelLabels.length, 'panel') + ' (' + formatList(expandedPanelLabels) + ')' : null,
     restoresEssentialPanel ? 'open Layers in the Essentials dock' : null,
     restoresRulers ? 'show rulers' : null,
     restoresGuides ? 'show guides' : null,
+    restoresAnnotations ? 'show annotations' : null,
     restoresGuideSnapping ? 'enable guide snapping' : null,
     restoresPixelGrid ? 'hide the pixel grid' : null,
     restoresPerfHud ? 'hide the performance HUD' : null,

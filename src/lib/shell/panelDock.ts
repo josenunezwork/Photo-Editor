@@ -59,6 +59,12 @@ function writeDockPref(key: string, value: string): void {
 export const PANEL_DOCK_AUXILIARY_RESET_EVENT = 'gimpshop:panel-dock-auxiliary-reset';
 export const AUTOMATION_PANEL_COMMAND_EVENT = 'gimpshop:automation-panel-command';
 export const AUTOMATION_PANEL_VISIBILITY_EVENT = 'gimpshop:automation-panel-visibility';
+/** Fired when the saved Pro dock divider is written or forgotten, so Reset Workspace can follow it. */
+export const PRO_PANEL_DOCK_SPLIT_EVENT = 'gimpshop:pro-panel-dock-split';
+
+function announceProPanelDockSplit(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(PRO_PANEL_DOCK_SPLIT_EVENT));
+}
 
 export type AutomationPanelCommand = 'focus' | 'hide' | 'show' | 'toggle';
 
@@ -350,6 +356,7 @@ export function loadProPanelDockSplitPercent(): number {
 
 export function persistProPanelDockSplitPercent(percent: number): void {
   writeDockPref(PRO_PANEL_DOCK_SPLIT_KEY, clampProPanelDockSplitPercent(percent).toString());
+  announceProPanelDockSplit();
 }
 
 /** Forget the person's divider so the dock goes back to sizing its groups by need. */
@@ -359,6 +366,7 @@ export function clearProPanelDockSplitPercent(): void {
   } catch {
     // ignore storage availability errors
   }
+  announceProPanelDockSplit();
 }
 
 function parseInspectorDisclosurePrefs(value: unknown): InspectorDisclosurePrefs {

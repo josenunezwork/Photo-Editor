@@ -327,7 +327,7 @@ import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
-import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
+import { AUTOMATION_PANEL_COMMAND_EVENT, clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
@@ -2563,6 +2563,63 @@ describe('enabled rows that cannot work are disabled with a reason', () => {
       const presets = searchCommands.current.filter(command => command.id.startsWith('preset:type:'));
       expect(presets.length).toBeGreaterThan(0);
       expect(presets.every(command => !command.enabled && Boolean(command.disabledReason))).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe('Reset Workspace is enabled exactly when the layout differs from the default', () => {
+  function renderDefaultWorkspace() {
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Layout'), experienceMode: 'pro', hubOpen: false });
+    act(() => useEditorStore.getState().resetWorkspace());
+    render(<MenuBar />);
+    return () => { cleanup(); localStorage.clear(); useEditorStore.setState(previous, true); };
+  }
+  function windowRow(label: string): TestDropdownItem | undefined {
+    const walk = (items: readonly TestDropdownItem[]): TestDropdownItem | undefined => {
+      for (const item of items) {
+        const found = item.label === label ? item : item.children ? walk(item.children) : undefined;
+        if (found) return found;
+      }
+      return undefined;
+    };
+    return walk(capturedMenu('Window'));
+  }
+
+  it('syncs the menu after a reset collapses an open Automation panel', () => {
+    const restore = renderDefaultWorkspace();
+    try {
+      expect(windowRow('Reset Workspace')?.disabled).toBe(true);
+      act(() => persistAutomationPanelCollapsed(false));
+      expect(windowRow('Reset Workspace')?.disabled).toBe(false);
+      expect(windowRow('Automation Panel')?.checked).toBe(true);
+      act(() => useEditorStore.getState().resetWorkspace());
+      expect(windowRow('Reset Workspace')?.disabled).toBe(true);
+      expect(windowRow('Automation Panel')?.checked).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  it('enables Reset Workspace for hidden annotations and a saved panel split, and resets them', () => {
+    const restore = renderDefaultWorkspace();
+    try {
+      act(() => useEditorStore.getState().toggleAnnotations());
+      expect(windowRow('Reset Workspace')?.disabled).toBe(false);
+      act(() => useEditorStore.getState().toggleAnnotations());
+      expect(windowRow('Reset Workspace')?.disabled).toBe(true);
+
+      act(() => persistProPanelDockSplitPercent(30));
+      expect(windowRow('Reset Workspace')?.disabled).toBe(false);
+      act(() => clearProPanelDockSplitPercent());
+      expect(windowRow('Reset Workspace')?.disabled).toBe(true);
+
+      act(() => { persistProPanelDockSplitPercent(30); useEditorStore.getState().toggleAnnotations(); });
+      act(() => useEditorStore.getState().resetWorkspace());
+      expect(useEditorStore.getState().showAnnotations).toBe(true);
+      expect(windowRow('Reset Workspace')?.disabled).toBe(true);
     } finally {
       restore();
     }

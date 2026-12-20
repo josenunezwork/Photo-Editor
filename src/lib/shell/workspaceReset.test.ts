@@ -199,4 +199,17 @@ describe('workspaceResetSummary', () => {
       restoresEffectComparisonSplit: true,
     });
   });
+
+  it('offers to show hidden annotations', () => {
+    expect(workspaceResetSummary({ ...defaultWorkspace, showAnnotations: false })?.body).toBe(
+      'Reset workspace layout? This will show annotations. The current document, layers, and history stay unchanged.',
+    );
+  });
+
+  it('offers to restore a saved panel split in Pro, but not in Essentials where it is not shown', () => {
+    expect(workspaceResetSummary({ ...defaultWorkspace, experienceMode: 'pro', hasCustomProSplit: true })?.body).toBe(
+      'Reset workspace layout? This will restore the automatic panel split. The current document, layers, and history stay unchanged.',
+    );
+    expect(workspaceResetSummary({ ...defaultWorkspace, experienceMode: 'essentials', hasCustomProSplit: true })).toBeNull();
+  });
 });
