@@ -157,7 +157,7 @@ describe('text layer create, transform, style, and rasterise defects', () => {
   // Calling flipLayer on an editable text layer calls bridge.flipLayer directly on the GPU raster
   // without reflecting layer.quad (unlike documentGeometry.ts:285-296) and without rasterizing
   // layer.text, so the next text edit re-rasterizes unflipped glyphs and silently loses the flip.
-  it.fails('flipLayer on an editable text layer preserves the reflection non-destructively via layer.quad instead of mutating raw source pixels', () => {
+  it('flipLayer on an editable text layer preserves the reflection non-destructively via layer.quad instead of mutating raw source pixels', () => {
     stubCanvas2D();
     const { bridge, flipCalls } = makeResourceBridge();
     const layer = createRasterLayer({ id: 'text-flip', name: 'Headline', width: 200, height: 80, offset: { x: 40, y: 30 } });
@@ -173,13 +173,21 @@ describe('text layer create, transform, style, and rasterise defects', () => {
     expect(flipCalls).toHaveLength(0);
     expect(flipped.text).toBeDefined();
     expect(flipped.quad).toBeDefined();
+    // The 200x80 layer at (40, 30) mirrors about its own centre x = 140.
+    expect(flipped.quad!.corners.map(({ x, y }) => [x, y])).toEqual([[240, 30], [40, 30], [40, 110], [240, 110]]);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers[0]!.quad).toBeUndefined();
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers[0]!.quad).toEqual(flipped.quad);
+    expect(flipCalls).toHaveLength(0);
   });
 
   // Defect: src/state/editorStore.ts:6583-6598 (centerTextLayer fallback path)
   // When a tightly-sized point text layer has a layer style (e.g. drop-shadow), runPointTextPlacement
   // declines and falls back to document-sized centering with preserveTextSourceSize: true, writing
   // text.x / text.y far outside layer.sourceSize so the rendered text vanishes completely.
-  it.fails('centerTextLayer keeps a styled point text layer visible inside its own source bounds and centered on canvas', () => {
+  it('centerTextLayer keeps a styled point text layer visible inside its own source bounds and centered on canvas', () => {
     stubCanvas2D();
     const { bridge } = makeResourceBridge();
     const bg = createRasterLayer({ id: 'bg', name: 'Background', width: 800, height: 600 });
@@ -208,7 +216,7 @@ describe('text layer create, transform, style, and rasterise defects', () => {
   // Defect: src/state/editorStore.ts:6619-6647 (fitTextLayerToWidth fallback path)
   // On a moved text layer with a box (or style), fitTextLayerToWidth ignores layer.offset when
   // computing the horizontal center, placing the visible text off-center by layer.offset.x.
-  it.fails('fitTextLayerToWidth accounts for layer.offset on a moved text layer instead of centering off-canvas', () => {
+  it('fitTextLayerToWidth accounts for layer.offset on a moved text layer instead of centering off-canvas', () => {
     stubCanvas2D();
     const layer = createRasterLayer({ id: 'moved', name: 'Caption', width: 400, height: 200, offset: { x: 100, y: 0 } });
     layer.text = { ...createTextContent(400, 200), content: 'Hi', fontSize: 24, x: 2, y: 2, boxWidth: 120, boxHeight: 60 };

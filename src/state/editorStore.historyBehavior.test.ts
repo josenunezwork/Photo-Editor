@@ -108,7 +108,7 @@ describe('memory ceiling eviction vs GPU topology commands', () => {
   // its GPU mask backup) while retaining earlier cheap metadata commands (such as
   // Rename layer). Undoing back through the rename restores a document model with
   // hasMask=true even though the GPU mask was deleted and its backup was disposed.
-  it.fails('does not let Undo restore hasMask=true after memory eviction drops deleteLayerMask and disposes its backup', () => {
+  it('does not let Undo restore hasMask=true after memory eviction drops deleteLayerMask and disposes its backup', () => {
     const doc = createBlankDocument(10, 10, 'Mask eviction');
     const layerId = doc.layers[0]!.id;
     const { bridge, masks, maskBackups } = createStatefulBridge(doc.layers);
@@ -146,7 +146,7 @@ describe('memory ceiling eviction vs GPU topology commands', () => {
   // structuralSnapshot=true. Memory eviction splices cropLayerToBounds out while
   // keeping an earlier Rename layer command; Undoing that rename restores the
   // pre-crop sourceSize (10x10) while the GPU texture remains cropped (4x4).
-  it.fails('does not let Undo restore pre-crop sourceSize after memory eviction drops cropLayerToBounds', () => {
+  it('does not let Undo restore pre-crop sourceSize after memory eviction drops cropLayerToBounds', () => {
     const doc = createBlankDocument(10, 10, 'Crop eviction');
     const layerId = doc.layers[0]!.id;
     const { bridge, layers } = createStatefulBridge(doc.layers);
@@ -183,7 +183,7 @@ describe('History panel jumps under memory/depth trimming', () => {
   // undoStack.length stays below targetUndoLength even after the requested entry
   // is reached, so jumpToHistory overshoots past the chosen entry and replays
   // every remaining command in redoStack.
-  it.fails('stops at the requested Redo entry when redo() trims undoStack under the memory ceiling', () => {
+  it('stops at the requested Redo entry when redo() trims undoStack under the memory ceiling', () => {
     store().setDocument(createBlankDocument(4, 4, 'Jump overshoot'));
     const replayed: string[] = [];
     const makeStep = (label: string): Command => ({
