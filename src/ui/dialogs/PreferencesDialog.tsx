@@ -146,8 +146,9 @@ export function PreferencesDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; new callback identities are not one
   }, [accountsRequest, desktopAccounts]);
 
+  const effectiveTheme = appearance.theme === 'system' ? resolvedSystemTheme : appearance.theme;
   const normalizedAccent = normalizeAccent(appearance.accent) ?? DEFAULT_ACCENT;
-  const resolvedAccent = accentVarsFor(normalizedAccent, appearance.theme).accent;
+  const resolvedAccent = accentVarsFor(normalizedAccent, effectiveTheme).accent;
   // Pass the chosen hex to the picker so Light-mode contrast clamping does not pull the handle back during drags.
   const pickerAccent = normalizedAccent === GRAPHITE_ACCENT ? resolvedAccent : normalizedAccent;
   const accentAdjusted = normalizedAccent !== GRAPHITE_ACCENT && resolvedAccent.toLowerCase() !== pickerAccent.toLowerCase();
@@ -244,9 +245,9 @@ export function PreferencesDialog({
             <div className="flex min-w-0 flex-col gap-2">
               <div className="grid w-fit grid-cols-8 gap-1.5 [@media(pointer:coarse)]:grid-cols-4">
                 {ACCENT_PRESETS.map((preset) => {
-                  const active = appearance.accent.toLowerCase() === preset.value.toLowerCase();
+                  const active = normalizedAccent === preset.value.toLowerCase();
                   // Graphite is a per-theme ink, not a hex, so every swatch paints the fill and check it resolves to.
-                  const swatch = accentVarsFor(preset.value, appearance.theme);
+                  const swatch = accentVarsFor(preset.value, effectiveTheme);
 
                   return (
                     <Tooltip content={preset.name} key={preset.id} side="top">

@@ -353,5 +353,42 @@ describe('PreferencesDialog dialogParts language', () => {
     expect(hexInput.value).toBe('#0a84ff');
     expect(square.getAttribute('aria-valuetext')).toBe('Saturation 96%, brightness 100%');
     expect(screen.getByText(PREFERENCES_COPY.accentAdjusted(accentVarsFor('#0a84ff', 'light').accent))).toBeTruthy();
+
+    // Pointer drags into the bright upper-right corner keep the thumb under the pointer instead of snapping down.
+    vi.spyOn(square, 'getBoundingClientRect').mockReturnValue({
+      bottom: 100,
+      height: 100,
+      left: 0,
+      right: 100,
+      toJSON: () => ({}),
+      top: 0,
+      width: 100,
+      x: 0,
+      y: 0,
+    });
+    square.hasPointerCapture = () => true;
+    fireEvent(square, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 90, clientY: 5 }));
+    fireEvent(square, new MouseEvent('pointermove', { bubbles: true, button: 0, clientX: 95, clientY: 2 }));
+    expect(square.getAttribute('aria-valuetext')).toBe('Saturation 95%, brightness 98%');
+  });
+
+  it('falls back safely to Graphite for an unknown accent and tracks System theme flips for the contrast note', () => {
+    const unknownView = renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'light', accent: 'unknown-accent' });
+    const unknownAppearance = screen.getByRole('region', { name: 'Appearance' });
+    expect(within(unknownAppearance).getByText(accentVarsFor(GRAPHITE_ACCENT, 'light').accent)).toBeTruthy();
+    expect(within(unknownAppearance).getByRole('button', { name: 'Accent Graphite' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
+    unknownView.unmount();
+
+    renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'system', accent: '#f59e0b' });
+    expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
+    act(() => {
+      window.dispatchEvent(new CustomEvent(APPEARANCE_RESOLVED_EVENT, { detail: { theme: 'light' } }));
+    });
+    expect(screen.getByText(PREFERENCES_COPY.accentAdjusted(accentVarsFor('#f59e0b', 'light').accent))).toBeTruthy();
+    act(() => {
+      window.dispatchEvent(new CustomEvent(APPEARANCE_RESOLVED_EVENT, { detail: { theme: 'dark' } }));
+    });
+    expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
   });
 });

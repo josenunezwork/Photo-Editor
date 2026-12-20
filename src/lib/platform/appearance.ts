@@ -158,9 +158,10 @@ export function normalizeAppearance(input: unknown): AppearanceState {
     return state;
   }
 
-  // Only unversioned saves from before Graphite migrate `#0a84ff`; explicit picks save version 2 and keep it.
+  // Only unversioned/v1 saves from before Graphite migrate `#0a84ff`; explicit picks save version 2+ and keep it.
   const record = input as Record<string, unknown>;
-  if (record.version !== APPEARANCE_STORAGE_VERSION && state.accent === RETIRED_DEFAULT_ACCENT) {
+  const version = typeof record.version === 'number' && Number.isFinite(record.version) ? record.version : 0;
+  if (version < APPEARANCE_STORAGE_VERSION && state.accent === RETIRED_DEFAULT_ACCENT) {
     return { ...state, accent: GRAPHITE_ACCENT };
   }
 
