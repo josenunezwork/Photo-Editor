@@ -33,6 +33,11 @@ export const HOT_FOLDER_DEBOUNCE_MS = 1500;
 export const HOT_FOLDER_BATCH = 12;
 /** How deep the hot folder looks for photos. */
 export const HOT_FOLDER_MAX_DEPTH = 3;
+/**
+ * Longest a collect pass holds written files before reporting them, well under the kept-files line's quiet wait,
+ * so a long Keep and Save is never called short while it is still writing.
+ */
+export const HOT_FOLDER_WRITTEN_FLUSH_MS = 5000;
 const MAX_NAME_ATTEMPTS = 50;
 // Pinned to the contract's literals at compile time; feature code may not import the contract's runtime.
 const DESKTOP_MAX_FILES: typeof CONTRACT_MAX_FILES = 5000;
@@ -134,7 +139,10 @@ export interface HotFolderDeps {
   replacePhoto?(documentId: string, file: File): Promise<HotFolderAddResult>;
   /** Called after each kept result is written when `onWrittenBatch` is not provided. A listener that throws is ignored. */
   onWritten?(written: HotFolderWritten): void;
-  /** Called once at the end of a collect pass with every kept result written in it. A listener that throws is ignored. */
+  /**
+   * Called with the kept results written in a collect pass: at its end, and every {@link HOT_FOLDER_WRITTEN_FLUSH_MS}
+   * during a long one. A listener that throws is ignored.
+   */
   onWrittenBatch?(written: readonly HotFolderWritten[]): void;
   onStatus?(status: HotFolderStatus): void;
   now?(): number;
@@ -327,7 +335,21 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   };
 
   const collectKeptNow = async () => {
-    const written: HotFolderWritten[] = [];
+    let written: HotFolderWritten[] = [];
+    let flushedAt = now();
+    const flush = () => {
+      if (written.length === 0) return;
+      const items = written;
+      written = [];
+      flushedAt = now();
+      if (deps.onWrittenBatch) {
+        try { deps.onWrittenBatch(items); } catch { /* A listener never stops the hot folder. */ }
+      } else if (deps.onWritten) {
+        for (const item of items) {
+          try { deps.onWritten(item); } catch { /* A listener never stops the hot folder. */ }
+        }
+      }
+    };
     try {
       for (const [key, entry] of Object.entries(ledger.entries)) {
         if (!running) return;
@@ -345,17 +367,10 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (!output) continue;
         record(key, { ...entry, state: 'done', output });
         written.push({ path, documentId: entry.documentId, output, head });
+        if (now() - flushedAt >= HOT_FOLDER_WRITTEN_FLUSH_MS) flush();
       }
     } finally {
-      if (written.length > 0) {
-        if (deps.onWrittenBatch) {
-          try { deps.onWrittenBatch(written); } catch { /* A listener never stops the hot folder. */ }
-        } else if (deps.onWritten) {
-          for (const item of written) {
-            try { deps.onWritten(item); } catch { /* A listener never stops the hot folder. */ }
-          }
-        }
-      }
+      flush();
     }
   };
 

@@ -6,6 +6,7 @@ import {
   createHotFolder,
   HOT_FOLDER_BATCH,
   HOT_FOLDER_DEFAULT_OUTPUT,
+  HOT_FOLDER_WRITTEN_FLUSH_MS,
   hotFolderOutputName,
   isHotFolderCandidate,
   readSavedHotFolder,
@@ -719,6 +720,27 @@ describe('hot folder: written files', () => {
     h2.heads.set('doc2', 'kept');
     await h2.hot.collectKept();
     expect(partialBatches).toEqual([[{ path: 'a.jpg', documentId: 'doc1', output: `${OUT}/a.png`, head: 'kept' }]]);
+  });
+
+  it('a long collect pass reports written files at least every few seconds, so the kept-files line never calls it short', async () => {
+    let clock = 1000;
+    const batches: string[][] = [];
+    const h = harness(new FakeFolder(), {
+      extra: {
+        now: () => clock,
+        exportPhoto: async (id) => { clock += 3000; return new File([`result-${id}`], 'out.png'); },
+        onWrittenBatch: (items) => { batches.push(items.map(item => item.documentId)); },
+      },
+    });
+    h.folder.put('a.jpg', 'aaa');
+    h.folder.put('b.jpg', 'bbb');
+    h.folder.put('c.jpg', 'ccc');
+    await h.hot.start();
+    await h.tick();
+    for (const id of ['doc1', 'doc2', 'doc3']) h.heads.set(id, 'kept');
+    await h.hot.collectKept();
+    expect(HOT_FOLDER_WRITTEN_FLUSH_MS).toBe(5000);
+    expect(batches).toEqual([['doc1', 'doc2'], ['doc3']]);
   });
 
   it('a collect asked for while another is running runs after it instead of being dropped', async () => {

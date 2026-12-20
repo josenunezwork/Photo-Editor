@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { HOT_FOLDER_WRITTEN_FLUSH_MS } from '@/lib/automation/project/hotFolder/hotFolder';
 import {
   PROJECT_DELIVERY_LEDGER_KEY,
   diffProjectDeliveryState,
@@ -8,6 +9,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   KEPT_FILES_KEY_PREFIX,
   KEPT_FILES_LIMIT,
+  KEPT_FILES_WAIT_MS,
   keepAndSave,
   keptFilePort,
   keptFilesState,
@@ -153,5 +155,11 @@ describe('keptFilesState', () => {
   it('says nothing after a plain Keep, or after an Undo of photos with no file', () => {
     expect(keptFilesState({ keptIds: ids(13), undoneIds: [], saved: [], saving: false, waited: true })).toBeNull();
     expect(keptFilesState({ keptIds: ids(13), undoneIds: ids(13), saved: [], saving: false, waited: true })).toBeNull();
+  });
+});
+
+describe('the watched folder reports files sooner than the line gives up waiting', () => {
+  it('flushes written files well inside the quiet wait', () => {
+    expect(HOT_FOLDER_WRITTEN_FLUSH_MS * 2).toBeLessThanOrEqual(KEPT_FILES_WAIT_MS);
   });
 });
