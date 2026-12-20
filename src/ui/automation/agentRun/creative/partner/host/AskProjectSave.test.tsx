@@ -22,7 +22,10 @@ const mocks = vi.hoisted(() => ({
   assess: vi.fn(),
   save: vi.fn(),
   readProjectLookLabels: vi.fn<(projectIds: readonly string[]) => Promise<ReadonlyMap<string, readonly ProjectLookLabel[]>>>(),
+  readHeldRun: vi.fn(),
+  recordHeldFix: vi.fn(),
 }));
+vi.mock('@/ui/automation/agentRun/creative/partner/askSetHeldFix', () => ({ readAskSetHeldRun: mocks.readHeldRun, recordAskSetHeldFix: mocks.recordHeldFix }));
 vi.mock('@/lib/library/projectDocuments', () => ({ assessProjectSnapshotCapacity: mocks.assess }));
 vi.mock('@/ui/projects/saveProjectEdit', () => ({ saveProjectEdit: mocks.save }));
 vi.mock('@/lib/library/libraryDb', async importOriginal => ({
@@ -38,6 +41,7 @@ beforeEach(() => {
   mocks.assess.mockResolvedValue({ decision: 'save-requested' });
   mocks.save.mockResolvedValue(project.documents[0]);
   mocks.readProjectLookLabels.mockResolvedValue(new Map());
+  mocks.readHeldRun.mockResolvedValue(null);
   takeProjectMethodsRequest(project.id);
   useEditorStore.setState({ document, dirty: true, hubOpen: false });
   useLibraryStore.setState({ projects: [project] });
@@ -383,4 +387,33 @@ it('disables Apply project look… when unsaved edits remain and omits it when o
   await screen.findByText(PROJECT_LINKED_COPY.saved);
   await waitFor(() => expect(mocks.readProjectLookLabels).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole('button', { name: COPY.applyProjectLook })).toBeNull();
+});
+
+it('records a held photo saved from Ask as fixed with Ask under the head the save installed, and nothing when the save fails', async () => {
+  const held = { jobId: 'job', ordinal: 2, recordedHead: { tileDocumentId: null, revisionAtAdd: 0, versionCount: 0 } };
+  const installed = { ...project.documents[0]!, source: { kind: 'snapshot' as const, tileDocumentId: 'saved-head', fidelity: 'editable' as const } };
+  // The store already shows a later write of the photo: the record must name what this save installed.
+  const later = { ...installed, source: { kind: 'snapshot' as const, tileDocumentId: 'later-head', fidelity: 'editable' as const } };
+  mocks.readHeldRun.mockResolvedValue(held);
+  mocks.save.mockImplementationOnce(async () => {
+    useLibraryStore.setState({ projects: [{ ...project, updatedAt: 3, documents: [later] }] });
+    return installed;
+  });
+  render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(project.name) }));
+  await screen.findByText(PROJECT_LINKED_COPY.saved);
+  expect(mocks.readHeldRun).toHaveBeenCalledWith(project, 'photo');
+  expect(mocks.recordHeldFix).toHaveBeenCalledTimes(1);
+  expect(mocks.recordHeldFix).toHaveBeenCalledWith(project, held, installed);
+  cleanup();
+
+  mocks.recordHeldFix.mockClear();
+  useLibraryStore.setState({ projects: [project] });
+  useEditorStore.setState({ document, dirty: true, hubOpen: false });
+  mocks.save.mockRejectedValueOnce(new Error('refused'));
+  render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(project.name) }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+  await act(async () => { await Promise.resolve(); });
+  expect(mocks.recordHeldFix).not.toHaveBeenCalled();
 });

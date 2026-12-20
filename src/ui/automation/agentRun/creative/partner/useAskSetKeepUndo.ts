@@ -471,8 +471,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           ...(tabUndoReceipt ? { tabUndo: tabUndoReceipt } : {}),
           ...(projectRestore ? { projectRestore } : {}),
         };
-        const keptRef = useLibraryStore.getState().projects.find(p => p.id === project.id)?.documents.find(d => d.id === beforeRef.id) ?? savedRef;
-        internal.heldFix = heldRun ? recordAskSetHeldFix(project, heldRun, keptRef) ?? undefined : undefined;
+        // The head this Keep installed, never the store's: a write of the photo since must not be marked fixed.
+        internal.heldFix = heldRun ? recordAskSetHeldFix(project, heldRun, savedRef) ?? undefined : undefined;
 
         if (isStillCurrent()) {
           internal.originalProjectPhoto = { photo: beforeRef, ...(boundSource.kind === 'handle' ? { file: boundSource.file } : {}) };
