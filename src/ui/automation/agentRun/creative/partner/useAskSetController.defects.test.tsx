@@ -312,14 +312,22 @@ describe('per-photo include and skip defects', () => {
     expect(result.current.view.tiles[1]?.checked).toBe(false);
   });
 
-  // Defect: useAskSetFollowUps.ts:73 canToggle omits !tile.isReferenceSource (and toggleSkipTile/undo omit it too), allowing typed "skip #1" to mark the unchanged reference photo skipped.
-  it.fails('does not allow typed "skip #1" to mutate an unchanged reference source photo', async () => {
+  it('does not allow typed "skip #1" to mutate an unchanged reference source photo', async () => {
     const { result } = renderHook(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('match these to the first photo')));
     expect(result.current.view.tiles[0]?.isReferenceSource).toBe(true);
     expect(result.current.view.tiles[0]?.skipped).toBe(false);
 
     await act(() => result.current.handleFollowUp('skip #1'));
+    expect(result.current.view.tiles[0]?.skipped).toBe(false);
+
+    act(() => result.current.toggleSkipTile('photo-1'));
+    expect(result.current.view.tiles[0]?.skipped).toBe(false);
+
+    await act(() => result.current.handleFollowUp('undo #1'));
+    expect(result.current.view.tiles[0]?.skipped).toBe(false);
+
+    await act(() => result.current.handleFollowUp('undo that'));
     expect(result.current.view.tiles[0]?.skipped).toBe(false);
   });
 });
