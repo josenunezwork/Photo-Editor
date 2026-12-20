@@ -116,7 +116,7 @@ describe('bulkIngest — real defects exposed by edge cases', () => {
   // (`doc.title = 'sku.01'`), `normalizeExactFileName(doc.title)` strips `.01` to `'sku'`, so a
   // differently named file `sku.png` with identical bytes falsely matches and is skipped as
   // "already in this project".
-  it.fails('does not falsely skip a differently named file sku.png as a duplicate of existing sku.01.png', async () => {
+  it('does not falsely skip a differently named file sku.png as a duplicate of existing sku.01.png', async () => {
     const bytes = makePngBytes(22);
     const existingFile = new File([bytes], 'sku.01.png', { type: 'image/png' });
     const existingHandle = makeHandle(existingFile);

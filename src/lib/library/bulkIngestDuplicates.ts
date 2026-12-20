@@ -118,9 +118,6 @@ export function buildExistingPhotoCandidateIndex(
       list[existingIndex] = candidate;
     }
   };
-  const record = (name: string, candidate: ExistingPhotoCandidate) => {
-    recordKey(normalizeExactFileName(name), candidate);
-  };
   for (let order = 0; order < documents.length; order += 1) {
     const doc = documents[order]!;
     // Unedited linked original files prove against live bytes read from the handle now.
@@ -142,8 +139,11 @@ export function buildExistingPhotoCandidateIndex(
         addedAt: doc.addedAt,
         order,
       };
-      const names = new Set<string>([doc.title, doc.source.handle.name]);
-      for (const name of names) record(name, candidate);
+      const keys = new Set<string>([
+        normalizeStoredTitle(doc.title),
+        normalizeExactFileName(doc.source.handle.name),
+      ]);
+      for (const key of keys) recordKey(key, candidate);
       continue;
     }
     // A stored snapshot is eligible only when its current head is provably the untouched
@@ -315,7 +315,7 @@ async function isProvingCandidateStillCurrent(
     if (currentDoc.sourceByteHash !== candidate.hintHash) return false;
     if (currentDoc.replacedSource !== undefined) return false;
     if (currentDoc.versions !== undefined && currentDoc.versions.length > 0) return false;
-    const matchesName = normalizeExactFileName(currentDoc.title) === normalizedIncomingName
+    const matchesName = normalizeStoredTitle(currentDoc.title) === normalizedIncomingName
       || normalizeExactFileName(currentDoc.source.handle.name) === normalizedIncomingName;
     if (!matchesName) return false;
     return sameCandidateHandle(currentDoc.source.handle, candidate.handle);
