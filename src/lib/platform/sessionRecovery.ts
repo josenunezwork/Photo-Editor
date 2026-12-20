@@ -2152,7 +2152,6 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
         deleteWithOneRetry(() => runStore('readwrite', (store) => store.delete(tabId))),
         deleteWithOneRetry(() => tileStore.deleteDocument(recoveryTileDocumentId(tabId))),
       ]);
-      forgetAutosaveTab(tabId);
       // Release again after the queued delete in case an in-flight save committed and took the lock ahead of us.
       releaseRecoverySessionOwnerLock(tabId);
       return legacyCleared && tilesCleared;
