@@ -1,4 +1,4 @@
-import type { VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { DELETE_VECTOR_ANCHOR_BLOCKED, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 
 export const MULTI_SHAPE_VECTOR_SCOPE =
   'Fill and stroke controls edit the chosen appearance shape. Anchor controls edit the selected anchor independently.';
@@ -59,7 +59,7 @@ export const VECTOR_STYLE_COPY = {
   editStrokeCap: 'Edit vector stroke cap',
   editStrokeJoin: 'Edit vector stroke join',
   editStrokeDash: 'Edit vector stroke dash',
-  deleteAnchorBlocked: 'A path needs at least 2 points (3 if closed)',
+  deleteAnchorBlocked: DELETE_VECTOR_ANCHOR_BLOCKED,
 } as const;
 
 export function vectorAppearancePosition(ordinal: number, total: number): string {

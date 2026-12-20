@@ -91,3 +91,48 @@ describe('Direct Selection drag wiring', () => {
     expect(source).toMatch(/setInteraction\(null\)/);
   });
 });
+
+describe('Pen close target and commit (hx-vectoredit)', () => {
+  it('closes on a screen-pixel radius and checks the built path before skipping the stroke', () => {
+    const penDown = source.slice(source.indexOf("if (activeTool === 'pen') {"), source.indexOf("if (activeTool === 'directSelect') {"));
+    expect(penDown).toMatch(/penDraftCanClose\(existing\.anchors, docPoint, viewport\.zoom\)/);
+    expect(source).toMatch(/penPathFillShows\(path\) && style\.fill\.enabled/);
+    expect(source).not.toMatch(/session\.closed && style\.fill\.enabled/);
+  });
+});
+
+describe('Direct Selection Delete key and hover cursor (hx-vectoredit)', () => {
+  const deleteBranch = source.slice(
+    source.indexOf('// Delete or Backspace removes the selected anchor'),
+    source.indexOf("if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction)"),
+  );
+
+  it('deletes the selected anchor as one History step before the pixel-clear branch', () => {
+    const pixelIndex = source.indexOf("if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction)");
+    expect(source.indexOf('// Delete or Backspace removes the selected anchor')).toBeGreaterThan(-1);
+    expect(source.indexOf('// Delete or Backspace removes the selected anchor')).toBeLessThan(pixelIndex);
+    expect(deleteBranch).toMatch(/activeTool === 'directSelect'/);
+    expect(deleteBranch).toMatch(/deleteVectorAnchor\(layer\.vector, ref\)/);
+    expect(deleteBranch).toMatch(/store\.updateVectorContent\(layer\.id, next, 'Delete anchor'\)/);
+    expect(deleteBranch).toMatch(/showToast\(DELETE_VECTOR_ANCHOR_BLOCKED, 'info'\)/);
+    // A locked layer refuses before any edit is built.
+    expect(deleteBranch.indexOf('layer.locked')).toBeGreaterThan(-1);
+    expect(deleteBranch.indexOf('layer.locked')).toBeLessThan(deleteBranch.indexOf('deleteVectorAnchor('));
+  });
+
+  it('shows a move cursor over a hittable anchor and grabbing while dragging one', () => {
+    expect(source).toMatch(/setVectorEditHover\(/);
+    expect(source).toMatch(/interaction\?\.type === 'vectorEdit' \? 'cursor-grabbing'/);
+    expect(source).toMatch(/activeTool === 'directSelect' && !interaction && vectorEditHover \? 'cursor-move'/);
+  });
+});
+
+describe('Space slides a shape or text-box placement drag (hx-vectoredit)', () => {
+  it('claims Space for the drag, steps it with the live Space state, and keeps the tool cursor', () => {
+    const owns = source.slice(source.indexOf('ownsActiveCanvasDrag: () =>'), source.indexOf('openImage: async'));
+    expect(owns).toMatch(/interactionRef\.current\?\.type === 'shape'/);
+    expect(owns).toMatch(/interactionRef\.current\?\.type === 'text-placement'/);
+    expect(source).toMatch(/stepPlacementDrag\(\{[\s\S]{0,400}spacePressed: spacePressedRef\.current/);
+    expect(source).toMatch(/: \(activeTool === 'hand' \|\| spacePanning\) && interaction\?\.type !== 'shape' && interaction\?\.type !== 'text-placement'/);
+  });
+});

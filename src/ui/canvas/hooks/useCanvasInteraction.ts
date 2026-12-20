@@ -62,7 +62,7 @@ import {
   type RasterLayerGeometry,
 } from '@/lib/layer/layerTransform';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
-import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/shell/penDraft';
+import { penAnchorWithSymmetricHandles, penDraftCanClose, penDraftToVectorPath, penPathFillShows } from '@/lib/shell/penDraft';
 import {
   anchorAt,
   isReasonablePoint,
@@ -71,6 +71,7 @@ import {
   reconcileAnchorRef,
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
+import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
@@ -194,6 +195,7 @@ import {
   shapeDragHasExtent,
   shapeDragRect,
   snappedRotation,
+  stepPlacementDrag,
   transformCorners,
   type LocalPoint,
   type TransformCorners,
@@ -2393,6 +2395,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const zoomPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   /** The pointer rests where a selection-tool press would carry the outline. */
   const [selectionMoveHover, setSelectionMoveHover] = useState(false);
+  const [vectorEditHover, setVectorEditHover] = useState(false);
   const modifierKeysRef = useRef<SelectionModifierKeys>({ shiftKey: false, altKey: false });
   const [modifierKeys, setModifierKeys] = useState<SelectionModifierKeys>({ shiftKey: false, altKey: false });
 
@@ -2465,7 +2468,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     spacePressedRef,
     setSpacePanning,
     ownsActiveCanvasDrag: () => marqueeGestureRef.current !== null
-      || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag)),
+      || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag))
+      || interactionRef.current?.type === 'shape' || interactionRef.current?.type === 'text-placement',
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: () => showToast(EDITOR_ERROR.paste, 'error'),
     showNoImage: () => showToast('Clipboard does not contain an image.', 'info'),
@@ -5641,7 +5645,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // A fill only shows on a closed path, so an open path needs a stroke, and a
     // closed path needs at least one of the two. Force a visible stroke rather
     // than committing a layer that paints nothing.
-    const rendersSomething = style.stroke.enabled || (session.closed && style.fill.enabled);
+    const rendersSomething = style.stroke.enabled || (penPathFillShows(path) && style.fill.enabled);
     const stroke = rendersSomething
       ? style.stroke
       : { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) };
@@ -7164,8 +7168,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const first = existing?.anchors[0] ?? null;
 
       // Clicking back onto the first anchor closes the subpath and commits it,
-      // the magnetic-lasso closing-target precedent (4 px in document space).
-      if (existing && first && existing.anchors.length >= 2 && penAnchorsClose(first, docPoint)) {
+      // The target is a fixed reach in screen pixels, so it holds at any zoom.
+      if (existing && first && penDraftCanClose(existing.anchors, docPoint, viewport.zoom)) {
         commitPenPath({ ...existing, closed: true });
         return;
       }
@@ -7641,6 +7645,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         })()
       : null;
     setTransformHoverCursor((current) => (current === transformHover ? current : transformHover));
+    // Idle Direct Selection: the same hit test as the press, so the cursor tells the truth.
+    const vectorHoverLayer = activeTool === 'directSelect' && !interaction && event.buttons === 0 ? activeLayerOf(document) : null;
+    const overVectorAnchor = vectorHoverLayer?.vector
+      ? hitTestProjectedVectorAnchors(projectVectorAnchors(vectorHoverLayer, vectorHoverLayer.vector), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) !== null
+      : false;
+    setVectorEditHover((current) => (current === overVectorAnchor ? current : overVectorAnchor));
 
     if (activeTool === 'wand' && toolOptions.wandPreview && event.pointerType !== 'touch') {
       if (
@@ -7953,12 +7963,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if ((interaction?.type === 'shape' || interaction?.type === 'text-placement') && interaction.pointerId === event.pointerId) {
+      // Space held slides the box being placed; releasing it resumes sizing.
       setInteraction({
         ...interaction,
-        current: docPoint,
-        rect: interaction.type === 'shape'
-          ? shapeDragRect(toolOptions.shapeKind, interaction.start, docPoint, event.shiftKey, event.altKey)
-          : normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey),
+        ...stepPlacementDrag({
+          kind: interaction.type === 'shape' ? toolOptions.shapeKind : 'text',
+          start: interaction.start,
+          current: interaction.current,
+          rect: interaction.rect,
+          nextDocPoint: docPoint,
+          spacePressed: spacePressedRef.current,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+        }),
       });
       event.preventDefault();
       return;
@@ -8842,6 +8859,27 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // Delete or Backspace removes the selected anchor, as the Properties button does.
+      if (
+        activeTool === 'directSelect' && !interaction && (event.key === 'Delete' || event.key === 'Backspace')
+        && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      ) {
+        const state = useEditorStore.getState();
+        if (activeLayerOf(state.document)?.vector && state.vectorSelection) {
+          event.preventDefault();
+          // Settle pending pixels first so Undo of the delete cannot revert them.
+          flushPendingRasterCommit();
+          const store = useEditorStore.getState();
+          const layer = activeLayerOf(store.document);
+          const ref = store.vectorSelection;
+          if (!layer?.vector || !ref || layer.locked) return;
+          const next = deleteVectorAnchor(layer.vector, ref);
+          if (next) store.updateVectorContent(layer.id, next, 'Delete anchor');
+          else showToast(DELETE_VECTOR_ANCHOR_BLOCKED, 'info');
+          return;
+        }
+      }
+
       if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction) {
         // A layer or selection drag lives outside `interaction`; filling under
         // it would commit the live drag preview as the fill's before-document.
@@ -9062,7 +9100,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         )
       : null;
   const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass
-    ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null);
+    ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null)
+    ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null);
   const activeSelectionCursorClass = selectionCursorClass({
     activeTool,
     defaultMode: toolOptions.selectionMode,
@@ -9086,7 +9125,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? 'cursor-grabbing'
       : interaction?.type === 'marquee' && activeSelectionCursorClass
         ? activeSelectionCursorClass
-        : activeTool === 'hand' || spacePanning
+        : (activeTool === 'hand' || spacePanning) && interaction?.type !== 'shape' && interaction?.type !== 'text-placement'
           ? 'cursor-grab'
           : selectionMoveShowsCursor
           ? 'cursor-crop-move'
@@ -9103,6 +9142,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setCropHoverTarget(null);
     setTransformHoverCursor(null);
     setSelectionMoveHover(false);
+    setVectorEditHover(false);
     setCursor(null);
     hideWandPreview();
     placePressBlockReadout(null);

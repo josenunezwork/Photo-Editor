@@ -870,3 +870,14 @@ describe('block-accelerated and incremental marching-ants boundaries', () => {
 });
 
 import { advanceSelectionBoundary, buildBlockAcceleratedScreenCoverage, drawMarchingAnts, extractScreenCoverageBoundaryEdges, selectionBoundary, type SelectionBoundary } from './selectionOutline';
+
+describe('drawPenAnchors close target at low zoom (hx-vectoredit)', () => {
+  it('lights the first anchor when the pointer is 6 screen px away at 25% zoom', () => {
+    const { calls, context } = recordingContext();
+    const quarter = (point: { x: number; y: number }) => ({ x: point.x * 0.25, y: point.y * 0.25 });
+
+    drawPenAnchors(context, quarter, [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 300 }], { x: 24, y: 0 });
+
+    expect(calls.slice(0, 1)).toEqual([['fillStyle', '#3b82f6']]);
+  });
+});

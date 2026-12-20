@@ -18,6 +18,7 @@ import {
   shapeDragHasExtent,
   shapeDragRect,
   snappedRotation,
+  stepPlacementDrag,
   type RectDragKind,
 } from './rectTransform';
 
@@ -177,5 +178,37 @@ describe('crop handles', () => {
     for (const [target, cursor] of expected) {
       expect(cropCursorClass(target)).toBe(cursor);
     }
+  });
+});
+
+describe('stepPlacementDrag (hx-vectoredit)', () => {
+  const base = { shiftKey: false, altKey: false };
+
+  it('slides a rectangle with Space held and resumes sizing from the moved corner', () => {
+    const start = { x: 10, y: 10 };
+    const sized = stepPlacementDrag({ ...base, kind: 'rect', start, current: start, rect: normalizedRect(start, start, false, false), nextDocPoint: { x: 50, y: 40 }, spacePressed: false });
+    expect(sized.rect).toEqual({ x: 10, y: 10, w: 40, h: 30 });
+
+    const slid = stepPlacementDrag({ ...base, kind: 'rect', ...sized, nextDocPoint: { x: 70, y: 45 }, spacePressed: true });
+    expect(slid.start).toEqual({ x: 30, y: 15 });
+    expect(slid.rect).toEqual({ x: 30, y: 15, w: 40, h: 30 });
+
+    const resumed = stepPlacementDrag({ ...base, kind: 'rect', ...slid, nextDocPoint: { x: 80, y: 55 }, spacePressed: false });
+    expect(resumed.rect).toEqual({ x: 30, y: 15, w: 50, h: 40 });
+  });
+
+  it('keeps a line rect signed while it slides', () => {
+    const start = { x: 0, y: 100 };
+    const rect = shapeDragRect('line', start, { x: 40, y: 60 }, false, false);
+    expect(rect.h).toBeLessThan(0);
+    const slid = stepPlacementDrag({ ...base, kind: 'line', start, current: { x: 40, y: 60 }, rect, nextDocPoint: { x: 45, y: 70 }, spacePressed: true });
+    expect(slid.rect).toEqual({ x: rect.x + 5, y: rect.y + 10, w: rect.w, h: rect.h });
+  });
+
+  it('slides a text box the same way', () => {
+    const start = { x: 0, y: 0 };
+    const rect = normalizedRect(start, { x: 20, y: 10 }, false, false);
+    const slid = stepPlacementDrag({ ...base, kind: 'text', start, current: { x: 20, y: 10 }, rect, nextDocPoint: { x: 25, y: 12 }, spacePressed: true });
+    expect(slid).toEqual({ start: { x: 5, y: 2 }, current: { x: 25, y: 12 }, rect: { x: 5, y: 2, w: 20, h: 10 } });
   });
 });

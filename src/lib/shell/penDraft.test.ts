@@ -4,7 +4,10 @@ import {
   PEN_CLOSE_DISTANCE,
   penAnchorWithSymmetricHandles,
   penAnchorsClose,
+  penCloseDistance,
+  penDraftCanClose,
   penDraftSummary,
+  penPathFillShows,
   penDraftToVectorPath,
 } from './penDraft';
 
@@ -102,5 +105,28 @@ describe('penDraftSummary', () => {
     expect(penDraftSummary(1, false)).toBe('1 anchor · open');
     expect(penDraftSummary(4, false)).toBe('4 anchors · open');
     expect(penDraftSummary(4, true)).toBe('4 anchors · closed');
+  });
+});
+
+describe('pen close target in screen pixels (hx-vectoredit)', () => {
+  const three = [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 300 }];
+
+  it('keeps the close radius at 7 screen pixels at any zoom', () => {
+    expect(penCloseDistance(0.25)).toBe(28);
+    expect(penCloseDistance(2)).toBe(3.5);
+  });
+
+  it('closes 6 screen px from the first anchor at 25% zoom and not at 8', () => {
+    expect(penDraftCanClose(three, { x: 24, y: 0 }, 0.25)).toBe(true);
+    expect(penDraftCanClose(three, { x: 32, y: 0 }, 0.25)).toBe(false);
+    expect(penDraftCanClose(three, null, 0.25)).toBe(false);
+    expect(penDraftCanClose(three.slice(0, 1), { x: 0, y: 0 }, 1)).toBe(false);
+  });
+
+  it('reports that a two-anchor closed draft cannot show its fill', () => {
+    const two = penDraftToVectorPath(three.slice(0, 2), true);
+    const tri = penDraftToVectorPath(three, true);
+    expect(two && penPathFillShows(two)).toBe(false);
+    expect(tri && penPathFillShows(tri)).toBe(true);
   });
 });
