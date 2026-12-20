@@ -412,8 +412,10 @@ interface LibraryState {
   appendProjectCollection: (request: import('@/lib/library/organization-lazy/projectCollectionAppendActions').ProjectCollectionAppendRequest) => Promise<ProjectCollectionAppendOutcome>;
   /** Moves a project to Recently deleted without reclaiming any stored content. */
   deleteProject: (id: string, expectedIncarnation?: string) => Promise<void>;
-  restoreDeletedProject: (id: string) => Promise<void>;
-  archiveProject: (id: string, archived: boolean) => Promise<void>;
+  /** Restores a soft-deleted project; returns the durable result (`| void` keeps older test doubles valid). */
+  restoreDeletedProject: (id: string) => Promise<ProjectMutationResult | void>;
+  /** Archives or unarchives a project; returns the durable result (`| void` keeps older test doubles valid). */
+  archiveProject: (id: string, archived: boolean) => Promise<ProjectMutationResult | void>;
   permanentlyDeleteProject: (id: string, expectedDeletedAt?: number) => Promise<void>;
   lastDeletedProjectId: string | null;
   /** The project the last Archive acted on, for its Undo bar; cleared by Unarchive, delete or restore. */
@@ -1118,11 +1120,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
       lastDeletedProjectId: state.lastDeletedProjectId === id ? null : state.lastDeletedProjectId,
       lastArchivedProjectId: state.lastArchivedProjectId === id ? null : state.lastArchivedProjectId }));
+    return result;
   },
 
   archiveProject: async (id, archived) => {
     const result = await mutateProject(id, project => {
-      if (project.deletedAt !== undefined) return null;
+      if (project.deletedAt !== undefined || (archived ? project.archivedAt !== undefined : project.archivedAt === undefined)) return null;
       const next = { ...project };
       if (archived) next.archivedAt = Date.now();
       else delete next.archivedAt;
@@ -1130,11 +1133,19 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     });
     projectDeletionRevision += 1;
     const changed = result.status === 'changed';
+    // A no-op Unarchive of a live project keeps it open; a project gone or in Recently deleted never stays open.
+    const clearOpen = result.status !== 'no-op' || archived || result.project.deletedAt !== undefined;
     set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
-      hubProjectId: state.hubProjectId === id ? null : state.hubProjectId,
+      hubProjectId: clearOpen && state.hubProjectId === id ? null : state.hubProjectId,
       // An archive this call made offers Undo (and replaces any delete Undo); Unarchive withdraws it.
-      ...(changed && archived ? { lastArchivedProjectId: id, lastDeletedProjectId: null } : {}),
+      ...(changed && archived ? {
+        lastArchivedProjectId: id,
+        lastDeletedProjectId: null,
+        cullRequest: state.cullRequest?.projectId === id ? null : state.cullRequest,
+        projectAutomationProjectId: state.projectAutomationProjectId === id ? null : state.projectAutomationProjectId,
+      } : {}),
       ...(!archived && state.lastArchivedProjectId === id ? { lastArchivedProjectId: null } : {}) }));
+    return result;
   },
 
   permanentlyDeleteProject: async (id, expectedDeletedAt) => {

@@ -136,9 +136,20 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     const focusInside = !!row && row.contains(document.activeElement);
     const neighbour = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
     try {
-      if (view === 'deleted') await useLibraryStore.getState().restoreDeletedProject(id);
-      else await useLibraryStore.getState().archiveProject(id, false);
-      if (viewEpoch.current === epoch) { focusAfter.current = focusInside ? { id: neighbour } : null; setRestored({ name, view }); }
+      const result = view === 'deleted'
+        ? await useLibraryStore.getState().restoreDeletedProject(id)
+        : await useLibraryStore.getState().archiveProject(id, false);
+      if (viewEpoch.current === epoch) {
+        // Done here or already done by another tab: say so. Gone or moved elsewhere: say it could not be updated.
+        const done = result === undefined || result.status === 'changed' || (result.status === 'no-op'
+          && result.project.deletedAt === undefined && (view === 'deleted' || result.project.archivedAt === undefined));
+        if (done) {
+          focusAfter.current = focusInside ? { id: neighbour } : null;
+          setRestored({ name, view });
+        } else {
+          setError(true);
+        }
+      }
     } catch {
       setError(true);
       refocusIfLost(Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id)?.querySelector<HTMLElement>('button'));

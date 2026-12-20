@@ -63,7 +63,7 @@ afterEach(() => {
 describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
   // Defect: src/ui/projects/ProjectLifecycleArea.tsx:139-141 unconditionally calls setRestored({ name, view })
   // even when restoreDeletedProject observed status 'missing' and dropped the permanently deleted project.
-  it.fails('does not falsely announce a project was restored when another tab already permanently deleted it', async () => {
+  it('does not falsely announce a project was restored when another tab already permanently deleted it', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Campaign');
     const sibling = await store.createProject('Other deleted');
@@ -90,7 +90,7 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
 
   // Defect: src/ui/projects/ProjectLifecycleArea.tsx:140-141 unconditionally announces "back in Projects" even
   // when archiveProject(id, false) was a no-op because another tab moved the project to Recently deleted.
-  it.fails('does not falsely announce an archived project is back in Projects when another tab moved it to Recently deleted', async () => {
+  it('does not falsely announce an archived project is back in Projects when another tab moved it to Recently deleted', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Spring');
     const sibling = await store.createProject('Other archived');
@@ -112,6 +112,22 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
       expect(siblingButton?.getAttribute('aria-disabled')).toBe('false');
     });
     expect(screen.queryByText(COPY.unarchivedNotice('Spring'))).toBeNull();
+  });
+
+  it('announces the restore, not a failure, when another tab already restored the project', async () => {
+    const store = useLibraryStore.getState();
+    const project = await store.createProject('Autumn');
+    await store.createProject('Other deleted');
+    await store.deleteProject(project.id);
+
+    // Another tab restores the project while this tab still shows it in Recently deleted.
+    await mutateProject(project.id, (current) => { const next = { ...current }; delete next.deletedAt; return next; });
+
+    render(<ProjectLifecycleList view="deleted" />);
+    fireEvent.click(document.querySelector<HTMLElement>(`[data-project-row="${project.id}"] button`)!);
+
+    expect(await screen.findByText(COPY.restoredNotice('Autumn'))).not.toBeNull();
+    expect(screen.queryByText(COPY.failure)).toBeNull();
   });
 });
 

@@ -64,7 +64,7 @@ afterEach(() => {
 describe('project lifecycle races and leftovers', () => {
   // Defect: src/state/libraryStore.ts:1124-1129 does not return null when project.archivedAt is already set,
   // so re-archiving overwrites archivedAt, sets lastArchivedProjectId, and wipes lastDeletedProjectId.
-  it.fails('archiving a project already archived in another tab preserves archivedAt and keeps the active Delete Undo offer', async () => {
+  it('archiving a project already archived in another tab preserves archivedAt and keeps the active Delete Undo offer', async () => {
     const store = useLibraryStore.getState();
     const alreadyArchived = await store.createProject('Already archived');
     const deleted = await store.createProject('Deleted project');
@@ -84,7 +84,7 @@ describe('project lifecycle races and leftovers', () => {
 
   // Defect: src/state/libraryStore.ts:1124-1134 does not short-circuit when archiving=false on an already-active
   // project and unconditionally clears hubProjectId when state.hubProjectId === id.
-  it.fails('unarchiving an already-active project is a no-op and leaves hubProjectId intact', async () => {
+  it('unarchiving an already-active project is a no-op and leaves hubProjectId intact', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Already active');
     useLibraryStore.setState({ hubProjectId: project.id });
@@ -93,9 +93,20 @@ describe('project lifecycle races and leftovers', () => {
     expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
   });
 
+  it('archiving a project another tab moved to Recently deleted still closes it when open here', async () => {
+    const store = useLibraryStore.getState();
+    const project = await store.createProject('Trashed elsewhere');
+    useLibraryStore.setState({ hubProjectId: project.id });
+    await mutateProject(project.id, (current) => ({ ...current, deletedAt: Date.now() }));
+
+    await store.archiveProject(project.id, true);
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
+    expect((await loadProject(project.id))?.archivedAt).toBeUndefined();
+  });
+
   // Defect: src/state/libraryStore.ts:1133-1137 clears hubProjectId when archiving but leaves cullRequest and
   // projectAutomationProjectId pointing at the archived project (unlike deleteProject at lines 1099-1101).
-  it.fails('archiving a project closes Cull and Project Automation on that project', async () => {
+  it('archiving a project closes Cull and Project Automation on that project', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Open in cull');
     useLibraryStore.setState({
@@ -112,7 +123,7 @@ describe('project lifecycle races and leftovers', () => {
 
   // Defect: src/lib/library/libraryDb.ts:1782 never checks source.deletedAt !== undefined, so duplicating
   // a project that raced into Recently deleted resurrects a brand-new active copy.
-  it.fails('duplicateProject refuses a project already moved to Recently deleted instead of resurrecting an active copy', async () => {
+  it('duplicateProject refuses a project already moved to Recently deleted instead of resurrecting an active copy', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Trashed right before duplicate');
     await store.addDocumentToProject(project.id, makeRef('doc-1'));
