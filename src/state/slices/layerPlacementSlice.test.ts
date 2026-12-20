@@ -235,3 +235,27 @@ it('aligns, centers, and anchors rotated and quad layers inside a group in one H
   document = history.pop()!;
   expect(document).toBe(beforeQuad);
 });
+
+it('fits and fills a rotated layer by its visible box once, with no second history entry', () => {
+  for (const fill of [false, true]) {
+    let document = placementDocument();
+    document.layers[0]!.rotation = Math.PI / 4;
+    const labels: string[] = [];
+    const slice = createLayerPlacementSlice({ get: () => ({ document }), commitDocumentChange: (label, map) => {
+      const next = map(document);
+      if (next !== document) labels.push(label);
+      document = next;
+    } });
+    const run = () => (fill ? slice.fillLayerToBounds('active') : slice.fitLayerToBounds('active'));
+    run();
+    const bounds = layerDocumentBounds(document.layers[0]!);
+    const ratio = fill ? Math.max(bounds.w / 100, bounds.h / 80) : Math.min(bounds.w / 100, bounds.h / 80);
+    expect(fill ? Math.min(bounds.w / 100, bounds.h / 80) : Math.max(bounds.w / 100, bounds.h / 80)).toBeCloseTo(1, 6);
+    expect(fill ? ratio >= 1 - 1e-6 : ratio <= 1 + 1e-6).toBe(true);
+    expect(bounds.x + bounds.w / 2).toBeCloseTo(50, 6);
+    expect(bounds.y + bounds.h / 2).toBeCloseTo(40, 6);
+    expect(document.layers[0]!.rotation).toBe(Math.PI / 4);
+    run();
+    expect(labels).toHaveLength(1);
+  }
+});
