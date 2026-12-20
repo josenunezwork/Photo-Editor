@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "73771f9e2a8c392b55dca7715e27ad7fd1f4ab80",
-  "editorRevision": "73771f9e2a8c392b55dca7715e27ad7fd1f4ab80",
+  "qualifiedBase": "443e45f2434a22275a9891dd955995be1ddf4f7a",
+  "editorRevision": "443e45f2434a22275a9891dd955995be1ddf4f7a",
   "files": [
     {
       "path": "index.html",
@@ -7181,8 +7181,8 @@
     },
     {
       "path": "src/lib/automation/project/groupEngine/groupEngineView.ts",
-      "sha256": "933b91f9fc8628ce6709d73c70a2ebb7fe9353690d1cf3c79e31d5fbdec87216",
-      "bytes": 1913
+      "sha256": "511fe8fdefd018aeec4dffd93afdb234d45e607510f8ccc321e425d3515ec3bb",
+      "bytes": 2367
     },
     {
       "path": "src/lib/automation/project/groupEngine/groupFirstPick.ts",
@@ -12261,8 +12261,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
-      "sha256": "1b38c955089d0dc6abb4f2b59e0c261369d544b1d6cb1c70b1d6ee6771d1cfdd",
-      "bytes": 39555
+      "sha256": "3bc374b87a7ecd0aaac2f89c957b408860a8eb1fd49dd203090ead3c7191066b",
+      "bytes": 40017
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
@@ -12306,8 +12306,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskEngineNeededReply.tsx",
-      "sha256": "77aa870b50c4af2a1a47978a1b0a7dd54f592918e53276dbc243ddc913217223",
-      "bytes": 2818
+      "sha256": "1790cfa52da3be8cfa27faed58c0f4a5da495b17c545d576df256620eb80ddc8",
+      "bytes": 3319
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskEnginePausedLine.tsx",
@@ -12316,8 +12316,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "e7fca82752a3b72cec55a7a9da054099a73b471791d59e370b2deb64d41e7adb",
-      "bytes": 167327
+      "sha256": "e3f21c2c0286d8fff66cf4dc9fa7542a5420f8da8bd20de243891286442b57d5",
+      "bytes": 168069
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
@@ -12436,8 +12436,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
-      "sha256": "2e3aa44172648a624ad81312e6cb887ae5c301ce10615c78c95accfde07ee8a4",
-      "bytes": 81274
+      "sha256": "9719dd5116753b1bb88eb78277af85d51635b63bfa108f27accc31cbe9ef379b",
+      "bytes": 83920
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx",
@@ -12446,8 +12446,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx",
-      "sha256": "96c5fa8f6bdcdf1215b0e5e57ef65116b7d44e1f614d634203e01eb871565fd6",
-      "bytes": 22322
+      "sha256": "8d1f3c5f343019736295d19de8b1394f5967559ac8fd68f5aa8d07cef8b98dcf",
+      "bytes": 23208
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
@@ -12731,8 +12731,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "c3892a279f89470f9dccdfed7560ecbb99a309ff15d305dc353674ae71ec824b",
-      "bytes": 42578
+      "sha256": "8b5f0840e26a4980bb58ee74092982a57894b70757abccbdba0dfa9d82d739e6",
+      "bytes": 42761
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -12826,8 +12826,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOfferCopy.ts",
-      "sha256": "7af1b48e9a1f6548a3d49ac8d933867ddf5aaf1ad44a2e2f23680485974a44c8",
-      "bytes": 678
+      "sha256": "2ed6bcdf7b47e6d5936f06ed5c6ed2119fa74f58b6799c2e3865496cf7efc221",
+      "bytes": 840
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOnDevice.ts",
@@ -12991,8 +12991,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetGridResults.ts",
-      "sha256": "0e12124dcc309cc79bc7e9fed10c010202750ad1e68fa046eabefff282bb9a83",
-      "bytes": 3595
+      "sha256": "3cb173d8c29ae796469f44f3d51a0c9a0cc0b4ea83d5d48e4b7ca232685db55c",
+      "bytes": 4092
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetGridWindow.ts",
@@ -13016,8 +13016,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProgress.ts",
-      "sha256": "b12ec7938dc3c65143448f102309f8b1a7b413ee1d0ef05a42415b2b6c5e278f",
-      "bytes": 5199
+      "sha256": "a233db70ed649a718ed78e7971d9f5d78dd4f392c4af11703a2c24be39ded011",
+      "bytes": 6212
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProject.ts",
@@ -13051,8 +13051,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetReviewCopy.ts",
-      "sha256": "4287cc1b71ebebb5a741629dce3558608d70cc7c779830a92710e0f9b4ee6d8e",
-      "bytes": 19534
+      "sha256": "2a1aca5e08b3a7b8b569fc7d8300cc4f743505272ed2b19e2d861a146dee16c2",
+      "bytes": 19963
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetSourceRevision.ts",
@@ -13081,8 +13081,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetTypes.ts",
-      "sha256": "6f204be942035b84e994c2bd6387bd43849c3167d41a43ac012f7c6df7fb669d",
-      "bytes": 15514
+      "sha256": "bb9b4aee219a2d6a861d643a694652f37a1a13dbfc9eceb7c226356f987a0aca",
+      "bytes": 15597
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSpotHealHandoff.ts",
@@ -13336,13 +13336,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/GroupEngineCard.tsx",
-      "sha256": "e16fee617e15607f4ef4af44e52f699348f02a75099b969c58743d228fb66b00",
-      "bytes": 15469
+      "sha256": "f8015246e22bff6bdcbf357930466ab706b2e8db481713987f71aabc2e30f8a0",
+      "bytes": 18942
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy.ts",
-      "sha256": "3d310121e905cb1cc1f08d19d8eee9e776a94d52cbbd418cdd76e3f63e625a38",
-      "bytes": 5848
+      "sha256": "b54381e31b54c254f6e3a9b47de4bbdf63f8a7037b9194d8d9a4ccb13d628e3c",
+      "bytes": 6195
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/groupEngineFacts.ts",
@@ -13356,8 +13356,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/useGroupEngineRun.ts",
-      "sha256": "89b4563db025e3ed9848bcfd358e8a85988086f769d77a00e6cd0a9511e857cb",
-      "bytes": 30031
+      "sha256": "4092ed1b25494a62e74c040116b888c6c0d7b2359ff40bd5f5c403e91cdf54d3",
+      "bytes": 30658
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/AskDocumentWorkspace.tsx",
@@ -13676,8 +13676,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetEngine.ts",
-      "sha256": "8f3cba9be55601b5eed6a381d06d365f6ee15276d904b6ec51a7a49d79571fdc",
-      "bytes": 45307
+      "sha256": "cea3fb2f86ffd1d2f6b791f2aed66aa9a57f4b7d9d609e8fa4b3311c2e02d272",
+      "bytes": 45719
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetFollowUps.ts",
@@ -13766,8 +13766,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/EngineDoor.tsx",
-      "sha256": "9ffca20c91a564485f42773c50ad4e10349957c86708dae44657b57a2b15fd27",
-      "bytes": 21880
+      "sha256": "023db83c6fa4a1fe572b989ecbe929336e052849e1c334dc876fed37663dfcf7",
+      "bytes": 22853
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/EngineProblemFixRow.tsx",
@@ -14346,8 +14346,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnection.ts",
-      "sha256": "3e9c581f61d47cd8161ba292ffafee300bfc928d71970238bdb7a8a32449abe4",
-      "bytes": 8498
+      "sha256": "9d5cf4a491cad374f88f537f2fd5b88779fba995aab6f899634434938b5943c4",
+      "bytes": 8659
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnection.worker.ts",
@@ -17441,8 +17441,8 @@
     },
     {
       "path": "src/ui/layout/AskPanelRail.tsx",
-      "sha256": "e12d199bc3c9153eb828a0e9aa49344ec89550c65167b7612048bef72e166d63",
-      "bytes": 5746
+      "sha256": "2ad9b2c96d66d631fad6cda00202e121111539f4fc118210fc5b82e680d2bfdd",
+      "bytes": 6129
     },
     {
       "path": "src/ui/layout/AskWorkspaceLoadBoundary.tsx",
