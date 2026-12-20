@@ -47,6 +47,8 @@ import { HubDropOverlay } from './HubDropOverlay';
 import { HubOpeningPhoto } from './HubOpeningPhoto';
 import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
 import { noteLibraryHydrated } from './hubFirstRun';
+import { HubProjectsCountContext } from './hubProjectsCountContext';
+import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { guardExportDeparture } from '@/ui/projects/exportDepartureGuard';
 import {
@@ -225,6 +227,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
   const allProjects = useLibraryStore((state) => state.projects);
+  const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const searchableProjects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined), [allProjects]);
   const projects = useMemo(() => searchableProjects.filter(project => project.archivedAt === undefined), [searchableProjects]);
   const projectCount = projects.length;
@@ -239,6 +242,17 @@ export function ProjectHub(props: ProjectHubProps) {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
 
   const inProjectDetail = hubSection === 'projects' && projects.some(project => project.id === hubProjectId);
+  const [reportedProjectsCount, setReportedProjectsCount] = useState<string | null | undefined>(undefined);
+  const showProjectsHeaderTitle = hubSection === 'projects' && !inProjectDetail;
+  const fallbackProjectsCount = !hubAdaptiveLandingPending
+    && !(hydrationStatus === 'loading' && !hydrated)
+    && hydrationStatus !== 'error'
+    && (projects.length > 0 || remoteProjects.length > 0)
+    ? PROJECTS_SECTION_COPY.projectCountLabel(projects.length, projects.length, remoteProjects.length)
+    : null;
+  const projectsCountLabel = showProjectsHeaderTitle
+    ? (reportedProjectsCount !== undefined ? reportedProjectsCount : fallbackProjectsCount)
+    : null;
   const searchVisible = showHubSearch(searchableProjects.length, props.recentPreview.length);
   const recoverable = useRecoveryCheckpointsWaiting(props.onReviewRecovery !== undefined, props.continueTabs);
   const liveDocumentId = useEditorStore((state) => state.document?.id ?? null);
@@ -872,11 +886,19 @@ export function ProjectHub(props: ProjectHubProps) {
           </Tooltip>
         )) : null}
 
-        {/* On Projects the page's own header row (ProjectsSection) shows the title, so this
-            heading is kept for assistive tech only: one visible "Projects", not two. */}
-        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', hubSection === 'projects' && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
+        {/* Every top-level hub section shows its h1 here; inside an open project (`inProjectDetail`)
+            ProjectDetail shows the project's own title, so this heading stays sr-only there. */}
+        <h1 className={clsx('min-w-[2.5rem] sm:shrink-0 truncate text-[14px] font-semibold text-primary', !projectsCountLabel && 'sm:w-20', inProjectDetail && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
           {activeMeta.label}
         </h1>
+        {projectsCountLabel ? (
+          <span
+            className={clsx('numeric shrink-0 whitespace-nowrap text-[11px] text-secondary', mobileSearchOpen && 'max-sm:hidden')}
+            data-project-count
+          >
+            {projectsCountLabel}
+          </span>
+        ) : null}
 
         {/* Hub-wide search — gated on the library having content to search (empty
             profiles show no search affordance). Below sm it collapses to an
@@ -1139,9 +1161,11 @@ export function ProjectHub(props: ProjectHubProps) {
           <ProjectCleanupNotice />
 
           {hubSection === 'projects' ? (
-            <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section={hubSection}>
-              {hubAdaptiveLandingPending && hydrationStatus !== 'error' ? <ProjectsLoading /> : projectsSlot}
-            </div>
+            <HubProjectsCountContext.Provider value={setReportedProjectsCount}>
+              <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section={hubSection}>
+                {hubAdaptiveLandingPending && hydrationStatus !== 'error' ? <ProjectsLoading /> : projectsSlot}
+              </div>
+            </HubProjectsCountContext.Provider>
           ) : hubSection === 'recents' ? (
             <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="recents">
               <RecentsSection
