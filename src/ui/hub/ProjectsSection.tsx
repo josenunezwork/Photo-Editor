@@ -1058,7 +1058,8 @@ export function ProjectsSection() {
     let cancelled = false;
     void browserStoragePersisted().then((value) => {
       if (!cancelled) {
-        setPersisted(value);
+        // Never let a stale initial `false` overwrite a grant received while the read was in flight.
+        setPersisted((current) => (current === true ? true : value));
       }
     });
     const unsubscribe = onProjectsKeptAfterSave(() => setPersisted(true));
