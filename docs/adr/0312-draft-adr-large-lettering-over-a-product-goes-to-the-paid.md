@@ -1,4 +1,4 @@
-# Draft ADR: large lettering over a product goes to the paid regional edit
+# ADR 0312 — Draft ADR: large lettering over a product goes to the paid regional edit
 
 Status: draft (lane mb-textpaid, 2026-12-19; decided by the owner, recorded by the lane)
 
