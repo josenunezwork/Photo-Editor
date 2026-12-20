@@ -51,10 +51,7 @@ afterEach(() => {
 });
 
 describe('AskProjectExport edge cases', () => {
-  // Product defect: AskProjectExport.tsx:63 maps exported IDs by matching ref.title against entry.file.name
-  // instead of tracking which ref.id actually succeeded. When two photos share the same title ("Mug.png")
-  // and only the first exports (the second fails), onReply credits BOTH photo IDs as exported.
-  it.fails('reports only the photo IDs that actually exported when two photos share a title and one fails', async () => {
+  it('reports only the photo IDs that actually exported when two photos share a title and one fails', async () => {
     const p1 = makeRef('photo-1', 'Mug.png');
     const p2 = makeRef('photo-2', 'Mug.png');
     const project: LibraryProject = { id: 'proj', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [p1, p2] };
