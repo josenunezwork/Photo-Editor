@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
 import { layerMergeDownLockReason } from '@/lib/layer/layerMerge';
-import { planPushCommand, type CommandSpillController, type HistoryState } from '@/state/history';
+import { planPushCommand, type HistoryState } from '@/state/history';
 import { setDocumentForLayerMutation } from '@/state/layerStateHelpers';
 
 import type { Compositor } from '@/engine/Compositor';
@@ -37,146 +37,13 @@ import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayer
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { MultiLayerMergeWorkerHost } from '@/ui/canvas/pixelOps/multiLayerMergeWorkerHost';
-import {
-  createRegionTileSpillId,
-  deleteRegionTileSpillRecord,
-  isRegionTileSpillAvailable,
-  readRegionTileSpillRecord,
-  writeRegionTileSpillRecord,
-} from '@/ui/canvas/pixelOps/regionTileSpillStore';
 
 const ASYNC_LAYER_MERGE_MIN_PIXELS = 4_000_000;
-const SPILL_PREFETCH_MAX_BYTES = 16 * 1024 * 1024;
-
-interface SpillableMergedPixels {
-  readonly spillController: CommandSpillController;
-  readonly disposeRetainedSnapshots: () => void;
-  readonly uploadToLayer: (compositor: Compositor | null, layerId: string) => void;
-}
 
 function withExactMergeReadback<T>(compositor: Compositor, fn: () => T): T {
   return typeof compositor.withExactSpatialOps === 'function'
     ? compositor.withExactSpatialOps(fn)
     : fn();
-}
-
-/**
- * Retains a flattened/stamped/merged layer's redo pixels behind the existing
- * on-device Undo spill store so 50–100 MP merges (200–400 MB RGBA8) spill out
- * of JS heap under History memory pressure and release cleanly on eviction.
- */
-function createSpillableMergedPixels(pixels: ReadbackPixels): SpillableMergedPixels {
-  const { width, height } = pixels;
-  const byteLength = pixels.data.byteLength;
-  let resident: Uint8Array | null = pixels.data;
-  let disposed = false;
-  let logicalSpilled = false;
-  let persistedOnDisk = false;
-  let spillId: string | null = null;
-  let spillEpoch = 0;
-  let spillPromise: Promise<boolean> | null = null;
-  let hydratePromise: Promise<boolean> | null = null;
-
-  const spillController: CommandSpillController = {
-    prefetch: byteLength <= SPILL_PREFETCH_MAX_BYTES,
-    canSpill: () => !disposed && !logicalSpilled && resident !== null && byteLength > 0 && isRegionTileSpillAvailable(),
-    residentMemoryBytes: () => (disposed || logicalSpilled || resident === null ? 0 : byteLength),
-    needsHydration: () => !disposed && resident === null && persistedOnDisk,
-    beginSpill: () => {
-      if (disposed) return Promise.resolve(false);
-      if (persistedOnDisk) {
-        spillEpoch += 1;
-        logicalSpilled = true;
-        resident = null;
-        return Promise.resolve(true);
-      }
-      if (!resident) return Promise.resolve(false);
-      if (spillPromise) return spillPromise;
-      if (!isRegionTileSpillAvailable()) return Promise.resolve(false);
-
-      logicalSpilled = true;
-      const epoch = ++spillEpoch;
-      const payload = resident;
-      const id = spillId ?? (spillId = createRegionTileSpillId());
-      spillPromise = writeRegionTileSpillRecord(id, payload).then(
-        (backend) => {
-          spillPromise = null;
-          if (disposed) {
-            void deleteRegionTileSpillRecord(id);
-            return false;
-          }
-          if (backend !== 'opfs' && backend !== 'idb') {
-            if (spillEpoch === epoch) logicalSpilled = false;
-            return false;
-          }
-          persistedOnDisk = true;
-          if (spillEpoch === epoch) {
-            resident = null;
-          }
-          return true;
-        },
-        () => {
-          spillPromise = null;
-          if (!disposed && spillEpoch === epoch) logicalSpilled = false;
-          return false;
-        },
-      );
-      return spillPromise;
-    },
-    hydrate: () => {
-      if (disposed) return Promise.resolve(false);
-      if (resident !== null) {
-        logicalSpilled = false;
-        spillEpoch += 1;
-        return Promise.resolve(true);
-      }
-      if (!persistedOnDisk || !spillId) return Promise.resolve(false);
-      if (hydratePromise) return hydratePromise;
-
-      const id = spillId;
-      const epoch = ++spillEpoch;
-      hydratePromise = readRegionTileSpillRecord(id).then(
-        (loaded) => {
-          hydratePromise = null;
-          if (disposed || !loaded || loaded.byteLength !== byteLength) return false;
-          if (spillEpoch === epoch) {
-            resident = loaded;
-            logicalSpilled = false;
-          }
-          return true;
-        },
-        () => {
-          hydratePromise = null;
-          return false;
-        },
-      );
-      return hydratePromise;
-    },
-  };
-
-  const disposeRetainedSnapshots = () => {
-    if (disposed) return;
-    disposed = true;
-    spillEpoch += 1;
-    resident = null;
-    persistedOnDisk = false;
-    logicalSpilled = false;
-    if (spillId) {
-      const id = spillId;
-      spillId = null;
-      void deleteRegionTileSpillRecord(id);
-    }
-  };
-
-  const uploadToLayer = (compositor: Compositor | null, layerId: string) => {
-    if (!compositor) return;
-    if (!resident) {
-      throw new Error('Merged layer pixels are no longer resident for replay.');
-    }
-    compositor.uploadPixelsToLayer(layerId, width, height, resident);
-  };
-
-  return { spillController, disposeRetainedSnapshots, uploadToLayer };
 }
 
 /** Everything the moved bodies read from `CanvasView`'s closure. */
@@ -672,7 +539,6 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           width: currentDocument.width,
           height: currentDocument.height,
         });
-        const retained = createSpillableMergedPixels(pixels);
         compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
         const after = replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id);
 
@@ -680,14 +546,10 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           'Flatten image',
           currentDocument,
           after,
-          () => retained.uploadToLayer(compositorRef.current, layer.id),
+          () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
           () => compositorRef.current?.invalidate(),
           undefined,
           pixels.data.byteLength,
-          {
-            spillController: retained.spillController,
-            disposeRetainedSnapshots: retained.disposeRetainedSnapshots,
-          },
         );
         showDocumentEditSuccess(showToast, 'Image flattened', witness);
       },
@@ -722,7 +584,6 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           width: currentDocument.width,
           height: currentDocument.height,
         });
-        const retained = createSpillableMergedPixels(pixels);
         compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
 
         const afterLayers = [...currentDocument.layers];
@@ -733,14 +594,10 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           'Stamp visible',
           currentDocument,
           after,
-          () => retained.uploadToLayer(compositorRef.current, layer.id),
+          () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
           () => compositorRef.current?.invalidate(),
           undefined,
           pixels.data.byteLength,
-          {
-            spillController: retained.spillController,
-            disposeRetainedSnapshots: retained.disposeRetainedSnapshots,
-          },
         );
         showDocumentEditSuccess(showToast, 'Stamped visible composite', witness);
       },
@@ -853,7 +710,6 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
               }
             : {}),
         });
-        const retained = createSpillableMergedPixels(pixels);
         compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data);
 
         const afterLayers = currentDocument.layers.filter((_, index) => index !== lowerIndex && index !== activeIndex);
@@ -869,15 +725,11 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           'Merge down',
           currentDocument,
           after,
-          () => retained.uploadToLayer(compositorRef.current, mergedLayer.id),
+          () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
           () => compositorRef.current?.invalidate(),
           undefined,
           pixels.data.byteLength,
-          {
-            selectedLayerIdsAfter,
-            spillController: retained.spillController,
-            disposeRetainedSnapshots: retained.disposeRetainedSnapshots,
-          },
+          { selectedLayerIdsAfter },
         );
         showDocumentEditSuccess(showToast, 'Merged layer down', witness);
       },
