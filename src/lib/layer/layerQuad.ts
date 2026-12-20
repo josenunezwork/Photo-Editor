@@ -245,7 +245,11 @@ export function layerSizedTo<T extends { offset: Point; size: Size; rotation: nu
 }
 
 /** Fit/fill uses the visible quad bounds because the retained box is superseded. */
-export function layerQuadFittedTo<T extends { offset: Point; quad?: LayerQuad }>(layer: T, bounds: { x: number; y: number; w: number; h: number }, fill: boolean): T {
+export function layerQuadFittedTo<T extends { offset: Point; quad?: LayerQuad; hasMask?: boolean; maskLinked?: boolean; maskProperties?: MaskProperties }>(
+  layer: T,
+  bounds: { x: number; y: number; w: number; h: number },
+  fill: boolean,
+): T {
   if (!layer.quad || bounds.w <= 0 || bounds.h <= 0) return layer;
   const p = layer.quad.corners;
   const left = Math.min(...p.map((point) => point.x));
@@ -258,5 +262,16 @@ export function layerQuadFittedTo<T extends { offset: Point; quad?: LayerQuad }>
   const y = bounds.y + (bounds.h - height * factor) / 2;
   const corners = corners4(p, (point) => ({ x: x + (point.x - left) * factor, y: y + (point.y - top) * factor }));
   if (corners.every((point, index) => Math.abs(point.x - p[index]!.x) < 1e-6 && Math.abs(point.y - p[index]!.y) < 1e-6)) return layer;
-  return layerQuadFromCorners(corners) ? { ...layer, offset: { x, y }, quad: { corners } } : layer;
+  if (!layerQuadFromCorners(corners)) return layer;
+  const dx = x - layer.offset.x;
+  const dy = y - layer.offset.y;
+  const prior = layer.maskProperties?.offset ?? { x: 0, y: 0 };
+  return {
+    ...layer,
+    offset: { x, y },
+    quad: { corners },
+    ...(layer.hasMask && layer.maskLinked === false ? {
+      maskProperties: { ...layer.maskProperties, offset: { x: prior.x - dx, y: prior.y - dy } },
+    } : {}),
+  };
 }

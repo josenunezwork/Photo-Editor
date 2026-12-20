@@ -145,7 +145,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     expect(useEditorStore.getState().document).toEqual(afterFourTurns);
   });
 
-  it.fails(
+  it(
     'DEFECT: multi-layer alignLayerSelection / projectLayerAlignment silently no-ops whenever a selected layer has an unlinked mask (layerAlignment.ts:87)',
     () => {
       const unlinked: Layer = {
@@ -183,7 +183,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: fitLayerToBounds on a quad layer moves offset without compensating an unlinked mask (layerQuad.ts:261)',
     () => {
       const quad: LayerQuad = {
@@ -205,7 +205,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: resetLayerTransform resets offset to (0,0) without compensating an unlinked mask (layerPlacementSlice.ts:183)',
     () => {
       const shifted: Layer = {
@@ -241,22 +241,45 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: flipLayer on a rotated raster layer flips raw source bytes without negating layer.rotation, flipping along the wrong visual axis (editorStore.ts:5813-5832)',
     () => {
+      const flips: Array<{ layerId: string; horizontal: boolean; vertical: boolean }> = [];
       const rotated = createRasterLayer({ id: 'r1', name: 'Rotated', width: 80, height: 40, offset: { x: 10, y: 30 }, rotation: Math.PI / 4 });
-      const doc = createDocument({ id: 'flip-rot', name: 'RotFlip', width: 100, height: 100, layers: [rotated], activeLayerId: 'r1' });
+      const warped: Layer = {
+        ...createRasterLayer({ id: 'q1', name: 'Warped', width: 80, height: 40, offset: { x: 0, y: 0 } }),
+        quad: { corners: [{ x: 20, y: 0 }, { x: 80, y: 0 }, { x: 90, y: 40 }, { x: 0, y: 40 }] },
+      };
+      const doc = createDocument({ id: 'flip-rot', name: 'RotFlip', width: 100, height: 100, layers: [rotated, warped], activeLayerId: 'r1' });
       useEditorStore.getState().setDocument(doc);
-      useEditorStore.getState().setResourceBridge(makeBridge());
+      useEditorStore.getState().setResourceBridge(makeBridge({
+        flipLayer: (layerId, horizontal, vertical) => { flips.push({ layerId, horizontal, vertical }); },
+      }));
 
       useEditorStore.getState().flipLayer('r1', 'horizontal');
       const after = activeLayerOf(useEditorStore.getState().document)!;
       // Conjugation F_x * R(theta) = R(-theta) * F_x: physically flipping source pixels horizontally requires negating residual rotation so the layer flips horizontally on canvas.
       expect(after.rotation).toBeCloseTo(-Math.PI / 4, 10);
+      expect(flips).toEqual([{ layerId: 'r1', horizontal: true, vertical: false }]);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+      useEditorStore.getState().undo();
+      expect(activeLayerOf(useEditorStore.getState().document)?.rotation).toBeCloseTo(Math.PI / 4, 10);
+      expect(flips).toHaveLength(2);
+
+      // Perspective quad raster layer reflects and permutes corners alongside the GPU flip in one History entry.
+      useEditorStore.getState().flipLayer('q1', 'horizontal');
+      expect(useEditorStore.getState().document!.layers[1]!.quad?.corners).toEqual([
+        { x: 10, y: 0 },
+        { x: 70, y: 0 },
+        { x: 90, y: 40 },
+        { x: 0, y: 40 },
+      ]);
+      expect(flips[2]).toEqual({ layerId: 'q1', horizontal: true, vertical: false });
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: cropLayerToBounds accepts vector layers and crops offset/sourceSize while leaving layer.vector paths in old uncropped coordinates (editorStore.ts:5841)',
     () => {
       const bridge = makeBridge();
@@ -282,7 +305,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: cropLayerToBounds resamples a displaced mask at unshifted cropped.sourceRect and leaves stale maskProperties.offset behind (editorStore.ts:5878)',
     () => {
       const resamples: Array<{ layerId: string; kind: string; rect: { x: number; y: number; w: number; h: number } }> = [];
@@ -293,7 +316,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
         ...createRasterLayer({ id: 'm1', name: 'DisplacedMask', width: 100, height: 80, offset: { x: -20, y: 0 } }),
         hasMask: true,
         maskLinked: false,
-        maskProperties: { offset: { x: 15, y: 0 } },
+        maskProperties: { feather: 6, offset: { x: 15, y: 0 } },
       };
       const doc = createDocument({ id: 'crop-mask', name: 'CropMask', width: 100, height: 80, layers: [displacedMaskLayer], activeLayerId: 'm1' });
       useEditorStore.getState().setDocument(doc);
@@ -304,6 +327,10 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
       const maskResample = resamples.find((entry) => entry.layerId === 'm1' && entry.kind === 'mask');
       expect(maskResample?.rect.x).toBe(5);
       expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.offset).toBeUndefined();
+      expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.feather).toBe(6);
+
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.offset).toEqual({ x: 15, y: 0 });
     },
   );
 });
