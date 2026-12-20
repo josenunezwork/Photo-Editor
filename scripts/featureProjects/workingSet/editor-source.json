@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "abcccaf6955fabbfdbffb2a0435b86df2a421108",
-  "editorRevision": "abcccaf6955fabbfdbffb2a0435b86df2a421108",
+  "qualifiedBase": "af4f909265ea495096d9a8ab115aa7befe962fcf",
+  "editorRevision": "af4f909265ea495096d9a8ab115aa7befe962fcf",
   "files": [
     {
       "path": "index.html",
@@ -16596,8 +16596,8 @@
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
-      "sha256": "ad400f9884c92b7c90d5fe31061d003b2c92fe10113bd21731b1def996da72cb",
-      "bytes": 25814
+      "sha256": "a331942202d2351b777b7f2fd989b97ec5115e574e20808498b847ed237f5686",
+      "bytes": 26028
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialogHost.tsx",
@@ -16726,13 +16726,13 @@
     },
     {
       "path": "src/ui/dialogs/PhotoActionDialog.tsx",
-      "sha256": "a7d1050b72e1322917322209f54485c2df1621b54e2720b7e48c011d0de3d143",
-      "bytes": 19362
+      "sha256": "2475e2b0a31bad5811bbc9ae9c02b93342e97d3c05d03ed40bc089aed0a39c0b",
+      "bytes": 20162
     },
     {
       "path": "src/ui/dialogs/PhotoActionPreviewHost.tsx",
-      "sha256": "682cede2df4d6b033e51487e9af5d7d6c0399430b3ed8834f13716d5f55d6fd9",
-      "bytes": 14874
+      "sha256": "33e5ad799896080d12eb31bb06fe692dbd4a93ac0e5b753b2f06a6fa8707fb85",
+      "bytes": 16484
     },
     {
       "path": "src/ui/dialogs/PreferencesDialog.tsx",
