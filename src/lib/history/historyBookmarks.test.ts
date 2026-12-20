@@ -16,6 +16,7 @@ import {
 } from './historyBookmarks';
 import { HISTORY_BASELINE_LABEL } from './historyBaselineCopy';
 import {
+  clearHistory,
   createHistoryState,
   pushCommand,
   redoCommand,
@@ -126,13 +127,15 @@ describe('history bookmarks', () => {
     });
   });
 
-  it('binds an empty baseline to its first retained command and detects later clearing', () => {
-    const baselineBookmark = createdBookmark(createHistoryState(), 'Original');
-    const edited = historyWith(command('Add layer'));
+  it('binds an empty baseline to its HistoryState baseline token and detects later clearing', () => {
+    const initial = createHistoryState();
+    const baselineBookmark = createdBookmark(initial, 'Original');
+    const edited = pushCommand(initial, command('Add layer'));
     const bound = reconcileHistoryBookmarks([baselineBookmark], edited, 'test-session');
 
     expect(bound.resolved[0]).toMatchObject({ entryIndex: -1, targetLabel: HISTORY_BASELINE_LABEL });
     expect(bound.bookmarks[0]?.anchor.baselineFirstCommandToken).toBeTruthy();
+    expect(reconcileHistoryBookmarks(bound.bookmarks, clearHistory(edited), 'test-session').prunedCount).toBe(1);
     expect(reconcileHistoryBookmarks(bound.bookmarks, createHistoryState(), 'test-session').prunedCount).toBe(1);
   });
 

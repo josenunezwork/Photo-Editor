@@ -268,6 +268,7 @@ interface HistoryTrimResult {
   spilledCommands: Command[];
   evictedForMemory: number;
   keptOversizedEntry: boolean;
+  trimmedFront: boolean;
 }
 
 export interface HistoryTimelineEntry {
@@ -394,17 +395,42 @@ class CleanupAggregateError extends Error {
   }
 }
 
+const historyBaselineTokens = new WeakMap<HistoryState, string>();
+let historyBaselineTokenSequence = 0;
+
+function mintHistoryBaselineToken(history: HistoryState): string {
+  historyBaselineTokenSequence += 1;
+  const token = 'history-baseline-' + historyBaselineTokenSequence.toString(36);
+  historyBaselineTokens.set(history, token);
+  return token;
+}
+
+function carryHistoryBaselineToken(previous: HistoryState, next: HistoryState): void {
+  historyBaselineTokens.set(next, historyBaselineToken(previous));
+}
+
+/** Stable identity for the earliest retained state (-1); regenerated only on create, clear, or front trim. */
+export function historyBaselineToken(history: HistoryState): string {
+  const existing = historyBaselineTokens.get(history);
+  if (existing) {
+    return existing;
+  }
+  return mintHistoryBaselineToken(history);
+}
+
 export function createHistoryState(
   maxDepth = DEFAULT_MAX_HISTORY_DEPTH,
   maxMemoryBytes = resolveDeviceHistoryMemoryBudgetBytes(),
 ): HistoryState {
-  return {
+  const history: HistoryState = {
     undoStack: [],
     redoStack: [],
     maxDepth,
     maxMemoryBytes,
     estimatedMemoryBytes: 0,
   };
+  mintHistoryBaselineToken(history);
+  return history;
 }
 
 /** Starts asynchronous OPFS/IndexedDB persistence for commands chosen to spill. */
@@ -464,6 +490,7 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
     spilledCommands,
     evictedForMemory,
     keptOversizedEntry,
+    trimmedFront,
   } = trimUndoStack(
     mergedUndoStack,
     history.maxDepth,
@@ -478,6 +505,11 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
     redoStack: [],
     estimatedMemoryBytes: estimateRetainedMemory(undoStack, [], plannedSpills),
   };
+  if (trimmedFront) {
+    mintHistoryBaselineToken(nextHistory);
+  } else {
+    carryHistoryBaselineToken(history, nextHistory);
+  }
 
   // A malformed external caller can reuse command identities. Never dispose a
   // command that remains reachable in the planned next timeline.
@@ -518,14 +550,17 @@ export function undoCommand(history: HistoryState): { history: HistoryState; com
   const undoStack = history.undoStack.slice(0, -1);
   const redoStack = [...history.redoStack, command];
 
+  const nextHistory: HistoryState = {
+    ...history,
+    undoStack,
+    redoStack,
+    estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
+  };
+  carryHistoryBaselineToken(history, nextHistory);
+
   return {
     command,
-    history: {
-      ...history,
-      undoStack,
-      redoStack,
-      estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
-    },
+    history: nextHistory,
   };
 }
 
@@ -556,6 +591,7 @@ export function redoCommand(history: HistoryState): {
     spilledCommands,
     evictedForMemory,
     keptOversizedEntry,
+    trimmedFront,
   } = trimUndoStack(
     [...history.undoStack, command],
     history.maxDepth,
@@ -566,15 +602,21 @@ export function redoCommand(history: HistoryState): {
   // Never hand back a command that is still reachable in the new timeline:
   // a malformed external caller can reuse command identities.
   const retained = new Set<Command>([...undoStack, ...redoStack]);
+  const nextHistory: HistoryState = {
+    ...history,
+    undoStack,
+    redoStack,
+    estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack, plannedSpills),
+  };
+  if (trimmedFront) {
+    mintHistoryBaselineToken(nextHistory);
+  } else {
+    carryHistoryBaselineToken(history, nextHistory);
+  }
 
   return {
     command,
-    history: {
-      ...history,
-      undoStack,
-      redoStack,
-      estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack, plannedSpills),
-    },
+    history: nextHistory,
     retiredCommands: uniqueDetachedCommands(trimmedCommands, retained),
     spilledCommands: spilledCommands.filter((entry) => retained.has(entry)),
     trimSignal: keptOversizedEntry || evictedForMemory > 0 ? { evictedForMemory, keptOversizedEntry } : null,
@@ -589,12 +631,14 @@ export function clearHistory(history: HistoryState): HistoryState {
 
 /** Returns a detached empty timeline without touching command resources. */
 export function detachHistory(history: HistoryState): HistoryState {
-  return {
+  const detached: HistoryState = {
     ...history,
     undoStack: [],
     redoStack: [],
     estimatedMemoryBytes: 0,
   };
+  mintHistoryBaselineToken(detached);
+  return detached;
 }
 
 /** Best-effort resource cleanup for a previously detached timeline. */
@@ -986,11 +1030,13 @@ function trimUndoStack(
   let trimmed = commands;
   const retiredCommands: Command[] = [];
   const plannedSpills = new Set<Command>();
+  let trimmedFront = false;
 
   if (trimmed.length > maxDepth) {
     const dropCount = trimmed.length - maxDepth;
     retiredCommands.push(...trimmed.slice(0, dropCount));
     trimmed = trimmed.slice(dropCount);
+    trimmedFront = true;
   }
 
   // First, spill older pixel-tile commands beyond the hot cursor window when
@@ -1055,10 +1101,14 @@ function trimUndoStack(
       }
       evictedForMemory += droppedSlice.length;
       trimmed = trimmed.slice(victimIndex + 1);
+      trimmedFront = true;
     } else {
       plannedSpills.delete(victim);
       retiredCommands.push(victim);
       evictedForMemory += 1;
+      if (victimIndex === 0) {
+        trimmedFront = true;
+      }
       trimmed = [...trimmed.slice(0, victimIndex), ...trimmed.slice(victimIndex + 1)];
     }
     memory = estimateRetainedMemory(trimmed, redoStack, plannedSpills);
@@ -1070,6 +1120,7 @@ function trimUndoStack(
     spilledCommands: [...plannedSpills],
     evictedForMemory,
     keptOversizedEntry: trimmed.length > 0 && memory > maxMemoryBytes,
+    trimmedFront,
   };
 }
 

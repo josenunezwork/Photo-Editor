@@ -233,12 +233,7 @@ describe('history memory ceiling and spilled structural snapshots', () => {
 });
 
 describe('history baseline bookmarks across branching, coalescing, and clear', () => {
-  // DEFECT (src/lib/history/historyBookmarks.ts:594-608):
-  // Baseline bookmarks guard against Clear History by pinning commands[0]'s token.
-  // When a person Undoes back to the Opening state and makes a different edit,
-  // the Opening state is still intact at index -1, yet reconcileHistoryBookmarks
-  // deletes the Opening state bookmark as "stale".
-  it.fails('keeps an Opening state bookmark when the user Undoes the first edit and branches to a new edit', () => {
+  it('keeps an Opening state bookmark when the user Undoes the first edit and branches to a new edit', () => {
     const first = cmd('First edit');
     const second = cmd('Alternative edit');
     let history = pushCommand(createHistoryState(), first);
