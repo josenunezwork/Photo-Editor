@@ -29,10 +29,14 @@ export function useProjectMethodCoverage(project: LibraryProject, methods: reado
     let current = true;
     void Promise.all([readProjectMethodCoverage(
       project,
-      methods.map(method => ({
-        methodId: method.methodId,
-        contentDigest: method.versions.at(-1)?.version.contentDigest,
-      })),
+      methods.map(method => {
+        const latestVersion = method.versions.at(-1)?.version;
+        return {
+          methodId: method.methodId,
+          contentDigest: latestVersion?.contentDigest,
+          ...(latestVersion ? { currentVersion: latestVersion } : {}),
+        };
+      }),
       automationJobsDatabase,
     ), readLeftAloneByLook(project)]).then(([coverage, leftAlone]) => {
       if (current) setSnapshot({ project, methods, jobRevision, coverage: withoutLeftAlone(coverage, leftAlone) });

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { BatchExportPreset } from '@/lib/library/batchExportPresets';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings, type BatchExportSettings } from '@/lib/library/batchExportSettings';
+import { lastWrittenNamesOf } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   catalogueExportDestination,
@@ -110,5 +112,125 @@ describe('catalogueQuickExport', () => {
 
   it('never invents a folder for a remembered {look} subfolder: one click has no Look', () => {
     expect(catalogueQuickExport({ ...request, settings: foldered('{look}') })).toBeNull();
+  });
+
+  describe('remembered multi-preset setup', () => {
+    const threePresets: BatchExportPreset[] = [
+      { id: 'large', name: 'Large', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: '2048' } },
+      { id: 'thumb', name: 'Thumb', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', longEdgePreset: '1080' } },
+      { id: 'square', name: 'Square', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'square', customLongEdgePx: 1600 } },
+    ];
+
+    it('summarizes 2+ remembered presets as a preset ZIP', () => {
+      expect(catalogueExportSummary(DEFAULT_BATCH_EXPORT_SETTINGS, 2, threePresets)).toBe('3 presets, as a ZIP');
+      expect(catalogueExportSummary(DEFAULT_BATCH_EXPORT_SETTINGS, 2, threePresets.slice(0, 1))).toBe('JPEG, full size');
+    });
+
+    it('exports 2 changed photos across all 3 presets into one ZIP, never loose downloads', () => {
+      const twoChanged = photos.slice(0, 2);
+      const review = catalogueQuickExport({
+        ...request,
+        documents: twoChanged,
+        scope: 'Changed or new since last export',
+        presets: threePresets,
+      });
+      expect(review).not.toBeNull();
+      expect(review?.destination).toEqual({ kind: 'zip' });
+      expect(review?.presetRuns?.map(run => [run.presetId, run.folderName])).toEqual([
+        ['large', 'Large'],
+        ['thumb', 'Thumb'],
+        ['square', 'Square'],
+      ]);
+      expect(review?.presetRuns?.[0]?.names.map(entry => entry.fileName)).toEqual(['Red chair.jpg', 'Blue lamp.jpg']);
+      expect(review?.presetRuns?.[1]?.names.map(entry => entry.fileName)).toEqual(['Red chair.webp', 'Blue lamp.webp']);
+      expect(review?.presetRuns?.[2]?.names.map(entry => entry.fileName)).toEqual(['Red chair.png', 'Blue lamp.png']);
+    });
+
+    it('falls back to opening the dialog when any preset hits a format limit, template gap, or subfolder gap', () => {
+      const wide = { ...photo('w', 'Panorama'), width: 16_384 };
+      const webpFull: BatchExportPreset = { id: 'w', name: 'Full WebP', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp' } };
+      expect(catalogueQuickExport({ ...request, documents: [wide], namingUniverse: [wide], presets: [threePresets[0]!, webpFull] })).toBeNull();
+
+      const lookTemplate: BatchExportPreset = { id: 'l', name: 'Look', settings: template('{look}_{title}') };
+      expect(catalogueQuickExport({ ...request, presets: [threePresets[0]!, lookTemplate] })).toBeNull();
+
+      const lookFolder: BatchExportPreset = { id: 'lf', name: 'Look Folder', settings: foldered('{look}') };
+      expect(catalogueQuickExport({ ...request, presets: [threePresets[0]!, lookFolder] })).toBeNull();
+    });
+
+    it('keeps catalogue sequence numbers on Export Changed for both single-preset and multi-preset runs', () => {
+      const catalogue = Array.from({ length: 1000 }, (_, index) => photo(`p${index + 1}`, `Photo ${index + 1}`));
+      const twoChanged = [catalogue[41]!, catalogue[316]!];
+      const seqSettings: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'project-seq' };
+
+      const single = catalogueQuickExport({
+        ...request,
+        documents: twoChanged,
+        namingUniverse: catalogue,
+        projectName: 'Summer',
+        scope: 'Changed or new since last export',
+        settings: seqSettings,
+      });
+      expect(single?.names.map(entry => entry.fileName)).toEqual(['Summer_0042.jpg', 'Summer_0317.jpg']);
+
+      const seqPresets: BatchExportPreset[] = [
+        { id: 'large', name: 'Large', settings: seqSettings },
+        { id: 'thumb', name: 'Thumb', settings: { ...seqSettings, format: 'webp' } },
+      ];
+      const multi = catalogueQuickExport({
+        ...request,
+        documents: twoChanged,
+        namingUniverse: catalogue,
+        projectName: 'Summer',
+        scope: 'Changed or new since last export',
+        presets: seqPresets,
+      });
+      expect(multi?.presetRuns?.[0]?.names.map(entry => entry.fileName)).toEqual(['Summer_0042.jpg', 'Summer_0317.jpg']);
+      expect(multi?.presetRuns?.[1]?.names.map(entry => entry.fileName)).toEqual(['Summer_0042.webp', 'Summer_0317.webp']);
+    });
+
+    it('reuses each photo’s last written file name per size from the export record on Export Changed', () => {
+      const H = '1'.repeat(64);
+      const row = (seq: number, refId: string, fileName: string) => ({
+        type: 'exported', seq, at: seq, refId, receiptId: 'r-1', fileName, fileDigest: H, fileByteLength: 100, contentKey: null,
+      });
+      const seqSettings: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'project-seq' };
+      const seqPresets: BatchExportPreset[] = [
+        { id: 'large', name: 'Large', settings: seqSettings },
+        { id: 'thumb', name: 'Thumb', settings: { ...seqSettings, format: 'webp' } },
+      ];
+      // Earlier export left out photo 'b', so 'c' was written as _002 in both sizes; sort is now reversed.
+      const lastExportedNames = lastWrittenNamesOf([
+        row(1, 'a', 'Summer_001.jpg'),
+        row(2, 'c', 'Summer_002.jpg'),
+        row(3, 'a', 'Large/Summer_001.jpg'),
+        row(4, 'c', 'Large/Summer_002.jpg'),
+        row(5, 'a', 'Thumb/Summer_001.webp'),
+        row(6, 'c', 'Thumb/Summer_002.webp'),
+      ]);
+      const reversed = [photos[2]!, photos[1]!, photos[0]!];
+      const single = catalogueQuickExport({
+        ...request,
+        documents: [photos[2]!, photos[1]!],
+        namingUniverse: reversed,
+        projectName: 'Summer',
+        scope: 'Changed or new since last export',
+        settings: seqSettings,
+        lastExportedNames,
+      });
+      expect(single?.names.map(entry => entry.fileName)).toEqual(['Summer_002.jpg', 'Summer_003.jpg']);
+
+      const multi = catalogueQuickExport({
+        ...request,
+        documents: [photos[2]!, photos[1]!],
+        namingUniverse: reversed,
+        projectName: 'Summer',
+        scope: 'Changed or new since last export',
+        presets: seqPresets,
+        lastExportedNames,
+      });
+      expect(multi?.presetRuns?.[0]?.names.map(entry => entry.fileName)).toEqual(['Summer_002.jpg', 'Summer_003.jpg']);
+      expect(multi?.presetRuns?.[1]?.names.map(entry => entry.fileName)).toEqual(['Summer_002.webp', 'Summer_003.webp']);
+    });
   });
 });

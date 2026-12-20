@@ -139,7 +139,7 @@ describe('Ask controlled continuity and admission', () => {
     observer.disconnect();
   });
 
-  it('offers a sample beside Open Photo when there is no photo, and not once there is one', () => {
+  it('offers a sample beside Open File when there is no photo, and not once there is one', () => {
     const onTrySample = vi.fn();
     const onOpenPhoto = vi.fn();
     const view = render(<AskExperience {...props({ view: noSource(), onOpenPhoto, onTrySample, slots: { engineStatus: <p>Engine setup</p> } })} />);

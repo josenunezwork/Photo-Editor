@@ -17,6 +17,7 @@ export interface ProjectMethodCoverage {
 export interface ProjectMethodCoverageQuery {
   readonly methodId: string;
   readonly contentDigest?: string;
+  readonly currentVersion?: GeneralImageMethodVersion;
 }
 
 type ParseStoredMethodVersion = (value: unknown) => GeneralImageMethodVersion | null;
@@ -167,14 +168,18 @@ async function readProjectMethodStates(project: LibraryProject, methodQueries: r
   const photos = projectMethodPhotos(project);
   const states = new Map<string, Map<string, number>>();
   const expectedDigests = new Map<string, string | undefined>();
+  const expectedVersions = new Map<string, GeneralImageMethodVersion | undefined>();
   if (methodQueries !== null) {
     for (const query of methodQueries) {
       const methodId = typeof query === 'string' ? query : query.methodId;
-      const contentDigest = typeof query === 'string' ? undefined : query.contentDigest;
+      const contentDigest = typeof query === 'string' ? undefined : (query.contentDigest ?? query.currentVersion?.contentDigest);
+      const currentVersion = typeof query === 'string' ? undefined : query.currentVersion;
       if (!states.has(methodId)) states.set(methodId, new Map<string, number>());
       if (contentDigest !== undefined) expectedDigests.set(methodId, contentDigest);
+      if (currentVersion !== undefined) expectedVersions.set(methodId, currentVersion);
     }
   }
+  let loadOnlyRenamed: Promise<(earlier: GeneralImageMethodVersion, later: GeneralImageMethodVersion) => Promise<boolean>> | null = null;
   const refs = new Map(photos.map(ref => [ref.id, ref]));
   const lineageById = new Map(photos.map(ref => [ref.id, readPhotoReplacementLineageState(ref)]));
   const jobs = projectMethodJobs((await database.list()).jobs, project);
@@ -203,7 +208,21 @@ async function readProjectMethodStates(project: LibraryProject, methodQueries: r
       || (jobVersion.version.definition.schema === 'general-image-method-v6'
         && localMethodCapabilitiesMatch(jobVersion.version.definition.artifact, catalog));
     const expectedDigest = methodQueries === null ? undefined : expectedDigests.get(methodKey);
-    const digestMatches = expectedDigest === undefined || jobVersion?.contentDigest === expectedDigest;
+    const expectedVersion = methodQueries === null ? undefined : expectedVersions.get(methodKey);
+    let digestMatches = expectedDigest === undefined || jobVersion?.contentDigest === expectedDigest;
+    if (!digestMatches && expectedVersion && jobVersion?.version
+      && expectedVersion.methodId === jobVersion.version.methodId) {
+      const before = jobVersion.version.definition;
+      const after = expectedVersion.definition;
+      const nameChanged = before.name !== after.name
+        || (before.schema === 'general-image-method-v6' && after.schema === 'general-image-method-v6'
+          && before.artifact.recipe.name !== after.artifact.recipe.name);
+      if (nameChanged) {
+        // Load on demand so the install-precached project screen never statically imports the lazy project-method chunk.
+        loadOnlyRenamed ??= import('./projectMethodKeep').then(m => m.savedLookOnlyRenamed);
+        digestMatches = await (await loadOnlyRenamed)(jobVersion.version, expectedVersion);
+      }
+    }
     const unkeptAllowed = versionCurrent && digestMatches;
     for (const item of items) {
       const ref = refs.get(item.documentRefId);

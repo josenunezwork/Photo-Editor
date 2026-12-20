@@ -21,7 +21,7 @@ export function stripMenuCommandTitle(label: string): string {
  * on the PM-first landing surface, so only the rendered menu is filtered — every
  * command stays registered in the palette/bridge.
  */
-export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New', 'Open', 'Open Recent', 'Open Folder', 'Prepare Image Sizes', 'Make Marketplace-Ready Images'];
+export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New', 'Open', 'Open Recent', 'Review Recovery Checkpoints', 'Open Folder', 'Prepare Image Sizes', 'Make Marketplace-Ready Images'];
 const HUB_FILE_PALETTE_COMMAND_TITLES: readonly string[] = ['Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff'];
 const HUB_EDIT_PALETTE_COMMAND_TITLES: readonly string[] = ['Paste Photo'];
 export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace', 'Switch to Dark Theme', 'Switch to Light Theme', 'System', 'Light', 'Dark'];

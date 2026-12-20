@@ -83,13 +83,16 @@ import { openAskOnEngineLinkArrival } from '@/lib/shell/askEntryRouting';
 import { useHubAskRetirement } from '@/lib/shell/useHubAskRetirement';
 import { registerEditorEntryWarmup, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { mayStoreInBackground } from '@/lib/platform/offlineWarm';
+import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
 } from '@/lib/platform/swUpdate';
+import { guardExportDeparture } from '@/lib/shell/exportDepartureGuard';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { useAutomationJobCoordinatorPublished } from '@/automationRuntime/automationJobCoordinatorStore';
 import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import {
   useEditorStore,
   type AutomationIsolationQuarantine,
@@ -1834,12 +1837,68 @@ function CanvasProjectPhotoConflict() {
  */
 export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = 'A new version of GIMPshop Web is available.';
 
+/** A recovery write that has not finished by then counts as failed, so a hung database never blocks the update. */
+export const SERVICE_WORKER_RELOAD_CHECKPOINT_TIMEOUT_MS = 30_000;
+
+function serviceWorkerReloadWarningBody(failedTabs: readonly string[], checkpointFailed: boolean, activeAskRun: boolean, timedOut: boolean): string {
+  const parts: string[] = [];
+  if (timedOut) {
+    parts.push('Saving a recovery copy of your open work did not finish. Reloading now may discard unsaved edits.');
+  } else if (failedTabs.length > 0) {
+    const names = failedTabs.map((name) => `“${name}”`).join(', ');
+    parts.push(`Could not save a recovery copy for ${names}. Reloading now will discard unsaved edits.`);
+  } else if (checkpointFailed) {
+    parts.push('Could not save a recovery copy of your open work. Reloading now will discard unsaved edits.');
+  }
+  if (activeAskRun) {
+    parts.push('An Ask run is still in progress. Reloading now will stop it and discard unkept results.');
+  }
+  return parts.join(' ');
+}
+
 function ServiceWorkerUpdateBanner() {
   const actions = useOptionalCanvasActions();
   const updateReady = useServiceWorkerUpdateStore((state) => state.updateReady);
   const noticeDismissed = useServiceWorkerUpdateStore((state) => state.noticeDismissed);
   const dismissUpdateNotice = useServiceWorkerUpdateStore((state) => state.dismissUpdateNotice);
   const raised = useRef(false);
+  const reloadingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const [confirmBody, setConfirmBody] = useState<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const requestReload = useCallback(() => {
+    guardExportDeparture(() => {
+      if (reloadingRef.current) return;
+      reloadingRef.current = true;
+      void (async () => {
+        try {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const result = await Promise.race([
+            flushRecoveryCheckpoint(),
+            new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SERVICE_WORKER_RELOAD_CHECKPOINT_TIMEOUT_MS); }),
+          ]).finally(() => clearTimeout(timer));
+          if (!mountedRef.current) return;
+          const hasDirtyWork = useEditorStore.getState().dirty
+            || useDocumentTabsStore.getState().tabs.some((tab) => tab.session?.dirty);
+          const timedOut = result === null && hasDirtyWork;
+          const checkpointFailed = timedOut || (result !== null && !result.ok && (result.failed.length > 0 || hasDirtyWork));
+          const activeAskRun = hasLiveGroupEngineRun() || useEditorStore.getState().automationDocumentIsolationActive;
+          if (!checkpointFailed && !activeAskRun) {
+            reloadForServiceWorkerUpdate();
+            return;
+          }
+          setConfirmBody(serviceWorkerReloadWarningBody(result?.failed ?? [], checkpointFailed, activeAskRun, timedOut));
+        } finally {
+          reloadingRef.current = false;
+        }
+      })();
+    });
+  }, []);
 
   useEffect(() => {
     if (!updateReady || noticeDismissed || raised.current || !actions) return;
@@ -1848,11 +1907,31 @@ function ServiceWorkerUpdateBanner() {
     dismissUpdateNotice();
     actions.showToast(SERVICE_WORKER_UPDATE_TOAST_MESSAGE, 'info', {
       label: 'Reload',
-      run: () => reloadForServiceWorkerUpdate(),
+      run: requestReload,
     }, undefined, conditionNotificationPolicy(null, 'service-worker-update'));
-  }, [actions, dismissUpdateNotice, noticeDismissed, updateReady]);
+  }, [actions, dismissUpdateNotice, noticeDismissed, requestReload, updateReady]);
 
-  return null;
+  if (confirmBody === null) return null;
+
+  return (
+    <ConfirmDialog
+      body={confirmBody}
+      cancelLabel="Stay"
+      confirmLabel="Reload Anyway"
+      onConfirm={() => {
+        setConfirmBody(null);
+        reloadForServiceWorkerUpdate();
+      }}
+      onOpenChange={(open) => {
+        if (!open) setConfirmBody(null);
+      }}
+      open
+      overlayClassName="z-[110]"
+      surfaceClassName="z-[110]"
+      title="Reload to Update?"
+      tone="danger"
+    />
+  );
 }
 
 /**

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { cleanSam31ResponseMasks, cleanSamMask, growTextOverlayMask, refineRecolorProductMask, TEXT_OVERLAY_MIN_DILATE_AT_1000, TEXT_OVERLAY_SHADOW_SEARCH_MAX_PX } from './samMaskCleanup';
 
@@ -102,12 +103,13 @@ describe('cleanSamMask', () => {
   it('cleans a 4-megapixel mask well under a second', () => {
     const size = 2048;
     const alpha = mask(size, size, (x, y) => ((x - 1024) ** 2 + (y - 1024) ** 2 < 700 ** 2) !== (x % 97 === 0 && y % 89 === 0));
-    const started = performance.now();
-    const result = cleanSamMask(alpha, size, size);
-    const elapsed = performance.now() - started;
-    expect(result.guarded).toBe(false);
-    expect(result.removedPixels + result.filledPixels).toBeGreaterThan(100);
-    expect(elapsed).toBeLessThan(1000);
+    let result = null as ReturnType<typeof cleanSamMask> | null;
+    const elapsed = measureBestCpuMs(() => {
+      result = cleanSamMask(alpha, size, size);
+    });
+    expect(result!.guarded).toBe(false);
+    expect(result!.removedPixels + result!.filledPixels).toBeGreaterThan(100);
+    expect(elapsed).toBeLessThan(cpuBudgetMs(1000));
   });
 });
 

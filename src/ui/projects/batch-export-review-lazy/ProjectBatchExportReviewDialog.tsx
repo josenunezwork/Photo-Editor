@@ -38,8 +38,11 @@ import {
   presetDiffersFromDraft,
   readBatchExportPresets,
   removeBatchExportPreset,
+  readRememberedSeveralPresetIds,
+  resolveRememberedSeveralPresets,
   updateBatchExportPreset,
   writeBatchExportPresets,
+  writeRememberedSeveralPresetIds,
   type BatchExportPreset,
 } from '@/lib/library/batchExportPresets';
 import {
@@ -49,6 +52,7 @@ import {
   parseNameTemplate,
   type NameTemplateToken,
 } from '@/lib/library/batchExportNameTemplate';
+import type { ExportWrittenNames } from '@/lib/library/exportRecord/exportChanged';
 import {
   batchExportFolderTemplateGap,
   batchExportTemplateValueGap,
@@ -218,6 +222,11 @@ function folderTemplateProblemFor(
   if (gap?.kind === 'look') return COPY.template.noLook;
   if (gap?.kind === 'empty') return COPY.folderTemplate.emptyFolder(gap.title);
   return null;
+}
+
+/** This project's remembered several-preset ticks that still name at least two saved presets. */
+function rememberedSeveralIds(projectId: string | undefined, saved: readonly BatchExportPreset[]): string[] {
+  return projectId ? resolveRememberedSeveralPresets(saved, readRememberedSeveralPresetIds(projectId)).map(preset => preset.id) : [];
 }
 
 /**
@@ -484,11 +493,15 @@ export interface BatchExportReviewRequest {
   readonly initialSettings?: BatchExportSettings;
   readonly lookName?: string;
   readonly resume?: BatchExportResume;
+  /** Each photo's last written file names from the export record, reused per size on Export Changed. */
+  readonly lastExportedNames?: ExportWrittenNames;
 }
 
 export interface ProjectBatchExportReviewDialogProps extends BatchExportReviewRequest {
   readonly open: boolean;
   readonly projectName: string;
+  /** The project whose several-preset choice is remembered; without it nothing is read or remembered. */
+  readonly projectId?: string;
   readonly onConfirm: (review: ConfirmedBatchExportReview) => void;
   readonly onCancel: () => void;
 }
@@ -498,6 +511,7 @@ export interface ProjectBatchExportReviewDialogProps extends BatchExportReviewRe
 export function ProjectBatchExportReviewDialog({
   open,
   projectName,
+  projectId,
   documents,
   namingUniverse,
   scope,
@@ -512,6 +526,7 @@ export function ProjectBatchExportReviewDialog({
   initialSettings,
   lookName,
   resume,
+  lastExportedNames,
   onConfirm,
   onCancel,
 }: ProjectBatchExportReviewDialogProps) {
@@ -549,14 +564,17 @@ export function ProjectBatchExportReviewDialog({
   const picking = folderPick !== null;
   const [folderError, setFolderError] = useState<string | null>(null);
   const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
+  const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
   // Probing storage writes a test key, so only the screens that show presets ask.
-  const [presetsCanSave] = useState(() => !(Boolean(lookName) && !scopeOptions?.length) && !resume && batchExportPresetsCanSave());
+  const [presetsCanSave] = useState(() => !lookOnlyMode && !resume && batchExportPresetsCanSave());
   const [presetSaveRequest, setPresetSaveRequest] = useState(0);
   const resumedSeveral = useMemo(() => resumedSeveralPresets(resume), [resume]);
-  const [severalIds, setSeveralIds] = useState<string[]>(() => resumedSeveral?.ids ?? []);
   // The saved presets the several-preset plan reads: refreshed on opening and by every save, update and delete in the
   // preset row, which also drops ticks for presets no longer saved.
   const [savedPresets, setSavedPresets] = useState<readonly BatchExportPreset[]>(() => readBatchExportPresets());
+  const [severalIds, setSeveralIds] = useState<string[]>(() =>
+    lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, savedPresets),
+  );
   const presetsChanged = useCallback((next: readonly BatchExportPreset[]) => {
     const saved = new Set(next.map(preset => preset.id));
     setSeveralIds(current => current.every(presetId => saved.has(presetId)) ? current : current.filter(presetId => saved.has(presetId)));
@@ -564,7 +582,6 @@ export function ProjectBatchExportReviewDialog({
   }, []);
   const selectedScope = scopeId === 'kept' ? keptScope : scopeOptions?.find(option => option.id === scopeId);
   const activeScope = folderPick?.scope ?? selectedScope ?? scopeOptions?.find(option => option.id === defaultScopeId);
-  const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
   const keptRoute = keptOnly === true || lookOnlyMode;
   const scopeDocuments = activeScope?.documents ?? documents;
   // Fixed photos join only the kept-look export, after its own photos, so a project without fixes exports as before.
@@ -691,10 +708,13 @@ export function ProjectBatchExportReviewDialog({
   useEffect(() => {
     if (open) {
       setDraft(startingSettings(resume, initialSettings));
-      setSavedPresets(readBatchExportPresets());
-      if (resumedSeveral) setSeveralIds(resumedSeveral.ids);
+      const saved = readBatchExportPresets();
+      setSavedPresets(saved);
+      setSeveralIds(
+        lookOnlyMode ? [] : resume ? (resumedSeveral?.ids ?? []) : rememberedSeveralIds(projectId, saved),
+      );
     }
-  }, [initialSettings, open, resume, resumedSeveral]);
+  }, [initialSettings, lookOnlyMode, open, projectId, resume, resumedSeveral]);
 
   // Any change of scope, chosen or suggested, forgets the photos left out of the scope before it.
   const activeScopeId = activeScope?.id;
@@ -744,6 +764,22 @@ export function ProjectBatchExportReviewDialog({
       : null;
   const altTextTokens = batchExportAltTextTokens(altTextLook !== undefined);
   const [fileSizeInvalid, setFileSizeInvalid] = useState(false);
+  const [editPresetOpen, setEditPresetOpen] = useState(false);
+  useEffect(() => {
+    if (!open || !severalActive) setEditPresetOpen(false);
+  }, [open, severalActive]);
+  const showSingleSettings = !severalActive || editPresetOpen;
+  useEffect(() => {
+    if (!showSingleSettings) setFileSizeInvalid(false);
+  }, [showSingleSettings]);
+  const preserveCatalogueSequence = activeScope?.id === 'changed';
+  const effectiveNamingUniverse = namingUniverse ?? (preserveCatalogueSequence ? scopeOptions?.find(option => option.id === 'all')?.documents : undefined);
+  const namePlanOptions = useMemo(
+    () => preserveCatalogueSequence
+      ? { preserveCatalogueSequence: true as const, ...(lastExportedNames?.size ? { lastWrittenNames: lastExportedNames } : {}) }
+      : undefined,
+    [lastExportedNames, preserveCatalogueSequence],
+  );
   // Each ticked preset is planned as if it were chosen in the preset row: its settings over the draft, the draft's
   // clash choice kept. A preset whose names cannot be made stops the export with the preset's name and the reason.
   const severalPlan = useMemo(() => {
@@ -763,7 +799,7 @@ export function ProjectBatchExportReviewDialog({
       const savedAppearance = !canChooseSource || applied.sourceChoice === 'edited';
       const template = applied.namingPattern === 'template';
       const parsed = template ? parseNameTemplate(applied.nameTemplate ?? '') : null;
-      const values = template || applied.folderTemplate !== undefined ? nameTokenValuesFor(applied, savedAppearance, activeDocuments, namingUniverse, lookName) : undefined;
+      const values = template || applied.folderTemplate !== undefined ? nameTokenValuesFor(applied, savedAppearance, activeDocuments, effectiveNamingUniverse, lookName) : undefined;
       const gap = parsed?.ok ? batchExportTemplateValueGap(activeDocuments, applied, values) : null;
       const altText = applied.includeExportListCsv === true && (applied.altTextTemplate ?? '').trim().length > 0
         ? parseAltTextTemplate(applied.altTextTemplate ?? '') : null;
@@ -776,21 +812,27 @@ export function ProjectBatchExportReviewDialog({
       if (problem) return { runs: [], problem: COPY.presets.several.templateProblem(preset.name, problem) };
       // A resumed preset keeps the names it exported with, so finishing it fills the same files.
       const previous = resume?.presets?.find(recorded => recorded.id === preset.id) ?? resume;
+      const runPlanOptions = namePlanOptions
+        ? { ...namePlanOptions, ...(namePlanOptions.lastWrittenNames ? { recordFolder: folders[index]! } : {}) }
+        : undefined;
       runs.push({
         presetId: preset.id,
         presetName: preset.name,
         folderName: folders[index]!,
         settings: canChooseSource ? applied : { ...applied, sourceChoice: 'edited' },
-        names: values
-          ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, namingUniverse, values)
-          : planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, namingUniverse),
+        names: runPlanOptions
+          ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse, values, runPlanOptions)
+          : values
+            ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse, values)
+            : planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, effectiveNamingUniverse),
       });
     }
     return runs.length >= MIN_PRESET_BATCH ? { runs, problem: null } : null;
     // presetsRevision is not read: it stands for the presets in storage, which an Update changes under the same ids.
-  }, [activeDocuments, canChooseSource, draft, lookName, namingUniverse, projectName, resume, savedPresets, severalActive, severalIds]);
-  const exportProblem = templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null)
-    ?? severalPlan?.problem ?? null;
+  }, [activeDocuments, canChooseSource, draft, effectiveNamingUniverse, lookName, namePlanOptions, projectName, resume, savedPresets, severalActive, severalIds]);
+  const exportProblem = severalActive
+    ? (severalPlan?.problem ?? null)
+    : (templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null));
   const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
   const altTextPreview = useMemo(() => {
     if (!altTextParse?.ok || altTextTemplateNeedsLook(altTextParse.parts, altTextLook)) return [];
@@ -814,12 +856,15 @@ export function ProjectBatchExportReviewDialog({
     });
   }, [activeDocuments, altTextLook, altTextParse, namingSettings, projectName, usesSavedAppearance]);
   const previewNames = useMemo(
-    // Look and size values go to the planner only for a template (name or subfolder), so the fixed patterns call it
-    // exactly as before.
-    () => nameTokenValues
-      ? planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse, nameTokenValues)
-      : planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse),
-    [activeDocuments, namingSettings, projectName, resume, namingUniverse, nameTokenValues],
+    // Look, size and sequence options go to the planner only when needed, so the fixed patterns call it as before.
+    () => namePlanOptions
+      ? planConfiguredBatchExportNames(
+        activeDocuments, projectName, namingSettings, resume, effectiveNamingUniverse, nameTokenValues, namePlanOptions,
+      )
+      : nameTokenValues
+        ? planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, effectiveNamingUniverse, nameTokenValues)
+        : planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, effectiveNamingUniverse),
+    [activeDocuments, effectiveNamingUniverse, namePlanOptions, nameTokenValues, namingSettings, projectName, resume],
   );
   const [alsoWriteOpen, setAlsoWriteOpen] = useState(false);
   const usesSkuNaming = draft.namingPattern === 'sku';
@@ -907,9 +952,14 @@ export function ProjectBatchExportReviewDialog({
   const submit = (destination: BatchExportDestination, auditContext: BatchExportAuditContext | undefined) => {
     if (!mayExport) return;
     const lookOnly = lookOnlyMode;
-    const exportSettings = lookOnly ? normalizeBatchExportSettings(draft) : writeRememberedBatchExportSettings(draft);
+    const presetRuns = severalPlan && destination.kind !== 'downloads' ? severalPlan.runs : undefined;
+    const exportSettings = lookOnly || presetRuns
+      ? normalizeBatchExportSettings(draft)
+      : writeRememberedBatchExportSettings(draft);
     if (lookOnly) {
       writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
+    } else if (projectId) {
+      writeRememberedSeveralPresetIds(projectId, presetRuns ? presetRuns.map(run => run.presetId) : []);
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
     onConfirm({
@@ -917,7 +967,7 @@ export function ProjectBatchExportReviewDialog({
       ...(auditContext ? { auditContext } : {}),
       ...(activeScope?.id === 'kept' ? { keptOnly: true } : {}),
       ...(altTextLook ? { look: altTextLook } : {}),
-      ...(severalPlan && destination.kind !== 'downloads' ? { presetRuns: severalPlan.runs } : {}),
+      ...(presetRuns ? { presetRuns } : {}),
     });
   };
 
@@ -1001,10 +1051,39 @@ export function ProjectBatchExportReviewDialog({
     }));
   }, [keptScope, scopeId, scopeOptions]);
 
-  const showPresetLink = presetsCanSave && !lookOnlyMode && !resume;
+  const showPresetLink = presetsCanSave && !lookOnlyMode && !resume && showSingleSettings;
   const formatChoices: DialogChoice<BatchExportFormat>[] = (Object.keys(COPY.formats) as BatchExportFormat[]).map(format => ({
     value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format], icon: FORMAT_ICONS[format],
   }));
+
+  const showConflictOutside = canPickFolder && where === 'folder';
+  const conflictControl = canPickFolder ? (
+    <>
+      <div className="grid gap-1" data-batch-export-conflict="true" data-batch-export-conflict-surfaced={showConflictOutside ? 'true' : undefined}>
+        <span className={FIELD_LABEL_CLASS}>{COPY.conflictLabel}</span>
+        <Select
+          className={SELECT_CLASS}
+          label={COPY.conflictLabel}
+          onChange={value => setDraft(current => {
+            const { conflictPolicy: _previous, ...rest } = current;
+            return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
+          })}
+          options={conflictSelectOptions}
+          value={conflictPolicy}
+        />
+      </div>
+      {conflictPolicy === 'replace' ? (
+        <p className={`-mt-1 ${META_CLASS}`} data-batch-export-replace-warning="true" role="status">
+          {COPY.conflictReplaceWarning}
+        </p>
+      ) : null}
+      {showConflictOutside && preserveCatalogueSequence ? (
+        <p className={`-mt-1 ${META_CLASS}`} data-batch-export-conflict-changed-hint="true">
+          {COPY.conflictChangedHint}
+        </p>
+      ) : null}
+    </>
+  ) : null;
 
   // The label when nothing unfinished goes out; the button reserves its width so ticking photos does not move the footer.
   const primaryLabel = severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
@@ -1037,9 +1116,12 @@ export function ProjectBatchExportReviewDialog({
               className={`${DIALOG_SUBMIT_BUTTON_CLASS} whitespace-nowrap`}
               data-batch-export-confirm="true"
               disabled={picking || !mayExport}
-              aria-describedby={templateProblem ? `${formId}-template-help`
-                : folderTemplateProblem ? `${formId}-folder-template-help` : altTextProblem ? `${formId}-alt-text-help`
-                : fileSizeInvalid ? `${formId}-file-limit-help` : undefined}
+              aria-describedby={severalActive
+                ? (severalPlan?.problem ? `${formId}-several-problem` : undefined)
+                : (templateProblem ? `${formId}-template-help`
+                  : folderTemplateProblem ? `${formId}-folder-template-help`
+                    : altTextProblem ? `${formId}-alt-text-help`
+                      : fileSizeInvalid ? `${formId}-file-limit-help` : undefined)}
               title={exportProblem ?? undefined}
               {...sizeGuard.press}
               onClick={(event) => { if (sizeGuard.admit(event)) confirmWhere(); }}
@@ -1069,7 +1151,10 @@ export function ProjectBatchExportReviewDialog({
           {lookOnlyMode || resume ? null : (
             <ExportPresetRow
               draft={draft}
-              onApply={(preset) => setDraft(current => applyPresetToDraft(current, preset))}
+              onApply={(preset) => {
+                setDraft(current => applyPresetToDraft(current, preset));
+                if (severalActive) setEditPresetOpen(true);
+              }}
               onPresetsChange={presetsChanged}
               saveRequest={presetSaveRequest}
             />
@@ -1156,6 +1241,52 @@ export function ProjectBatchExportReviewDialog({
         )}
         </div>
 
+        {showConflictOutside ? (
+          <div className={GROUP_CLASS}>
+            {conflictControl}
+          </div>
+        ) : null}
+
+        {severalActive ? (
+          <div className="grid gap-1.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-several-summary="true">
+            <span className={GROUP_LABEL_CLASS}>{COPY.presets.several.summaryTitle}</span>
+            {severalPlan?.problem ? (
+              <p className="text-[11px] leading-4 text-primary" id={`${formId}-several-problem`} role="alert">{severalPlan.problem}</p>
+            ) : (
+              <ul className="grid gap-1" role="list">
+                {(severalPlan?.runs ?? []).map((run) => {
+                  const firstPath = run.names[0] ? `${run.folderName}/${run.names[0].fileName}` : `${run.folderName}/`;
+                  const size = run.settings.longEdgePreset === 'full' ? COPY.presets.several.sizeFull
+                    : run.settings.longEdgePreset === 'square' ? COPY.presets.several.sizeSquare(run.settings.customLongEdgePx)
+                      : COPY.presets.several.sizeLongEdge(run.settings.longEdgePreset === 'custom'
+                        ? run.settings.customLongEdgePx : Number(run.settings.longEdgePreset));
+                  return (
+                    <li className="break-words text-[12px] leading-4 text-primary" key={run.presetId}>
+                      {COPY.presets.several.summaryLine(firstPath, EXPORT_LAYOUT_COPY.formatNames[run.settings.format], size)}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        ) : null}
+
+        {severalActive && !resume ? (
+          <button
+            aria-controls={`${formId}-edit-preset-body`}
+            aria-expanded={editPresetOpen}
+            className="focus-ring flex w-full items-baseline gap-2 rounded text-left"
+            data-batch-export-edit-preset-toggle="true"
+            onClick={() => setEditPresetOpen(shown => !shown)}
+            type="button"
+          >
+            <span aria-hidden="true" className={`text-[11px] text-secondary transition-transform ${editPresetOpen ? 'rotate-90' : ''}`}>▸</span>
+            <span className={GROUP_LABEL_CLASS}>{COPY.presets.several.editSettings}</span>
+          </button>
+        ) : null}
+
+        {showSingleSettings ? (
+        <div className="grid gap-4" id={severalActive ? `${formId}-edit-preset-body` : undefined}>
         <div aria-labelledby={`${formId}-group-format`} className={GROUP_CLASS} role="group">
         <span className="sr-only" id={`${formId}-group-format`}>{COPY.groups.format}</span>
         <DialogChoiceCards
@@ -1411,7 +1542,11 @@ export function ProjectBatchExportReviewDialog({
           <span aria-hidden="true" className={`text-[11px] text-secondary transition-transform ${alsoWriteOpen ? 'rotate-90' : ''}`}>▸</span>
           <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
           <span className={META_CLASS} data-batch-export-also-write-summary="true">
-            {COPY.moreOptionsSummary(canPickFolder ? COPY.conflictPolicies[conflictPolicy].split(' (')[0]! : null, draft.includeExportListCsv === true, draft.includeExportAuditCsv === true)}
+            {COPY.moreOptionsSummary(
+              canPickFolder && !showConflictOutside ? COPY.conflictPolicies[conflictPolicy].split(' (')[0]! : null,
+              draft.includeExportListCsv === true,
+              draft.includeExportAuditCsv === true,
+            )}
           </span>
         </button>
         <div className={`${GROUP_CLASS} mt-2.5${alsoWriteOpen ? '' : ' hidden'}`} id={`${formId}-also-body`}>
@@ -1438,26 +1573,7 @@ export function ProjectBatchExportReviewDialog({
           problem={folderTemplateProblem}
           value={draft.folderTemplate ?? ''}
         />
-        {canPickFolder ? (
-          <div className="grid gap-1" data-batch-export-conflict="true">
-            <span className={FIELD_LABEL_CLASS}>{COPY.conflictLabel}</span>
-            <Select
-              className={SELECT_CLASS}
-              label={COPY.conflictLabel}
-              onChange={value => setDraft(current => {
-                const { conflictPolicy: _previous, ...rest } = current;
-                return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
-              })}
-              options={conflictSelectOptions}
-              value={conflictPolicy}
-            />
-          </div>
-        ) : null}
-        {canPickFolder && conflictPolicy === 'replace' ? (
-          <p className={`-mt-1 ${META_CLASS}`} data-batch-export-replace-warning="true" role="status">
-            {COPY.conflictReplaceWarning}
-          </p>
-        ) : null}
+        {!showConflictOutside ? conflictControl : null}
 
         <Checkbox
             checked={Boolean(draft.includeExportListCsv)}
@@ -1553,6 +1669,8 @@ export function ProjectBatchExportReviewDialog({
         />
         </div>
         </div>
+        </div>
+        ) : null}
       </div>
     </Dialog>
   );

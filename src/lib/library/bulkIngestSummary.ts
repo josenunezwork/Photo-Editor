@@ -143,6 +143,8 @@ export const INGEST_SKIP_REASONS = {
   notFound: 'file could not be found',
   permissionDenied: 'permission to read this file was denied',
   tooLargeToStore: 'photo is too large to store in a project — keep it linked or resize it first',
+  exceedsImportLimit: 'file is above the 512 MB import limit',
+  exceedsUnpackedLimit: 'file is too large to open once unpacked',
   damagedOrUnreadable: 'file may be empty or damaged',
 } as const;
 
@@ -166,6 +168,11 @@ export function classifyError(error: unknown): string {
     }
     if (name === 'TiffDecodeError' && candidate.code === 'unsupported') {
       return INGEST_SKIP_REASONS.unsupportedTiff;
+    }
+    if (name === 'ArchiveLimitError' || name === 'PhotoshopLimitError') {
+      // Only the compressed or file-size ceiling is the 512 MB number; entry-count and decoded-memory limits are not.
+      const isFileSize = candidate.code === 'compressed-file-limit' || candidate.code === 'file-size';
+      return isFileSize ? INGEST_SKIP_REASONS.exceedsImportLimit : INGEST_SKIP_REASONS.exceedsUnpackedLimit;
     }
     if (name === 'NotFoundError') {
       return INGEST_SKIP_REASONS.notFound;

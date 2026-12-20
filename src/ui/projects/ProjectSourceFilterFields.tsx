@@ -45,7 +45,7 @@ export function ProjectSourceFilterFields({ query, inventory, onChange }: Projec
       {query.structure !== 'any' ? <p className="mt-2 text-[11px] leading-4 text-secondary">{COPY.structureHelp}</p> : null}
       <p className="mt-2 text-[11px] leading-4 text-secondary">{COPY.selectionHelp}</p>
       <details className="mt-3 border-t border-border pt-2" data-project-source-inventory="true">
-        <summary className="cursor-pointer rounded text-[11px] font-medium text-primary hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent [@media(pointer:coarse)]:min-h-11">{COPY.inventory}</summary>
+        <summary className="focus-ring cursor-pointer rounded text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11">{COPY.inventory}</summary>
         <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.inventoryHelp}</p>
         <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
           {INVENTORY_FIELDS.map(field => (

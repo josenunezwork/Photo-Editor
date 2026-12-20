@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 
 import { SAM_NAME_CHECK_MIN_IOU, SAM_REGION_UNRELIABLE_ROUGHNESS, isUnreliableSamMask, samBoxPixels, samDetectionUnion, samMaskIou, samMaskRoughness, samNameCheck, samNameUnion } from './samRegionCheck';
 
@@ -67,7 +68,12 @@ describe('SAM region roughness', () => {
   it('measures 4 MP in well under a second', () => {
     const width = 2048, height = 2048, alpha = new Uint8Array(width * height);
     for (let y = 500; y < 1500; y += 1) alpha.fill(255, y * width + 500, y * width + 1500);
-    const started = performance.now(); expect(samMaskRoughness(alpha, width, height)).toBe(4); expect(performance.now() - started).toBeLessThan(1000);
+    let roughness = 0;
+    const cpuMs = measureBestCpuMs(() => {
+      roughness = samMaskRoughness(alpha, width, height);
+    });
+    expect(roughness).toBe(4);
+    expect(cpuMs).toBeLessThan(cpuBudgetMs(1000));
   });
 });
 

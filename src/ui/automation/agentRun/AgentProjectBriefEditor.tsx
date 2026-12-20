@@ -492,7 +492,7 @@ export function AgentProjectBriefEditor({
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           aria-disabled={draftBusy || closePending || undefined}
-          className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+          className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           data-project-brief-clear="true"
           onClick={() => void clearBrief()}
           type="button"
@@ -549,7 +549,7 @@ export function AgentProjectBriefEditor({
           <label className="text-[11px] text-secondary">
             <span className="font-medium text-primary">Outcome</span>
             <Select
-              className="mt-1 min-h-11 w-full"
+              className="mt-1 min-h-7 w-full [@media(pointer:coarse)]:min-h-11"
               label="Project decision verdict"
               disabled={decisionBusy || closePending}
               onChange={(next) => {
@@ -569,7 +569,7 @@ export function AgentProjectBriefEditor({
             </span>
             <input
               aria-label="Project decision note"
-              className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-muted"
+              className="focus-ring mt-1 h-7 w-full rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-11"
               disabled={decisionBusy || closePending}
               maxLength={MAX_PROJECT_DECISION_NOTE_CHARS}
               onChange={(event) => {
@@ -582,7 +582,7 @@ export function AgentProjectBriefEditor({
           <button
             aria-disabled={!decisionNote.trim() || decisionBusy || closePending}
             className={
-              'btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center justify-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover ' +
+              'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 ' +
               (!decisionNote.trim() || decisionBusy || closePending ? 'cursor-not-allowed opacity-50' : '')
             }
             data-project-decision-record="true"
@@ -598,7 +598,7 @@ export function AgentProjectBriefEditor({
           <button
             aria-busy={closePending}
             aria-disabled={closePending || draftBusy || decisionBusy || editedDraftUnsaveable}
-            className={`${close.className ?? 'btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover'} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+            className={`${close.className ?? 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11'} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             onClick={() => void closeBrief()}
             type="button"
           >

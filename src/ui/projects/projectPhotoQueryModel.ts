@@ -13,9 +13,15 @@ export type ProjectPhotoShape = 'any' | 'square' | 'wide' | 'tall';
  * `fixed` is the person's own resolution; it is not a Keep and is never counted as kept. `left-alone` is not a resolved
  * state (such a photo resolves to `none`): it keeps the photos the person took out of the look, by id, from the set the
  * caller passes. `usual-choice` likewise keeps, by id, the photos a remembered choice was used on (the caller passes that
- * set in the same place); it is never saved with the grid's view.
+ * set in the same place); it is never saved with the grid's view. `changed-since-export` is also ephemeral and keeps, by
+ * id, the photos changed or added since the last export from the `changedIds` set the caller passes.
  */
-export type ProjectPhotoLookStateFilter = 'any' | ProjectPhotoResolvedLookState | 'left-alone' | 'usual-choice';
+export type ProjectPhotoLookStateFilter =
+  | 'any'
+  | ProjectPhotoResolvedLookState
+  | 'left-alone'
+  | 'usual-choice'
+  | 'changed-since-export';
 
 /** Camera values are prefixed so a camera named “Unknown” stays distinct from missing metadata. */
 export interface ProjectPhotoQuery extends ProjectSourceCriteria {
@@ -113,13 +119,15 @@ function matchesShape(ref: LibraryDocumentRef, shape: ProjectPhotoShape): boolea
 }
 
 function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: string,
-  bounds: ReturnType<typeof dateBounds>, lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>): boolean {
+  bounds: ReturnType<typeof dateBounds>, lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
+  changedIds?: ReadonlySet<string>): boolean {
   if (bounds.error !== null) return false;
   if (!matchesProjectSource(ref, query)) return false;
   if (!matchesSize(ref, query.size)) return false;
   if (!matchesShape(ref, query.shape)) return false;
-  // Without the set nothing is known to be left alone, so the filter shows no photo, never every photo.
-  if (query.lookState === 'left-alone' || query.lookState === 'usual-choice') { if (!leftAlone?.has(ref.id)) return false; }
+  // Without the set nothing is known to belong to it, so the filter shows no photo, never every photo.
+  if (query.lookState === 'changed-since-export') { if (!changedIds?.has(ref.id)) return false; }
+  else if (query.lookState === 'left-alone' || query.lookState === 'usual-choice') { if (!leftAlone?.has(ref.id)) return false; }
   else if (query.lookState !== 'any' && (lookStates?.get(ref.id) ?? 'none') !== query.lookState) return false;
   if (title && !photoMatchesText(ref, title)) return false;
   const flag = documentFlag(ref);
@@ -144,16 +152,18 @@ function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: 
 
 /** Presentation-only reference projection; malformed dates refuse the entire scope. */
 export function filterProjectPhotos(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery,
-  lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>): LibraryDocumentRef[] {
+  lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
+  changedIds?: ReadonlySet<string>): LibraryDocumentRef[] {
   const bounds = dateBounds(query);
   const title = query.title.trim().toLocaleLowerCase();
-  return refs.filter(ref => matchesPhoto(ref, query, title, bounds, lookStates, leftAlone));
+  return refs.filter(ref => matchesPhoto(ref, query, title, bounds, lookStates, leftAlone, changedIds));
 }
 
 export function projectPhotoHitNeedsReset(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery, refId: string,
-  lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>): boolean {
+  lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
+  changedIds?: ReadonlySet<string>): boolean {
   const ref = refs.find(entry => entry.id === refId);
-  return ref !== undefined && !matchesPhoto(ref, query, query.title.trim().toLocaleLowerCase(), dateBounds(query), lookStates, leftAlone);
+  return ref !== undefined && !matchesPhoto(ref, query, query.title.trim().toLocaleLowerCase(), dateBounds(query), lookStates, leftAlone, changedIds);
 }
 
 /** Facets use the whole project; a vanished choice remains selectable as an explicit empty scope. */

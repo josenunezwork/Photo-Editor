@@ -27,12 +27,6 @@
  * why it is banned, so comment interiors are blanked (structure-preserving)
  * before any assertion runs. Reimplemented locally on purpose — test files
  * must not import from `scripts/`.
- *
- * This file is deliberately a `.test.ts`: the region-membership scanner
- * (`src/test/agentRunRegionMembership.ts`) walks every NON-test `.ts`/`.tsx`
- * in the extracted Agent Run workspace/topic universe, so a production-
- * suffixed file quoting a component name here would become a phantom "owner"
- * of that mount.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -92,7 +86,7 @@ const surface = (name: string): string => {
  * swipe, fling, long-press, or double-tap.
  */
 const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
-  'agentRun/creative/partner/AskCanvasStatus.tsx': ['onClick='],
+  'agentRun/creative/partner/AskCanvasStatus.tsx': ['onClick=', 'onStop='],
   'agentRun/creative/partner/AskDecisionSlot.tsx': ['onClick='],
   'agentRun/workspace/AgentWorkspaceShell.tsx': ['onClose=', 'onRequestSheetMode='],
   'agentRun/workspace/AgentWorkspacePeekContext.tsx': [],

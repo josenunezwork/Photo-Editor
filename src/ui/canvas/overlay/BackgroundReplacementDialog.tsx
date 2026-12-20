@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 
 import { Check, PaintBucket } from 'lucide-react';
 
@@ -21,6 +21,7 @@ interface Props {
   existingMask: boolean;
   keep: (color: string | null) => boolean;
   close: () => void;
+  onPreviewChange?: (color: string | null) => void;
 }
 
 const DEFAULT_CUSTOM_BACKDROP = '#e8ecf2';
@@ -37,7 +38,7 @@ const TRANSPARENT_SWATCH_STYLE: CSSProperties = {
   backgroundSize: '14px 14px',
 };
 
-export function BackgroundReplacementDialog({ existingMask, keep, close }: Props) {
+export function BackgroundReplacementDialog({ existingMask, keep, close, onPreviewChange }: Props) {
   const [backdrop, setBackdrop] = useState<BackdropMode>('white');
   const [color, setColor] = useState(DEFAULT_CUSTOM_BACKDROP);
   const [error, setError] = useState(false);
@@ -80,6 +81,9 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
   };
 
   const previewColor = backdrop === 'white' ? '#ffffff' : backdrop === 'custom' ? color : null;
+  useEffect(() => {
+    onPreviewChange?.(previewColor);
+  }, [onPreviewChange, previewColor]);
   const previewTitle = backdrop === 'white'
     ? 'White backdrop'
     : backdrop === 'custom'

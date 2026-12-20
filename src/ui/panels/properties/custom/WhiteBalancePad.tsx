@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { Pipette } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
+import { WHITE_BALANCE_PICK_COPY } from '@/lib/color/whiteBalancePick';
 import { isScrubGesture } from '@/lib/shell/scrub';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { Tooltip } from '@/ui/primitives';
 
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { EffectNumberInput, EffectParameterLabel, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
@@ -9,6 +12,13 @@ import { EffectNumberInput, EffectParameterLabel, formatNumber } from '@/ui/pane
 export interface WhiteBalanceValue { temperature: number; tint: number }
 
 export interface WhiteBalanceAxisRange { min: number; max: number; step: number; defaultValue: number }
+
+export interface WhiteBalancePhotoPickerControl {
+  readonly active: boolean;
+  readonly available: boolean;
+  readonly onToggle: () => void;
+  readonly buttonRef?: RefObject<HTMLButtonElement>;
+}
 
 export interface WhiteBalancePadProps {
   temperature: number;
@@ -19,6 +29,8 @@ export interface WhiteBalancePadProps {
   onChange: (value: WhiteBalanceValue) => void;
   /** One drag, one held key or one typed entry opens one gesture, so it is one history entry. */
   createGesture?: EffectGestureFactory<WhiteBalanceValue>;
+  /** Optional photo eyedropper toggle wired by Color Temperature in the Inspector. */
+  photoPicker?: WhiteBalancePhotoPickerControl;
 }
 
 type Axis = 'temperature' | 'tint';
@@ -52,7 +64,7 @@ function fieldColorAt(x: number, y: number): string {
   return `rgb(${channels.join(', ')})`;
 }
 
-const EDGE_LABEL = 'pointer-events-none absolute text-[9px] leading-none text-white opacity-50';
+const EDGE_LABEL = 'pointer-events-none absolute text-[11px] leading-none text-white opacity-75';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -79,7 +91,7 @@ interface DragState {
  * Shift while dragging locks to the dominant axis; Alt drags at a tenth of the speed. The puck carries two
  * focusable sliders, one per axis, so keyboards and screen readers get each value on its own.
  */
-export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange, onChange, createGesture }: WhiteBalancePadProps) {
+export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange, onChange, createGesture, photoPicker }: WhiteBalancePadProps) {
   const reduced = usePrefersReducedMotion();
   const latest = useRef<WhiteBalanceValue>({ temperature, tint });
   latest.current = { temperature, tint };
@@ -306,5 +318,31 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
           onSet={setFromField('tint')} step={tintRange.step} value={tint} />
       </div>
     </div>
+    {photoPicker ? (() => {
+      const unavailableLabel = `${WHITE_BALANCE_PICK_COPY.button} · ${WHITE_BALANCE_PICK_COPY.buttonUnavailable}`;
+      return (
+        <Tooltip content={photoPicker.available ? WHITE_BALANCE_PICK_COPY.button : unavailableLabel} side="top">
+          {/* aria-disabled, not disabled, so keyboard users can focus it and hear why it is unavailable. */}
+          <button
+            ref={photoPicker.buttonRef}
+            type="button"
+            aria-disabled={!photoPicker.available}
+            aria-label={photoPicker.available ? WHITE_BALANCE_PICK_COPY.button : unavailableLabel}
+            aria-pressed={photoPicker.active && photoPicker.available}
+            className={'btn btn-quiet focus-ring mo-press inline-flex h-7 w-full items-center justify-center gap-1.5 rounded px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 '
+              + (!photoPicker.available
+                ? 'cursor-not-allowed bg-button-fill text-secondary opacity-40'
+                : photoPicker.active
+                  ? 'bg-accent-surface text-primary'
+                  : 'bg-button-fill text-primary hover:bg-button-fill-hover')}
+            data-white-balance-picker-toggle="true"
+            onClick={() => { if (photoPicker.available) photoPicker.onToggle(); }}
+          >
+            <Pipette aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>{WHITE_BALANCE_PICK_COPY.button}</span>
+          </button>
+        </Tooltip>
+      );
+    })() : null}
   </div>;
 }

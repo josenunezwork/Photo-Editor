@@ -237,10 +237,10 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
           );
         })}
       </div>
-      <p className="text-[10px] text-muted" data-gradient-hint="">
+      <p className="text-[11px] text-muted" data-gradient-hint="">
         {dragView?.removing ? 'Release to remove this stop' : 'Double-click the ramp to add a stop. Drag a stop away from it to remove it.'}
       </p>
-      <div className={`${ROW_GRID} text-[10px] text-muted`}>
+      <div className={`${ROW_GRID} text-[11px] text-muted`}>
         <span>{gradientStopColumnHeaders.color}</span>
         <span>{gradientStopColumnHeaders.position}</span>
         <span>{gradientStopColumnHeaders.opacity}</span>

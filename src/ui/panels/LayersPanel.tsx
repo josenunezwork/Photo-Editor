@@ -95,6 +95,7 @@ import {
   type LayerColorFilter,
 } from '@/model/Document';
 import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel } from '@/model/Layer';
+import type { SelectionCombineMode } from '@/model/Selection';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
@@ -102,6 +103,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, type SelectOption, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
@@ -2191,10 +2193,17 @@ export function LayersPanel() {
     if (action === 'mask-selection') addLayerMask('selection');
     if (action === 'mask-selection-inverted') addLayerMask('selection-inverted');
     const maskState = useEditorStore.getState();
-    if (action === 'mask-select-replace') void maskState.selectFromActiveLayerMask();
-    if (action === 'mask-select-add') void maskState.selectFromActiveLayerMask('add');
-    if (action === 'mask-select-subtract') void maskState.selectFromActiveLayerMask('subtract');
-    if (action === 'mask-select-intersect') void maskState.selectFromActiveLayerMask('intersect');
+    const reportMaskSelectionResult = (result: Awaited<ReturnType<typeof maskState.selectFromActiveLayerMask>>) => {
+      if (result === 'empty') {
+        actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
+      } else if (result !== 'applied' && result !== 'superseded') {
+        actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+      }
+    };
+    if (action === 'mask-select-replace') void maskState.selectFromActiveLayerMask(undefined, undefined, layer.id).then(reportMaskSelectionResult);
+    if (action === 'mask-select-add') void maskState.selectFromActiveLayerMask('add', undefined, layer.id).then(reportMaskSelectionResult);
+    if (action === 'mask-select-subtract') void maskState.selectFromActiveLayerMask('subtract', undefined, layer.id).then(reportMaskSelectionResult);
+    if (action === 'mask-select-intersect') void maskState.selectFromActiveLayerMask('intersect', undefined, layer.id).then(reportMaskSelectionResult);
     if (action === 'mask-copy') maskState.copyLayerMaskToClipboard(layer.id);
     if (action === 'mask-paste') maskState.pasteLayerMask(layer.id);
     if (action === 'mask-copy-to') openMaskCommand('copyTo', layer.id);
@@ -2302,13 +2311,35 @@ export function LayersPanel() {
     },
     onRenameValueChange: (value: string) => { renameValueRef.current = value; },
     onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); },
-    onSelectPixels: (layer: Layer) => { useMaskViewStore.getState().clear(); activateLayerForAction(layer.id); },
-    onSelectMask: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
-      activateLayerForAction(layer.id);
+    onSelectPixels: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
       if (event.ctrlKey || event.metaKey) {
-        void useEditorStore.getState().selectFromActiveLayerMask(event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace');
+        // A non-raster row resolves to 'no-layer' and says so rather than doing nothing.
+        const combineMode: SelectionCombineMode = event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace';
+        void useEditorStore.getState().alphaToSelection(layer.id, combineMode).then((result) => {
+          if (result === 'empty') {
+            actions?.showToast(MENU_BAR_SELECTION_COPY.alphaEmpty, 'info');
+          } else if (result !== 'applied' && result !== 'superseded') {
+            actions?.showToast(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error');
+          }
+        });
         return;
       }
+      useMaskViewStore.getState().clear();
+      activateLayerForAction(layer.id);
+    },
+    onSelectMask: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
+      if (event.ctrlKey || event.metaKey) {
+        const combineMode: SelectionCombineMode = event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace';
+        void useEditorStore.getState().selectFromActiveLayerMask(combineMode, undefined, layer.id).then((result) => {
+          if (result === 'empty') {
+            actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
+          } else if (result !== 'applied' && result !== 'superseded') {
+            actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+          }
+        });
+        return;
+      }
+      activateLayerForAction(layer.id);
       if (event.altKey && document) useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');
       setActiveEditTarget({ kind: 'mask', layerId: layer.id });
     },
@@ -3166,7 +3197,7 @@ function LayerContextMenuEntries({
           </ContextMenu.ItemIndicator>
           {disabledMeta.reasonLabel ? (
             <span
-              className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[10px] leading-none text-muted"
+              className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted"
               title={disabledMeta.reasonLabel}
             >
               {disabledMeta.reasonLabel}
@@ -3189,7 +3220,7 @@ function LayerContextMenuEntries({
           <span className="flex min-w-0 shrink items-center gap-2">
             {disabledMeta.reasonLabel ? (
               <span
-                className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[10px] leading-none text-muted"
+                className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted"
                 title={disabledMeta.reasonLabel}
               >
                 {disabledMeta.reasonLabel}
@@ -3228,7 +3259,7 @@ interface LayerRowHandlers {
   onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onRenameValueChange: (value: string) => void;
   onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => void;
-  onSelectPixels: (layer: Layer) => void;
+  onSelectPixels: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onSelectMask: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onToggleMaskEnabled: (layer: Layer, button: HTMLButtonElement) => void;
   /** This row's layer only, so the row's own label stays true inside a multi-selection. */
@@ -3452,7 +3483,7 @@ const LayerRow = memo(function LayerRow({
                 )}
                 onClick={(event) => {
                   event.stopPropagation();
-                  handlers.onSelectPixels(layer);
+                  handlers.onSelectPixels(layer, event);
                 }}
                 tabIndex={focusable ? 0 : -1}
                 type="button"

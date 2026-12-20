@@ -3,7 +3,7 @@ import { batchExportUnconfirmedReason, isAdmittedBatchExportReason, PROJECT_EXPO
 import type { BatchExportNamingPlan, BatchExportResume } from '@/lib/library/batchExportNamePlanner';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExportNames';
 import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
-import type { ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
+import type { ProjectBatchRemovalResult, ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
@@ -98,16 +98,99 @@ export function projectExportFailureMessage(
   return batchExportUnconfirmedReason(delivery);
 }
 
+const DEFAULT_REMOVE_BATCH_CHUNK_SIZE = 25;
+
 /** Membership checks are best effort; the native transaction owns final commit evidence. */
 export async function runProjectDocumentBatch(projectId: string, targets: readonly ProjectDocumentTarget[], operation: Exclude<ProjectDocumentBatchOperation, { kind: 'export' }>, ports: {
   current: () => boolean;
   project: () => LibraryProject | undefined;
   mutate: (id: string, guard?: ProjectDocumentRemovalGuard) => Promise<ProjectMutationResult>;
+  mutateBatch?: (ids: readonly string[], guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard>) => Promise<ProjectBatchRemovalResult>;
+  chunkSize?: number;
+  stopped?: () => boolean;
   progress: (done: number) => void;
 }): Promise<ProjectDocumentBatchResult> {
   const outcomes: ProjectDocumentOutcome[] = [];
+  if (operation.kind === 'remove' && ports.mutateBatch) {
+    const chunkSize = Math.max(1, Math.floor(ports.chunkSize ?? DEFAULT_REMOVE_BATCH_CHUNK_SIZE));
+    for (let offset = 0; offset < targets.length; offset += chunkSize) {
+      if (!ports.current() || ports.stopped?.()) break;
+      const chunk = targets.slice(offset, offset + chunkSize);
+      const project = ports.project();
+      if (!project) {
+        outcomes.push({ target: chunk[0]!, status: 'missing' });
+        break;
+      }
+      const byId = new Map(project.documents.map((document) => [document.id, document]));
+      const chunkOutcomes = new Map<string, ProjectDocumentOutcome>();
+      const eligible: ProjectDocumentTarget[] = [];
+      const guards = new Map<string, ProjectDocumentRemovalGuard>();
+      for (const target of chunk) {
+        const ref = byId.get(target.id);
+        if (!ref) {
+          chunkOutcomes.set(target.id, { target, status: 'absent' });
+        } else if (ref.source.kind !== target.sourceKind) {
+          chunkOutcomes.set(target.id, { target, status: 'unconfirmed', reason: COPY.sourceChanged });
+        } else {
+          eligible.push(target);
+          if (target.removalGuard) guards.set(target.id, target.removalGuard);
+        }
+      }
+      let projectMissing = false;
+      if (eligible.length > 0) {
+        try {
+          const result = await ports.mutateBatch(
+            eligible.map((target) => target.id),
+            guards.size > 0 ? guards : undefined,
+          );
+          if (result.status === 'missing') {
+            projectMissing = true;
+            chunkOutcomes.set(eligible[0]!.id, { target: eligible[0]!, status: 'missing' });
+          } else {
+            const removedSet = new Set(result.removedIds);
+            const presentAfter = new Set(result.project.documents.map((document) => document.id));
+            for (const target of eligible) {
+              if (removedSet.has(target.id)) {
+                chunkOutcomes.set(target.id, { target, status: 'changed' });
+              } else {
+                chunkOutcomes.set(target.id, { target, status: !presentAfter.has(target.id) ? 'absent' : 'no-op' });
+              }
+            }
+          }
+        } catch {
+          // A guard or write failure on one photo falls back to per-photo removal for this chunk only.
+          for (const target of eligible) {
+            if (!ports.current() || ports.stopped?.()) break;
+            try {
+              const single = await (target.removalGuard ? ports.mutate(target.id, target.removalGuard) : ports.mutate(target.id));
+              if (single.status === 'missing') {
+                projectMissing = true;
+                chunkOutcomes.set(target.id, { target, status: 'missing' });
+                break;
+              }
+              const present = single.project.documents.some((document) => document.id === target.id);
+              chunkOutcomes.set(target.id, { target, status: single.status === 'no-op' && !present ? 'absent' : single.status });
+            } catch (error) {
+              chunkOutcomes.set(target.id, { target, status: 'unconfirmed', reason: projectDocumentFailureMessage(error) });
+            }
+          }
+        }
+      }
+      for (const target of chunk) {
+        const outcome = chunkOutcomes.get(target.id);
+        if (!outcome) break;
+        outcomes.push(outcome);
+        if (outcome.status === 'missing') break;
+      }
+      ports.progress(outcomes.length);
+      if (projectMissing) break;
+    }
+    for (const target of targets.slice(outcomes.length)) outcomes.push({ target, status: 'not-attempted' });
+    return { projectId, operation, outcomes };
+  }
+
   for (const target of targets) {
-    if (!ports.current()) break;
+    if (!ports.current() || ports.stopped?.()) break;
     const project = ports.project();
     if (!project) { outcomes.push({ target, status: 'missing' }); break; }
     const ref = project.documents.find(document => document.id === target.id);

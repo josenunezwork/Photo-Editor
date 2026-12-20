@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import './colorBalanceTrack.css';
 import {
   HUE_RANGE_LABELS,
@@ -38,8 +38,10 @@ import { RadiusGlyph } from './custom/RadiusGlyph';
 import { SeedControl } from './custom/SeedControl';
 import { SizePairPad, type SizePair } from './custom/SizePairPad';
 import { WaveScope } from './custom/WaveScope';
-import { WhiteBalancePad } from './custom/WhiteBalancePad';
+import { WhiteBalancePad, type WhiteBalanceValue } from './custom/WhiteBalancePad';
 import { isHueRangeSpec, itemSpecs, planCustomControls, type CustomControlItem } from './custom/customControlRegistry';
+import { useCurveInput } from './useCurveInput';
+import { WhiteBalancePhotoPicker } from './WhiteBalancePhotoPicker';
 
 const BALANCE_TRACKS: Readonly<Record<string, string>> = {
   cyanRed: 'linear-gradient(to right, #00dce5, #777777 50%, #f04444)',
@@ -129,7 +131,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
   }
 
   if (spec.kind === 'levels') {
-    return <LevelsWidget createGesture={createGesture(spec.name)} histogram={histogram} levels={isLevelsMap(value) ? value : defaultLevelsMap()} onSet={(levels) => setParam(spec.name, levels)} />;
+    return <LevelsWidget nodeId={node.id} createGesture={createGesture(spec.name)} histogram={histogram} levels={isLevelsMap(value) ? value : defaultLevelsMap()} onSet={(levels) => setParam(spec.name, levels)} />;
   }
 
   if (spec.kind === 'curve') {
@@ -234,7 +236,7 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
 
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-[10px] text-muted">
+      <div className="flex justify-between text-[11px] text-muted">
         <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label}
           scrub={{ min, max, step }} value={entry} />
         <ScrubValue
@@ -390,10 +392,9 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
     }
     case 'whiteBalance': {
       const { temperature, tint } = item;
-      const range = (spec: Scalar) => ({ min: spec.min, max: spec.max, step: spec.step, defaultValue: spec.defaultValue as number });
-      return <WhiteBalancePad createGesture={mapEffectGesture(createGroupGesture!, (pair: { temperature: number; tint: number }) =>
-        ({ [temperature.name]: pair.temperature, [tint.name]: pair.tint }))}
-        onChange={() => undefined} temperature={num(temperature)} temperatureRange={range(temperature)} tint={num(tint)} tintRange={range(tint)} />;
+      return <WhiteBalanceItem createGroupGesture={createGroupGesture!}
+        nodeId={node.type === 'color-temperature' ? node.id : undefined}
+        temperature={temperature} temperatureValue={num(temperature)} tint={tint} tintValue={num(tint)} />;
     }
     case 'mixer': {
       const { cells } = item;
@@ -410,6 +411,73 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
       return <WaveScope amplitude={axis(amplitude)} phase={phase ? num(phase) * 360 : 0} wavelength={axis(wavelength)} />;
     }
   }
+}
+
+function snapWhiteBalanceAxis(value: number, spec: Scalar): number {
+  const stepped = spec.min + Math.round((value - spec.min) / spec.step) * spec.step;
+  return Number(clampFinite(stepped, spec.min, spec.max).toFixed(6));
+}
+
+function WhiteBalanceItem({ createGroupGesture, nodeId, temperature, tint, temperatureValue, tintValue }: {
+  createGroupGesture: ParamGroupGestureFactory;
+  nodeId?: string;
+  temperature: Scalar;
+  tint: Scalar;
+  temperatureValue: number;
+  tintValue: number;
+}) {
+  const input = useCurveInput(nodeId);
+  const [picking, setPicking] = useState(false);
+  const pickerButton = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => { setPicking(false); }, [nodeId]);
+  const pickerAvailable = Boolean(input.sample && input.layer);
+  const wbGesture = useMemo(
+    () => mapEffectGesture(createGroupGesture, (pair: WhiteBalanceValue) =>
+      ({ [temperature.name]: pair.temperature, [tint.name]: pair.tint })),
+    [createGroupGesture, temperature.name, tint.name],
+  );
+  const temperatureRange = useMemo(() => ({ min: temperature.min, max: temperature.max, step: temperature.step, defaultValue: temperature.defaultValue as number }), [temperature]);
+  const tintRange = useMemo(() => ({ min: tint.min, max: tint.max, step: tint.step, defaultValue: tint.defaultValue as number }), [tint]);
+  const closePicker = () => {
+    setPicking(false);
+    pickerButton.current?.focus();
+  };
+  const applyPick = (picked: WhiteBalanceValue) => {
+    const next: WhiteBalanceValue = {
+      temperature: snapWhiteBalanceAxis(picked.temperature, temperature),
+      tint: snapWhiteBalanceAxis(picked.tint, tint),
+    };
+    if (next.temperature === temperatureValue && next.tint === tintValue) return;
+    const handle = wbGesture();
+    if (handle?.preview(next)) handle.commit();
+  };
+
+  return (
+    <>
+      <WhiteBalancePad
+        createGesture={wbGesture}
+        onChange={() => undefined}
+        photoPicker={nodeId ? {
+          active: picking,
+          available: pickerAvailable,
+          buttonRef: pickerButton,
+          onToggle: () => setPicking(value => !value),
+        } : undefined}
+        temperature={temperatureValue}
+        temperatureRange={temperatureRange}
+        tint={tintValue}
+        tintRange={tintRange}
+      />
+      {picking && input.sample && input.layer ? (
+        <WhiteBalancePhotoPicker
+          layer={input.layer}
+          onClose={closePicker}
+          onPick={applyPick}
+          sample={input.sample}
+        />
+      ) : null}
+    </>
+  );
 }
 
 /** The seed lock is held per node for the session (see seedLock), so Reset can keep a locked seed. */

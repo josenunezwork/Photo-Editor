@@ -156,6 +156,7 @@ import {
   CreativeStudioLoadingSurface,
   isolateAgentWorkspaceModalBackground,
   recoveryDialogSurfaceStyle,
+  SERVICE_WORKER_RELOAD_CHECKPOINT_TIMEOUT_MS,
   shouldBlockAutomationIsolationKey,
   shouldRestoreRecoveryReloadFocus,
 } from './AppShell';
@@ -167,7 +168,9 @@ import {
   dispatchAutomationPanelCommand,
 } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { markServiceWorkerUpdateReady, useServiceWorkerUpdateStore } from '@/lib/platform/swUpdate';
+import { registerExportDepartureGuard } from '@/lib/shell/exportDepartureGuard';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { consumeEngineOfferFromLocation } from '@/lib/shell/engineOffer';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
@@ -1408,6 +1411,8 @@ describe('AppShell optional Ask workspace load failure', () => {
 
 describe('AppShell service-worker update notice', () => {
   afterEach(() => {
+    cleanup();
+    canvasActionsMock.value = null;
     useServiceWorkerUpdateStore.setState({
       noticeDismissed: false,
       reload: () => {},
@@ -1415,33 +1420,190 @@ describe('AppShell service-worker update notice', () => {
     });
   });
 
-  it('raises the update as a condition-ending toast with a Reload action, takes no grid row, and raises it once', () => {
-    const showToast = vi.fn();
-    canvasActionsMock.value = { showToast };
-    setViewportWidth(1440);
-    useEditorStore.setState({ hubOpen: false, zenMode: false });
-    render(<AppShell />);
-    expect((document.querySelector('.app-chrome') as HTMLElement).style.gridTemplateRows).not.toContain('var(--editor-notice-h)');
-    const reload = vi.fn();
+  it('raises the update as a condition-ending toast with a Reload action, takes no grid row, and raises it once', async () => {
+    const unregisterWriter = registerRecoveryCheckpointWriter(async () => ({ ok: true, saved: 0, failed: [] }));
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: false });
+      render(<AppShell />);
+      expect((document.querySelector('.app-chrome') as HTMLElement).style.gridTemplateRows).not.toContain('var(--editor-notice-h)');
+      const reload = vi.fn();
 
-    act(() => {
-      markServiceWorkerUpdateReady(reload);
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
+
+      expect(showToast).toHaveBeenCalledTimes(1);
+      const [message, tone, action, , policy] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }, unknown, { ending: unknown }];
+      expect(message).toBe('A new version of GIMPshop Web is available.');
+      expect(tone).toBe('info');
+      expect(policy.ending).toEqual({ kind: 'condition', key: 'service-worker-update' });
+      expect(action.label).toBe('Reload');
+      act(() => {
+        action.run();
+      });
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+
+      act(() => {
+        markServiceWorkerUpdateReady(vi.fn());
+      });
+      expect(showToast).toHaveBeenCalledTimes(1);
+    } finally {
+      unregisterWriter();
+    }
+  });
+
+  it('awaits flushRecoveryCheckpoint before reloading on update', async () => {
+    let resolveFlush = null as ((result: RecoveryCheckpointResult) => void) | null;
+    const flush = vi.fn(() => new Promise<RecoveryCheckpointResult>((resolve) => {
+      resolveFlush = resolve;
+    }));
+    const unregisterWriter = registerRecoveryCheckpointWriter(flush);
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: true });
+      render(<AppShell />);
+      const reload = vi.fn();
+
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
+
+      const [, , action] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }];
+      act(() => {
+        action.run();
+      });
+
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+
+      act(() => {
+        resolveFlush?.({ ok: true, saved: 1, failed: [] });
+      });
+
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      unregisterWriter();
+      useEditorStore.setState({ dirty: false });
+    }
+  });
+
+  it('opens Reload to Update confirmation when recovery checkpoint fails and reloads only on Reload Anyway', async () => {
+    const unregisterWriter = registerRecoveryCheckpointWriter(async () => ({
+      ok: false,
+      saved: 0,
+      failed: ['Poster'],
+    }));
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: true });
+      render(<AppShell />);
+      const reload = vi.fn();
+
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
+
+      const [, , action] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }];
+      act(() => {
+        action.run();
+      });
+
+      const dialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
+      expect(dialog.textContent).toContain('Could not save a recovery copy for “Poster”. Reloading now will discard unsaved edits.');
+      expect(reload).not.toHaveBeenCalled();
+
+      // Clicking Stay closes the dialog without reloading.
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Stay' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Reload to Update?' })).toBeNull());
+      expect(reload).not.toHaveBeenCalled();
+
+      // Triggering Reload again and confirming Reload Anyway performs the reload.
+      act(() => {
+        action.run();
+      });
+      const secondDialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
+      fireEvent.click(within(secondDialog).getByRole('button', { name: 'Reload Anyway' }));
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      unregisterWriter();
+      useEditorStore.setState({ dirty: false });
+    }
+  });
+
+  it('stops the update reload and says so when the recovery copy never finishes writing', async () => {
+    const unregisterWriter = registerRecoveryCheckpointWriter(() => new Promise<RecoveryCheckpointResult>(() => {}));
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: true });
+      render(<AppShell />);
+      const reload = vi.fn();
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
+      const [, , action] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }];
+      vi.useFakeTimers();
+      act(() => {
+        action.run();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SERVICE_WORKER_RELOAD_CHECKPOINT_TIMEOUT_MS);
+      });
+      vi.useRealTimers();
+      const dialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
+      expect(dialog.textContent).toContain('Saving a recovery copy of your open work did not finish.');
+      expect(reload).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Reload Anyway' }));
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      vi.useRealTimers();
+      unregisterWriter();
+      useEditorStore.setState({ dirty: false });
+    }
+  });
+
+  it('routes Reload through guardExportDeparture when an export is running', async () => {
+    const unregisterWriter = registerRecoveryCheckpointWriter(async () => ({ ok: true, saved: 0, failed: [] }));
+    let proceedAfterExportGuard = null as (() => void) | null;
+    const unregisterExportGuard = registerExportDepartureGuard((proceed) => {
+      proceedAfterExportGuard = proceed;
     });
+    try {
+      const showToast = vi.fn();
+      canvasActionsMock.value = { showToast };
+      setViewportWidth(1440);
+      useEditorStore.setState({ hubOpen: false, zenMode: false, dirty: false });
+      render(<AppShell />);
+      const reload = vi.fn();
 
-    expect(showToast).toHaveBeenCalledTimes(1);
-    const [message, tone, action, , policy] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }, unknown, { ending: unknown }];
-    expect(message).toBe('A new version of GIMPshop Web is available.');
-    expect(tone).toBe('info');
-    expect(policy.ending).toEqual({ kind: 'condition', key: 'service-worker-update' });
-    expect(action.label).toBe('Reload');
-    action.run();
-    expect(reload).toHaveBeenCalledTimes(1);
+      act(() => {
+        markServiceWorkerUpdateReady(reload);
+      });
 
-    act(() => {
-      markServiceWorkerUpdateReady(vi.fn());
-    });
-    expect(showToast).toHaveBeenCalledTimes(1);
-    canvasActionsMock.value = null;
+      const [, , action] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }];
+      act(() => {
+        action.run();
+      });
+
+      expect(proceedAfterExportGuard).not.toBeNull();
+      expect(reload).not.toHaveBeenCalled();
+
+      act(() => {
+        proceedAfterExportGuard?.();
+      });
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      unregisterExportGuard();
+      unregisterWriter();
+    }
   });
 });
 

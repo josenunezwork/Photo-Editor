@@ -220,3 +220,101 @@ it('lets a long effect name wrap instead of truncating it', () => {
   expect(name.className).not.toContain('truncate');
   expect(name.className).toContain('break-words');
 });
+
+it('closes the actions menu on outside pointerdown while ignoring portaled focus layers', () => {
+  render(
+    <TooltipProvider>
+      <SelectedEffectToolbar
+        node={{ id: 'effect', type: 'exposure', enabled: true, opacity: 1, params: { exposure: 0 } }}
+        index={0}
+        total={1}
+        filtering={false}
+        hidden={false}
+        known
+        onAction={vi.fn()}
+        onBack={vi.fn()}
+        onReveal={vi.fn()}
+        undoLabel={null}
+        message=""
+        management={createPortal(<div data-gimpshop-focus-layer="true"><button type="button">Review Action</button></div>, document.body)}
+      />
+      <button type="button">Canvas</button>
+    </TooltipProvider>,
+  );
+  const summary = screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions);
+  const details = summary.closest('details')!;
+  fireEvent.click(summary);
+  expect(details.open).toBe(true);
+
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Review Action' }));
+  expect(details.open).toBe(true);
+
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Canvas' }));
+  expect(details.open).toBe(false);
+});
+
+it('closes the actions menu after duplicate, delete, or LUT reset but keeps it open for reorder nudges', () => {
+  const onAction = vi.fn();
+  render(
+    <TooltipProvider>
+      <SelectedEffectToolbar
+        node={{ id: 'effect', type: 'exposure', enabled: true, opacity: 1, params: { exposure: 0 } }}
+        index={1}
+        total={3}
+        filtering={false}
+        hidden={false}
+        known
+        onAction={onAction}
+        onBack={vi.fn()}
+        onReveal={vi.fn()}
+        undoLabel={null}
+        message=""
+      />
+    </TooltipProvider>,
+  );
+  const summary = screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions);
+  const details = summary.closest('details')!;
+
+  fireEvent.click(summary);
+  expect(details.open).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: effectWorkspaceActionLabel('up', 'Exposure') }));
+  expect(onAction).toHaveBeenCalledWith('up');
+  expect(details.open).toBe(true);
+
+  fireEvent.click(screen.getByRole('button', { name: effectWorkspaceActionLabel('duplicate', 'Exposure') }));
+  expect(onAction).toHaveBeenCalledWith('duplicate');
+  expect(details.open).toBe(false);
+
+  fireEvent.click(summary);
+  expect(details.open).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: effectWorkspaceActionLabel('delete', 'Exposure') }));
+  expect(onAction).toHaveBeenCalledWith('delete');
+  expect(details.open).toBe(false);
+
+  cleanup();
+  const onLutAction = vi.fn();
+  render(
+    <TooltipProvider>
+      <SelectedEffectToolbar
+        node={{ id: 'lut', type: '3d-lut', enabled: true, params: { assetId: 'lut-a', digest: 'sha256:a' } }}
+        index={0}
+        total={1}
+        filtering={false}
+        hidden={false}
+        known
+        onAction={onLutAction}
+        onBack={vi.fn()}
+        onReveal={vi.fn()}
+        undoLabel={null}
+        message=""
+      />
+    </TooltipProvider>,
+  );
+  const lutSummary = screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions);
+  const lutDetails = lutSummary.closest('details')!;
+  fireEvent.click(lutSummary);
+  expect(lutDetails.open).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: effectWorkspaceActionLabel('reset', '3D LUT') }));
+  expect(onLutAction).toHaveBeenCalledWith('reset');
+  expect(lutDetails.open).toBe(false);
+});

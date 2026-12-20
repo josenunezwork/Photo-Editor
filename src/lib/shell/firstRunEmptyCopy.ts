@@ -1,6 +1,6 @@
 /** Purpose and next action for the editor's empty panels. */
 export const FIRST_RUN_EMPTY_COPY = Object.freeze({
-  openPhoto: 'Open Photo…',
+  openPhoto: 'Open File…',
   addPhotos: 'Add Photos…',
   addingPhotos: 'Finish adding files before adding more',
   editorStarting: 'Wait for the editor to finish opening',

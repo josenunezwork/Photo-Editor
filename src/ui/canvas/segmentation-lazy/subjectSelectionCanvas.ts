@@ -140,7 +140,8 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     refineFullFromSource: async (source, seed, grid, signal) => {
       const renderer = readRenderer(), document = useEditorStore.getState().document;
       if (signal.aborted || !renderer || document !== source.identity) return null;
-      const result = await renderer.refineSubjectCutoutGpu(withoutSelection(document), seed, grid);
+      const result = await renderer.refineSubjectCutoutGpu(withoutSelection(document), seed, grid, signal);
+      if (signal.aborted) return null;
       markDirty();
       return result;
     },

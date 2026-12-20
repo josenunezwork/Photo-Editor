@@ -6,7 +6,11 @@ import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DO
 import { Ellipsis, ExternalLink, FolderKanban, FolderPlus, ImagePlus, StickyNote, Trash2, X } from 'lucide-react';
 
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { documentTabHasUnsavedWork, useProjectCollectionSaveStore, useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
 import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { APPLY_PROJECT_LOOK_LABEL, APPLY_PROJECT_LOOK_UNSAVED, requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
+import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -118,6 +122,10 @@ export function ProjectPanel() {
 
   const actions = useCanvasActions();
   const activeDocument = useEditorStore((state) => state.document);
+  const editorDirty = useEditorStore((state) => state.dirty);
+  const activeTabId = useDocumentTabsStore((state) => state.activeTabId);
+  const savedProjectTabIds = useSavedProjectTabIds();
+  useProjectCollectionSaveStore((state) => state.epoch);
 
   const creation = useProjectCreationWorkflow('dock');
   const rename = useProjectRenameWorkflow('dock');
@@ -215,6 +223,14 @@ export function ProjectPanel() {
   // project's row. Reading the module-scoped Map here is safe: every code path
   // that mutates it (open) also toggles `working`, forcing a re-render.
   const activeLink = useProjectDocumentLinkStore(() => activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined);
+  const activeLinkedProject = activeLink
+    ? projects.find((project) => project.id === activeLink.projectId
+      && project.documents.some((candidate) => candidate.id === activeLink.refId && candidate.source.kind !== 'placeholder'))
+    : undefined;
+  const activeSavedLook = useProjectSavedLookLabel(activeLinkedProject?.id ?? null);
+  const unsavedInProject = Boolean(activeDocument)
+    && !(activeTabId !== null && savedProjectTabIds.has(activeTabId))
+    && documentTabHasUnsavedWork({ dirty: editorDirty, session: { document: activeDocument } }, allProjects);
 
   const confirmDelete = async () => {
     if (!deleteTarget) {
@@ -433,6 +449,31 @@ export function ProjectPanel() {
           if (!working && opener) versionSave.begin(project, linkedRef, opener);
         },
       });
+      if (activeLinkedProject?.id === project.id && activeSavedLook) {
+        const disabledReason = working
+          ? PROJECT_BUSY_REFUSAL
+          : stale
+            ? PROJECT_LINKED_COPY.stalePhoto
+            : unsavedInProject
+              ? APPLY_PROJECT_LOOK_UNSAVED
+              : undefined;
+        items.push({
+          label: APPLY_PROJECT_LOOK_LABEL,
+          disabled: working || stale || unsavedInProject,
+          disabledReason,
+          managesFocusOnClose: true,
+          onSelect: () => {
+            if (working || stale || unsavedInProject) return;
+            const target = {
+              section: 'projects' as const,
+              projectId: project.id,
+              onApplied: () => requestProjectMethods(project.id, { targetPhotoIds: [linkedRef.id] }),
+            };
+            if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub(target);
+            else openProjectHub(target);
+          },
+        });
+      }
     }
     items.push({
       label: PROJECT_BATCH_EXPORT_COPY.label(project.name),

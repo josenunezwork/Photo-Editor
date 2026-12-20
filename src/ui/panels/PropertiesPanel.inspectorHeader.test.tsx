@@ -122,4 +122,15 @@ describe('selected adjustment', () => {
     renderInspector();
     expect(document.body.textContent).toContain('Solo: preview this adjustment alone · Esc to undo');
   });
+
+  it('keeps rendered Inspector adjustment controls at or above the 11px type scale floor', () => {
+    act(() => {
+      useEditorStore.getState().newDocument(40, 30, 'transparent');
+      useEditorStore.getState().addEffectToActiveLayer('exposure');
+    });
+    renderInspector();
+    const toolbar = document.querySelector('[data-selected-effect-toolbar]')!;
+    expect(toolbar.innerHTML).not.toMatch(/text-\[(8|9|10)px\]/);
+    expect(document.body.innerHTML).not.toMatch(/text-\[(8|9|10)px\]/);
+  });
 });

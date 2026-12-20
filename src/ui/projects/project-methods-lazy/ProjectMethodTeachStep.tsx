@@ -843,7 +843,7 @@ function ProjectMethodTeachStepBody({
         >
           <button
             aria-pressed={example.positive}
-            className={`focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
               example.positive ? positiveSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
             }`}
             disabled={editingLocked}
@@ -866,7 +866,7 @@ function ProjectMethodTeachStepBody({
           </button>
           <button
             aria-pressed={!example.positive}
-            className={`focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
               !example.positive ? negativeSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
             }`}
             disabled={editingLocked}
@@ -1214,7 +1214,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.stepNameLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40"
+                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
                 disabled={working}
                 maxLength={60}
                 onChange={event => { setConsentedRecipient(null); setStepName(event.currentTarget.value); }}
@@ -1225,7 +1225,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.sentenceLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40"
+                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
                 disabled={working}
                 maxLength={160}
                 onChange={event => { setConsentedRecipient(null); setSentence(event.currentTarget.value); }}

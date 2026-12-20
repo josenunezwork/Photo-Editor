@@ -1,5 +1,6 @@
 import { generalImageEngineProblemResetAt, type GeneralImageEngineProblem, type GeneralImageEngineProblemTool } from '@/lib/automation/generalImage/engineProblem';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { arrowText } from '@/lib/shell/copyFormat';
 // engineProblem.ts is a small leaf and platformHost is already in the shell; nothing of the request panel is imported,
 // so Ask's Send card can read these words without pulling the panel's modules into Ask's chunk.
 
@@ -19,7 +20,7 @@ export function engineProblemToolCommand(tool: GeneralImageEngineProblemTool | u
 }
 
 /** The desktop app's own labels (preferencesCopy, accountsCopy, desktopEngineStart), so the words point at real controls. */
-const ACCOUNTS = 'Preferences › Accounts…';
+const ACCOUNTS = arrowText('Preferences', 'Accounts…');
 const RESTART = 'choose Restart Engine';
 
 /** Whether this window is the desktop app, which has its own Accounts (sign-ins, keys) and a Restart Engine button. */

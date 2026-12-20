@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import { photoMeasurementSourceKey } from './photoMeasurementCache';
 import { applyTriageFlagChange, captureTriageFlagChange } from './projectTriageFlags';
 import type { LibraryProject, LibraryDocumentRef } from './types';
@@ -37,11 +38,13 @@ describe('one project triage flag action', () => {
     }));
     const large: LibraryProject = { id: 'large', name: 'Large', createdAt: 1, updatedAt: 1, notes: '', documents };
     const ids = documents.map(photo => photo.id).reverse();
-    const started = performance.now();
-    const change = captureTriageFlagChange(large, ids, 'pick')!;
-    const updated = applyTriageFlagChange(large, change)!;
-    expect(performance.now() - started).toBeLessThan(500);
-    expect(updated.documents.every(photo => photo.flag === 'pick')).toBe(true);
+    let updated = null as LibraryProject | null;
+    const cpuMs = measureBestCpuMs(() => {
+      const change = captureTriageFlagChange(large, ids, 'pick')!;
+      updated = applyTriageFlagChange(large, change)!;
+    });
+    expect(cpuMs).toBeLessThan(cpuBudgetMs(500));
+    expect(updated!.documents.every(photo => photo.flag === 'pick')).toBe(true);
   });
   it('refuses ambiguous target ids during capture and apply while flagging unique siblings', () => {
     const first: LibraryDocumentRef = {

@@ -213,14 +213,14 @@ describe('a several-preset ZIP stopped before it is saved leaves one stopped rec
 });
 
 describe('everything else records exactly what main records', () => {
-  it('a completed three-preset ZIP: one receipt per preset and the delivered photos, never the stopped receipt', async () => {
+  it('a completed three-preset ZIP: one aggregate receipt and the delivered photos, never the stopped receipt', async () => {
     const reached = countStoppedArchiveReceipts();
     mockConversion();
     await exportWith({ kind: 'zip' }, { current: () => true }, runs);
     expect(downloads.names).toEqual(['Catalogue.zip']);
     const receipt = { projectId: project.id, projectCreatedAt: 7, total: 3, requested: 3, failed: 0, unrequested: 0,
       delivery: 'zip', outcome: 'completed', id: 'string', at: 'number' };
-    expect(recorded()).toEqual({ receipts: [receipt, receipt, receipt], heads: ['p0', 'p1', 'p2'] });
+    expect(recorded()).toEqual({ receipts: [receipt], heads: ['p0', 'p1', 'p2'] });
     expect(reached.calls()).toBe(0);
   });
 
@@ -232,14 +232,14 @@ describe('everything else records exactly what main records', () => {
     expect(reached.calls()).toBe(0);
   });
 
-  it('a stopped three-preset folder export records per preset, as main does', async () => {
+  it('a stopped three-preset folder export emits one aggregate stopped receipt and leaves delivery heads empty', async () => {
     const reached = countStoppedArchiveReceipts();
     const folder = memoryDirectory();
     await exportStoppedAt({ kind: 'folder', directory: folder.handle }, firstPhotoOf(3), runs);
     expect(recorded().receipts.map(receipt => [receipt.delivery, receipt.outcome, receipt.requested])).toEqual([
-      ['folder', 'stopped', 0], ['folder', 'completed', 3], ['folder', 'completed', 3],
+      ['folder', 'stopped', 0],
     ]);
-    expect(recorded().heads).toEqual(['p0', 'p1', 'p2']);
+    expect(recorded().heads).toEqual([]);
     expect(reached.calls()).toBe(0);
   });
 

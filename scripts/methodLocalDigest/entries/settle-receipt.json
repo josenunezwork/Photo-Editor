@@ -1,14 +1,14 @@
 {
-  "base": "1e506778cc8f765de100f02d6d881f122eebbc56b2978f0c2e457ba070674501",
-  "accepted": "8e694b6a02ec9a9dacf70dc5064bc1539bd15ca043b7132b7ae8aa3087c79c79",
+  "base": "c90b90ab9afec20668051280365205e526d3c7bd1533b2a9f695e77ab3c17bbe",
+  "accepted": "7b614e12f7589b750eb3fc6b35f2f14234dc941ec78772406bfa7cc268aaf7e8",
   "declarations": [
     {
-      "lane": "mb-b-w3-offmain",
+      "lane": "mb-b-w5-looks",
       "files": [
-        "src/lib/library/projectPhotoPrep.worker.ts"
+        "src/lib/automation/project/jobs/projectMethodKeep.ts"
       ],
       "kind": "equivalent",
-      "reason": "Enables returning the optional 320 px UI grid thumbnail (renderThumbnailFromRgba) for folder-linked sources during idle prep alongside handle sources; preparation witness, measurements, brandSummary, sampleSubjects, and mattes are unchanged so no saved Look can produce different output or holds."
+      "reason": "Export-only change: exported existing private helper savedLookOnlyRenamed for reuse by ProjectMethodsDialog and projectMethodCoverage without changing any saved-Look output, holds, or Keep runtime logic."
     }
   ],
   "legacyIdentity": []

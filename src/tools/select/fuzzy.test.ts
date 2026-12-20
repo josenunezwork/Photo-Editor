@@ -516,6 +516,118 @@ describe('selectByColor — explicit reference colour', () => {
   });
 });
 
+describe('transparency contract (GIMP_ALGORITHMS.md §5.1)', () => {
+  const CLEAR: RGBA = [0, 0, 0, 0];
+  const CLEAR_WHITE: RGBA = [255, 255, 255, 0];
+  const DARK_OPAQUE: RGBA = [5, 5, 5, 255];
+  const NON_ALPHA_CRITERIA = ['composite', 'red', 'green', 'blue', 'hue', 'saturation', 'value'] as const;
+
+  it('does not flood from transparent (0,0,0,0) into opaque black (0,0,0,255)', () => {
+    const buf = makeBuffer([
+      [CLEAR, CLEAR_WHITE, BLACK, DARK_OPAQUE],
+      [CLEAR, CLEAR, BLACK, DARK_OPAQUE],
+    ]);
+
+    for (const criterion of NON_ALPHA_CRITERIA) {
+      const flood = fuzzySelect(buf, 0, 0, {
+        threshold: 15,
+        criterion,
+        antialias: false,
+        diagonal: false,
+      });
+
+      expect(at(flood, 0, 0), `${criterion}: transparent seed`).toBe(1);
+      expect(at(flood, 1, 0), `${criterion}: adjacent transparent pixel with different RGB`).toBe(1);
+      expect(at(flood, 2, 0), `${criterion}: opaque black must stay excluded`).toBe(0);
+      expect(at(flood, 3, 0), `${criterion}: dark opaque must stay excluded`).toBe(0);
+      expect(flood.bounds).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+
+      const byColor = selectByColor(buf, 0, {
+        threshold: 15,
+        criterion,
+        antialias: false,
+      });
+      expect(at(byColor, 0, 0), `${criterion} byColor: transparent seed`).toBe(1);
+      expect(at(byColor, 1, 0), `${criterion} byColor: transparent pixel`).toBe(1);
+      expect(at(byColor, 2, 0), `${criterion} byColor: opaque black excluded`).toBe(0);
+    }
+  });
+
+  it('does not flood from opaque dark (5,5,5,255) into transparent (0,0,0,0)', () => {
+    const buf = makeBuffer([
+      [CLEAR, DARK_OPAQUE, BLACK, CLEAR],
+      [CLEAR, DARK_OPAQUE, BLACK, CLEAR],
+    ]);
+
+    for (const criterion of NON_ALPHA_CRITERIA) {
+      const flood = fuzzySelect(buf, 1, 0, {
+        threshold: 15,
+        criterion,
+        antialias: false,
+        diagonal: false,
+      });
+
+      expect(at(flood, 1, 0), `${criterion}: dark opaque seed`).toBe(1);
+      expect(at(flood, 2, 0), `${criterion}: adjacent opaque black`).toBe(1);
+      expect(at(flood, 0, 0), `${criterion}: transparent left must stay excluded`).toBe(0);
+      expect(at(flood, 3, 0), `${criterion}: transparent right must stay excluded`).toBe(0);
+      expect(flood.bounds).toEqual({ x: 1, y: 0, w: 2, h: 2 });
+    }
+  });
+
+  it('excludes transparent (0,0,0,0) when selectByColor uses explicit { r: 0, g: 0, b: 0 }', () => {
+    const buf = makeBuffer([
+      [CLEAR, BLACK, DARK_OPAQUE, CLEAR_WHITE],
+    ]);
+
+    for (const criterion of NON_ALPHA_CRITERIA) {
+      const sel = selectByColor(buf, { r: 0, g: 0, b: 0 }, {
+        threshold: 15,
+        criterion,
+        antialias: false,
+      });
+      expect(at(sel, 0, 0), `${criterion}: transparent (0,0,0,0) excluded`).toBe(0);
+      expect(at(sel, 3, 0), `${criterion}: transparent white excluded`).toBe(0);
+      expect(at(sel, 1, 0), `${criterion}: opaque black included`).toBe(1);
+      expect(at(sel, 2, 0), `${criterion}: dark opaque included`).toBe(1);
+      expect(sel.bounds).toEqual({ x: 1, y: 0, w: 2, h: 1 });
+    }
+
+    // Even at maximum threshold, an opaque reference must never grab alpha === 0 pixels.
+    const maxThr = selectByColor(buf, { r: 0, g: 0, b: 0 }, {
+      threshold: 255,
+      criterion: 'composite',
+      antialias: true,
+    });
+    expect(at(maxThr, 0, 0)).toBe(0);
+    expect(at(maxThr, 3, 0)).toBe(0);
+    expect(at(maxThr, 1, 0)).toBe(1);
+  });
+
+  it('keeps opaque alpha === 255 images bit-identical across contiguous and global modes', () => {
+    const buf = makeBuffer([
+      [[10, 20, 30, 255], [18, 25, 35, 255], [200, 100, 50, 255]],
+      [[12, 22, 32, 255], [150, 150, 150, 255], [10, 20, 30, 255]],
+    ]);
+    const flood = fuzzySelect(buf, 0, 0, {
+      threshold: 10,
+      criterion: 'composite',
+      antialias: true,
+      diagonal: false,
+    });
+    const byColor = selectByColor(buf, 0, {
+      threshold: 10,
+      criterion: 'composite',
+      antialias: true,
+    });
+
+    expect(Array.from(flood.data)).toEqual([1, 1, 0, 1, 0, 0]);
+    expect(flood.bounds).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+    expect(Array.from(byColor.data)).toEqual([1, 1, 0, 1, 0, 1]);
+    expect(byColor.bounds).toEqual({ x: 0, y: 0, w: 3, h: 2 });
+  });
+});
+
 describe('wand preview computation seam', () => {
   it('resolves merged and active-layer sampling coordinates without editor state', () => {
     expect(wandSamplePoint(true, { x: 7.9, y: 4.2 }, { x: 1.4, y: 9.8 })).toEqual({

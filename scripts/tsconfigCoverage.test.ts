@@ -72,6 +72,7 @@ describe('TypeScript composite project split coverage', () => {
     const appConfigPath = resolve(REPO_ROOT, 'tsconfig.app.json');
     expect(testsAutomation.projectReferences?.map(ref => ref.path)).toEqual([appConfigPath]);
     expect(testsApp.projectReferences?.map(ref => ref.path)).toEqual([appConfigPath]);
+    expect(scripts.projectReferences?.map(ref => ref.path)).toEqual([appConfigPath]);
   });
 
   it('emits composite declarations under node_modules/.cache and wires all three projects into npm run typecheck', () => {

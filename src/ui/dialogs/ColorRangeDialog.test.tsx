@@ -17,10 +17,22 @@ function renderDialog({
   documentName = 'studio-ceramic' as string | null,
   documentWidth = 800 as number | null,
   onSettingsChange = vi.fn(),
+  onShowOverlayChange,
   onSubmit = vi.fn(),
   previewBounds = { x: 0, y: 0, w: 40, h: 30 } as SelectionBounds | null,
   previewReady = false,
   previewSelection = null as Selection | null,
+  showOverlay,
+}: {
+  documentName?: string | null;
+  documentWidth?: number | null;
+  onSettingsChange?: ReturnType<typeof vi.fn>;
+  onShowOverlayChange?: (show: boolean) => void;
+  onSubmit?: ReturnType<typeof vi.fn>;
+  previewBounds?: SelectionBounds | null;
+  previewReady?: boolean;
+  previewSelection?: Selection | null;
+  showOverlay?: boolean;
 } = {}) {
   render(
     <TooltipProvider>
@@ -30,12 +42,14 @@ function renderDialog({
         documentWidth={documentWidth}
         onOpenChange={vi.fn()}
         onSettingsChange={onSettingsChange}
+        onShowOverlayChange={onShowOverlayChange}
         onSubmit={onSubmit}
         open
         previewBounds={previewBounds}
         previewReady={previewReady}
         previewSelection={previewSelection}
         settings={SETTINGS}
+        showOverlay={showOverlay}
       />
     </TooltipProvider>,
   );
@@ -198,6 +212,18 @@ describe('Feel: value bubbles, combine segments, overlay well', () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(dialog.querySelector('[data-color-range-overlay="off"]')).not.toBeNull();
+    expect(onSettingsChange).not.toHaveBeenCalled();
+  });
+
+  it('delegates overlay visibility to controlled props when supplied by the host', () => {
+    const onShowOverlayChange = vi.fn();
+    const { dialog, onSettingsChange } = renderDialog({ showOverlay: false, onShowOverlayChange });
+    const toggle = screen.getByRole('button', { name: 'Selection overlay' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(dialog.querySelector('[data-color-range-overlay="off"]')).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(onShowOverlayChange).toHaveBeenCalledWith(true);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(onSettingsChange).not.toHaveBeenCalled();
   });
 });

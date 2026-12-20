@@ -171,17 +171,19 @@ export function RecentFilesDialog({
             field that fills the frame, the named clear button and the
             coarse-pointer floor, so no height is passed through `className`. */}
         {entries.length > 0 || attempt ? (
-          <SearchInput
-            clearLabel="Clear recent search"
-            countLabel={recentSearch.trim() ? `${filteredEntries.length.toString()}/${entries.length.toString()}` : undefined}
-            countTooltip="Recent files matching your search"
-            inputRef={searchRef}
-            label="Search recent files"
-            onChange={setRecentSearch}
-            onClear={() => setRecentSearch('')}
-            placeholder="Search recent files"
-            value={recentSearch}
-          />
+          <div className={`${fsAccess ? '-mt-4 ' : ''}sticky -top-4 z-10 -mx-4 bg-elevated px-4 pb-3 pt-4`}>
+            <SearchInput
+              clearLabel="Clear recent search"
+              countLabel={recentSearch.trim() ? `${filteredEntries.length.toString()}/${entries.length.toString()}` : undefined}
+              countTooltip="Recent files matching your search"
+              inputRef={searchRef}
+              label="Search recent files"
+              onChange={setRecentSearch}
+              onClear={() => setRecentSearch('')}
+              placeholder="Search recent files"
+              value={recentSearch}
+            />
+          </div>
         ) : null}
         {emptyState ? (
           <RecentFilesEmptyStateView
@@ -200,7 +202,7 @@ export function RecentFilesDialog({
           />
         ) : (
           <ul
-            className="max-h-[280px] overflow-y-auto divide-y divide-hairline rounded-floating bg-control-fill"
+            className="divide-y divide-hairline rounded-floating bg-control-fill"
             data-recent-files-list="true"
           >
             {reviewEntries.map((entry) => {

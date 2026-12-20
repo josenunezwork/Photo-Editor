@@ -312,6 +312,8 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly turningOffCapabilityId?: string | null;
   /** What this project's stopped runs hold and could free; the storage-full group offers it first. */
   readonly storageRelease?: ProjectMethodStorageReleaseOffer;
+  /** Bumped after storage changes (such as freeing stopped runs) so an open storage report refreshes. */
+  readonly storageReportRefreshKey?: string | number;
 }
 
 /** A sized Free… offer. Freeing deletes stored results, so it is only ever a person's click on this exact size. */
@@ -391,6 +393,7 @@ export function ProjectMethodNeedCheckGroups({
   enabledCapabilityIds,
   turningOffCapabilityId = null,
   storageRelease,
+  storageReportRefreshKey,
 }: ProjectMethodNeedCheckGroupsProps) {
   const groupId = useId();
   const contextNotes = useProjectContextNotes(project.id, jobId);
@@ -1279,7 +1282,7 @@ export function ProjectMethodNeedCheckGroups({
             </summary>
             <div className="grid gap-2 pt-1">
               <p className="pl-5 text-[13px] text-secondary">{group.fix}</p>
-              {group.kind === 'storage-full' ? <ProjectMethodStorageReportDetails /> : null}
+              {group.kind === 'storage-full' ? <ProjectMethodStorageReportDetails refreshKey={storageReportRefreshKey} /> : null}
               {isMarginTextGroup ? (
                 <div className="grid gap-2" data-project-method-margin-marks-review="true">
                   {currentMarginScan?.failed ? (

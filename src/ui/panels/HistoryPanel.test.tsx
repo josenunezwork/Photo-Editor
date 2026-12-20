@@ -1635,4 +1635,27 @@ describe('History reads short at dock width (P2-14)', () => {
     expect(document.activeElement?.getAttribute('data-history-index')).toBe('0');
     localStorage.clear();
   });
+
+  it('renders timeline and bookmarks without nested overflow-y-auto or fixed max-h caps', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'Scroll Check'));
+    addHistoryCommands(3);
+
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
+    expect(timeline.className).not.toContain('overflow-y-auto');
+    expect(timeline.className).not.toContain('max-h-');
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    const field = screen.getByLabelText('History bookmark name');
+    await user.clear(field);
+    await user.type(field, 'Checkpoint');
+    await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
+
+    const bookmarks = screen.getByRole('list', { name: 'Named history bookmarks' });
+    expect(bookmarks.className).not.toContain('overflow-y-auto');
+    expect(bookmarks.className).not.toContain('max-h-');
+    localStorage.clear();
+  });
 });

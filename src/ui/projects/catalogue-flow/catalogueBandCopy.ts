@@ -46,6 +46,7 @@ export const CATALOGUE_BAND_COPY = {
   exportLongEdge: (px: number) => `${px.toString()} px long edge`,
   exportSquare: (px: number) => `${px.toString()} px square`,
   exportSummary: (format: string, size: string, zip: boolean) => `${format}, ${size}${zip ? ', as a ZIP' : ''}`,
+  exportPresetsSummary: (count: number) => `${count.toString()} presets, as a ZIP`,
   /** The export scope name when held or need-a-check photos stay out of a one-click export. */
   exportFinishedScope: 'Finished photos',
   exportNowLabel: (button: string, summary: string) => `${button}: ${summary}`,
@@ -59,6 +60,9 @@ export const CATALOGUE_BAND_COPY = {
   lastExport: (when: string, summary: string) => `Last export · ${when} · ${summary}`,
   /** Beside the last-export line: opens the list of files that export wrote, kept on this device. */
   showFiles: 'Show Files',
+  /** Beside the changed-since-export line: narrows the project grid to those photos, or returns to all photos. */
+  showChanged: 'Show Changed',
+  showAll: 'Show All',
   upToDate: 'Every photo is in the last export',
   /** The same words Review's own button uses, so one action has one name. */
   keepAllReady: (count: number) => `Keep All Ready (${count})`,

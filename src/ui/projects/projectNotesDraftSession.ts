@@ -1,4 +1,5 @@
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
+import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 
@@ -22,6 +23,42 @@ type Entry = {
 const SAVE_DELAY_MS = 600;
 const entries = new Map<string, Entry>();
 const listeners = new Map<string, Set<() => void>>();
+let unregisterUnloadGuard: (() => void) | null = null;
+
+function onPageHide(): void {
+  for (const [projectId, entry] of [...entries]) {
+    if (entry.snapshot.status === 'queued') {
+      flushProjectNotesDraft(projectId);
+    }
+  }
+}
+
+// A draft for a project that no longer exists can never be saved or retried, so it must not hold the prompt.
+function hasUnsavedDraftForExistingProject(): boolean {
+  if (entries.size === 0) return false;
+  const projects = useLibraryStore.getState().projects;
+  for (const projectId of entries.keys()) {
+    if (projects.some((project) => project.id === projectId)) return true;
+  }
+  return false;
+}
+
+function syncUnloadLifecycle(): void {
+  if (entries.size > 0) {
+    if (unregisterUnloadGuard === null) {
+      unregisterUnloadGuard = registerUnloadGuard(hasUnsavedDraftForExistingProject);
+      if (typeof window !== 'undefined') {
+        window.addEventListener('pagehide', onPageHide);
+      }
+    }
+  } else if (unregisterUnloadGuard !== null) {
+    unregisterUnloadGuard();
+    unregisterUnloadGuard = null;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', onPageHide);
+    }
+  }
+}
 
 function publish(projectId: string): void {
   listeners.get(projectId)?.forEach((listener) => listener());
@@ -77,6 +114,7 @@ function startSave(projectId: string, entry: Entry): void {
       return;
     }
     entries.delete(projectId);
+    syncUnloadLifecycle();
     publish(projectId);
   })();
 }
@@ -113,6 +151,7 @@ export function editProjectNotesDraft(
       reportFailure,
     };
     entries.set(projectId, entry);
+    syncUnloadLifecycle();
     publish(projectId);
   } else {
     entry.save = save;
@@ -157,5 +196,6 @@ export function discardProjectNotesDraft(projectId: string): void {
   if (!entry) return;
   clearTimer(entry);
   entries.delete(projectId);
+  syncUnloadLifecycle();
   publish(projectId);
 }

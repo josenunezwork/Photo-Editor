@@ -74,3 +74,24 @@ it('undoes local box and font changes without losing the ordered content splices
   expect(redoTextDraft(undoTextDraft(changed)).current).toBe(changed.current);
   expect(changed.splices).toEqual([]);
 });
+
+it('updates Bold, Italic, Align, and Font locally with fontWeight synced and skips no-op patches', () => {
+  const initial = createTextDraftSession({ ...createTextContent(200, 100), content: 'Sale' }, { start: 4, end: 4, direction: 'forward' });
+  const styled = updateTextDraftLayout(initial, {
+    align: 'center',
+    bold: false,
+    fontFamily: 'Georgia, "Times New Roman", serif',
+    italic: true,
+  });
+  expect(styled.current.currentText).toMatchObject({
+    align: 'center',
+    bold: false,
+    fontFamily: 'Georgia, "Times New Roman", serif',
+    fontWeight: 400,
+    italic: true,
+  });
+  expect(styled.past).toHaveLength(1);
+  // Repeating the same patch must not push a duplicate undo frame.
+  expect(updateTextDraftLayout(styled, { bold: false, italic: true, align: 'center' })).toBe(styled);
+  expect(undoTextDraft(styled).current).toBe(initial.current);
+});

@@ -91,4 +91,34 @@ describe('CatalogueBand: export where the work ends', () => {
     render(<CatalogueBand model={catalogueStage({ ...base, waiting: live })} details={{}} quickExport={quick} handlers={handlers()} />);
     expect(document.querySelector('[data-catalogue-band-quick-export]')).toBeNull();
   });
+
+  it('offers Show Changed on changed-since-export and toggles to Show All when active', () => {
+    const onToggle = vi.fn();
+    const changedModel = catalogueStage({ ...base, delivery: { ...current, changed: 2 } });
+    const view = render(
+      <CatalogueBand model={changedModel} details={{}} quickExport={{ ...quick, count: 2 }}
+        showChanged={{ active: false, onToggle }} handlers={handlers()} />,
+    );
+    const showChangedBtn = screen.getByRole('button', { name: COPY.showChanged });
+    expect(showChangedBtn.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(showChangedBtn);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      <CatalogueBand model={changedModel} details={{}} quickExport={{ ...quick, count: 2 }}
+        showChanged={{ active: true, onToggle }} handlers={handlers()} />,
+    );
+    const showAllBtn = screen.getByRole('button', { name: COPY.showAll });
+    expect(showAllBtn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(showAllBtn);
+    expect(onToggle).toHaveBeenCalledTimes(2);
+
+    // Hidden on other stages (such as delivered / up to date).
+    view.rerender(
+      <CatalogueBand model={catalogueStage({ ...base, delivery: current })} details={{}} quickExport={quick}
+        showChanged={{ active: false, onToggle }} handlers={handlers()} />,
+    );
+    expect(screen.queryByRole('button', { name: COPY.showChanged })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.showAll })).toBeNull();
+  });
 });

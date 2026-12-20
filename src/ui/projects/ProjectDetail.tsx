@@ -1,5 +1,6 @@
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
 import { publishedAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
+import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
@@ -113,6 +114,7 @@ import { getProjectSyncBackend, refreshCachedProjectFromStorage, useLibraryStore
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
+import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -213,11 +215,11 @@ import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow
 import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { handRenameFocus, ProjectRenameOutcome } from './ProjectRenameDialog';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
-import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
+import { projectBandExportRun, useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
 import { ProjectBatchExportStatus, projectBatchExportStatusShown } from './ProjectBatchExportStatus';
 import { PROJECT_DELIVERY_LEDGER_COPY } from './projectDeliveryLedgerCopy';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
-import { PROJECT_BATCH_EXPORT_COPY, projectBatchExportUnconfirmedDetail } from './projectBatchExportCopy';
+import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
@@ -239,7 +241,7 @@ import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { getProjectVersionInspectionRequest, subscribeProjectVersionInspectionRequest, consumeProjectVersionInspectionRequest } from './projectVersionInspectionRequest';
 import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
-import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
+import { removeRejectedDocumentsInBatches, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
@@ -570,7 +572,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
+  const removeDocumentsFromProject = useLibraryStore((state) => state.removeDocumentsFromProject);
   const culling = useLibraryStore((state) => state.cullRequest !== null);
+  const cullExitAction = useLibraryStore((state) => state.cullExitAction);
   const openCull = useLibraryStore((state) => state.openCull);
   const closeCull = useLibraryStore((state) => state.closeCull);
   const [cullTooltipOpen, setCullTooltipOpen] = useState(false);
@@ -637,6 +641,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (request.repeatGoal) {
         setMethodReviewVisit(visit => visit + 1);
         setMethodsOpen({ reviewJobId: null, repeatGoal: request.repeatGoal });
+      } else if (request.targetPhotoIds?.length) {
+        setMethodReviewVisit(visit => visit + 1);
+        setMethodsOpen({ reviewJobId: null, targetPhotoIds: request.targetPhotoIds });
       } else openMethods();
     };
     openRequestedMethods();
@@ -811,7 +818,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const current = [...lookScope.leftAloneIds].filter(id => inProject.has(id) && (photoResolvedStates.get(id) ?? 'none') === 'none');
     return current.length === lookScope.leftAloneIds.size ? lookScope.leftAloneIds : new Set(current);
   }, [lookScope.leftAloneIds, project.documents, photoResolvedStates]);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds);
+  const exportableProjectDocuments = useMemo(
+    () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
+    [project.documents, docSort],
+  );
+  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
+  const changedPhotoIds = useMemo(() => new Set((delivery?.changed ?? []).map(ref => ref.id)), [delivery?.changed]);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds, changedPhotoIds);
+  const showingChanged = photoQuery.query.lookState === 'changed-since-export';
+  useEffect(() => {
+    if (showingChanged && changedPhotoIds.size === 0) photoQuery.change({ lookState: 'any' });
+  }, [showingChanged, changedPhotoIds.size, photoQuery]);
   const showingUsualChoice = photoQuery.query.lookState === 'usual-choice';
   useEffect(() => {
     // The narrowed grid ends with its set: nothing left to show, or the person chose another look filter.
@@ -826,6 +843,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (showingLeftAlone && lookScope.known && leftAloneIds.size === 0) photoQuery.change({ lookState: 'any' });
   }, [showingLeftAlone, lookScope.known, leftAloneIds, photoQuery]);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
+  const [rejectRemovalProgress, setRejectRemovalProgress] = useState<{ done: number; total: number; stopping: boolean } | null>(null);
+  const [rejectRemovalError, setRejectRemovalError] = useState<string | null>(null);
+  const rejectRemovalStopRef = useRef(false);
+  const removeRejectsCancelRef = useRef<HTMLButtonElement>(null);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
   // The owner reserves picker/scan/drop preparation before its first await.
@@ -1200,6 +1221,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [canStartPrep, project.id, project.createdAt]);
 
   const revealGridPhoto = grid.revealPhoto;
+  const photoQueryChangeRef = useRef(photoQuery.change);
+  photoQueryChangeRef.current = photoQuery.change;
+  useEffect(() => {
+    if (culling || !cullExitAction || cullExitAction.projectId !== project.id) return;
+    useLibraryStore.getState().clearCullExitAction();
+    if (cullExitAction.kind === 'filter-flag') {
+      photoQueryChangeRef.current({ flag: cullExitAction.flag });
+    } else if (cullExitAction.kind === 'reveal') {
+      revealGridPhoto(cullExitAction.photoId, 'center');
+    }
+  }, [cullExitAction, culling, project.id, revealGridPhoto]);
   const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
@@ -1337,7 +1369,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds, changedPhotoIds)) {
       scrollToHit();
       return undefined;
     }
@@ -1857,24 +1889,44 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reviewSelectedExport(refs, undefined, undefined, photoQueryBatchExportLabel(photoQuery.query));
   };
 
-  // Remove every reject-flagged document in sequence so snapshot cleanup runs
-  // per ref. The confirmation remains open while this runs; failures are
-  // aggregated so a partial result can be reviewed and retried safely.
+  // Remove every reject-flagged document in batched IDB chunks (25 per
+  // transaction) so large cleanups finish quickly with live progress and Stop.
   const confirmRemoveRejects = async () => {
+    if (rejectRemovalProgress !== null) return;
     const request = selection.reserveWork();
-    if (!request) throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.busy);
+    if (!request) {
+      setRejectRemovalError(PROJECT_DOCUMENT_SELECTION_COPY.busy);
+      return;
+    }
     const projectId = project.id;
     const targets = [...rejectDocuments];
-    let projectMissing = false;
+    rejectRemovalStopRef.current = false;
+    setRejectRemovalError(null);
+    setRejectRemovalProgress({ done: 0, total: targets.length, stopping: false });
     try {
-      const result = await removeRejectedDocumentsSequentially(targets, async documentId => {
-        if (projectMissing || !request.current()) throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.stopped);
-        const outcome = await removeDocumentFromProject(projectId, documentId);
-        if (outcome.status === 'missing') projectMissing = true;
-        if (outcome.status !== 'changed') throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.removalUnconfirmed);
+      const result = await removeRejectedDocumentsInBatches(targets, {
+        removeChunk: (ids) => removeDocumentsFromProject(projectId, ids, { chunkSize: ids.length }),
+        removeSingle: (id) => removeDocumentFromProject(projectId, id),
+        onProgress: (done, total) => {
+          if (request.current()) {
+            setRejectRemovalProgress((current) => current ? { ...current, done, total } : null);
+          }
+        },
+        shouldStop: () => rejectRemovalStopRef.current || !request.current(),
       });
-      if (request.current()) setRejectRemovalResult(result);
-    } finally { request.finish(); }
+      if (request.current()) {
+        setRemoveRejectsOpen(false);
+        setRejectRemovalResult(result);
+      }
+    } catch {
+      if (request.current()) {
+        setRejectRemovalError(PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed);
+      }
+    } finally {
+      setRejectRemovalProgress(null);
+      rejectRemovalStopRef.current = false;
+      request.finish();
+    }
   };
 
   const captureSelectedDocuments = () => {
@@ -2084,10 +2136,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
-  const exportableProjectDocuments = useMemo(
-    () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
-    [project.documents, docSort],
-  );
   /** `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. */
   const beginProjectExportReview = (changed?: readonly LibraryDocumentRef[]) => {
     if (!actions || documentWorkRef.current || exportableProjectDocuments.length === 0) return;
@@ -2120,6 +2168,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       scopeOptions,
       // A photo the person fixed by hand counts as finished in the dialog's unfinished count.
       ...(exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
+      ...(delivery?.writtenNames?.size ? { lastExportedNames: delivery.writtenNames } : {}),
     });
   };
   const retryResult = selection.result;
@@ -2495,6 +2544,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const filterActive = photoQuery.active;
   const canPickFolder = supportsDirectoryPicker() || getPlatformHost().folders !== null;
   const ingestBusy = ingestPhase !== null;
+  useEffect(() => (ingestBusy ? registerUnloadGuard(() => true) : undefined), [ingestBusy]);
   const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(project, waitingInputs, !ingestBusy);
   const cullWaiting = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);
   const hasPhotos = project.documents.length > 0;
@@ -2591,12 +2641,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
     say: message => { toastForAskEngine.current?.(message, 'error'); },
   }) : undefined, [project.id]);
-  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
   // Show Files beside the last export: the record's files with each photo's name now.
   const exportFiles = useMemo(() => delivery?.record ? { last: delivery.record, documents: project.documents } : null,
     [delivery?.record, project.documents]);
   const exportView = batchExport.view;
-  const exportPending = exportView !== null && (exportView.phase === 'running' || exportView.phase === 'stopping');
   const exportDetailsElsewhere = selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
     && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'));
   // A finished export or backup says what it saved on the page itself, with Show in Finder on desktop.
@@ -2706,19 +2754,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       stopTitle: ingestPhase === 'preparing' ? PROJECT_INGEST_PREPARING_STOP_TOOLTIP : PROJECT_INGEST_STOP_TOOLTIP,
     } : importStatus?.landing ? { label: importStatus.landing, stopping: false } : null,
     importResult: importStatus ? { needsLook: importStatus.needsLook } : null,
-    exportRun: !exportView && exportResultInBand ? { pending: false, stopping: false, label: '', problem: false } : exportView ? {
-      pending: exportPending,
-      stopping: exportView.phase === 'stopping',
-      label: exportPending
-        ? exportView.phase === 'stopping' ? PROJECT_BATCH_EXPORT_COPY.stoppingLine(exportView.processed, exportView.total)
-          : PROJECT_BATCH_EXPORT_COPY.runningLine(exportView.processed, exportView.total, exportView.pace, exportView.current?.title)
-        : exportView.phase === 'unconfirmed' ? projectBatchExportUnconfirmedDetail(exportView.delivery)
-          : exportView.firstFailure
-            ? `${PROJECT_BATCH_EXPORT_COPY.result(exportView.requested, exportView.failed, exportView.unrequested)} ${exportView.firstFailure}`
-            : PROJECT_BATCH_EXPORT_COPY.result(exportView.requested, exportView.failed, exportView.unrequested),
-      problem: !exportPending && !(exportView.phase === 'completed' && exportView.failed === 0 && exportView.unrequested === 0),
-      ...(exportCanRetryRemaining ? { canRetryRemaining: true } : {}),
-    } : null,
+    exportRun: projectBandExportRun(exportView, selection.result, exportResultInBand, exportCanRetryRemaining),
     waiting,
     secondaryWaiting: waiting ? secondaryWaiting : null,
     cullWaiting,
@@ -2847,7 +2883,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
-    summary: quickExportCode.catalogueExportSummary(quickExportCode.catalogueExportSettings(), quickExportDocuments.length),
+    summary: quickExportCode.catalogueExportSummary(
+      quickExportCode.catalogueExportSettings(),
+      quickExportDocuments.length,
+      quickExportCode.catalogueExportPresets(project.id),
+    ),
     withoutLook: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
     // Only a plain Export of photos with no edits sends "originals"; Export Changed sends photos changed by definition.
     asOriginals: quickExportKind === 'export'
@@ -2863,6 +2903,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // The dialog names photos with unsaved edits and waits for the look ledger; one click never skips either.
     if (photoLookSnapshot.status !== 'ready' || quickExportDocuments.some(ref => unsaved.has(ref.id))) { openDialog(); return; }
     const review = quickExportCode.catalogueQuickExport({
+      projectId: project.id,
       documents: quickExportDocuments,
       namingUniverse: exportableProjectDocuments,
       projectName: project.name,
@@ -2871,6 +2912,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           quickExportRejects?.rejectsLeftOut ?? 0)],
       lookStates: photoLookStates,
       fixKinds: photoFixKinds,
+      ...(kind === 'export-changed' && delivery?.writtenNames?.size ? { lastExportedNames: delivery.writtenNames } : {}),
     });
     if (!selection.isCurrentView()) return;
     // No review: the remembered name template needs a value one click cannot fill; the dialog says which.
@@ -3094,7 +3136,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           if (selection.result?.operation.kind === 'export') retryRemainingExport();
           else selection.retry();
         }}
-        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
+        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} onStop={selection.stopRemoval}
         onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
         notice={selection.markNotice} onUndoFocusLost={selection.focusPhotos}
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
@@ -3195,7 +3237,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-label={refusedProjectControlName(`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`, working ? PROJECT_BUSY_REFUSAL : null)}
                   aria-pressed={filled}
-                  className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                  className="btn btn-ghost focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                   data-project-doc-rating-star={star.toString()}
                   aria-disabled={working || undefined}
                   onClick={event => { if (!working) tileCull.rate(ref.id, star, event); }}
@@ -3213,7 +3255,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               <button
                 aria-label={refusedProjectControlName(`Flag ${ref.title}: ${flag ?? 'none'}`, working ? PROJECT_BUSY_REFUSAL : null)}
                 className={
-                  'focus-ring ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
+                  'btn btn-ghost focus-ring ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
                   (flag === 'pick'
                     ? 'text-accent hover:text-accent-hover'
                     : flag === 'reject'
@@ -3258,7 +3300,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-label={refusedProjectControlName(`Export ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : null)}
                   aria-disabled={working || undefined}
-                  className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                  className="btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                   data-project-doc-export={ref.id}
                   onClick={() => { if (!working) void handleExportDocument(ref); }}
                   type="button"
@@ -3314,7 +3356,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       Versions
                     </div>
                     {reviewSourceCount > 0 ? <button
-                      className="focus-ring mb-2 min-h-8 [@media(pointer:coarse)]:min-h-11 w-full rounded bg-control-fill px-2 text-left text-[12px] text-primary hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                      className="btn btn-quiet focus-ring mb-2 min-h-8 [@media(pointer:coarse)]:min-h-11 w-full rounded bg-control-fill px-2 text-left text-[12px] text-primary hover:bg-control-fill-hover"
                       data-doc-versions-review={ref.id} aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || undefined}
                       onClick={() => {
                         if (working || versionInspectionBlocked || restoreTarget !== null || !selection.isCurrentView()) return;
@@ -3369,7 +3411,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                     working ? PROJECT_BUSY_REFUSAL : null,
                                   )}
                                   aria-pressed={Boolean(version.pinned)}
-                                  className={`focus-ring inline-flex h-6 w-6 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${
+                                  className={`btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded transition-colors duration-150 ease-pro ${
                                     version.pinned
                                       ? 'bg-accent-surface text-primary hover:bg-accent-surface-strong'
                                       : 'text-secondary hover:bg-control-fill-hover hover:text-primary'
@@ -3391,7 +3433,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                 <button
                                   aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.openVersionCopy(description), working ? PROJECT_BUSY_REFUSAL : null)}
                                   aria-disabled={working || undefined}
-                                  className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                                  className="btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                                   data-doc-version-open={version.id}
                                   onClick={() => { if (!working) void handleOpenVersionCopy(ref, version, description); }}
                                   type="button"
@@ -3402,7 +3444,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                               <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
                                 <button
                                   aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.restoreVersion(description), working ? PROJECT_BUSY_REFUSAL : null)}
-                                  className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                                  className="btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                                   data-doc-version-restore={version.id}
                                   aria-disabled={working || undefined}
                                   onClick={() => { if (!working) beginRestoreVersion(ref, version, description); }}
@@ -3426,7 +3468,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="top">
               <button
                 aria-label={refusedProjectControlName(`Remove ${ref.title} from project`, working ? PROJECT_BUSY_REFUSAL : null)}
-                className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                className="btn btn-ghost focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
                 data-project-doc-remove={ref.id}
                 aria-disabled={working || undefined}
                 onClick={() => { if (!working) beginRemoveOne(ref); }}
@@ -3822,6 +3864,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         below={bandBelow}
         exportFiles={exportFiles}
+        showChanged={changedPhotoIds.size > 0 ? {
+          active: showingChanged,
+          onToggle: () => photoQuery.change({ lookState: showingChanged ? 'any' : 'changed-since-export' }),
+        } : null}
         handlers={{
           onOpenWaiting: openWaitingDestination,
           onDismissNewPhotos: dismissWaitingNewPhotos,
@@ -3948,7 +3994,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-disabled={removeRejectsRefusal !== null || undefined}
                   aria-label={refusedProjectControlName(PROJECT_PHOTO_QUERY_COPY.removeRejectsScope, removeRejectsRefusal)}
-                  className="focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                  className="btn btn-ghost focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-primary [@media(pointer:coarse)]:min-h-11"
                   data-doc-batch-remove-rejects="true"
                   onClick={() => { if (removeRejectsRefusal === null) setRemoveRejectsOpen(true); }}
                   type="button"
@@ -4487,14 +4533,73 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {restoreTarget ? <ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}
         close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}
 
-      <ConfirmDialog
-        body={projectPhotoRemoveRejectsBody(project.name, rejectDocuments.length)}
-        confirmLabel={PROJECT_PHOTO_QUERY_COPY.removeRejects}
-        onConfirm={confirmRemoveRejects}
-        onOpenChange={setRemoveRejectsOpen}
+      <Dialog
+        description={projectPhotoRemoveRejectsBody(project.name, rejectDocuments.length)}
+        descriptionClassName="text-[13px] leading-5 text-secondary"
+        dismissable={false}
+        escapeDismissable={rejectRemovalProgress === null}
+        footer={
+          <div aria-busy={rejectRemovalProgress !== null} className="flex min-w-0 flex-1 items-center justify-end gap-2">
+            {rejectRemovalError ? (
+              <p className="mr-auto rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary" role="alert">
+                {rejectRemovalError}
+              </p>
+            ) : null}
+            {rejectRemovalProgress !== null ? (
+              <button
+                aria-disabled={rejectRemovalProgress.stopping || undefined}
+                className={CONFIRM_CANCEL_BUTTON_CLASS}
+                data-reject-removal-stop="true"
+                onClick={() => {
+                  if (rejectRemovalProgress.stopping) return;
+                  rejectRemovalStopRef.current = true;
+                  setRejectRemovalProgress((current) => current ? { ...current, stopping: true } : null);
+                }}
+                type="button"
+              >
+                {rejectRemovalProgress.stopping ? 'Stopping…' : 'Stop'}
+              </button>
+            ) : (
+              <button
+                className={CONFIRM_CANCEL_BUTTON_CLASS}
+                onClick={() => {
+                  setRejectRemovalError(null);
+                  setRemoveRejectsOpen(false);
+                }}
+                ref={removeRejectsCancelRef}
+                type="button"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              aria-disabled={rejectRemovalProgress !== null}
+              className={CONFIRM_DANGER_BUTTON_CLASS}
+              onClick={() => void confirmRemoveRejects()}
+              type="button"
+            >
+              {rejectRemovalProgress !== null ? 'Removing…' : PROJECT_PHOTO_QUERY_COPY.removeRejects}
+            </button>
+          </div>
+        }
+        initialFocusRef={removeRejectsCancelRef}
+        onOpenChange={(open) => {
+          if (rejectRemovalProgress !== null) return;
+          if (!open) setRejectRemovalError(null);
+          setRemoveRejectsOpen(open);
+        }}
         open={removeRejectsOpen}
+        role="alertdialog"
+        showCloseButton={false}
         title={PROJECT_PHOTO_QUERY_COPY.removeRejects}
-      />
+        tone="danger"
+      >
+        {rejectRemovalProgress !== null ? (
+          <p className="mt-2 text-[12px] tabular-nums text-secondary" data-reject-removal-progress="true" role="status">
+            {PROJECT_DOCUMENT_SELECTION_COPY.progress(rejectRemovalProgress.done, rejectRemovalProgress.total)}
+          </p>
+        ) : null}
+      </Dialog>
 
       {archive.presentation?.kind === 'delivery' && archive.receipt ? (
         <ProjectArchiveResultDialog

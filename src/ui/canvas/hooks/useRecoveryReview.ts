@@ -69,13 +69,14 @@ function startupActionLabel(notice: StartupNotice): string {
   return notice.kind === 'read' && notice.missing.length === 0 ? noticeCopy.restore : noticeCopy.review;
 }
 
-/** The presented startup notice offers Restore or Review and Dismiss. */
+/** The presented startup notice offers Restore or Review, optional single-copy Review, and Dismiss. */
 export interface RecoveryStartupNoticeView {
   kind: StartupNotice['kind'];
   message: string;
   actionLabel: string;
   busy: boolean;
   onRestore: () => void;
+  onReview?: () => void;
   onDismiss: () => void;
 }
 
@@ -588,6 +589,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     actionLabel: startupActionLabel(startupNotice),
     busy: state.phase !== 'ready',
     onRestore: () => controllerRef.current.noticeRestore(),
+    ...(single !== null ? { onReview: () => { void review(); } } : {}),
     onDismiss: dismissNotice,
   } : null;
 

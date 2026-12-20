@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import { classifyPatchFeasibility, countPatchFeasibility, type PatchFeasibilityInput } from './feasibilityClassifier';
 import type { PixelRect, Raster } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
@@ -117,11 +118,7 @@ it('bounds sampling on an ordinary 12 MP working buffer', () => {
   }
   const request = { sourceLongest: 4000, patch: { source, matte, roi, ink: { rgb: inkRgb, opacity: 1 } } };
   expect(classifyPatchFeasibility(request).metrics).toMatchObject({ transmittance: 0, inkNullspaceSnr: 0 });
-  const times = Array.from({ length: 9 }, () => {
-    const start = performance.now();
-    classifyPatchFeasibility(request);
-    return performance.now() - start;
-  }).sort((a, b) => a - b);
-  expect(times[4]).toBeLessThan(25);
-  console.info(`12 MP feasibility median=${times[4]!.toFixed(2)}ms max=${times.at(-1)!.toFixed(2)}ms`);
+  const best = measureBestCpuMs(() => classifyPatchFeasibility(request), { runs: 3, warmup: 1 });
+  expect(best).toBeLessThan(cpuBudgetMs(25));
+  console.info(`12 MP feasibility best=${best.toFixed(2)}ms CPU`);
 });

@@ -1,7 +1,8 @@
 import { RotateCcw } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { BUTTON_DANGER_LARGE, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogPreviewStrip, DialogStatRow } from '@/ui/primitives/dialogParts';
 import { PROJECT_DETAIL_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
@@ -97,12 +98,11 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
       {presentation.view ? <p role="alert">{presentation.view === 'busy' ? COPY.restoreVersionViewBusy : COPY.restoreVersionViewUnavailable}</p> : null}
     </div>
     <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
-      <button aria-disabled={pending} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:opacity-50'}
+      <button aria-disabled={pending} className={DIALOG_CANCEL_BUTTON_CLASS}
         onClick={event => { if (!pending) close(target, event.currentTarget); }} ref={cancel} type="button">
         {review ? COPY.restoreVersionCancel : COPY.restoreVersionClose}
       </button>
-      <button className={'focus-ring rounded border px-3 text-[12px] aria-disabled:opacity-50 ' + DIALOG_ACTION_HEIGHT_CLASS
-        + (review || pending ? ' border-danger bg-danger-action text-white hover:bg-danger-action-hover' : ' border-border bg-input text-secondary hover:bg-hover')}
+      <button className={review || pending ? BUTTON_DANGER_LARGE : BUTTON_SECONDARY_LARGE}
         aria-disabled={pending} onClick={event => {
           if (pending) return;
           if (review) void confirm(event.currentTarget.ownerDocument.activeElement);

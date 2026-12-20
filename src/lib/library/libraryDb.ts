@@ -347,6 +347,16 @@ export type ProjectMutationResult =
   | { status: 'no-op'; project: LibraryProject }
   | { status: 'missing' };
 
+/**
+ * Result of removing a batch of document refs in a single metadata transaction.
+ * `removedIds` lists the exact document ids removed by this transaction so
+ * callers can map per-photo outcomes without re-scanning storage.
+ */
+export type ProjectBatchRemovalResult =
+  | { status: 'changed'; project: LibraryProject; removedIds: readonly string[] }
+  | { status: 'no-op'; project: LibraryProject; removedIds: readonly string[] }
+  | { status: 'missing'; removedIds: readonly string[] };
+
 export interface ProjectSyncConsentV1 {
   readonly id: readonly ['project-sync-consent-v1', string];
   readonly version: 'project-sync-consent-v1';
@@ -2392,6 +2402,16 @@ export async function removeProjectDocumentWithTileIntegrity(
   guard?: ProjectDocumentRemovalGuard,
 ): Promise<ProjectMutationResult> {
   return (await loadLibraryMaintenance()).removeProjectDocumentWithTileIntegrity(projectId, documentId, updatedAt, now, guard);
+}
+
+export async function removeProjectDocumentsWithTileIntegrity(
+  projectId: string,
+  documentIds: readonly string[],
+  updatedAt: number,
+  now = Date.now(),
+  guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
+): Promise<ProjectBatchRemovalResult> {
+  return (await loadLibraryMaintenance()).removeProjectDocumentsWithTileIntegrity(projectId, documentIds, updatedAt, now, guards);
 }
 
 /**

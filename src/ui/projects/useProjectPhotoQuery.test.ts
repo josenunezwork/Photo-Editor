@@ -72,4 +72,18 @@ describe('the left-alone filter', () => {
       vi.useRealTimers();
     }
   });
+
+  it('filters to changedIds on changed-since-export without persisting the ephemeral filter', () => {
+    const documents = [photo('a'), photo('b'), photo('c')];
+    const hook = renderHook(({ changed }) => useProjectPhotoQuery('changed-proj', documents, 'added', undefined, undefined, undefined, changed),
+      { initialProps: { changed: new Set(['b']) as ReadonlySet<string> } });
+    act(() => hook.result.current.change({ lookState: 'changed-since-export' }));
+    expect(hook.result.current.visibleDocuments.map(item => item.id)).toEqual(['b']);
+    hook.rerender({ changed: new Set(['a', 'c']) });
+    expect(hook.result.current.visibleDocuments.map(item => item.id).sort()).toEqual(['a', 'c']);
+    hook.rerender({ changed: new Set() });
+    expect(hook.result.current.visibleDocuments).toEqual([]);
+    hook.unmount();
+    expect(readProjectGridView('changed-proj').query.lookState).toBe('any');
+  });
 });

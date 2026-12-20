@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
+import { getOpDefinition } from '@/engine/ops/registry';
+import { WHITE_BALANCE_PICK_COPY } from '@/lib/color/whiteBalancePick';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { TooltipProvider } from '@/ui/primitives';
+import { ParamControlList } from '@/ui/panels/properties/ParamControl';
+import { useEffectDraftGesture, type EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
 import { WhiteBalancePad, type WhiteBalanceValue } from './WhiteBalancePad';
 
 class PointerEventPolyfill extends MouseEvent {
@@ -40,7 +45,17 @@ function setup(initial: WhiteBalanceValue = { temperature: 0, tint: 0 }) {
 const temperature = () => screen.getByRole('slider', { name: 'Temperature' });
 const tint = () => screen.getByRole('slider', { name: 'Tint' });
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.stubGlobal('PointerEvent', PointerEventPolyfill); });
+afterEach(() => {
+  cleanup();
+  const draft = useEditorStore.getState().effectDraft;
+  if (draft) useEditorStore.getState().cancelEffectParamChange(draft.token);
+  useEditorStore.getState().setResourceBridge(null);
+  useEditorStore.getState().setDocument(null);
+  document.getElementById('canvas-workspace')?.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.stubGlobal('PointerEvent', PointerEventPolyfill);
+});
 
 describe('WhiteBalancePad', () => {
   it('renders two named sliders with value, range and spoken text', () => {
@@ -185,5 +200,139 @@ describe('WhiteBalancePad', () => {
     expect(screen.getByRole('group', { name: 'White balance' }).getAttribute('data-motion')).toBe('full');
     expect(screen.getByTestId('white-balance-puck-layer').className).toContain('transition-transform');
     expect(screen.getByTestId('white-balance-puck-layer').style.transform).toContain('translate(');
+  });
+
+  it('wires the neutral photo picker toggle button only when photoPicker is provided', () => {
+    const onToggle = vi.fn();
+    const { rerender } = render(
+      <TooltipProvider>
+        <WhiteBalancePad onChange={() => {}} temperature={0} temperatureRange={TEMP} tint={0} tintRange={TINT} />
+      </TooltipProvider>,
+    );
+    expect(document.querySelector('[data-white-balance-picker-toggle]')).toBeNull();
+
+    rerender(
+      <TooltipProvider>
+        <WhiteBalancePad
+          onChange={() => {}}
+          photoPicker={{ active: false, available: false, onToggle }}
+          temperature={0}
+          temperatureRange={TEMP}
+          tint={0}
+          tintRange={TINT}
+        />
+      </TooltipProvider>,
+    );
+    const unavailable = document.querySelector<HTMLButtonElement>('[data-white-balance-picker-toggle]')!;
+    expect(unavailable.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(unavailable);
+    expect(onToggle).not.toHaveBeenCalled();
+
+    rerender(
+      <TooltipProvider>
+        <WhiteBalancePad
+          onChange={() => {}}
+          photoPicker={{ active: false, available: true, onToggle }}
+          temperature={0}
+          temperatureRange={TEMP}
+          tint={0}
+          tintRange={TINT}
+        />
+      </TooltipProvider>,
+    );
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-white-balance-picker-toggle]')!);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Color Temperature neutral photo picker', () => {
+  function mountColorTemperature(sampleData: Uint8Array, width = 10, height = 10) {
+    const store = useEditorStore.getState();
+    store.newDocument(40, 30, 'transparent');
+    store.addEffectToActiveLayer('color-temperature');
+    const layerId = useEditorStore.getState().activeLayerId!;
+    const nodeId = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects[0]!.id;
+    store.clearHistory();
+    const capture = vi.fn(() => ({ width, height, data: sampleData }));
+    store.setResourceBridge({ captureCurveInput: capture } as unknown as LayerResourceBridge);
+    store.setViewport({ zoom: 1, panX: 0, panY: 0 });
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    workspace.getBoundingClientRect = () => ({ left: 0, top: 0, width: 40, height: 30, right: 40, bottom: 30, x: 0, y: 0, toJSON: () => ({}) });
+    document.body.append(workspace);
+
+    function Harness() {
+      const current = useEditorStore(state => state.document);
+      const node = current!.layers.find(layer => layer.id === layerId)!.effects.find(effect => effect.id === nodeId)!;
+      const gestures = useEffectDraftGesture(layerId, nodeId);
+      return (
+        <ParamControlList
+          createGesture={gestures.parameter}
+          createGroupGesture={gestures.group}
+          histogram={null}
+          node={node}
+          setParam={(name, value) => useEditorStore.getState().setEffectParam(layerId, nodeId, name, value)}
+          specs={getOpDefinition('color-temperature').params}
+        />
+      );
+    }
+
+    render(<TooltipProvider><Harness /></TooltipProvider>);
+    const params = () => useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects.find(effect => effect.id === nodeId)!.params;
+    const historySize = () => useEditorStore.getState().history.undoStack.length;
+    return { params, historySize, capture };
+  }
+
+  function filledSample(r: number, g: number, b: number, a = 255, width = 10, height = 10): Uint8Array {
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      data[i * 4] = r;
+      data[i * 4 + 1] = g;
+      data[i * 4 + 2] = b;
+      data[i * 4 + 3] = a;
+    }
+    return data;
+  }
+
+  it('sets both temperature and tint in one History entry and reverts both with one Undo', async () => {
+    // Warm-green cast: R=158, G=145, B=117 -> expects negative temperature (cooler) and positive tint (magenta).
+    const h = mountColorTemperature(filledSample(158, 145, 117));
+    const toggle = document.querySelector<HTMLButtonElement>('[data-white-balance-picker-toggle]')!;
+    await waitFor(() => expect(toggle.getAttribute('aria-disabled')).toBe('false'));
+
+    fireEvent.click(toggle);
+    const overlay = screen.getByRole('group', { name: WHITE_BALANCE_PICK_COPY.button });
+    fireEvent.pointerDown(overlay, { pointerId: 3, button: 0, clientX: 20, clientY: 15 });
+
+    expect(screen.queryByRole('group', { name: WHITE_BALANCE_PICK_COPY.button })).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    expect(h.historySize()).toBe(1);
+    expect(Number(h.params().temperature)).toBeLessThan(-0.3);
+    expect(Number(h.params().tint)).toBeGreaterThan(0.2);
+
+    act(() => useEditorStore.getState().undo());
+    expect(h.params().temperature).toBe(0);
+    expect(h.params().tint).toBe(0);
+    expect(h.historySize()).toBe(0);
+  });
+
+  it('refuses clipped spots with plain feedback and zero History, and exits cleanly on Escape', async () => {
+    const h = mountColorTemperature(filledSample(255, 254, 255));
+    const toggle = document.querySelector<HTMLButtonElement>('[data-white-balance-picker-toggle]')!;
+    await waitFor(() => expect(toggle.getAttribute('aria-disabled')).toBe('false'));
+
+    fireEvent.click(toggle);
+    const overlay = screen.getByRole('group', { name: WHITE_BALANCE_PICK_COPY.button });
+    fireEvent.pointerDown(overlay, { pointerId: 4, button: 0, clientX: 20, clientY: 15 });
+
+    expect(screen.getByRole('status').textContent).toBe(WHITE_BALANCE_PICK_COPY.clipped);
+    expect(h.historySize()).toBe(0);
+    expect(h.params().temperature).toBe(0);
+    expect(h.params().tint).toBe(0);
+
+    fireEvent.keyDown(overlay, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: WHITE_BALANCE_PICK_COPY.button })).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    expect(h.historySize()).toBe(0);
   });
 });

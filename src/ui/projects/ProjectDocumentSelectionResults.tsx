@@ -28,7 +28,7 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
   </>;
 }
 
-export function ProjectDocumentSelectionResults({ result, removal, projectName, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose,
+export function ProjectDocumentSelectionResults({ result, removal, projectName, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose, onStop,
   notice = null, onUndo, onUndoFocusLost, exportProjectName = projectName, exportProgressShown = false }: {
   result: ProjectDocumentBatchResult | null;
   removal: { targets: readonly ProjectDocumentTarget[] } | null;
@@ -39,6 +39,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   busy: boolean; retryAvailable: boolean;
   returnFocusFallback: () => HTMLElement | null; isCurrentView: () => boolean;
   onRetry: () => void; onDismiss: () => void; onConfirm: () => Promise<boolean>; onClose: () => void;
+  onStop?: () => void;
   /** What the last Undo did. It is newer than any result still shown, so it takes the result's summary line. */
   notice?: string | null;
   /** Present while the shown rating or flag result can still be undone as one step. */
@@ -62,6 +63,8 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
     if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) projectFocus()?.focus();
     onDismiss();
   };
+  const [stopping, setStopping] = useState(false);
+  if (!busy && stopping) setStopping(false);
   const cancelRemoval = () => {
     confirmedRemoval.current = null;
     onClose();
@@ -169,7 +172,23 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       </details> : null}
       <p aria-live="polite" className="mt-2 text-[11px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : null}</p>
       <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={cancelRemoval} ref={cancel} type="button">{COPY.cancel}</button>
+        {busy && onStop ? (
+          <button
+            aria-disabled={stopping || undefined}
+            className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-60'}
+            data-selection-removal-stop="true"
+            onClick={() => {
+              if (stopping) return;
+              setStopping(true);
+              onStop();
+            }}
+            type="button"
+          >
+            {stopping ? 'Stopping…' : 'Stop'}
+          </button>
+        ) : (
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={cancelRemoval} ref={cancel} type="button">{COPY.cancel}</button>
+        )}
         <button className={'btn btn-solid btn-danger focus-ring-danger mo-press rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white hover:bg-danger-action-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
           disabled={busy || removal?.targets.length === 0} onClick={() => {
             if (!removal || !isCurrentView()) return;

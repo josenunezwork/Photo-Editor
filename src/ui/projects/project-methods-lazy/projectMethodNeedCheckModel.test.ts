@@ -506,6 +506,33 @@ describe('projectMethodNeedCheckModel', () => {
       PROJECT_METHODS_COPY.cardStepPassed('Check contrast'),
     ]);
   });
+
+  it('keeps specific refusal sentences visible on cards and CSV across their Need-a-check groups', () => {
+    const expectedGroups: readonly (readonly [string, string])[] = [
+      ['logo-residual', 'logo-check'],
+      ['split-subject', 'outline-uncertain'],
+      ['implausible-subject-size', 'outline-uncertain'],
+      ['local-object-model-unavailable', 'other-check'],
+      ['local-segmenter-unavailable', 'other-check'],
+      ['subject-evidence-unavailable', 'no-product-found'],
+      ['admitted-matte-required', 'outline-uncertain'],
+      ['comparable-tone-evidence-unavailable', 'tone-check'],
+      ['reference-white-point-unavailable', 'tone-check'],
+      ['reference-tone-cap-exceeded', 'tone-check'],
+      ['stale-source', 'source-changed'],
+      ['invalid-margin-marks', 'other-check'],
+    ];
+    for (const [token, expectedKind] of expectedGroups) {
+      const reason = projectMethodReasonText([token]);
+      expect(reason, token).not.toBe(PROJECT_METHODS_COPY.checkFailed);
+      const row = checkRow(0, token, { reason, failure: { failures: [token] } });
+      expect(classifyNeedCheckRow(row), token).toBe(expectedKind);
+      const groups = groupNeedCheckRows([row]);
+      expect(groups[0]!.kind, token).toBe(expectedKind);
+      expect(needCheckCardDetail(row, groups[0]!, true), token).toBe(reason);
+      expect(formatNeedCheckCsv(groups, new Map(), true), token).toContain(reason);
+    }
+  });
 });
 
 

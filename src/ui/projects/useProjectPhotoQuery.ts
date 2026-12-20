@@ -16,7 +16,9 @@ const QUERY_PERSIST_DEBOUNCE_MS = 150;
 export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder,
   initialQuery?: ProjectPhotoQuery, lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>,
   /** Ids of the photos the person left out of the look; read only by the `left-alone` look filter. */
-  leftAlone?: ReadonlySet<string>) {
+  leftAlone?: ReadonlySet<string>,
+  /** Ids of the photos changed or added since the last export; read only by `changed-since-export`. */
+  changedIds?: ReadonlySet<string>) {
   const initialScope = () => ({ projectId, ...readProjectGridView(projectId),
     ...(initialQuery ? { query: initialQuery, expanded: true } : {}), resetVersion: 0 });
   const [scope, setScope] = useState(initialScope);
@@ -49,7 +51,10 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
     ...current, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, resetVersion: current.resetVersion + 1,
   }), [projectId]);
   const setExpanded = (value: boolean) => setScope(current => current.projectId !== projectId ? current : { ...current, expanded: value });
-  const visibleDocuments = useMemo(() => sortDocuments(filterProjectPhotos(documents, query, lookStates, leftAlone), sort), [documents, leftAlone, lookStates, query, sort]);
+  const visibleDocuments = useMemo(
+    () => sortDocuments(filterProjectPhotos(documents, query, lookStates, leftAlone, changedIds), sort),
+    [changedIds, documents, leftAlone, lookStates, query, sort],
+  );
   const cameraOptions = useMemo(() => projectPhotoCameraOptions(documents, query.camera), [documents, query.camera]);
   const sourceInventory = useMemo(() => projectSourceInventory(documents), [documents]);
   return { query, expanded, change, clear, setExpanded, visibleDocuments, cameraOptions, sourceInventory, titleInputRef, resetVersion: scope.resetVersion,

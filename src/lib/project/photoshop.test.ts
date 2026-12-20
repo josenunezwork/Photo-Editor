@@ -18,12 +18,14 @@ import {
 import {
   PHOTOSHOP_CAPABILITY_REPORT,
   PHOTOSHOP_MIME_TYPE,
+  PhotoshopLimitError,
   createPhotoshopDocument,
   parsePhotoshopBuffer,
   parsePhotoshopFile,
   photoshopCapabilityReport,
   photoshopDownloadName,
   photoshopWarningSummary,
+  readPhotoshopHandleSummary,
   readPhotoshopHeader,
 } from './photoshop';
 
@@ -1717,6 +1719,42 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     expect(parsed.document.name).toBe('big');
     const layer = parsed.document.layers.find((candidate) => candidate.type === 'raster');
     expect(Array.from(parsed.layerAssets[layer!.id]!.data)).toEqual([10, 30, 50, 255, 20, 40, 60, 255]);
-    expect(() => parsePhotoshopBuffer(flatPsd(2, 1, 3, [[1, 2], [3, 4], [5, 6]], true), { maxFileBytes: 20 })).toThrow(/import limit/);
+    expect(() => parsePhotoshopBuffer(flatPsd(2, 1, 3, [[1, 2], [3, 4], [5, 6]], true), { maxFileBytes: 20 })).toThrow(PhotoshopLimitError);
+  });
+
+  it('readPhotoshopHandleSummary rejects oversized files before arrayBuffer() and skips decoding layer pixels', async () => {
+    const arrayBuffer = vi.fn(() => { throw new Error('arrayBuffer should not run'); });
+    const oversized = { arrayBuffer, name: 'giant.psb', size: 600 * 1024 * 1024, type: '' } as unknown as File;
+    await expect(readPhotoshopHandleSummary(oversized)).rejects.toThrow(PhotoshopLimitError);
+    expect(arrayBuffer).not.toHaveBeenCalled();
+
+    // 4×4 composite = 64 RGBA bytes; three 4×4 raster layers + composite = 256 bytes if layers are decoded.
+    // A 128-byte decoded-memory budget allows the composite alone (64 bytes) and rejects full layer decode.
+    const bytes = writePsdUint8Array({
+      width: 4,
+      height: 4,
+      imageData: psdPixels(4, 4, 77),
+      children: [
+        { name: 'Layer 1', top: 0, left: 0, bottom: 4, right: 4, imageData: psdPixels(4, 4, 11) },
+        {
+          name: 'Group',
+          opened: true,
+          children: [
+            { name: 'Layer 2', top: 0, left: 0, bottom: 4, right: 4, imageData: psdPixels(4, 4, 22) },
+            { name: 'Layer 3', top: 0, left: 0, bottom: 4, right: 4, imageData: psdPixels(4, 4, 33) },
+          ],
+        },
+      ],
+    });
+    const file = new File([bytes as Uint8Array<ArrayBuffer>], 'multi.psd', { type: PHOTOSHOP_MIME_TYPE });
+
+    await expect(parsePhotoshopFile(file, { maxDecodedBytes: 128 })).rejects.toThrow(PhotoshopLimitError);
+
+    const summary = await readPhotoshopHandleSummary(file, { maxDecodedBytes: 128 });
+    const full = parsePhotoshopBuffer(bytes);
+    expect(summary.width).toBe(full.header.width);
+    expect(summary.height).toBe(full.header.height);
+    expect(summary.layerCount).toBe(full.document.layers.length);
+    expect(summary.composite).toEqual(full.compositeAsset);
   });
 });

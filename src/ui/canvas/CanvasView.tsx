@@ -1,4 +1,5 @@
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox } from './hooks/useInlineTextBox';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { MaskViewNotice } from './overlay/MaskViewNotice';
@@ -22,6 +23,7 @@ import { installTransientResources, releaseTransientResources, type InstalledTra
 import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel, contentAwareScaleCancelledMessage, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleStaleMessage, contentAwareScaleSuccessMessage } from './contentAwareScaleCopy';
 import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
 import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
+import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from './recoveryDeferredCleanup';
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
@@ -121,6 +123,7 @@ import {
   migrateRecoveryDocumentMetadata,
   recoveryCheckpointIdsForDeparture,
   recoveryCheckpointWitnessFromOffer,
+  recoverySavepointCovers,
   type StoredSession,
   type StoredTiledSession,
 } from '@/lib/platform/sessionRecovery';
@@ -210,14 +213,14 @@ import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
-import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
-import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
   clearHubOpenTransitionFrame,
@@ -237,6 +240,7 @@ import {
 } from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary } from '@/lib/selection/selectionHud';
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import {
   appendActiveNotification,
   conditionNotificationPolicy,
@@ -353,6 +357,7 @@ import {
   createInteractiveEffectPreviewTracker,
   INTERACTIVE_EFFECT_SETTLE_DELAY_MS,
   stepInteractiveEffectPreview,
+  usesUnsettledHoverViewportPreview,
 } from '@/lib/effect/interactiveEffectViewportPreview';
 import {
   isGimpshopProjectFile,
@@ -1118,6 +1123,20 @@ export function canvasPressIsBlockedByDisplay(engineErrorShown: boolean, context
 }
 
 /**
+ * Quick mask aims brushes at the selection, so a layer pixel command (Cut, the
+ * menu fills, red-eye, baked filters) must refuse aloud instead of writing the
+ * layer under the red overlay. Call it before any flush, readback or worker.
+ */
+export function refuseLayerEditDuringQuickMask(
+  quickMaskActive: boolean,
+  showToast: (message: string, tone: 'error' | 'info' | 'success') => void,
+): boolean {
+  if (!quickMaskActive) return false;
+  showToast(QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
+  return true;
+}
+
+/**
  * PERF/F10 — the overlay's idle repaint fence.
  *
  * The overlay rAF loop clears and repaints the whole DPR-scaled 2D canvas on
@@ -1774,6 +1793,7 @@ export function CanvasView() {
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
   const [subjectSelectionPreview, setSubjectSelectionPreview] = useState<Selection | null>(null);
+  const backdropPreviewRef = useRef<{ source: EditorDocument; spec: BackdropReplacementPreviewSpec } | null>(null);
   const displayedOverlayPreview = subjectSelectionPreview ?? overlayPreviewSelection;
   const [historyScrubPreview, setHistoryScrubPreview] = useState<HistoryScrubPreview | null>(null);
   const [annotationPlacementActive, setAnnotationPlacementActive] = useState(false);
@@ -1907,7 +1927,11 @@ export function CanvasView() {
     channelTarget: useEditorStore.getState().channelTarget,
     quickMaskActive: useEditorStore.getState().quickMaskActive,
   });
-  const { setActions: setCanvasActions, publishActionsView: publishCanvasActionsView } = useCanvasActionsRegistry();
+  const {
+    setActions: setCanvasActions,
+    publishActionsView: publishCanvasActionsView,
+    publishInlineTextStyle,
+  } = useCanvasActionsRegistry();
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
   const effectDraft = useEditorStore((state) => state.effectDraft);
@@ -2372,6 +2396,11 @@ export function CanvasView() {
     observer.observe(actions);
     return () => observer.disconnect();
   }, [inlineTextEdit, viewport.zoom]);
+
+  useLayoutEffect(() => {
+    publishInlineTextStyle(inlineTextEdit?.currentText ?? null);
+  }, [inlineTextEdit, publishInlineTextStyle]);
+  useEffect(() => () => publishInlineTextStyle(null), [publishInlineTextStyle]);
 
   useEffect(() => {
     if (compareEffectsPeek) {
@@ -3440,6 +3469,15 @@ export function CanvasView() {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument ? compositor.captureCurveInput(currentDocument, layerId, nodeId) : null;
         },
+        captureCurveInputAsync: async (layerId, nodeId, signal) => {
+          while (!signal?.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
+            await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+          }
+          if (signal?.aborted) return null;
+          const currentDocument = useEditorStore.getState().document;
+          return currentDocument ? compositor.captureCurveInputAsync(currentDocument, layerId, nodeId, signal) : null;
+        },
+        getLayerSourceRevision: (layerId) => compositor.getSourceRevision(layerId),
         captureHistogramAsync: async (layer, signal) => {
           while (!signal?.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
             await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
@@ -3764,13 +3802,55 @@ export function CanvasView() {
             if (latest.compareEffectsPeek && latest.adjustmentBefore?.source === renderDocument) {
               compositor.renderDraftPreview(latest.adjustmentBefore.before, latest.viewport, latest.canvasSize);
             } else if (latest.compareEffectsEnabled || latest.compareEffectsPeek) {
-              resetInteractiveEffectPreview();
-              compositor.renderComparison(
-                renderDocument,
-                latest.viewport,
-                latest.canvasSize,
-                latest.compareEffectsPeek ? 1 : latest.compareEffectsSplit,
-              );
+              const split = latest.compareEffectsPeek ? 1 : latest.compareEffectsSplit;
+              const canPreviewCompare = !historyScrubPreviewRef.current
+                && !layerBlendPreviewRef.current
+                && compositor.shouldUseViewportPreview(renderDocument, latest.viewport, latest.canvasSize);
+              if (latest.compareEffectsPeek) {
+                resetInteractiveEffectPreview();
+                if (canPreviewCompare) {
+                  compositor.renderDraftComparison(renderDocument, latest.viewport, latest.canvasSize, 1);
+                } else {
+                  compositor.renderComparison(renderDocument, latest.viewport, latest.canvasSize, 1);
+                }
+              } else if (usesAdjustmentDragPreview(latest.effectDraft, latest.document, renderDocument)) {
+                resetInteractiveEffectPreview();
+                if (canPreviewCompare) {
+                  compositor.renderDraftComparison(renderDocument, latest.viewport, latest.canvasSize, split);
+                } else {
+                  compositor.renderComparison(renderDocument, latest.viewport, latest.canvasSize, split);
+                }
+              } else if (usesUnsettledHoverViewportPreview(
+                lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null,
+                canPreviewCompare && isCompositeChannelView(latest.channelView),
+              )) {
+                resetInteractiveEffectPreview();
+                compositor.renderDraftComparison(renderDocument, latest.viewport, latest.canvasSize, split);
+              } else {
+                const mode = stepInteractiveEffectPreview(
+                  interactiveEffectTracker,
+                  renderDocument,
+                  canPreviewCompare && isCompositeChannelView(latest.channelView),
+                  (layerId) => compositor.getSourceRevision(layerId),
+                );
+                if (mode === 'draft-preview') {
+                  compositor.renderDraftComparison(renderDocument, latest.viewport, latest.canvasSize, split);
+                  if (interactiveSettleTimer !== null) {
+                    window.clearTimeout(interactiveSettleTimer);
+                  }
+                  interactiveSettleTimer = window.setTimeout(() => {
+                    interactiveSettleTimer = null;
+                    interactiveEffectTracker.settleDue = true;
+                    dirtyRef.current = true;
+                  }, INTERACTIVE_EFFECT_SETTLE_DELAY_MS);
+                } else {
+                  if (interactiveSettleTimer !== null) {
+                    window.clearTimeout(interactiveSettleTimer);
+                    interactiveSettleTimer = null;
+                  }
+                  compositor.renderComparison(renderDocument, latest.viewport, latest.canvasSize, split);
+                }
+              }
             } else {
               // CR3 — remember, before the render, whether THIS tick is the one
               // presenting the speculative frame. A comparison view is excluded
@@ -3800,6 +3880,9 @@ export function CanvasView() {
                   : latest.viewport;
                 if (presenting.presentation.previewAtViewport) compositor.renderDraftPreview(renderDocument, previewViewport, latest.canvasSize);
                 else compositor.render(renderDocument, previewViewport, latest.canvasSize);
+              } else if (backdropPreviewRef.current?.source === renderDocument && isCompositeChannelView(latest.channelView)) {
+                resetInteractiveEffectPreview();
+                compositor.renderBackdropPreview(renderDocument, latest.viewport, latest.canvasSize, backdropPreviewRef.current.spec);
               } else if (usesAdjustmentDragPreview(latest.effectDraft, latest.document, renderDocument)) {
                 // A slider drag already owns the isolated display-pixel renderer; native textures stay full size for release and Undo.
                 resetInteractiveEffectPreview();
@@ -3809,28 +3892,36 @@ export function CanvasView() {
                   && !layerBlendPreviewRef.current
                   && isCompositeChannelView(latest.channelView)
                   && compositor.shouldUseViewportPreview(renderDocument, latest.viewport, latest.canvasSize);
-                const mode = stepInteractiveEffectPreview(
-                  interactiveEffectTracker,
-                  renderDocument,
+                if (usesUnsettledHoverViewportPreview(
+                  lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null,
                   canPreviewEffect,
-                  (layerId) => compositor.getSourceRevision(layerId),
-                );
-                if (mode === 'draft-preview') {
+                )) {
+                  resetInteractiveEffectPreview();
                   compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
-                  if (interactiveSettleTimer !== null) {
-                    window.clearTimeout(interactiveSettleTimer);
-                  }
-                  interactiveSettleTimer = window.setTimeout(() => {
-                    interactiveSettleTimer = null;
-                    interactiveEffectTracker.settleDue = true;
-                    dirtyRef.current = true;
-                  }, INTERACTIVE_EFFECT_SETTLE_DELAY_MS);
                 } else {
-                  if (interactiveSettleTimer !== null) {
-                    window.clearTimeout(interactiveSettleTimer);
-                    interactiveSettleTimer = null;
+                  const mode = stepInteractiveEffectPreview(
+                    interactiveEffectTracker,
+                    renderDocument,
+                    canPreviewEffect,
+                    (layerId) => compositor.getSourceRevision(layerId),
+                  );
+                  if (mode === 'draft-preview') {
+                    compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
+                    if (interactiveSettleTimer !== null) {
+                      window.clearTimeout(interactiveSettleTimer);
+                    }
+                    interactiveSettleTimer = window.setTimeout(() => {
+                      interactiveSettleTimer = null;
+                      interactiveEffectTracker.settleDue = true;
+                      dirtyRef.current = true;
+                    }, INTERACTIVE_EFFECT_SETTLE_DELAY_MS);
+                  } else {
+                    if (interactiveSettleTimer !== null) {
+                      window.clearTimeout(interactiveSettleTimer);
+                      interactiveSettleTimer = null;
+                    }
+                    compositor.render(renderDocument, latest.viewport, latest.canvasSize, resizingLayerId);
                   }
-                  compositor.render(renderDocument, latest.viewport, latest.canvasSize, resizingLayerId);
                 }
               }
               // …and act on it immediately after `render` returns, before this
@@ -5493,13 +5584,13 @@ export function CanvasView() {
       try {
         void Promise.resolve(command.run()).catch(() => {
           showToast(EDITOR_ERROR.newDocumentSetup, 'error', {
-            label: 'Try again',
+            label: 'Try Again',
             run,
           });
         });
       } catch {
         showToast(EDITOR_ERROR.newDocumentSetup, 'error', {
-          label: 'Try again',
+          label: 'Try Again',
           run,
         });
       }
@@ -5837,17 +5928,28 @@ export function CanvasView() {
     readDestination: readProjectSaveDestination,
   });
   autosaveSaveProjectActionRef.current = (tabId?: string) => {
+    // Write straight to the opened `.gimpshop` file handle or download a `.gimpshop` file,
+    // bypassing IndexedDB Library storage when browser storage itself is unavailable or failing.
     if (tabId && tabId !== activeDocumentTabIdRef.current && documentTabsRef.current.some((tab) => tab.id === tabId)) {
       void (async () => {
         await switchDocumentTab(tabId);
         if (activeDocumentTabIdRef.current === tabId) {
-          await saveCurrentDocumentRef.current?.();
+          await projectSaveFeedback.save();
         }
       })();
       return;
     }
-    void saveCurrentDocumentRef.current?.();
+    void projectSaveFeedback.save();
   };
+  const deferredRecoveryCleanupRef = useRef(createRecoveryDeferredCleanup());
+  const runDeferredRecoveryCleanup = useCallback((entry: DeferredRecoveryCleanupEntry) => {
+    void clearRecoveryCheckpointAfterCompletedAction(
+      entry.tabId,
+      cleanupRecoveryCheckpoint,
+      (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
+      entry.witness,
+    );
+  }, [showToast]);
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is
@@ -5859,7 +5961,8 @@ export function CanvasView() {
     // A lost, degraded or half-restored context holds no pixels that belong to
     // the live documents: it must never overwrite the stored recovery copy or
     // the raw checkpoint a later restore resumes from. Checked behind every await.
-    const captureStillAllowed = (): boolean => contextAutosaveStillAllowed({
+    // A live Mask Properties drag ends when the session is captured, so autosave waits for it.
+    const captureStillAllowed = (): boolean => !hasActiveMaskPropertiesDraft() && contextAutosaveStillAllowed({
       compositorLive: !!compositor && compositor === compositorRef.current && !compositor.isContextLost(),
       halted: renderHaltedRef.current || contextRestorePendingRef.current,
       tabTransitionActive: tabTransitionRef.current,
@@ -5897,7 +6000,7 @@ export function CanvasView() {
       // and does not move at all during a stroke.
       const captureStillCurrent = () => {
         const store = useEditorStore.getState();
-        return contextCheckpointCaptureStillCurrent(captureBasis, {
+        return !hasActiveMaskPropertiesDraft() && contextCheckpointCaptureStillCurrent(captureBasis, {
           signature: resourceCheckpointSignature(documentTabsRef.current),
           pagedSignature: compositor.resources.pagedResourceSignature(),
           activeTabId: activeDocumentTabIdRef.current,
@@ -5971,14 +6074,17 @@ export function CanvasView() {
     // only from the context and tab list this run started from.
     if (!captureStillAllowed()) return refused();
     let releaseResourceVisit: (() => void) | undefined;
+    const savedTabIds: string[] = [];
     const result = await writeRecoveryCheckpointTabs(
       () => { syncLiveDocumentTab(activeDocumentTabIdRef.current); return documentTabsRef.current; },
-      (id) => id === activeDocumentTabIdRef.current
+      // During a live mask drag the tab still holds the last committed session; capturing would end the drag.
+      (id) => id === activeDocumentTabIdRef.current && !hasActiveMaskPropertiesDraft()
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
       {
         ...checkpointPixels(compositor),
         onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', showToast); },
+        onTabSaved: (tabId) => { savedTabIds.push(tabId); },
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
             const paging = await import('./hooks/documentTabPaging');
@@ -5998,10 +6104,32 @@ export function CanvasView() {
         },
       },
     );
+    if (savedTabIds.length > 0 && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost()) {
+      deferredRecoveryCleanupRef.current.drainTabs(savedTabIds, runDeferredRecoveryCleanup);
+    }
     return { ...result, ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, runDeferredRecoveryCleanup, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
+
+  useEffect(() => {
+    const reconcile = () => {
+      const tabs = useDocumentTabsStore.getState().tabs;
+      deferredRecoveryCleanupRef.current.reconcileTabs(tabs, (tabId) => {
+        const doc = (activeDocumentTabIdRef.current === tabId
+          ? useEditorStore.getState().document
+          : tabs.find((tab) => tab.id === tabId)?.session?.document) ?? null;
+        const savedSelections = doc ? useEditorStore.getState().savedSelectionsForDocument(doc.id) : undefined;
+        return recoverySavepointCovers(tabId, doc, savedSelections);
+      }, runDeferredRecoveryCleanup);
+    };
+    const unsubscribeTabs = useDocumentTabsStore.subscribe(reconcile);
+    const unsubscribeLibrarySave = useProjectCollectionSaveStore.subscribe(reconcile);
+    return () => {
+      unsubscribeTabs();
+      unsubscribeLibrarySave();
+    };
+  }, [activeDocumentTabIdRef, runDeferredRecoveryCleanup]);
 
   const restoreTiledSession = useCallback(async (offered: StoredTiledSession, transitionToken?: DocumentTransitionToken) => {
     const compositor = compositorRef.current;
@@ -6177,6 +6305,7 @@ export function CanvasView() {
       if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
       let keepCheckpoint = false;
+      let restoredTabId = null as string | null;
       const opened = await runAsNewDocumentTab(session.name, async (transitionToken) => {
         if (isTiledRecoverySession(session)) {
           ({ keepCheckpoint } = await restoreTiledSession(session, transitionToken));
@@ -6191,18 +6320,21 @@ export function CanvasView() {
             transitionToken,
           });
         }
-      }, { allowSessionByteCeiling: true, origin: { kind: 'recovered', name: session.name } });
+      }, {
+        allowSessionByteCeiling: true,
+        origin: { kind: 'recovered', name: session.name },
+        onPermanentPublication: (publication) => { restoredTabId = publication.tabId; },
+      });
 
       if (opened) {
         recoverySuccessObserverRef.current?.(session);
         // The new tab cannot hold a mask that was not read, so the checkpoint is still its only copy.
-        if (cleanupWitness && !keepCheckpoint) {
-          void clearRecoveryCheckpointAfterCompletedAction(
-            session.tabId ?? 'current',
-            cleanupRecoveryCheckpoint,
-            (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
-            cleanupWitness,
-          );
+        // Keep the old checkpoint until the restored tab writes its own (or is explicitly saved or closed).
+        if (cleanupWitness && !keepCheckpoint && restoredTabId) {
+          deferredRecoveryCleanupRef.current.enqueue(restoredTabId, {
+            tabId: session.tabId ?? 'current',
+            witness: cleanupWitness,
+          });
         }
       }
       return opened ? 'restored' : 'unconfirmed';
@@ -6243,6 +6375,7 @@ export function CanvasView() {
           || pinchRef.current !== null
           || sourceDocumentEditIsActive()
           || hasPendingRasterCommit()
+          || hasActiveMaskPropertiesDraft()
           || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
       });
       if (deferMs > 0) {
@@ -7076,6 +7209,9 @@ export function CanvasView() {
   }, [canvasSize.height, canvasSize.width, document, setViewport, showToast]);
 
   const cutPixelsToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {
+    if (refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+      return;
+    }
     flushPendingRasterCommit();
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -7347,6 +7483,9 @@ export function CanvasView() {
       const layer = activeRasterLayer(currentDocument);
       const revisionBefore = currentDocument?.revision ?? null;
 
+      if (!options?.mutationAuthority && refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+        return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
+      }
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
         showToast(messages.noLayer, 'error');
         return canvasActionNoOp(messages.noLayer, revisionBefore);
@@ -8003,6 +8142,9 @@ export function CanvasView() {
     const document = initial.document;
     const layer = activeRasterLayer(document);
     const bridge = initial.resourceBridge;
+    if (refuseLayerEditDuringQuickMask(initial.quickMaskActive, showToast)) {
+      return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, document?.revision ?? null);
+    }
     if (!compositor || !document || !layer || !bridge || !bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked
       || !bridge.applyImageRegion || !document.selection) {
       showToast('Select an unlocked raster layer and make a selection around the eye first.', 'info');
@@ -8114,6 +8256,9 @@ export function CanvasView() {
       const copyLayerChecked = resourceBridge?.copyLayerChecked;
       const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
 
+      if (!options?.mutationAuthority && refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+        return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
+      }
       if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
         showToast(noLayerMsg, 'error');
         return canvasActionNoOp(noLayerMsg, revisionBefore);
@@ -8510,6 +8655,9 @@ export function CanvasView() {
     const copyLayerChecked = resourceBridge?.copyLayerChecked;
     const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
 
+    if (!options?.mutationAuthority && refuseLayerEditDuringQuickMask(useEditorStore.getState().quickMaskActive, showToast)) {
+      return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
+    }
     if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
       const reason = 'Select an unlocked raster layer to match.';
       showToast(reason, 'error');
@@ -9583,11 +9731,13 @@ export function CanvasView() {
     beginWandBusyOverlay, setSubjectSelectionPreview);
   const { select: selectSubject } = subjectSelection;
   const [backdropReview, setBackdropReview] = useState<{
-    source: EditorDocument; bridge: LayerResourceBridge; selection: Selection | null; existingMask: boolean;
+    source: EditorDocument; bridge: LayerResourceBridge; layerId: string; selection: Selection | null; existingMask: boolean;
   } | null>(null);
   const closeBackdropReview = useCallback(() => {
+    backdropPreviewRef.current = null;
     setBackdropReview(null);
     setSubjectSelectionPreview(null);
+    dirtyRef.current = true;
   }, []);
   useEffect(() => {
     if (backdropReview && (document !== backdropReview.source || useEditorStore.getState().resourceBridge !== backdropReview.bridge)) closeBackdropReview();
@@ -9597,10 +9747,23 @@ export function CanvasView() {
     const layer = activeRasterLayer(source);
     if (state.document !== source || !state.resourceBridge || !layer || layer.clipToBelow
       || (layer.hasMask ? !layer.maskEnabled : !selection?.bounds)) return false;
-    setBackdropReview({ source, bridge: state.resourceBridge, selection, existingMask: layer.hasMask });
-    setSubjectSelectionPreview(selection);
+    backdropPreviewRef.current = {
+      source,
+      spec: { layerId: layer.id, subjectSelection: selection, color: '#ffffff' },
+    };
+    setBackdropReview({ source, bridge: state.resourceBridge, layerId: layer.id, selection, existingMask: layer.hasMask });
+    setSubjectSelectionPreview(null);
+    dirtyRef.current = true;
     return true;
   }, []);
+  const previewBackdropColor = useCallback((color: string | null) => {
+    if (!backdropReview) return;
+    backdropPreviewRef.current = {
+      source: backdropReview.source,
+      spec: { layerId: backdropReview.layerId, subjectSelection: backdropReview.selection, color },
+    };
+    dirtyRef.current = true;
+  }, [backdropReview]);
   const openBackgroundReplacement = useCallback(() => {
     const { document } = useEditorStore.getState();
     const layer = activeRasterLayer(document);
@@ -10420,6 +10583,7 @@ export function CanvasView() {
       startCropPreview: cropPreviewEntry.start,
       editActiveTextOnCanvas,
       hasInlineTextDraft,
+      updateInlineTextStyle: inlineTextBox.changeLayout,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
       openNewDocumentSetup,
@@ -10890,7 +11054,7 @@ export function CanvasView() {
       {showPerfHud && perfHudUnavailable ? (
         <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
           <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Performance diagnostics are unavailable offline.</span>
-          <button className={QUIET_ACTION_CLASS} onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
+          <button className={QUIET_ACTION_CLASS} onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Try Again</button>
         </div>
       ) : null}
       {transientDocumentPreviewState ? (
@@ -11782,7 +11946,7 @@ export function CanvasView() {
       <CloseDocumentDialog request={closeDocumentRequest} />
       {backdropReview && (
         <Suspense fallback={null}>
-          <BackgroundReplacementDialog existingMask={backdropReview.existingMask} keep={keepBackdrop} close={closeBackdropReview} onLoadClose={closeBackdropReview} />
+          <BackgroundReplacementDialog existingMask={backdropReview.existingMask} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
         </Suspense>
       )}
       {matchColorReview && (
@@ -11869,8 +12033,8 @@ export function CanvasView() {
         <div className="absolute inset-0 z-40 grid place-items-center bg-canvas p-4" role="status">
           <div className="max-w-sm rounded border border-warn-border bg-warn-surface p-4 text-[12px] leading-5 text-primary shadow-2xl shadow-black/50">
             Cull is unavailable offline until it has been opened once.
-            <button className="btn btn-ghost mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
-            <button className="btn btn-ghost mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill focus-visible:ring-2 focus-visible:ring-accent" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
+            <button className="btn btn-ghost focus-ring mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Try Again</button>
+            <button className="btn btn-ghost focus-ring mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
           </div>
         </div>
       ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>

@@ -184,3 +184,47 @@ it('ends a click that never hears a byte as failed after the wait, not as downlo
   act(() => reportObjectModelDownload({ loaded: 5, total: 100 }));
   expect(result.current.state).toBe('downloading');
 });
+
+it('lands on on-device without flashing failed when progress clears only after cache.put completes', async () => {
+  const seenStates: string[] = [];
+  const { result } = renderHook(() => {
+    const ask = useObjectModelAsk();
+    seenStates.push(ask.state);
+    return ask;
+  });
+  await waitFor(() => expect(result.current.state).toBe('ask'));
+  act(() => result.current.download());
+  act(() => reportObjectModelDownload({ loaded: 176_223_448, total: 176_223_448 }));
+  // Simulates cache.put completing before the worker clears progress and reports ready.
+  held = true;
+  act(() => reportObjectModelDownload(null, 'ready'));
+  await waitFor(() => expect(result.current.state).toBe('on-device'));
+  expect(seenStates).not.toContain('failed');
+});
+
+it('reports a pre-first-byte HTTP 500 failure immediately without waiting 30 s, and keeps retry clean', async () => {
+  vi.useFakeTimers();
+  const { loadSalientObjectModelBytes } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationRuntime');
+  const { result } = renderHook(() => useObjectModelAsk());
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(result.current.state).toBe('ask');
+
+  act(() => result.current.download());
+  expect(result.current.state).toBe('downloading');
+  await act(async () => {
+    await expect(loadSalientObjectModelBytes({
+      caches: null,
+      fetch: (async () => new Response('error', { status: 500 })) as unknown as typeof fetch,
+      onProgress: progress => { if (progress !== null) reportObjectModelDownload(progress); },
+      onEnd: outcome => reportObjectModelDownload(null, outcome),
+    })).rejects.toThrow('(500)');
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(result.current.state).toBe('failed');
+  expect(result.current.offline).toBe(false);
+
+  // Clicking Try Again must not immediately fail from the previous attempt's settlement.
+  act(() => result.current.download());
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(result.current.state).toBe('downloading');
+});

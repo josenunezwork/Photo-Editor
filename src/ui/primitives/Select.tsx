@@ -255,8 +255,8 @@ export function Select({
   const triggerClassName = clsx(
     // The select-trigger of the button system (docs/DESIGN_SYSTEM.md, Buttons): the quiet button fill with no border, so
     // it lines up with the buttons beside it; hover lifts the fill, focus draws the accent ring.
-    'control-field focus-ring group flex h-7 min-w-0 items-center justify-between gap-2 rounded bg-button-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover data-[state=open]:bg-button-fill-hover disabled:cursor-default disabled:opacity-40 disabled:hover:bg-button-fill data-[placeholder]:text-secondary',
-    disabled && 'cursor-default opacity-40 hover:bg-button-fill',
+    'control-field focus-ring group flex h-7 min-w-0 items-center justify-between gap-2 rounded bg-button-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover data-[state=open]:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100 disabled:hover:bg-[var(--button-disabled-fill)] data-[placeholder]:text-secondary',
+    disabled && 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)] opacity-100 hover:bg-[var(--button-disabled-fill)]',
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;

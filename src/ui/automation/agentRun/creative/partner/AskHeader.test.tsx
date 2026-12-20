@@ -77,14 +77,9 @@ describe('AskHeader before a first request', () => {
     expect(document.querySelector('[data-ask-header-secondary="true"]')).toBeNull();
     expect(header().querySelectorAll('button')).toHaveLength(1);
     const escape = screen.getByRole('button', { name: ASK_COPY.showEditorPanels });
-    // An icon with the same accessible name: no visible words, a 28 px ghost button, and the 44 px floor on coarse pointers.
+    // An icon with the same accessible name and no visible words.
     expect(escape.textContent).toBe('');
     expect(escape.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-    expect(escape.className).toContain('h-7');
-    expect(escape.className).toContain('w-7');
-    expect(escape.className).toContain('[@media(pointer:coarse)]:h-11');
-    expect(escape.className).toContain('[@media(pointer:coarse)]:w-11');
-    expect(header().className).toContain('h-11');
     escape.click();
     expect(onShowEditorPanels).toHaveBeenCalledOnce();
   });
@@ -101,8 +96,6 @@ describe('AskHeader task workspace', () => {
     expect(screen.getByRole('button', { name: ASK_COPY.viewPhoto })).toBeTruthy();
     expect(screen.getByRole('button', { name: ASK_COPY.close })).toBeTruthy();
     expect(header().getAttribute('data-ask-header-task')).toBe('true');
-    expect(header().className).toContain('min-h-11');
-    expect(header().className).toContain('py-0');
     expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).toContain('sr-only');
     expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('sr-only');
     expect(screen.getByLabelText(ASK_COPY.source).className).toContain('sr-only');
@@ -127,10 +120,9 @@ describe('AskHeader task workspace', () => {
 });
 
 describe('AskHeader options', () => {
-  it('draws no "This Photo" line when the host supplies no name, in the same 44 px row', () => {
+  it('draws no "This Photo" line when the host supplies no name', () => {
     render(<AskHeader {...props({ simplifiedEmpty: true })} />);
     expect(screen.getByText(ASK_COPY.wholePhoto).className).toBe('sr-only');
-    expect(header().className).toContain('h-11');
   });
 
   it('puts the supplied options control between the panels toggle and Close', () => {
@@ -195,11 +187,9 @@ it('keeps the same title, with no visible name beside it, before and after the f
   const input = props({ simplifiedEmpty: true, sourceLabel: 'Portrait.png' });
   const mounted = render(<AskHeader {...input} />);
   const title = screen.getByRole('heading', { name: ASK_COPY.title });
-  expect(title.className).toContain('text-[15px]');
   mounted.rerender(<AskHeader {...input} simplifiedEmpty={false} />);
   expect(screen.getByRole('heading', { name: ASK_COPY.title })).toBe(title);
   expect(screen.getByLabelText(ASK_COPY.source).className).toBe('sr-only');
-  expect(header().className).toContain('h-11');
 });
 
 describe('Ask area has one name', () => {

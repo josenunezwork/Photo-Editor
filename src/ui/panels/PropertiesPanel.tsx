@@ -1138,7 +1138,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                       ref={opSearchInputRef}
                       value={opSearch}
                     />
-                    <span className="numeric shrink-0 text-[10px] text-muted">
+                    <span className="numeric shrink-0 text-[11px] text-muted">
                       {visibleOpCount}/{totalOpCount}
                     </span>
                     {opSearchActive ? (
@@ -1175,7 +1175,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                     ) : null}
                     {filteredCategories.map((category) => (
                       <div key={category.category}>
-                        <div className="mb-1 px-1 text-[10px] uppercase tracking-normal text-secondary">{category.category}</div>
+                        <div className="mb-1 px-1 text-[11px] uppercase tracking-normal text-secondary">{category.category}</div>
                         <div className="space-y-1">
                           {category.ops.map((op) => {
                             const active = op.type === activeOpType;
@@ -1185,7 +1185,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
                             return (
                               <div
-                                className={canAddToLayer ? 'grid grid-cols-[minmax(0,1fr)_52px] gap-1' : 'grid grid-cols-1'}
+                                className={canAddToLayer ? 'grid grid-cols-[minmax(0,1fr)_60px] gap-1' : 'grid grid-cols-1'}
                                 key={op.type}
                                 onMouseEnter={() => setActiveOpType(op.type)}
                               >
@@ -1203,8 +1203,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                                     type="button"
                                   >
                                     <span className="block truncate text-[12px] font-medium">{op.label}</span>
-                                    <span className="mt-0.5 block text-[10px] leading-4 text-secondary">{description}</span>
-                                    {!canAddToLayer ? <span className="mt-1 block text-[10px] text-secondary">{ADJUSTMENT_PICKER_ROUTE_LABEL}</span> : null}
+                                    <span className="mt-0.5 block text-[11px] leading-4 text-secondary">{description}</span>
+                                    {!canAddToLayer ? <span className="mt-1 block text-[11px] text-secondary">{ADJUSTMENT_PICKER_ROUTE_LABEL}</span> : null}
                                   </button>
                                 </Popover.Close>
                                 {canAddToLayer && canAddAsAdjustment ? (
@@ -1212,12 +1212,12 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                                     <Popover.Close asChild>
                                       <button
                                         aria-label={addAdjustmentLayerLabel}
-                                        className="focus-ring flex h-full min-h-[50px] w-[52px] flex-col items-center justify-center gap-0.5 rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                                        className="focus-ring flex h-full min-h-[50px] w-[60px] flex-col items-center justify-center gap-0.5 rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                                         onClick={() => submitOp(op, true)}
                                         type="button"
                                       >
                                         <Layers aria-hidden="true" className="h-3.5 w-3.5" />
-                                        <span className="text-[10px] leading-3">{ADJUSTMENT_PICKER_NEW_LAYER_TEXT}</span>
+                                        <span className="text-[11px] leading-3">{ADJUSTMENT_PICKER_NEW_LAYER_TEXT}</span>
                                       </button>
                                     </Popover.Close>
                                   </Tooltip>
@@ -1341,7 +1341,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           */}
         <p
           className={effectSoloActive
-            ? 'border-b border-border bg-panel px-3 py-1.5 text-[10px] leading-4 text-accent-hover'
+            ? 'border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-accent-hover'
             : 'sr-only'}
           id={EFFECT_SOLO_HELP_ID}
         >
@@ -1444,7 +1444,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               value={lookPresetSearch}
             />
           </div>
-          <p className="mt-1 text-[10px] leading-4 text-muted" id={LOOK_PRESET_AUDITION_HELP_ID}>
+          <p className="mt-1 text-[11px] leading-4 text-muted" id={LOOK_PRESET_AUDITION_HELP_ID}>
             Hover or focus to preview · click or press Enter to apply · Esc restores
           </p>
           <div aria-atomic="true" aria-live="polite" className="sr-only">
@@ -1456,7 +1456,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 <span className="min-w-0 flex-1 leading-4">{lookPresetEmptyState.body}</span>
                 <button
-                  className="btn btn-ghost focus-ring mo-press h-5 shrink-0 rounded px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+                  className="btn btn-ghost focus-ring mo-press h-5 shrink-0 rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                   onClick={() => clearSearchInto(lookPresetSearchInputRef, () => setLookPresetSearch(''))}
                   type="button"
                 >
@@ -1544,6 +1544,18 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         </InspectorInlineDisclosure>
 
       </div>
+
+      {active && activeLayer.type === 'raster' && activeLayer.visible && !activeLayer.locked && !activeLayer.clipToBelow ? (
+        <div className="px-3 pb-2" data-inspector-contact-shadow="true">
+          <button
+            className="btn btn-quiet focus-ring mo-press min-h-8 w-full rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            onClick={() => void actions?.addContactShadow()}
+            type="button"
+          >
+            {CONTACT_SHADOW_COPY.menu}
+          </button>
+        </div>
+      ) : null}
 
       <InspectorDisclosure
         id="position"
@@ -1640,11 +1652,11 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
   if (!provenance) {
     return (
       <div aria-label="Raster source provenance" data-source-link-state="not-linked" role="group">
-        <div className="flex items-center gap-1.5 px-3 pt-2 text-[10px] uppercase tracking-normal text-muted">
+        <div className="flex items-center gap-1.5 px-3 pt-2 text-[11px] uppercase tracking-normal text-muted">
           <FileImage aria-hidden="true" className="h-3.5 w-3.5" />
           No original-file metadata
         </div>
-        <p className="px-3 py-2 text-[10px] leading-4 text-muted">
+        <p className="px-3 py-2 text-[11px] leading-4 text-muted">
           Not linked to a file on disk, so it cannot reload from one.
         </p>
       </div>
@@ -1663,11 +1675,11 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
       role="group"
     >
       <div className="flex items-center gap-1 px-3 pt-2">
-        <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[9px] uppercase tracking-normal text-primary">
+        <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[11px] uppercase tracking-normal text-primary">
           Embedded pixels
         </span>
       </div>
-      <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1.5 px-3 py-2 text-[10px] leading-4">
+      <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1.5 px-3 py-2 text-[11px] leading-4">
         <dt className="text-muted">Imported</dt>
         <dd className="text-secondary">{provenance.importMode === 'open' ? 'Opened as document' : 'Placed as layer'}</dd>
         <dt className="text-muted">File</dt>
@@ -1684,13 +1696,13 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
         <dd>
           <div className="text-secondary">{sourceFingerprintLabel(provenance)}</div>
           {provenance.original.fingerprint ? (
-            <code className="block break-all font-mono text-[9px] leading-3 text-muted">
+            <code className="block break-all font-mono text-[11px] leading-3 text-muted">
               {provenance.original.fingerprint.value}
             </code>
           ) : null}
         </dd>
       </dl>
-      <p className="border-t border-border bg-panel px-3 py-2 text-[10px] leading-4 text-muted">
+      <p className="border-t border-border bg-panel px-3 py-2 text-[11px] leading-4 text-muted">
         The decoded pixels travel with this document. The original encoded file bytes and a live file handle are not retained; updating from disk requires reimporting the file.
       </p>
     </div>
@@ -1782,7 +1794,7 @@ function LayerPositionSection({
   );
   const anchorPad = (target: LayerAlignTarget, disabledReason: string | null) => (
     <div className="min-w-0 rounded bg-inset p-1.5">
-      <div className="mb-1 truncate text-[10px] uppercase tracking-normal text-muted">
+      <div className="mb-1 truncate text-[11px] uppercase tracking-normal text-muted">
         {target === 'selection' ? 'Selection Anchor' : 'Canvas Anchor'}
       </div>
       <div className="grid grid-cols-3 gap-1">
@@ -2075,8 +2087,8 @@ function LayerPositionSection({
         <div className="px-3 pb-3">
           <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
             <div className="min-w-0">
-              <div className="text-[10px] uppercase tracking-normal text-muted">Position snippet</div>
-              <div className="mt-0.5 truncate font-mono text-[10px] text-secondary">.{cssClassName}</div>
+              <div className="text-[11px] uppercase tracking-normal text-muted">Position snippet</div>
+              <div className="mt-0.5 truncate font-mono text-[11px] text-secondary">.{cssClassName}</div>
             </div>
             <Select
               label="Layer handoff format"
@@ -2087,7 +2099,7 @@ function LayerPositionSection({
           </div>
           <pre
             aria-label="Layer position handoff preview"
-            className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-inset p-2 font-mono text-[10px] leading-4 text-secondary"
+            className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-inset p-2 font-mono text-[11px] leading-4 text-secondary"
             role="group"
           >
             {handoffPayload.text}
@@ -2376,7 +2388,7 @@ function TextEditorSection({
     <>
       <div ref={textSectionRef} className="space-y-2 border-b border-border p-3" data-inspector-primary="text">
         <div className="flex items-center justify-between">
-          <label className="text-[10px] uppercase tracking-normal text-muted" htmlFor={contentId}>{textPlacementCopy.layerContent}</label>
+          <label className="text-[11px] uppercase tracking-normal text-muted" htmlFor={contentId}>{textPlacementCopy.layerContent}</label>
           <Tooltip content="Copy this text layer's content" side="bottom">
             <button
               aria-label="Copy text layer content"
@@ -2485,8 +2497,8 @@ function TextEditorSection({
         </div>
       </div>
       <div className="border-t border-border pt-2">
-        <p className="text-[10px] uppercase tracking-normal text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
-        <p className="mt-1 text-[10px] leading-4 text-muted" id={textMetricHintId(metricEntry.statusId)}>
+        <p className="text-[11px] uppercase tracking-normal text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
+        <p className="mt-1 text-[11px] leading-4 text-muted" id={textMetricHintId(metricEntry.statusId)}>
           <span aria-hidden="true">{TEXT_METRIC_ENTRY_COPY.shortHint}</span><span className="sr-only">{TEXT_METRIC_ENTRY_COPY.hint}</span>
         </p>
       </div>
@@ -2496,7 +2508,7 @@ function TextEditorSection({
         <FontBrowser onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
       </div>
       <div className="border-t border-border pt-2">
-        <p className="mb-1.5 text-[10px] uppercase tracking-normal text-muted">{textPlacementCopy.boxInLayer}</p>
+        <p className="mb-1.5 text-[11px] uppercase tracking-normal text-muted">{textPlacementCopy.boxInLayer}</p>
         <div className="grid grid-cols-2 gap-2">
           <TextMetricField
             disabled={locked}
@@ -2610,7 +2622,7 @@ function TextEditorSection({
           step={1}
           value={Math.round(text.fontStretch ?? 100)}
         />
-        <div className="flex items-end pb-1 text-[10px] leading-4 text-muted">
+        <div className="flex items-end pb-1 text-[11px] leading-4 text-muted">
           Variable fonts map Weight to wght and Width to wdth.
         </div>
       </div>
@@ -2628,7 +2640,7 @@ function TextEditorSection({
         />
       </div>
       {text.align === 'justify' && !text.boxWidth
-        ? <p className="text-[10px] leading-4 text-warn">Justify needs a fixed box width — there is no measure to spread lines across yet, so this layer still sets flush left.</p>
+        ? <p className="text-[11px] leading-4 text-warn">Justify needs a fixed box width — there is no measure to spread lines across yet, so this layer still sets flush left.</p>
         : null}
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField
@@ -2674,7 +2686,7 @@ function TextEditorSection({
           value={Math.round(text.baselineShift ?? 0)}
         />
       </div>
-      <p className="text-[10px] leading-4 text-muted">Paragraph spacing and indent apply to every paragraph in this layer; a negative indent hangs the first line.</p>
+      <p className="text-[11px] leading-4 text-muted">Paragraph spacing and indent apply to every paragraph in this layer; a negative indent hangs the first line.</p>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Caps</span>
         <Select
@@ -2767,7 +2779,7 @@ function TextEditorSection({
               <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 flex-1 leading-4">{textStylePresetEmptyState.body}</span>
               <button
-                className="btn btn-ghost focus-ring mo-press h-5 shrink-0 rounded px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+                className="btn btn-ghost focus-ring mo-press h-5 shrink-0 rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                 onClick={() => clearSearchInto(textStyleSearchInputRef, () => setTextStyleSearch(''))}
                 type="button"
               >
@@ -2843,8 +2855,8 @@ function TextEditorSection({
         <div className="px-3 pb-3">
           <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
             <div className="min-w-0">
-              <div className="text-[10px] uppercase tracking-normal text-muted">Text snippet</div>
-              <div className="mt-0.5 truncate font-mono text-[10px] text-secondary">{handoffDetail}</div>
+              <div className="text-[11px] uppercase tracking-normal text-muted">Text snippet</div>
+              <div className="mt-0.5 truncate font-mono text-[11px] text-secondary">{handoffDetail}</div>
             </div>
             <Select
               label="Text handoff format"
@@ -2855,7 +2867,7 @@ function TextEditorSection({
           </div>
           <pre
             aria-label="Text handoff preview"
-            className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-inset p-2 font-mono text-[10px] leading-4 text-secondary"
+            className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-inset p-2 font-mono text-[11px] leading-4 text-secondary"
             role="group"
           >
             {handoffPayload.text}
@@ -3526,7 +3538,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     ref={styleSearchInputRef}
                     value={styleSearch}
                   />
-                  <span className="numeric shrink-0 text-[10px] text-muted">
+                  <span className="numeric shrink-0 text-[11px] text-muted">
                     {filteredStyleOptions.length}/{styleOptions.length}
                   </span>
                   {styleSearchActive ? (
@@ -3580,11 +3592,11 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                         >
                           <span className="flex items-center justify-between gap-2">
                             <span className="truncate text-[12px] font-medium">{option.label}</span>
-                            <span className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted">
+                            <span className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[11px] uppercase tracking-normal text-muted">
                               {option.category}
                             </span>
                           </span>
-                          <span className="mt-0.5 block text-[10px] leading-4 text-muted">{option.description}</span>
+                          <span className="mt-0.5 block text-[11px] leading-4 text-muted">{option.description}</span>
                         </button>
                       </Popover.Close>
                     );
@@ -3621,7 +3633,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
             <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="min-w-0 flex-1 leading-4">{layerStylePresetEmptyState.body}</span>
             <button
-              className="btn btn-ghost focus-ring mo-press h-5 shrink-0 rounded px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+              className="btn btn-ghost focus-ring mo-press h-5 shrink-0 rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
               onClick={() => clearSearchInto(stylePresetSearchInputRef, () => setStylePresetSearch(''))}
               type="button"
             >
@@ -3685,10 +3697,6 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
         </TooltipButton>
       </div>
 
-      {active && layer.type === 'raster' && layer.visible && !layer.locked && !layer.clipToBelow && layer.hasMask && layer.maskEnabled && (
-        <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-          onClick={() => void actions?.addContactShadow()} type="button">{CONTACT_SHADOW_COPY.menu}</button>
-      )}
       {styles.length === 0 ? (
         <div className="rounded bg-inset px-3 py-4 text-center">
           <Sparkles aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
@@ -3786,7 +3794,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   </Tooltip>
                   <div className="min-w-0">
                     <div className="truncate text-[12px] font-medium text-primary">{styleIdentity}</div>
-                    <div className="truncate text-[10px] text-muted">{layerStyleMetaText(style)}</div>
+                    <div className="truncate text-[11px] text-muted">{layerStyleMetaText(style)}</div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 [@media(pointer:coarse)]:grid [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-1">

@@ -169,4 +169,41 @@ describe('BackgroundReplacementDialog', () => {
     expect(whiteCard.getAttribute('aria-checked')).toBe('true');
     expect(customCard.querySelector<HTMLElement>('[data-backdrop-choice-swatch]')?.style.backgroundColor).toBe('rgb(34, 170, 102)');
   });
+
+  it('calls onPreviewChange with #ffffff on open, updates on custom colour edits and Transparent, and does not commit on Cancel or Escape', async () => {
+    const onPreviewChange = vi.fn();
+    const keep = vi.fn(() => true);
+    const close = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <BackgroundReplacementDialog existingMask={false} keep={keep} close={close} onPreviewChange={onPreviewChange} />,
+    );
+
+    expect(onPreviewChange).toHaveBeenCalledWith('#ffffff');
+
+    await user.click(screen.getByRole('radio', { name: new RegExp(COPY.color) }));
+    expect(onPreviewChange).toHaveBeenLastCalledWith('#e8ecf2');
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.customColor }));
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    fireEvent.change(hex, { target: { value: '#1188cc' } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(onPreviewChange).toHaveBeenLastCalledWith('#1188cc');
+
+    await user.click(screen.getByRole('radio', { name: /Transparent/ }));
+    expect(onPreviewChange).toHaveBeenLastCalledWith(null);
+
+    await user.click(screen.getByRole('button', { name: COPY.cancel }));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(keep).not.toHaveBeenCalled();
+
+    // Pressing Escape also closes without calling keep.
+    close.mockClear();
+    rerender(
+      <BackgroundReplacementDialog existingMask={false} keep={keep} close={close} onPreviewChange={onPreviewChange} />,
+    );
+    await user.keyboard('{Escape}');
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(keep).not.toHaveBeenCalled();
+  });
 });

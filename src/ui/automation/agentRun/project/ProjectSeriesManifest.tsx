@@ -64,8 +64,8 @@ export function ProjectSeriesManifest({ prepared, intent, titles, onAccept }: Pr
         const name = titles?.get(target.documentRefId) ?? target.documentRefId;
         const disposition = target.disposition === 'candidate' ? COPY.candidate : target.disposition === 'no-op' ? COPY.noop : target.disposition === 'excluded' ? COPY.excluded : COPY.exception;
         return <li className="rounded border border-border p-2" key={target.documentRefId}>
-          <button aria-label={COPY.inspect(name)} aria-pressed={selected?.documentRefId === target.documentRefId} className="focus-ring min-h-11 w-full rounded px-1 text-left text-[12px] text-primary hover:bg-hover" onClick={() => setInspected(target.documentRefId)} type="button"><span className="block break-words">{name}</span><span className="text-[11px] text-secondary">{disposition}</span></button>
-          {target.disposition === 'candidate' ? <Checkbox rowClassName="min-h-11" aria-label={COPY.choose(name)} checked={chosen.includes(target.documentRefId)} disabled={disabled} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...ids, target.documentRefId] : ids.filter((id) => id !== target.documentRefId))} label={COPY.choose(name)} /> : null}
+          <button aria-label={COPY.inspect(name)} aria-pressed={selected?.documentRefId === target.documentRefId} className="focus-ring min-h-7 w-full rounded px-1 text-left text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={() => setInspected(target.documentRefId)} type="button"><span className="block break-words">{name}</span><span className="text-[11px] text-secondary">{disposition}</span></button>
+          {target.disposition === 'candidate' ? <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" aria-label={COPY.choose(name)} checked={chosen.includes(target.documentRefId)} disabled={disabled} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...ids, target.documentRefId] : ids.filter((id) => id !== target.documentRefId))} label={COPY.choose(name)} /> : null}
           {target.disposition === 'candidate' ? <p className="mt-1 text-[11px] leading-5 text-secondary">{COPY.exposure(target.exposureMilliEv)}<br />{COPY.temperature(target.temperatureOffsetPermille)}</p> : null}
         </li>;
       })}
@@ -74,12 +74,12 @@ export function ProjectSeriesManifest({ prepared, intent, titles, onAccept }: Pr
       <h4 className="break-words text-[12px] font-medium text-primary">{titles?.get(selected.documentRefId) ?? selected.documentRefId}</h4>
       {prepared.previewUrls.get(selected.documentRefId) ? <img alt={selected.disposition === 'candidate' ? COPY.planned : COPY.before} className="mt-2 max-h-64 w-full rounded border border-border object-contain" src={prepared.previewUrls.get(selected.documentRefId)} /> : <p className="mt-2 text-[12px] text-secondary">{COPY.previewUnavailable}</p>}
       {selected.disposition === 'exception' ? <p className="mt-2 text-[12px] text-primary">{PROJECT_SERIES_EXCEPTION_COPY[selected.reason]}</p> : null}
-      <details className="mt-2 text-[11px] leading-5 text-secondary"><summary className="focus-ring min-h-11 cursor-pointer rounded py-3 text-primary">{COPY.source}</summary><p className="break-all">{COPY.sourceDetails(selected.headTileId, selected.snapshotRevision, selected.groupId, selected.anchorRefId)}</p><p className="break-all">{COPY.intent(intent.id, intent.revision)}</p></details>
+      <details className="mt-2 text-[11px] leading-5 text-secondary"><summary className="focus-ring min-h-7 cursor-pointer rounded py-1 text-primary [@media(pointer:coarse)]:min-h-11">{COPY.source}</summary><p className="break-all">{COPY.sourceDetails(selected.headTileId, selected.snapshotRevision, selected.groupId, selected.anchorRefId)}</p><p className="break-all">{COPY.intent(intent.id, intent.revision)}</p></details>
     </div> : null}
     <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.caveat}</p>
     <p className="mt-2 text-[11px] text-secondary">{COPY.keepOpen}</p>
     {candidateIds.length === 0 ? <p className="mt-2 text-[12px] text-secondary">{COPY.empty}</p> : null}
-    <button className="btn btn-solid focus-ring mo-press mt-3 min-h-11 w-full rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover" disabled={disabled || chosen.length === 0} onClick={() => void accept()} type="button">{status === 'pending' ? COPY.pending : COPY.accept(chosen.length)}</button>
+    <button className="btn btn-solid focus-ring mo-press mt-3 min-h-8 w-full rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" disabled={disabled || chosen.length === 0} onClick={() => void accept()} type="button">{status === 'pending' ? COPY.pending : COPY.accept(chosen.length)}</button>
     {status !== 'ready' && status !== 'pending' ? <p className="mt-2 text-[12px] text-secondary" role="status">{COPY[status]}</p> : null}
   </section>;
 }
@@ -109,7 +109,7 @@ export function ProjectSeriesIntentControls({ project, canaryDocumentRefId, orde
   return <><fieldset className="mt-3 rounded border border-border p-3" disabled={busy}>
     <legend className="px-1 text-[13px] font-medium text-primary">{INTENT_COPY.heading}</legend>
     <p className="text-[12px] leading-5 text-secondary">{INTENT_COPY.introduction}</p>
-    <Checkbox rowClassName="min-h-11" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} label={INTENT_COPY.group(canaryName)} />
+    <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} label={INTENT_COPY.group(canaryName)} />
     <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">{orderedOtherTargetIds.map((id) => {
       const ref = project.documents.find((candidate) => candidate.id === id);
       if (!ref || ref.source.kind !== 'snapshot') return null;
@@ -119,17 +119,17 @@ export function ProjectSeriesIntentControls({ project, canaryDocumentRefId, orde
         <p className="break-words text-[12px] font-medium text-primary">{ref.title}</p>
         {previewUrls?.get(id) ? <img alt={ref.title} className="mt-2 max-h-36 w-full rounded border border-border object-contain" src={previewUrls.get(id)} />
           : <LibraryThumbnailImage alt={ref.title} className="mt-2 max-h-36 w-full rounded border border-border object-contain" fallback={null} value={ref.thumbnail} wrapperClassName="block" />}
-        <Checkbox rowClassName="min-h-11" checked={excluded.includes(id)} onChange={(event) => setExcluded((current) => setMembership(current, id, event.target.checked))} label={INTENT_COPY.exclude(ref.title)} />
-        <Checkbox rowClassName="min-h-11" checked={mood.includes(id)} onChange={(event) => setMood((current) => setMembership(current, id, event.target.checked))} label={INTENT_COPY.mood(ref.title)} />
-        <details className="text-[11px] leading-5 text-secondary"><summary className="focus-ring min-h-11 cursor-pointer rounded py-3 text-primary">{INTENT_COPY.patch}</summary>
+        <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={excluded.includes(id)} onChange={(event) => setExcluded((current) => setMembership(current, id, event.target.checked))} label={INTENT_COPY.exclude(ref.title)} />
+        <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={mood.includes(id)} onChange={(event) => setMood((current) => setMembership(current, id, event.target.checked))} label={INTENT_COPY.mood(ref.title)} />
+        <details className="text-[11px] leading-5 text-secondary"><summary className="focus-ring min-h-7 cursor-pointer rounded py-1 text-primary [@media(pointer:coarse)]:min-h-11">{INTENT_COPY.patch}</summary>
           <p>{INTENT_COPY.patchHelp}</p>
-          <Checkbox rowClassName="min-h-11" checked={Boolean(patch)} disabled={excluded.includes(id) || mood.includes(id)} onChange={(event) => setPatches((current) => {
+          <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={Boolean(patch)} disabled={excluded.includes(id) || mood.includes(id)} onChange={(event) => setPatches((current) => {
             const next = { ...current };
             if (event.target.checked) next[id] = { documentRefId: id, headTileId, rect: { x: 0, y: 0, width: Math.min(ref.width, 32), height: Math.min(ref.height, 32) } };
             else delete next[id];
             return next;
           })} label={INTENT_COPY.neutral(ref.title)} />
-          {patch ? <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'width', 'height'] as const).map((field) => <label className="text-[11px] text-secondary" key={field}>{INTENT_COPY[field]}<input aria-label={INTENT_COPY.coordinate(INTENT_COPY[field], ref.title)} className="focus-ring mt-1 min-h-11 w-full rounded border border-control bg-input px-2 text-[12px] text-primary" min={field === 'width' || field === 'height' ? 1 : 0} onChange={(event) => {
+          {patch ? <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'width', 'height'] as const).map((field) => <label className="text-[11px] text-secondary" key={field}>{INTENT_COPY[field]}<input aria-label={INTENT_COPY.coordinate(INTENT_COPY[field], ref.title)} className="focus-ring mt-1 min-h-7 w-full rounded border border-control bg-input px-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11" min={field === 'width' || field === 'height' ? 1 : 0} onChange={(event) => {
             const value = Number(event.target.value);
             setPatches((current) => ({ ...current, [id]: { ...patch, rect: { ...patch.rect, [field]: value } } }));
           }} step={1} type="number" value={patch.rect[field]} /></label>)}</div> : null}
@@ -137,8 +137,8 @@ export function ProjectSeriesIntentControls({ project, canaryDocumentRefId, orde
       </li>;
     })}</ul>
     <p className="mt-2 text-[11px] leading-5 text-secondary">{INTENT_COPY.saveBoundary}</p>
-    <button className="btn btn-solid focus-ring mo-press mt-2 min-h-11 w-full rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover" disabled={!confirmed || orderedOtherTargetIds.every((id) => excluded.includes(id))} onClick={() => onPrepare({ comparableLightingConfirmed: confirmed, excludedRefIds: [...excluded], preserveMoodRefIds: [...mood], neutralPatches: Object.values(patches).filter((patch) => !excluded.includes(patch.documentRefId) && !mood.includes(patch.documentRefId)) })} type="button">{busy ? INTENT_COPY.preparing : INTENT_COPY.saveAndPrepare}</button>
+    <button className="btn btn-solid focus-ring mo-press mt-2 min-h-8 w-full rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" disabled={!confirmed || orderedOtherTargetIds.every((id) => excluded.includes(id))} onClick={() => onPrepare({ comparableLightingConfirmed: confirmed, excludedRefIds: [...excluded], preserveMoodRefIds: [...mood], neutralPatches: Object.values(patches).filter((patch) => !excluded.includes(patch.documentRefId) && !mood.includes(patch.documentRefId)) })} type="button">{busy ? INTENT_COPY.preparing : INTENT_COPY.saveAndPrepare}</button>
   </fieldset>
-    {busy ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-11 w-full rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={onStop} type="button">{INTENT_COPY.stop}</button> : null}
+    {busy ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-8 w-full rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={onStop} type="button">{INTENT_COPY.stop}</button> : null}
   </>;
 }

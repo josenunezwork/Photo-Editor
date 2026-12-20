@@ -305,18 +305,12 @@ it('reports the charge at risk and recovers the receipt when a sent call loses i
 });
 
 it('keeps the paid receipt and gives a matching method its own message without reconnecting', async () => {
+  // Renaming a saved Look now goes straight to its samples, so the card is driven directly: the dialog answers
+  // 'matches-current' when the engine returns the saved version's own content.
   const current = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Current method', request });
-  mocks.readSaved.mockResolvedValueOnce({ methods: [{ methodId: current.methodId, name: current.definition.name,
-    versions: [{ version: current, proof: { trials: ids.map(id => ({ sample: { id } })) } }] }] });
   mocks.author.mockResolvedValueOnce({ status: 'authored', method: current.definition, model: 'test-model',
     spend: { calls: 1, actualMicros: 1234, unsettledMicros: 0 } });
-  const user = userEvent.setup();
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-  await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
-  await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
-  fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'Changed name' } });
-  fireEvent.click(screen.getByRole('button', { name: COPY.renameContinue }));
-  await reviewAndConfirm();
+  await confirmRun(vi.fn().mockResolvedValue('matches-current'));
   expect(await screen.findByText(COPY.engineMatchesCurrent)).toBeTruthy();
   expect(screen.getByText(COPY.engineSpend({ calls: 1, actualMicros: 1234, unsettledMicros: 0 }))).toBeTruthy();
   expect(mocks.discover).toHaveBeenCalledOnce();
@@ -855,4 +849,30 @@ it('shows a warning glyph with dashed lines when the engine fails, and keeps eve
   for (const line of container.querySelectorAll('[data-engine-learning-line]')) expect(line.getAttribute('stroke-dasharray')).toBe('2 3');
   expect(container.querySelector('animateMotion, animateTransform')).toBeNull();
   expect(learning(container)?.getAttribute('aria-hidden')).toBe('true');
+});
+
+it('opens the Engine Door dialog from Turn On Engine in ProjectMethodsDialog when absent without calling connect or closing the dialog', async () => {
+  connection = { ...connection, phase: 'absent' };
+  const onClose = vi.fn();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={onClose} project={project} selectedIds={ids} /></TooltipProvider>);
+  fireEvent.click(await enabledContinue());
+  const turnOn = await screen.findByRole('button', { name: NO_ENGINE.turnOn });
+  expect(screen.queryByRole('dialog', { name: DOOR.title })).toBeNull();
+
+  fireEvent.click(turnOn);
+  const door = await screen.findByRole('dialog', { name: DOOR.title });
+  expect(door.getAttribute('data-engine-door-popover')).toBe('true');
+  expect(mocks.connect).not.toHaveBeenCalled();
+
+  // Interacting inside the Engine Door popover must keep ProjectMethodsDialog open.
+  const showCommand = await screen.findByRole('button', { name: DOOR.action.showCommand });
+  fireEvent.pointerDown(showCommand);
+  fireEvent.click(showCommand);
+  expect(door.querySelector('[data-engine-command]')).not.toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+
+  // Pressing Escape closes the Engine Door without dismissing ProjectMethodsDialog.
+  fireEvent.keyDown(door, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: DOOR.title })).toBeNull());
+  expect(onClose).not.toHaveBeenCalled();
 });

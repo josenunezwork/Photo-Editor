@@ -5,8 +5,11 @@ import { Check, ChevronLeft, ChevronRight, Columns2, Flag, Keyboard, Lock, Pin, 
 
 import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
+import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import type { ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
+import { useLibraryStore, type CullExitAction, type CullRequest } from '@/state/libraryStore';
+import { inProjectTurn } from '@/state/projectChangeOrder';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -21,6 +24,8 @@ import { CullPreviewPane } from './CullPreviewPane';
 import { CullFilmstrip } from './CullFilmstrip';
 import { useCullPaneZoom } from './useCullPaneZoom';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
+import { undoProjectGridChange } from './projectGridUndo';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import {
   CULL_COMPARE,
   CULL_COMPARE_CHALLENGER,
@@ -39,12 +44,17 @@ import {
   CULL_LOCK_ZOOM,
   CULL_LOCK_ZOOM_HINT,
   CULL_REENTER_LABEL,
+  CULL_SAVING_INLINE_LABEL,
   cullCompleteHeading,
   cullCompleteStatus,
   cullCurrentPhotoStatus,
   cullFocusPhoto,
+  cullShowPicksLabel,
+  cullShowRejectsLabel,
   cullTally,
   cullTallySummary,
+  cullUndoFailed,
+  cullUndoStatus,
 } from './cullModeCopy';
 import {
   CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION,
@@ -60,6 +70,16 @@ import {
   cullPersistenceWaitingLost,
 } from './cullPersistenceCopy';
 
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Selection and optimistic mark model — Pure selection reconciliation, optimistic mark overlay, and shortcut rows.
+//   2. Cull overlay state and write queue  — Background durable persistence, session-scoped Undo, and close durability.
+//   3. Cull overlay layout and controls    — Header, non-shifting save indicators, preview panes, completion band, and filmstrip.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Selection and optimistic mark model ───────────────────────────────────
+
 /** Stable empty ref list so an absent project never churns the preview effect. */
 const EMPTY_DOCUMENTS: readonly LibraryDocumentRef[] = [];
 
@@ -70,25 +90,56 @@ const EMPTY_DOCUMENTS: readonly LibraryDocumentRef[] = [];
  */
 const EMPTY_DOCUMENT_IDS: readonly string[] = [];
 
-type CullRatingMutation = {
-  readonly action: 'rating';
+/** Delay before showing the quiet header saving indicator; fast saves stay silent. */
+const SLOW_SAVE_INDICATOR_MS = 250;
+/** Debounce for persisting `cullPhotoId` to localStorage while stepping rapidly. */
+const CULL_POSITION_PERSIST_DEBOUNCE_MS = 150;
+
+type OptimisticMarkPatch = {
+  rating?: number | null;
+  flag?: 'pick' | 'reject' | null;
+};
+
+type CullMarkWriteEntry = {
+  readonly kind: 'mark';
+  readonly id: number;
   readonly request: CullRequest;
+  readonly action: 'rating' | 'flag';
   readonly documentId: string;
   readonly documentTitle: string;
   readonly advance: boolean;
-  readonly value: number | null;
+  readonly value: number | 'pick' | 'reject' | null;
+  readonly previousValue: number | 'pick' | 'reject' | null;
+  readonly sessionMark: SessionCullMark;
+  cancelled: boolean;
 };
 
-type CullFlagMutation = {
-  readonly action: 'flag';
+type CullUndoWriteEntry = {
+  readonly kind: 'undo';
+  readonly id: number;
   readonly request: CullRequest;
   readonly documentId: string;
   readonly documentTitle: string;
-  readonly advance: boolean;
-  readonly value: 'pick' | 'reject' | null;
+  readonly field: 'rating' | 'flag';
+  readonly sessionMark: SessionCullMark;
 };
 
-type CullPersistenceMutation = CullRatingMutation | CullFlagMutation;
+type CullWriteEntry = CullMarkWriteEntry | CullUndoWriteEntry;
+
+/** A single rating or flag mark made in this Cull session, eligible for session-only Cmd+Z Undo. */
+type SessionCullMark = {
+  readonly id: number;
+  readonly request: CullRequest;
+  readonly documentId: string;
+  readonly documentTitle: string;
+  readonly field: 'rating' | 'flag';
+  readonly before: number | 'pick' | 'reject' | null;
+  readonly after: number | 'pick' | 'reject' | null;
+  receipt: ReviewMarkReceipt | null;
+  settled: boolean;
+  failed: boolean;
+  writeEntry: CullMarkWriteEntry;
+};
 
 type CullSide = 'reference' | 'challenger';
 
@@ -100,11 +151,6 @@ type CullSelection = {
     readonly side: CullSide;
   } | null;
 };
-
-type CullCommit =
-  | { readonly selection: CullSelection; readonly focusedId: string | null }
-  | { readonly completion: string }
-  | { readonly zoom: object };
 
 function resolveCullSelection(selection: CullSelection, documents: readonly LibraryDocumentRef[]) {
   const comparison = selection.comparison;
@@ -137,39 +183,77 @@ function comparisonToggled(selection: CullSelection, documents: readonly Library
   return current && next ? { index, comparison: { referenceId: current.id, challengerId: next.id, side: 'reference' } } : selection;
 }
 
-type CullQueueableAction = Exclude<CullAction, { type: 'consume' | 'close' }>;
-
-/** A selection, the photo it focuses and the photos as they were, so it can be found again after some have left the set. */
-type CullPlace = { readonly selection: CullSelection; readonly photoId: string; readonly documents: readonly LibraryDocumentRef[] };
-
-/**
- * A key pressed while an earlier one is still being saved. It belongs to the photo the person had reached by then, not
- * to whichever photo is on screen when its turn comes. `at` is null for a press made after the last photo was marked.
- */
-type QueuedCullAction = {
-  readonly request: CullRequest;
-  readonly action: CullQueueableAction;
-  readonly at: CullPlace | null;
-};
-
-function cullPlace(selection: CullSelection | null, documents: readonly LibraryDocumentRef[]): CullPlace | null {
-  const photo = selection && documents[resolveCullSelection(selection, documents).focusedIndex];
-  return photo ? { selection, photoId: photo.id, documents } : null;
+/** Reconciles a selection when `documents` changes so focus stays on the same photo or advances to the next surviving one. */
+function reconcileSelectionForDocuments(
+  selection: CullSelection,
+  focusedPhotoId: string | null,
+  previousDocuments: readonly LibraryDocumentRef[],
+  nextDocuments: readonly LibraryDocumentRef[],
+): CullSelection {
+  if (nextDocuments.length === 0) return { index: 0, comparison: null };
+  if (selection.comparison) {
+    const resolved = resolveCullSelection(selection, nextDocuments);
+    if (resolved.comparison) return selection;
+  }
+  if (!focusedPhotoId) {
+    return { index: Math.max(0, Math.min(selection.index, nextDocuments.length - 1)), comparison: null };
+  }
+  const direct = nextDocuments.findIndex(({ id }) => id === focusedPhotoId);
+  if (direct >= 0) return { index: direct, comparison: null };
+  const prevIndex = previousDocuments.findIndex(({ id }) => id === focusedPhotoId);
+  if (prevIndex >= 0) {
+    const present = new Map(nextDocuments.map(({ id }, idx) => [id, idx]));
+    for (let i = prevIndex + 1; i < previousDocuments.length; i += 1) {
+      const surviving = present.get(previousDocuments[i]!.id);
+      if (surviving !== undefined) return { index: surviving, comparison: null };
+    }
+  }
+  return { index: Math.max(0, Math.min(selection.index, nextDocuments.length - 1)), comparison: null };
 }
 
-/** The selection that focuses the place's photo now or, if it has left, the next one that has not. Null when none follows. */
-function selectionAt(place: CullPlace | null, documents: readonly LibraryDocumentRef[]): CullSelection | null {
-  if (!place || place.documents === documents) return place?.selection ?? null;
-  const indexes = new Map(documents.map(({ id }, index) => [id, index]));
-  const following = place.documents.slice(place.documents.findIndex(({ id }) => id === place.photoId)).find(({ id }) => indexes.has(id));
-  if (!following) return null;
-  const index = indexes.get(following.id)!;
-  return resolveCullSelection(place.selection, documents).focusedIndex === index ? place.selection : { index, comparison: null };
+/** Pure projection of pending writes onto displayed ratings/flags so optimistic state can never drift. */
+function computeOptimisticMarks(
+  active: CullWriteEntry | null,
+  queue: readonly CullWriteEntry[],
+): ReadonlyMap<string, OptimisticMarkPatch> {
+  if (!active && queue.length === 0) return EMPTY_OPTIMISTIC_MARKS;
+  const marks = new Map<string, OptimisticMarkPatch>();
+  const apply = (entry: CullWriteEntry) => {
+    if (entry.kind === 'mark') {
+      if (entry.cancelled) return;
+      const patch = marks.get(entry.documentId) ?? {};
+      if (entry.action === 'rating') patch.rating = entry.value as number | null;
+      else patch.flag = entry.value as 'pick' | 'reject' | null;
+      marks.set(entry.documentId, patch);
+    } else {
+      const patch = marks.get(entry.documentId) ?? {};
+      if (entry.field === 'rating') patch.rating = entry.sessionMark.before as number | null;
+      else patch.flag = entry.sessionMark.before as 'pick' | 'reject' | null;
+      marks.set(entry.documentId, patch);
+    }
+  };
+  if (active) apply(active);
+  for (const entry of queue) apply(entry);
+  return marks;
 }
 
-/** Marks that can still be lost: moves and zooms save nothing, and presses after the last photo are ignored. */
-const countWaitingMarks = (queue: readonly QueuedCullAction[]) =>
-  queue.filter(({ action, at }) => at !== null && !['navigate', 'zoom', 'compare', 'lock-zoom'].includes(action.type)).length;
+const EMPTY_OPTIMISTIC_MARKS: ReadonlyMap<string, OptimisticMarkPatch> = new Map();
+
+function countWaitingMarks(queue: readonly CullWriteEntry[]): number {
+  return queue.filter((entry) => entry.kind === 'mark' && !entry.cancelled).length;
+}
+
+function effectiveRating(ref: LibraryDocumentRef, marks: ReadonlyMap<string, OptimisticMarkPatch>): number | null {
+  const patch = marks.get(ref.id);
+  if (patch && patch.rating !== undefined) return patch.rating;
+  return documentRating(ref);
+}
+
+function effectiveFlag(ref: LibraryDocumentRef, marks: ReadonlyMap<string, OptimisticMarkPatch>): 'pick' | 'reject' | null {
+  const patch = marks.get(ref.id);
+  if (patch && patch.flag !== undefined) return patch.flag;
+  return documentFlag(ref);
+}
 
 const CULL_INTERACTIVE_SELECTOR = 'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]';
 const OPEN_MODAL_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [data-gimpshop-focus-layer="true"][data-state="open"]';
@@ -178,7 +262,7 @@ const CULL_SHORTCUTS_LABEL = 'Keyboard shortcuts';
 const CULL_SHORTCUTS_TIP = 'Keyboard shortcuts (?)';
 const CULL_CLOSE_TIP = 'Close (Esc)';
 const CULL_ICON_BUTTON_CLASS =
-  'hover:bg-control-fill-hover aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
+  'hover:bg-control-fill-hover [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
 const CULL_TOGGLE_ACTIVE_CLASS =
   'bg-accent-surface-strong text-accent hover:bg-accent-surface-strong hover:text-accent';
 
@@ -191,6 +275,7 @@ function cullShortcutRows(comparison: boolean, desktop: boolean): readonly (read
       ['P', 'Pick focused photo'],
       ['X', 'Reject focused photo'],
       ['U', 'Clear flag'],
+      [SHORTCUTS.undo, 'Undo last mark'],
       ['Z', 'Toggle 100% zoom'],
       ['C', 'Exit compare'],
       ['L', 'Lock zoom while browsing'],
@@ -206,6 +291,7 @@ function cullShortcutRows(comparison: boolean, desktop: boolean): readonly (read
     ['P', 'Pick & next'],
     ['X', 'Reject & next'],
     ['U', 'Clear flag'],
+    [SHORTCUTS.undo, 'Undo last mark'],
     ['Z', 'Toggle 100% zoom'],
     ...(desktop
       ? ([
@@ -238,11 +324,35 @@ function isCullInteractiveTarget(target: EventTarget | null, root: HTMLElement |
     && target.closest(CULL_INTERACTIVE_SELECTOR) !== null;
 }
 
+/**
+ * Cull marks still on their way to storage, from every Cull overlay, including one that has already closed.
+ * A single page-level listener asks the browser to confirm leaving while any of them is unsaved.
+ */
+const unsavedCullWrites = new Set<() => boolean>();
+let unloadGuardInstalled = false;
+
+function guardUnloadWhileUnsaved(unsaved: () => boolean): void {
+  unsavedCullWrites.add(unsaved);
+  if (unloadGuardInstalled) return;
+  unloadGuardInstalled = true;
+  window.addEventListener('beforeunload', (event) => {
+    for (const pending of unsavedCullWrites) {
+      if (pending()) {
+        event.preventDefault();
+        event.returnValue = '';
+        return;
+      }
+    }
+  });
+}
+
 function hasOpenModalAboveCull(root: HTMLElement | null): boolean {
   return Array.from(document.querySelectorAll<HTMLElement>(OPEN_MODAL_SELECTOR)).some(
     (modal) => modal !== root && modal.getAttribute('data-cull-key-legend') !== 'true',
   );
 }
+
+// ── 2. Cull overlay state and write queue ────────────────────────────────────
 
 /**
  * `CullMode` — the IMP10 immersive keyboard-first culling lightbox. A full-bleed
@@ -255,16 +365,10 @@ function hasOpenModalAboveCull(root: HTMLElement | null): boolean {
  * the decode/tile preview pipeline the grid never needs).
  *
  * Propless (matching `ProjectsSection`'s convention): the overlay reads its target
- * off `useLibraryStore.cullRequest` — the project + start index — and rates / flags
- * straight through the store's `setDocumentRating`/`setDocumentFlag` mutators,
- * closing itself via `closeCull`.
- *
- * The keyboard model lives entirely in the pure {@link cullKeyAction} mapper
- * (unit-tested); this component just applies the returned action and, per
- * {@link cullActionAdvances}, auto-advances after a rate / flag. Mouse users get
- * the same reach through the filmstrip (jump), the rating stars, and the flag
- * buttons — all of which carry the seal and are exercised by wave-3 real-click
- * e2e.
+ * off `useLibraryStore.cullRequest` — the project + start index — applies marks
+ * optimistically for zero-lag navigation while draining durable writes in a
+ * serialized background queue, supports session-scoped Cmd+Z Undo for Cull marks
+ * only, and closes itself via `closeCull`.
  */
 export function CullMode() {
   const cullRequest = useLibraryStore((state) => state.cullRequest);
@@ -287,6 +391,7 @@ export function CullMode() {
     [projectDocuments, requestedIds],
   );
   const documentsRef = useRef(documents);
+  const prevDocumentsRef = useRef(documents);
   documentsRef.current = documents;
   const rememberPosition = cullRequest?.source === 'library' && cullRequest.rememberPosition === true;
 
@@ -303,26 +408,62 @@ export function CullMode() {
 
   const [selection, setSelection] = useState<CullSelection>(() => {
     const savedId = rememberPosition && projectId ? readProjectGridView(projectId).cullPhotoId : undefined;
-    const savedIndex = savedId === undefined ? -1 : documents.findIndex(ref => ref.id === savedId);
+    const savedIndex = savedId === undefined ? -1 : documents.findIndex((ref) => ref.id === savedId);
     const index = savedIndex >= 0 ? savedIndex : cullRequest?.initialIndex ?? 0;
     return { index: Math.max(0, Math.min(Math.floor(index), count - 1)), comparison: null };
   });
-  const { comparison, referenceIndex, challengerIndex, focusedIndex: safeIndex } = resolveCullSelection(selection, documents);
+  // Synchronous selection mirror so rapid keypress bursts between renders always target the next photo.
+  const selectionRef = useRef<CullSelection>(selection);
+  const focusedPhotoIdRef = useRef<string | null>(
+    documents[resolveCullSelection(selection, documents).focusedIndex]?.id ?? null,
+  );
+
+  // Reconcile selection synchronously during render if documents changed underneath us (e.g. external removal).
+  const reconciledSelection = useMemo(() => {
+    if (prevDocumentsRef.current === documents) return selection;
+    return reconcileSelectionForDocuments(selectionRef.current, focusedPhotoIdRef.current, prevDocumentsRef.current, documents);
+  }, [documents, selection]);
+
+  if (prevDocumentsRef.current !== documents) {
+    prevDocumentsRef.current = documents;
+    selectionRef.current = reconciledSelection;
+    focusedPhotoIdRef.current = documents[resolveCullSelection(reconciledSelection, documents).focusedIndex]?.id ?? null;
+    if (reconciledSelection !== selection) {
+      setSelection(reconciledSelection);
+    }
+  }
+
+  const effectiveSelection = reconciledSelection;
+  const { comparison, referenceIndex, challengerIndex, focusedIndex: safeIndex } = resolveCullSelection(effectiveSelection, documents);
   const current = documents[safeIndex] ?? null;
   const reference = documents[referenceIndex] ?? null;
   const challenger = documents[challengerIndex] ?? null;
 
+  // Debounced cullPhotoId persistence with synchronous flush on close / pagehide / unmount.
+  const pendingPositionRef = useRef<{ projectId: string; photoId: string } | null>(null);
+  const flushCullPosition = useCallback(() => {
+    const pending = pendingPositionRef.current;
+    if (!pending) return;
+    pendingPositionRef.current = null;
+    writeProjectGridView(pending.projectId, { cullPhotoId: pending.photoId });
+  }, []);
+
   const currentPhotoId = current?.id;
-  useLayoutEffect(() => {
-    if (rememberPosition && projectId && currentPhotoId) {
-      writeProjectGridView(projectId, { cullPhotoId: currentPhotoId });
-    }
-  }, [rememberPosition, projectId, currentPhotoId]);
+  useEffect(() => {
+    if (!rememberPosition || !projectId || !currentPhotoId) return;
+    pendingPositionRef.current = { projectId, photoId: currentPhotoId };
+    const timer = window.setTimeout(flushCullPosition, CULL_POSITION_PERSIST_DEBOUNCE_MS);
+    return () => { window.clearTimeout(timer); };
+  }, [currentPhotoId, flushCullPosition, projectId, rememberPosition]);
+
+  useEffect(() => () => { flushCullPosition(); }, [flushCullPosition]);
 
   const arrivalHighlighted = useCullArrivalHighlight(current?.id ?? null);
 
   const desktop = useCullDesktop();
   const [zoomLocked, setZoomLocked] = useState(false);
+  const zoomLockedRef = useRef(false);
+  zoomLockedRef.current = zoomLocked;
   const referenceZoom = useCullPaneZoom(reference?.id ?? null);
   const challengerZoom = useCullPaneZoom(challenger?.id ?? null);
   const activeZoom = comparison?.side === 'challenger' ? challengerZoom : referenceZoom;
@@ -333,17 +474,14 @@ export function CullMode() {
   const retireChallenger = challengerPreview.retire;
   useCullPreviewPrefetch(cacheRef, cullRequest, documents, challenger ? challengerIndex : referenceIndex,
     referenceIndex, referenceZoom.zoomed, challenger ? challengerZoom.zoomed : referenceZoom.zoomed);
+
   const currentIdRef = useRef<string | null>(current?.id ?? null);
-  const selectionEpochRef = useRef(0);
-  useLayoutEffect(() => {
-    const id = current?.id ?? null;
-    if (currentIdRef.current !== id) {
-      currentIdRef.current = id;
-      selectionEpochRef.current += 1;
-    }
-  }, [current?.id]);
+  currentIdRef.current = current?.id ?? null;
   const cullRequestRef = useRef(cullRequest);
   cullRequestRef.current = cullRequest;
+  const projectCreatedAtRef = useRef(project?.createdAt ?? 0);
+  projectCreatedAtRef.current = project?.createdAt ?? 0;
+
   const onFocusedPreviewRemoved = useCallback((previous: HTMLElement) => {
     const root = rootRef.current;
     // Ref detachment precedes removal, so only the disappearing focused control
@@ -358,42 +496,68 @@ export function CullMode() {
       root.focus();
     }
   }, []);
-  const mountedRef = useRef(true);
-  const persistencePendingRef = useRef(false);
-  const pendingMutationRef = useRef<{ mutation: CullPersistenceMutation; selectionEpoch: number } | null>(null);
-  const persistenceFailureRef = useRef<CullPersistenceMutation | null>(null);
-  /** Escape was pressed while marks were being saved: Cull closes once the last waiting one is saved. */
-  const closingRef = useRef(false);
-  const focusQueuedFailureRef = useRef(false);
-  const actionQueueRef = useRef<QueuedCullAction[]>([]);
-  /** Where the presses so far leave the person, ahead of the screen while saves run. Null is past the last photo; undefined is the photo on screen. */
-  const reachedRef = useRef<CullPlace | null | undefined>(undefined);
-  const selectionCommitRef = useRef<CullCommit | null>(null);
-  const [zoomCommit, setZoomCommit] = useState<object | null>(null);
-  const [, setQueueRevision] = useState(0);
 
-  const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
-  const [persistencePending, setPersistencePending] = useState<CullPersistenceMutation | null>(null);
+  // --- Background write queue, optimistic overlay, and session-scoped Undo ---
+  const mountedRef = useRef(true);
+  const nextWriteIdRef = useRef(0);
+  const activeWriteRef = useRef<CullWriteEntry | null>(null);
+  const writeQueueRef = useRef<CullWriteEntry[]>([]);
+  const drainingRef = useRef(false);
+  const slowTimerRef = useRef<number | null>(null);
+  const persistenceFailureRef = useRef<CullMarkWriteEntry | null>(null);
+  const returnSelectionAfterFailureRef = useRef<CullSelection | null>(null);
+  const returnCompletedAfterFailureRef = useRef<string | null>(null);
+  /** Session-only stack of marks made during this Cull overlay visit (never pre-Cull grid edits or editor history). */
+  const sessionUndoStackRef = useRef<SessionCullMark[]>([]);
+  const closingRef = useRef(false);
+  const pendingExitActionRef = useRef<CullExitAction | null>(null);
+  const focusQueuedFailureRef = useRef(false);
+  const completedRef = useRef<string | null>(null);
+
+  const [optimisticMarks, setOptimisticMarks] = useState<ReadonlyMap<string, OptimisticMarkPatch>>(EMPTY_OPTIMISTIC_MARKS);
+  const [slowSave, setSlowSave] = useState(false);
+  const [activeSavingMark, setActiveSavingMark] = useState<CullWriteEntry | null>(null);
+  const [waitingMarkCount, setWaitingMarkCount] = useState(0);
+  const [persistenceFailure, setPersistenceFailure] = useState<CullMarkWriteEntry | null>(null);
   const [closing, setClosing] = useState(false);
   const [completedDocumentId, setCompletedDocumentId] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState('');
   const [liveStatusGeneration, setLiveStatusGeneration] = useState(0);
   const announcedDocumentIdRef = useRef<string | null>(current?.id ?? null);
 
-  const rating = current ? documentRating(current) : null;
-  const flag = current ? documentFlag(current) : null;
-  const isComplete = completedDocumentId === current?.id;
-  const currentPending = persistencePending?.request === cullRequest ? persistencePending : null;
-  const hasQueuedActions = actionQueueRef.current.length > 0;
-  const waitingMarks = countWaitingMarks(actionQueueRef.current);
-  const interactionBlocked = persistencePending !== null || hasQueuedActions || persistenceFailure !== null || isComplete;
+  const syncOptimisticMarks = useCallback(() => {
+    if (!mountedRef.current) return;
+    const next = computeOptimisticMarks(activeWriteRef.current, writeQueueRef.current);
+    setOptimisticMarks((previous) => (previous.size === 0 && next.size === 0 ? previous : next));
+  }, []);
+
+  const clearSlowTimer = useCallback(() => {
+    if (slowTimerRef.current !== null) {
+      window.clearTimeout(slowTimerRef.current);
+      slowTimerRef.current = null;
+    }
+  }, []);
+
+  const syncSavingUi = useCallback(() => {
+    if (!mountedRef.current) return;
+    if (closingRef.current || slowSave) {
+      setActiveSavingMark(activeWriteRef.current);
+      setWaitingMarkCount(countWaitingMarks(writeQueueRef.current));
+    }
+  }, [slowSave]);
 
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
-  /** Empties the queue, except for `kept`, when its presses can no longer reach their photos, and says how many marks that loses. */
-  const dropWaiting = useCallback((failed: CullPersistenceMutation | null = null, kept: QueuedCullAction[] = []) => {
-    const lost = countWaitingMarks(actionQueueRef.current) - countWaitingMarks(kept);
-    actionQueueRef.current = kept;
+
+  /** Empties queued writes, except `kept`, and announces how many marks were not saved. */
+  const dropWaiting = useCallback((failed: CullMarkWriteEntry | null = null, kept: CullWriteEntry[] = []) => {
+    const lost = countWaitingMarks(writeQueueRef.current) - countWaitingMarks(kept);
+    for (const entry of writeQueueRef.current) {
+      if (!kept.includes(entry) && entry.kind === 'mark') {
+        entry.cancelled = true;
+      }
+    }
+    writeQueueRef.current = kept;
     const message = [
       ...(failed ? [cullPersistenceFailure(failed.action, failed.documentTitle)] : []),
       ...(lost > 0 ? [cullPersistenceWaitingLost(lost)] : []),
@@ -404,40 +568,95 @@ export function CullMode() {
   const closeAfterSaves = useCallback((wanted: boolean) => {
     closingRef.current = wanted;
     setClosing(wanted);
+    if (wanted) {
+      setActiveSavingMark(activeWriteRef.current);
+      setWaitingMarkCount(countWaitingMarks(writeQueueRef.current));
+    }
+  }, []);
+
+  const finishClose = useCallback((exitAction?: CullExitAction | null) => {
+    clearSlowTimer();
+    flushCullPosition();
+    closingRef.current = false;
+    pendingExitActionRef.current = null;
+    setClosing(false);
+    setSlowSave(false);
+    closeCull(exitAction ?? undefined);
+  }, [clearSlowTimer, closeCull, flushCullPosition]);
+
+  // Marks keep saving after Cull closes or unmounts, so the page asks before unloading until the last one is stored.
+  // The queue itself needs no flush on pagehide or a hidden tab: it waits on no timer, only on each write.
+  useEffect(() => {
+    guardUnloadWhileUnsaved(() => activeWriteRef.current !== null
+      || writeQueueRef.current.some((entry) => entry.kind === 'undo' || !entry.cancelled)
+      || persistenceFailureRef.current !== null);
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushCullPosition();
+    };
+    window.addEventListener('beforeunload', flushCullPosition);
+    window.addEventListener('pagehide', flushCullPosition);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('beforeunload', flushCullPosition);
+      window.removeEventListener('pagehide', flushCullPosition);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, [flushCullPosition]);
+
+  /**
+   * Cull is going away (unmount) or now shows another request: marks already pressed still go to storage.
+   * A write that failed and waits on Retry is reported instead, since nobody is left to choose.
+   */
+  const drainWriteQueueRef = useRef<() => Promise<void>>(async () => {});
+  const handOffWaitingWrites = useCallback(() => {
+    const failed = persistenceFailureRef.current;
+    persistenceFailureRef.current = null;
+    if (failed) {
+      failed.sessionMark.failed = true;
+      actionsRef.current?.showToast(cullPersistenceFailure(failed.action, failed.documentTitle), 'error');
+    }
+    if (writeQueueRef.current.length > 0) void drainWriteQueueRef.current();
   }, []);
 
   // A close waits for the running write and every press queued behind it; a failed write keeps the
   // Retry/Continue choice, while Close Now is the explicit way to leave early.
-  const onClose = useCallback(() => {
+  const requestClose = useCallback((explicitExit?: CullExitAction) => {
     if (persistenceFailureRef.current && count > 0) {
       continueWithoutSavingRef.current?.focus();
       return;
     }
-    const pending = pendingMutationRef.current;
-    if (count > 0 && (actionQueueRef.current.length > 0 || (
-      pending
-      && pending.mutation.request === cullRequestRef.current
-      && pending.mutation.documentId === currentIdRef.current
-      && pending.selectionEpoch === selectionEpochRef.current
-    ))) {
+    const defaultExit: CullExitAction | undefined = !explicitExit && projectId && currentIdRef.current
+      ? { projectId, kind: 'reveal', photoId: currentIdRef.current }
+      : explicitExit;
+    const active = activeWriteRef.current;
+    const hasPendingForRequest = (active !== null && active.request === cullRequestRef.current)
+      || writeQueueRef.current.some((entry) => entry.request === cullRequestRef.current && (entry.kind === 'undo' || !entry.cancelled));
+    if (count > 0 && hasPendingForRequest) {
+      pendingExitActionRef.current = defaultExit ?? null;
       closeAfterSaves(true);
       return;
     }
-    closeCull();
-  }, [closeAfterSaves, closeCull, count]);
+    finishClose(defaultExit);
+  }, [closeAfterSaves, count, finishClose, projectId]);
+
+  const onClose = useCallback(() => {
+    requestClose();
+  }, [requestClose]);
 
   const closeNow = useCallback(() => {
-    actionQueueRef.current = [];
-    const pending = pendingMutationRef.current;
-    if (!pending || pending.mutation.request !== cullRequestRef.current) {
+    for (const entry of writeQueueRef.current) {
+      if (entry.kind === 'mark') entry.cancelled = true;
+    }
+    writeQueueRef.current = [];
+    const active = activeWriteRef.current;
+    if (!active || active.request !== cullRequestRef.current) {
       onClose();
       return;
     }
-    closeAfterSaves(false);
-    closeCull();
-  }, [closeAfterSaves, closeCull, onClose]);
+    finishClose(pendingExitActionRef.current);
+  }, [finishClose, onClose]);
 
-  useLayoutEffect(() => {
+  useLayoutEffect(function focusRetryAfterQueuedFailure() {
     if (persistenceFailure && focusQueuedFailureRef.current) {
       focusQueuedFailureRef.current = false;
       retrySaveRef.current?.focus();
@@ -448,237 +667,509 @@ export function CullMode() {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      dropWaiting(persistenceFailureRef.current);
-      persistenceFailureRef.current = null;
-      selectionCommitRef.current = null;
+      clearSlowTimer();
+      handOffWaitingWrites();
       closingRef.current = false;
+      pendingExitActionRef.current = null;
       focusQueuedFailureRef.current = false;
+      sessionUndoStackRef.current = [];
     };
-  }, [dropWaiting]);
+  }, [clearSlowTimer, handOffWaitingWrites]);
 
   useEffect(() => {
-    // A new overlay request owns a different selection and cannot retry the
-    // previous request's failed write or drain its queued keys.
-    dropWaiting(persistenceFailureRef.current);
-    reachedRef.current = undefined;
-    selectionCommitRef.current = null;
-    persistenceFailureRef.current = null;
+    // A new overlay request owns a different selection and session undo stack; earlier marks still save.
+    clearSlowTimer();
+    handOffWaitingWrites();
+    returnSelectionAfterFailureRef.current = null;
+    returnCompletedAfterFailureRef.current = null;
+    sessionUndoStackRef.current = [];
+    completedRef.current = null;
     setPersistenceFailure(null);
+    setCompletedDocumentId(null);
+    setSlowSave(false);
+    setActiveSavingMark(null);
+    setWaitingMarkCount(0);
+    syncOptimisticMarks();
     closeAfterSaves(false);
+    pendingExitActionRef.current = null;
     focusQueuedFailureRef.current = false;
     setShortcutsOpen(false);
-  }, [closeAfterSaves, cullRequest, dropWaiting]);
+  }, [clearSlowTimer, closeAfterSaves, cullRequest, handOffWaitingWrites, syncOptimisticMarks]);
 
   const commitSelection = useCallback((next: CullSelection) => {
     const visibleDocuments = documentsRef.current;
+    const prevResolved = resolveCullSelection(selectionRef.current, visibleDocuments);
     const destination = resolveCullSelection(next, visibleDocuments);
+    const prevReferenceId = visibleDocuments[prevResolved.referenceIndex]?.id ?? null;
+    const prevChallengerId = visibleDocuments[prevResolved.challengerIndex]?.id ?? null;
     const nextReference = visibleDocuments[destination.referenceIndex]?.id ?? null;
     const nextChallenger = visibleDocuments[destination.challengerIndex]?.id ?? null;
-    selectionCommitRef.current = { selection: next, focusedId: visibleDocuments[destination.focusedIndex]?.id ?? null };
+    const nextFocusedId = visibleDocuments[destination.focusedIndex]?.id ?? null;
 
-    const referenceId = reference?.id ?? null;
-    const challengerId = challenger?.id ?? null;
-    const carryZoom = desktop && zoomLocked;
-    if (nextReference !== referenceId) {
-      const position = nextReference === challengerId ? challengerZoom.capture(challengerPreview.showingDisplayFallback)
+    selectionRef.current = next;
+    focusedPhotoIdRef.current = nextFocusedId;
+    currentIdRef.current = nextFocusedId;
+
+    if (nextFocusedId !== null && announcedDocumentIdRef.current !== nextFocusedId) {
+      announcedDocumentIdRef.current = nextFocusedId;
+      const nextPhoto = visibleDocuments[destination.focusedIndex]!;
+      const marks = computeOptimisticMarks(activeWriteRef.current, writeQueueRef.current);
+      setLiveStatus(cullCurrentPhotoStatus(nextPhoto.title, destination.focusedIndex + 1, visibleDocuments.length, {
+        flag: effectiveFlag(nextPhoto, marks),
+        rating: effectiveRating(nextPhoto, marks),
+      }));
+    }
+
+    const carryZoom = desktop && zoomLockedRef.current;
+    if (nextReference !== prevReferenceId) {
+      const position = nextReference === prevChallengerId ? challengerZoom.capture(challengerPreview.showingDisplayFallback)
         : carryZoom ? referenceZoom.capture(referencePreview.showingDisplayFallback) : null;
       referenceZoom.moveTo(nextReference, position);
       retireReference();
     }
-    if (nextChallenger !== challengerId) {
-      const position = nextChallenger === referenceId ? referenceZoom.capture(referencePreview.showingDisplayFallback)
+    if (nextChallenger !== prevChallengerId) {
+      const position = nextChallenger === prevReferenceId ? referenceZoom.capture(referencePreview.showingDisplayFallback)
         : carryZoom ? challengerZoom.capture(challengerPreview.showingDisplayFallback) : null;
       challengerZoom.moveTo(nextChallenger, position);
       retireChallenger();
     }
-    if (comparison && !destination.comparison && document.activeElement instanceof HTMLElement
+    if (prevResolved.comparison && !destination.comparison && document.activeElement instanceof HTMLElement
       && document.activeElement.closest('[data-cull-pane]')) {
       onFocusedPreviewRemoved(document.activeElement);
     }
     setSelection(next);
-  }, [challenger?.id, challengerPreview.showingDisplayFallback, challengerZoom, comparison, desktop, onFocusedPreviewRemoved,
-    reference?.id, referencePreview.showingDisplayFallback, referenceZoom, retireChallenger, retireReference, zoomLocked]);
+  }, [challengerPreview.showingDisplayFallback, challengerZoom, desktop, onFocusedPreviewRemoved,
+    referencePreview.showingDisplayFallback, referenceZoom, retireChallenger, retireReference]);
 
-  const selectionBlocked = useCallback(() => selectionCommitRef.current !== null
-    || persistencePendingRef.current || persistenceFailureRef.current !== null
-    || actionQueueRef.current.length > 0 || completedDocumentId !== null, [completedDocumentId]);
+  const focusPhotoById = useCallback((photoId: string) => {
+    const visibleDocuments = documentsRef.current;
+    const targetIndex = visibleDocuments.findIndex(({ id }) => id === photoId);
+    if (targetIndex < 0) return;
+    const activeSelection = selectionRef.current;
+    const resolved = resolveCullSelection(activeSelection, visibleDocuments);
+    if (!resolved.comparison) {
+      commitSelection({ index: targetIndex, comparison: null });
+      return;
+    }
+    if (photoId === resolved.comparison.referenceId) {
+      commitSelection({ ...activeSelection, comparison: { ...resolved.comparison, side: 'reference' } });
+    } else if (photoId === resolved.comparison.challengerId) {
+      commitSelection({ ...activeSelection, comparison: { ...resolved.comparison, side: 'challenger' } });
+    } else {
+      commitSelection({ ...activeSelection, comparison: { ...resolved.comparison, challengerId: photoId, side: 'challenger' } });
+    }
+  }, [commitSelection]);
 
-  const navigate = useCallback((delta: number, allowPending = false) => {
-    if (selectionCommitRef.current || ((persistencePendingRef.current || persistenceFailureRef.current) && !allowPending) || completedDocumentId !== null) return;
-    const next = neighbouringSelection(selection, delta, documentsRef.current);
+  // Drop queued marks for photos that left the project while earlier marks were saving.
+  useEffect(() => {
+    const present = new Set(documents.map(({ id }) => id));
+    const reachable = writeQueueRef.current.filter((entry) =>
+      entry.request !== cullRequest || entry.kind === 'undo' || present.has(entry.documentId));
+    if (reachable.length < writeQueueRef.current.length) {
+      const droppedMarks = new Set(
+        writeQueueRef.current
+          .filter((entry) => !reachable.includes(entry) && entry.kind === 'mark')
+          .map((entry) => (entry as CullMarkWriteEntry).sessionMark),
+      );
+      if (droppedMarks.size > 0) {
+        sessionUndoStackRef.current = sessionUndoStackRef.current.filter((mark) => !droppedMarks.has(mark));
+      }
+      dropWaiting(null, reachable);
+      syncOptimisticMarks();
+      syncSavingUi();
+    }
+    if (selectionRef.current.comparison && (!desktop || !comparison)) {
+      commitSelection({ index: safeIndex, comparison: null });
+    }
+  }, [commitSelection, comparison, cullRequest, desktop, documents, dropWaiting, safeIndex, syncOptimisticMarks, syncSavingUi]);
+
+  // --- Serialized background write drain ---
+  const drainWriteQueue = useCallback(async () => {
+    if (drainingRef.current || persistenceFailureRef.current !== null) return;
+    drainingRef.current = true;
+    try {
+      while (writeQueueRef.current.length > 0 && persistenceFailureRef.current === null) {
+        const entry = writeQueueRef.current.shift()!;
+        if (entry.kind === 'mark' && entry.cancelled) {
+          continue;
+        }
+        // Writes for a closed or replaced Cull still run; only the overlay that owns them shows their progress.
+        const owned = mountedRef.current
+          && entry.request === cullRequestRef.current
+          && useLibraryStore.getState().cullRequest === entry.request;
+        if (owned && entry.kind === 'mark' && !documentsRef.current.some(({ id }) => id === entry.documentId)) {
+          sessionUndoStackRef.current = sessionUndoStackRef.current.filter((mark) => mark !== entry.sessionMark);
+          actionsRef.current?.showToast(cullPersistenceWaitingLost(1), 'error');
+          continue;
+        }
+
+        activeWriteRef.current = entry;
+        if (!owned) {
+          // Nothing on screen to update.
+        } else if (closingRef.current) {
+          setActiveSavingMark(entry);
+          setWaitingMarkCount(countWaitingMarks(writeQueueRef.current));
+        } else if (slowTimerRef.current === null) {
+          slowTimerRef.current = window.setTimeout(() => {
+            slowTimerRef.current = null;
+            if (mountedRef.current && activeWriteRef.current !== null && persistenceFailureRef.current === null) {
+              setSlowSave(true);
+              setActiveSavingMark(activeWriteRef.current);
+              setWaitingMarkCount(countWaitingMarks(writeQueueRef.current));
+            }
+          }, SLOW_SAVE_INDICATOR_MS);
+        }
+
+        if (entry.kind === 'mark') {
+          try {
+            const result = entry.action === 'rating'
+              ? await setDocumentRating(entry.request.projectId, entry.documentId, entry.value as number | null)
+              : await setDocumentFlag(entry.request.projectId, entry.documentId, entry.value as 'pick' | 'reject' | null);
+            entry.sessionMark.settled = true;
+            if (result.receipt !== undefined) {
+              entry.sessionMark.receipt = result.receipt;
+              if (result.receipt === null) {
+                sessionUndoStackRef.current = sessionUndoStackRef.current.filter((mark) => mark !== entry.sessionMark);
+              }
+            } else if (entry.value !== entry.previousValue) {
+              // Minimal test doubles may return a bare ProjectMutationResult without a receipt.
+              entry.sessionMark.receipt = {
+                projectId: entry.request.projectId,
+                createdAt: result.status === 'missing' ? projectCreatedAtRef.current : result.project.createdAt,
+                field: entry.action,
+                changes: [{ id: entry.documentId, before: entry.previousValue, after: entry.value }],
+              };
+            }
+          } catch {
+            activeWriteRef.current = null;
+            clearSlowTimer();
+            entry.sessionMark.failed = true;
+            const stillOwned = mountedRef.current
+              && cullRequestRef.current === entry.request
+              && useLibraryStore.getState().cullRequest === entry.request;
+            if (!stillOwned) {
+              // Nobody can choose Retry here: report it and keep saving the marks behind it.
+              actionsRef.current?.showToast(cullPersistenceFailure(entry.action, entry.documentTitle), 'error');
+              continue;
+            }
+            returnSelectionAfterFailureRef.current = selectionRef.current;
+            returnCompletedAfterFailureRef.current = completedRef.current;
+            completedRef.current = null;
+            setCompletedDocumentId(null);
+            focusPhotoById(entry.documentId);
+            focusQueuedFailureRef.current = closingRef.current;
+            closeAfterSaves(false);
+            setSlowSave(false);
+            setActiveSavingMark(null);
+            persistenceFailureRef.current = entry;
+            setPersistenceFailure(entry);
+            syncOptimisticMarks();
+            return;
+          } finally {
+            if (activeWriteRef.current === entry) activeWriteRef.current = null;
+          }
+        } else {
+          // Session-scoped Cull mark Undo: never touches photo edits, Keep, saved results, deletions, or pre-Cull changes.
+          // Holds the project's turn like the grid's Undo, and puts a value back only where the mark is still there.
+          try {
+            const receipt = entry.sessionMark.receipt;
+            if (receipt) {
+              const message = await inProjectTurn(receipt.projectId, () => undoProjectGridChange(receipt));
+              if (message !== PROJECT_DOCUMENT_SELECTION_COPY.marksUndone) {
+                actionsRef.current?.showToast(message, 'error');
+              }
+            }
+          } catch {
+            actionsRef.current?.showToast(cullUndoFailed(entry.documentTitle), 'error');
+          } finally {
+            if (activeWriteRef.current === entry) activeWriteRef.current = null;
+          }
+        }
+      }
+
+      clearSlowTimer();
+      if (mountedRef.current) {
+        setSlowSave(false);
+        setActiveSavingMark(null);
+        setWaitingMarkCount(0);
+        syncOptimisticMarks();
+      }
+      if (
+        closingRef.current
+        && mountedRef.current
+        && writeQueueRef.current.length === 0
+        && persistenceFailureRef.current === null
+      ) {
+        finishClose(pendingExitActionRef.current);
+      }
+    } finally {
+      drainingRef.current = false;
+      if (writeQueueRef.current.length > 0 && persistenceFailureRef.current === null) {
+        void drainWriteQueue();
+      }
+    }
+  }, [clearSlowTimer, closeAfterSaves, finishClose, focusPhotoById, setDocumentFlag, setDocumentRating, syncOptimisticMarks]);
+  drainWriteQueueRef.current = drainWriteQueue;
+
+  const selectionBlocked = useCallback(
+    () => persistenceFailureRef.current !== null || closingRef.current,
+    [],
+  );
+
+  const navigate = useCallback((delta: number) => {
+    if (selectionBlocked()) return;
+    if (completedRef.current !== null) {
+      if (delta < 0) {
+        completedRef.current = null;
+        setCompletedDocumentId(null);
+        setLiveStatus('');
+        const next = neighbouringSelection(selectionRef.current, -1, documentsRef.current);
+        if (next) commitSelection(next);
+        else rootRef.current?.focus();
+      }
+      return;
+    }
+    const next = neighbouringSelection(selectionRef.current, delta, documentsRef.current);
     if (next) commitSelection(next);
-  }, [commitSelection, completedDocumentId, selection]);
+  }, [commitSelection, selectionBlocked]);
 
   const selectIndex = useCallback((nextIndex: number) => {
     if (selectionBlocked()) return;
-    const next = documentsRef.current[nextIndex];
-    if (!next || nextIndex === safeIndex) return;
-    if (!comparison) {
+    const visibleDocuments = documentsRef.current;
+    const next = visibleDocuments[nextIndex];
+    if (!next) return;
+    const activeSelection = selectionRef.current;
+    const resolved = resolveCullSelection(activeSelection, visibleDocuments);
+    if (completedRef.current !== null) {
+      completedRef.current = null;
+      setCompletedDocumentId(null);
+      setLiveStatus('');
+      if (nextIndex === resolved.focusedIndex) {
+        rootRef.current?.focus();
+        return;
+      }
+    } else if (nextIndex === resolved.focusedIndex) {
+      return;
+    }
+    if (!resolved.comparison) {
       commitSelection({ index: nextIndex, comparison: null });
       return;
     }
-    const pair: CullSelection['comparison'] = next.id === comparison.referenceId
-      ? { ...comparison, side: 'reference' }
-      : { ...comparison, challengerId: next.id, side: 'challenger' };
-    commitSelection({ ...selection, comparison: pair });
-  }, [commitSelection, comparison, safeIndex, selection, selectionBlocked]);
+    const pair: CullSelection['comparison'] = next.id === resolved.comparison.referenceId
+      ? { ...resolved.comparison, side: 'reference' }
+      : { ...resolved.comparison, challengerId: next.id, side: 'challenger' };
+    commitSelection({ ...activeSelection, comparison: pair });
+  }, [commitSelection, selectionBlocked]);
 
   const selectSide = (side: CullSide) => {
-    if (!comparison || comparison.side === side || selectionBlocked()) return;
-    commitSelection({ ...selection, comparison: { ...comparison, side } });
+    if (selectionBlocked()) return;
+    const activeSelection = selectionRef.current;
+    const resolved = resolveCullSelection(activeSelection, documentsRef.current);
+    if (!resolved.comparison || resolved.comparison.side === side) return;
+    commitSelection({ ...activeSelection, comparison: { ...resolved.comparison, side } });
   };
 
   const pinChallenger = () => {
-    if (!comparison || selectionBlocked()) return;
+    if (selectionBlocked()) return;
+    const activeSelection = selectionRef.current;
+    const resolved = resolveCullSelection(activeSelection, documentsRef.current);
+    if (!resolved.comparison) return;
     rootRef.current?.focus();
     commitSelection({
-      index: challengerIndex,
-      comparison: { referenceId: comparison.challengerId, challengerId: comparison.referenceId, side: 'reference' },
+      index: resolved.challengerIndex,
+      comparison: { referenceId: resolved.comparison.challengerId, challengerId: resolved.comparison.referenceId, side: 'reference' },
     });
   };
 
   const toggleCompare = useCallback(() => {
-    if (!desktop || !current) return;
-    const next = comparisonToggled(selection, documentsRef.current);
-    if (next !== selection) commitSelection(next);
-  }, [commitSelection, current, desktop, selection]);
-
-  const commitZoom = useCallback((change: () => void) => {
-    const zoom = {};
-    selectionCommitRef.current = { zoom };
-    change();
-    setZoomCommit(zoom);
-  }, []);
+    if (!desktop || selectionBlocked()) return;
+    const activeSelection = selectionRef.current;
+    const next = comparisonToggled(activeSelection, documentsRef.current);
+    if (next !== activeSelection) commitSelection(next);
+  }, [commitSelection, desktop, selectionBlocked]);
 
   const toggleZoomLock = useCallback(() => {
-    if (desktop) commitZoom(() => setZoomLocked((locked) => !locked));
-  }, [commitZoom, desktop]);
+    if (!desktop || selectionBlocked()) return;
+    const next = !zoomLockedRef.current;
+    zoomLockedRef.current = next;
+    setZoomLocked(next);
+  }, [desktop, selectionBlocked]);
 
-  // --- Rate / flag, with persistence before mapper-defined auto-advance ---
-  const persistMutation = useCallback(async (mutation: CullPersistenceMutation) => {
-    if (selectionCommitRef.current || persistencePendingRef.current || cullRequestRef.current !== mutation.request || (persistenceFailureRef.current && persistenceFailureRef.current !== mutation)) {
+  // --- Optimistic rate / flag enqueue + immediate advance ---
+  const enqueueMark = useCallback((
+    action: 'rating' | 'flag',
+    value: number | 'pick' | 'reject' | null,
+    advance: boolean,
+  ) => {
+    const request = cullRequestRef.current;
+    if (!request || completedRef.current !== null || persistenceFailureRef.current !== null || closingRef.current) {
       return;
     }
-    const request = mutation.request;
-    const selectionEpoch = selectionEpochRef.current;
-    persistencePendingRef.current = true;
-    pendingMutationRef.current = { mutation, selectionEpoch };
-    if (mutation.advance && reachedRef.current === undefined) {
-      const index = documentsRef.current.findIndex(({ id }) => id === mutation.documentId);
-      reachedRef.current = cullPlace(neighbouringSelection({ index, comparison: null }, 1, documentsRef.current), documentsRef.current);
-    }
-    persistenceFailureRef.current = null;
-    setPersistenceFailure(null);
-    setPersistencePending(mutation);
-    try {
-      if (mutation.action === 'rating') {
-        await setDocumentRating(request.projectId, mutation.documentId, mutation.value);
+    const visibleDocuments = documentsRef.current;
+    const activeSelection = selectionRef.current;
+    const resolved = resolveCullSelection(activeSelection, visibleDocuments);
+    const target = visibleDocuments[resolved.focusedIndex];
+    if (!target) return;
+
+    const currentMarks = computeOptimisticMarks(activeWriteRef.current, writeQueueRef.current);
+    const previousValue = action === 'rating'
+      ? effectiveRating(target, currentMarks)
+      : effectiveFlag(target, currentMarks);
+
+    const id = ++nextWriteIdRef.current;
+    const sessionMark: SessionCullMark = {
+      id,
+      request,
+      documentId: target.id,
+      documentTitle: target.title,
+      field: action,
+      before: previousValue,
+      after: value,
+      receipt: null,
+      settled: false,
+      failed: false,
+      writeEntry: null as unknown as CullMarkWriteEntry,
+    };
+    const writeEntry: CullMarkWriteEntry = {
+      kind: 'mark',
+      id,
+      request,
+      action,
+      documentId: target.id,
+      documentTitle: target.title,
+      advance,
+      value,
+      previousValue,
+      sessionMark,
+      cancelled: false,
+    };
+    sessionMark.writeEntry = writeEntry;
+
+    writeQueueRef.current.push(writeEntry);
+    sessionUndoStackRef.current.push(sessionMark);
+    syncOptimisticMarks();
+
+    // Instant visual advance: never wait on IndexedDB commit before moving to the next photo.
+    if (advance) {
+      const next = neighbouringSelection(activeSelection, 1, visibleDocuments);
+      if (next) {
+        commitSelection(next);
       } else {
-        await setDocumentFlag(request.projectId, mutation.documentId, mutation.value);
-      }
-      // Store ownership changes synchronously when Close Now or another surface
-      // closes Cull, before this component's request ref re-renders.
-      const currentMutation = mountedRef.current
-        && cullRequestRef.current === request
-        && useLibraryStore.getState().cullRequest === request
-        && currentIdRef.current === mutation.documentId
-        && selectionEpochRef.current === selectionEpoch;
-      if (closingRef.current && currentMutation && actionQueueRef.current.length === 0) {
-        closeAfterSaves(false);
-        closeCull();
-        return;
-      }
-      if (mutation.advance && currentMutation) {
-        if (documentsRef.current.at(-1)?.id !== mutation.documentId) {
-          navigate(1, true);
-        } else if (!actionQueueRef.current[0]?.at) {
-          // Marks still waiting here mean the photos after this one have left the set since; those marks go first.
-          actionQueueRef.current = [];
-          selectionCommitRef.current = { completion: mutation.documentId };
-          setCompletedDocumentId(mutation.documentId);
-          setLiveStatus(cullCompleteStatus(mutation.documentTitle));
-          setLiveStatusGeneration((generation) => generation + 1);
-        }
-      }
-    } catch {
-      // The waiting presses are kept: they go on once the person retries or skips this photo.
-      if (
-        mountedRef.current
-        && cullRequestRef.current === request
-        && useLibraryStore.getState().cullRequest === request
-        && currentIdRef.current === mutation.documentId
-        && selectionEpochRef.current === selectionEpoch
-      ) {
-        focusQueuedFailureRef.current = closingRef.current;
-        closeAfterSaves(false);
-        persistenceFailureRef.current = mutation;
-        setPersistenceFailure(mutation);
-      } else {
-        actionsRef.current?.showToast(cullPersistenceFailure(mutation.action, mutation.documentTitle), 'error');
-      }
-    } finally {
-      if (pendingMutationRef.current?.mutation === mutation) pendingMutationRef.current = null;
-      persistencePendingRef.current = false;
-      if (mountedRef.current) {
-        setPersistencePending(null);
-        if (actionQueueRef.current.length > 0) {
-          setQueueRevision((revision) => revision + 1);
-        }
+        completedRef.current = target.id;
+        setCompletedDocumentId(target.id);
+        setLiveStatus(cullCompleteStatus(target.title));
+        setLiveStatusGeneration((generation) => generation + 1);
       }
     }
-  }, [closeAfterSaves, closeCull, navigate, setDocumentFlag, setDocumentRating]);
+
+    void drainWriteQueue();
+  }, [commitSelection, drainWriteQueue, syncOptimisticMarks]);
 
   const applyRating = useCallback((value: number | null, advance: boolean) => {
-    const request = cullRequestRef.current;
-    if (!current || !request || isComplete || persistenceFailureRef.current) {
-      return;
-    }
-    void persistMutation({
-      action: 'rating',
-      request,
-      advance,
-      documentId: current.id,
-      documentTitle: current.title,
-      value,
-    });
-  }, [current, isComplete, persistMutation]);
+    enqueueMark('rating', value, advance);
+  }, [enqueueMark]);
 
   const applyFlag = useCallback((value: 'pick' | 'reject' | null, advance: boolean) => {
+    enqueueMark('flag', value, advance);
+  }, [enqueueMark]);
+
+  /** Session-only Undo: reverts only the newest pick/reject/rating made during this Cull visit. */
+  const undoLastSessionMark = useCallback(() => {
     const request = cullRequestRef.current;
-    if (!current || !request || isComplete || persistenceFailureRef.current) {
+    if (!request || persistenceFailureRef.current !== null || closingRef.current) return;
+    while (sessionUndoStackRef.current.length > 0) {
+      const mark = sessionUndoStackRef.current.pop()!;
+      if (mark.request !== request || mark.failed) continue;
+      if (mark.settled && !mark.receipt) continue;
+
+      if (completedRef.current !== null) {
+        completedRef.current = null;
+        setCompletedDocumentId(null);
+      }
+
+      // If this mark has not started writing to IndexedDB yet, cancel it before dispatch (0 writes).
+      const queuedIndex = writeQueueRef.current.indexOf(mark.writeEntry);
+      if (queuedIndex >= 0) {
+        mark.writeEntry.cancelled = true;
+        writeQueueRef.current.splice(queuedIndex, 1);
+      } else {
+        writeQueueRef.current.push({
+          kind: 'undo',
+          id: ++nextWriteIdRef.current,
+          request,
+          documentId: mark.documentId,
+          documentTitle: mark.documentTitle,
+          field: mark.field,
+          sessionMark: mark,
+        });
+      }
+
+      syncOptimisticMarks();
+      announcedDocumentIdRef.current = mark.documentId;
+      focusPhotoById(mark.documentId);
+      setLiveStatus(cullUndoStatus(mark.field, mark.after, mark.documentTitle));
+      setLiveStatusGeneration((generation) => generation + 1);
+      void drainWriteQueue();
       return;
     }
-    void persistMutation({
-      action: 'flag',
-      request,
-      advance,
-      documentId: current.id,
-      documentTitle: current.title,
-      value,
-    });
-  }, [current, isComplete, persistMutation]);
+  }, [drainWriteQueue, focusPhotoById, syncOptimisticMarks]);
+
+  const retryFailedSave = useCallback(() => {
+    const failed = persistenceFailureRef.current;
+    if (!failed || activeWriteRef.current !== null) return;
+    persistenceFailureRef.current = null;
+    failed.sessionMark.failed = false;
+    setPersistenceFailure(null);
+
+    const savedSelection = returnSelectionAfterFailureRef.current;
+    const savedCompleted = returnCompletedAfterFailureRef.current;
+    returnSelectionAfterFailureRef.current = null;
+    returnCompletedAfterFailureRef.current = null;
+
+    writeQueueRef.current.unshift(failed);
+    syncOptimisticMarks();
+
+    if (savedCompleted && documentsRef.current.some(({ id }) => id === savedCompleted)) {
+      completedRef.current = savedCompleted;
+      setCompletedDocumentId(savedCompleted);
+    } else if (savedSelection) {
+      commitSelection(savedSelection);
+    }
+    rootRef.current?.focus();
+    void drainWriteQueue();
+  }, [commitSelection, drainWriteQueue, syncOptimisticMarks]);
 
   const continueWithoutSaving = useCallback(() => {
     const failed = persistenceFailureRef.current;
-    if (persistencePendingRef.current || !failed) {
-      return;
-    }
-    const canAdvance = failed.advance
-      && cullRequestRef.current === failed.request
-      && currentIdRef.current === failed.documentId;
+    if (!failed || activeWriteRef.current !== null) return;
     persistenceFailureRef.current = null;
+    sessionUndoStackRef.current = sessionUndoStackRef.current.filter((mark) => mark !== failed.sessionMark);
     setPersistenceFailure(null);
-    if (canAdvance) {
-      navigate(1);
+
+    const savedSelection = returnSelectionAfterFailureRef.current;
+    returnSelectionAfterFailureRef.current = null;
+    returnCompletedAfterFailureRef.current = null;
+
+    syncOptimisticMarks();
+    if (failed.advance && savedSelection) {
+      const targetId = documentsRef.current[resolveCullSelection(savedSelection, documentsRef.current).focusedIndex]?.id;
+      if (targetId && targetId !== failed.documentId) {
+        commitSelection(savedSelection);
+      }
     }
     rootRef.current?.focus();
-  }, [navigate]);
+    void drainWriteQueue();
+  }, [commitSelection, drainWriteQueue, syncOptimisticMarks]);
 
-  const executeKeyboardAction = useCallback((action: CullQueueableAction) => {
-    const advance = cullActionAdvances(action, comparison !== null);
+  const executeKeyboardAction = useCallback((action: Exclude<CullAction, { type: 'consume' | 'close' }>) => {
+    const isComparing = resolveCullSelection(selectionRef.current, documentsRef.current).comparison !== null;
+    const advance = cullActionAdvances(action, isComparing);
     switch (action.type) {
+      case 'undo':
+        undoLastSessionMark();
+        break;
       case 'zoom':
-        commitZoom(activeZoom.toggle);
+        if (!selectionBlocked()) activeZoom.toggle();
         break;
       case 'compare':
         toggleCompare();
@@ -702,104 +1193,20 @@ export function CullMode() {
         applyFlag(null, advance);
         break;
     }
-  }, [activeZoom.toggle, applyFlag, applyRating, commitZoom, comparison, navigate, toggleCompare, toggleZoomLock]);
+  }, [activeZoom, applyFlag, applyRating, navigate, selectionBlocked, toggleCompare, toggleZoomLock, undoLastSessionMark]);
 
-  const queueAction = (request: CullRequest, action: CullQueueableAction) => {
-    const commit = selectionCommitRef.current;
-    let from: CullSelection | null = selection;
-    if (reachedRef.current !== undefined) from = selectionAt(reachedRef.current, documents);
-    else if (commit && 'selection' in commit) from = commit.selection;
-    else if (commit && 'completion' in commit) from = null;
-    let after = from;
-    if (from && action.type === 'navigate') after = neighbouringSelection(from, action.delta, documents) ?? from;
-    else if (from && action.type === 'compare') after = desktop ? comparisonToggled(from, documents) : from;
-    else if (from && cullActionAdvances(action, resolveCullSelection(from, documents).comparison !== null)) after = neighbouringSelection(from, 1, documents);
-    reachedRef.current = cullPlace(after, documents);
-    actionQueueRef.current.push({ request, action, at: cullPlace(from, documents) });
-    setQueueRevision((revision) => revision + 1);
-  };
-
-  // Navigation from an async save may commit after a discrete key or a store update.
-  // Only the intended selection's commit releases queued keys; an unrelated commit
-  // must not apply them to the photo the preceding key just marked.
-  // It runs after every commit on purpose; each run shifts one queued key, so the re-render it requests is bounded by
-  // the queue length.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate every-commit drain, bounded by the queue length
-  useLayoutEffect(() => {
-    const destination = selectionCommitRef.current;
-    if (destination) {
-      if ('selection' in destination) {
-        if (destination.selection !== selection) return;
-      } else if ('completion' in destination) {
-        if (destination.completion !== completedDocumentId) return;
-      } else if (destination.zoom !== zoomCommit) {
-        return;
-      }
-      selectionCommitRef.current = null;
-    }
-    if (selection.comparison && (!desktop || !comparison)) {
-      commitSelection({ index: safeIndex, comparison: null });
-      return;
-    }
-    const reachable = actionQueueRef.current.filter(({ at, request }) =>
-      at === null || request !== cullRequest || documents.some(({ id }) => id === at.photoId));
-    if (reachable.length < actionQueueRef.current.length) {
-      dropWaiting(null, reachable);
-      setQueueRevision((revision) => revision + 1);
-    }
-    if (persistencePendingRef.current || persistenceFailureRef.current !== null) return;
-    if (completedDocumentId !== null || actionQueueRef.current[0]?.at === null) dropWaiting();
-    if (actionQueueRef.current.length === 0) {
-      reachedRef.current = undefined;
-      // The last waiting press was a move or a zoom, or its photo has left the project.
-      if (closingRef.current) {
-        closeAfterSaves(false);
-        closeCull();
-      }
-      return;
-    }
-    const next = actionQueueRef.current[0]!;
-    if (next.request !== cullRequestRef.current || useLibraryStore.getState().cullRequest !== next.request) {
-      dropWaiting();
-      return;
-    }
-    const own = next.at?.photoId === current?.id ? null : selectionAt(next.at, documents);
-    if (own) {
-      commitSelection(own);
-      return;
-    }
-    actionQueueRef.current.shift();
-    executeKeyboardAction(next.action);
-    // Always redraw: a move that goes nowhere changes nothing by itself, and where the person stands would go stale.
-    if (!persistencePendingRef.current) {
-      setQueueRevision((revision) => revision + 1);
-    }
-  });
-
-  // The listener reads the latest render through refs updated at commit. Re-binding it in a passive effect left a
-  // window after a save advanced to the next photo where a fast key still ran the previous render's action and wrote
-  // its rating or flag to the photo just left.
-  const keyHandlersRef = useRef({ executeKeyboardAction, isComplete, onClose, queueAction, shortcutsOpen });
-  useLayoutEffect(() => {
-    keyHandlersRef.current = { executeKeyboardAction, isComplete, onClose, queueAction, shortcutsOpen };
-  });
+  const keyHandlersRef = useRef({ executeKeyboardAction, onClose, shortcutsOpen });
+  useLayoutEffect(() => { keyHandlersRef.current = { executeKeyboardAction, onClose, shortcutsOpen }; });
 
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const { executeKeyboardAction, isComplete, onClose, queueAction, shortcutsOpen } = keyHandlersRef.current;
-      // Never swallow keys typed into an input / textarea / select / contenteditable
-      // (a rename field, a notes box a Radix dialog floats above cull, …). The whole
-      // cull key model is single-character shortcuts, none of which should fire while
-      // the user is typing. Deliberately NOT the keymap's isEditableTarget: its
-      // shortcut-boundary selector counts [role="dialog"]/[role="listbox"] as
-      // editable — which matches cull's own self-focused root and filmstrip and
-      // would swallow every cull key.
+      const { executeKeyboardAction, onClose, shortcutsOpen } = keyHandlersRef.current;
+      // Never swallow keys typed into an input / textarea / select / contenteditable.
       if (isTextEntryTarget(event.target)) {
         return;
       }
-      if (event.key !== 'Escape' && (event.metaKey || event.ctrlKey || event.altKey)) return;
-      if (event.key === '?') {
+      if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         if (hasOpenModalAboveCull(rootRef.current)) {
           return;
         }
@@ -807,8 +1214,6 @@ export function CullMode() {
         event.stopPropagation();
         if (!event.repeat) {
           if (shortcutsOpen) {
-            // Controlled close bypasses Popover.Root's onOpenChange; quiet the tooltip
-            // before Radix FocusScope returns focus to shortcutsTriggerRef.
             setShortcutsTipQuiet(true);
             setShortcutsOpen(false);
           } else {
@@ -817,23 +1222,21 @@ export function CullMode() {
         }
         return;
       }
-      const action = cullKeyAction(event.key);
+      const action = cullKeyAction(event.key, {
+        altKey: event.altKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+      });
       if (!action) {
-        // Leave Enter (activate a focused button) and Tab (the focus trap) alone.
         return;
       }
-      // Space is a native activation key for focused controls. Other mapped Cull
-      // keys remain active on a filmstrip option or control, avoiding root-only use.
       if (event.key === ' ' && isCullInteractiveTarget(event.target, rootRef.current)) {
         return;
       }
-      // A portalled dialog or focus layer owns every shortcut until it settles.
-      // Without this boundary, a cull key can mutate the photo behind a review.
       if (hasOpenModalAboveCull(rootRef.current)) {
         return;
       }
-      // Own every mapped key: prevent Space from scrolling / activating a focused
-      // button and stop the hub's global Esc handler from also firing.
       event.preventDefault();
       event.stopPropagation();
 
@@ -850,30 +1253,28 @@ export function CullMode() {
         return;
       }
 
-      if (isComplete) {
+      if (action.type === 'consume') {
         return;
       }
 
-      if (action.type === 'consume') {
-        // Digits 6–9: already prevented / stopped above; swallow so the global
-        // keymap can't set background layer opacity mid-cull. No state change.
+      if (completedRef.current !== null) {
+        // At End-of-Cull, allow ← (return to photo) and Cmd+Z (undo last slip); ignore other marking keys.
+        if (action.type === 'undo' || (action.type === 'navigate' && action.delta < 0)) {
+          executeKeyboardAction(action);
+        }
         return;
       }
+
       if (persistenceFailureRef.current !== null || closingRef.current) {
         return;
       }
-      const request = cullRequestRef.current;
-      if (!request) {
-        return;
-      }
-      if (selectionCommitRef.current || persistencePendingRef.current || actionQueueRef.current.length > 0) {
-        queueAction(request, action);
+      if (!cullRequestRef.current) {
         return;
       }
       executeKeyboardAction(action);
     };
-    // Capture phase so the overlay wins the key before the hub's window-level Esc
-    // handler (which would otherwise pop back to the grid instead of closing us).
+    // Capture phase so the overlay owns its shortcuts (including Cmd+Z and Esc)
+    // before the grid or editor listeners can fire.
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
@@ -883,7 +1284,7 @@ export function CullMode() {
     if (hasDocuments) rootRef.current?.focus();
   }, [hasDocuments]);
 
-  useEffect(() => { if (!hasDocuments) onClose(); }, [hasDocuments, onClose]);
+  useEffect(() => { if (!hasDocuments && cullRequest !== null) onClose(); }, [cullRequest, hasDocuments, onClose]);
 
   // A removed, focused thumbnail leaves the active overlay without a keyboard target.
   useEffect(() => {
@@ -897,31 +1298,55 @@ export function CullMode() {
     }
     announcedDocumentIdRef.current = current.id;
     setLiveStatus(cullCurrentPhotoStatus(current.title, safeIndex + 1, count, {
-      flag: documentFlag(current),
-      rating: documentRating(current),
+      flag: effectiveFlag(current, optimisticMarks),
+      rating: effectiveRating(current, optimisticMarks),
     }));
-  }, [count, current, safeIndex]);
+  }, [count, current, optimisticMarks, safeIndex]);
 
   useEffect(() => {
     if (completedDocumentId !== null && completedDocumentId !== current?.id) {
+      completedRef.current = null;
       setCompletedDocumentId(null);
     }
   }, [completedDocumentId, current?.id]);
 
-  // The band's tally reads the photos in view as they are now, so the last
-  // write is already counted when the band appears.
+  // Display overlay for filmstrip badges and End-of-Cull tally so optimistic marks appear immediately.
+  const displayDocuments = useMemo(() => {
+    if (optimisticMarks.size === 0) return documents;
+    return documents.map((ref) => {
+      const patch = optimisticMarks.get(ref.id);
+      if (!patch) return ref;
+      const next: LibraryDocumentRef = { ...ref };
+      if (patch.rating !== undefined) {
+        if (patch.rating === null) delete next.rating;
+        else next.rating = patch.rating;
+      }
+      if (patch.flag !== undefined) {
+        if (patch.flag === null) delete next.flag;
+        else next.flag = patch.flag;
+      }
+      return next;
+    });
+  }, [documents, optimisticMarks]);
+
+  const rating = current ? effectiveRating(current, optimisticMarks) : null;
+  const flag = current ? effectiveFlag(current, optimisticMarks) : null;
+  const isComplete = completedDocumentId === current?.id;
+  const headerControlsBlocked = persistenceFailure !== null || closing || isComplete;
+  const filmstripBlocked = persistenceFailure !== null || closing;
+
+  // The band's tally reads optimistic + durable flags so the last mark is counted immediately.
   const completeCounts = useMemo(
-    () => (isComplete ? cullTally(documents.map(documentFlag)) : null),
-    [documents, isComplete],
+    () => (isComplete ? cullTally(displayDocuments.map(documentFlag)) : null),
+    [displayDocuments, isComplete],
   );
   const completeTally = completeCounts ? cullTallySummary(completeCounts) : '';
 
   // Done is the next step once every photo is sorted, so it takes focus.
-  useLayoutEffect(() => {
-    if (isComplete) doneRef.current?.focus();
-  }, [isComplete]);
+  useLayoutEffect(() => { if (isComplete) doneRef.current?.focus(); }, [isComplete]);
 
   const reenterFinalPhoto = useCallback(() => {
+    completedRef.current = null;
     setCompletedDocumentId(null);
     setLiveStatus('');
     rootRef.current?.focus();
@@ -938,10 +1363,6 @@ export function CullMode() {
     }
     const focusables = Array.from(
       root.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
-      // Exclude the roving-tabindex filmstrip options that aren't current: they
-      // are `button`s (so the selector matches them) but carry tabIndex -1, so
-      // the browser skips them on Tab. Counting them here would put the trap's
-      // `last` on a non-tabbable button and let focus escape the overlay.
     ).filter((element) => element !== root && element.tabIndex !== -1);
     if (focusables.length === 0) {
       return;
@@ -981,6 +1402,13 @@ export function CullMode() {
   }
 
   const shortcutRows = cullShortcutRows(comparison !== null, desktop);
+
+  // ── 3. Cull overlay layout and controls ────────────────────────────────────
+
+  const savingMark = activeSavingMark?.kind === 'mark' ? activeSavingMark : null;
+  const showHeaderSlowSave = slowSave && !closing && !persistenceFailure && activeSavingMark !== null;
+  const showClosingOverlay = closing && !persistenceFailure && activeSavingMark !== null;
+
   const renderPane = (side: CullSide, photo: LibraryDocumentRef) => {
     const isReference = side === 'reference';
     const sideLabel = isReference ? CULL_COMPARE_REFERENCE : CULL_COMPARE_CHALLENGER;
@@ -990,7 +1418,7 @@ export function CullMode() {
     const heading = comparison ? (
       <div className="flex min-w-0 items-center gap-1.5 rounded bg-elevated px-1 py-0.5">
         <button
-          aria-disabled={interactionBlocked}
+          aria-disabled={headerControlsBlocked}
           aria-label={focusLabel}
           aria-pressed={focused}
           className="focus-ring flex h-7 min-w-0 flex-1 items-center gap-2 rounded px-2 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-pressed:text-primary"
@@ -1005,7 +1433,7 @@ export function CullMode() {
         </button>
         {isReference ? null : (
           <button
-            aria-disabled={interactionBlocked}
+            aria-disabled={headerControlsBlocked}
             className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary hover:bg-button-fill hover:text-primary"
             onClick={pinChallenger}
             type="button"
@@ -1023,7 +1451,7 @@ export function CullMode() {
         focused={focused}
         heading={heading}
         onFocusedControlRemoved={onFocusedPreviewRemoved}
-        onZoom={() => { if (!selectionBlocked()) commitZoom(zoom.toggle); }}
+        onZoom={() => { if (!selectionBlocked()) zoom.toggle(); }}
         preview={isReference ? referencePreview : challengerPreview}
         select={focused ? undefined : () => selectSide(side)}
         selectLabel={focused ? undefined : focusLabel}
@@ -1050,7 +1478,7 @@ export function CullMode() {
       role="dialog"
       tabIndex={-1}
     >
-      {/* Quiet header: project + counter + title, rating stars, flag pair, icon controls, plain Close */}
+      {/* Quiet header: project + counter + title, optional non-shifting slow-save pill, rating stars, flag pair, icon controls, plain Close */}
       <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-panel px-2 py-2 sm:h-12 sm:flex-nowrap sm:px-4 sm:py-0">
         <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden max-[479px]:order-1">
           {project ? (
@@ -1077,23 +1505,41 @@ export function CullMode() {
         </div>
         <span aria-atomic="true" className="sr-only" data-cull-current-status="true" data-cull-status-generation={liveStatusGeneration.toString()} role="status">{liveStatus}</span>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-0.5 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label={CULL_RATE_GROUP} data-cull-rating="true">
+        {showHeaderSlowSave ? (
+          <div className="flex shrink-0 items-center gap-1.5 rounded bg-elevated px-2 py-0.5 text-[11px] text-secondary" data-cull-persistence-saving="true">
+            <span>{CULL_SAVING_INLINE_LABEL}</span>
+            <span className="sr-only">
+              {savingMark ? cullPersistenceSaving(savingMark.action, savingMark.documentTitle) : CULL_SAVING_INLINE_LABEL}
+            </span>
+            <button
+              aria-label={savingMark ? cullPersistenceCloseNowLabel(savingMark.action, savingMark.documentTitle) : CULL_PERSISTENCE_CLOSE_NOW_LABEL}
+              className="btn btn-quiet focus-ring mo-press inline-flex h-6 shrink-0 items-center rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+              data-cull-close-now="true"
+              onClick={closeNow}
+              type="button"
+            >
+              {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
+            </button>
+          </div>
+        ) : null}
+
+        <div className="flex shrink-0 items-center gap-0.5 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label={CULL_RATE_GROUP} data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
             const filled = rating !== null && star <= rating;
             const starTip = `${star === 1 ? '1 star' : `${star.toString()} stars`} (${star.toString()})`;
             return (
               <Tooltip content={starTip} key={star} side="bottom">
                 <button
-                  aria-disabled={interactionBlocked}
+                  aria-disabled={headerControlsBlocked}
                   aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
                   aria-pressed={filled}
-                  className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn active:scale-95 aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
-                  data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+                  className="btn btn-ghost focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn active:scale-95 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                  data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
                   data-cull-rating-star={star.toString()}
                   // Clicking the current rating clears it (matches the tile control);
                   // clicking a different star sets it. Clicks never auto-advance —
                   // only the keyboard cull keys do — so the user can keep adjusting.
-                  onClick={() => { if (!selectionBlocked()) applyRating(rating === star ? null : star, false); }}
+                  onClick={() => { if (!headerControlsBlocked) applyRating(rating === star ? null : star, false); }}
                   type="button"
                 >
                   <Star aria-hidden="true" className={'h-4 w-4 ' + (filled ? 'fill-warn text-warn' : '')} />
@@ -1105,21 +1551,21 @@ export function CullMode() {
 
         <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5 max-[479px]:order-4" role="group" aria-label={CULL_FLAG_GROUP} data-cull-flag="true">
+        <div className="flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5 max-[479px]:order-4" role="group" aria-label={CULL_FLAG_GROUP} data-cull-flag="true">
           <Tooltip content="Flag as pick (P)" side="bottom">
             <button
-              aria-disabled={interactionBlocked}
+              aria-disabled={headerControlsBlocked}
               aria-label="Flag as pick"
               aria-pressed={flag === 'pick'}
               className={
-                'focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
+                'btn btn-ghost focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'pick'
                   ? 'bg-accent-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
               }
               data-cull-flag-pick="true"
-              data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
-              onClick={() => { if (!selectionBlocked()) applyFlag(flag === 'pick' ? null : 'pick', false); }}
+              data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
+              onClick={() => { if (!headerControlsBlocked) applyFlag(flag === 'pick' ? null : 'pick', false); }}
               type="button"
             >
               <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'pick' ? 'fill-accent text-accent' : '')} />
@@ -1128,18 +1574,18 @@ export function CullMode() {
           </Tooltip>
           <Tooltip content="Flag as reject (X)" side="bottom">
             <button
-              aria-disabled={interactionBlocked}
+              aria-disabled={headerControlsBlocked}
               aria-label="Flag as reject"
               aria-pressed={flag === 'reject'}
               className={
-                'focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
+                'btn btn-ghost focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'reject'
                   ? 'bg-danger-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
               }
               data-cull-flag-reject="true"
-              data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
-              onClick={() => { if (!selectionBlocked()) applyFlag(flag === 'reject' ? null : 'reject', false); }}
+              data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
+              onClick={() => { if (!headerControlsBlocked) applyFlag(flag === 'reject' ? null : 'reject', false); }}
               type="button"
             >
               <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'reject' ? 'fill-danger text-danger' : '')} />
@@ -1150,15 +1596,15 @@ export function CullMode() {
 
         <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-0.5 max-[479px]:order-4" aria-label={CULL_NAVIGATE_GROUP} role="group">
+        <div className="flex shrink-0 items-center gap-0.5 max-[479px]:order-4" aria-label={CULL_NAVIGATE_GROUP} role="group">
           <Tooltip content={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`} side="bottom">
             <IconButton
-              aria-disabled={interactionBlocked}
+              aria-disabled={filmstripBlocked}
               aria-keyshortcuts="ArrowLeft"
               className={CULL_ICON_BUTTON_CLASS}
-              data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+              data-cull-persistence-disabled={filmstripBlocked ? 'true' : undefined}
               label={comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO}
-              onClick={() => { if (!selectionBlocked()) navigate(-1); }}
+              onClick={() => { if (!filmstripBlocked) navigate(-1); }}
               size="sm"
               title={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`}
             >
@@ -1167,12 +1613,12 @@ export function CullMode() {
           </Tooltip>
           <Tooltip content={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`} side="bottom">
             <IconButton
-              aria-disabled={interactionBlocked}
+              aria-disabled={headerControlsBlocked}
               aria-keyshortcuts="ArrowRight"
               className={CULL_ICON_BUTTON_CLASS}
-              data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+              data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
               label={comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO}
-              onClick={() => { if (!selectionBlocked()) navigate(1); }}
+              onClick={() => { if (!headerControlsBlocked) navigate(1); }}
               size="sm"
               title={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`}
             >
@@ -1188,12 +1634,12 @@ export function CullMode() {
                 <IconButton
                   active={comparison !== null}
                   activeMarkOutside
-                  aria-disabled={interactionBlocked}
+                  aria-disabled={headerControlsBlocked}
                   aria-keyshortcuts="C"
                   className={`${CULL_ICON_BUTTON_CLASS} ${comparison !== null ? CULL_TOGGLE_ACTIVE_CLASS : ''}`}
-                  data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+                  data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
                   label={CULL_COMPARE}
-                  onClick={() => { if (!selectionBlocked()) toggleCompare(); }}
+                  onClick={() => { if (!headerControlsBlocked) toggleCompare(); }}
                   size="sm"
                 >
                   <Columns2 aria-hidden="true" className="h-4 w-4" />
@@ -1205,12 +1651,12 @@ export function CullMode() {
               <IconButton
                 active={zoomLocked}
                 activeMarkOutside
-                aria-disabled={interactionBlocked}
+                aria-disabled={headerControlsBlocked}
                 aria-keyshortcuts="L"
                 className={`${CULL_ICON_BUTTON_CLASS} ${zoomLocked ? CULL_TOGGLE_ACTIVE_CLASS : ''}`}
-                data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+                data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
                 label={CULL_LOCK_ZOOM}
-                onClick={() => { if (!selectionBlocked()) toggleZoomLock(); }}
+                onClick={() => { if (!headerControlsBlocked) toggleZoomLock(); }}
                 size="sm"
               >
                 <Lock aria-hidden="true" className="h-4 w-4" />
@@ -1286,7 +1732,7 @@ export function CullMode() {
           <IconButton
             {...(persistenceFailure !== null ? { 'aria-describedby': 'cull-close-blocked' } : {})}
             aria-disabled={persistenceFailure !== null}
-            className="hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+            className="hover:bg-control-fill-hover max-[479px]:order-2 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
             data-cull-close="true"
             label="Close cull mode"
             onClick={onClose}
@@ -1299,9 +1745,7 @@ export function CullMode() {
         {persistenceFailure !== null ? <span className="sr-only" id="cull-close-blocked">{CULL_CLOSE_BLOCKED}</span> : null}
       </header>
 
-      {/* Secondary bar: save recovery or active save status only (shortcuts live in the header popover).
-          Keeping save feedback out of the primary header prevents long filenames from
-          compressing and overlapping the photo title, rating stars, and flag buttons. */}
+      {/* Save failure recovery bar (mounts only on actual write error, never during normal marking). */}
       {persistenceFailure ? (
         <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-danger-surface px-3 py-1.5 sm:px-4" data-cull-persistence-error="true" role="alert">
           <span className="min-w-0 flex-1 break-words text-[12px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
@@ -1318,40 +1762,41 @@ export function CullMode() {
           <button
             aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
             className="btn btn-solid btn-danger focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
-            onClick={() => void persistMutation(persistenceFailure)}
+            onClick={retryFailedSave}
             ref={retrySaveRef}
             type="button"
           >
             Retry
           </button>
         </div>
-      ) : currentPending ? (
-        <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-elevated px-3 py-1.5 sm:flex-nowrap sm:px-4" data-cull-persistence-saving="true">
-          <span
-            aria-live={closing ? 'polite' : 'off'}
-            className="min-w-0 shrink break-words text-[12px] leading-4 text-secondary"
-            role={closing ? 'status' : undefined}
-          >
-            {closing
-              ? cullPersistenceClosingAfterSave(currentPending.action, currentPending.documentTitle)
-              : cullPersistenceSaving(currentPending.action, currentPending.documentTitle)}
-          </span>
-          <button
-            aria-label={cullPersistenceCloseNowLabel(currentPending.action, currentPending.documentTitle)}
-            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-            data-cull-close-now="true"
-            onClick={closeNow}
-            type="button"
-          >
-            {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
-          </button>
-          <span className={`${waitingMarks > 0 ? 'max-w-full shrink-0 break-words' : 'min-w-0 break-words'} text-[11px] leading-4 text-muted`}>
-            {waitingMarks > 0 ? cullPersistenceCloseNowDrops(waitingMarks) : CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
-          </span>
-        </div>
       ) : null}
 
-      <div className={`flex min-h-0 flex-1 gap-3 overflow-hidden bg-canvas ${comparison ? 'p-3' : 'p-6'}`} data-cull-preview="true">
+      <div className={`relative flex min-h-0 flex-1 gap-3 overflow-hidden bg-canvas ${comparison ? 'p-3' : 'p-6'}`} data-cull-preview="true">
+        {showClosingOverlay ? (
+          <div className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-elevated px-3 py-1.5 sm:flex-nowrap sm:px-4" data-cull-persistence-saving="true">
+            <span
+              aria-live="polite"
+              className="min-w-0 shrink break-words text-[12px] leading-4 text-secondary"
+              role="status"
+            >
+              {savingMark
+                ? cullPersistenceClosingAfterSave(savingMark.action, savingMark.documentTitle)
+                : 'Saving remaining marks… Cull will close after they finish.'}
+            </span>
+            <button
+              aria-label={savingMark ? cullPersistenceCloseNowLabel(savingMark.action, savingMark.documentTitle) : CULL_PERSISTENCE_CLOSE_NOW_LABEL}
+              className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+              data-cull-close-now="true"
+              onClick={closeNow}
+              type="button"
+            >
+              {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
+            </button>
+            <span className={`${waitingMarkCount > 0 ? 'max-w-full shrink-0 break-words' : 'min-w-0 break-words'} text-[11px] leading-4 text-muted`}>
+              {waitingMarkCount > 0 ? cullPersistenceCloseNowDrops(waitingMarkCount) : CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
+            </span>
+          </div>
+        ) : null}
         {reference ? renderPane('reference', reference) : null}
         {challenger ? renderPane('challenger', challenger) : null}
       </div>
@@ -1375,7 +1820,27 @@ export function CullMode() {
               ]}
             />
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {completeCounts.rejects > 0 && projectId ? (
+              <button
+                className={DIALOG_CANCEL_BUTTON_CLASS}
+                data-cull-show-rejects="true"
+                onClick={() => requestClose({ projectId, kind: 'filter-flag', flag: 'reject' })}
+                type="button"
+              >
+                {cullShowRejectsLabel(completeCounts.rejects)}
+              </button>
+            ) : null}
+            {completeCounts.picks > 0 && projectId ? (
+              <button
+                className={DIALOG_CANCEL_BUTTON_CLASS}
+                data-cull-show-picks="true"
+                onClick={() => requestClose({ projectId, kind: 'filter-flag', flag: 'pick' })}
+                type="button"
+              >
+                {cullShowPicksLabel(completeCounts.picks)}
+              </button>
+            ) : null}
             <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
               {CULL_REENTER_LABEL}
             </button>
@@ -1387,10 +1852,10 @@ export function CullMode() {
       ) : null}
 
       <CullFilmstrip
-        documents={documents}
+        documents={displayDocuments}
         currentIndex={safeIndex}
-        interactionBlocked={interactionBlocked}
-        persistencePending={persistencePending !== null}
+        interactionBlocked={filmstripBlocked}
+        persistencePending={closing}
         selectIndex={selectIndex}
       />
     </div>

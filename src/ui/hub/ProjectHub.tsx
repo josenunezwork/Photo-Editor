@@ -37,7 +37,7 @@ import { ContinueStrip } from './ContinueStrip';
 import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
 import { RECOVERY_REVIEW_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
-import { onRecoveryInventoryChange, readRecoveryInventory } from '@/lib/platform/sessionRecovery';
+import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
@@ -141,49 +141,7 @@ export interface ProjectHubProps
   hasLiveDocument: boolean;
 }
 
-/** Re-reads after mount for a reload, whose previous page can still hold a checkpoint's owner lock. */
-export const RECOVERY_REREAD_DELAYS_MS = [1000, 4000] as const;
-
-/**
- * Whether the hub's Review Recovery Checkpoints button has something to offer: a stored checkpoint
- * for a tab that is not open, or an inventory that could not be confirmed (a failed read is shown,
- * never hidden). No IndexedDB means no checkpoints. Rereads when the open tabs change, when this
- * window saves or deletes a checkpoint, when the window regains focus or visibility (another
- * window may have closed), and at `RECOVERY_REREAD_DELAYS_MS`; the latest read decides.
- */
-export function useRecoveryCheckpointsWaiting(enabled: boolean, tabs: readonly DocumentTabSummary[]): boolean {
-  const [waiting, setWaiting] = useState(false);
-  const tabKey = tabs.map((tab) => tab.id).join('\n');
-
-  useEffect(() => {
-    if (!enabled) return;
-    // Only the latest read may set the state; the cleanup's -1 retires a read still in flight.
-    let latest = 0;
-    const open = new Set(tabKey.split('\n'));
-    const read = (): void => {
-      const request = ++latest;
-      readRecoveryInventory().then(
-        (result) => result.status === 'unconfirmed'
-          || (result.status === 'read' && result.sessions.some((session) => !open.has(session.tabId ?? 'current'))),
-        () => true,
-      ).then((value) => { if (request === latest) setWaiting(value); });
-    };
-    read();
-    const timers = RECOVERY_REREAD_DELAYS_MS.map((delay) => setTimeout(read, delay));
-    const stopListening = onRecoveryInventoryChange(read);
-    addEventListener('focus', read);
-    document.addEventListener('visibilitychange', read);
-    return () => {
-      latest = -1;
-      timers.forEach(clearTimeout);
-      stopListening();
-      removeEventListener('focus', read);
-      document.removeEventListener('visibilitychange', read);
-    };
-  }, [enabled, tabKey]);
-
-  return enabled && waiting;
-}
+export { RECOVERY_REREAD_DELAYS_MS, useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 
 
 /**
@@ -193,13 +151,18 @@ export function useRecoveryCheckpointsWaiting(enabled: boolean, tabs: readonly D
 function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView | null }) {
   return (
     <div aria-label={notice ? RECOVERY_STARTUP_NOTICE_COPY.region : undefined}
-      className={notice ? 'mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-panel-raised px-3 py-1.5' : 'contents'}
+      className={notice ? 'mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-warn-border bg-warn-surface px-3 py-1.5' : 'contents'}
       data-recovery-startup-notice={notice ? notice.kind : undefined} role={notice ? 'region' : undefined}>
+      {notice ? <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} /> : null}
       <p aria-live="polite" className={notice ? 'min-w-0 flex-1 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{notice?.message ?? ''}</p>
       {notice ? (
         <span className="flex shrink-0 items-center gap-1">
           <button aria-disabled={notice.busy} className={SECONDARY}
             onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
+          {notice.onReview ? (
+            <button aria-disabled={notice.busy} className={GHOST}
+              onClick={() => { if (!notice.busy) notice.onReview?.(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.reviewCopy}</button>
+          ) : null}
           <button aria-disabled={notice.busy} className={GHOST}
             onClick={() => { if (!notice.busy) notice.onDismiss(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.dismiss}</button>
         </span>
@@ -1093,8 +1056,11 @@ export function ProjectHub(props: ProjectHubProps) {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
           {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
-            <button className="btn btn-quiet focus-ring mo-press mx-3 my-1 min-h-9 self-start rounded border border-transparent bg-button-fill px-3 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              onClick={props.onReviewRecovery} type="button">{RECOVERY_REVIEW_LABEL}</button>
+            <button className={clsx(GHOST, 'mx-3 my-1 self-start')}
+              onClick={props.onReviewRecovery} type="button">
+              <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              {RECOVERY_REVIEW_LABEL}
+            </button>
           ) : null}
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
           <ProjectCleanupNotice />

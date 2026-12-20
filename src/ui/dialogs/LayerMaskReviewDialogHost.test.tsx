@@ -39,11 +39,14 @@ describe('Apply Mask confirmation', () => {
     expect(screen.getByRole('dialog').querySelector('dl')).toBeNull();
     expect(screen.queryByText(COPY.effects(0))).toBeNull();
   });
-  it('shows only the consequences that exist and caps height at 320px', () => {
+  it('shows only the consequences that exist without the retired 320px cap', () => {
     useLayerMaskReviewStore.setState({ review: review({ effects: 1, dependents: 2 }) });
     render(<LayerMaskReviewDialogHost />);
     const dialog = screen.getByRole('dialog');
-    expect(dialog.className).toContain('max-h-[min(320px,calc(100vh-24px))]');
+    expect(dialog.className).not.toContain('max-h-[min(320px');
+    expect(dialog.className).toContain('max-h-[calc(100vh-24px)]');
+    expect(dialog.className).toContain('bg-elevated');
+    expect(dialog.className).toContain('data-[state=open]:animate-dialog-in');
     expect(screen.getByText(COPY.effects(1))).toBeTruthy();
     expect(screen.getByText(COPY.effectsApply)).toBeTruthy();
     expect(screen.getByText(COPY.dependents(2))).toBeTruthy();

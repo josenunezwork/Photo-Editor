@@ -6,6 +6,9 @@ const CROSSHAIR_TOOLS: ReadonlySet<ToolId> = new Set([
   'crop', 'gradient', 'bucket', 'pen', 'shape',
 ]);
 
+/** Paint and fill tools where holding Alt temporarily switches to the Eyedropper. */
+export const ALT_EYEDROPPER_TOOLS: ReadonlySet<ToolId> = new Set(['brush', 'pencil', 'bucket', 'gradient']);
+
 export interface ToolCursorInput {
   readonly activeTool: ToolId;
   readonly altKey: boolean;
@@ -13,6 +16,8 @@ export interface ToolCursorInput {
   readonly pressBlocked: boolean;
   /** Alt held or "Set source" armed. */
   readonly settingSource: boolean;
+  /** Quick Mask routes paint strokes to the selection mask rather than sampling colour. */
+  readonly quickMaskActive?: boolean;
 }
 
 /**
@@ -21,9 +26,10 @@ export interface ToolCursorInput {
  * shows not-allowed rather than a tool cursor that promises a stroke, and a
  * Clone/Heal press that would set the source shows the source target.
  */
-export function toolCursorClass({ activeTool, altKey, pressBlocked, settingSource }: ToolCursorInput): string {
+export function toolCursorClass({ activeTool, altKey, pressBlocked, settingSource, quickMaskActive = false }: ToolCursorInput): string {
   if (pressBlocked) return 'cursor-not-allowed';
   if (settingSource && (activeTool === 'clone' || activeTool === 'heal')) return 'cursor-clone-source';
+  if (altKey && !quickMaskActive && ALT_EYEDROPPER_TOOLS.has(activeTool)) return 'cursor-picker-tool';
   if (activeTool === 'move' || activeTool === 'transform') return 'cursor-move';
   if (activeTool === 'zoom') return altKey ? 'cursor-zoom-tool-out' : 'cursor-zoom-tool';
   if (activeTool === 'picker') return 'cursor-picker-tool';

@@ -14,6 +14,7 @@ import {
   supportsDirectoryPicker,
 } from '@/lib/platform/fsAccess';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
 import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
@@ -1266,6 +1267,8 @@ export function ProjectsSection() {
   // A first project is published only once its photos are read, so an import in flight is not an
   // empty Library: its progress strip stands alone instead of beside "No projects yet".
   const landingInFlight = dropLanding?.phase === 'adding' || dropLanding?.phase === 'stopping' || dropLanding?.phase === 'saving';
+  const ingestUnloadGuarded = Object.keys(ingestState).length > 0 || landingInFlight || importingFolder;
+  useEffect(() => (ingestUnloadGuarded ? registerUnloadGuard(() => true) : undefined), [ingestUnloadGuarded]);
   const hasNothing = projects.length === 0 && remoteProjects.length === 0 && !landingInFlight;
   const importFolderButton = (
     <Tooltip content={canImportFolder ? PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES) : PROJECTS_SECTION_COPY.importFolderUnavailable} side="bottom"><button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}

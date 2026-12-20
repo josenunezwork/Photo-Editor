@@ -7,6 +7,8 @@ import {
   autosaveProtectionSnapshot,
   subscribeAutosaveProtection,
 } from '@/lib/platform/autosaveStatus';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
 
 /**
@@ -18,10 +20,13 @@ import { Tooltip } from '@/ui/primitives';
  * answers "is my work safe?" — and stays until protection returns, because the
  * conditions that produce it (no local database, no storage left, a document
  * past the checkpoint budget) are permanent until the user or the environment
- * changes something. The live region announces each transition once; the store
- * only republishes on a real change.
+ * changes something. Clicking the pill rescues work directly (opening Projects
+ * storage management on quota exhaustion, or saving a `.gimpshop` file to disk
+ * otherwise). The live region announces each transition once; the store only
+ * republishes on a real change.
  */
 export function AutosaveProtectionIndicator() {
+  const actions = useOptionalCanvasActions();
   const snapshot = useSyncExternalStore(
     subscribeAutosaveProtection,
     autosaveProtectionSnapshot,
@@ -33,18 +38,31 @@ export function AutosaveProtectionIndicator() {
     return null;
   }
 
+  const handleClick = () => {
+    if (snapshot.code === 'quota') {
+      openProjectsForStorage();
+      return;
+    }
+    void actions?.saveProject();
+  };
+
   return (
-    <Tooltip content={meta.tooltip} side="top">
-      <span
-        aria-label={meta.ariaLabel}
-        aria-live="polite"
-        className="flex shrink-0 items-center gap-1 rounded border border-danger bg-danger-surface px-1.5 text-primary"
-        data-autosave-protection={snapshot.code}
-        role="status"
-      >
-        <ShieldAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-danger" />
-        {meta.label}
+    <>
+      <span aria-label={meta.ariaLabel} aria-live="polite" className="sr-only" role="status">
+        {meta.ariaLabel}
       </span>
-    </Tooltip>
+      <Tooltip content={meta.tooltip} side="top">
+        <button
+          aria-label={meta.ariaLabel}
+          className="focus-ring-danger flex shrink-0 cursor-pointer items-center gap-1 rounded border border-danger bg-danger-surface px-1.5 text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+          data-autosave-protection={snapshot.code}
+          onClick={handleClick}
+          type="button"
+        >
+          <ShieldAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-danger" />
+          {meta.label}
+        </button>
+      </Tooltip>
+    </>
   );
 }

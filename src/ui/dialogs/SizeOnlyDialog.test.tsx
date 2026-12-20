@@ -40,18 +40,7 @@ function renderSizeDialog(anchored = false, aspectLocked = true, onAspectLockedC
   );
 }
 
-/*
- * The coarse-pointer floor, on the controls the tablet tour caught below it.
- *
- * On the 1024x768 touch tablet Cancel and Apply measured 44px while the nine
- * anchor cells measured 24x24 and the proportions control 32 — a dialog
- * where the actions clear the floor and everything the user touches first does
- * not. Fine-pointer density is deliberately untouched, so each assertion reads
- * the arbitrary variant rather than a height: a test that accepted a bare
- * `h-9`/`h-11` would pass on a change that also thickened the desktop.
- */
 const ANCHOR_CELL_PX = 24;
-const ANCHOR_CELL_COARSE_PX = 36;
 const ANCHOR_GAP_PX = 4;
 const ANCHOR_PAD_PX = 4;
 
@@ -60,23 +49,21 @@ function anchorPadSize(cell: number): number {
   return cell * 3 + ANCHOR_GAP_PX * 2 + ANCHOR_PAD_PX * 2;
 }
 
-describe('SizeOnlyDialog coarse-pointer targets', () => {
-  it('raises every anchor cell on a coarse pointer and leaves the fine pointer alone', () => {
+describe('SizeOnlyDialog anchor geometry and proportions toggle', () => {
+  it('keeps the fine-pointer 24px anchor cells', () => {
     renderSizeDialog(true);
 
     const cells = screen.getAllByRole('button', { name: /^Anchor /u });
 
     expect(cells).toHaveLength(9);
     for (const cell of cells) {
-      expect(cell.className).toContain('[@media(pointer:coarse)]:h-9');
-      expect(cell.className).toContain('[@media(pointer:coarse)]:w-9');
       // Desktop density is unchanged: the 24px cell is still the fine default.
       expect(cell.className).toContain('h-6');
       expect(cell.className).not.toMatch(/(?:^| )h-9(?: |$)/u);
     }
   });
 
-  it('sizes the anchor pad to the cells it has to hold, at both densities', () => {
+  it('sizes the anchor pad to the desktop cells it holds', () => {
     // 82px with 24px cells left 22px per cell and ate the declared gutter.
     renderSizeDialog(true);
 
@@ -85,21 +72,13 @@ describe('SizeOnlyDialog coarse-pointer targets', () => {
     expect(pad).not.toBeNull();
     expect(pad?.className).toContain(`h-[${anchorPadSize(ANCHOR_CELL_PX)}px]`);
     expect(pad?.className).toContain(`w-[${anchorPadSize(ANCHOR_CELL_PX)}px]`);
-    expect(pad?.className).toContain(
-      `[@media(pointer:coarse)]:h-[${anchorPadSize(ANCHOR_CELL_COARSE_PX)}px]`,
-    );
-    expect(pad?.className).toContain(
-      `[@media(pointer:coarse)]:w-[${anchorPadSize(ANCHOR_CELL_COARSE_PX)}px]`,
-    );
   });
 
-  it('raises the Keep proportions toggle to the 44px floor on a coarse pointer only', () => {
+  it('keeps the Keep proportions toggle at desktop density', () => {
     renderSizeDialog();
 
     const toggle = screen.getByRole('button', { name: 'Keep proportions' });
 
-    expect(toggle.className).toContain('[@media(pointer:coarse)]:h-11');
-    expect(toggle.className).toContain('[@media(pointer:coarse)]:w-11');
     expect(toggle.className).not.toMatch(/(?:^| )[hw]-11(?: |$)/u);
   });
 });

@@ -31,7 +31,7 @@ interface MockFbo {
 
 interface MockProgram {
   id: number;
-  kind: 'copy' | 'composite' | 'exposure' | 'apply-mask' | 'other';
+  kind: 'copy' | 'resample' | 'composite' | 'exposure' | 'apply-mask' | 'other';
   uniforms: Map<string, unknown>;
 }
 
@@ -137,6 +137,9 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; width?: numb
     if (joined.includes('uMask') && joined.includes('uSource') && !joined.includes('uBase')) {
       return 'apply-mask';
     }
+    if (joined.includes('uSourceRect') && joined.includes('uSourceSize') && joined.includes('uSource')) {
+      return 'resample';
+    }
     if (joined.includes('uSource') && !joined.includes('uBase')) {
       return 'copy';
     }
@@ -232,22 +235,79 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; width?: numb
       return;
     }
 
+    if (currentProgram.kind === 'resample') {
+      const unit = (currentProgram.uniforms.get('uSource') as number | undefined) ?? 0;
+      const src = boundTextures.get(unit);
+      const srcSize = (currentProgram.uniforms.get('uSourceSize') as number[] | undefined) ?? [src?.width ?? 1, src?.height ?? 1];
+      const rect = (currentProgram.uniforms.get('uSourceRect') as number[] | undefined) ?? [0, 0, srcSize[0]!, srcSize[1]!];
+      if (!src?.pixels) return;
+      for (let y = y0; y < y1; y += 1) {
+        const v = (y + 0.5) / h;
+        const sourcePy = rect[1]! + (1 - v) * rect[3]!;
+        for (let x = x0; x < x1; x += 1) {
+          const u = (x + 0.5) / w;
+          const sourcePx = rect[0]! + u * rect[2]!;
+          const i = (y * w + x) * 4;
+          if (sourcePx < 0 || sourcePy < 0 || sourcePx >= srcSize[0]! || sourcePy >= srcSize[1]!) {
+            dst.pixels[i] = 0;
+            dst.pixels[i + 1] = 0;
+            dst.pixels[i + 2] = 0;
+            dst.pixels[i + 3] = 0;
+            continue;
+          }
+          const su = sourcePx / srcSize[0]!;
+          const sv = 1 - sourcePy / srcSize[1]!;
+          const [r, g, b, a] = sampleNearest(src, su, sv);
+          dst.pixels[i] = r;
+          dst.pixels[i + 1] = g;
+          dst.pixels[i + 2] = b;
+          dst.pixels[i + 3] = a;
+        }
+      }
+      return;
+    }
+
     if (currentProgram.kind === 'composite') {
       const baseUnit = (currentProgram.uniforms.get('uBase') as number | undefined) ?? 0;
       const layerUnit = (currentProgram.uniforms.get('uLayer') as number | undefined) ?? 1;
+      const maskUnit = (currentProgram.uniforms.get('uMask') as number | undefined) ?? 2;
+      const hasMask = ((currentProgram.uniforms.get('uHasMask') as number | undefined) ?? 0) === 1;
+      const layerIsDoc = ((currentProgram.uniforms.get('uLayerIsDocument') as number | undefined) ?? 1) === 1;
+      const docSize = (currentProgram.uniforms.get('uDocumentSize') as number[] | undefined) ?? [w, h];
+      const layerOffset = (currentProgram.uniforms.get('uLayerOffset') as number[] | undefined) ?? [0, 0];
+      const layerSize = (currentProgram.uniforms.get('uLayerSize') as number[] | undefined) ?? docSize;
       const opacity = (currentProgram.uniforms.get('uOpacity') as number | undefined) ?? 1;
       const base = boundTextures.get(baseUnit);
       const layer = boundTextures.get(layerUnit);
+      const mask = hasMask ? boundTextures.get(maskUnit) : null;
       if (!base?.pixels || !layer?.pixels) return;
       for (let y = y0; y < y1; y += 1) {
         const v = (y + 0.5) / h;
+        const docPy = (1 - v) * docSize[1]!;
         for (let x = x0; x < x1; x += 1) {
           const u = (x + 0.5) / w;
+          const docPx = u * docSize[0]!;
           const [dr, dg, db, da] = sampleNearest(base, u, v);
-          const [sr, sg, sb, saRaw] = sampleNearest(layer, u, v);
-          const sa = saRaw * opacity;
-          const outA = sa + da * (1 - sa);
           const i = (y * w + x) * 4;
+          let lu = u;
+          let lv = v;
+          if (!layerIsDoc) {
+            const lx = docPx - layerOffset[0]!;
+            const ly = docPy - layerOffset[1]!;
+            if (lx < 0 || ly < 0 || lx >= layerSize[0]! || ly >= layerSize[1]!) {
+              dst.pixels[i] = dr;
+              dst.pixels[i + 1] = dg;
+              dst.pixels[i + 2] = db;
+              dst.pixels[i + 3] = da;
+              continue;
+            }
+            lu = lx / layerSize[0]!;
+            lv = 1 - ly / layerSize[1]!;
+          }
+          const [sr, sg, sb, saRaw] = sampleNearest(layer, lu, lv);
+          const maskAlpha = mask?.pixels ? sampleNearest(mask, lu, lv)[0] : 1;
+          const sa = saRaw * opacity * maskAlpha;
+          const outA = sa + da * (1 - sa);
           if (outA <= 0) {
             dst.pixels[i] = 0;
             dst.pixels[i + 1] = 0;
@@ -855,6 +915,267 @@ describe('Ask draft preview warm retention across settle pauses', () => {
       // Settling must immediately release the > 128 MiB draft instead of holding it idle for 15 s.
       compositor.render(doc, viewport, canvasSize);
       expect(compositor.creativeNativeAllocationStats().draftCacheBytes).toBe(0);
+    } finally {
+      compositor.dispose();
+    }
+  });
+
+  it('keeps 100% zoom windowed with a Contact Shadow and hidden off-size layer and skips hidden draft uploads', () => {
+    const mock = createCountingMockWebGL2({ simulatePixels: false, width: 1440, height: 900 });
+    const compositor = new Compositor(mock.canvas);
+    try {
+      const W = 6000;
+      const H = 4000;
+      const canvasSize = { width: 1440, height: 900, dpr: 1 };
+      const viewport = { zoom: 1, panX: -2280, panY: -1550 };
+
+      const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: W, height: H });
+      const shadow = createRasterLayer({
+        id: 'shadow',
+        name: 'Contact Shadow',
+        width: 1200,
+        height: 300,
+        offset: { x: 2400, y: 2100 },
+        opacity: 0.35,
+      });
+      const hiddenRef = createRasterLayer({
+        id: 'hidden-ref',
+        name: 'Hidden Ref',
+        width: 1200,
+        height: 900,
+        offset: { x: 40, y: 60 },
+        visible: false,
+      });
+      compositor.resources.createLayerTexture(photo.id, W, H);
+      compositor.resources.createLayerTexture(shadow.id, 1200, 300);
+      compositor.resources.createLayerTexture(hiddenRef.id, 1200, 900);
+
+      const makeDoc = (exposure: number, revision: number): Document => ({
+        ...createDocument({
+          id: 'doc-shadow-100',
+          name: 'doc-shadow-100',
+          width: W,
+          height: H,
+          layers: [
+            shadow,
+            {
+              ...photo,
+              effects: [{ ...createAdjustmentNode('exposure'), id: 'exp', params: { exposure, blackLevel: 0 } }],
+            },
+            hiddenRef,
+          ],
+        }),
+        revision,
+      });
+
+      expect(compositor.shouldUseViewportPreview(makeDoc(0.2, 1), viewport, canvasSize)).toBe(true);
+      compositor.renderDraftPreview(makeDoc(0.2, 1), viewport, canvasSize);
+      compositor.renderDraftPreview(makeDoc(0.3, 2), viewport, canvasSize);
+
+      const internal = compositor as unknown as {
+        askDraftWindow: { cropped: boolean; width: number; height: number } | null;
+        askDraftRenderer: { resources: { getTexture: (id: string) => { width: number; height: number } | null } } | null;
+      };
+      expect(internal.askDraftWindow?.cropped).toBe(true);
+      const windowPixels = (internal.askDraftWindow?.width ?? 0) * (internal.askDraftWindow?.height ?? 0);
+      expect(windowPixels).toBeLessThan(3_000_000);
+      // Contact shadow keeps its own 1200x300 source texture instead of being cropped to window dimensions,
+      // and the hidden layer allocates no draft texture at all.
+      expect(internal.askDraftRenderer?.resources.getTexture('shadow')?.width).toBe(1200);
+      expect(internal.askDraftRenderer?.resources.getTexture('shadow')?.height).toBe(300);
+      expect(internal.askDraftRenderer?.resources.getTexture('hidden-ref')).toBeNull();
+
+      mock.resetCounters();
+      compositor.renderDraftPreview(makeDoc(0.4, 3), viewport, canvasSize);
+      // Warm drag shades only the cropped window + present (~3 draws), far below a single 24 MP pass.
+      expect(mock.counters.shadedPixels).toBeLessThan(W * H * 0.4);
+      expect(mock.counters.createTexture).toBe(0);
+    } finally {
+      compositor.dispose();
+    }
+  });
+
+  it('matches native composite pixels bit-identically over an offset Contact Shadow and masked cutout inside a cropped 100% window', () => {
+    // Use a 2000x1000 (2 MP > MIN_WINDOWING_SCALED_PIXELS) document on a 120x80 viewport so the
+    // cropped window is small enough to simulate every pixel deterministically in Node.
+    const W = 2000;
+    const H = 1000;
+    const canvasSize = { width: 120, height: 80, dpr: 1 };
+    const viewport = { zoom: 1, panX: -900, panY: -400 };
+    const mockDraft = createCountingMockWebGL2({ simulatePixels: true, width: 120, height: 80 });
+    const mockNative = createCountingMockWebGL2({ simulatePixels: true, width: 120, height: 80 });
+    const draftCompositor = new Compositor(mockDraft.canvas);
+    const nativeCompositor = new Compositor(mockNative.canvas);
+
+    try {
+      const bg = createRasterLayer({ id: 'bg', name: 'Backdrop', width: W, height: H });
+      const shadow = createRasterLayer({
+        id: 'shadow',
+        name: 'Contact Shadow',
+        width: 240,
+        height: 120,
+        offset: { x: 860, y: 380 },
+        opacity: 0.4,
+      });
+      const cutout = createRasterLayer({
+        id: 'cutout',
+        name: 'Cutout',
+        width: 180,
+        height: 140,
+        offset: { x: 920, y: 360 },
+        hasMask: true,
+        maskEnabled: true,
+      });
+      cutout.effects = [{ ...createAdjustmentNode('exposure'), id: 'exp', params: { exposure: 0.5, blackLevel: 0 } }];
+      const hidden = createRasterLayer({
+        id: 'hidden',
+        name: 'Hidden',
+        width: 100,
+        height: 100,
+        offset: { x: 50, y: 50 },
+        visible: false,
+      });
+
+      // Distinct spatially varying colors so any 1 px offset/Y-flip mismatch causes a large error.
+      const bgPixels = new Uint8Array(W * H * 4);
+      for (let y = 0; y < H; y += 1) {
+        for (let x = 0; x < W; x += 1) {
+          const i = (y * W + x) * 4;
+          bgPixels[i] = (x * 3) & 255;
+          bgPixels[i + 1] = (y * 5) & 255;
+          bgPixels[i + 2] = 160;
+          bgPixels[i + 3] = 255;
+        }
+      }
+      const shadowPixels = createSolidRgba(240, 120, [10, 15, 20, 255]);
+      const cutoutPixels = new Uint8Array(180 * 140 * 4);
+      for (let y = 0; y < 140; y += 1) {
+        for (let x = 0; x < 180; x += 1) {
+          const i = (y * 180 + x) * 4;
+          cutoutPixels[i] = 80 + (x % 100);
+          cutoutPixels[i + 1] = 50 + (y % 100);
+          cutoutPixels[i + 2] = 190;
+          cutoutPixels[i + 3] = 255;
+        }
+      }
+      const cutoutMask = new Uint8Array(180 * 140);
+      for (let y = 0; y < 140; y += 1) {
+        for (let x = 0; x < 180; x += 1) {
+          cutoutMask[y * 180 + x] = x >= 20 && x < 150 && y >= 15 && y < 120 ? 255 : 0;
+        }
+      }
+
+      for (const c of [draftCompositor, nativeCompositor]) {
+        c.uploadPixelsToLayer(bg.id, W, H, bgPixels);
+        c.uploadPixelsToLayer(shadow.id, 240, 120, shadowPixels);
+        c.uploadPixelsToLayer(cutout.id, 180, 140, cutoutPixels);
+        c.resources.createMaskTexture(cutout.id, 180, 140);
+        c.resources.getMask(cutout.id)!.uploadPixels(cutoutMask);
+        c.resources.createLayerTexture(hidden.id, 100, 100);
+      }
+
+      const doc = createDocument({
+        id: 'cropped-parity',
+        name: 'cropped-parity',
+        width: W,
+        height: H,
+        layers: [bg, shadow, cutout, hidden],
+      });
+
+      draftCompositor.renderDraftPreview(doc, viewport, canvasSize);
+      const draftInternal = draftCompositor as unknown as {
+        askDraftWindow: { cropped: boolean; x: number; y: number; width: number; height: number } | null;
+      };
+      const win = draftInternal.askDraftWindow!;
+      expect(win.cropped).toBe(true);
+      const draftPixels = readDraftAccumulatorPixels(draftCompositor);
+
+      nativeCompositor.render(doc, viewport, canvasSize);
+      const nativeInternal = nativeCompositor as unknown as {
+        cachedComposite: { texture: { handle: MockTex } } | null;
+      };
+      const nativePixels = nativeInternal.cachedComposite?.texture.handle.pixels;
+      if (!nativePixels) throw new Error('Expected native simulated pixels');
+
+      // Compare every pixel of the cropped draft accumulator against the matching subrect of native.
+      // Note WebGL row 0 is the bottom of the texture (document y = H - 1).
+      let maxDiff = 0;
+      let checkedPixels = 0;
+      for (let wy = 0; wy < win.height; wy += 1) {
+        const docY = win.y + wy;
+        const draftGlRow = win.height - 1 - wy;
+        const nativeGlRow = H - 1 - docY;
+        for (let wx = 0; wx < win.width; wx += 1) {
+          const docX = win.x + wx;
+          const di = (draftGlRow * win.width + wx) * 4;
+          const ni = (nativeGlRow * W + docX) * 4;
+          for (let ch = 0; ch < 4; ch += 1) {
+            maxDiff = Math.max(maxDiff, Math.abs(draftPixels[di + ch]! - nativePixels[ni + ch]!));
+          }
+          checkedPixels += 1;
+        }
+      }
+      expect(checkedPixels).toBe(win.width * win.height);
+      expect(maxDiff).toBe(0);
+    } finally {
+      draftCompositor.dispose();
+      nativeCompositor.dispose();
+    }
+  });
+
+  it('keeps Split Compare drags and Backslash Peek at display resolution on 24 MP and settles at full 6000x4000', () => {
+    const mock = createCountingMockWebGL2({ simulatePixels: false, width: 1440, height: 900 });
+    const compositor = new Compositor(mock.canvas);
+    try {
+      const W = 6000;
+      const H = 4000;
+      const canvasSize = { width: 1440, height: 900, dpr: 1 };
+      const viewport = { zoom: 900 / H, panX: 0, panY: 0 };
+      const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: W, height: H });
+      compositor.resources.createLayerTexture(layer.id, W, H);
+
+      // Baseline cold native comparison (both Before and After at 24 MP — what every drag tick paid previously).
+      mock.resetCounters();
+      compositor.renderComparison(makeExposureDoc('doc-cmp-24mp', W, H, [layer], 0.2, 1), viewport, canvasSize, 0.5);
+      const nativeColdPixels = mock.counters.shadedPixels;
+      // 24 MP Before (composite) + 24 MP After (effect + composite) + 2 presents + overlay = 75,888,000 px.
+      expect(nativeColdPixels).toBe(W * H * 3 + 1440 * 900 * 3);
+
+      // Warm up Split Compare draft drag (two ticks so the effect cache ping-pong pool reaches steady state).
+      compositor.renderDraftComparison(makeExposureDoc('doc-cmp-24mp', W, H, [layer], 0.3, -1), viewport, canvasSize, 0.5);
+      compositor.renderDraftComparison(makeExposureDoc('doc-cmp-24mp', W, H, [layer], 0.35, -2), viewport, canvasSize, 0.5);
+      mock.resetCounters();
+      compositor.renderDraftComparison(makeExposureDoc('doc-cmp-24mp', W, H, [layer], 0.4, -3), viewport, canvasSize, 0.5);
+      const warmSplitDragPixels = mock.counters.shadedPixels;
+      const warmSplitDragCreates = mock.counters.createTexture;
+
+      // Display-resolution drag tick shades 1350x900 * 2 (effect + composite) + 1440x900 * 2 (present + overlay) = 5,022,000 px.
+      expect(warmSplitDragPixels).toBe(1350 * 900 * 2 + 1440 * 900 * 2);
+      expect(warmSplitDragCreates).toBe(0);
+
+      // Backslash Peek (split = 1) through renderDraftComparison reuses cached display-res Before (0 full composites).
+      mock.resetCounters();
+      compositor.renderDraftComparison(makeExposureDoc('doc-cmp-24mp', W, H, [layer], 0.4, -3), viewport, canvasSize, 1);
+      const warmPeekPixels = mock.counters.shadedPixels;
+      expect(warmPeekPixels).toBe(1440 * 900);
+      expect(mock.counters.draws).toBe(1);
+
+      // Cold Backslash Peek after an uncached Before (e.g. viewport pan) shades only display-res Before + present (2,511,000 px), skipping 'full'.
+      mock.resetCounters();
+      compositor.renderDraftComparison(makeExposureDoc('doc-cmp-24mp', W, H, [layer], 0.4, -3), { ...viewport, panX: 10 }, canvasSize, 1);
+      const coldPeekPixels = mock.counters.shadedPixels;
+      expect(coldPeekPixels).toBe(1350 * 900 + 1440 * 900);
+
+      // Settling on release runs native renderComparison: Before stays cached (0 Before recomposite) and After commits at full 6000x4000.
+      mock.resetCounters();
+      compositor.renderComparison(makeExposureDoc('doc-cmp-24mp', W, H, [layer], 0.4, 2), viewport, canvasSize, 0.5);
+      const settlePixels = mock.counters.shadedPixels;
+      expect(settlePixels).toBe(W * H * 2 + 1440 * 900 * 2);
+      const internal = compositor as unknown as {
+        cachedComposite: { texture: { width: number; height: number } } | null;
+      };
+      expect(internal.cachedComposite?.texture.width).toBe(W);
+      expect(internal.cachedComposite?.texture.height).toBe(H);
     } finally {
       compositor.dispose();
     }

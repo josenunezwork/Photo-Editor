@@ -17,6 +17,7 @@ import {
 } from '@/model/Document';
 import {
   activeLayerOf,
+  createAdjustmentLayer,
   createGroupLayer,
   createRasterLayer,
   createSmartObjectContent,
@@ -30,6 +31,7 @@ import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCo
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import { GRADIENT_TARGET_REQUIRED_TOAST } from '@/lib/shell/toolHints';
 import { createGradientPixels } from '@/tools/paint/gradient';
+import { computeWandSelection } from '@/tools/select/fuzzy';
 import {
   cloneSourceRefusalCopy,
   liveContentPaintRefusalCopy,
@@ -96,9 +98,13 @@ interface HarnessProps {
   readonly beginInlineTextEdit?: CanvasInteractionPorts['beginInlineTextEdit'];
   readonly commitInlineTextEdit?: CanvasInteractionPorts['commitInlineTextEdit'];
   readonly inlineTextEdit?: InlineTextEditState | null;
+  readonly activeRasterLayer?: CanvasInteractionPorts['activeRasterLayer'];
 }
 
-function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction> {
+function useHarnessWithState(props: HarnessProps): {
+  readonly interaction: ReturnType<typeof useCanvasInteraction>;
+  readonly state: ReturnType<typeof useCanvasInteractionState>;
+} {
   const state = useCanvasInteractionState();
   // Subscribe so a document or active-layer change rerenders every routing port
   // together, exactly as CanvasView does.
@@ -141,9 +147,13 @@ function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction
     setForegroundColor: editor.setForegroundColor,
     setBackgroundColor: editor.setBackgroundColor,
     recordPickedColor: editor.recordPickedColor,
-    activeRasterLayer: (source) => activeLayerOf(source),
+    activeRasterLayer: props.activeRasterLayer ?? ((source) => activeLayerOf(source)),
   };
-  return useCanvasInteraction(ports);
+  return { interaction: useCanvasInteraction(ports), state };
+}
+
+function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction> {
+  return useHarnessWithState(props).interaction;
 }
 
 /**
@@ -1086,5 +1096,240 @@ describe('the Color Picker hover swatch', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     unmount();
     vi.useRealTimers();
+  });
+});
+
+describe('Magic Wand and Magnetic Lasso on locked layers and All Layers', () => {
+  const realActiveRasterLayer: CanvasInteractionPorts['activeRasterLayer'] = (source) => {
+    const layer = activeLayerOf(source);
+    return layer?.type === 'raster' && !layer.locked ? layer : null;
+  };
+
+  function splitHalvesBuffer(width = 64, height = 64): { data: Uint8Array; width: number; height: number } {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const index = (y * width + x) * 4;
+        const bright = x < width / 2 ? 240 : 16;
+        data[index] = bright;
+        data[index + 1] = bright;
+        data[index + 2] = bright;
+        data[index + 3] = 255;
+      }
+    }
+    return { data, width, height };
+  }
+
+  function hover(x: number, y: number): PointerEvent<HTMLElement> {
+    return { ...pointerDown(x, y), type: 'pointermove', buttons: 0 } as PointerEvent<HTMLElement>;
+  }
+
+  function canvasClick(x: number, y: number, detail = 1): ReactMouseEvent<HTMLElement> {
+    const target = globalThis.document.createElement('div');
+    target.getBoundingClientRect = () => new DOMRect(0, 0, 64, 64);
+    return {
+      type: 'click',
+      button: 0,
+      detail,
+      clientX: x,
+      clientY: y,
+      currentTarget: target,
+      preventDefault: vi.fn(),
+    } as unknown as ReactMouseEvent<HTMLElement>;
+  }
+
+  beforeEach(() => {
+    const math = { computeWandSelection, computeReducedWandPreview: vi.fn() };
+    selectionMath.loaded = true;
+    selectionMath.module = math;
+    selectionMath.load.mockResolvedValue(math);
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: resourceBridge(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      toolOptions: {
+        ...useEditorStore.getState().toolOptions,
+        wandAntialias: false,
+        wandContiguous: true,
+        wandCriterion: 'composite',
+        wandDiagonal: false,
+        wandFeather: 0,
+        wandPreview: true,
+        wandSampleMerged: false,
+        wandThreshold: 15,
+        magneticSampleMerged: false,
+      },
+    });
+  });
+
+  afterEach(() => {
+    useEditorStore.getState().setResourceBridge(null);
+    vi.restoreAllMocks();
+  });
+
+  it('previews and selects with Magic Wand on a locked raster layer', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+
+    const blank = createBlankDocument(64, 64, 'locked-wand');
+    const locked = updateLayer(blank, blank.activeLayerId!, (layer) => ({ ...layer, locked: true }));
+    act(() => useEditorStore.getState().setDocument(locked));
+
+    const pixels = splitHalvesBuffer();
+    const readLayerPixelsSrgb = vi.fn(() => pixels);
+    const readCompositePixelsSrgb = vi.fn(() => pixels);
+    const compositor = { readLayerPixelsSrgb, readCompositePixelsSrgb } as unknown as Compositor;
+    const showToast = vi.fn();
+
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: {
+        activeTool: 'wand' as const,
+        showToast,
+        compositor,
+        activeRasterLayer: realActiveRasterLayer,
+      },
+    });
+
+    act(() => result.current.interaction.onPointerMove(hover(8, 12)));
+    await act(async () => {
+      const due = frames.splice(0);
+      for (const callback of due) callback(0);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.state.wandPreviewSelection?.bounds).toEqual({ x: 0, y: 0, w: 32, h: 64 });
+    expect(readLayerPixelsSrgb).toHaveBeenCalled();
+
+    act(() => result.current.interaction.onPointerDown(pointerDown(8, 12)));
+    expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ x: 0, y: 0, w: 32, h: 64 });
+    expect(showToast).not.toHaveBeenCalled();
+
+    unmount();
+  });
+
+  it('previews and selects with Magic Wand Sample All Layers while an adjustment layer is active', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+
+    const blank = createBlankDocument(64, 64, 'adj-wand-merged');
+    const adjustment = createAdjustmentLayer({ name: 'Exposure', width: 64, height: 64, effects: [] });
+    const withAdjustment = replaceLayers(blank, [...blank.layers, adjustment], adjustment.id);
+    act(() => {
+      useEditorStore.getState().setDocument(withAdjustment);
+      useEditorStore.getState().updateToolOptions({ wandSampleMerged: true });
+    });
+
+    const pixels = splitHalvesBuffer();
+    const readLayerPixelsSrgb = vi.fn(() => pixels);
+    const readCompositePixelsSrgb = vi.fn(() => pixels);
+    const compositor = { readLayerPixelsSrgb, readCompositePixelsSrgb } as unknown as Compositor;
+    const showToast = vi.fn();
+
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: {
+        activeTool: 'wand' as const,
+        showToast,
+        compositor,
+        activeRasterLayer: realActiveRasterLayer,
+      },
+    });
+
+    act(() => result.current.interaction.onPointerMove(hover(48, 20)));
+    await act(async () => {
+      const due = frames.splice(0);
+      for (const callback of due) callback(0);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.state.wandPreviewSelection?.bounds).toEqual({ x: 32, y: 0, w: 32, h: 64 });
+    expect(readCompositePixelsSrgb).toHaveBeenCalled();
+    expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
+
+    act(() => result.current.interaction.onPointerDown(pointerDown(48, 20)));
+    expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ x: 32, y: 0, w: 32, h: 64 });
+    expect(showToast).not.toHaveBeenCalled();
+
+    unmount();
+  });
+
+  it('shows a helpful toast when Magic Wand clicks a non-raster layer with Sample All Layers off', () => {
+    const blank = createBlankDocument(64, 64, 'adj-wand-layer');
+    const adjustment = createAdjustmentLayer({ name: 'Exposure', width: 64, height: 64, effects: [] });
+    const withAdjustment = replaceLayers(blank, [...blank.layers, adjustment], adjustment.id);
+    act(() => {
+      useEditorStore.getState().setDocument(withAdjustment);
+      useEditorStore.getState().updateToolOptions({ wandSampleMerged: false });
+    });
+
+    const pixels = splitHalvesBuffer();
+    const compositor = {
+      readLayerPixelsSrgb: vi.fn(() => pixels),
+      readCompositePixelsSrgb: vi.fn(() => pixels),
+    } as unknown as Compositor;
+    const showToast = vi.fn();
+
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: {
+        activeTool: 'wand' as const,
+        showToast,
+        compositor,
+        activeRasterLayer: realActiveRasterLayer,
+      },
+    });
+
+    act(() => result.current.interaction.onPointerDown(pointerDown(12, 12)));
+    expect(showToast).toHaveBeenCalledWith('Select a pixel layer, or switch Sample to All layers.', 'info');
+    expect(useEditorStore.getState().document?.selection).toBeNull();
+
+    unmount();
+  });
+
+  it('snaps Magnetic Lasso to edges on a locked raster layer', () => {
+    const blank = createBlankDocument(64, 64, 'locked-magnetic');
+    const locked = updateLayer(blank, blank.activeLayerId!, (layer) => ({ ...layer, locked: true }));
+    act(() => {
+      useEditorStore.getState().setActiveTool('magneticLasso');
+      useEditorStore.getState().setDocument(locked);
+    });
+
+    const pixels = splitHalvesBuffer();
+    const readLayerPixelsSrgb = vi.fn(() => pixels);
+    const readCompositePixelsSrgb = vi.fn(() => pixels);
+    const compositor = { readLayerPixelsSrgb, readCompositePixelsSrgb } as unknown as Compositor;
+    const showToast = vi.fn();
+
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: {
+        activeTool: 'magneticLasso' as const,
+        showToast,
+        compositor,
+        activeRasterLayer: realActiveRasterLayer,
+      },
+    });
+
+    // Place first anchor near the vertical brightness edge at x=32, then second anchor below it.
+    act(() => {
+      result.current.interaction.onPointerDown(pointerDown(32, 10));
+      result.current.interaction.onCanvasClick(canvasClick(32, 10));
+    });
+    act(() => {
+      result.current.interaction.onPointerDown(pointerDown(32, 40));
+      result.current.interaction.onCanvasClick(canvasClick(32, 40));
+    });
+
+    expect(readLayerPixelsSrgb).toHaveBeenCalled();
+    const draft = result.current.state.interaction;
+    expect(draft?.type).toBe('magneticLasso');
+    if (draft?.type === 'magneticLasso') {
+      // A livewire-snapped segment traces pixel-by-pixel (>2 points), whereas a failed session falls back to a 2-point straight line.
+      expect(draft.segments).toHaveLength(1);
+      expect(draft.segments[0]!.length).toBeGreaterThan(2);
+    }
+
+    unmount();
   });
 });

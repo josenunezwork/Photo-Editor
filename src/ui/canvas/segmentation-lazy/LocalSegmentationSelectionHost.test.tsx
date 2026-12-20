@@ -17,7 +17,7 @@ const source = () => ({
   width: 2, height: 1, rgba: new Uint8Array(8).fill(255),
 });
 
-function runtime(initialize: () => Promise<unknown>): LocalSegmentationRuntime {
+function runtime(initialize: (signal?: AbortSignal) => Promise<unknown>): LocalSegmentationRuntime {
   return {
     initialize,
     dispose: vi.fn(),
@@ -80,5 +80,44 @@ describe('LocalSegmentationSelectionHost readiness fence', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(capture).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/No image pixels were read or changed/)).toBeNull();
+  });
+
+  it('shows immediate loading feedback with Cancel for Select Sky and disposes the runtime before capture on Cancel', async () => {
+    const user = userEvent.setup();
+    let resolveInitialize!: () => void;
+    let initSignal = null as AbortSignal | null;
+    const activeRuntime = runtime((signal) => {
+      initSignal = signal ?? null;
+      return new Promise<void>((resolve) => { resolveInitialize = resolve; });
+    });
+    const capture = vi.fn(source);
+    const onClose = vi.fn();
+
+    render(
+      <TooltipProvider>
+        <LocalSegmentationSelectionHost
+          {...props({
+            initialKind: 'sky-estimate',
+            captureSource: capture,
+            createRuntime: () => activeRuntime,
+            onClose,
+          })}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByRole('dialog', { name: 'Select Sky' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Preparing local selection…');
+    expect(capture).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(initSignal?.aborted).toBe(true);
+    expect(activeRuntime.dispose).toHaveBeenCalledTimes(1);
+
+    resolveInitialize();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(capture).not.toHaveBeenCalled();
   });
 });

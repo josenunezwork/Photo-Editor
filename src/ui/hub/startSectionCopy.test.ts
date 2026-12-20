@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { START_SECTION_COPY } from './startSectionCopy';
+import { PHOTOS_IMPORT_COPY, START_SECTION_COPY } from './startSectionCopy';
 
 describe('drop-project copy', () => {
   it('labels the stop button with the photos added so far, in the same case as Stop All', () => {
@@ -20,5 +20,10 @@ describe('drop-project copy', () => {
     expect(START_SECTION_COPY.dropProjectNoneRead(2, [])).toBe('None of these 2 files could be read. Your files are unchanged. Try photos in JPEG, PNG, WebP, HEIC or TIFF.');
     expect(START_SECTION_COPY.dropProjectNoneRead(4, ['a', 'b', 'c'])).toContain('(a; b, …)');
     expect(START_SECTION_COPY.dropProjectNoneRead(4, ['a'])).not.toContain('Added 0');
+  });
+
+  it('uses → rather than › in menu paths', () => {
+    expect(PHOTOS_IMPORT_COPY.denied).toContain('System Settings → Privacy & Security → Photos');
+    expect(PHOTOS_IMPORT_COPY.denied).not.toContain('›');
   });
 });

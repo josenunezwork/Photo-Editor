@@ -863,4 +863,31 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await waitFor(() => expect(undo()).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(tile('a')));
   });
+
+  it('applies the Rejects filter when Cull closes via Show Rejects and removes rejects in batched chunks with Stop', async () => {
+    const user = userEvent.setup();
+    const id = await open();
+    // Flag Beta as reject, then simulate Cull closing via "Show Rejects (1)".
+    await press('b', 'x');
+    await reaches(id, [[null, null], [null, 'reject']]);
+    act(() => {
+      useLibraryStore.getState().closeCull({ projectId: id, kind: 'filter-flag', flag: 'reject' });
+    });
+
+    // Grid filters to rejects only and surfaces "Remove All Project Rejects".
+    await waitFor(() => {
+      expect(document.querySelector('[data-project-photo-target="a"]')).toBeNull();
+      expect(document.querySelector('[data-project-photo-target="b"]')).not.toBeNull();
+      expect(document.querySelector('[data-doc-batch-remove-rejects="true"]')).not.toBeNull();
+    });
+
+    // Open the Reject Removal dialog and confirm batched removal removes Beta cleanly.
+    await user.click(document.querySelector<HTMLButtonElement>('[data-doc-batch-remove-rejects="true"]')!);
+    const confirmButton = await screen.findByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.removeRejects });
+    await user.click(confirmButton);
+    await waitFor(async () => {
+      const storedProject = (await loadProjectStrict(id))!;
+      expect(storedProject.documents.map((doc) => doc.id)).toEqual(['a']);
+    });
+  });
 });

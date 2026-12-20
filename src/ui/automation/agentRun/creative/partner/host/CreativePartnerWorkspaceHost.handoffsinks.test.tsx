@@ -544,13 +544,20 @@ describe('a held continuation of a kept result stays a continuation that sends n
     await settle(20);
   }
   for (const engine of ['remembered', 'offered'] as const) {
-    it(`${engine}: unpaused it continues; paused, Open in engine continues the kept task without sending`, async () => {
+    it(`${engine}: unpaused it continues; paused, Engine… opens the Engine Door and Send Again continues the kept task without sending`, async () => {
       await keepAndSend(engine, false);
       expect(handOffs()).toEqual(['continue:Put it on a beach']);
       reset();
       await keepAndSend(engine, true);
       expect(handOffs()).toEqual([]);
-      fireEvent.click(pausedBlock()!.querySelector('button')!);
+      // While paused the card's one button is Engine…: it opens the Engine Door and hands nothing to the engine.
+      fireEvent.click(within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.engine }));
+      await settle();
+      expect(document.querySelector('[data-ask-engine-door]')).not.toBeNull();
+      expect(handOffs()).toEqual([]);
+      act(() => { engineFailFastGuard.clear(); });
+      await settle();
+      fireEvent.click(within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain }));
       await settle();
       expect(handOffs()).toEqual(['continue:Put it on a beach:no-send']);
       await settle(20);

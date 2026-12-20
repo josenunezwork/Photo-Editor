@@ -770,4 +770,29 @@ describe('several photos dropped on the hub', () => {
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, projectScopeId: null });
     expect(showToast).toHaveBeenCalledWith(START_SECTION_COPY.dropProjectAdded(3, created[0]!.name), 'success', expect.anything());
   });
+
+  it('guards beforeunload while a dropped project is staging and clears once landed', async () => {
+    const fireBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
+    const pending = deferredIngest();
+    ingest.mockImplementation(async (_sources, projectId, deps) => {
+      await deps.addDocumentsToProject!(projectId, [ref('doc-a'), ref('doc-b')]);
+      return pending.promise;
+    });
+    renderProjects();
+    expect(fireBeforeUnload().defaultPrevented).toBe(false);
+
+    act(() => {
+      requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Drop Guard', openInTabs: vi.fn() });
+    });
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(fireBeforeUnload().defaultPrevented).toBe(true);
+
+    await act(async () => pending.resolve({ added: 2, skipped: [], total: 2, stopped: false }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    await waitFor(() => expect(fireBeforeUnload().defaultPrevented).toBe(false));
+  });
 });

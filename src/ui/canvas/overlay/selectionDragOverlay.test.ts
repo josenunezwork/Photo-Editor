@@ -20,6 +20,8 @@ function createMockContext() {
     restore: vi.fn(),
     setLineDash: vi.fn(),
     beginPath: vi.fn(() => calls.push(['beginPath'])),
+    rect: vi.fn((x: number, y: number, w: number, h: number) => calls.push(['rect', x, y, w, h])),
+    clip: vi.fn(() => calls.push(['clip'])),
     moveTo: vi.fn((x: number, y: number) => calls.push(['moveTo', x, y])),
     lineTo: vi.fn((x: number, y: number) => calls.push(['lineTo', x, y])),
     ellipse: vi.fn((cx: number, cy: number, rx: number, ry: number) => calls.push(['ellipse', cx, cy, rx, ry])),
@@ -79,6 +81,36 @@ describe('selectionDragOverlay', () => {
     // Readout is placed right beside cursorScreen (70, 50), not at bottom-right (220, 150).
     expect(Number(textCall?.[2])).toBeLessThan(120);
     expect(Number(textCall?.[3])).toBeLessThan(100);
+  });
+
+  it('clips an off-edge Ellipse Marquee to document bounds instead of squashing its radii', () => {
+    const { calls, context } = createMockContext();
+    drawMarqueeDragOverlay(context, {
+      rect: { x: -50, y: 50, w: 100, h: 100 },
+      currentDocPoint: { x: 50, y: 150 },
+      shape: 'ellipse',
+      documentBounds: { width: 200, height: 200 },
+      toScreen: (p) => ({ x: p.x + 10, y: p.y + 20 }),
+      dpr: 1,
+      canvasSize: { width: 400, height: 400 },
+      cursorScreen: { x: 60, y: 170 },
+      lightInk: null,
+    });
+
+    const rectIndex = calls.findIndex(([name]) => name === 'rect');
+    const clipIndex = calls.findIndex(([name]) => name === 'clip');
+    const firstEllipseIndex = calls.findIndex(([name]) => name === 'ellipse');
+    expect(rectIndex).toBeGreaterThan(-1);
+    expect(calls[rectIndex]).toEqual(['rect', 10, 20, 200, 200]);
+    expect(clipIndex).toBeGreaterThan(rectIndex);
+    expect(firstEllipseIndex).toBeGreaterThan(clipIndex);
+
+    // Unclamped center (0 + 10 = 10, 100 + 20 = 120) and true circular radii (50, 50), not squashed (25, 50).
+    expect(calls[firstEllipseIndex]).toEqual(['ellipse', 10, 120, 50, 50]);
+
+    // Size readout still reports the clipped visible extent inside the document.
+    const textCall = calls.find(([name]) => name === 'fillText');
+    expect(textCall?.[1]).toBe('50 × 100 px');
   });
 
   it('draws live size readouts for freehand and polygon lasso but never for Circle It ring-assist', () => {

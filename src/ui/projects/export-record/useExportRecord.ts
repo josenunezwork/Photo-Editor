@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RecordEventType } from '@/lib/automation/project/record/recordEvents';
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import type { ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
-import { lastExportOf, sameContentIds, type LastExport } from '@/lib/library/exportRecord/exportChanged';
+import { lastExportOf, lastWrittenNamesOf, sameContentIds, type ExportWrittenNames, type LastExport } from '@/lib/library/exportRecord/exportChanged';
 import { exportContentKeysFromRecord, subscribeExportRecord } from '@/lib/library/exportRecord/exportRecordWriter';
 import { photoDeliveryHeadWitness, subscribeProjectDeliveryLedger } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -16,9 +16,10 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 export interface ExportRecordView {
   readonly sameContent: ReadonlySet<string>;
   readonly last: LastExport | null;
+  readonly writtenNames: ExportWrittenNames;
 }
 
-export const NO_EXPORT_RECORD: ExportRecordView = Object.freeze({ sameContent: new Set<string>(), last: null });
+export const NO_EXPORT_RECORD: ExportRecordView = Object.freeze({ sameContent: new Set<string>(), last: null, writtenNames: new Map() });
 
 /** Pages through one row type; stops after this many pages rather than read forever. */
 const MAX_PAGES = 50;
@@ -56,7 +57,7 @@ async function readExportRecord(project: ProjectKeyV1, documents: readonly Libra
   // A photo no longer among `documents` gets no key, so it never matches.
   const photos = documents.filter(ref => ids.has(ref.id));
   const now = photos.length > 0 ? await exportContentKeysFromRecord(async () => db)(project, photos) : new Map<string, string | null>();
-  return { sameContent: sameContentIds(exported, now), last: finished ? lastExportOf(exported, finished) : null };
+  return { sameContent: sameContentIds(exported, now), last: finished ? lastExportOf(exported, finished) : null, writtenNames: lastWrittenNamesOf(exported) };
 }
 
 /**
