@@ -495,7 +495,9 @@ it('keeps the moved explanations in the dialog and the caveat visible', () => {
   expect(screen.getByText(COPY.sourceStatus(null)).closest('details')).toBeNull();
   expect(screen.getByText(COPY.shadowRefusal).closest('details')).toBeNull();
   expect(COPY.cutoutDetails).not.toMatch(/works best on people/i);
-  expect(COPY.cutoutDetails).toContain('Plain-background product photos');
+  expect(COPY.cutoutDetails).not.toMatch(/with no download/i);
+  expect(COPY.cutoutDetails).toContain('plain-background product cutout');
+  expect(COPY.cutoutDetails).toContain('downloads about 26 MB');
 });
 
 it('shows actionable empty-matte guidance on error cards without exposing unexpected raw errors', async () => {

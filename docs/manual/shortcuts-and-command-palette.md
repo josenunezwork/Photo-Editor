@@ -314,8 +314,9 @@ Project Hub's under **Project Hub**.
 | Hold to pan the canvas | Space+drag |
 | Nudge the active layer or crop | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
-| Apply a crop, transform, or path | Enter |
-| Cancel a crop, transform, path, or lasso | Esc |
+| Apply Free Transform | Release drag |
+| Apply a crop, path, or active transform drag | Enter |
+| Cancel a crop, path, lasso, or active transform drag | Esc |
 | Leave Zen mode | Esc |
 | Set the clone or heal source | Alt+click |
 | Sample the opposite color target | Alt+click |

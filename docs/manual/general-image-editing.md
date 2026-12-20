@@ -10,8 +10,8 @@ Open a photo and **Ask**, then describe the change. A request that needs the eng
 carried into the engine view, with **Open in the Engine** available to reopen it. A layered-source
 notice can also offer **Send to the Engine**. Connecting does not share images: open **Engine…** to
 check status, use **Start Engine** on desktop (or **Copy Start Command** in a browser to start
-`npm run engine` locally), and choose **Connect Engine** when a running engine is found. If the
-engine needs a fix, the **Engine Address** field appears inside the Engine door's fix state.
+`npm run engine` locally), and choose **Connect Engine** when a running engine is found. While
+disconnected, the **Engine Address** disclosure in Engine setup lets you enter a custom address.
 
 For a connected engine's first request, the **Send to the engine** card shows your words, a
 thumbnail of the photo (and of any reference), the image-service switch with its money line and

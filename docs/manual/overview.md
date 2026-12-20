@@ -40,10 +40,10 @@ supporting browser offers an **Install** action; installed, it launches in its o
 with no network connection. The app shell and nearly every code and asset chunk are cached on first
 visit. On-demand payloads are deliberately fetched only when needed rather than at install — the
 on-device segmentation model and its device-selected LiteRT runtime (~26 MB on first use of
-**Select ▸ Subject** or busy-scene cutouts), the optional 176 MB on-device object segmentation model
-(used for Looks and product cutouts only after explicit download consent), Ask’s `agent-lazy/`
-chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and any future RAW decoder. The worker
-caches each on that first load, so they keep working offline afterwards.
+**Select ▸ Subject** or Marketplace cutouts), the optional 176 MB on-device object segmentation model
+(used by Looks that separate a product from its background, only after explicit download consent),
+Ask’s `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and any future RAW
+decoder. The worker caches each on that first load, so they keep working offline afterwards.
 
 **The network exceptions are explicit:**
 

@@ -95,6 +95,8 @@ describe('editor commands during Ask review', () => {
   });
 
   it.each(['photo draft', 'progressive preview', 'set review', 'engine task'] as const)('opens Keyboard Shortcuts on ? and F1 during %s without typing into the composer', async state => {
+    // Enable AskComposer's live document-level keydown path in jsdom (which guards on non-empty client rects).
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue({ length: 1 } as unknown as DOMRectList);
     const toggleShortcuts = vi.fn();
     const onDraftChange = vi.fn();
     act(() => useEditorStore.setState({ hubOpen: false }));
