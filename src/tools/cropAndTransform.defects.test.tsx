@@ -228,7 +228,7 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: resizeRectFromHandle collapses width to 0 despite minSize=1 when dragging west handle past the right canvas boundary (rect.ts:194-198)',
     () => {
       const collapsed = resizeRectFromHandle(

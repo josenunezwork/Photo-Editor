@@ -268,9 +268,15 @@ export function resizeRectFromHandle(
     next = normalizedRectFromEdges(left, top, right, bottom);
   }
 
+  if (bounds) {
+    // Clamp edges first so the anchored side stays put, then enforce minSize inside bounds so
+    // dragging a handle past the opposite canvas boundary cannot collapse width or height to 0.
+    return clampSizedRectWithinBounds(clampRectToBounds(next, bounds), bounds, minSize);
+  }
+
   if (next.w < minSize || next.h < minSize) {
     next = { ...next, w: Math.max(minSize, next.w), h: Math.max(minSize, next.h) };
   }
 
-  return bounds ? clampRectToBounds(next, bounds) : next;
+  return next;
 }

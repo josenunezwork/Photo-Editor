@@ -221,4 +221,32 @@ describe('resizeRectFromHandle', () => {
     expect(south.y + south.h).toBeLessThanOrEqual(100 + 1e-6);
     expect(south.w / south.h).toBeCloseTo(16 / 9, 6);
   });
+
+  it('keeps at least minSize inside bounds when dragging a handle past the opposite boundary', () => {
+    const bounds = { width: 100, height: 100 };
+    expect(resizeRectFromHandle({ x: 90, y: 10, w: 10, h: 10 }, 20, 0, 'w', { bounds, minSize: 1 })).toEqual({
+      x: 99,
+      y: 10,
+      w: 1,
+      h: 10,
+    });
+    expect(resizeRectFromHandle({ x: 0, y: 10, w: 10, h: 10 }, -20, 0, 'e', { bounds, minSize: 1 })).toEqual({
+      x: 0,
+      y: 10,
+      w: 1,
+      h: 10,
+    });
+    expect(resizeRectFromHandle({ x: 10, y: 90, w: 10, h: 10 }, 0, 20, 'n', { bounds, minSize: 1 })).toEqual({
+      x: 10,
+      y: 99,
+      w: 10,
+      h: 1,
+    });
+    expect(resizeRectFromHandle({ x: 10, y: 0, w: 10, h: 10 }, 0, -20, 's', { bounds, minSize: 1 })).toEqual({
+      x: 10,
+      y: 0,
+      w: 10,
+      h: 1,
+    });
+  });
 });
