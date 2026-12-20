@@ -169,6 +169,20 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     expect(honouredBlock).toContain('return canvasActionNoOp(reason, revisionBefore);');
   });
 
+  it('fails fast on a non-overlapping selection before paying for the GPU readback', async () => {
+    const body = runWholeLayerPixelOpBody(await canvasSource());
+    const defer = body.indexOf('await deferHeavyWork(');
+    const identityFence = body.indexOf("noOpReason = 'The active document changed before the operation could begin.';", defer);
+    const coverageCheck = body.indexOf('const coverage = wholeLayerFilterCoverage(', defer);
+    const readback = body.indexOf('compositor.readLayerPixelsSrgbAsync(liveLayer', defer);
+
+    expect(identityFence, 'the identity fence must precede the coverage check').toBeGreaterThan(defer);
+    expect(coverageCheck, 'wholeLayerFilterCoverage must be checked inside deferHeavyWork').toBeGreaterThan(identityFence);
+    expect(readback, 'readLayerPixelsSrgbAsync must follow the coverage check').toBeGreaterThan(coverageCheck);
+    expect(body.slice(coverageCheck, readback)).toContain("=== 'none'");
+    expect(body.slice(coverageCheck, readback)).toContain("noOpReason = 'The selection does not overlap the active layer.';");
+  });
+
   it('disposes the worker when the view closes, and re-arms on remount', async () => {
     // React 18 StrictMode mounts, unmounts and mounts again in development. A closed flag that is
     // only ever set would stay set for the life of the second tree and refuse every filter.

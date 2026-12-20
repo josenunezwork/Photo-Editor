@@ -5,11 +5,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { photoActionParamLabel } from '@/lib/wholeLayerFilterCopy';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PhotoActionDialog } from './PhotoActionDialog';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState({ document: null });
+});
 
 function renderDialog(method: string, values: EditorCommandParameters, onValuesChange = vi.fn()) {
   render(
@@ -220,5 +227,81 @@ describe('PhotoActionDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lock seed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
     expect(onValuesChange).toHaveBeenLastCalledWith({ density: 0.05, iterations: 6, dotRadius: 1.4, seed: 42 });
+  });
+
+  it('disables Apply Filter with an inline notice when selection misses a clippable filter layer, while keeping unclipped filters enabled', () => {
+    const width = 40;
+    const height = 20;
+    const movedLayer = createRasterLayer({ name: 'Cutout', width, height, offset: { x: 40, y: 0 } });
+    const data = new Float32Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < 10; x += 1) data[y * width + x] = 1;
+    }
+    const selection: Selection = {
+      id: 'sel-miss',
+      width,
+      height,
+      data,
+      bounds: { x: 0, y: 0, w: 10, h: height },
+    } as Selection;
+    useEditorStore.setState({
+      document: {
+        ...createDocument({
+          name: 'Cutout photo',
+          width,
+          height,
+          layers: [movedLayer],
+          activeLayerId: movedLayer.id,
+        }),
+        selection,
+      },
+    });
+
+    const onSubmitClipped = vi.fn();
+    render(
+      <TooltipProvider>
+        <PhotoActionDialog
+          label="Surface Blur"
+          method="surfaceBlur"
+          onOpenChange={vi.fn()}
+          onSubmit={onSubmitClipped}
+          onValuesChange={vi.fn()}
+          open
+          values={WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults}
+        />
+      </TooltipProvider>,
+    );
+
+    const notice = screen.getByRole('status');
+    expect(notice.textContent).toBe('The active selection does not overlap this layer. Clear or move the selection to apply.');
+    const applyClipped = screen.getByRole('button', { name: 'Apply Filter' }) as HTMLButtonElement;
+    expect(applyClipped.disabled).toBe(true);
+    expect(applyClipped.getAttribute('aria-describedby')).toBe(notice.id);
+    fireEvent.click(applyClipped);
+    expect(onSubmitClipped).not.toHaveBeenCalled();
+
+    cleanup();
+
+    const onSubmitUnclipped = vi.fn();
+    render(
+      <TooltipProvider>
+        <PhotoActionDialog
+          label="Pixel Sort"
+          method="pixelSortImage"
+          onOpenChange={vi.fn()}
+          onSubmit={onSubmitUnclipped}
+          onValuesChange={vi.fn()}
+          open
+          values={WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.queryByRole('status')).toBeNull();
+    const applyUnclipped = screen.getByRole('button', { name: 'Apply Filter' }) as HTMLButtonElement;
+    expect(applyUnclipped.disabled).toBe(false);
+    expect(applyUnclipped.hasAttribute('aria-describedby')).toBe(false);
+    fireEvent.click(applyUnclipped);
+    expect(onSubmitUnclipped).toHaveBeenCalledTimes(1);
   });
 });

@@ -24,6 +24,7 @@ interface Props {
   preview: (request: TransientDocumentPreviewRequest) => TransientDocumentPreviewActionResult;
   keep: (review: MatchColorReview, reference: MatchColorReference, asset: LutAsset, opacity: number) => boolean;
   close: () => void;
+  turnOffCompare?: () => void;
 }
 
 interface LoadedMatch {
@@ -84,7 +85,7 @@ function buildSubtitle(review: MatchColorReview): string {
   return sourceName || targetName || 'Match tone to another layer or open photo';
 }
 
-export function MatchColorDialog({ review, sample, preview, keep, close }: Props) {
+export function MatchColorDialog({ review, sample, preview, keep, close, turnOffCompare }: Props) {
   const [sourceKey, setSourceKey] = useState(() => (
     review.references.length === 1 ? review.references[0]?.key ?? '' : ''
   ));
@@ -92,7 +93,11 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
   const [loaded, setLoaded] = useState<LoadedMatch | null>(null);
   const [shown, setShown] = useState<{ asset: LutAsset; strength: number } | null>(null);
   const [feedback, setFeedback] = useState('');
+  const [previewRetry, setPreviewRetry] = useState(0);
   const referenceInput = useRef<HTMLButtonElement>(null);
+  const leaseTokenRef = useRef<string | null>(null);
+  const previewGenRef = useRef(0);
+  const stableNodeIdRef = useRef<{ asset: LutAsset; nodeId: string } | null>(null);
   const [ownerToken] = useState(() => createId('match-color-review'));
   const selected = review.references.find(reference => reference.key === sourceKey);
   const activeLoaded = selected && selected === loaded?.reference ? loaded : null;
@@ -128,12 +133,41 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
     return () => abort.abort();
   }, [review, sample, selected]);
 
+  useEffect(() => () => {
+    previewGenRef.current += 1;
+    const leaseToken = leaseTokenRef.current;
+    leaseTokenRef.current = null;
+    if (leaseToken) preview({ kind: 'clear', ownerToken, leaseToken });
+  }, [ownerToken, preview]);
+
   useEffect(() => {
-    if (!asset || strength === 0) return;
-    let leaseToken: string | null = null;
-    let ownsPreview = true;
+    const clearActiveLease = () => {
+      const staleLease = leaseTokenRef.current;
+      leaseTokenRef.current = null;
+      if (staleLease) {
+        try {
+          preview({ kind: 'clear', ownerToken, leaseToken: staleLease });
+        } catch {
+          // Best-effort clear; the UI already reports the preview error below.
+        }
+      }
+    };
+
+    if (!asset || strength === 0) {
+      previewGenRef.current += 1;
+      clearActiveLease();
+      return;
+    }
+
+    const gen = previewGenRef.current + 1;
+    previewGenRef.current = gen;
     try {
       const { after, node } = buildLutEffect(review.source, review.target.id, asset, strength / 100);
+      if (stableNodeIdRef.current?.asset !== asset) {
+        stableNodeIdRef.current = { asset, nodeId: node.id };
+      } else {
+        node.id = stableNodeIdRef.current.nodeId;
+      }
       const result = preview({
         kind: 'show',
         ownerToken,
@@ -141,37 +175,47 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
         previewDocument: { ...after, revision: review.source.revision },
         affectedEffectNodeIds: [node.id],
         presentation: {
+          previewAtViewport: true,
           visualLabel: COPY.history,
           announceShown: COPY.previewShown,
           announceCleared: '',
         },
         onCleared: () => {
-          if (!ownsPreview) return;
+          if (previewGenRef.current !== gen) return;
+          leaseTokenRef.current = null;
           setShown(null);
           setFeedback(COPY.changed);
         },
       });
       if (result.code === 'shown') {
-        leaseToken = result.leaseToken;
+        leaseTokenRef.current = result.leaseToken;
         setShown({ asset, strength });
       } else {
-        setFeedback(result.code === 'stale' ? COPY.changed : COPY.unavailable);
+        clearActiveLease();
+        if (result.code === 'occupied') {
+          setFeedback(COPY.occupied);
+        } else {
+          setFeedback(result.code === 'stale' ? COPY.changed : COPY.unavailable);
+        }
       }
     } catch {
+      clearActiveLease();
       setFeedback(COPY.unavailable);
     }
-    return () => {
-      ownsPreview = false;
-      if (leaseToken) preview({ kind: 'clear', ownerToken, leaseToken });
-    };
-  }, [asset, ownerToken, preview, review, strength]);
+  }, [asset, ownerToken, preview, previewRetry, review, strength]);
 
   const canKeep = Boolean(selected && asset && asset === shown?.asset && strength === shown.strength && strength > 0);
   const keepReason = feedback || canKeep ? '' : !selected ? COPY.keepNeedsReference : strength === 0 ? COPY.keepZeroStrength : '';
   const statusText = feedback || keepReason;
-  const isErrorFeedback = feedback === COPY.unavailable || feedback === COPY.changed;
+  const isErrorFeedback = feedback === COPY.unavailable || feedback === COPY.changed || feedback === COPY.occupied;
   const hasSwatches = Boolean(activeLoaded && activeLoaded.targetSwatches.length > 0 && activeLoaded.referenceSwatches.length > 0);
   const targetLabel = review.source?.name?.trim() || review.target?.name?.trim() || 'This photo';
+
+  function handleTurnOffCompare() {
+    turnOffCompare?.();
+    setFeedback('');
+    setPreviewRetry(count => count + 1);
+  }
 
   function keepMatch() {
     if (!selected || !asset || !canKeep) return;
@@ -295,17 +339,26 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
         </div>
 
         {statusText && (
-          <p
-            id={feedback ? undefined : KEEP_REASON_ID}
-            role="status"
+          <div
             className={
               isErrorFeedback
-                ? 'rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary'
+                ? 'flex flex-wrap items-center justify-between gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary'
                 : 'text-[12px] leading-4 text-secondary'
             }
           >
-            {statusText}
-          </p>
+            <p id={feedback ? undefined : KEEP_REASON_ID} role="status">
+              {statusText}
+            </p>
+            {feedback === COPY.occupied && turnOffCompare && (
+              <button
+                className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+                onClick={handleTurnOffCompare}
+                type="button"
+              >
+                {COPY.turnOffCompare}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </Dialog>

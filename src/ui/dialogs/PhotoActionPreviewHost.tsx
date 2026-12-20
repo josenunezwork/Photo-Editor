@@ -20,6 +20,7 @@ import {
 const REFINED_MAX_EDGE = 640;
 const DRAFT_MAX_EDGE = 256;
 const REFINE_DEBOUNCE_MS = 90;
+const PREVIEW_UNAVAILABLE_NOTICE = 'Live preview unavailable — applying the filter still works.';
 
 type PreviewTier = 'draft' | 'refined';
 
@@ -105,6 +106,7 @@ export function PhotoActionPreviewHost({
 
   const [hasSample, setHasSample] = useState(false);
   const [comparingOriginal, setComparingOriginal] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewState, setPreviewState] = useState<{
     ready: boolean;
     seq: number;
@@ -167,6 +169,9 @@ export function PhotoActionPreviewHost({
     void ensureHost().then(async (host) => {
       if (!host || disposedRef.current) {
         pumpingRef.current = false;
+        if (!disposedRef.current) {
+          setPreviewError(PREVIEW_UNAVAILABLE_NOTICE);
+        }
         return;
       }
       const latestBuffers = buffersRef.current;
@@ -188,15 +193,24 @@ export function PhotoActionPreviewHost({
         source.data.byteOffset,
         source.data.byteOffset + source.data.byteLength,
       ));
-      const outcome = await host.run({
-        coverage,
-        identity,
-        method: nextJob.method,
-        params: scaledParams,
-        width: source.width,
-        height: source.height,
-        pixels: copy,
-      });
+      let outcome;
+      try {
+        outcome = await host.run({
+          coverage,
+          identity,
+          method: nextJob.method,
+          params: scaledParams,
+          width: source.width,
+          height: source.height,
+          pixels: copy,
+        });
+      } catch {
+        pumpingRef.current = false;
+        if (!disposedRef.current) {
+          setPreviewError(PREVIEW_UNAVAILABLE_NOTICE);
+        }
+        return;
+      }
       pumpingRef.current = false;
       if (disposedRef.current) return;
 
@@ -210,11 +224,15 @@ export function PhotoActionPreviewHost({
         if (!comparingOriginalRef.current) {
           paintPreviewPixels(canvasRef.current, outcome.width, outcome.height, outcome.data);
         }
+        setPreviewError(null);
         setPreviewState((prev) => ({
           ready: true,
           seq: prev.seq + 1,
           tier: nextJob.tier,
         }));
+      } else if (outcome.kind === 'failed') {
+        const reason = outcome.reason.trim();
+        setPreviewError(reason || PREVIEW_UNAVAILABLE_NOTICE);
       }
 
       if (queuedJobRef.current) {
@@ -232,6 +250,7 @@ export function PhotoActionPreviewHost({
     filteredFrameRef.current = null;
     comparingOriginalRef.current = false;
     setComparingOriginal(false);
+    setPreviewError(null);
     const sampled = actionsRef.current?.sampleActiveLayerPixels?.(REFINED_MAX_EDGE) ?? null;
     if (!sampled || sampled.pixels.width <= 0 || sampled.pixels.height <= 0) {
       buffersRef.current = null;
@@ -328,7 +347,7 @@ export function PhotoActionPreviewHost({
 
   return (
     <div
-      className="relative overflow-hidden rounded-floating bg-dialog-footer ring-1 ring-inset ring-hairline"
+      className="checkerboard relative overflow-hidden rounded-floating ring-1 ring-inset ring-hairline"
       data-photo-action-preview-container="true"
     >
       <canvas
@@ -340,7 +359,16 @@ export function PhotoActionPreviewHost({
         data-photo-action-preview-tier={previewState.tier}
         ref={canvasRef}
       />
-      {previewState.ready ? (
+      {previewError ? (
+        <p
+          className="absolute inset-x-2 bottom-2 rounded bg-[color-mix(in_srgb,var(--bg-elevated)_92%,transparent)] px-2.5 py-1.5 text-[11px] leading-4 text-primary shadow-sm ring-1 ring-inset ring-hairline backdrop-blur-sm"
+          data-photo-action-preview-error="true"
+          role="status"
+        >
+          {previewError}
+        </p>
+      ) : null}
+      {previewState.ready && !previewError ? (
         <button
           aria-label="Hold to compare original"
           aria-pressed={comparingOriginal}
