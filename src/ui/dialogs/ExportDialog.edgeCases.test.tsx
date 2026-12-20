@@ -122,11 +122,7 @@ afterEach(() => {
 });
 
 describe('editor export edge cases', () => {
-  // Product defect: ExportDialog.tsx:418-426 (chooseFormat) saves only the active target's scale into
-  // formatDraftsRef and restores it with editExportQueue(current, { type: 'scale', scale: draft.scale })
-  // onto whichever queue row happens to be selected now. Switching JPEG (1x active) -> PNG -> select 2x -> JPEG
-  // overwrites the 2x row with 1x, creating a Duplicate scale error that disables Export.
-  it.fails('switching formats back and forth in a multi-size queue does not corrupt another row into a duplicate scale', async () => {
+  it('switching formats back and forth in a multi-size queue does not corrupt another row into a duplicate scale', async () => {
     const user = userEvent.setup();
     render(<DialogHost actions={createCanvasActions()} initialFormat="jpeg" onSubmit={vi.fn(async () => {})} />);
 
@@ -151,10 +147,7 @@ describe('editor export edge cases', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: /Export 2/i }).disabled).toBe(false);
   });
 
-  // Product defect: exportWorkspaceModel.ts:166-178 (fitExportQueue) runs withExportSizeScale with
-  // draft.items.length > 1 before merging duplicates. When clamping collapses a 2-item queue down to 1 item,
-  // the sole remaining item keeps a stale scale suffix (e.g. '-1.6383x') instead of clearing to '' as remove does.
-  it.fails('clears the auto-generated scale suffix when fitExportQueue collapses a multi-size queue down to one size', () => {
+  it('clears the auto-generated scale suffix when fitExportQueue collapses a multi-size queue down to one size', () => {
     const draft: ExportQueueDraft = {
       activeId: 2,
       nextId: 3,

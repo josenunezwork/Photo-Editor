@@ -49,18 +49,29 @@ export function AskProjectExport({ plan, actions, active, onReply }: Readonly<{
     if (busy.current || hasBoth && !choice) return;
     busy.current = true; setFailed(false); setFiles([]); setRevealed(false);
     const exported: { file: File; name: string }[] = [];
+    const photoOf = new WeakMap<File, string>();
+    const exportedIds = new Set<string>();
     const current = () => lifetime.current && foreground.current && useLibraryStore.getState().projects.some(project => project.id === plan.project.id && project.createdAt === plan.project.createdAt);
     try {
       const { downloadBlob } = await import('@/lib/export/encode');
       const result = await workflow.run(plan.project, plan.request.scope, plan.photos, {
         extension: '.jpg',
-        resolveFile: ref => askProjectExportFile(plan.project.id, ref, choice ?? 'edited', plan.request.preset, actions),
-        download: (file, name) => { downloadBlob(file, name); exported.push({ file, name }); },
+        resolveFile: async ref => {
+          const file = await askProjectExportFile(plan.project.id, ref, choice ?? 'edited', plan.request.preset, actions);
+          if (file) photoOf.set(file, ref.id);
+          return file;
+        },
+        download: (file, name) => {
+          downloadBlob(file, name);
+          exported.push({ file, name });
+          const photoId = photoOf.get(file);
+          if (photoId !== undefined) exportedIds.add(photoId);
+        },
       }, { current });
       if (!lifetime.current) return;
       setFiles(exported);
       if (!result) setFailed(true);
-      if (result) onReply(exportReply(result.termination, result.summary.succeeded, result.summary.failed.length, plan.photos.length), plan.photos.filter(ref => exported.some(entry => entry.file.name === `${ref.title.replace(/\.[^.]+$/u, '')}.jpg`)).map(ref => ref.id));
+      if (result) onReply(exportReply(result.termination, result.summary.succeeded, result.summary.failed.length, plan.photos.length), plan.photos.filter(ref => exportedIds.has(ref.id)).map(ref => ref.id));
     } catch { if (lifetime.current) setFailed(true); }
     finally { busy.current = false; }
   };

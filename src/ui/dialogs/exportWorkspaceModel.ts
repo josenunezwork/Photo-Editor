@@ -177,6 +177,9 @@ export function fitExportQueue(draft: ExportQueueDraft, { minScale, maxScale }: 
     items[at] = { ...items[at]!, included: items[at]!.included || item.included };
     if (activeId === item.id) activeId = items[at]!.id;
   }
+  if (draft.items.length > 1 && items.length === 1) {
+    items[0] = { ...items[0]!, suffix: '' };
+  }
   return { ...draft, activeId, items };
 }
 
