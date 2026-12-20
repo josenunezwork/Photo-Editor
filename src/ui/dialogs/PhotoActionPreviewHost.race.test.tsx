@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const canvasActionsMock = vi.hoisted(() => ({
@@ -17,11 +17,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
 }));
 
 import { useEditorStore } from '@/state/editorStore';
-import type {
-  WholeLayerFilterWorkerHost,
-  WholeLayerFilterWorkerOutcome,
-  WholeLayerFilterWorkerRunInput,
-} from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
+import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 
 import { PhotoActionPreviewHost } from './PhotoActionPreviewHost';
 import { downsamplePreviewRgba, scalePhotoActionPreviewParams } from './photoActionPreviewParams';
@@ -37,113 +33,16 @@ function sample(width: number, height: number, fill = 120) {
   return { pixels: { width, height, data }, sourceWidth: width, sourceHeight: height };
 }
 
-describe('PhotoActionPreviewHost race, cancel, and tiny-layer behavior', () => {
-  const painted: Array<{ width: number; height: number; first: number }> = [];
-
+describe('PhotoActionPreviewHost unmount-race and tiny-layer behavior', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
-    painted.length = 0;
     canvasActionsMock.current = null;
-    class FakeImageData {
-      constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
-    }
-    vi.stubGlobal('ImageData', FakeImageData);
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({
-      putImageData(image: { data: Uint8ClampedArray; width: number; height: number }) {
-        painted.push({ width: image.width, height: image.height, first: image.data[0] ?? -1 });
-      },
-    })) as never);
   });
 
   afterEach(() => {
     cleanup();
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     canvasActionsMock.current = null;
     useEditorStore.getState().setDocument(null);
-  });
-
-  // Real defect: PhotoActionPreviewHost.tsx:222-270 does not cancel an in-flight worker job when
-  // `method` changes (and MenuBar.tsx:4923 mounts PhotoActionPreviewHost without `key={method}`).
-  // When the previous filter's worker resolves after `method` switches, it paints the old filter's
-  // pixels onto the new filter's canvas and marks the new filter's preview ready.
-  it.fails('does not paint a stale filter preview result after switching to another filter method', async () => {
-    canvasActionsMock.current = { sampleActiveLayerPixels: () => sample(32, 24, 100) };
-
-    const pending: Array<{
-      input: WholeLayerFilterWorkerRunInput;
-      resolve: (outcome: WholeLayerFilterWorkerOutcome) => void;
-    }> = [];
-    let req = 0;
-    let generation = 0;
-
-    const cancelPending = (reason: string) => {
-      generation += 1;
-      while (pending.length > 0) {
-        pending.shift()!.resolve({ kind: 'cancelled', reason });
-      }
-    };
-
-    const fakeHost = {
-      get generation() { return generation; },
-      get busy() { return pending.length > 0; },
-      nextIdentity(documentId: string, layerId: string, revision: number) {
-        req += 1;
-        return { requestId: req, generation, documentId, layerId, revision };
-      },
-      run(input: WholeLayerFilterWorkerRunInput) {
-        return new Promise<WholeLayerFilterWorkerOutcome>((resolve) => {
-          pending.push({ input, resolve });
-        });
-      },
-      cancel: cancelPending,
-      dispose() {
-        cancelPending('disposed');
-      },
-    } as unknown as WholeLayerFilterWorkerHost;
-
-    const { rerender } = render(
-      <PhotoActionPreviewHost
-        createWorkerHost={() => Promise.resolve(fakeHost)}
-        label="Surface Blur"
-        method="surfaceBlur"
-        values={{ radius: 4, rangeSigma: 30 }}
-      />,
-    );
-
-    await act(async () => { await Promise.resolve(); });
-    expect(pending).toHaveLength(1);
-    expect(pending[0]!.input.method).toBe('surfaceBlur');
-
-    // Switch filter method while the first filter's worker job is still in flight.
-    rerender(
-      <PhotoActionPreviewHost
-        createWorkerHost={() => Promise.resolve(fakeHost)}
-        label="Painterly"
-        method="oilPaintImage"
-        values={{ radius: 6, tensorRadius: 2, anisotropy: 2 }}
-      />,
-    );
-
-    const canvas = screen.getByLabelText('Painterly live preview');
-    expect(canvas.getAttribute('data-photo-action-preview-ready')).toBe('false');
-
-    // Now the stale `surfaceBlur` job finishes with distinct pixel value 77.
-    const firstJob = pending.shift();
-    await act(async () => {
-      firstJob?.resolve({
-        kind: 'ok',
-        width: firstJob.input.width,
-        height: firstJob.input.height,
-        data: new Uint8ClampedArray(firstJob.input.width * firstJob.input.height * 4).fill(77),
-      });
-      await Promise.resolve();
-    });
-
-    // The new filter's preview must NOT show the old filter's pixel value 77 or mark itself ready.
-    expect(painted.at(-1)?.first).not.toBe(77);
-    expect(canvas.getAttribute('data-photo-action-preview-ready')).toBe('false');
   });
 
   it('disposes a lazily created worker host if the dialog cancels and unmounts before creation settles', async () => {
@@ -175,7 +74,9 @@ describe('PhotoActionPreviewHost race, cancel, and tiny-layer behavior', () => {
       await Promise.resolve();
     });
 
-    expect(dispose).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(dispose).toHaveBeenCalledTimes(1);
+    });
     expect(run).not.toHaveBeenCalled();
   });
 

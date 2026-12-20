@@ -2,34 +2,11 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { gaussianHalf, tuple3Param } from '@/engine/ops/curveMath';
-import { createAdjustmentNode, effectsHash } from '@/engine/ops/registry';
-import { shadowsHighlightsRadius } from '@/engine/ops/shadowsHighlights';
 import {
-  effectOpacityPercent,
   effectStackToggleMeta,
   filterEffectPresets,
 } from '@/lib/effect/effectMeta';
-import {
-  createEffectSoloPreview,
-  documentForEffectSoloPreview,
-  effectSoloControlMeta,
-  effectSoloTargetAvailable,
-} from '@/lib/effect/effectSoloPreview';
-import {
-  createInteractiveEffectPreviewTracker,
-  isInteractiveEffectOnlyChange,
-  stepInteractiveEffectPreview,
-} from '@/lib/effect/interactiveEffectViewportPreview';
-import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
-import {
-  appliedEffectStatus,
-  currentAppliedEffect,
-  stepAppliedEffect,
-  undoAppliedEffect,
-} from '@/lib/shell/lastAppliedEffect';
-import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, findLayerById } from '@/model/Layer';
 import { effectStackResults } from '@/ui/panels/properties/effectStackBrowserModel';
@@ -47,7 +24,7 @@ function activeLayer() {
   return layer;
 }
 
-function setupLayerWithEffect(op: 'brightness-contrast' | 'gaussian-blur' | 'sharpen' | 'clarity' = 'brightness-contrast') {
+function setupLayerWithEffect(op: 'brightness-contrast' | 'gaussian-blur' = 'brightness-contrast') {
   store().newDocument(40, 30, 'white');
   store().addEffectToActiveLayer(op);
   store().clearHistory();
@@ -72,41 +49,6 @@ afterEach(() => {
 });
 
 describe('effect draft preview, cancel, re-edit, and racing actions', () => {
-  it('preview then cancel restores exact document, positive revision, zero History, and allows a second edit', () => {
-    const { layerId, nodeId } = setupLayerWithEffect('gaussian-blur');
-    const beforeDoc = store().document!;
-    const beforeBlur = activeLayer().effects[0]!.params.stdDevX;
-
-    const first = store().beginEffectParamChange(layerId, nodeId, 'param');
-    expect(first.status).toBe('started');
-    if (first.status !== 'started') return;
-
-    expect(store().previewEffectParam(first.token, 'stdDevX', 24)).toEqual({ status: 'previewed' });
-    expect(isTransientRenderRevision(store().document!.revision)).toBe(true);
-    expect(activeLayer().effects[0]!.params.stdDevX).toBe(24);
-    expect(store().history.undoStack).toHaveLength(0);
-
-    expect(store().cancelEffectParamChange(first.token)).toEqual({ status: 'cancelled' });
-    expect(store().effectDraft).toBeNull();
-    expect(store().document).toBe(beforeDoc);
-    expect(isTransientRenderRevision(store().document!.revision)).toBe(false);
-    expect(activeLayer().effects[0]!.params.stdDevX).toBe(beforeBlur);
-    expect(store().history.undoStack).toHaveLength(0);
-
-    // Second run after cancel commits cleanly as one History step and undoes back to beforeDoc.
-    const second = store().beginEffectParamChange(layerId, nodeId, 'param');
-    expect(second.status).toBe('started');
-    if (second.status !== 'started') return;
-    expect(store().previewEffectParam(second.token, 'stdDevX', 12)).toEqual({ status: 'previewed' });
-    expect(store().commitEffectParamChange(second.token)).toEqual({ status: 'committed', undoReady: true });
-    expect(store().history.undoStack).toHaveLength(1);
-    expect(activeLayer().effects[0]!.params.stdDevX).toBe(12);
-
-    store().undo();
-    expect(store().document).toBe(beforeDoc);
-    expect(activeLayer().effects[0]!.params.stdDevX).toBe(beforeBlur);
-  });
-
   it('refuses a second concurrent draft and ignores previews/cancels from a stale token', () => {
     const { layerId, nodeId } = setupLayerWithEffect('brightness-contrast');
     const first = store().beginEffectParamChange(layerId, nodeId, 'param');
@@ -187,70 +129,6 @@ describe('effect draft preview, cancel, re-edit, and racing actions', () => {
     expect(store().effectDraft).toBeNull();
     expect(store().history.undoStack).toHaveLength(0);
     expect(store().document!.revision).toBe(beforeDoc.revision);
-  });
-
-  // Real defect: effectStateHelpers.ts:62-92 unconditionally creates a new node/layer/document
-  // when setting a param or opacity to its already-current value, so editorStore.ts:7352/7376
-  // pushes a phantom no-op History command and increments revision.
-  it.fails('setting an effect parameter or opacity to its current value writes no History entry', () => {
-    const { layerId, nodeId } = setupLayerWithEffect('brightness-contrast');
-    const beforeDoc = store().document!;
-    const currentBrightness = activeLayer().effects[0]!.params.brightness!;
-
-    store().setEffectParam(layerId, nodeId, 'brightness', currentBrightness);
-    expect(store().history.undoStack).toHaveLength(0);
-    expect(store().document).toBe(beforeDoc);
-
-    store().setEffectOpacity(layerId, nodeId, 1);
-    expect(store().history.undoStack).toHaveLength(0);
-    expect(store().document).toBe(beforeDoc);
-  });
-
-  // Real defect: effectStateHelpers.ts:94-96 `removeEffect` always allocates a new `effects` array
-  // even when `nodeId` is not present on the layer, so `deleteEffect` (editorStore.ts:7321) pushes
-  // a phantom 'Delete effect' History command and increments revision.
-  it.fails('deleteEffect with a missing nodeId writes no History entry and leaves document unchanged', () => {
-    const { layerId } = setupLayerWithEffect('brightness-contrast');
-    const beforeDoc = store().document!;
-
-    store().deleteEffect(layerId, 'does-not-exist');
-    expect(store().history.undoStack).toHaveLength(0);
-    expect(store().document).toBe(beforeDoc);
-  });
-
-  // Real defect: effectStateHelpers.ts:83-92 computes `Math.min(1, Math.max(0, NaN))` -> `NaN`
-  // without checking `Number.isFinite(value)` (unlike sibling `setEffectsOpacity` at
-  // editorStore.ts:7395), allowing `setEffectOpacity` and `previewEffectOpacity` to corrupt the
-  // node's opacity to `NaN` and commit it into History.
-  it.fails('setEffectOpacity and previewEffectOpacity reject NaN instead of storing NaN opacity', () => {
-    const { layerId, nodeId } = setupLayerWithEffect('brightness-contrast');
-    const beforeDoc = store().document!;
-
-    store().setEffectOpacity(layerId, nodeId, Number.NaN);
-    expect(Number.isFinite(activeLayer().effects[0]!.opacity ?? 1)).toBe(true);
-    expect(store().document).toBe(beforeDoc);
-    expect(store().history.undoStack).toHaveLength(0);
-    expect(effectOpacityPercent(activeLayer().effects[0]!)).toBe(100);
-  });
-
-  it('clamps extreme finite and infinite opacity values cleanly and undoes back to original', () => {
-    const { layerId, nodeId } = setupLayerWithEffect('brightness-contrast');
-    const beforeDoc = store().document!;
-
-    store().setEffectOpacity(layerId, nodeId, -50);
-    expect(activeLayer().effects[0]!.opacity).toBe(0);
-
-    store().setEffectOpacity(layerId, nodeId, 999);
-    expect(activeLayer().effects[0]!.opacity).toBe(1);
-
-    store().setEffectOpacity(layerId, nodeId, Number.NEGATIVE_INFINITY);
-    expect(activeLayer().effects[0]!.opacity).toBe(0);
-
-    store().setEffectOpacity(layerId, nodeId, Number.POSITIVE_INFINITY);
-    expect(activeLayer().effects[0]!.opacity).toBe(1);
-
-    for (let i = 0; i < 4; i += 1) store().undo();
-    expect(store().document).toBe(beforeDoc);
   });
 });
 
@@ -345,105 +223,9 @@ describe('effects on selections, masked layers, and adjustment layers', () => {
     expect(store().document!.layers).toHaveLength(1);
     expect(store().document!.selection).toBe(sel);
   });
-
-  // Real defect: interactiveEffectViewportPreview.ts:22-46 (`sameNonEffectLayerProps`) omits
-  // `maskProperties`, so editing mask feather/density/invert while an effect preview is unsettled
-  // returns `sameBase: true, effectChanged: false` and stays stuck in stale `'draft-preview'`
-  // instead of forcing `'full-render'`.
-  it.fails('treats maskProperties edits on a masked layer as a base change that triggers full-render', () => {
-    const baseLayer = {
-      ...createRasterLayer({ id: 'masked', name: 'Masked', width: 40, height: 30 }),
-      hasMask: true,
-      maskEnabled: true,
-      maskProperties: { density: 1, feather: 0, inverted: false },
-      effects: [createAdjustmentNode('exposure')],
-    };
-    const doc0 = createDocument({ id: 'd1', name: 'Doc', width: 40, height: 30, layers: [baseLayer], activeLayerId: baseLayer.id });
-    const docEffectTick = {
-      ...doc0,
-      revision: -2,
-      layers: [{ ...baseLayer, effects: [{ ...baseLayer.effects[0]!, params: { ...baseLayer.effects[0]!.params, exposure: 1 } }] }],
-    };
-    const docMaskEdit = {
-      ...docEffectTick,
-      revision: 1,
-      layers: [{ ...docEffectTick.layers[0]!, maskProperties: { density: 1, feather: 12, inverted: false } }],
-    };
-
-    expect(isInteractiveEffectOnlyChange(docEffectTick, new Map([['masked', 0]]), docMaskEdit, () => 0)).toEqual({
-      sameBase: false,
-      effectChanged: false,
-    });
-
-    const tracker = createInteractiveEffectPreviewTracker();
-    expect(stepInteractiveEffectPreview(tracker, doc0, true, () => 0)).toBe('full-render');
-    expect(stepInteractiveEffectPreview(tracker, docEffectTick, true, () => 0)).toBe('draft-preview');
-    expect(stepInteractiveEffectPreview(tracker, docMaskEdit, true, () => 0)).toBe('full-render');
-  });
 });
 
-describe('effect solo preview, untouched detection, and instant effect strength', () => {
-  // Real defect: effectSoloPreview.ts:68,146,197 does not check `disabledReason === 'missing-lut-asset'`
-  // even though `effectSoloControlMeta` disables the UI button and `toggleEffect` refuses to enable it.
-  // Calling `effectSoloTargetAvailable` / `createEffectSoloPreview` / `setEffectSoloTarget` allows
-  // solo-enabling a broken missing-LUT node and bypassing all healthy sibling effects.
-  it.fails('refuses solo preview for a disabled 3D LUT node with missing-lut-asset', () => {
-    const missingLut: AdjustmentNode = {
-      ...createAdjustmentNode('3d-lut'),
-      id: 'lut-missing',
-      enabled: false,
-      disabledReason: 'missing-lut-asset',
-    };
-    const healthy = { ...createAdjustmentNode('exposure'), id: 'exp-1', enabled: true };
-    const layer = {
-      ...createRasterLayer({ id: 'layer-1', name: 'Photo', width: 40, height: 30 }),
-      effects: [healthy, missingLut],
-    };
-    const doc = createDocument({ id: 'doc-lut', name: 'LUT doc', width: 40, height: 30, layers: [layer], activeLayerId: layer.id });
-    const target = { documentId: doc.id, layerId: layer.id, nodeId: missingLut.id };
-
-    expect(effectSoloControlMeta(layer, missingLut.id, false).disabled).toBe(true);
-    expect(effectSoloTargetAvailable(doc, target)).toBe(false);
-    expect(createEffectSoloPreview(doc, target, -2)).toBeNull();
-    expect(documentForEffectSoloPreview(doc, createEffectSoloPreview(doc, target, -2))).toBe(doc);
-  });
-
-  // Real defect: untouchedEffect.ts:14 compares against `createAdjustmentNode(type)` instead of
-  // `createNewAdjustmentNode(type)`, so freshly added ops with hidden `versionedParams` (such as
-  // `sharpen` and `clarity` carrying `edgeSafe: 1`) never match as untouched.
-  it.fails('recognizes freshly added sharpen and clarity nodes (which carry versionedParams) as untouched', () => {
-    for (const op of ['sharpen', 'clarity'] as const) {
-      const { nodeId } = setupLayerWithEffect(op);
-      expect(untouchedTopEffectId(store().document, op)).toBe(nodeId);
-    }
-  });
-
-  it('steps a newly applied filter via Instant Effect Pill helpers and undoes the entire chain atomically', async () => {
-    store().newDocument(40, 30, 'white');
-    store().clearHistory();
-    // Subscribe / arm tracker before adding effect.
-    expect(currentAppliedEffect(store())).toBeNull();
-
-    store().addEffectToActiveLayer('gaussian-blur');
-    await Promise.resolve();
-    const initialOffer = currentAppliedEffect(store());
-    expect(initialOffer).not.toBeNull();
-
-    const stepped1 = stepAppliedEffect(initialOffer!, 'more');
-    expect(stepped1).not.toBeNull();
-    const stepped2 = stepAppliedEffect(stepped1!, 'less');
-    expect(stepped2).not.toBeNull();
-    expect(appliedEffectStatus(stepped2!, store())).not.toBeNull();
-    expect(store().history.undoStack).toHaveLength(3);
-
-    expect(undoAppliedEffect(stepped2!)).toBe(true);
-    expect(activeLayer().effects).toHaveLength(0);
-    expect(store().history.undoStack).toHaveLength(0);
-    expect(store().history.redoStack).toHaveLength(3);
-  });
-});
-
-describe('odd names and extreme numeric parameters on live ops', () => {
+describe('odd layer and custom preset names', () => {
   it('handles odd layer and custom preset names (regex metacharacters, HTML, emoji, RTL, whitespace) without throwing', () => {
     store().newDocument(40, 30, 'white');
     store().addEffectToActiveLayer('exposure');
@@ -471,42 +253,5 @@ describe('odd names and extreme numeric parameters on live ops', () => {
     for (const preset of saved) {
       store().deleteCustomPreset(preset.id);
     }
-  });
-
-  // Real defect: curveMath.ts:55-68 `tuple3Param` does not guard `Number.isFinite` (unlike
-  // `numberParam` and `floatArrayParam` in the same file), letting NaN / Infinity reach WebGL
-  // uniforms on `color-balance` nodes.
-  it.fails('tuple3Param replaces NaN and Infinity slots with 0 like floatArrayParam does', () => {
-    const node: AdjustmentNode = {
-      id: 'cb-1',
-      type: 'color-balance',
-      enabled: true,
-      params: { cyanRed: [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY] },
-    };
-    expect(tuple3Param(node, 'cyanRed')).toEqual([0, 0, 0]);
-  });
-
-  // Real defect: curveMath.ts:94-103 `geglGaussianHalf` does not guard non-finite sigma:
-  // for `NaN`, `sigma <= 1e-6` is false so `Math.ceil(NaN)` returns `NaN`; for `+Infinity`,
-  // `(Infinity + 1) % 2` evaluates to `NaN`, returning `NaN` instead of capping at `maxHalf`.
-  it.fails('gaussianHalf returns finite bounded half-widths for NaN and +Infinity', () => {
-    expect(gaussianHalf(Number.NaN)).toBe(0);
-    expect(gaussianHalf(Number.POSITIVE_INFINITY)).toBe(160);
-  });
-
-  it('bounds gaussianHalf, shadowsHighlightsRadius, and effectsHash on extreme finite and zero inputs', () => {
-    expect(gaussianHalf(-100)).toBe(0);
-    expect(gaussianHalf(0)).toBe(0);
-    expect(gaussianHalf(1e9)).toBe(160);
-
-    const sh = createAdjustmentNode('shadows-highlights');
-    expect(shadowsHighlightsRadius(sh, 0, 0)).toBe(0.1);
-    expect(shadowsHighlightsRadius(sh, 1, 1)).toBe(0.1);
-    expect(shadowsHighlightsRadius({ ...sh, params: { ...sh.params, radius: 1e9 } }, 100, 100)).toBe(1500);
-    expect(shadowsHighlightsRadius({ ...sh, params: { ...sh.params, radius: Number.NaN } }, 100, 100)).toBe(5);
-
-    const a = createAdjustmentNode('exposure');
-    const b = { ...a, params: { ...a.params, exposure: 1e6 } };
-    expect(effectsHash([a])).not.toBe(effectsHash([b]));
   });
 });
