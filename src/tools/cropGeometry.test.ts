@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { constrainRotatedCrop, cropOutputRect, documentForCropRotation, horizonCorrection } from './cropGeometry';
+import { constrainRotatedCrop, cropOutputRect, documentForCropRotation, horizonCorrection, moveConstrainedRotatedCrop } from './cropGeometry';
 import { rotatePointAround, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
@@ -74,5 +74,26 @@ describe('constrained crop rotation', () => {
     });
     expect(before.layers[0]!.rotation).toBe(0);
     expect(documentForCropRotation(before, angle)).toBe(preview);
+  });
+});
+
+describe('nudging a straightened crop', () => {
+  it('slides to the rotated edge and stops there, never changing size', () => {
+    const size = { width: 600, height: 400 }, angle = 0.2;
+    let rect = cropOutputRect({ x: 200, y: 150, w: 200, h: 100 }, size, angle);
+    const start = rect;
+    for (let press = 0; press < 80; press++) rect = moveConstrainedRotatedCrop(rect, 10, 0, size, angle);
+    expect([rect.w, rect.h]).toEqual([start.w, start.h]);
+    expect(rect.x).toBeGreaterThan(start.x);
+    expect(cropOutputRect(rect, size, angle)).toEqual(rect);
+    // One more pixel to the right would leave the photo.
+    expect(moveConstrainedRotatedCrop(rect, 1, 0, size, angle)).toEqual(rect);
+    for (const corner of [{ x: rect.x, y: rect.y }, { x: rect.x + rect.w, y: rect.y }, { x: rect.x, y: rect.y + rect.h }, { x: rect.x + rect.w, y: rect.y + rect.h }]) {
+      const source = rotatePointAround(corner, { x: 300, y: 200 }, -angle);
+      expect(source.x).toBeGreaterThanOrEqual(-1e-8);
+      expect(source.y).toBeGreaterThanOrEqual(-1e-8);
+      expect(source.x).toBeLessThanOrEqual(600 + 1e-8);
+      expect(source.y).toBeLessThanOrEqual(400 + 1e-8);
+    }
   });
 });

@@ -173,7 +173,7 @@ import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
-import { cropOutputRect, horizonCorrection } from '@/tools/cropGeometry';
+import { cropOutputRect, horizonCorrection, moveConstrainedRotatedCrop } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
@@ -6841,7 +6841,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'crop' && interaction?.type === 'crop') {
       if (interaction.drawHorizon) {
-        startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId } });
+        startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId, baseAngle: interaction.angle ?? 0 } });
         return;
       }
       const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
@@ -7601,6 +7601,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     else if (activeTool === 'picker' || ALT_EYEDROPPER_TOOLS.has(activeTool)) hidePickerLoupe();
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
+            // Draw Horizon: a press anywhere draws the line, so no resize cursor.
+          if (interaction.drawHorizon) return 'draw';
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
           return rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
         })()
@@ -8725,6 +8727,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // Draw Horizon: Escape mid-line drops the line and its angle; Escape
+      // while armed leaves the mode. The box stays either way.
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229
+        && interaction?.type === 'crop' && (interaction.horizon || interaction.drawHorizon)) {
+        const horizon = interaction.horizon;
+        const cropContainer = containerRef.current;
+        if (horizon && cropContainer?.hasPointerCapture(horizon.pointerId)) cropContainer.releasePointerCapture(horizon.pointerId);
+        const next = horizon
+          ? { ...interaction, angle: horizon.baseAngle, horizon: undefined }
+          : { ...interaction, drawHorizon: false };
+        interactionRef.current = next;
+        setInteraction(next);
+        event.preventDefault();
+        return;
+      }
+
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
         if (interaction.type === 'lasso' && interaction.mode === 'ring-assist') {
           circleItRingRef.current?.onRingCleared();
@@ -8776,7 +8794,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const nextRect = moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
+        const nextRect = interaction.angle && interaction.constrain !== false
+          ? moveConstrainedRotatedCrop(rect, dx, dy, currentDocument, interaction.angle)
+          : moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
         setInteraction({
           ...interaction,
           current: rectCenter(nextRect),

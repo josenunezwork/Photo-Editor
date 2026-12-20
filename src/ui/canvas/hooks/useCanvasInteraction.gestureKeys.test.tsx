@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
@@ -8,6 +8,7 @@ import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizePolygon } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore, type EditorState } from '@/state/editorStore';
+import type { CanvasInteraction } from './interactionTypes';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
 } from './useCanvasInteraction';
@@ -15,14 +16,17 @@ import {
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
 // draft, a Text tool placement drag, and a Move tool drag.
 
-function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, rulers = guides, showToast = vi.fn() }: {
+function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, initialInteraction = null, rulers = guides, showToast = vi.fn() }: {
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
   readonly guides?: boolean;
+  readonly initialInteraction?: CanvasInteraction | null;
   readonly rulers?: boolean;
   readonly showToast?: CanvasInteractionPorts['showToast'];
 }) {
   const state = useCanvasInteractionState();
+  const { setInteraction } = state;
+  useLayoutEffect(() => { if (initialInteraction) setInteraction(initialInteraction); }, [initialInteraction, setInteraction]);
   const editor = useEditorStore();
   const containerRef = useRef<HTMLElement | null>(null);
   const ports: CanvasInteractionPorts = {
@@ -48,6 +52,8 @@ function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, r
   return (
     <section
       aria-label="Canvas"
+      data-crop={draft?.type === 'crop' ? JSON.stringify({ angle: draft.angle ?? 0, rect: draft.rect, drawHorizon: !!draft.drawHorizon, horizon: !!draft.horizon }) : undefined}
+      data-cursor={handlers.cursorClass}
       data-interaction={draft?.type ?? 'none'}
       data-vertices={draft?.type === 'lasso' ? draft.points.length : 0}
       onClick={handlers.onCanvasClick}
@@ -473,5 +479,77 @@ describe('Presses on the rulers', () => {
     const { canvas } = openRulers('brush', { rulers: false, guides: false });
     drag(canvas, [60, 10], [70, 70]);
     expect(undoLabels()).toEqual(['Brush stroke']);
+  });
+});
+
+describe('Crop Draw Horizon and a straightened crop', () => {
+  const box = { x: 20, y: 20, w: 60, h: 60 };
+  function openCrop(initial: Partial<Extract<CanvasInteraction, { type: 'crop' }>>) {
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Crop keys'));
+    useEditorStore.setState({ activeTool: 'crop', hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 0, panY: 0 } });
+    const interaction: CanvasInteraction = { type: 'crop', start: { x: 20, y: 20 }, current: { x: 80, y: 80 }, rect: box, ...initial };
+    render(<Canvas initialInteraction={interaction} />);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    canvas.setPointerCapture = vi.fn();
+    canvas.hasPointerCapture = () => true;
+    canvas.releasePointerCapture = vi.fn();
+    return canvas;
+  }
+  const crop = (canvas: HTMLElement) => canvas.dataset.crop
+    ? JSON.parse(canvas.dataset.crop) as { angle: number; rect: { x: number; y: number; w: number; h: number }; drawHorizon: boolean; horizon: boolean }
+    : null;
+
+  it('Escape mid-line puts the angle back and keeps the box; the next Escape leaves Draw Horizon; the third discards', () => {
+    const canvas = openCrop({ angle: 0.05, drawHorizon: true });
+    pointer(canvas, 'pointerdown', [30, 50]);
+    pointer(canvas, 'pointermove', [70, 60]);
+    expect(crop(canvas)?.horizon).toBe(true);
+    expect(crop(canvas)?.angle).not.toBeCloseTo(0.05);
+
+    expect(key({ key: 'Escape' }).defaultPrevented).toBe(true);
+    expect(canvas.releasePointerCapture).toHaveBeenCalledWith(1);
+    expect(crop(canvas)).toEqual({ angle: 0.05, rect: box, drawHorizon: true, horizon: false });
+    pointer(canvas, 'pointerup', [70, 60]);
+    expect(crop(canvas)).toEqual({ angle: 0.05, rect: box, drawHorizon: true, horizon: false });
+
+    key({ key: 'Escape' });
+    expect(crop(canvas)).toEqual({ angle: 0.05, rect: box, drawHorizon: false, horizon: false });
+
+    key({ key: 'Escape' });
+    expect(crop(canvas)).toBeNull();
+  });
+
+  it('shows a crosshair, not a resize cursor, over the box edges while Draw Horizon is armed', () => {
+    const plain = openCrop({});
+    pointer(plain, 'pointermove', [80, 80]);
+    expect(plain.dataset.cursor).toContain('cursor-crop-nwse');
+    cleanup();
+
+    const canvas = openCrop({ drawHorizon: true });
+    pointer(canvas, 'pointermove', [80, 80]);
+    expect(canvas.dataset.cursor).toContain('cursor-crosshair');
+    expect(canvas.dataset.cursor).not.toContain('cursor-crop-');
+  });
+
+  it('Arrow keys slide a straightened crop to the edge without ever shrinking it', () => {
+    const angle = 0.2;
+    const canvas = openCrop({ angle, rect: { x: 30, y: 30, w: 40, h: 30 } });
+    key({ key: 'ArrowRight' });
+    const first = crop(canvas)!.rect;
+    for (let press = 0; press < 30; press++) key({ key: 'ArrowRight', shiftKey: true });
+    for (let press = 0; press < 30; press++) key({ key: 'ArrowLeft', shiftKey: true });
+    for (let press = 0; press < 30; press++) key({ key: 'ArrowDown', shiftKey: true });
+    const last = crop(canvas)!.rect;
+    expect([last.w, last.h]).toEqual([first.w, first.h]);
+    for (const corner of [[last.x, last.y], [last.x + last.w, last.y], [last.x, last.y + last.h], [last.x + last.w, last.y + last.h]]) {
+      const dx = corner[0]! - 50, dy = corner[1]! - 50;
+      const sx = 50 + dx * Math.cos(-angle) - dy * Math.sin(-angle), sy = 50 + dx * Math.sin(-angle) + dy * Math.cos(-angle);
+      expect(sx).toBeGreaterThanOrEqual(-1e-6);
+      expect(sy).toBeGreaterThanOrEqual(-1e-6);
+      expect(sx).toBeLessThanOrEqual(100 + 1e-6);
+      expect(sy).toBeLessThanOrEqual(100 + 1e-6);
+    }
+    // It did travel: the box is no longer where it started.
+    expect(last.y).toBeGreaterThan(first.y);
   });
 });
