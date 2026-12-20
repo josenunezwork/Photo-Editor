@@ -5,7 +5,7 @@ export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir>
   [--shadow none|contact-soft|contact-firm|drop-soft] [--format png|jpeg] [--walmart-min N] [--mask-dir <dir>]
   [--sam none|sam31] [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"] [--prompt-map stems.json]
   [--subject-policy auto|opaque|thin|transparent|reflective] [--hole-policy background|preserve]
-  [--concurrency 2] [--limit N] [--include-webp] [--resume] [--on-error report-and-continue|fail]`;
+  [--concurrency 2] [--limit N] [--include-webp] [--resume] [--on-error report-and-continue|fail] [--json] [-h]`;
 
 export class UsageError extends Error {
   constructor(message: string) { super(message); this.name = 'UsageError'; }
@@ -35,9 +35,24 @@ export interface BatchArgs {
   readonly includeWebp?: boolean;
   readonly resume?: boolean;
   readonly onError?: 'report-and-continue' | 'fail';
+  readonly json?: boolean;
 }
 
 const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--prompt-map', '--concurrency', '--limit', '--subject-policy', '--hole-policy', '--on-error']);
+
+/** True when `-h` appears as a flag (not as a value to a value-taking flag). `--help` stays a usage error (exit 2). */
+export function isHelpRequest(argv: readonly string[]): boolean {
+  for (let index = 0; index < argv.length; index++) {
+    const token = argv[index]!;
+    if (token === '--') continue;
+    if (token === '-h') return true;
+    if (VALUE_FLAGS.has(token)) {
+      const next = argv[index + 1];
+      if (next !== undefined && !(next.startsWith('--') && VALUE_FLAGS.has(next))) index += 1;
+    }
+  }
+  return false;
+}
 
 function positiveInteger(flag: string, value: string, maximum: number): number {
   const number = Number(value);
@@ -57,7 +72,7 @@ function samGroup(values: Map<string, string>, prefix: '--sam31', label: string)
 
 export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   const values = new Map<string, string>();
-  let resume = false, includeWebp = false;
+  let resume = false, includeWebp = false, json = false;
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index]!;
     if (flag === '--') continue;
@@ -69,6 +84,11 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
     if (flag === '--resume') {
       if (resume) throw new UsageError('--resume was given twice.');
       resume = true;
+      continue;
+    }
+    if (flag === '--json') {
+      if (json) throw new UsageError('--json was given twice.');
+      json = true;
       continue;
     }
     if (REMOVED_SAM2_FLAGS.has(flag)) throw new UsageError('SAM 2.1 was removed; use --sam sam31 with --sam31-python, --sam31-checkpoint and --sam31-code-root.');
@@ -107,6 +127,7 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   return {
     ...(resume ? { resume } : {}),
     ...(includeWebp ? { includeWebp } : {}),
+    ...(json ? { json } : {}),
     ...(values.has('--on-error') ? { onError } : {}),
     subjectPolicy, holePolicy,
     inDir, outDir, profiles,

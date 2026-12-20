@@ -107,13 +107,16 @@ below remain available for listing metadata, custom Prepare specs, and manual st
 ## Batch quickstart for a local folder
 
 Run from this checkout with its npm dependencies installed. `automation:agent-preflight` checks
-the agent tools (Codex, agy, Node); the catalogue's own stage requirements (Chromium with WebGL2,
+the agent tools (Codex, agy, Node); pass `-- --pipelines` to also inspect local batch runtime
+capabilities (isolated `python3 -I` with NumPy/SciPy, Playwright Chromium binary, configured
+`engine.json` local model paths, and the local IS-Net weights cache) without launching a browser
+or making network calls. The catalogue's own stage requirements (Chromium with WebGL2,
 NumPy/SciPy) are checked at the start of every Prepare run and saved as `preflight.json`. Set `PHOTO_INPUT` to a flat folder
 of product PNG/JPEG originals. The private work directory must be outside that folder; outputs
 and input JSON live there, while originals stay unchanged. No credentials or provider are needed.
 
 ```sh
-npm run automation:agent-preflight
+npm run automation:agent-preflight -- --pipelines
 export PHOTO_INPUT="/absolute/path/to/product-photos"
 export BATCH_WORK="$(mktemp -d /private/tmp/catalogue-XXXXXX)"
 node --input-type=module <<'JS'
@@ -474,7 +477,11 @@ does not upscale its already prepared master.
 ## Stages and outputs
 
 The marketplace CPU path calls the production implementations behind `marketplace:batch`,
-`graphics:prepare`, `graphics:pack`, and `studio:assets mark`. It passes only report-designated
+`graphics:prepare`, `graphics:pack`, and `studio:assets mark`. When invoking
+`npm run marketplace:batch` directly from a coding agent, pass `-h` to print usage to stdout
+(exit 0), or `--json` to send progress lines to stderr and emit one JSON summary object on
+stdout when the run completes (usage and runtime errors still print to stderr and exit 2).
+`--help` stays a usage error (exit 2). Without these flags, output and exit codes are unchanged. It passes only report-designated
 outputs to the next stage. The editor path applies the supplied mark to the framed pixels in
 memory and keeps a hash-checked crop of the unmarked frame for the branding close-up in triage.
 Every row gets an isolated immutable attempt folder with snapshots of the source and supplied mark.
