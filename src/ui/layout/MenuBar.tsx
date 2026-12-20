@@ -1064,7 +1064,6 @@ export function MenuBar() {
   const [activeMenuIndex, setActiveMenuIndex] = useState(0);
   const [openMenuLabel, setOpenMenuLabel] = useState<string | null>(null);
   const openMenuLabelRef = useRef<string | null>(null);
-  openMenuLabelRef.current = openMenuLabel;
   // Read only while File or Command Search is open: an always-on read would rerun on every autosave.
   const recoveryCheckpointsWaiting = useRecoveryCheckpointsWaiting(
     actions?.reviewRecoveryCheckpoints !== undefined && (openMenuLabel === 'File' || commandPaletteOpen),
@@ -4228,6 +4227,25 @@ export function MenuBar() {
 
   const visibleMenusRef = useRef(visibleMenus);
   visibleMenusRef.current = visibleMenus;
+  const effectiveOpenMenuLabel = openMenuLabel !== null && visibleMenus.some((menu) => menu.label === openMenuLabel)
+    ? openMenuLabel
+    : null;
+  openMenuLabelRef.current = effectiveOpenMenuLabel;
+
+  // Switching between Editor and Project Hub (or hiding a menu from visibleMenus)
+  // can unmount an open dropdown without Radix firing onOpenChange(false); reset
+  // openMenuLabel so hovering in Hub never pops menus open and returning never
+  // reopens the previous menu.
+  useEffect(() => {
+    setOpenMenuLabel(null);
+  }, [hubOpen]);
+
+  useEffect(() => {
+    if (openMenuLabel !== null && effectiveOpenMenuLabel === null) {
+      setOpenMenuLabel(null);
+    }
+  }, [effectiveOpenMenuLabel, openMenuLabel]);
+
   const effectiveActiveMenuIndex = visibleMenus.length > 0
     ? Math.min(activeMenuIndex, visibleMenus.length - 1)
     : 0;
@@ -4729,7 +4747,7 @@ export function MenuBar() {
                 admit={menuAdmission.admitMenuItem}
                 index={index}
                 isActive={effectiveActiveMenuIndex === index}
-                isOpen={openMenuLabel === menu.label}
+                isOpen={effectiveOpenMenuLabel === menu.label}
                 items={displayMenuItems(menu.items, isDesktopAccountsHost(getPlatformHost()))}
                 key={menu.label}
                 label={menu.label}

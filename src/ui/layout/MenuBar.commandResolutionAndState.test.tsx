@@ -403,7 +403,7 @@ describe('MenuBar command count, focus return, and menu state on Hub transition'
     },
   );
 
-  it.fails(
+  it(
     'clears openMenuLabel when switching to Project Hub while an editor-only menu is open so hovering in Hub does not pop open menus and returning does not reopen the old menu (MenuBar.tsx:1065,4210-4276)',
     async () => {
       // Defect: When an async transition switches hubOpen to true (e.g. clicking an OS
