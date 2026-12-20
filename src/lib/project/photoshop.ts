@@ -430,7 +430,7 @@ function readPsdIccResource(
       break;
     }
 
-    if (resourceId === PSD_ICC_PROFILE_RESOURCE_ID) {
+    if (signature === '8BIM' && resourceId === PSD_ICC_PROFILE_RESOURCE_ID) {
       if (dataSize === 0) {
         return { bytes: null, oversized: false };
       }
@@ -955,8 +955,8 @@ export function parsePhotoshopBuffer(
       warnings,
       'smart-object-preview-only',
       binding.originalSourceId
-        ? `Smart object "${pending.layer.name}" imported with its rendered preview and retained embedded source. Layer → Smart Object → Edit Contents or Replace Contents… updates it; Layer → Rasterize Smart Object unlocks painting.`
-        : `Smart object "${pending.layer.name}" imported with Photoshop's rendered preview. Layer → Smart Object → Edit Contents or Replace Contents… updates it; Layer → Rasterize Smart Object unlocks painting.`,
+        ? `Smart object "${pending.layer.name}" imported with its rendered preview and retained embedded source. Layer → Smart Object → Edit Contents or File → Replace Contents… updates the preview; Layer → Smart Object → Rasterize Smart Object unlocks painting.`
+        : `Smart object "${pending.layer.name}" imported with Photoshop's rendered preview. Layer → Smart Object → Edit Contents or File → Replace Contents… updates the preview; Layer → Smart Object → Rasterize Smart Object unlocks painting.`,
       'lossy',
       pending.layer,
     );

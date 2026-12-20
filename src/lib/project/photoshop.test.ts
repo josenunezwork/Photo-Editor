@@ -2139,6 +2139,33 @@ describe('PSD/PSB embedded ICC profiles and 32-bit sRGB encoding', () => {
     } finally {
       restoreAgPsdModule();
     }
+
+    // 32-bit linear Display P3 conversion applies the float converter and preserves alpha.
+    const linearP3Icc = buildTestIccProfile({ colorants: DISPLAY_P3_D50, curve: curvGamma(1) });
+    const p3Header32 = injectPsdResources(base, [buildImageResourceBlock(1039, linearP3Icc)]);
+    new DataView(p3Header32.buffer).setUint16(22, 32, false);
+    const sample32 = new Float32Array([0.75, 0.05, 0.05, 0.5]);
+    const module32 = await importPhotoshopWithAgPsd({
+      readPsd: () => ({
+        width: 1,
+        height: 1,
+        imageData: { width: 1, height: 1, data: sample32 },
+        children: [{ name: 'P3-32', top: 0, left: 0, bottom: 1, right: 1, imageData: { width: 1, height: 1, data: sample32 } }],
+      }),
+    });
+
+    try {
+      const parsed32 = module32.parsePhotoshopBuffer(p3Header32);
+      const expected32 = new Uint8Array(4);
+      createSrgbConverter(parseIccProfile(linearP3Icc), 1, true).convert(0.75, 0.05, 0.05, expected32, 0);
+      expected32[3] = Math.round(0.5 * 255);
+      const actual32 = parsed32.layerAssets[parsed32.document.layers[0]!.id]!.data;
+      expect(Array.from(actual32)).toEqual(Array.from(expected32));
+      expect(actual32[0]).not.toBe(Math.round(srgbEncode(0.75) * 255));
+      expect(warningCodes(parsed32.warnings)).not.toContain('color-profile-assumed');
+    } finally {
+      restoreAgPsdModule();
+    }
   });
 
   it('warns in plain language without naming ag-psd when an embedded ICC profile is unsupported or oversized', () => {
@@ -2181,32 +2208,45 @@ describe('PSD/PSB embedded ICC profiles and 32-bit sRGB encoding', () => {
     expect(exportWarning?.message).toBe('The source ICC profile cannot be written in PSD exports and was omitted.');
     expect(exportWarning?.message).not.toMatch(/ag-psd/i);
 
-    // Oversized resource 1039 (> MAX_EMBEDDED_ICC_PROFILE_BYTES) returns null from extractPsdIccProfile without copying.
-    const oversizedHeader = new Uint8Array(64);
-    const oversizedView = new DataView(oversizedHeader.buffer);
-    oversizedHeader.set([0x38, 0x42, 0x50, 0x53], 0);
-    oversizedView.setUint16(4, 1, false);
-    oversizedView.setUint16(12, 3, false);
-    oversizedView.setUint32(14, 1, false);
-    oversizedView.setUint32(18, 1, false);
-    oversizedView.setUint16(22, 8, false);
-    oversizedView.setUint16(24, 3, false);
-    oversizedView.setUint32(26, 0, false); // color mode data
-    oversizedView.setUint32(30, 30, false); // image resources length
-    oversizedHeader.set([0x38, 0x42, 0x49, 0x4d], 34);
-    oversizedView.setUint16(38, 1039, false);
-    oversizedHeader[40] = 0; // empty pascal string + pad
-    oversizedHeader[41] = 0;
-    oversizedView.setUint32(42, MAX_EMBEDDED_ICC_PROFILE_BYTES + 1, false);
-    expect(extractPsdIccProfile(oversizedHeader, readPhotoshopHeader(oversizedHeader))).toBeNull();
+    // Truncated resource 1039 stops safely without reading past the buffer.
+    const truncatedHeader = new Uint8Array(64);
+    const truncatedView = new DataView(truncatedHeader.buffer);
+    truncatedHeader.set([0x38, 0x42, 0x50, 0x53], 0);
+    truncatedView.setUint16(4, 1, false);
+    truncatedView.setUint16(12, 3, false);
+    truncatedView.setUint32(14, 1, false);
+    truncatedView.setUint32(18, 1, false);
+    truncatedView.setUint16(22, 8, false);
+    truncatedView.setUint16(24, 3, false);
+    truncatedView.setUint32(26, 0, false); // color mode data
+    truncatedView.setUint32(30, 30, false); // image resources length
+    truncatedHeader.set([0x38, 0x42, 0x49, 0x4d], 34);
+    truncatedView.setUint16(38, 1039, false);
+    truncatedHeader[40] = 0; // empty pascal string + pad
+    truncatedHeader[41] = 0;
+    truncatedView.setUint32(42, MAX_EMBEDDED_ICC_PROFILE_BYTES + 1, false);
+    expect(extractPsdIccProfile(truncatedHeader, readPhotoshopHeader(truncatedHeader))).toBeNull();
+
+    // Real oversized resource 1039 (> MAX_EMBEDDED_ICC_PROFILE_BYTES) returns null and warns without copying.
+    const oversizedBlock = buildImageResourceBlock(1039, new Uint8Array(MAX_EMBEDDED_ICC_PROFILE_BYTES + 1));
+    const withOversized = injectPsdResources(base, [oversizedBlock]);
+    expect(extractPsdIccProfile(withOversized, readPhotoshopHeader(withOversized))).toBeNull();
+    const parsedOversized = parsePhotoshopBuffer(withOversized);
+    expect(parsedOversized.document.embeddedColorProfile).toBeNull();
+    expect(parsedOversized.document.colorSettings.sourceProfile.source).toBe('unmanaged');
+    expect(warningCodes(parsedOversized.warnings)).toContain('color-profile-assumed');
   });
 
-  it('extracts resource 1039 from PSB v2 files past Color Mode Data and odd-padded named blocks', () => {
+  it('extracts resource 1039 from PSB v2 files past Color Mode Data, non-8BIM blocks, and odd-padded named blocks', () => {
     const icc = buildTestIccProfile({ colorants: DISPLAY_P3_D50, curve: SRGB_PARA() });
     const psb = flatPsd(2, 1, 3, [[220, 40], [40, 200], [40, 40]], true);
+    const non8bimBlock = buildImageResourceBlock(1039, new Uint8Array([1, 2, 3, 4]));
+    non8bimBlock.set([0x4d, 0x65, 0x53, 0x61], 0); // 'MeSa'
     const taggedPsb = injectPsdResources(
       psb,
       [
+        // Non-8BIM resource reusing ID 1039 must be skipped, not read as Photoshop's ICC profile.
+        non8bimBlock,
         // Odd name length ('abc' -> 4 bytes) and odd payload length (3 bytes -> padded to 4) before 1039.
         buildImageResourceBlock(1028, new Uint8Array([1, 2, 3]), 'abc'),
         buildImageResourceBlock(1039, icc, 'P3'),
@@ -2278,7 +2318,7 @@ describe('PSD Smart Object import warnings and composite alpha round-trip', () =
     expect(retainedLayer.smartObject?.originalSourceId).toBeTruthy();
     const retainedPreviewWarning = parsedRetained.warnings.find((w) => w.code === 'smart-object-preview-only');
     expect(retainedPreviewWarning?.message).toBe(
-      'Smart object "Logo badge" imported with its rendered preview and retained embedded source. Layer → Smart Object → Edit Contents or Replace Contents… updates it; Layer → Rasterize Smart Object unlocks painting.',
+      'Smart object "Logo badge" imported with its rendered preview and retained embedded source. Layer → Smart Object → Edit Contents or File → Replace Contents… updates the preview; Layer → Smart Object → Rasterize Smart Object unlocks painting.',
     );
     expect(retainedPreviewWarning?.message).not.toMatch(/not readable|unavailable|▸/i);
     expect(warningCodes(parsedRetained.warnings)).not.toContain('smart-object-source-not-retained');
@@ -2295,7 +2335,7 @@ describe('PSD Smart Object import warnings and composite alpha round-trip', () =
     expect(missingLayer.smartObject?.originalSourceId).toBeUndefined();
     const missingPreviewWarning = parsedMissing.warnings.find((w) => w.code === 'smart-object-preview-only');
     expect(missingPreviewWarning?.message).toBe(
-      'Smart object "Missing badge" imported with Photoshop\'s rendered preview. Layer → Smart Object → Edit Contents or Replace Contents… updates it; Layer → Rasterize Smart Object unlocks painting.',
+      'Smart object "Missing badge" imported with Photoshop\'s rendered preview. Layer → Smart Object → Edit Contents or File → Replace Contents… updates the preview; Layer → Smart Object → Rasterize Smart Object unlocks painting.',
     );
     expect(missingPreviewWarning?.message).not.toMatch(/not readable|unavailable|▸/i);
     const missingLossWarning = parsedMissing.warnings.find((w) => w.code === 'smart-object-source-not-retained');
