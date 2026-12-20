@@ -8038,12 +8038,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const currentDocument = useEditorStore.getState().document;
       const cancelled = event.type === 'pointercancel';
+      // Only the guide's own axis decides: the pointer may wander over the
+      // pasteboard beside the photo without dropping or deleting the guide.
       const insideDocument = Boolean(
         currentDocument &&
-        guideDrag.point.x >= 0 &&
-        guideDrag.point.y >= 0 &&
-        guideDrag.point.x <= currentDocument.width &&
-        guideDrag.point.y <= currentDocument.height &&
         guidePositionInBounds(guideDrag.orientation, guideDrag.position, currentDocument),
       );
 
@@ -8448,6 +8446,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // the picker is open while focus is still out on the canvas.
       if (event.key === 'Escape' && layerPicker) {
         setLayerPicker(null);
+        event.preventDefault();
+        return;
+      }
+
+      // Escape mid guide drag leaves the guides as they were.
+      const liveGuideDrag = guideDragRef.current;
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && liveGuideDrag) {
+        guideDragRef.current = null;
+        setGuideDraft(null);
+        const container = containerRef.current;
+        if (container?.hasPointerCapture(liveGuideDrag.pointerId)) container.releasePointerCapture(liveGuideDrag.pointerId);
         event.preventDefault();
         return;
       }
@@ -8904,7 +8913,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;

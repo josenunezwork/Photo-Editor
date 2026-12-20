@@ -15,9 +15,10 @@ import {
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
 // draft, a Text tool placement drag, and a Move tool drag.
 
-function Canvas({ beginInlineTextPlacement, compositor = null }: {
+function Canvas({ beginInlineTextPlacement, compositor = null, guides = false }: {
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
+  readonly guides?: boolean;
 }) {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
@@ -28,7 +29,7 @@ function Canvas({ beginInlineTextPlacement, compositor = null }: {
     document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
-    showRulers: false, showGuides: false, snapToGuides: false,
+    showRulers: guides, showGuides: guides, snapToGuides: false,
     openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor,
     beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
     beginInlineTextPlacement,
@@ -312,5 +313,59 @@ describe('Keys pressed while a stroke is still being painted', () => {
     expect(bridge.restoreLayer).not.toHaveBeenCalled();
     key({ key: 'Backspace', altKey: true });
     expect(undoLabels()).toEqual(['Brush stroke', 'Fill with Foreground Color']);
+  });
+});
+
+describe('Guide drags', () => {
+  // The photo sits 100 px in from the canvas edge, so the top ruler also runs
+  // over the pasteboard to the photo's left.
+  function openGuides(guide?: { orientation: 'horizontal' | 'vertical'; position: number }) {
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Guides'));
+    const guideId = guide ? useEditorStore.getState().addGuide(guide.orientation, guide.position) : null;
+    useEditorStore.setState({ activeTool: 'move', hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 100, panY: 100 } });
+    render(<Canvas guides />);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    canvas.setPointerCapture = vi.fn();
+    canvas.hasPointerCapture = () => true;
+    canvas.releasePointerCapture = vi.fn();
+    const history = useEditorStore.getState().history;
+    return { canvas, guideId, history };
+  }
+  const guides = () => useEditorStore.getState().document!.guides.map(({ orientation, position }) => ({ orientation, position }));
+
+  it('keeps a horizontal guide pulled down from the ruler over the pasteboard', () => {
+    const { canvas } = openGuides();
+    pointer(canvas, 'pointerdown', [60, 10]);
+    pointer(canvas, 'pointermove', [60, 150]);
+    pointer(canvas, 'pointerup', [60, 150]);
+    expect(guides()).toEqual([{ orientation: 'horizontal', position: 50 }]);
+  });
+
+  it('moves a horizontal guide dragged with the pointer beside the photo, and deletes it only past the top', () => {
+    const { canvas } = openGuides({ orientation: 'horizontal', position: 50 });
+    pointer(canvas, 'pointerdown', [150, 150]);
+    pointer(canvas, 'pointermove', [80, 160]);
+    pointer(canvas, 'pointerup', [80, 160]);
+    expect(guides()).toEqual([{ orientation: 'horizontal', position: 60 }]);
+
+    pointer(canvas, 'pointerdown', [150, 160]);
+    pointer(canvas, 'pointermove', [150, 90]);
+    pointer(canvas, 'pointerup', [150, 90]);
+    expect(guides()).toEqual([]);
+  });
+
+  it.each([
+    ['a guide pulled from the ruler', undefined, [60, 10]],
+    ['an existing guide', { orientation: 'horizontal', position: 50 }, [150, 150]],
+  ] as const)('Escape cancels %s, and the release changes nothing', (_name, guide, start) => {
+    const { canvas, history } = openGuides(guide);
+    const before = useEditorStore.getState().document;
+    pointer(canvas, 'pointerdown', start);
+    pointer(canvas, 'pointermove', [150, 170]);
+    expect(key({ key: 'Escape' }).defaultPrevented).toBe(true);
+    expect(canvas.releasePointerCapture).toHaveBeenCalledWith(1);
+    pointer(canvas, 'pointerup', [150, 170]);
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history).toBe(history);
   });
 });
