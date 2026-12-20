@@ -170,8 +170,7 @@ describe('closing with drafts: stale controller state left behind by close()', (
     expect(result.current.view.tiles).toHaveLength(0);
   });
 
-  // Defect: useAskSetController.ts:768-796 close() never resets engineStarted, engineSpend, engineSpendUnavailable, engineAssignmentRef, or engineSpendSourceRef.
-  it.fails('resets engineStarted and engineSpend when closing a set after an engine run', async () => {
+  it('resets engineStarted and engineSpend when closing a set after an engine run', async () => {
     const doc = createBlankDocument(16, 16, 'Tab 1');
     useLibraryStore.setState({ projects: [], hubProjectId: null });
     useEditorStore.setState({ document: doc });
