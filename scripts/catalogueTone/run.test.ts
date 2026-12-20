@@ -49,8 +49,8 @@ async function runToneCli(args: string[]) {
   }
 }
 
-describe('catalogue:tone preflight, dotfiles, and --dry-run', () => {
-  it('ignores dotfiles, reports unsupported formats clearly, and never creates --out during dry-run', async () => {
+describe('catalogue:tone preflight and --dry-run', () => {
+  it('lists the same files a run reads, reports unsupported formats clearly, and never creates --out during dry-run', async () => {
     const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-dryrun-'));
     const input = join(root, 'input');
     const out = join(root, 'out');
@@ -69,17 +69,18 @@ describe('catalogue:tone preflight, dotfiles, and --dry-run', () => {
       expect(plan).toMatchObject({
         dryRun: true,
         supportedFormats: ['.png', '.jpg', '.jpeg'],
-        count: 1,
-        files: ['good.png'],
-        unsupportedCount: 2,
+        // A run reads the same names it always has: dotfiles with a photo extension included, .dng never listed.
+        count: 2,
+        files: ['._good.jpg', 'good.png'],
+        unsupportedCount: 1,
         unsupported: [
-          { file: 'raw.dng', extension: '.dng', reason: 'unsupported-format' },
           { file: 'shot.webp', extension: '.webp', reason: 'unsupported-format' },
         ],
-        skippedCount: 2,
+        skippedCount: 3,
         skipped: [
           { file: 'nested/', reason: 'subfolder-not-read' },
           { file: 'notes.txt', reason: 'not-an-image' },
+          { file: 'raw.dng', reason: 'photo-not-read' },
         ],
       });
       await expect(readFile(join(dryOut, 'summary.json'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -87,7 +88,7 @@ describe('catalogue:tone preflight, dotfiles, and --dry-run', () => {
       const summary = await runCatalogueTone({ input, out, policy, cohere: false, assumeSrgb: true }, fakeRenderer());
       expect([summary.count, summary.succeeded, summary.failed]).toEqual([3, 1, 2]);
       const results = summary.results as Array<{ source: string; status: string; error?: string }>;
-      expect(results.map(row => row.source)).toEqual(['good.png', 'raw.dng', 'shot.webp']);
+      expect(results.map(row => row.source)).toEqual(['._good.jpg', 'good.png', 'shot.webp']);
       expect(results.find(row => row.source === 'shot.webp')?.error).toContain('(.webp)');
       expect(results.find(row => row.source === 'shot.webp')?.error).toContain('only PNG and JPEG are supported');
     } finally {
@@ -134,8 +135,8 @@ describe('catalogue:tone preflight, dotfiles, and --dry-run', () => {
       expect(dry.code, dry.stderr).toBe(0);
       expect(JSON.parse(dry.stdout)).toMatchObject({
         dryRun: true,
-        count: 1,
-        files: ['good.png'],
+        count: 2,
+        files: ['._hidden.jpg', 'good.png'],
         unsupportedCount: 1,
         unsupported: [{ file: 'extra.webp', extension: '.webp', reason: 'unsupported-format' }],
       });

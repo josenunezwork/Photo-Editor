@@ -19,9 +19,12 @@ import { catalogueToneDocument } from './toneDocument';
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const limitBytes = 128 * 1024 * 1024, limitPixels = 64_000_000;
 const SUPPORTED_TONE_EXTENSIONS = ['.png', '.jpg', '.jpeg'] as const;
+/** The names a run reads (and fails on when not PNG or JPEG): unchanged, so a run's count and exit code stay the same. */
 const PHOTO_TONE_EXTENSIONS = [
-  '.png', '.jpg', '.jpeg', '.jpe', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.hif', '.jxl', '.dng',
+  '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.jxl',
 ] as const;
+/** Photo extensions a run never lists (so they never fail it); a dry run names them so they are not mistaken for other files. */
+const UNREAD_PHOTO = /\.(jpe|hif|dng|raw|cr2|cr3|nef|arw|orf|rw2|raf|psd)$/iu;
 const isSupportedToneExtension = (ext: string) =>
   (SUPPORTED_TONE_EXTENSIONS as readonly string[]).includes(ext);
 const isPhotoToneExtension = (ext: string) =>
@@ -87,7 +90,7 @@ export interface CatalogueToneUnsupported {
 
 export interface CatalogueToneSkipped {
   readonly file: string;
-  readonly reason: 'subfolder-not-read' | 'not-an-image';
+  readonly reason: 'subfolder-not-read' | 'photo-not-read' | 'not-an-image';
 }
 
 export interface CatalogueTonePreflight {
@@ -116,19 +119,16 @@ export async function preflightCatalogueTone(options: Options): Promise<Catalogu
   const unsupported: CatalogueToneUnsupported[] = [];
   const skipped: CatalogueToneSkipped[] = [];
   for (const entry of entries) {
-    if (entry.name.startsWith('.')) continue;
-    refuseComparableViewPath(entry.name);
     const ext = extname(entry.name).toLowerCase();
-    if (entry.isDirectory()) {
-      skipped.push({ file: entry.name + '/', reason: 'subfolder-not-read' });
-      continue;
-    }
     if (isPhotoToneExtension(ext)) {
-      names.push(entry.name);
+      // Selection by extension alone, dotfiles and folders included, exactly as runs have always read the input.
+      names.push(refuseComparableViewPath(entry.name));
       if (isSupportedToneExtension(ext)) files.push(entry.name);
       else unsupported.push({ file: entry.name, extension: ext, reason: 'unsupported-format' });
-    } else {
-      skipped.push({ file: entry.name, reason: 'not-an-image' });
+    } else if (entry.isDirectory()) {
+      skipped.push({ file: entry.name + '/', reason: 'subfolder-not-read' });
+    } else if (!entry.name.startsWith('.')) {
+      skipped.push({ file: entry.name, reason: UNREAD_PHOTO.test(entry.name) ? 'photo-not-read' : 'not-an-image' });
     }
   }
   const product = (name: string) => productToneGroup(name) ?? 'whole-set';

@@ -30,8 +30,8 @@ JPEG, WebP, HEIC/HEIF and DNG originals; the selected format mode is recorded in
 counts as JSON without decoding images or creating `--out`. `--hero` also decodes PNG, JPEG, WebP,
 HEIC/HEIF, DNG and profiled CMYK originals.
 
-`catalogue:tone` reads PNG and JPEG files (ignoring dotfiles) and checks input paths, `--assume-srgb`
-and unsupported photo extensions before starting Chromium. Pass `--dry-run` to list supported files,
+`catalogue:tone` reads PNG and JPEG files and checks input paths, `--assume-srgb` and unsupported
+photo extensions before starting Chromium; WebP, HEIC and other listed formats still fail per file. Pass `--dry-run` to list supported files,
 unsupported image formats and skipped entries as JSON without launching Chromium or creating `--out`.
 
 Each output directory must be new and outside the original input tree. Re-running into an
