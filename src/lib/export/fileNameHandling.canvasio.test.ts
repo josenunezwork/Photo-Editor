@@ -8,8 +8,8 @@ import {
   writeFolderFile,
 } from '@/lib/export/folderConflictWriter';
 import { exportFileNamePreview } from '@/lib/export/summary';
-import { exportTargetFileName } from '@/lib/export/workspace';
-import { planUniqueExportNames } from '@/lib/library/batchExportNames';
+import { exportTargetFileName, suggestedExportSuffix } from '@/lib/export/workspace';
+import { planUniqueExportNames, reserveExportFileName } from '@/lib/library/batchExportNames';
 import { photoshopDownloadName } from '@/lib/project/photoshop';
 
 function makeMemoryDirectory(initial: readonly (readonly [string, string | null])[], maxBytes = 255) {
@@ -121,6 +121,21 @@ describe('file name handling — uncovered edge cases and defects', () => {
       });
       expect(result).toEqual({ status: 'written', name: entry.fileName });
     }
+  });
+
+  it('leaves names that already fit unchanged and trims only the file name of a folder-prefixed ZIP entry', () => {
+    const fitsLeaf = 'a'.repeat(240);
+    expect(reserveExportFileName(`Large/${fitsLeaf}`, '.png', new Set())).toBe(`Large/${fitsLeaf}.png`);
+    const used = new Set<string>();
+    expect(reserveExportFileName('Photo', '.png', used)).toBe('Photo.png');
+    expect(reserveExportFileName('Photo', '.png', used)).toBe('Photo (2).png');
+    // Only the file name is trimmed; the folder prefix stays whole.
+    expect(reserveExportFileName(`Large/${'a'.repeat(260)}`, '.png', new Set())).toBe(`Large/${'a'.repeat(251)}.png`);
+    expect(photoshopDownloadName({ name: 'photo ' })).toBe('photo_.psd');
+    expect(photoshopDownloadName({ name: '  Cover  ' })).toBe('Cover.psd');
+    expect(photoshopDownloadName({ name: 'cover.psd ' })).toBe('cover.psd');
+    expect(exportTargetFileName('photo', 'jpeg', { scale: 0.5, suffix: '' }, 2)).toBe(`photo${suggestedExportSuffix(0.5)}.jpg`);
+    expect(canonicalExportFileName('Holiday.jpeg', 'jpeg')).toBe('Holiday.jpg');
   });
 
   it('writeFolderFile rejects C1 control characters before touching the directory', async () => {

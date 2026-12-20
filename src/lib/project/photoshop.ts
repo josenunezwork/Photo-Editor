@@ -299,7 +299,8 @@ export function photoshopCapabilityReport(): PhotoshopCapabilityReport {
 }
 
 export function photoshopDownloadName(document: Pick<Document, 'name'>): string {
-  const withoutExtension = (document.name || '').trim().replace(/(?:\.(?:psd|psb))+$/i, '');
+  // Only a trailing .psd/.psb (and the spaces after it) is removed, so every other name downloads as before.
+  const withoutExtension = (document.name || '').replace(/(?:\.(?:psd|psb))+\s*$/i, '');
   return sanitizeBaseName(withoutExtension || 'Untitled') + '.psd';
 }
 

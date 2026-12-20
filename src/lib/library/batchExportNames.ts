@@ -38,15 +38,19 @@ function trimUtf8Bytes(value: string, maxBytes: number): string {
   return value.slice(0, end);
 }
 
-/** Keeps `${stem}${tag}${extension}` within the 255-byte filesystem limit. */
+/**
+ * `${stem}${tag}${extension}`, with the file name (after any `Folder/` prefix a ZIP entry carries) trimmed to the
+ * 255-byte filesystem limit. A name whose last segment already fits comes back unchanged.
+ */
 function fitExportFileName(stem: string, tag: string, extension: string): string {
-  const maxStemBytes = MAX_EXPORT_NAME_BYTES - utf8ByteLength(tag) - utf8ByteLength(extension);
-  if (maxStemBytes >= 0) {
-    const trimmed = trimUtf8Bytes(stem, maxStemBytes);
-    const safeStem = trimmed.length > 0 || tag.length > 0 || extension.length > 0 ? trimmed : 'document';
-    return `${safeStem}${tag}${extension}`;
-  }
-  return `${trimUtf8Bytes(`${stem}${extension}`, MAX_EXPORT_NAME_BYTES - utf8ByteLength(tag))}${tag}`;
+  const full = `${stem}${tag}${extension}`;
+  if (utf8ByteLength(full.slice(full.lastIndexOf('/') + 1)) <= MAX_EXPORT_NAME_BYTES) return full;
+  if (tag.includes('/') || extension.includes('/')) return full;
+  const folder = stem.slice(0, stem.lastIndexOf('/') + 1);
+  const leaf = stem.slice(folder.length);
+  const maxLeafBytes = MAX_EXPORT_NAME_BYTES - utf8ByteLength(tag) - utf8ByteLength(extension);
+  if (maxLeafBytes > 0) return `${folder}${trimUtf8Bytes(leaf, maxLeafBytes)}${tag}${extension}`;
+  return `${folder}${trimUtf8Bytes(`${leaf}${extension}`, MAX_EXPORT_NAME_BYTES - utf8ByteLength(tag))}${tag}`;
 }
 /** A trailing `.ext` with at least one letter; an all-digit suffix (`Look 1.5`) is a version and stays. */
 const TRAILING_EXTENSION = /\.(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,16}$/;
