@@ -319,7 +319,7 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: selectStraightenTool leaves stale useCropSession.flipped=true behind, opening Straighten sideways (cropPresetCommands.ts:22-29)',
     () => {
       const landscape = createBlankDocument(1200, 800, 'Landscape');

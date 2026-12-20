@@ -22,7 +22,7 @@ export function selectCropPreset(preset: CropAspectRatioPreset, start: StartPrev
 export function selectStraightenTool(start: StartPreview | undefined, opener?: HTMLElement): boolean {
   const state = useEditorStore.getState();
   if (!state.document || !start) return false;
-  useCropSession.setState({ custom: false, constrain: true });
+  useCropSession.setState({ custom: false, flipped: false, constrain: true });
   state.updateToolOptions({ cropAspectRatio: 'original' });
   state.setActiveTool('crop');
   return start('canvas', opener, true, true);
