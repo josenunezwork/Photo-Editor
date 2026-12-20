@@ -163,7 +163,10 @@ describe('closing with drafts: stale controller state left behind by close()', (
     expect(result.current.view.preparedCount).toBe(0);
 
     // Calling changeScope on a closed set must not resurrect it.
-    await act(async () => { result.current.changeScope('project'); });
+    await act(async () => {
+      result.current.changeScope('project');
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
     expect(result.current.view.open).toBe(false);
     expect(result.current.view.tiles).toHaveLength(0);
   });
@@ -294,8 +297,9 @@ describe('per-photo include and skip defects', () => {
     expect(result.current.view.tiles[1]?.checked).toBe(true);
   });
 
-  // Defect: useAskSetTiles.ts:255-261 toggleSkipTile / unskipTiles never clears internal.personChecked when re-including a skipped tile, so commitTiles forces checked=false.
-  it.fails('clicking Include after unticking and skipping #2 re-ticks #2 for Keep All', async () => {
+  // Intended (round 17 consent contract in askSetTypes.ts:166-169): once the person unticks a photo's Keep All box,
+  // Skip -> Include brings the draft back into the set while respecting their explicit untick until they click the box.
+  it('keeps an explicitly unticked photo unticked for Keep All after Skip -> Include', async () => {
     const { result } = renderHook(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer')));
 
@@ -305,11 +309,11 @@ describe('per-photo include and skip defects', () => {
 
     act(() => result.current.toggleSkipTile('photo-2'));
     expect(result.current.view.tiles[1]?.skipped).toBe(false);
-    expect(result.current.view.tiles[1]?.checked).toBe(true);
+    expect(result.current.view.tiles[1]?.checked).toBe(false);
   });
 
   // Defect: useAskSetFollowUps.ts:73 canToggle omits !tile.isReferenceSource (and toggleSkipTile/undo omit it too), allowing typed "skip #1" to mark the unchanged reference photo skipped.
-  it.fails('does not allow typed "skip #1" or "undo that" to mutate an unchanged reference source photo', async () => {
+  it.fails('does not allow typed "skip #1" to mutate an unchanged reference source photo', async () => {
     const { result } = renderHook(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('match these to the first photo')));
     expect(result.current.view.tiles[0]?.isReferenceSource).toBe(true);
@@ -465,9 +469,10 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
     const { result } = renderHook(() => useAskSetController({ actions }));
     await act(() => result.current.startSetDraft(compile('make all open photos warmer', 1)));
 
-    // Start first inspection (slow), close it, then open second inspection on the same tile (fast: 200x200).
+    // Start first inspection (slow), wait until it is in flight, close it, then open second inspection on the same tile (fast: 200x200).
     let firstPromise!: Promise<void>;
     act(() => { firstPromise = result.current.inspectTile100('tab-1'); });
+    await waitFor(() => expect(actions.inspectAskSetFullSize).toHaveBeenCalledTimes(1));
     act(() => result.current.closeInspection());
     await act(() => result.current.inspectTile100('tab-1'));
     expect(result.current.view.inspection?.width).toBe(200);
@@ -517,12 +522,12 @@ describe('controller edge cases that hold up: empty/1-photo set, odd names, seco
     const { result } = renderHook(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer')));
     await act(() => result.current.handleFollowUp('make #1 brighter'));
-    const firstWarmth = result.current.view.tiles[0]!.brightnessScore;
+    const firstBrightness = result.current.view.tiles[0]!.brightnessScore;
 
     // Second run with a completely different request must not carry over the first run's follow-up words.
     await act(() => result.current.startSetDraft(compile('make all photos cooler')));
     expect(result.current.view.tiles).toHaveLength(3);
     expect(result.current.view.tiles[0]!.note).not.toContain('brighter');
-    expect(result.current.view.tiles[0]!.brightnessScore).toBeLessThan(firstWarmth);
+    expect(result.current.view.tiles[0]!.brightnessScore).toBeLessThan(firstBrightness);
   });
 });

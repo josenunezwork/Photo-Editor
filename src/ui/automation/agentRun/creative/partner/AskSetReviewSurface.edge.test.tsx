@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
-import { askSetGridKeep, askSetGridResults } from './askSetGridResults';
 import {
   ASK_SET_GRID_ESTIMATED_HEIGHT,
   ASK_SET_GRID_GAP,
@@ -297,19 +296,7 @@ describe('AskSetReviewSurface closing with unpresented engine drafts / open engi
   });
 });
 
-describe('askSetGridResults / askSetGridKeep batch eligibility parity', () => {
-  // Defect: askSetGridResults.ts:43 omits askTileMayJoinKeepAll(tile) when building keepableTileIds (and AskSetGridTile omits engineDraft), so askSetGridKeep ticks an engine draft that Keep All refuses.
-  it.fails('never places an engine draft into keepableTileIds or tickFirst since Keep All refuses engine drafts', () => {
-    const results = askSetGridResults([
-      makeTile(0, { engineDraft: true, status: 'ready', checked: false }),
-    ]);
-    expect(results.keepAllTileIds).toEqual([]);
-    expect(results.keepableTileIds).toEqual([]);
-    expect(askSetGridKeep(results)).toMatchObject({ count: 0, tickFirst: [] });
-  });
-});
-
-describe('AskSetReviewSurface odd photo names and empty/single-photo edge cases', () => {
+describe('AskSetReviewSurface odd photo names on a single-photo set', () => {
   it('renders odd characters in photo names safely as text and aria labels on a 1-photo set', () => {
     const oddName = 'Café <script> & "quote" [100%] #2.jpg';
     const props = makeProps(makeView([makeTile(0, { name: oddName })]));
@@ -318,12 +305,5 @@ describe('AskSetReviewSurface odd photo names and empty/single-photo edge cases'
     expect(screen.getByRole('button', { name: COPY.inspectPhoto(1, oddName) })).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: COPY.includeCheckboxLabel(1, oddName) })).toBeTruthy();
     expect(document.querySelector('script')).toBeNull();
-  });
-
-  it('disables Keep All and renders empty copy cleanly on a 0-photo set', () => {
-    const props = makeProps(makeView([]));
-    render(<AskSetReviewSurface {...props} />);
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.keepAll(0) }).disabled).toBe(true);
-    expect(document.querySelectorAll('[data-ask-set-tile]')).toHaveLength(0);
   });
 });

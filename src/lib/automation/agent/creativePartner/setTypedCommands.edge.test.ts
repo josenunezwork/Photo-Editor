@@ -157,6 +157,7 @@ describe('typed commands edge cases: empty, single-photo, odd filenames, zero/la
     const log = emptySetFollowUpLog();
     appendSetFollowUpWords(log, 'all', 'warmer');
     expect(undoNewestSetFollowUpFor(log, 1, 1)?.words).toBe('warmer');
+    expect(log.entries[0]?.undone).toBe(true);
     expect(wordsFor(1, log)).toEqual([]);
     expect(newestLiveSetFollowUp(log, 1)).toBeNull();
     expect(undoNewestSetFollowUp(log, 1)).toBeNull();
