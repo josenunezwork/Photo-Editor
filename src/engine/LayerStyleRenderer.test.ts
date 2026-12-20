@@ -109,11 +109,12 @@ describe('Gradient Overlay spans the visible pixels', () => {
           const maskedLayer: Layer = { ...masked, hasMask: true, maskEnabled: true };
           const maskedH = ends(read(maskedLayer, gradient(0)), 60, 60, 139, 60);
 
-          // Warm frame: changing only the angle must not read pixels back again.
+          // Cold frame measures on the GPU without reading back; the same style (same id) with a new angle, as the
+          // Inspector slider does, measures nothing at all.
           const warmLayer = canvasLayerWithRect(20, 20, 40, 40);
-          // The same style (same id) with a new angle, as the Inspector slider does.
           const warmStyle = gradient(0);
           renderer.invalidate();
+          readbacks = 0;
           renderer.composite(model(warmLayer, [warmStyle]));
           const coldReadbacks = readbacks;
           readbacks = 0;
@@ -122,6 +123,27 @@ describe('Gradient Overlay spans the visible pixels', () => {
           renderer.invalidate();
           renderer.composite(model(warmLayer, [{ ...warmStyle, params: { ...warmStyle.params, angle: 90 } }]));
           const warmReadbacks = readbacks;
+
+          // One stroke: N content revisions of the layer, one frame each, then a settled frame.
+          const styleRenderer = (renderer as unknown as { layerStyles: { visibleBoundsMeasurements: number } }).layerStyles;
+          const strokeRevisions = 6;
+          const measurementsBefore = styleRenderer.visibleBoundsMeasurements;
+          readbacks = 0;
+          const strokePixels = new Uint8Array(width * height * 4);
+          for (let step = 0; step < strokeRevisions; step++) {
+            // The dab grows the shape to the right by 10 px per frame.
+            for (let py = 20; py < 60; py++) strokePixels.fill(255, (py * width + 20) * 4, (py * width + 60 + step * 10) * 4);
+            renderer.uploadPixelsToLayer(warmLayer.id, width, height, strokePixels);
+            renderer.composite(model(warmLayer, [warmStyle]));
+          }
+          const strokeReadbacks = readbacks;
+          const strokeMeasurements = styleRenderer.visibleBoundsMeasurements - measurementsBefore;
+          renderer.invalidate();
+          const settledBefore = styleRenderer.visibleBoundsMeasurements;
+          const settled = read(warmLayer, warmStyle);
+          const settledMeasurements = styleRenderer.visibleBoundsMeasurements - settledBefore;
+          // Last dab spans x 20..109: left edge red, right edge blue.
+          const settledEnds = ends(settled, 20, 40, 109, 40);
 
           // Byte-identity fingerprints: every style on a full-canvas opaque layer and on a filled box, plus no style.
           const fingerprints: Record<string, string> = {};
@@ -134,7 +156,7 @@ describe('Gradient Overlay spans the visible pixels', () => {
               fingerprints[`${name}:${type}`] = await hash(snapshot(model(layer, [createLayerStyle(type)])).data);
             }
           }
-          return { horizontal, vertical, maskedH, coldReadbacks, warmReadbacks, fingerprints, glError: gl.getError(), styleRenders };
+          return { horizontal, vertical, maskedH, coldReadbacks, warmReadbacks, strokeReadbacks, strokeMeasurements, strokeRevisions, settledMeasurements, settledEnds, fingerprints, glError: gl.getError(), styleRenders };
         } finally {
           LayerStyleRenderer.prototype.render = renderStyles;
           renderer.dispose();
@@ -145,7 +167,8 @@ describe('Gradient Overlay spans the visible pixels', () => {
       console.info(`${storage} fingerprints ${JSON.stringify(result.fingerprints)}`);
       expect(result.glError).toBe(0);
       // 3 reads + 3 warm composites + 2 x 8 styled fingerprints (unstyled layers skip the renderer).
-      expect(result.styleRenders).toBe(3 + 3 + 16);
+      // 3 reads + 3 warm composites + 6 stroke frames + 1 settled read + 2 x 8 styled fingerprints (unstyled skip the renderer).
+      expect(result.styleRenders).toBe(3 + 3 + 6 + 1 + 16);
       // 0 degrees: color1 (red) at the shape's left edge, color2 (blue) at its right edge.
       expect(result.horizontal.first[0], 'shape left red').toBeGreaterThan(0.95);
       expect(result.horizontal.last[2], 'shape right blue').toBeGreaterThan(0.95);
@@ -155,8 +178,184 @@ describe('Gradient Overlay spans the visible pixels', () => {
       expect(result.maskedH.first[0], 'masked left red').toBeGreaterThan(0.95);
       expect(result.maskedH.last[2], 'masked right blue').toBeGreaterThan(0.95);
       console.info(`${storage}: ${result.coldReadbacks} readbacks on the cold frame, ${result.warmReadbacks} on two angle-only frames`);
-      expect(result.coldReadbacks, 'cold frame measures the visible bounds').toBeGreaterThan(0);
+      expect(result.coldReadbacks, 'cold frame reads nothing back').toBe(0);
       expect(result.warmReadbacks, 'readbacks when only the angle changes').toBe(0);
+      console.info(`${storage}: stroke of ${result.strokeRevisions} revisions: ${result.strokeMeasurements} GPU measurements, ${result.strokeReadbacks} readbacks; settled frame: ${result.settledMeasurements} measurements`);
+      expect(result.strokeReadbacks, 'readbacks during a stroke').toBe(0);
+      expect(result.strokeMeasurements, 'one GPU measurement per content revision').toBe(result.strokeRevisions);
+      expect(result.settledMeasurements, 'no re-measure when the content has not changed').toBe(0);
+      expect(result.settledEnds.first[0], 'settled left red').toBeGreaterThan(0.95);
+      expect(result.settledEnds.last[2], 'settled right blue').toBeGreaterThan(0.95);
+    } finally {
+      await page.close();
+    }
+  }, 180_000);
+
+  it('measures exact visible bounds on the GPU for awkward coverage', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const [{ Compositor }, { Framebuffer }] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/engine/gl/framebuffer.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('./gl/framebuffer')];
+        const canvas = document.createElement('canvas');
+        canvas.width = 64;
+        canvas.height = 64;
+        const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false });
+        if (!gl) throw new Error('WebGL2 unavailable');
+        const renderer = new Compositor(canvas);
+        const styles = (renderer as unknown as { layerStyles: { measureVisibleBounds: (...args: unknown[]) => void; visibleBoundsMeasurements: number } }).layerStyles;
+        const box = Framebuffer.create(gl, { width: 1, height: 1, internalFormat: gl.RGBA16UI, format: gl.RGBA_INTEGER, type: gl.UNSIGNED_SHORT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE });
+        type Rect = readonly [number, number, number, number];
+        // Coverage of width x height with the given rects set; 'red' = R8 coverage, 'alpha' = RGBA8 with RGB noise outside.
+        const measure = (width: number, height: number, rects: readonly Rect[], channel: 'red' | 'alpha', value = 255) => {
+          const red = channel === 'red';
+          const stride = red ? 1 : 4;
+          const data = new Uint8Array(width * height * stride);
+          if (!red) for (let i = 0; i < width * height; i++) data.fill(200, i * 4, i * 4 + 3);
+          for (const [x, y, w, h] of rects) {
+            for (let py = y; py < y + h; py++) for (let px = x; px < x + w; px++) data[(py * width + px) * stride + stride - 1] = value;
+          }
+          const coverage = Framebuffer.create(gl, {
+            width, height,
+            internalFormat: red ? gl.R8 : gl.RGBA8, format: red ? gl.RED : gl.RGBA, type: gl.UNSIGNED_BYTE,
+            filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
+          });
+          gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, coverage.texture.handle);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, red ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, data);
+          gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+          styles.measureVisibleBounds(box, coverage.texture, red, width, height);
+          box.bind();
+          const got = new Uint32Array(4);
+          gl.readPixels(0, 0, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, got);
+          coverage.destroy();
+          // Full-resolution CPU reference over the same bytes.
+          let minX = 65535, minY = 65535, maxX = 0, maxY = 0;
+          for (let py = 0; py < height; py++) for (let px = 0; px < width; px++) {
+            if (data[(py * width + px) * stride + stride - 1]! > 0) {
+              minX = Math.min(minX, px); minY = Math.min(minY, py); maxX = Math.max(maxX, px + 1); maxY = Math.max(maxY, py + 1);
+            }
+          }
+          return { got: Array.from(got).join(','), want: [minX, minY, maxX, maxY].join(',') };
+        };
+        const cases: Record<string, { got: string; want: string }> = {};
+        const add = (name: string, ...args: Parameters<typeof measure>) => { cases[name] = measure(...args); };
+        for (const channel of ['red', 'alpha'] as const) {
+          add(`${channel} empty 37x23`, 37, 23, [], channel);
+          for (const [x, y] of [[0, 0], [36, 22], [36, 0], [0, 22], [18, 11]] as const) add(`${channel} 1px (${x},${y}) 37x23`, 37, 23, [[x, y, 1, 1]], channel);
+          add(`${channel} 1x1 covered`, 1, 1, [[0, 0, 1, 1]], channel);
+          add(`${channel} 1x1 empty`, 1, 1, [], channel);
+          add(`${channel} 9x9 corner`, 9, 9, [[8, 8, 1, 1]], channel);
+          add(`${channel} 8x8 full`, 8, 8, [[0, 0, 8, 8]], channel);
+          add(`${channel} 4100x5 far right`, 4100, 5, [[4099, 2, 1, 1]], channel);
+          add(`${channel} 5x4100 far top`, 5, 4100, [[2, 4099, 1, 1]], channel);
+          add(`${channel} faint 1/255 pixel`, 300, 17, [[123, 9, 1, 1]], channel, 1);
+          add(`${channel} two far pixels`, 1000, 700, [[3, 690, 1, 1], [997, 4, 1, 1]], channel);
+        }
+        const width = 6000;
+        const height = 4000;
+        add('24MP 1px middle', width, height, [[2345, 1234, 1, 1]], 'red');
+        add('24MP 1px last corner', width, height, [[5999, 3999, 1, 1]], 'red');
+        add('24MP touches left', width, height, [[0, 1000, 1, 30]], 'red');
+        add('24MP touches right', width, height, [[5999, 1000, 1, 30]], 'red');
+        add('24MP touches bottom row', width, height, [[700, 0, 20, 1]], 'red');
+        add('24MP touches top row', width, height, [[700, 3999, 20, 1]], 'red');
+        add('24MP empty', width, height, [], 'red');
+        add('24MP full', width, height, [[0, 0, width, height]], 'red');
+        const glError = gl.getError();
+        box.destroy();
+        renderer.dispose();
+        return { cases, glError };
+      });
+      expect(result.glError).toBe(0);
+      const mismatches = Object.entries(result.cases).filter(([, { got, want }]) => got !== want);
+      console.info(`exact bounds: ${Object.keys(result.cases).length} cases, ${mismatches.length} mismatches`);
+      expect(mismatches).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 180_000);
+
+  // Opt-in timing (GRADBOUNDS_PERF=1): one visible-bounds measurement of a 6000 x 4000 coverage texture.
+  it.runIf(process.env.GRADBOUNDS_PERF === '1')('times one visible-bounds measurement at 24 MP', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const timings = await page.evaluate(async () => {
+        const [{ Compositor }, { Framebuffer }] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/engine/gl/framebuffer.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('./gl/framebuffer')];
+        const canvas = document.createElement('canvas');
+        canvas.width = 64;
+        canvas.height = 64;
+        const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false });
+        if (!gl) throw new Error('WebGL2 unavailable');
+        const renderer = new Compositor(canvas);
+        const styles = (renderer as unknown as { layerStyles: Record<string, (...args: unknown[]) => unknown> }).layerStyles;
+        const width = 6000;
+        const height = 4000;
+        const coverage = Framebuffer.create(gl, { width, height, internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE });
+        const box = Framebuffer.create(gl, { width: 1, height: 1, internalFormat: gl.RGBA16UI, format: gl.RGBA_INTEGER, type: gl.UNSIGNED_SHORT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE });
+        const out: Record<string, number[]> = {};
+        // Sparse (an 80 x 60 shape) and dense (filled) coverage.
+        for (const [name, rect] of [['sparse', [2960, 1970, 80, 60]], ['dense', [0, 0, width, height]]] as const) {
+          coverage.bind();
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.enable(gl.SCISSOR_TEST);
+          gl.scissor(rect[0], rect[1], rect[2], rect[3]);
+          gl.clearColor(1, 0, 0, 1);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.disable(gl.SCISSOR_TEST);
+          gl.finish();
+          const runs: number[] = [];
+          for (let i = 0; i < 6; i++) {
+            const t0 = performance.now();
+            if (typeof styles.measureCoverageBoundsUv === 'function') {
+              styles.measureCoverageBoundsUv.call(styles, coverage.texture, true, width, height);
+            } else {
+              styles.measureVisibleBounds!.call(styles, box, coverage.texture, true, width, height);
+            }
+            // Read the 1 x 1 box back so the time covers the GPU work, not just its submission.
+            box.bind();
+            gl.readPixels(0, 0, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, new Uint32Array(4));
+            runs.push(performance.now() - t0);
+          }
+          out[name] = runs;
+        }
+        // Comparators: the same sync on an empty 16 x 16 measurement (fixed readback cost), and the coverage pack pass
+        // that every content revision of a Gradient Overlay layer already runs at full size.
+        const tiny = Framebuffer.create(gl, { width: 16, height: 16, internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE });
+        const packTarget = Framebuffer.create(gl, { width, height, internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE });
+        const sync = () => {
+          box.bind();
+          gl.readPixels(0, 0, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, new Uint32Array(4));
+        };
+        out.syncOnly = [];
+        out.coveragePack = [];
+        for (let i = 0; i < 6; i++) {
+          let t0 = performance.now();
+          if (typeof styles.measureVisibleBounds === 'function') styles.measureVisibleBounds.call(styles, box, tiny.texture, true, 16, 16);
+          sync();
+          out.syncOnly.push(performance.now() - t0);
+          t0 = performance.now();
+          styles.packAlphaToTarget!.call(styles, coverage.texture, packTarget);
+          sync();
+          out.coveragePack.push(performance.now() - t0);
+        }
+        tiny.destroy();
+        packTarget.destroy();
+        coverage.destroy();
+        box.destroy();
+        renderer.dispose();
+        return out;
+      });
+      console.info(`gradbounds perf ms ${JSON.stringify(timings)}`);
     } finally {
       await page.close();
     }

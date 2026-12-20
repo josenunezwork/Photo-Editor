@@ -49,7 +49,8 @@ interface MockProgram {
 }
 
 function classifyFragmentShader(src: string): string {
-  if (src.includes('uRedChannel') && src.includes('uWidthPx')) return 'style-coverage-projection';
+  if (src.includes('uRedChannel') && src.includes('uSourceWidth')) return 'style-bounds-block';
+  if (src.includes('uBoxes') && src.includes('uSourceWidth')) return 'style-bounds-fold';
   if (src.includes('uStyleRedChannel') && src.includes('uColor1')) return 'style-gradient-over';
   if (src.includes('uColor1') && src.includes('uColor2') && src.includes('uStyle')) return 'style-gradient-over';
   if (src.includes('uBevel') && src.includes('uHi')) return 'style-bevel-over';
@@ -234,24 +235,37 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; rgba8Only?: 
           const ux = vUvX - offset[0]!;
           const uy = vUvY - offset[1]!;
           a = ux < 0 || uy < 0 || ux > 1 || uy > 1 ? 0 : sampleTex(texAt('uSource'), ux, uy)[3];
-        } else if (kind === 'style-coverage-projection') {
-          // Row 0: does column x hold coverage? Row 1: does coverage row x hold any?
-          const src = texAt('uSource');
-          const useRed = Number(u.get('uRedChannel') ?? 0) === 1;
-          const cw = Number(u.get('uWidthPx') ?? 0);
-          const ch = Number(u.get('uHeightPx') ?? 0);
-          const covered = (cx: number, cy: number) => {
-            const sample = sampleTex(src, (cx + 0.5) / cw, (cy + 0.5) / ch);
-            return (useRed ? sample[0] : sample[3]) > 0.5 / 255;
-          };
-          let hit = false;
-          if (y === 0 && x < cw) {
-            for (let cy = 0; cy < ch && !hit; cy += 1) hit = covered(x, cy);
-          } else if (y === 1 && x < ch) {
-            for (let cx = 0; cx < cw && !hit; cx += 1) hit = covered(cx, x);
+        } else if (kind === 'style-bounds-block' || kind === 'style-bounds-fold') {
+          // Visible-bounds reduction: (min x, min y, max x + 1, max y + 1) of covered texels; block pass strided 8,
+          // fold pass blocked 16. Raw (unquantized) values stand in for the RGBA16UI target.
+          const src = texAt(kind === 'style-bounds-block' ? 'uSource' : 'uBoxes');
+          const sw = Number(u.get('uSourceWidth') ?? 0);
+          const sh = Number(u.get('uSourceHeight') ?? 0);
+          const fetch = (fx: number, fy: number) => sampleTex(src, (fx + 0.5) / sw, (fy + 0.5) / sh);
+          let box = [65535, 65535, 0, 0];
+          if (kind === 'style-bounds-block') {
+            const useRed = Number(u.get('uRedChannel') ?? 0) === 1;
+            const strideX = Math.ceil(sw / 8);
+            const strideY = Math.ceil(sh / 8);
+            for (let j = 0; j < 8; j += 1) {
+              for (let i = 0; i < 8; i += 1) {
+                const px = Math.min(x + i * strideX, sw - 1);
+                const py = Math.min(y + j * strideY, sh - 1);
+                const sample = fetch(px, py);
+                if ((useRed ? sample[0] : sample[3]) > 0.5 / 255) {
+                  box = [Math.min(box[0]!, px), Math.min(box[1]!, py), Math.max(box[2]!, px + 1), Math.max(box[3]!, py + 1)];
+                }
+              }
+            }
+          } else {
+            for (let j = 0; j < 16 && y * 16 + j < sh; j += 1) {
+              for (let i = 0; i < 16 && x * 16 + i < sw; i += 1) {
+                const part = fetch(x * 16 + i, y * 16 + j);
+                box = [Math.min(box[0]!, part[0]), Math.min(box[1]!, part[1]), Math.max(box[2]!, part[2]), Math.max(box[3]!, part[3])];
+              }
+            }
           }
-          r = hit ? 1 : 0;
-          a = 1;
+          [r, g, b, a] = box as [number, number, number, number];
         } else if (kind === 'style-overlay-alpha') {
           const sa = sampleTex(texAt('uSource'), vUvX, vUvY)[3];
           r = sa;
@@ -376,7 +390,17 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; rgba8Only?: 
           const opacity = Number(u.get('uOpacity') ?? 1);
           const sa = clamp01(styleCov * opacity * clipBase);
           const rad = (angle * Math.PI) / 180;
-          const bounds = (u.get('uBoundsUv') as number[] | undefined) ?? [0, 0, 1, 1];
+          let bounds = (u.get('uBoundsUv') as number[] | undefined) ?? [0, 0, 1, 1];
+          if (Number(u.get('uHasVisibleBounds') ?? 0) === 1) {
+            const visible = texAt('uVisibleBounds')?.pixels;
+            const size = (u.get('uDocumentSize') as number[] | undefined) ?? [w, h];
+            if (visible && visible[2]! > visible[0]! && visible[3]! > visible[1]!) {
+              bounds = [
+                visible[0]! / size[0]!, visible[1]! / size[1]!,
+                (visible[2]! - visible[0]!) / size[0]!, (visible[3]! - visible[1]!) / size[1]!,
+              ];
+            }
+          }
           const localX = (vUvX - bounds[0]!) / bounds[2]!;
           const localY = (vUvY - bounds[1]!) / bounds[3]!;
           const t = clamp01((localX - 0.5) * Math.cos(rad) + (localY - 0.5) * Math.sin(rad) + 0.5);
@@ -546,16 +570,6 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; rgba8Only?: 
     getProgramParameter: () => true,
     getProgramInfoLog: () => '',
     deleteProgram: () => {},
-    readPixels: (x: number, y: number, rw: number, rh: number, _format: number, _type: number, dst: Uint8Array) => {
-      const tex = boundFbo?.colorTex ?? null;
-      dst.fill(0);
-      if (!tex?.pixels) return;
-      for (let row = 0; row < rh; row += 1) {
-        for (let col = 0; col < rw * 4; col += 1) {
-          dst[row * rw * 4 + col] = Math.round(clamp01(tex.pixels[((y + row) * tex.width + x) * 4 + col]!) * 255);
-        }
-      }
-    },
     useProgram: (program: MockProgram | null) => { currentProgram = program; },
     getUniformLocation: (program: MockProgram, name: string) => {
       const loc = { program, name };
@@ -1121,6 +1135,8 @@ describe('LayerStyleRenderer cache & direct-to-target rendering', () => {
       });
       const coldPixels = mock.readPixelsOf(compositor.composite(docCold));
       expect(coldPixels).not.toBeNull();
+      // The cold frame measured the gradient's visible bounds on the (simulated) GPU.
+      expect(mock.counters.drawsByProgram.get('style-bounds-block') ?? 0).toBeGreaterThan(0);
 
       // Verify bevel used RG8 (2 B/px) and the 7 single-channel styles used R8 (1 B/px)
       expect(compositor.creativeNativeAllocationStats().styleCacheBytes).toBe(7 * W * H + 2 * W * H);
@@ -1136,7 +1152,8 @@ describe('LayerStyleRenderer cache & direct-to-target rendering', () => {
       expect(mock.counters.drawsByProgram.get('style-inner-shadow') ?? 0).toBe(0);
       expect(mock.counters.drawsByProgram.get('style-inner-glow') ?? 0).toBe(0);
       expect(mock.counters.drawsByProgram.get('copy') ?? 0).toBe(0);
-      expect(mock.counters.drawsByProgram.get('style-coverage-projection') ?? 0).toBe(0);
+      expect(mock.counters.drawsByProgram.get('style-bounds-block') ?? 0).toBe(0);
+      expect(mock.counters.drawsByProgram.get('style-bounds-fold') ?? 0).toBe(0);
 
       // Compare against uncached exactSpatialOps path in RGBA8 -> bit-identical!
       compositor.invalidate();
