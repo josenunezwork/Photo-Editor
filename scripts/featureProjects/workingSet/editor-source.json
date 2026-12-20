@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "06a4ee3b1b7354bfccbc5e4cfcc4756eb6594424",
-  "editorRevision": "06a4ee3b1b7354bfccbc5e4cfcc4756eb6594424",
+  "qualifiedBase": "abcccaf6955fabbfdbffb2a0435b86df2a421108",
+  "editorRevision": "abcccaf6955fabbfdbffb2a0435b86df2a421108",
   "files": [
     {
       "path": "index.html",
@@ -15831,8 +15831,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditor.tsx",
-      "sha256": "c6d23f64d1be930ef05048802499b5b5b6d6a9fd6d33ea1548ac321e2bdeef80",
-      "bytes": 22447
+      "sha256": "86898927f3d2cdeb6c864d8e6ba4f796a89d0cc118f1b0c452cb01f891c8b8a1",
+      "bytes": 26753
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditorPlane.tsx",
@@ -18406,8 +18406,8 @@
     },
     {
       "path": "src/ui/panels/properties/BlendIfWidget.tsx",
-      "sha256": "c639dba9a9479f5c9f1fd473b8554df8f7cf955dfdb14e300b9c87a2eb284efa",
-      "bytes": 16159
+      "sha256": "8e9f8171457bb5beb1d1e3f6b9e394002daac9d46d22792b68383fad354c2be5",
+      "bytes": 17523
     },
     {
       "path": "src/ui/panels/properties/ChannelMixerReviewLauncher.tsx",
@@ -18446,8 +18446,8 @@
     },
     {
       "path": "src/ui/panels/properties/GradientRampWidget.tsx",
-      "sha256": "00dd6568c07b2b315da7725df50ff86d0d3a2088bdd85be2da00db31389e32a5",
-      "bytes": 18773
+      "sha256": "4837dc678597df2830f3186464cc60fdbd603c120d9840f6f3c1da486b93ccf9",
+      "bytes": 19586
     },
     {
       "path": "src/ui/panels/properties/LayerStylePresetWorkspace.tsx",
@@ -18756,8 +18756,8 @@
     },
     {
       "path": "src/ui/panels/properties/useCurvePointEditing.ts",
-      "sha256": "186fa8fcfb7b0fa398951f9ef6a470907502c00aa5c2838f70746d5e35fed72b",
-      "bytes": 19130
+      "sha256": "25daed610ab4ea0e0b01755dbfb18ca8e2dabe7961b9beac5fbe31a1b061ed57",
+      "bytes": 19720
     },
     {
       "path": "src/ui/panels/properties/useEffectColorReview.ts",
