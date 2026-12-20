@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "baabe13abaf630407e00f56565a6be33757bfd33",
-  "editorRevision": "baabe13abaf630407e00f56565a6be33757bfd33",
+  "qualifiedBase": "06a4ee3b1b7354bfccbc5e4cfcc4756eb6594424",
+  "editorRevision": "06a4ee3b1b7354bfccbc5e4cfcc4756eb6594424",
   "files": [
     {
       "path": "index.html",
@@ -15061,8 +15061,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "3c7401be58cf8e8bf29fb3c4fe5491039b3eef20ffe720d879158c87dd3f71a4",
-      "bytes": 602066
+      "sha256": "728ff18e4b38498f8ea7b0f0e6574f04ea963bcbb1799bed5790cf90d2513bcd",
+      "bytes": 605266
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -16205,6 +16205,11 @@
       "bytes": 1885
     },
     {
+      "path": "src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts",
+      "sha256": "b03c70ac84a22bd69e45a246755e339fcd08e0a669529a6b416b36bedaf22705",
+      "bytes": 2471
+    },
+    {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilterWorkerFactory.ts",
       "sha256": "8454b9a877416190d5ff3e1e48fe5c5fc4b3d05821c2db5ebffe90bfb107de49",
       "bytes": 1904
@@ -16616,8 +16621,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportByteLimitPanel.tsx",
-      "sha256": "914f2bd71e64ef2dc819a405a2c2b6b3791d48fd48321f0e42cf588e3b60d41e",
-      "bytes": 4858
+      "sha256": "9351f37438ac2bd7c7aad62a3c4a73bde752ebf6aa6e6abd360b73cd82d1fbc4",
+      "bytes": 5015
     },
     {
       "path": "src/ui/dialogs/ExportDeliveryReceiptOwner.tsx",
@@ -16626,8 +16631,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "8d55c5c74053bfea9ce52a3c5b57f8083a944f0c88b3aaf523418fc8caf0ceb7",
-      "bytes": 140433
+      "sha256": "5f3e4e157b3d0d5b5371641d53b42614df3a20d991af89b53a6044d00efaeb6c",
+      "bytes": 142062
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -16901,13 +16906,13 @@
     },
     {
       "path": "src/ui/dialogs/exportByteLimitCopy.ts",
-      "sha256": "e1037caebf12bcd595dadd2861c6f3a29c3c23dae2cef7cc493f5e19b85c68ae",
-      "bytes": 1501
+      "sha256": "7395d5269f5866ae1cd7a43acde434bfa0dbd7951a30836badb817733a9ee9aa",
+      "bytes": 1924
     },
     {
       "path": "src/ui/dialogs/exportByteLimitModel.ts",
-      "sha256": "4f8c9efd3e4ca4d741272c9fbe29d5a8ac72b9f4b5d42d19a5b2293f1f64a686",
-      "bytes": 1458
+      "sha256": "f74390a35d25a913b57dacca1be800bcd950952b204d4515a22d7c3e665ee2a0",
+      "bytes": 1576
     },
     {
       "path": "src/ui/dialogs/exportCompletionCopy.ts",
