@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fe7ee4cd0c4a9cd47cd022d7303e8c340b48b818",
-  "editorRevision": "fe7ee4cd0c4a9cd47cd022d7303e8c340b48b818",
+  "qualifiedBase": "60504fc9c30b2d91322388d96f796d3bfb4ad7d1",
+  "editorRevision": "60504fc9c30b2d91322388d96f796d3bfb4ad7d1",
   "files": [
     {
       "path": "index.html",
@@ -3486,8 +3486,8 @@
     },
     {
       "path": "src/lib/autoEnhance.ts",
-      "sha256": "e6e2871909de7a3d4bdb24d191099290336b165d641c54e422e17356fcdf435c",
-      "bytes": 4099
+      "sha256": "afebaf14c813c2bc815351b90a7b2fe7a33bb37786e952746af890e41e2cde1e",
+      "bytes": 4211
     },
     {
       "path": "src/lib/automation/agent/agentAdjustment.ts",
@@ -12061,13 +12061,13 @@
     },
     {
       "path": "src/tools/paint/redEye.ts",
-      "sha256": "6633ba7074aa9588bfe3a841cf1e013707012d28267e6857e71a3e12ca116dcf",
-      "bytes": 1443
+      "sha256": "bf377f2fa03fc578dd1ce99aa972906f54d43f3e5d35e02e139cbfcac7dbf821",
+      "bytes": 1856
     },
     {
       "path": "src/tools/paint/smudge.ts",
-      "sha256": "c0ca8a41c64274fa39044168dc9278882edb02cfa756ba6631a65b6de0a79d11",
-      "bytes": 20688
+      "sha256": "3ccb0ab90f95116fa9e7622655fa56f5785311d3cdae3a8dceca255bc5dbb578",
+      "bytes": 20982
     },
     {
       "path": "src/tools/paint/spotHeal.ts",
