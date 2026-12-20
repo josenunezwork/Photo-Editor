@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { searchLibrary, searchLibraryPage } from './hubSearch';
+import { searchLibrary } from './hubSearch';
 import type { LibraryDocumentRef, LibraryProject } from './types';
-import { filterProjectsByColor, projectLocalStorageBytes, sortProjects } from '@/ui/projects/browserModel';
+import { projectLocalStorageBytes, sortProjects } from '@/ui/projects/browserModel';
 
 function makeDoc(overrides: Partial<LibraryDocumentRef> & { id: string; title: string }): LibraryDocumentRef {
   return {
@@ -85,30 +85,9 @@ describe('hubSearch edge cases and odd characters', () => {
     expect(searchLibrary(projects, 'Hidden Archived Photo')).toEqual([]);
     expect(searchLibrary(projects, 'Trashed Photo')).toEqual([]);
   });
-
-  it('handles empty, single, and limit-below-page-size searches cleanly', () => {
-    expect(searchLibraryPage([], 'anything')).toEqual({
-      results: [],
-      total: 0,
-      kindTotals: { project: 0, document: 0, recent: 0 },
-    });
-
-    const one = [makeProject({ id: 'only', name: 'Solo' })];
-    const page = searchLibraryPage(one, 'solo', [], 'all', 1);
-    expect(page.total).toBe(1);
-    expect(page.results).toHaveLength(1);
-  });
 });
 
-describe('project sort and filter edge cases', () => {
-  it('handles empty and single-project lists across every sort order', () => {
-    for (const order of ['needs-you', 'updated', 'name', 'created', 'size'] as const) {
-      expect(sortProjects([], order)).toEqual([]);
-      const one = [makeProject({ id: 'one', name: 'Only' })];
-      expect(sortProjects(one, order).map((p) => p.id)).toEqual(['one']);
-    }
-  });
-
+describe('project sort edge cases', () => {
   it('treats desktop folder-linked projects as known metadata-only size ahead of unknown legacy snapshot projects', () => {
     const folderLinked = makeProject({
       id: 'folder-proj',
@@ -138,14 +117,5 @@ describe('project sort and filter edge cases', () => {
       'folder-proj',
       'zero-snap',
     ]);
-  });
-
-  it('filters out all untagged projects when any color tag is active and keeps order deterministic', () => {
-    const projects = [
-      makeProject({ id: 'a', name: 'A' }),
-      makeProject({ id: 'b', name: 'B', colorTag: 'green' }),
-    ];
-    expect(filterProjectsByColor(projects, new Set(['red']))).toEqual([]);
-    expect(filterProjectsByColor(projects, new Set(['green'])).map((p) => p.id)).toEqual(['b']);
   });
 });

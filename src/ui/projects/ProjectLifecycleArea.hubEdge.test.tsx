@@ -61,41 +61,55 @@ afterEach(() => {
 });
 
 describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
-  // Defect: src/ui/projects/ProjectLifecycleArea.tsx:136-140 unconditionally calls setRestored({ name, view })
+  // Defect: src/ui/projects/ProjectLifecycleArea.tsx:139-141 unconditionally calls setRestored({ name, view })
   // even when restoreDeletedProject observed status 'missing' and dropped the permanently deleted project.
   it.fails('does not falsely announce a project was restored when another tab already permanently deleted it', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Campaign');
+    const sibling = await store.createProject('Other deleted');
     await store.deleteProject(project.id);
+    await store.deleteProject(sibling.id);
     const deletedAt = useLibraryStore.getState().projects.find((p) => p.id === project.id)!.deletedAt!;
 
     // Another tab permanently deletes the project directly in IndexedDB while this tab still shows it.
     await deleteProjectWithTileIntegrity(project.id, Date.now(), undefined, true, deletedAt);
 
     render(<ProjectLifecycleList view="deleted" />);
-    fireEvent.click(screen.getByRole('button', { name: COPY.restore }));
+    const campaignRow = document.querySelector<HTMLElement>(`[data-project-row="${project.id}"]`)!;
+    const restoreCampaign = campaignRow.querySelector<HTMLButtonElement>('button')!;
+    fireEvent.click(restoreCampaign);
 
+    // Wait for the async restore handler (including finally { setBusy(false) }) to finish completely.
     await waitFor(() => {
       expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)).toBeUndefined();
+      const siblingButton = document.querySelector<HTMLElement>(`[data-project-row="${sibling.id}"] button`);
+      expect(siblingButton?.getAttribute('aria-disabled')).toBe('false');
     });
     expect(screen.queryByText(COPY.restoredNotice('Campaign'))).toBeNull();
   });
 
-  // Defect: src/ui/projects/ProjectLifecycleArea.tsx:137-140 unconditionally announces "back in Projects" even
+  // Defect: src/ui/projects/ProjectLifecycleArea.tsx:140-141 unconditionally announces "back in Projects" even
   // when archiveProject(id, false) was a no-op because another tab moved the project to Recently deleted.
   it.fails('does not falsely announce an archived project is back in Projects when another tab moved it to Recently deleted', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Spring');
+    const sibling = await store.createProject('Other archived');
     await store.archiveProject(project.id, true);
+    await store.archiveProject(sibling.id, true);
 
     // Another tab moves the archived project to Recently deleted while this tab still renders Archived.
     await mutateProject(project.id, (current) => ({ ...current, deletedAt: Date.now() }));
 
     render(<ProjectLifecycleList view="archived" />);
-    fireEvent.click(screen.getByRole('button', { name: COPY.unarchive }));
+    const springRow = document.querySelector<HTMLElement>(`[data-project-row="${project.id}"]`)!;
+    const unarchiveSpring = springRow.querySelector<HTMLButtonElement>('button')!;
+    fireEvent.click(unarchiveSpring);
 
+    // Wait for the async restore handler (including finally { setBusy(false) }) to finish completely.
     await waitFor(() => {
       expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)?.deletedAt).toEqual(expect.any(Number));
+      const siblingButton = document.querySelector<HTMLElement>(`[data-project-row="${sibling.id}"] button`);
+      expect(siblingButton?.getAttribute('aria-disabled')).toBe('false');
     });
     expect(screen.queryByText(COPY.unarchivedNotice('Spring'))).toBeNull();
   });
@@ -136,6 +150,9 @@ describe('stale hubProjectId after cross-tab delete breaks New Project and Dupli
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
 
     expect(screen.queryByTestId('duplicate-phase')).not.toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByTestId('duplicate-phase')?.textContent).toBe('created');
+    });
   });
 });
 
