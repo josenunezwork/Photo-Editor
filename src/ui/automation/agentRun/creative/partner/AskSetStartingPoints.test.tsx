@@ -321,7 +321,7 @@ describe('AskSetStartingPoints', () => {
     rememberProjectPhotoSelection(p.id, ['p0']);
     const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
     const status = view.container.querySelector('[data-ask-project-rest-status]')!;
-    expect(status.textContent).toBe('1 of 6 held for too small · fix this one, then Ask offers the rest.');
+    expect(status.textContent).toBe('1 of 6 held: too small · fix this one, then Ask offers the rest.');
     expect(status.className).toBe('text-[12px] leading-4 text-primary');
 
     act(() => rememberProjectPhotoSelection(p.id, ['p0', 'p1']));

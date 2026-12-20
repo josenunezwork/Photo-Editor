@@ -1,3 +1,4 @@
+import { readAskSetHeldRun, recordAskSetHeldFix } from '@/ui/automation/agentRun/creative/partner/askSetHeldFix';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
@@ -112,7 +113,13 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
       const assessment = await assessProjectSnapshotCapacity(document, 'editable');
       if (owner.current !== ticket) return;
       if (assessment.decision !== 'save-requested') { setNotice(COPY.editableRequired); return; }
-      await saveProjectEdit(project.id, ref, document, actions, 'editable', { assertMaySave: mayPublish, expectedHead });
+      // A held photo saved from Ask is fixed with Ask, as a set-review Keep is (askSetHeldFix.ts). The read uses this
+      // render's pre-save project, so it sees the head the run recorded even though it settles after the save.
+      const heldRunRead = readAskSetHeldRun(project, ref.id);
+      const savedRef = await saveProjectEdit(project.id, ref, document, actions, 'editable', { assertMaySave: mayPublish, expectedHead });
+      const heldRun = await heldRunRead;
+      // The head this save installed, never the store's: a later write of the photo must not be marked fixed.
+      if (heldRun) recordAskSetHeldFix(project, heldRun, savedRef);
       if (owner.current !== ticket) return;
       if (openNextRefId && !useEditorStore.getState().hubOpen) {
         const openedNext = await openNextPhoto(project.id, openNextRefId).catch(() => false);

@@ -262,9 +262,12 @@ describe('askProjectRestState', () => {
 
   it('uses the held-group scope sentence for a 1-photo selection from a multi-photo group, and keeps "1 selected photo" for a group of one or plain selection', () => {
     const multi = askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 6, reasonLabel: 'Too small' } });
-    expect(multi.sentence).toBe('1 of 6 held for too small · fix this one, then Ask offers the rest.');
+    expect(multi.sentence).toBe('1 of 6 held: too small · fix this one, then Ask offers the rest.');
     expect(multi.showThumbnailStrip).toBe(true);
     expect(multi.steps).toEqual([]);
+    // Every row label reads as the reason after the colon, adjective or noun phrase alike.
+    expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 4, reasonLabel: 'Text over product' } }).sentence)
+      .toBe('1 of 4 held: text over product · fix this one, then Ask offers the rest.');
 
     expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 1, reasonLabel: 'Too small' } }).sentence).toBe('1 selected photo');
     expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: null }).sentence).toBe('1 selected photo');

@@ -39,6 +39,7 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { askSetStorageFit } from './askSetStorage';
+import { clearAskSetHeldFix, readAskSetHeldRun, recordAskSetHeldFix } from './askSetHeldFix';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
 import { ASK_SET_COPY } from './askSetCopy';
@@ -322,6 +323,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         }
         // Loaded before the Library write: a failed chunk load after it would drop the undo receipt of a committed Keep.
         const revert = beforeRef.source.kind === 'snapshot' ? await import('./askSetProjectRevert') : null;
+        // Read before the Library write too: the run's recorded head is the photo's head now, not after the Keep.
+        const heldRun = await readAskSetHeldRun(project, beforeRef.id);
         let savedRef: LibraryDocumentRef;
         let tabUndoReceipt: AskSetUndoReceipt['tabUndo'] | undefined;
         /** Set once the Library write committed: a later check or cleanup that throws must still record the Keep. */
@@ -468,6 +471,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           ...(tabUndoReceipt ? { tabUndo: tabUndoReceipt } : {}),
           ...(projectRestore ? { projectRestore } : {}),
         };
+        // The head this Keep installed, never the store's: a write of the photo since must not be marked fixed.
+        internal.heldFix = heldRun ? recordAskSetHeldFix(project, heldRun, savedRef) ?? undefined : undefined;
 
         if (isStillCurrent()) {
           internal.originalProjectPhoto = { photo: beforeRef, ...(boundSource.kind === 'handle' ? { file: boundSource.file } : {}) };
@@ -659,6 +664,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       }
 
       internal.undoReceipt = null;
+      if (internal.heldFix) clearAskSetHeldFix(internal.heldFix);
+      internal.heldFix = undefined;
       internal.keptSeq = undefined;
       internal.originalProjectPhoto = undefined;
       internal.keptProjectLook = undefined;

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "156a495b299fe54c0440caaf43b2fb985b712278",
-  "editorRevision": "156a495b299fe54c0440caaf43b2fb985b712278",
+  "qualifiedBase": "6db08298a22aecfce81e7e109591da1df4a8b5e9",
+  "editorRevision": "6db08298a22aecfce81e7e109591da1df4a8b5e9",
   "files": [
     {
       "path": "index.html",
@@ -7341,8 +7341,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCoverage.ts",
-      "sha256": "e92f3656a9d5eb3a6e72739bf365e8213cd42f398f5638a30d68735fbff267a2",
-      "bytes": 20153
+      "sha256": "a9632d80b8a3392c521d1b1f9b6671bd1f227ae3248ce4e4a57cb6e8fc71675d",
+      "bytes": 22809
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
@@ -12976,8 +12976,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetCopy.ts",
-      "sha256": "9c2c463c03b5f3fc500f6d0a70e420fb70ddfb41c8e401b95587c12770c630ad",
-      "bytes": 10404
+      "sha256": "9cc2adfdf61fdb77680b5d487e229523ec889085c67ad3f6f6ca6b407c7423a8",
+      "bytes": 10581
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts",
@@ -12998,6 +12998,11 @@
       "path": "src/ui/automation/agentRun/creative/partner/askSetGridWindow.ts",
       "sha256": "f74ef69c6daa2b35302a119075b45d0001bf684daacf1de5af30cfc501c82297",
       "bytes": 8212
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/askSetHeldFix.ts",
+      "sha256": "18bb3862285c00d1d238a6e1e6c999aeb697bb83515ab5323af12ab30cdfe3b5",
+      "bytes": 3305
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetInspectionRegions.ts",
@@ -13081,8 +13086,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetTypes.ts",
-      "sha256": "bb9b4aee219a2d6a861d643a694652f37a1a13dbfc9eceb7c226356f987a0aca",
-      "bytes": 15597
+      "sha256": "fffc297cb1c7a6b36fbfc2b6dbdb7b3ffa74ff4f84ea59f6d045a1760eb87ca1",
+      "bytes": 15783
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSpotHealHandoff.ts",
@@ -13376,8 +13381,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/AskProjectSave.tsx",
-      "sha256": "e77fdcd891ba6deaa81ce610234a963f54d0320c629a1d2508f8589d07e496cb",
-      "bytes": 12957
+      "sha256": "2e7f73b2011b412fd7355fb54baad6e479aa489614ee9baaa27e3ba44fc6410e",
+      "bytes": 13601
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerProviderControls.tsx",
@@ -13691,8 +13696,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetKeepUndo.ts",
-      "sha256": "7ee03788494b44226bd9bb3367c53060a7e23661b2cf7fde3d82c1e898dc07f0",
-      "bytes": 48749
+      "sha256": "b8c63701b82b0a15a8c7405d4a537db3d392e3bd7b4a5e4ea7cdbc476ed91210",
+      "bytes": 49356
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetPreparation.ts",

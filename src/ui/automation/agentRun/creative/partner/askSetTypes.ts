@@ -1,3 +1,4 @@
+import type { AskSetHeldFix } from './askSetHeldFix';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -165,6 +166,8 @@ export interface InternalTileData {
   /** The photo has an on-device draft that follow-up words apply to (not set aside, not waiting for a product). */
   drafted?: boolean;
   undoReceipt: AskSetUndoReceipt | null;
+  /** The "fixed with Ask" record this photo's Keep wrote (it was held by a run); its Undo clears it. */
+  heldFix?: AskSetHeldFix;
   originalProjectPhoto?: AskSetProjectLookSample;
   keptProjectLook?: AskSetProjectLookSettings;
   /**
