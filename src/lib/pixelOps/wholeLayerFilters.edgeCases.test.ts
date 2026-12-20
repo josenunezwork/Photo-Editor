@@ -160,7 +160,7 @@ describe('real defects in whole-layer filter kernels', () => {
   // brightness band quieter than the photo's average noise, `farY >= 1` and `farC >= 1` even at
   // self-shift, leaving `weightY[i] === 0` and `weightC[i] === 0` so `0 / 0 = NaN` wipes the
   // visible opaque pixel to solid black `[0, 0, 0, 255]`.
-  it.fails('photoDenoise preserves an isolated bright opaque pixel surrounded by transparency instead of turning it black', () => {
+  it('photoDenoise preserves an isolated bright opaque pixel surrounded by transparency instead of turning it black', () => {
     setFilters2WasmEnabled(false);
     // Bright knot (Y = 1020, index 16) is clean (variance 0.5); dark shadows (index 0..4) are noisy (variance 400).
     const profile = new Float64Array(NOISE_KNOTS * 2);

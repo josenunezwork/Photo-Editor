@@ -257,7 +257,7 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     // Canny Edges (pf-canny) and photo noise reduction (mb-denoise): 108,682 B raw / 40,553 B gzip, under the precache ceiling.
     feature: 'filters2',
     sourcePath: 'native/filters2-wasm/filters2.wasm',
-    sha256: 'bf2a45de2e2720b0c3177a10999ada760d5ce5c348d17eca764266e21c3ff524',
+    sha256: '74814c6156887f50570f1dfcd28dab54dcac2d2c1174dba9527d1e3ec94ee204',
     rawBudgetBytes: 128 * KB,
     gzipBudgetBytes: 64 * KB,
   },
