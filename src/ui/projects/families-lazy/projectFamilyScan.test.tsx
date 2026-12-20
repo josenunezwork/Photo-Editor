@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { encodeStoredThumbnail, libraryThumbnailReference, type StoredDocumentThumbnail } from '@/lib/library/documentThumbnailStore';
+import { encodeStoredThumbnail, libraryThumbnailReference, parseLibraryThumbnailReference, type StoredDocumentThumbnail } from '@/lib/library/documentThumbnailStore';
 import { readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
@@ -198,4 +198,125 @@ it('caches thumbnail decode failures by revision, places failed photos in Not gr
     />,
   );
   expect(within(screen.getByRole('region', { name: 'Door Engraving' })).getByTitle((title: string) => title.includes('31-custom-door-engraving-black.jpg'))).toBeTruthy();
+});
+
+it('retains up to 5,120 scanned shapes without evicting earlier thumbnails', async () => {
+  const projectId = 'proj-cache-5120';
+  const count = 5120;
+  const thumbRef = (i: number) => libraryThumbnailReference(projectId, `d-${i}`, `cache-rev-${i}`);
+  const sampleRecord = makeThumbRecord(projectId, 'd-0', 'cache-rev-0');
+  const smallImage = makeStudioImageData(16, 16);
+
+  vi.stubGlobal('requestIdleCallback', (cb: IdleRequestCallback) => {
+    queueMicrotask(() => cb({ didTimeout: false, timeRemaining: () => 50 }));
+    return 1;
+  });
+  vi.stubGlobal('cancelIdleCallback', vi.fn());
+  vi.mocked(readLibraryThumbnailRecords).mockImplementation(async refs => {
+    const out = new Map<string, StoredDocumentThumbnail>();
+    for (const ref of refs) {
+      if (!ref) continue;
+      const parsed = parseLibraryThumbnailReference(ref);
+      out.set(ref, { ...sampleRecord, rev: parsed?.rev ?? 'cache-rev-0' });
+    }
+    return out;
+  });
+  const createImageBitmapMock = vi.fn(async () => ({
+    width: 16,
+    height: 16,
+    close: vi.fn(),
+  }) as unknown as ImageBitmap);
+  vi.stubGlobal('createImageBitmap', createImageBitmapMock);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: vi.fn(),
+    getImageData: () => smallImage,
+  } as unknown as CanvasRenderingContext2D);
+
+  const makeDoc = (i: number): LibraryDocumentRef => ({
+    id: `d-${i}`,
+    title: `item-${i}.jpg`,
+    width: 16,
+    height: 16,
+    layerCount: 1,
+    thumbnail: thumbRef(i),
+    addedAt: i,
+    source: { kind: 'snapshot', tileDocumentId: `tile-${i}` },
+  });
+
+  const docs = Array.from({ length: count }, (_, i) => makeDoc(i));
+  await scanProjectFamilyShapes(docs, new AbortController().signal);
+  expect(createImageBitmapMock).toHaveBeenCalledTimes(count);
+  expect(cachedProductShape(thumbRef(0))).not.toBeUndefined();
+  expect(cachedProductShape(thumbRef(count - 1))).not.toBeUndefined();
+
+  // Re-scanning earlier entries hits the cache with zero decodes.
+  createImageBitmapMock.mockClear();
+  await scanProjectFamilyShapes(docs.slice(0, 16), new AbortController().signal);
+  expect(createImageBitmapMock).not.toHaveBeenCalled();
+
+  // Entry 5,121 evicts the oldest cached entry (0) while keeping entry 1 cached.
+  await scanProjectFamilyShapes([makeDoc(count)], new AbortController().signal);
+  expect(cachedProductShape(thumbRef(0))).toBeUndefined();
+  expect(cachedProductShape(thumbRef(1))).not.toBeUndefined();
+});
+
+it('throttles family scan progress updates to at most 4 per second while delivering initial and final updates', async () => {
+  const projectId = 'proj-throttle';
+  const batchCount = 40;
+  const total = batchCount * 8;
+  const sampleRecord = makeThumbRecord(projectId, 'p-0', 't-0');
+  const smallImage = makeStudioImageData(16, 16);
+
+  let fakeNow = 1000;
+  vi.spyOn(performance, 'now').mockImplementation(() => fakeNow);
+  vi.stubGlobal('requestIdleCallback', (cb: IdleRequestCallback) => {
+    queueMicrotask(() => {
+      fakeNow += 25;
+      cb({ didTimeout: false, timeRemaining: () => 50 });
+    });
+    return 1;
+  });
+  vi.stubGlobal('cancelIdleCallback', vi.fn());
+  vi.mocked(readLibraryThumbnailRecords).mockImplementation(async refs => {
+    const out = new Map<string, StoredDocumentThumbnail>();
+    for (const ref of refs) {
+      if (!ref) continue;
+      const parsed = parseLibraryThumbnailReference(ref);
+      out.set(ref, { ...sampleRecord, rev: parsed?.rev ?? 't-0' });
+    }
+    return out;
+  });
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({
+    width: 16,
+    height: 16,
+    close: vi.fn(),
+  }) as unknown as ImageBitmap));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: vi.fn(),
+    getImageData: () => smallImage,
+  } as unknown as CanvasRenderingContext2D);
+
+  const docs: LibraryDocumentRef[] = Array.from({ length: total }, (_, i) => ({
+    id: `t-${i}`,
+    title: `item-${i}.jpg`,
+    width: 16,
+    height: 16,
+    layerCount: 1,
+    thumbnail: libraryThumbnailReference(projectId, `t-${i}`, `throttle-rev-${i}`),
+    addedAt: i,
+    source: { kind: 'snapshot', tileDocumentId: `tile-t-${i}` },
+  }));
+
+  const calls: Array<{ at: number; done: number; total: number; size: number }> = [];
+  await scanProjectFamilyShapes(docs, new AbortController().signal, (shapes, done, count) => {
+    calls.push({ at: fakeNow, done, total: count, size: shapes.size });
+  });
+
+  // 40 batches × 25 ms = 1,000 ms elapsed: initial + 4 throttled updates (<= 4/s), not 41 calls.
+  expect(calls[0]).toMatchObject({ done: 0, total });
+  expect(calls.at(-1)).toMatchObject({ done: total, total, size: total });
+  expect(calls.length).toBeLessThanOrEqual(5);
+  for (let i = 1; i < calls.length - 1; i += 1) {
+    expect(calls[i]!.at - calls[i - 1]!.at).toBeGreaterThanOrEqual(250);
+  }
 });
