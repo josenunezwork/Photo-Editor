@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  captureHistoryBookmarkTarget,
   createHistoryBookmark,
   reconcileHistoryBookmarks,
   renameHistoryBookmark,
+  resolveHistoryBookmarkTarget,
 } from '@/lib/history/historyBookmarks';
 import { historySummaryPayload } from '@/lib/history/historySummary';
 import {
@@ -277,13 +279,7 @@ describe('history baseline bookmarks across branching, coalescing, and clear', (
     expect(afterCoalesce.resolved[0]?.entryIndex).toBe(-1);
   });
 
-  // DEFECT (src/lib/history/historyBookmarks.ts:594-608):
-  // Converse failure of the same design: an Opening state bookmark created on an
-  // empty timeline starts with baselineFirstCommandToken=null. If edits happen
-  // and History is cleared before reconcileHistoryBookmarks runs (e.g. while the
-  // History panel is collapsed), both baselineGuard and firstToken are null, so
-  // the bookmark survives Clear History and points to the post-clear edited photo.
-  it.fails('prunes an Opening state bookmark if edits were made and Clear History ran before reconciliation', () => {
+  it('prunes an Opening state bookmark if edits were made and Clear History ran before reconciliation', () => {
     let history = createHistoryState();
     const created = createHistoryBookmark([], history, 'Original', {
       id: 'orig-3',
@@ -299,5 +295,50 @@ describe('history baseline bookmarks across branching, coalescing, and clear', (
     const afterClear = reconcileHistoryBookmarks([created.bookmark!], history, 'sess');
     expect(afterClear.prunedCount).toBe(1);
     expect(afterClear.resolved).toHaveLength(0);
+  });
+
+  it('prunes an Opening state bookmark when index 0 is front-trimmed by depth or memory eviction', () => {
+    let depthHistory = createHistoryState(2, 1024);
+    const depthBookmark = createHistoryBookmark([], depthHistory, 'Start', {
+      id: 'trim-depth',
+      now: 1,
+      sessionId: 'sess',
+    }).bookmark!;
+    depthHistory = pushCommand(depthHistory, cmd('Step 1'));
+    depthHistory = pushCommand(depthHistory, cmd('Step 2'));
+    expect(reconcileHistoryBookmarks([depthBookmark], depthHistory, 'sess').resolved).toHaveLength(1);
+
+    depthHistory = pushCommand(depthHistory, cmd('Step 3'));
+    expect(reconcileHistoryBookmarks([depthBookmark], depthHistory, 'sess').prunedCount).toBe(1);
+
+    let memHistory = createHistoryState(10, 100);
+    const memBookmark = createHistoryBookmark([], memHistory, 'Start', {
+      id: 'trim-mem',
+      now: 1,
+      sessionId: 'sess',
+    }).bookmark!;
+    memHistory = pushCommand(memHistory, cmd('Big 1', { memoryBytes: 80 }));
+    expect(reconcileHistoryBookmarks([memBookmark], memHistory, 'sess').resolved).toHaveLength(1);
+    memHistory = pushCommand(memHistory, cmd('Big 2', { memoryBytes: 80 }));
+    expect(reconcileHistoryBookmarks([memBookmark], memHistory, 'sess').prunedCount).toBe(1);
+  });
+
+  it('tracks baseline creation targets across branching, coalescing, and Clear History', () => {
+    let history = createHistoryState();
+    const target = captureHistoryBookmarkTarget(history, -1);
+    expect(target).not.toBeNull();
+
+    history = pushCommand(history, cmd('Stroke', { coalesceKey: 'k' }));
+    expect(resolveHistoryBookmarkTarget(target!, history)).toBe(-1);
+
+    history = pushCommand(history, cmd('Stroke', { coalesceKey: 'k' }));
+    expect(resolveHistoryBookmarkTarget(target!, history)).toBe(-1);
+
+    history = undoCommand(history).history;
+    history = pushCommand(history, cmd('Branch'));
+    expect(resolveHistoryBookmarkTarget(target!, history)).toBe(-1);
+
+    history = clearHistory(history);
+    expect(resolveHistoryBookmarkTarget(target!, history)).toBeNull();
   });
 });
