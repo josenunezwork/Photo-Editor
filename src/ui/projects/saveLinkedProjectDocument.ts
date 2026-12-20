@@ -1,6 +1,7 @@
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { reserveProjectName } from '@/lib/library/projectNames';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
@@ -99,6 +100,10 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
       } finally {
         useEditorStore.getState().releaseDocumentTransition(token);
       }
+    } catch (error) {
+      throw (error instanceof StorageFullError
+        ? error
+        : storageFullErrorFor(error, STORAGE_FULL_OPERATION.savePhoto, saved.estimatedBytes)) ?? error;
     } finally {
       if (!committed) await discardFreshProjectDocumentSnapshotV1(saved);
     }
