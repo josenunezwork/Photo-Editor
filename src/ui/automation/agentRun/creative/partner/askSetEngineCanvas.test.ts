@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { issueGeneralImageFrameKeep, verifyGeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
+import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { createCanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCanvasPort, GeneralImageCapture, GeneralImageSourceBinding } from '@/lib/automation/generalImage/types';
@@ -50,6 +52,38 @@ describe('Ask set engine canvas', () => {
     const committed = vi.mocked(host.publish).mock.calls[0]![0];
     expect(committed.binding).toBe(current.binding);
     expect(verifyGeneralImageUpscaleKeep(committed.upscaleKeep!, current.binding, current.asset, pixels)).toBe(true);
+  });
+
+  it('rebinds an issued frame receipt to a reopened photo whose fresh capture has a new binding', async () => {
+    // A closed project photo reopens as a new document for Keep, so its capture is a new binding with the same bytes.
+    const framed: GeneralImageCapture = {
+      binding: { documentId: 'photo', revision: 1, generation: 1 }, sourceKey: null,
+      asset: { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(6, 4, new Uint8Array(6 * 4 * 4).fill(90))! },
+    };
+    const reopened = { ...framed, binding: { documentId: 'photo', revision: 1, generation: 1 } };
+    const output = { width: 4, height: 3 };
+    const transform = planGeneralImageFrame({ width: 6, height: 4 }, output, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 }, null)!;
+    const pixels = Object.freeze(encodeGeneralImagePixels(4, 3, new Uint8Array(4 * 3 * 4).fill(120))!);
+    const receipt = issueGeneralImageFrameKeep({ binding: framed.binding, source: framed.asset, pixels, transform, requestedSize: output, subjectMask: null });
+    expect(verifyGeneralImageFrameKeep(receipt, framed.binding, framed.asset, pixels)).toBe(true);
+    const host: GeneralImageCanvasPort = { capture: vi.fn().mockResolvedValue(reopened), publish: vi.fn().mockResolvedValue({ status: 'published' }) };
+    const visit = async <T,>(action: (canvas: GeneralImageCanvasPort, target: Pick<GeneralImageSourceBinding, 'documentId' | 'revision'>, isActive: () => boolean) => Promise<T>) =>
+      action(host, target, () => true);
+    const canvas = createAskSetEngineCanvas({ captured: framed, captureOptions: options, previewSignal: request.signal,
+      withPreviewSource: visit, withKeepTarget: visit, sourceCurrent: async () => true });
+    const framedRequest = { ...request, binding: framed.binding, pixels };
+
+    // A copy was never issued: refused before the host sees it.
+    await expect(canvas.publish({ ...framedRequest, frameKeep: { ...receipt } })).resolves.toEqual({ status: 'invalid' });
+    expect(host.publish).not.toHaveBeenCalled();
+
+    await expect(canvas.publish({ ...framedRequest, frameKeep: receipt })).resolves.toEqual({ status: 'published' });
+    const committed = vi.mocked(host.publish).mock.calls[0]![0];
+    expect(committed.binding).toBe(reopened.binding);
+    // The host checks the receipt against the binding it is handed; the Run's binding would fail it.
+    expect(verifyGeneralImageFrameKeep(committed.frameKeep!, reopened.binding, reopened.asset, pixels)).toBe(true);
+    expect(verifyGeneralImageFrameKeep(committed.frameKeep!, framed.binding, framed.asset, pixels)).toBe(false);
+    expect(committed.frameKeep).toMatchObject({ transform, requestedSize: output, subjectMask: null });
   });
 
   it('refuses a changed source before publication', async () => {

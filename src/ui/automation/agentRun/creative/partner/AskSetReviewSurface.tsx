@@ -247,6 +247,28 @@ function InspectionOverlay({
   const previous = tiles.slice(0, index).reverse().find(tile => Boolean(tile.beforeUrl && (tile.status === 'ready' || tile.status === 'kept')));
   const next = tiles.slice(index + 1).find(tile => Boolean(tile.beforeUrl && (tile.status === 'ready' || tile.status === 'kept')));
   useEffect(() => { scrollRef.current?.focus(); }, []);
+  // A transient photo opening behind the view, or a Keep button that leaves once it has run, can drop focus to
+  // <body>; the section's K, H, arrow and Escape keys then go nowhere. Take focus back only from <body>, never from
+  // a control the person moved to.
+  const reclaimDroppedFocus = useCallback(() => {
+    const overlay = overlayRef.current;
+    const active = overlay?.ownerDocument.activeElement ?? null;
+    if (overlay?.isConnected && (active === null || active === overlay.ownerDocument.body)) overlay.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => { reclaimDroppedFocus(); }, [reclaimDroppedFocus, inspection.tileId, inspection.loading, tile?.busyAction, tile?.status]);
+  // Keep runs on the tile: its outcome note is also said here, or a failed Keep from this view only greys the button.
+  const keepWatchRef = useRef({ tileId: inspection.tileId, keeping: false });
+  const [keepFailedTileId, setKeepFailedTileId] = useState<string | null>(null);
+  useEffect(() => {
+    const watched = keepWatchRef.current;
+    const keeping = tile?.busyAction === 'keeping';
+    keepWatchRef.current = { tileId: inspection.tileId, keeping };
+    if (keeping || tile?.status === 'kept') setKeepFailedTileId(null);
+    else if (watched.tileId === inspection.tileId && watched.keeping && tile?.note) setKeepFailedTileId(inspection.tileId);
+  }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note]);
+  // The review row below already says the tile's note for an edge or subject check; never say it twice.
+  const reviewRowSaysNote = Boolean(reviewLabel && !tile?.skipped && (!needsCheck || tile?.busyAction === 'fixing'));
+  const keepNote = keepFailedTileId === inspection.tileId && tile?.status !== 'kept' && !reviewRowSaysNote ? tile?.note ?? null : null;
   // Framing can change the canvas, so Before and After are inspected at their own dimensions.
   const imageWidth = showingBefore ? inspection.beforeWidth ?? inspection.width : inspection.width;
   const imageHeight = showingBefore ? inspection.beforeHeight ?? inspection.height : inspection.height;
@@ -304,6 +326,7 @@ function InspectionOverlay({
       data-ask-set-inspection="true"
       data-ask-set-inspection-ordinal={inspection.ordinal}
       tabIndex={-1}
+      onBlur={event => { if (event.relatedTarget === null) requestAnimationFrame(reclaimDroppedFocus); }}
       onKeyDown={event => {
         if (trapModalTabKey(event, overlayRef.current)) return;
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -383,6 +406,9 @@ function InspectionOverlay({
             {COPY.inspectClose}
           </button>
         </div>
+        <p aria-live="polite" data-ask-set-inspection-note="true" className="basis-full text-[11px] leading-4 text-secondary empty:hidden">
+          {keepNote}
+        </p>
       </header>
       {reviewLabel && !tile?.skipped && tile?.status !== 'kept' ? (
         <div role="status" data-ask-set-point-hint={needsCheck ? 'true' : undefined} className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">
