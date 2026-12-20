@@ -5855,11 +5855,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const runPicker = useCallback(
-    (docPoint: LocalPoint, background: boolean) => {
-      const color = samplePickerColor(docPoint, true, showToast);
+    (docPoint: LocalPoint, background: boolean, report: ShowNotification | undefined = showToast): boolean => {
+      const color = samplePickerColor(docPoint, true, report);
 
       if (!color) {
-        return;
+        return false;
       }
 
       const hex = rgbaToHex(color);
@@ -5878,6 +5878,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         x: Math.floor(docPoint.x),
         y: Math.floor(docPoint.y),
       });
+      return true;
     },
     [recordPickedColor, samplePickerColor, setBackgroundColor, setForegroundColor, showToast, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
   );
@@ -5891,6 +5892,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // changed; otherwise the next read starts. It reads the WebGL composite, so
   // neither it nor the overlay can sample itself.
   const pickerLoupeRef = useRef<HTMLDivElement | null>(null);
+  // An Eyedropper press-and-drag: each swatch read previews the colour without
+  // touching Recent Colours; the release picks once, as a click does.
+  const pickerDragRef = useRef<{ pointerId: number; background: boolean; original: string; lastDocPoint: LocalPoint | null; preview: (hex: string) => void } | null>(null);
   const pickerLoupeRun = useRef({ point: null as LocalPoint | null, docPoint: null as LocalPoint | null, frame: 0, timer: 0, sampledAt: -Infinity, sampledPixel: '', reading: 0, sample: samplePickerColorAsync });
   pickerLoupeRun.current.sample = samplePickerColorAsync;
   const hidePickerLoupe = useCallback(() => {
@@ -5942,6 +5946,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (label && label.textContent !== hex) label.textContent = hex;
       loupe.dataset.pickerLoupe = hex;
       placeBesidePointer(loupe, run.point);
+      const drag = pickerDragRef.current;
+      if (drag) {
+        drag.preview(hex);
+        drag.lastDocPoint = run.docPoint;
+      }
     });
   }, []);
   const trackPickerLoupe = useCallback((point: LocalPoint, docPoint: LocalPoint) => {
@@ -6423,6 +6432,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, straightPaintGesture, strokeRef]);
 
   const cancelActiveMutationForTouchGesture = () => {
+    if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);
+    pickerDragRef.current = null;
     straightPaintGesture?.retire();
     cancelHealStroke();
     zoomRegionGesture?.cancel();
@@ -7058,7 +7069,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'picker') {
       const pickBackground = toolOptions.pickerTarget === 'background' ? !event.altKey : event.altKey;
-      runPicker(docPoint, pickBackground);
+      const swatches = useEditorStore.getState();
+      const setColor = pickBackground ? setBackgroundColor : setForegroundColor;
+      const color = samplePickerColor(docPoint, true, showToast);
+      if (color) setColor(rgbaToHex(color), false);
+      pickerDragRef.current = {
+        pointerId: event.pointerId,
+        background: pickBackground,
+        original: pickBackground ? swatches.backgroundColor : swatches.foregroundColor,
+        lastDocPoint: color ? docPoint : null,
+        preview: (hex) => setColor(hex, false),
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      trackPickerLoupe(point, docPoint);
       event.preventDefault();
       return;
     }
@@ -7555,7 +7578,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'heal' && event.buttons === 0) updateHealEdgeReadout(point);
     if (pressBlockRef.current) placePressBlockReadout(point);
     const altEyedropperHover = !quickMaskActive && modifierKeysRef.current.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool) && !pressBlockRef.current;
-    if ((activeTool === 'picker' || altEyedropperHover) && event.buttons === 0 && !spacePressedRef.current) trackPickerLoupe(point, docPoint);
+    const pickerDragging = activeTool === 'picker' && pickerDragRef.current?.pointerId === event.pointerId;
+    if ((activeTool === 'picker' || altEyedropperHover) && (event.buttons === 0 || pickerDragging) && !spacePressedRef.current) trackPickerLoupe(point, docPoint);
     else if (activeTool === 'picker' || ALT_EYEDROPPER_TOOLS.has(activeTool)) hidePickerLoupe();
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
@@ -7963,6 +7987,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const endPointer = (event: PointerEvent<HTMLElement>, cancelledBecauseHidden = false) => {
+    const pickerDrag = pickerDragRef.current?.pointerId === event.pointerId ? pickerDragRef.current : null;
+    if (pickerDrag) {
+      pickerDragRef.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      const release = screenToDocument(getLocalPoint(event.clientX, event.clientY));
+      const picked = event.type === 'pointerup' && !cancelledBecauseHidden && !tabOperationBusyRef.current
+        && (runPicker(release, pickerDrag.background, undefined)
+          || (pickerDrag.lastDocPoint !== null && runPicker(pickerDrag.lastDocPoint, pickerDrag.background, undefined)));
+      if (!picked && pickerDrag.lastDocPoint !== null) pickerDrag.preview(pickerDrag.original);
+    }
     if ((event.type === 'pointercancel' || tabOperationBusyRef.current)
       && lassoTracePressRef.current?.pointerId === event.pointerId) {
       lassoTracePressRef.current = null;
