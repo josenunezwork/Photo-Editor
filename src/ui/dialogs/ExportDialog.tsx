@@ -196,6 +196,8 @@ interface ExportPreviewState {
 
 const EXPORT_PREVIEW_MAX_EDGE = 960;
 const EXPORT_PREVIEW_DETAIL_THRESHOLD = 2048;
+/** Why Compare Formats is off while the preview is only estimated from sample tiles of a larger output. */
+const EXPORT_SAMPLED_COMPARISON_NOTICE = 'Compare Formats works on outputs up to 2,048 px on the long edge. Choose a smaller size to compare.';
 const EXPORT_PRESET_NONE = '__none__';
 /** The preset an export opens on when nothing has been exported on this device yet. */
 const EXPORT_OPENING_PRESET_ID = 'web';
@@ -455,10 +457,12 @@ export function ExportDialog({
     exportMetadata.author ?? '', exportMetadata.copyright ?? '', exportMetadata.description ?? '',
   ]);
   const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, exportQuality, deepColor, previewOptionsKey]);
-  const byteLimitPreviewBytes = sourceCurrent && !avifExportBlocked && !deepColor
+  const byteLimitPreviewMeasured = sourceCurrent && !avifExportBlocked && !deepColor
     && displayedPreview.status === 'ready' && displayedPreview.measuredEncodingKey === comparisonEncodingKey
-    && displayedPreview.scope === exportScope && displayedPreview.sourceGeneration === review?.generation
-    ? displayedPreview.byteSize : null;
+    && displayedPreview.scope === exportScope && displayedPreview.sourceGeneration === review?.generation;
+  // A large output is measured from sample tiles only; that estimate is checked against the limit, labelled as one.
+  const byteLimitPreviewEstimated = byteLimitPreviewMeasured && displayedPreview.byteSize === null && displayedRegionEstimate !== null;
+  const byteLimitPreviewBytes = !byteLimitPreviewMeasured ? null : displayedPreview.byteSize ?? displayedRegionEstimate;
   useLayoutEffect(() => {
     const commit = open && visit.active ? { encodingKey: comparisonEncodingKey, visit } : null;
     comparisonCommitRef.current = commit;
@@ -885,7 +889,11 @@ export function ExportDialog({
     let readSize: Pick<ExportPreviewState, 'scope' | 'sourceGeneration' | 'sourceWidth' | 'sourceHeight'> | null = null;
     const previewController = new AbortController();
     const maxSourceEdge = Math.max(documentWidth ?? 0, documentHeight ?? 0);
-    const sampledDocument = exportScope === 'document' && maxSourceEdge > EXPORT_PREVIEW_DETAIL_THRESHOLD;
+    // Sample tiles stand in only when the written file itself is large: a 1600 px export of a 6000 px
+    // photo is encoded at its real size, so its bytes are exact and Compare Formats can hold it.
+    const targetEncodedSize = exportEncodedSize(documentWidth ?? 0, documentHeight ?? 0, previewOptions);
+    const sampledDocument = exportScope === 'document' && maxSourceEdge > EXPORT_PREVIEW_DETAIL_THRESHOLD
+      && Math.max(targetEncodedSize.width, targetEncodedSize.height) > EXPORT_PREVIEW_DETAIL_THRESHOLD;
     const canEncodePixels = readExportPreviewPixels && isBrowserDisplayableExportFormat(exportFormat)
       && !deepColor && estimateEligibility.eligible && typeof Worker !== 'undefined';
     const captureMaxEdge = estimateEligibility.eligible && !(sampledDocument && canEncodePixels)
@@ -984,6 +992,9 @@ export function ExportDialog({
               sampleObjectUrlRef.current = sampleUrl;
               setSamplePreview(sampleUrl);
               setPreview({ ...INITIAL_EXPORT_PREVIEW_STATE, status: 'ready', dataUrl: wholeImage.dataUrl,
+                // The estimate was measured for these settings; byteSize stays null because it is not the file.
+                measuredEncodingKey: comparisonEncodingKey,
+                comparisonNotice: { encodingKey: comparisonEncodingKey, text: EXPORT_SAMPLED_COMPARISON_NOTICE },
                 documentId, documentRevision, sourceGeneration: review.generation, scope: exportScope,
                 sourceWidth: sample.width, sourceHeight: sample.height,
                 measurementNote: EXPORT_FLOW_COPY.regionEstimate });
@@ -2147,7 +2158,8 @@ export function ExportDialog({
                 </ExportOptionsDisclosure>
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.batchOptions}>
                 <ExportByteLimitPanel draft={byteLimitDraft} onDraftChange={setByteLimitDraft}
-                  maxBytes={byteLimit.maxBytes} error={byteLimit.error} previewBytes={byteLimitPreviewBytes} disabled={exporting} />
+                  maxBytes={byteLimit.maxBytes} error={byteLimit.error} previewBytes={byteLimitPreviewBytes}
+                  previewEstimated={byteLimitPreviewEstimated} disabled={exporting} />
 
                 <ExportWidthSetOwner context={widthSetContext} getCurrent={() => widthSetCommitRef.current} onApply={applyWidthSet}>
                   {(widthSetLauncher) => <ExportQueuePanel {...queuePanel} error={null} showDimensions={false} widthSetLauncher={widthSetLauncher} />}
@@ -2327,6 +2339,9 @@ export function ExportDialog({
                     ref={primaryActionRef}
                     aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
                     className={`${DIALOG_SUBMIT_BUTTON_CLASS} inline-flex items-center gap-1.5`}
+                    // Marks the button Enter in a size field submits through, as in the app's other dialogs;
+                    // Done is not a submit, so Enter there never starts a second export.
+                    data-dialog-form-submit={settledComplete ? undefined : ''}
                     disabled={!settledComplete && primaryDisabledReason !== null}
                     {...sizeGuard.press}
                     onClick={(event) => {

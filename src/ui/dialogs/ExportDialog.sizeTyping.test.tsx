@@ -229,6 +229,53 @@ describe('typing an export size', () => {
   });
 });
 
+describe('Enter in a size field', () => {
+  const longEdge = () => screen.getAllByRole<HTMLInputElement>('spinbutton', { name: EXPORT_FLOW_COPY.longEdge })[0]!;
+
+  it('exports from the field the dialog opens in', async () => {
+    const { onSubmit, user } = openSquare();
+    expect(document.activeElement).toBe(longEdge());
+    await user.keyboard('{Enter}');
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('takes the typed size and exports it', async () => {
+    const { onSubmit, user } = openSquare();
+    await user.clear(squareField());
+    await user.type(squareField(), '1500{Enter}');
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(savedSquare(onSubmit)).toBe(1500);
+  });
+
+  it('shows the limit on the first Enter and exports it only on the next', async () => {
+    const { onSubmit, user } = openSquare();
+    await user.clear(squareField());
+    await user.type(squareField(), '21500{Enter}');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(squareField().value).toBe(String(MAX_EXPORT_SQUARE_EDGE));
+    expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.square, 21_500, MAX_EXPORT_SQUARE_EDGE, 'px'))).toBeTruthy();
+    await user.keyboard('{Enter}');
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(savedSquare(onSubmit)).toBe(MAX_EXPORT_SQUARE_EDGE);
+  });
+
+  it('puts an emptied field back and does not export', async () => {
+    const { onSubmit, user } = openSquare();
+    await user.clear(squareField());
+    await user.keyboard('{Enter}');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(squareField().value).toBe('2000');
+  });
+
+  it('takes a typed long edge on Enter', async () => {
+    const { onSubmit, user } = openSquare();
+    await user.clear(longEdge());
+    await user.type(longEdge(), '600{Enter}');
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 600 });
+  });
+});
+
 describe('arithmetic in the square size', () => {
   it('saves the sum of a typed expression and prints px outside the value', async () => {
     const { onSubmit, user } = openSquare();
