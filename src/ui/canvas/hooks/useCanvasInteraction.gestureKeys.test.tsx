@@ -15,10 +15,12 @@ import {
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
 // draft, a Text tool placement drag, and a Move tool drag.
 
-function Canvas({ beginInlineTextPlacement, compositor = null, guides = false }: {
+function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, rulers = guides, showToast = vi.fn() }: {
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
   readonly guides?: boolean;
+  readonly rulers?: boolean;
+  readonly showToast?: CanvasInteractionPorts['showToast'];
 }) {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
@@ -29,8 +31,8 @@ function Canvas({ beginInlineTextPlacement, compositor = null, guides = false }:
     document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
-    showRulers: guides, showGuides: guides, snapToGuides: false,
-    openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor,
+    showRulers: rulers, showGuides: guides, snapToGuides: false,
+    openImageInDocumentTab: async () => undefined, showToast, setCursor: editor.setCursor,
     beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
     beginInlineTextPlacement,
     inlineTextEdit: null, showZoomReadout: vi.fn(), setViewport: editor.setViewport,
@@ -367,5 +369,38 @@ describe('Guide drags', () => {
     pointer(canvas, 'pointerup', [150, 170]);
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history).toBe(history);
+  });
+});
+
+describe('Cmd/Ctrl+V on the canvas', () => {
+  function paste(data: { files?: File[]; text?: string }) {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    const files = data.files ?? [];
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        files,
+        items: files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })),
+        getData: () => data.text ?? '',
+      },
+    });
+    act(() => { document.body.dispatchEvent(event); });
+  }
+
+  it('says so in plain words when the clipboard holds no image', () => {
+    const showToast = vi.fn();
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Paste'));
+    useEditorStore.setState({ activeTool: 'move', hubOpen: false });
+    render(<Canvas showToast={showToast} />);
+    paste({ text: 'just some words' });
+    expect(showToast).toHaveBeenCalledWith('Clipboard does not contain an image.', 'info');
+  });
+
+  it('opens a pasted image without the notice', () => {
+    const showToast = vi.fn();
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Paste'));
+    useEditorStore.setState({ activeTool: 'move', hubOpen: false });
+    render(<Canvas showToast={showToast} />);
+    paste({ files: [new File([new Uint8Array(4)], 'shot.png', { type: 'image/png' })] });
+    expect(showToast).not.toHaveBeenCalled();
   });
 });
