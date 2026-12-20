@@ -327,7 +327,7 @@ import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
-import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
+import { AUTOMATION_PANEL_COMMAND_EVENT, clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
@@ -2156,8 +2156,11 @@ describe('every mask gesture has a command', () => {
 
   it('enables the mask operations and keeps destination, selection and empty clipboard commands unavailable', () => {
     const rows = maskRows(true);
-    for (const id of ['mask-selection-add', 'mask-selection-subtract', 'mask-selection-intersect', 'mask-copy', 'mask-feather', 'mask-density', 'invert-mask', 'show-mask-alone', 'toggle-layer-mask']) {
+    for (const id of ['mask-selection-add', 'mask-copy', 'mask-feather', 'mask-density', 'invert-mask', 'show-mask-alone', 'toggle-layer-mask']) {
       expect(rows.find(row => row.commandId === 'editor.layer.' + id)?.disabled, id).toBe(false);
+    }
+    for (const id of ['mask-selection-subtract', 'mask-selection-intersect', 'mask-refine-selection']) {
+      expect(rows.find(row => row.commandId === 'editor.layer.' + id)?.disabledReason, id).toBe(MASK_COMMAND_COPY.noSelection);
     }
     expect(rows.find(row => row.commandId === 'editor.layer.mask-copy-to-layer')?.disabledReason).toBe(MASK_COMMAND_COPY.noDestination);
     expect(rows.find(row => row.commandId === 'editor.layer.mask-refine-selection')?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
@@ -2486,5 +2489,190 @@ describe('Review Recovery Checkpoints in File menu and Command Search', () => {
     expect(reviewEntry()).toMatchObject({ enabled: false, disabledReason: RECOVERY_NONE_WAITING });
     expect(capturedMenu('File').find((item) => item.commandId === 'editor.file.review-recovery-checkpoints'))
       .toMatchObject({ disabled: true, disabledReason: RECOVERY_NONE_WAITING });
+  });
+});
+
+describe('enabled rows that cannot work are disabled with a reason', () => {
+  function renderLayer(patch: Partial<Layer>, selection: ReturnType<typeof createSelectionFromMask> | null = null) {
+    const previous = useEditorStore.getState();
+    const layer = { ...createRasterLayer({ height: 4, id: 'target', name: 'Target', width: 4 }), ...patch };
+    useEditorStore.setState({
+      document: { ...createDocument({ activeLayerId: layer.id, height: 4, layers: [layer], name: 'Truth', width: 4 }), selection },
+      experienceMode: 'pro',
+      hubOpen: false,
+    });
+    render(<MenuBar />);
+    return () => useEditorStore.setState(previous, true);
+  }
+
+  it.each([
+    ['text', { text: createTextContent(4, 4) }],
+    ['shape', { vector: {} as NonNullable<Layer['vector']> }],
+  ] as const)('disables Replace Contents on a %s layer and says to rasterize it', (_kind, patch) => {
+    const restore = renderLayer(patch);
+    try {
+      const row = capturedMenu('File').find(item => item.label === 'Replace Contents…');
+      expect(row?.disabled).toBe(true);
+      expect(row?.disabledReason).toBe('Rasterize the text or shape layer before replacing its contents');
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps Replace Contents enabled on a plain unlocked raster layer', () => {
+    const restore = renderLayer({});
+    try {
+      expect(capturedMenu('File').find(item => item.label === 'Replace Contents…')?.disabled).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  it('disables Subtract and Intersect Mask without a selection, keeping Mask to Selection and Add', () => {
+    const restore = renderLayer({ hasMask: true });
+    try {
+      const masks = capturedMenu('Layer').find(item => item.label === 'Masks')!.children!;
+      const row = (label: string) => masks.find(item => item.label === label);
+      expect(row('Mask to Selection')?.disabled).toBe(false);
+      expect(row(MASK_COMMAND_COPY.add)?.disabled).toBe(false);
+      for (const label of [MASK_COMMAND_COPY.subtract, MASK_COMMAND_COPY.intersect]) {
+        expect(row(label)?.disabled).toBe(true);
+        expect(row(label)?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
+      }
+    } finally {
+      restore();
+    }
+  });
+
+  it('enables Subtract and Intersect Mask once there is a selection', () => {
+    const restore = renderLayer({ hasMask: true }, createSelectionFromMask(4, 4, new Float32Array(16).fill(1)));
+    try {
+      const masks = capturedMenu('Layer').find(item => item.label === 'Masks')!.children!;
+      expect(masks.find(item => item.label === MASK_COMMAND_COPY.subtract)?.disabled).toBe(false);
+      expect(masks.find(item => item.label === MASK_COMMAND_COPY.intersect)?.disabled).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  it('disables text style presets in the palette on a locked text layer', async () => {
+    const restore = renderLayer({ locked: true, text: createTextContent(4, 4) });
+    try {
+      await userEvent.setup().keyboard('{Meta>}k{/Meta}');
+      await screen.findByRole('textbox', { name: 'Command palette search' });
+      const presets = searchCommands.current.filter(command => command.id.startsWith('preset:type:'));
+      expect(presets.length).toBeGreaterThan(0);
+      expect(presets.every(command => !command.enabled && Boolean(command.disabledReason))).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe('Reset Workspace is enabled exactly when the layout differs from the default', () => {
+  function renderDefaultWorkspace() {
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Layout'), experienceMode: 'pro', hubOpen: false });
+    act(() => useEditorStore.getState().resetWorkspace());
+    render(<MenuBar />);
+    return () => { cleanup(); localStorage.clear(); useEditorStore.setState(previous, true); };
+  }
+  function windowRow(label: string): TestDropdownItem | undefined {
+    const walk = (items: readonly TestDropdownItem[]): TestDropdownItem | undefined => {
+      for (const item of items) {
+        const found = item.label === label ? item : item.children ? walk(item.children) : undefined;
+        if (found) return found;
+      }
+      return undefined;
+    };
+    return walk(capturedMenu('Window'));
+  }
+
+  it('syncs the menu after a reset collapses an open Automation panel', () => {
+    const restore = renderDefaultWorkspace();
+    try {
+      expect(windowRow('Reset Workspace')?.disabled).toBe(true);
+      act(() => persistAutomationPanelCollapsed(false));
+      expect(windowRow('Reset Workspace')?.disabled).toBe(false);
+      expect(windowRow('Automation Panel')?.checked).toBe(true);
+      act(() => useEditorStore.getState().resetWorkspace());
+      expect(windowRow('Reset Workspace')?.disabled).toBe(true);
+      expect(windowRow('Automation Panel')?.checked).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  it('enables Reset Workspace for hidden annotations and a saved panel split, and resets them', () => {
+    const restore = renderDefaultWorkspace();
+    try {
+      act(() => useEditorStore.getState().toggleAnnotations());
+      expect(windowRow('Reset Workspace')?.disabled).toBe(false);
+      act(() => useEditorStore.getState().toggleAnnotations());
+      expect(windowRow('Reset Workspace')?.disabled).toBe(true);
+
+      act(() => persistProPanelDockSplitPercent(30));
+      expect(windowRow('Reset Workspace')?.disabled).toBe(false);
+      act(() => clearProPanelDockSplitPercent());
+      expect(windowRow('Reset Workspace')?.disabled).toBe(true);
+
+      act(() => { persistProPanelDockSplitPercent(30); useEditorStore.getState().toggleAnnotations(); });
+      act(() => useEditorStore.getState().resetWorkspace());
+      expect(useEditorStore.getState().showAnnotations).toBe(true);
+      expect(windowRow('Reset Workspace')?.disabled).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe('Window ▸ Panels checks a panel only while it is visible', () => {
+  function renderPanels(collapsed: Partial<Record<'history' | 'color', boolean>>, showPanels = true) {
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({
+      collapsedPanels: { ...useEditorStore.getState().collapsedPanels, ...collapsed },
+      document: createBlankDocument(16, 8, 'Panels'),
+      experienceMode: 'pro',
+      hubOpen: false,
+      showPanels,
+    });
+    render(<MenuBar />);
+    const history = () => capturedMenu('Window').find(item => item.label === 'Panels')!.children!.find(item => item.label === 'History Panel')!;
+    return { history, restore: () => { cleanup(); localStorage.clear(); useEditorStore.setState(previous, true); } };
+  }
+
+  it('leaves History unchecked while it is folded under Color, and choosing it shows History', () => {
+    const { history, restore } = renderPanels({ history: false, color: false });
+    try {
+      expect(history().checked).toBe(false);
+      act(() => { history().onSelect?.(); });
+      expect(useEditorStore.getState().collapsedPanels).toMatchObject({ history: false, color: true });
+      expect(history().checked).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('checks an open History beside a closed Color, and choosing it closes History', () => {
+    const { history, restore } = renderPanels({ history: false, color: true });
+    try {
+      expect(history().checked).toBe(true);
+      act(() => { history().onSelect?.(); });
+      expect(useEditorStore.getState().collapsedPanels.history).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('leaves an open panel unchecked while the dock is hidden, and choosing it shows the dock', () => {
+    const { history, restore } = renderPanels({ history: false, color: true }, false);
+    try {
+      expect(history().checked).toBe(false);
+      act(() => { history().onSelect?.(); });
+      expect(useEditorStore.getState().showPanels).toBe(true);
+      expect(useEditorStore.getState().collapsedPanels.history).toBe(false);
+    } finally {
+      restore();
+    }
   });
 });
