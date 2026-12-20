@@ -205,7 +205,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: resetLayerTransform resets offset to (0,0) without compensating an unlinked mask (layerPlacementSlice.ts:183)',
     () => {
       const shifted: Layer = {
