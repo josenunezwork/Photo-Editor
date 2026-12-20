@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
+import type {
+  CompositeReadbackWitnessV1,
+  LayerResourceResidencyWitnessV1,
+  ReadbackPixels,
+} from '@/engine/Compositor';
+import { createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import {
   SelectionSourceCache,
@@ -24,7 +29,7 @@ function solidBuffer(
 }
 
 describe('SelectionSourceCache stale in-flight readback defect', () => {
-  it.fails(
+  it(
     'readLayerAsync should not return pre-mutation pixels to a second caller after the in-flight witness is invalidated',
     async () => {
       const layer = createRasterLayer({ name: 'Photo', width: 4, height: 4 });
@@ -62,6 +67,43 @@ describe('SelectionSourceCache stale in-flight readback defect', () => {
       });
       resolvers[0]!(solidBuffer(4, 4, [10, 0, 0, 255]));
       resolvers[1]?.(solidBuffer(4, 4, [200, 0, 0, 255]));
+
+      await firstPromise;
+      const secondResult = await secondPromise;
+      expect(secondResult?.pixels.data[0]).toBe(200);
+    },
+  );
+
+  it(
+    'readCompositeAsync should not return pre-mutation pixels to a second caller after the in-flight witness is invalidated',
+    async () => {
+      const doc = createBlankDocument(4, 4, 'Composite');
+      let revision = 1;
+      const resolvers: Array<(pixels: ReadbackPixels | null) => void> = [];
+
+      const compositor: SelectionReadbackCompositor = {
+        readLayerPixelsSrgb: () => null,
+        readCompositePixelsSrgb: () => solidBuffer(4, 4, [revision * 10, 0, 0, 255]),
+        readCompositePixelsSrgbAsync: () => new Promise<ReadbackPixels | null>((resolve) => {
+          resolvers.push(resolve);
+        }),
+        captureCompositeReadbackWitness: () => ({
+          generation: revision,
+        } as unknown as CompositeReadbackWitnessV1),
+        compositeReadbackWitnessMatches: (witness) =>
+          (witness as unknown as { generation: number }).generation === revision,
+      };
+
+      const cache = new SelectionSourceCache();
+      const firstPromise = cache.readCompositeAsync(compositor, doc);
+      revision = 2;
+      const secondPromise = cache.readCompositeAsync(compositor, doc);
+
+      await vi.waitFor(() => {
+        expect(resolvers).toHaveLength(2);
+      });
+      resolvers[0]!(solidBuffer(4, 4, [10, 0, 0, 255]));
+      resolvers[1]!(solidBuffer(4, 4, [200, 0, 0, 255]));
 
       await firstPromise;
       const secondResult = await secondPromise;

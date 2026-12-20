@@ -157,7 +157,7 @@ afterEach(() => {
 });
 
 describe('Canvas selection interaction defects', () => {
-  it.fails(
+  it(
     'pointercancel during a marquee drag should clear marqueeGestureRef so Space on focused toolbar buttons is not hijacked forever',
     () => {
       const { canvas } = mountEditor('marquee');
@@ -187,7 +187,7 @@ describe('Canvas selection interaction defects', () => {
     },
   );
 
-  it.fails(
+  it(
     'freehand lasso with collinear zero-area path inside the canvas should not push a History entry or install a bounds-less selection husk',
     () => {
       const { canvas } = mountEditor('lasso');
@@ -204,7 +204,7 @@ describe('Canvas selection interaction defects', () => {
     },
   );
 
-  it.fails(
+  it(
     'polygon lasso committed with collinear zero-area vertices inside the canvas should not push a History entry or install a bounds-less selection husk',
     () => {
       const { canvas } = mountEditor('lasso');

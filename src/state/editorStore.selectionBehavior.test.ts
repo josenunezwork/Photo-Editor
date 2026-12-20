@@ -110,7 +110,7 @@ afterEach(() => {
 });
 
 describe('real selection defects', () => {
-  it.fails(
+  it(
     'cropping the document completely away from the active selection should clear document.selection to null instead of leaving a bounds-less husk',
     () => {
       const base = makeDoc(32, 24);
@@ -124,7 +124,7 @@ describe('real selection defects', () => {
     },
   );
 
-  it.fails(
+  it(
     'normalizeSavedSelectionName should not split a UTF-16 surrogate pair at the 64-code-unit cap',
     () => {
       const nameWithEmojiAtBoundary = `${'a'.repeat(63)}😀`;
