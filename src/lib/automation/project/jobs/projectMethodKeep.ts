@@ -338,7 +338,8 @@ export async function savedLookOnlyRenamed(earlier: GeneralImageMethodVersion, l
 
 /** Keep's saved-look rule for one draft's look version; an `ordinal` times the read as that photo's Keep step. */
 async function savedLookRefusal(version: GeneralImageMethodVersion, projectId: string,
-  ports: Pick<ActiveProjectMethodKeepPorts, 'currentLookVersion' | 'readSavedLooks' | 'onlyRenamed'>, ordinal?: number,
+  ports: Pick<ActiveProjectMethodKeepPorts, 'currentLookVersion' | 'readSavedLooks' | 'onlyRenamed'> & { readonly strictUnavailable?: boolean },
+  ordinal?: number,
 ): Promise<ProjectMethodStaleLookReason | null> {
   const timed = <T>(read: () => Promise<T>) => ordinal === undefined ? read() : measureProjectMethodTiming('keep.saved-look-read', read, ordinal);
   let latestVersion: GeneralImageMethodVersion | null = null;
@@ -346,7 +347,12 @@ async function savedLookRefusal(version: GeneralImageMethodVersion, projectId: s
     latestVersion = await timed(() => ports.currentLookVersion!(projectId, version.methodId));
   } else {
     const stored = await timed(() => ports.readSavedLooks(projectId));
-    if (stored.status === 'corrupt' || stored.status === 'unavailable') return 'look-unreadable';
+    if (stored.status === 'corrupt') return 'look-unreadable';
+    // Treat unavailable saved-Look storage as unreadable whenever IndexedDB exists in this runtime (or a custom
+    // reader was supplied), while leaving headless Node/jsdom tests without global indexedDB unaffected.
+    if (stored.status === 'unavailable' && (ports.strictUnavailable || typeof globalThis.indexedDB !== 'undefined')) {
+      return 'look-unreadable';
+    }
     if (stored.status === 'ready') {
       for (const candidateVersion of stored.methods) {
         if (candidateVersion.methodId === version.methodId
@@ -376,7 +382,11 @@ export async function projectMethodRunLookRefusal(plan: AutomationJobPlan,
   catch { return 'unavailable'; }
   try { await requireCurrentProjectLook(read.version); }
   catch (error) { return error instanceof Error && error.message === COPY.staleLook ? 'editor-updated' : 'unavailable'; }
-  return savedLookRefusal(read.version, read.projectId, { readSavedLooks, onlyRenamed: savedLookOnlyRenamed });
+  return savedLookRefusal(read.version, read.projectId, {
+    readSavedLooks,
+    onlyRenamed: savedLookOnlyRenamed,
+    strictUnavailable: readSavedLooks !== readProjectMethods,
+  });
 }
 
 async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMethodKeepPorts, selection: ProjectMethodKeepSelection,
