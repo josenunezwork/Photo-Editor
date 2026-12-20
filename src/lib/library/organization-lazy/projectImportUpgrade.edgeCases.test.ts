@@ -113,7 +113,7 @@ describe('project import upgrade — real defects exposed by edge cases', () => 
   // `normalizePhotoUpgradeStem` rejects every filename without an ASCII `[a-z0-9]` character
   // (`if (stem.length < 2 || !/[a-z0-9]/u.test(stem)) return null`), so non-Latin Unicode product
   // names (Japanese, Cyrillic, Korean, Greek, Arabic) can never match for import upgrade.
-  it.fails('matches non-Latin Unicode product filenames for import upgrade', async () => {
+  it('matches non-Latin Unicode product filenames for import upgrade', async () => {
     expect(normalizePhotoUpgradeStem('商品正面.jpg')).toBe('商品正面');
     expect(normalizePhotoUpgradeStem('фотография.png')).toBe('фотография');
     expect(normalizePhotoUpgradeStem('사진.webp')).toBe('사진');
