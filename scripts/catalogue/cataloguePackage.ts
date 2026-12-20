@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { link, lstat, open, readdir, realpath, unlink } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
 import { isRecord } from '@/lib/guards';
@@ -306,25 +305,6 @@ async function ensureSubdirectories(root: string, relativePath: string): Promise
   }
 }
 
-async function writeExclusiveFile(targetPath: string, bytes: Uint8Array): Promise<void> {
-  const temp = join(dirname(targetPath), `.catalogue-package-${randomUUID()}.tmp`);
-  const handle = await open(temp, 'wx', 0o600);
-  let closed = false;
-  try {
-    await handle.writeFile(bytes);
-    await handle.sync();
-    await handle.close();
-    closed = true;
-    // Hard link publishes complete bytes atomically and refuses any existing file.
-    await link(temp, targetPath);
-  } finally {
-    if (!closed) await handle.close();
-    await unlink(temp).catch(error => {
-      if (!missing(error)) throw error;
-    });
-  }
-}
-
 async function readVerifiedOutput(item: PlannedOutput): Promise<Buffer> {
   const bytes = await batchRead(item.absolute, MAX_OUTPUT_BYTES);
   if (hash(bytes) !== item.sha256) {
@@ -572,7 +552,8 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     if (!inside(destRoot, targetPath) || targetPath === destRoot) {
       throw new Error(`Unsafe package target path: ${item.name}`);
     }
-    await writeExclusiveFile(targetPath, bytes);
+    // Exclusive temp + hard link + readback: publishes complete bytes and refuses any existing file.
+    await writeVerifiedMethodArchive(targetPath, new Blob([Uint8Array.from(bytes)]));
     totalBytes += bytes.byteLength;
     if (item.kind === 'image') {
       byRoute[item.route]++;
