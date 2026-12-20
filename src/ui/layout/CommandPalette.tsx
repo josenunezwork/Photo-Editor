@@ -402,9 +402,9 @@ export function CommandPalette({
     }
     setAskDraftFailure(null);
 
-    // The synthetic agent-offer row is query-specific, so it never enters the
-    // recent-commands MRU; every real command records exactly as before.
-    if (command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID) {
+    // The synthetic agent-offer row is query-specific, and Command Palette itself
+    // never enters Recent (matching MenuBar.tsx); every other real command records as before.
+    if (command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID && command.id !== 'editor.edit.command-palette') {
       const nextRecentCommandIds = recentCommandsWith(recentCommandIds, command.id);
 
       setRecentCommandIds(nextRecentCommandIds);

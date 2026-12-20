@@ -135,7 +135,7 @@ describe('CommandPalette state left behind after Ask failure or cancel', () => {
 });
 
 describe('CommandPalette execution and recent-command hygiene', () => {
-  it.fails(
+  it(
     'does not pollute Recent commands when running Command Palette from inside Command Palette (CommandPalette.tsx:407 vs MenuBar.tsx:4493)',
     () => {
       // Defect: MenuBar.tsx:4493 deliberately skips persisting 'editor.edit.command-palette'
