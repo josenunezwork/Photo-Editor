@@ -7690,13 +7690,10 @@ export function CanvasView() {
         // frame the busy overlay needs to paint and let the ~250ms yield strand the snapshot: the
         // full-layer fallback below rewrites EVERY texel from it, so a stroke painted during the
         // yield would be silently discarded under a success toast and a clean history entry.
-        const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer);
-        if (!sourcePixels) {
-          const reason = 'Could not read the active layer.';
-          showToast(reason, 'error');
-          noOpReason = reason;
-          return;
-        }
+        // Only the selection and its surround are read; a perspective layer cannot be read by
+        // region, so it is read whole and the fill crops it.
+        const layerSize = layerSourceSize(liveLayer);
+        const sourcePixels = (rect: RectShape) => compositor.readLayerRegionPixelsSrgb(liveLayer, rect) ?? compositor.readLayerPixelsSrgb(liveLayer);
         const prepared = engine.prepareSelectionFill(liveLayer, sourcePixels, selection, kind);
         if ('skip' in prepared) {
           showToast(prepared.skip.message, prepared.skip.tone);
@@ -7720,7 +7717,7 @@ export function CanvasView() {
           showToast(noOpReason, filled.kind === 'failed' ? 'error' : 'info');
           return;
         }
-        const result = engine.applySelectionFill(prepared, sourcePixels, filled.pixels);
+        const result = engine.applySelectionFill(prepared, filled.pixels);
 
         const backupId = createId('fill-backup');
         const isolation = options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined;
@@ -7732,21 +7729,33 @@ export function CanvasView() {
           layer.id,
           'layer',
           backupId,
-          sourcePixels.width,
-          sourcePixels.height,
+          layerSize.w,
+          layerSize.h,
           result.rect,
-          imagePixelsRegion(result.output, sourcePixels.width, result.rect),
+          result.output,
           1,
           true,
         ) === true;
 
         if (!regionUploaded) {
-          compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, result.output);
+          // Rare: no region upload, so the whole layer is read once more and rewritten.
+          const whole = compositor.readLayerPixelsSrgb(liveLayer);
+          if (!whole || whole.width !== layerSize.w || whole.height !== layerSize.h) {
+            resourceBridge.disposeBackup(backupId);
+            noOpReason = 'Could not read the active layer.';
+            showToast(noOpReason, 'error');
+            return;
+          }
+          const rowBytes = result.rect.w * 4;
+          for (let y = 0; y < result.rect.h; y += 1) {
+            whole.data.set(result.output.subarray(y * rowBytes, (y + 1) * rowBytes), ((result.rect.y + y) * layerSize.w + result.rect.x) * 4);
+          }
+          compositor.uploadPixelsToLayer(layer.id, layerSize.w, layerSize.h, whole.data);
         }
 
         dirtyRef.current = true;
         const plan = regionUploaded
-          ? planLayerTileHistory(layer.id, backupId, result.rect, sourcePixels.width, sourcePixels.height)
+          ? planLayerTileHistory(layer.id, backupId, result.rect, layerSize.w, layerSize.h)
           : ({ status: 'unavailable' } as const);
 
         let witness: DocumentCommitWitness | null;
@@ -7763,7 +7772,7 @@ export function CanvasView() {
             () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
             () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
             [finalId, backupId],
-            fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
+            fullLayerHistoryBytes(layerSize.w, layerSize.h),
             isolation,
           );
         }
