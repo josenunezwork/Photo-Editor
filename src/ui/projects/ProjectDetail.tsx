@@ -1189,7 +1189,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   useProjectGridUndo({
     covered: versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(),
-    onSelectAllShown: () => selection.selectShown(visibleDocuments),
+    onSelectAllShown: () => { if (!working) selection.selectShown(visibleDocuments); },
   });
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });

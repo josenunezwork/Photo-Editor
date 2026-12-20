@@ -15,7 +15,9 @@ interface Ports {
 
 /** Selection checkboxes are inputs too, but hold no text to undo. */
 function ownsTextUndo(target: EventTarget | null): boolean {
-  return isTextEntryTarget(target) && !(target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio'));
+  return (isTextEntryTarget(target) && !(target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio')))
+    || (typeof Element !== 'undefined' && target instanceof Element
+      && target.closest('[role="textbox"], [contenteditable]:not([contenteditable="false"])') !== null);
 }
 
 function overlayOpen(): boolean {

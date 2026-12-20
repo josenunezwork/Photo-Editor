@@ -597,6 +597,7 @@ describe('project grid windowing with 2,000 photos', () => {
           }],
         });
       });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 
       expect(snapshotMock.mock.calls.length).toBe(initialSnapshots);
       expect(storageMock.mock.calls.length).toBe(initialStorage);

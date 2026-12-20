@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -92,6 +92,7 @@ it('skips item reads when a project has no look jobs and settles look states whe
       : doc),
   };
   rerender({ current: ratedProject });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   expect(result.current.get('p-kept')).toBe('kept');
   expect(result.current.get('p-ready')).toBe('ready');
   expect(listItemsSpy).toHaveBeenCalledTimes(1);

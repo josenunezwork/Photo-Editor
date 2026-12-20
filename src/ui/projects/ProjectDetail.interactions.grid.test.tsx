@@ -948,18 +948,27 @@ describe('keyboard selection marks, clear keys, Home/End, and Cmd+A', () => {
       { ...versionedDocument(), id: 'ref-3', title: 'Blue lamp', addedAt: 101 },
     ];
     const shown = project('project-1', docs);
-    useLibraryStore.setState({ projects: [shown] });
+    const rate = vi.fn(async () => ({ status: 'changed' as const, project: shown }));
+    const flag = vi.fn(async () => ({ status: 'changed' as const, project: shown }));
+    const batch = vi.fn(async () => ({ result: { status: 'changed' as const, project: shown }, receipt: null }));
+    useLibraryStore.setState({ projects: [shown], setDocumentRating: rate, setDocumentFlag: flag, setDocumentsMark: batch });
     renderDetail(shown);
 
     const search = screen.getByRole('textbox', { name: PROJECT_PHOTO_QUERY_COPY.titleLabel });
     fireEvent.change(search, { target: { value: 'Red' } });
     expect(document.querySelectorAll('[data-project-photo-target]')).toHaveLength(2);
 
-    // Inside the filter input, Cmd+A is not swallowed so native text Select All keeps working.
+    // Inside the filter input, Cmd+A and single review keys are not swallowed or routed to grid marking.
     search.focus();
     const insideInput = fireEvent.keyDown(search, { key: 'a', metaKey: true });
     expect(insideInput).toBe(true);
     expect(screen.queryByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select })).toBeNull();
+    for (const key of ['p', 'x', 'u', '5', '0', 'Home', 'End']) {
+      expect(fireEvent.keyDown(search, { key })).toBe(true);
+    }
+    expect(rate).not.toHaveBeenCalled();
+    expect(flag).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
 
     // Outside inputs, Cmd+A prevents browser chrome text selection and selects only the 2 shown photos.
     const first = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
@@ -970,6 +979,15 @@ describe('keyboard selection marks, clear keys, Home/End, and Cmd+A', () => {
     expect(within(bar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0))).toBeTruthy();
     expect(document.querySelector('[data-project-photo-target="ref-1"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelector('[data-project-photo-target="ref-2"]')?.getAttribute('aria-pressed')).toBe('true');
+
+    // Even with a multi-photo selection active, typing review keys inside a text field never marks photos.
+    search.focus();
+    for (const key of ['p', 'x', 'u', '5', '0']) {
+      expect(fireEvent.keyDown(search, { key })).toBe(true);
+    }
+    expect(rate).not.toHaveBeenCalled();
+    expect(flag).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
   });
 });
 

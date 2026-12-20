@@ -80,11 +80,16 @@ describe('direct grid review keys', () => {
     useLibraryStore.setState({ projects: [cleared], setDocumentRating: rate, setDocumentFlag: flag });
     const hook = renderHook(() => useProjectGridMetadata('a', () => ({ current: () => true, finish })));
     act(() => hook.result.current.rate('photo', null));
-    await waitFor(() => expect(hook.result.current.status).toEqual({ error: false, message: COPY.metadataSaved }));
+    await waitFor(() => {
+      expect(hook.result.current.status).toEqual({ error: false, message: COPY.metadataSaved });
+      expect(finish).toHaveBeenCalledTimes(1);
+    });
     expect(rate).toHaveBeenCalledWith('a', 'photo', null);
     act(() => hook.result.current.flag('photo', null));
-    await waitFor(() => expect(flag).toHaveBeenCalledWith('a', 'photo', null));
-    expect(hook.result.current.status).toEqual({ error: false, message: COPY.metadataSaved });
-    expect(finish).toHaveBeenCalledTimes(2);
+    await waitFor(() => {
+      expect(flag).toHaveBeenCalledWith('a', 'photo', null);
+      expect(hook.result.current.status).toEqual({ error: false, message: COPY.metadataSaved });
+      expect(finish).toHaveBeenCalledTimes(2);
+    });
   });
 });
