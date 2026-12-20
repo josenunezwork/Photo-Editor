@@ -368,8 +368,13 @@ const TILED_DOCUMENT_PREFIX = 'recovery-v2/';
 const TILED_PAYLOAD_KIND = 'tiled-v2';
 const tileStore = new IndexedDbTileStore({ reuseConnection: true });
 const lastSavedDocumentByTab = new Map<string, SavedTabResourceState>();
+const clearGenerationByTab = new Map<string, number>();
 let pendingRecoveryCapture: (RecoveryCaptureIdentity & { tabId: string }) | null = null;
 let recoveryMutationQueue: Promise<void> = Promise.resolve();
+
+function tabClearGeneration(tabId: string): number {
+  return clearGenerationByTab.get(tabId) ?? 0;
+}
 
 interface RecoverySavepoint {
   readonly document: Document;
@@ -671,14 +676,22 @@ export async function saveRecoverySession(archive: Uint8Array, meta: SessionReco
 export async function saveTiledRecoverySession(
   options: SaveTiledRecoverySessionOptions,
 ): Promise<TiledRecoverySaveResult> {
+  const clearGeneration = tabClearGeneration(options.tabId);
   let result = await runTiledRecoverySave(options);
   // Another window saving at the same moment can clean up pixels stored here before this checkpoint names them. The
   // next autosave comes only with the next edit, so store them again now.
   for (let attempt = 0; result === 'resources-collected' && attempt < RECOVERY_COLLECTED_RETRIES; attempt++) {
+    if (tabClearGeneration(options.tabId) !== clearGeneration) {
+      result = emptySaveResult('superseded');
+      break;
+    }
     result = await runTiledRecoverySave(options);
   }
   if (result === 'resources-collected') result = emptySaveResult('failed');
-  reportAutosaveOutcome(options.tabId, result.status, options.document.name, result.requiredBytes);
+  // A tab cleared while this write was in flight is already clean or closed; a late failure must not linger.
+  if (tabClearGeneration(options.tabId) === clearGeneration) {
+    reportAutosaveOutcome(options.tabId, result.status, options.document.name, result.requiredBytes);
+  }
   return result;
 }
 
@@ -2068,6 +2081,7 @@ export async function cleanupRecoveryCheckpoint(
       if (!witness && initialSession?.checkpointId) {
         witness = { checkpointId: initialSession.checkpointId, tabId, tileDocumentId };
       }
+      if (admit && !admit()) return { outcome: 'superseded', witness };
       let cleared = false;
       try {
         if (witness) {
@@ -2089,12 +2103,14 @@ export async function cleanupRecoveryCheckpoint(
         return { outcome: 'failed', witness: null };
       }
       if (tiledRemains) return { outcome: witness && !cleared ? 'superseded' : 'failed', witness: witness && !cleared ? witness : null };
-      // The tiled checkpoint is gone, so its live protection state must not
-      // linger merely because a separately retained compatibility archive needs
-      // an explicit recovery-dialog decision.
-      lastSavedDocumentByTab.delete(tabId);
-      forgetAutosaveTab(tabId);
-      releaseRecoverySessionOwnerLock(tabId);
+      if (!admit || admit()) {
+        // The tiled checkpoint is gone, so its live protection state must not
+        // linger merely because a separately retained compatibility archive needs
+        // an explicit recovery-dialog decision.
+        lastSavedDocumentByTab.delete(tabId);
+        forgetAutosaveTab(tabId);
+        releaseRecoverySessionOwnerLock(tabId);
+      }
       if (legacyRetained || (!cleared && initialSession)) return { outcome: 'failed', witness: null };
       if (!cleared && !initialSession) return { outcome: 'superseded', witness: null };
       return { outcome: 'cleared', witness: null };
@@ -2115,6 +2131,7 @@ export async function cleanupRecoveryCheckpoint(
  * result (recovery must never block the editing flow); it must still be knowable.
  */
 export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
+  clearGenerationByTab.set(tabId, tabClearGeneration(tabId) + 1);
   // A clean or closed tab has nothing left to protect, so its last checkpoint
   // outcome stops describing anything the user needs to see.
   forgetAutosaveTab(tabId);
@@ -2135,6 +2152,8 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
         deleteWithOneRetry(() => runStore('readwrite', (store) => store.delete(tabId))),
         deleteWithOneRetry(() => tileStore.deleteDocument(recoveryTileDocumentId(tabId))),
       ]);
+      // Release again after the queued delete in case an in-flight save committed and took the lock ahead of us.
+      releaseRecoverySessionOwnerLock(tabId);
       return legacyCleared && tilesCleared;
     });
   } catch {

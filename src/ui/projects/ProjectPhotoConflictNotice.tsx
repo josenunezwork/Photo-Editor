@@ -73,7 +73,12 @@ export async function reloadLatest(actions: CanvasActions, project: LibraryProje
   if (readTab() === source) await actions.closeDocumentTab(sourceTabId);
   const tabs = useDocumentTabsStore.getState();
   if (tabs.tabs.some(tab => tab.id === sourceTabId)) {
-    if (tabs.activeTabId === latestTabId && useEditorStore.getState().document === latest) {
+    // Closing a dirty source tab can switch focus back to sourceTabId while leaving latestTabId parked.
+    const latestTab = tabs.tabs.find(tab => tab.id === latestTabId);
+    const latestTabDocument = tabs.activeTabId === latestTabId
+      ? useEditorStore.getState().document
+      : latestTab?.session?.document;
+    if (latestTab && latestTabDocument === latest) {
       await actions.closeDocumentTab(latestTabId);
     }
     return false;
