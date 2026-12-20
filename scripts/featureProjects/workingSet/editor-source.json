@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "98692b257f1b06e4432b278a939af6bdadab741e",
-  "editorRevision": "98692b257f1b06e4432b278a939af6bdadab741e",
+  "qualifiedBase": "4dc25143bbb2e861713647250f7a65b0779205a7",
+  "editorRevision": "4dc25143bbb2e861713647250f7a65b0779205a7",
   "files": [
     {
       "path": "index.html",
@@ -10641,8 +10641,8 @@
     },
     {
       "path": "src/lib/platform/sessionRecovery.ts",
-      "sha256": "6d118603a1e99913ec94e882c0d7380d5a5dcee1b53af964c63329158f8f838d",
-      "bytes": 130742
+      "sha256": "4efefcf4e41b583c2234270096149e7c731cf1292c4f49c8eac509798c156ae6",
+      "bytes": 132809
     },
     {
       "path": "src/lib/platform/storageFullCopy.ts",
@@ -16241,8 +16241,8 @@
     },
     {
       "path": "src/ui/canvas/recoveryCheckpointWriter.ts",
-      "sha256": "e87bb50ac7ce964b8d5f992128ee09c52fe260e2162e8893551014881ca7729b",
-      "bytes": 6038
+      "sha256": "a8cf12e96a84cc7af053aa18ede1918bf54f522b26edbf7e2db9469bc276683d",
+      "bytes": 6493
     },
     {
       "path": "src/ui/canvas/recoveryDeferredCleanup.ts",
