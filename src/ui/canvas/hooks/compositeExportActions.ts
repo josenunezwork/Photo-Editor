@@ -10,7 +10,7 @@ import {
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpSizeRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
@@ -95,7 +95,7 @@ async function createBoundedReviewedExportPreview(
 }
 
 function normalizeExportFileName(name: string, format: ExportRequest['format']): string {
-  return canonicalExportFileName(sanitizeFileName(name.trim().replace(/\.(?:png|jpe?g|webp|avif|tiff?)$/i, '')), format);
+  return canonicalExportFileName(sanitizeFileName(stripExportExtension(name)), format);
 }
 
 export function createCompositeExportActions(ports: CompositeExportPorts): Omit<CompositeExportActions, 'deepColorExportAvailable' | 'discardPreparedExport' | 'readExportPreviewPixels' | 'exportComposite' | 'quickExportPng'> {
