@@ -3583,12 +3583,20 @@ export class Compositor {
 
   uploadMaskData(layerId: string, width: number, height: number, data: Float32Array): Texture {
     this.materializeLazyBackupsForSource(layerId, 'mask');
-    return this.resources.uploadMaskData(layerId, width, height, data);
+    const texture = this.resources.uploadMaskData(layerId, width, height, data);
+    // Advance sourceRevision and invalidate so processed-mask and selfMask effect caches
+    // refresh even when maskProperties stay identical (e.g. mask paste or its Undo).
+    this.bumpLayerSourceRevision(layerId);
+    this.invalidate();
+    return texture;
   }
 
   uploadMaskDataTopDown(layerId: string, width: number, height: number, data: Float32Array): Texture {
     this.materializeLazyBackupsForSource(layerId, 'mask');
-    return this.resources.uploadMaskDataTopDown(layerId, width, height, data);
+    const texture = this.resources.uploadMaskDataTopDown(layerId, width, height, data);
+    this.bumpLayerSourceRevision(layerId);
+    this.invalidate();
+    return texture;
   }
 
   invalidateEffectCache(nodeId: string): void {
@@ -5930,8 +5938,6 @@ export class Compositor {
       this.deleteMaskResource(layer.id);
       throw new Error('The mask could not be put back on the graphics card.');
     }
-    this.bumpLayerSourceRevision(layer.id);
-    this.invalidate();
   }
 
   async readMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {
