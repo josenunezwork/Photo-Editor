@@ -234,10 +234,13 @@ function factsNow(
   return groupEngineFactsAsShown({ plan: { projectId: was.projectId, jobId: was.jobId, words: was.words }, members, engineCost });
 }
 
-/** A member's engine draft still waiting for the person to open and keep it (excludes kept, skipped, undone and failed). */
+/**
+ * A member's result still waiting for the person to open and keep it. Skipped photos and undone engine drafts count as
+ * not kept: undoing an engine Keep disposes the engine draft, so there is nothing left to keep.
+ */
 function waitingToKeepTile(tile: AskSetTileView | undefined): tile is AskSetTileView {
-  if (!tile || tile.skipped) return false;
-  return tile.status === 'ready' || (tile.status === 'needs-engine' && tile.engineDraft === true);
+  if (!tile || tile.skipped || tile.status === 'kept' || tile.status === 'error' || tile.status === 'undone') return false;
+  return tile.status === 'ready' || tile.engineDraft === true;
 }
 
 /**

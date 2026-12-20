@@ -347,7 +347,7 @@ describe('catalogueStage and catalogueStatusCounts: kept so far and all settled'
     expect(catalogueStage({ ...base, photoCount: 7, waiting: { ...ready, readyCount: 3 }, needYou: 1, keptCount: 3 }))
       .toMatchObject({ stage: 'ready', headline: '3 ready · 1 needs you', secondary: '3 kept so far' });
     expect(catalogueStage({ ...base, photoCount: 9, waiting: checks, needYou: 3, keptCount: 6 }))
-      .toMatchObject({ stage: 'checking', headline: '3 need you', secondary: '6 kept so far' });
+      .toMatchObject({ stage: 'checking', headline: '3 need you', secondary: '6 photos kept, not exported yet' });
     expect(catalogueStage({ ...base, photoCount: 13, waiting: ready, run: { ready: 8, held: 3, stopping: false, measured: 5 }, needYou: 3, keptCount: 2 }))
       .toMatchObject({ stage: 'ready', headline: '8 drafts · 5 measured at full size · 3 need you', secondary: '2 kept so far' });
   });
@@ -371,29 +371,13 @@ describe('catalogueStage and catalogueStatusCounts: kept so far and all settled'
       .toMatchObject({ stage: 'settled', headline: '3 photos kept, not exported yet' });
   });
 
-  it('derives kept and leftAsTheyWere from resolved states, Fix kinds, versions, hasRun, and leftAloneIds', () => {
-    const photos = [
-      { id: 'k', hasEarlierVersion: true },
-      { id: 'fa', hasEarlierVersion: true },
-      { id: 'fh', hasEarlierVersion: false },
-      { id: 'fo', hasEarlierVersion: false },
-      { id: 'fl', hasEarlierVersion: false },
-      { id: 'fv', hasEarlierVersion: true },
-      { id: 'fn', hasEarlierVersion: false },
-      { id: 'r', hasEarlierVersion: true },
-      { id: 'c', hasEarlierVersion: true },
-      { id: 'h', hasEarlierVersion: true },
-      { id: 'v', hasEarlierVersion: true },
-      { id: 'la', hasEarlierVersion: true },
-    ];
+  it('derives kept and leftAsTheyWere from resolved states, Fix kinds and leftAloneIds, never from a saved version alone', () => {
     const resolvedStates = new Map([
       ['k', 'kept' as const],
       ['fa', 'fixed' as const],
       ['fh', 'fixed' as const],
       ['fo', 'fixed' as const],
       ['fl', 'fixed' as const],
-      ['fv', 'fixed' as const],
-      ['fn', 'fixed' as const],
       ['r', 'ready' as const],
       ['c', 'needs-check' as const],
       ['h', 'held' as const],
@@ -406,14 +390,7 @@ describe('catalogueStage and catalogueStatusCounts: kept so far and all settled'
       ['fo', 'original' as const],
       ['fl', 'left-out' as const],
     ]);
-    expect(catalogueStatusCounts({ photos, resolvedStates, fixKinds, hasRun: true, leftAloneIds: new Set(['la']) }))
-      .toEqual({ kept: 5, leftAsTheyWere: 3 });
-    // Before any Look run, a manual V2 photo with state 'none' stays out of kept so the project stays in no-look.
-    expect(catalogueStatusCounts({
-      photos: [{ id: 'manual', hasEarlierVersion: true }],
-      resolvedStates: new Map([['manual', 'none']]),
-      fixKinds: new Map(),
-      hasRun: false,
-    })).toEqual({ kept: 0, leftAsTheyWere: 0 });
+    expect(catalogueStatusCounts({ photoIds: [...resolvedStates.keys()], resolvedStates, fixKinds, leftAloneIds: new Set(['la']) }))
+      .toEqual({ kept: 3, leftAsTheyWere: 2 });
   });
 });

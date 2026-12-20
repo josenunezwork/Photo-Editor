@@ -217,7 +217,7 @@ describe('NeedYouRow', () => {
     expect(screen.getAllByTestId(/^tile-/)).toHaveLength(2);
   });
 
-  it('sets the "Opens the first of N in Ask" title on Fix with Ask for multi-photo groups, omits it for groups of one, and lets busyRefusal win while applying', () => {
+  it('sets the "Opens the first of N in Ask" title on Fix with Ask for multi-photo groups, omits it for groups of one and set-aside photos, and lets busyRefusal win while applying', () => {
     const handlers = makeHandlers();
     const { container, rerender } = render(<NeedYouRow held={EIGHT_HELD} {...handlers} />);
 
@@ -233,10 +233,8 @@ describe('NeedYouRow', () => {
     rerender(<NeedYouRow held={EIGHT_HELD} applying {...handlers} />);
     expect(container.querySelector<HTMLButtonElement>('[data-need-you-group="cropped-at-edge"] [data-need-you-action="fix-with-ask"]')!.title).toBe(NEED_YOU_COPY.busyRefusal);
 
+    // The set-aside row's Fix with Ask is not a need-you group: it carries no group title.
     rerender(<NeedYouRow held={[]} setAside={[photo('s1'), photo('s2'), photo('s3')]} onFixSetAsideWithAsk={vi.fn()} {...handlers} />);
-    expect(container.querySelector<HTMLButtonElement>('[data-need-you-action="fix-set-aside-with-ask"]')!.title).toBe('Opens the first of 3 in Ask');
-
-    rerender(<NeedYouRow held={[]} setAside={[photo('s1')]} onFixSetAsideWithAsk={vi.fn()} {...handlers} />);
     expect(container.querySelector<HTMLButtonElement>('[data-need-you-action="fix-set-aside-with-ask"]')!.hasAttribute('title')).toBe(false);
   });
 });

@@ -95,6 +95,7 @@ export const GROUP_ENGINE_COPY = Object.freeze({
   },
   didNotComeBack: (count: number) => `${count.toString()} did not come back.`,
   spent: (money: string) => `${money} spent.`,
+  openFirst: 'Open the First',
   openNext: 'Open the Next',
   stopped: (cause: GroupStopCause, why: GroupApprovalVoid | undefined, notSent: number, stoppedWithEngine = 0): string => {
     switch (cause) {
@@ -106,15 +107,5 @@ export const GROUP_ENGINE_COPY = Object.freeze({
       case 'not-right': return `Stopped.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;
     }
   },
-  cameBack: (count: number, leftToKeep: number = count, kept: number = 0) => {
-    if (leftToKeep > 0) {
-      if (leftToKeep === count) return `${count.toString()} came back. ${openToKeep(count)}`;
-      return `${count.toString()} came back · ${leftToKeep.toString()} of ${count.toString()} left to keep.`;
-    }
-    const notKept = Math.max(0, count - kept);
-    if (notKept > 0) return `${count.toString()} came back · ${kept.toString()} kept · ${notKept.toString()} not kept.`;
-    return count > 1
-      ? `${count.toString()} came back · all ${kept.toString()} kept.`
-      : `${count.toString()} came back · ${kept.toString()} kept.`;
-  },
+  cameBack: (count: number) => `${count.toString()} came back. ${openToKeep(count)}`,
 });

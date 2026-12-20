@@ -57,17 +57,11 @@ const CARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_COPY]: readonly s
   ],
   didNotComeBack: COUNTS.map(GROUP_ENGINE_COPY.didNotComeBack),
   spent: [GROUP_ENGINE_COPY.spent(MONEY)],
+  openFirst: [GROUP_ENGINE_COPY.openFirst],
   openNext: [GROUP_ENGINE_COPY.openNext],
   stopped: CAUSES.flatMap(cause => VOIDS.flatMap(why => COUNTS.flatMap(notSent =>
     COUNTS.map(stoppedWithEngine => GROUP_ENGINE_COPY.stopped(cause, why, notSent, stoppedWithEngine))))),
-  cameBack: [
-    GROUP_ENGINE_COPY.cameBack(3, 3, 0),
-    GROUP_ENGINE_COPY.cameBack(3, 2, 1),
-    GROUP_ENGINE_COPY.cameBack(3, 0, 3),
-    GROUP_ENGINE_COPY.cameBack(3, 0, 1),
-    GROUP_ENGINE_COPY.cameBack(1, 1, 0),
-    GROUP_ENGINE_COPY.cameBack(1, 0, 1),
-  ],
+  cameBack: COUNTS.map(GROUP_ENGINE_COPY.cameBack),
 };
 
 const BOARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_BOARD_COPY]: readonly string[] } = {

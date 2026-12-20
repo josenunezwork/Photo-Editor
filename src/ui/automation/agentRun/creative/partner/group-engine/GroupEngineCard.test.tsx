@@ -492,20 +492,16 @@ describe('GroupEngineCard: stopped', () => {
     expect(screen.getByRole('group', { name: `Stopped: ${what} changed after you said yes. Nothing more was sent.` })).toBeTruthy();
   });
 
-  it('adds what came back, what was spent and Open the Next when some did', () => {
+  it('adds what came back, what was spent and Open the First when some did', () => {
     const { handlers } = mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 3, notSent: 9, spentMicros: 210_000 }));
     expect(screen.getByText('3 came back. Open each to keep it.')).toBeTruthy();
     expect(screen.getByText('$0.21 spent.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open the Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open the First' }));
     expect(handlers.onOpenFirst).toHaveBeenCalledTimes(1);
     cleanup();
     mount(makeView({ phase: 'stopped', stop: { cause: 'person' }, cameBack: 1, notSent: 11 }));
     expect(screen.getByText('1 came back. Open it to keep it.')).toBeTruthy();
     expect(screen.queryByText(/spent/)).toBeNull();
-    cleanup();
-    mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 3, kept: 2, leftToKeep: 0, notKept: 1, notSent: 9 }));
-    expect(screen.getByText('3 came back · 2 kept · 1 not kept.')).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('omits its spent sentence when hideSpent is true so it does not conflict with the set spend line below', () => {
@@ -790,11 +786,11 @@ describe('GroupEngineCard: the keyboard keeps its place', () => {
     ['rest-sending', makeView({ phase: 'rest-sending', cameBack: 3, notSent: 0 })],
     ['done', makeView({ phase: 'done', cameBack: 12, notSent: 0 })],
     ['stopped', makeView({ phase: 'stopped', stop: { cause: 'person' }, cameBack: 2, notSent: 10 })],
-  ])('only a stop or Open the Next can be handed focus, never a button that approves or sends: %s', (_, view) => {
+  ])('only a stop, Open the First or Open the Next can be handed focus, never a button that approves or sends: %s', (_, view) => {
     mount(view);
     const holds = [...document.querySelectorAll('[data-group-engine-hold]')].map(button => button.textContent);
     expect(holds.length).toBeLessThanOrEqual(1);
-    for (const label of holds) expect(['Stop', 'Stop Here', 'Stop the Rest', 'Open the Next']).toContain(label);
+    for (const label of holds) expect(['Stop', 'Stop Here', 'Stop the Rest', 'Open the First', 'Open the Next']).toContain(label);
     for (const button of screen.getAllByRole('button')) {
       if (/^(Try It|Send the Other)/.test(button.textContent)) expect(button.hasAttribute('data-group-engine-hold')).toBe(false);
     }

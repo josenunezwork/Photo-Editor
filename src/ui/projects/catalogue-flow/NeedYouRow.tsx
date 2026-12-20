@@ -386,9 +386,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
               actions={<>
                 {onPutBack ? <Act kind="put-back" label={COPY.putBack} className={SECONDARY_LIFTED} busy={applying} onClick={() => onPutBack(setAside)} /> : null}
                 {onFixSetAsideWithAsk ? (
-                  <Act kind="fix-set-aside-with-ask" label={COPY.fixWithAsk} className={ASK} busy={applying}
-                    title={setAside.length > 1 ? COPY.fixWithAskTitle(setAside.length) : undefined}
-                    onClick={() => onFixSetAsideWithAsk(setAside[0]!)}>
+                  <Act kind="fix-set-aside-with-ask" label={COPY.fixWithAsk} className={ASK} busy={applying} onClick={() => onFixSetAsideWithAsk(setAside[0]!)}>
                     <AskMark size={14} tone="current" className="text-ask" />
                   </Act>
                 ) : null}

@@ -441,7 +441,7 @@ describe('after Keep with photos that need you left', () => {
     mocks.waiting = { label: '2 need a check', destination: { kind: 'review', jobId: 'job-1', section: 'checks' } };
     useAutomationJobsStore.setState({ jobs: [finishedRun([...keptIds, ...heldIds])] });
     await mount(project);
-    await waitFor(() => expect(band()).toContain('2 need you · 10 kept so far'));
+    await waitFor(() => expect(band()).toContain('2 need you · 10 photos kept, not exported yet'));
     expect(band()).not.toContain('need a check');
     expect(document.querySelector('[data-project-detail] [data-catalogue-band-details]')).not.toBeNull();
   });
@@ -458,14 +458,14 @@ describe('the band keeps the kept count while photos need you (re-look medium 3)
     mocks.secondary = checks(2, 'job-0');
     useAutomationJobsStore.setState({ jobs: [finishedRun([...keptIds, ...heldIds])] });
     await mount(project);
-    await waitFor(() => expect(band()).toContain('2 need you · 10 kept so far'));
+    await waitFor(() => expect(band()).toContain('2 need you · 10 photos kept, not exported yet'));
     expect(band()).not.toContain('need a check');
   });
   it('a finished run with nothing ready left: the need-you count and the kept count', async () => {
     await mountBoard(0, 7, new Set(), 34);
     mocks.secondary = { label: '7 need a check', destination: { kind: 'review', jobId: 'job-1', section: 'checks' } };
     act(() => { useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 8 }] }); });
-    await waitFor(() => expect(band()).toContain('7 need you · 34 kept so far'));
+    await waitFor(() => expect(band()).toContain('7 need you · 34 photos kept, not exported yet'));
     expect(band()).not.toContain('need a check');
   });
 });

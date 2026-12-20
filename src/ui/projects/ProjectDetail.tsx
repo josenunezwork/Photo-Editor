@@ -2831,15 +2831,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       lookName: guard?.lookName,
     }, guard));
   };
-  // Derived from the same resolved states, Fix ledger kinds and earlier-version count the tiles render ("Fixed", "V2"),
-  // so the band's kept/settled counts, the tiles and the need-you row can never disagree.
   const statusCounts = useMemo(() => catalogueStatusCounts({
-    photos: project.documents.map(ref => ({ id: ref.id, hasEarlierVersion: earlierVersionCount(ref) > 0 })),
-    resolvedStates: photoResolvedStates,
-    fixKinds: photoFixKinds,
-    hasRun: resultRunJob !== null || waiting?.destination.kind === 'review' || photoLookStates.size > 0,
-    leftAloneIds,
-  }), [project.documents, photoResolvedStates, photoFixKinds, resultRunJob, waiting, photoLookStates.size, leftAloneIds]);
+    photoIds: project.documents.map(ref => ref.id), resolvedStates: photoResolvedStates, fixKinds: photoFixKinds, leftAloneIds,
+  }), [project.documents, photoResolvedStates, photoFixKinds, leftAloneIds]);
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {

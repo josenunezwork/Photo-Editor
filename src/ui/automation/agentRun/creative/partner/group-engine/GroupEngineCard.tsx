@@ -48,9 +48,9 @@ const stagger = (index: number) => ({ '--mo-i': index }) as CSSProperties;
 /** Holds a label's button at the width of `data-reserve`, so Show Names and Hide Names do not move what is beside them. */
 const RESERVE = 'inline-grid after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]';
 /**
- * Marks the one control of a phase that takes focus when the focused button leaves the card. Only a stop or Open the
- * Next may carry it, never a button that approves or sends: a key press meant for the button that just left would
- * land on whatever holds focus next.
+ * Marks the one control of a phase that takes focus when the focused button leaves the card. Only a stop, Open the
+ * First or Open the Next may carry it, never a button that approves or sends: a key press meant for the button that
+ * just left would land on whatever holds focus next.
  */
 const HOLD = { 'data-group-engine-hold': 'true' } as const;
 
@@ -224,6 +224,9 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
   const kept = view.kept ?? 0;
   const leftToKeep = view.leftToKeep ?? Math.max(0, view.cameBack - kept);
   const notKept = view.notKept ?? Math.max(0, (view.phase === 'done' ? view.cameBack + view.failed : view.cameBack) - kept - leftToKeep);
+  const openFirst = view.cameBack > 0
+    ? <div className={ROW}><button type="button" {...HOLD} className={ASK_PRIMARY_CLASS} onClick={onOpenFirst}>{COPY.openFirst}</button></div>
+    : null;
   const openNext = leftToKeep > 0
     ? <div className={ROW}><button type="button" {...HOLD} className={ASK_PRIMARY_CLASS} onClick={onOpenFirst}>{COPY.openNext}</button></div>
     : null;
@@ -305,12 +308,12 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
       return card(<>
         <div className="numeric grid gap-0.5">
           <p id={nameId} role="status">{COPY.stopped(view.stop?.cause ?? 'person', view.stop?.why, view.notSent, view.stoppedWithEngine)}</p>
-          {view.cameBack > 0 ? <p>{COPY.cameBack(view.cameBack, leftToKeep, kept)}</p> : null}
+          {view.cameBack > 0 ? <p>{COPY.cameBack(view.cameBack)}</p> : null}
           {view.failed > 0 && view.stop?.cause !== 'first-failed' && !(view.stop?.cause === 'two-failures' && view.failed === 2)
             ? <p>{COPY.didNotComeBack(view.failed)}</p> : null}
           {spent === null ? null : <p>{COPY.spent(spent)}</p>}
         </div>
-        {openNext}
+        {openFirst}
       </>);
   }
 }

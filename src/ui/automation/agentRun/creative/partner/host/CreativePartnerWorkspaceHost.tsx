@@ -2623,9 +2623,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text)) return false;
     if (parsePhotoTriageRequest(text) !== null || isHoldWhy(text)
       || (hasProjectWorkspace && askProjectExportRequest(text) !== null)
-      || isNonPhotoRequest(text)
-      || askPhotoReuseRequest(text) !== null || isMatchPhotoToOthersRequest(text)) return false;
-    if (askSet.view.open) return false;
+      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text)) return false;
+    const reuse = askPhotoReuseRequest(text);
+    if (reuse === 'all' || reuse === 'others' || reuse === 'next') return false;
+    const reference = readCreativeAssignmentEarlierReferenceV1(text);
+    const ownEarlierKeep = reference?.thisPhoto === true
+      || (reuse === 'previous' && !documentWorkspace.previousLook() && reference?.same === true && readEarlierKeep() !== null);
+    if (ownEarlierKeep) return true;
+    if (reuse === 'previous' || askSet.view.open) return false;
     const effectiveSetCount = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
     if (effectiveSetCount > 0 && readAskSetRequest(text, { hasOpenDocument: true, availableSetCount: effectiveSetCount }) !== null) return false;
     return true;

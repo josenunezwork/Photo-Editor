@@ -113,8 +113,8 @@ export interface CatalogueStageInputs {
   /** Photos kept with a look. */
   readonly withLook: number;
   /**
-   * Total photos kept in this project from the same source the tiles use (Look-kept, fixed by hand/Ask, or saved V2
-   * after a run). Absent: falls back to `withLook`.
+   * Total photos kept in this project from the same source the tiles use (Look-kept, or fixed by hand or with Ask).
+   * Absent: falls back to `withLook`.
    */
   readonly keptCount?: number;
   /**
@@ -180,54 +180,39 @@ export interface CatalogueStageInputs {
   readonly keepLabel?: (count: number) => string;
 }
 
-export interface CatalogueStatusPhoto {
-  readonly id: string;
-  readonly hasEarlierVersion: boolean;
-}
-
 export interface CatalogueStatusCounts {
   readonly kept: number;
   readonly leftAsTheyWere: number;
 }
 
 /**
- * Counts kept photos and photos left as they were from the same resolved states, Fix ledger kinds and saved-version
- * flag the grid tiles render ("Kept", "Fixed", "V2"), so the status line, tiles and need-you row never disagree.
- * Photos still ready, needing a check, held, or left alone out of scope are never counted here.
+ * Counts kept photos and photos left as they were from the resolved states and Fix ledger kinds the grid tiles render
+ * ("Kept", "Fixed") and the need-you row is drawn from, so the status line, tiles and need-you row never disagree. A
+ * saved version alone (V2) is not a Keep and is never counted; ready, needs-check, held and left-alone photos are not
+ * counted either.
  */
 export function catalogueStatusCounts({
-  photos,
+  photoIds,
   resolvedStates,
   fixKinds,
-  hasRun,
   leftAloneIds,
 }: {
-  readonly photos: readonly CatalogueStatusPhoto[];
+  readonly photoIds: readonly string[];
   readonly resolvedStates: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
   readonly fixKinds: ReadonlyMap<string, ProjectMethodFixKind>;
-  /** True once a Look run exists on this project; keeps manual V2 edits before any Look in the `no-look` stage. */
-  readonly hasRun: boolean;
   readonly leftAloneIds?: ReadonlySet<string>;
 }): CatalogueStatusCounts {
   let kept = 0;
   let leftAsTheyWere = 0;
-  for (const photo of photos) {
-    if (leftAloneIds?.has(photo.id)) continue;
-    const state = resolvedStates.get(photo.id) ?? 'none';
-    if (state === 'ready' || state === 'needs-check' || state === 'held') continue;
-    if (state === 'kept') {
-      kept += 1;
-      continue;
-    }
-    if (state === 'fixed') {
-      const kind = fixKinds.get(photo.id);
+  for (const id of photoIds) {
+    if (leftAloneIds?.has(id)) continue;
+    const state = resolvedStates.get(id);
+    if (state === 'kept') kept += 1;
+    else if (state === 'fixed') {
+      const kind = fixKinds.get(id);
       if (kind === 'by-hand' || kind === 'ask') kept += 1;
       else if (kind === 'original' || kind === 'left-out') leftAsTheyWere += 1;
-      else if (photo.hasEarlierVersion) kept += 1;
-      else leftAsTheyWere += 1;
-      continue;
     }
-    if (hasRun && photo.hasEarlierVersion) kept += 1;
   }
   return { kept, leftAsTheyWere };
 }
@@ -403,7 +388,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       // results set aside and the photos kept, which a person with checks left must still see.
       const setAside = inputs.setAside ?? 0;
       const note = [(checks ? undefined : secondaryWaiting?.label) ?? left ?? importNote, setAside > 0 ? COPY.setAside(setAside) : null,
-        keptTotal > 0 ? COPY.keptSoFar(keptTotal) : deliveryNote(delivery)].filter(Boolean).join(' · ');
+        keptTotal > 0 ? COPY.settled(keptTotal) : deliveryNote(delivery)].filter(Boolean).join(' · ');
       return result(pinnedChecks > 0 ? 'checking' : waitingStage(waiting), RESULT_GRID_COPY.needYou(pinnedChecks > 0 ? pinnedChecks : inputs.needYou ?? run!.held),
         waitingTone(waiting), primary, note || undefined);
     }
