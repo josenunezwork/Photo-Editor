@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   gateOn: null as string | null,
   holdReason: null as string | null,
+  failOn: null as string | null,
 }));
 
 vi.mock('@/lib/automation/generalImage/projectRoleMethodLibrary', () => ({
@@ -53,6 +54,7 @@ vi.mock('@/lib/automation/generalImage/projectRoleBatch', async (orig) => {
       }
       for (const photoId of ids) {
         if (photoId === state.gateOn && state.gate) await state.gate;
+        if (photoId === state.failOn) throw new Error('read failed');
         signal?.throwIfAborted();
         const held = state.holdReason !== null;
         await visit(
@@ -86,6 +88,7 @@ afterEach(() => {
   state.gate = null;
   state.gateOn = null;
   state.holdReason = null;
+  state.failOn = null;
 });
 
 function makeProject(count: number, id = 'p-large'): LibraryProject {
@@ -277,6 +280,35 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.run }));
     await screen.findByText(COPY.summary(3, 0));
     expect(screen.queryByText(/sample of 300 photos/i)).toBeNull();
+  });
+
+  it('stops at a failure in chunk 2 without running chunk 3, and a fresh re-run uses the identical tone sample', async () => {
+    state.method = makeMockMethod('set-median');
+    state.failOn = 'p-450';
+    render(
+      <ProjectRoleMethods
+        project={makeProject(650)}
+        selectedIds={[]}
+        readSource={() => Promise.reject(new Error('unused'))}
+      />,
+    );
+    chooseSelectOption(await screen.findByRole('combobox'), state.method.program.name);
+    fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+    await screen.findByText(RUN_COPY.recipeStopped(450, 650));
+    // Chunk 3 never ran, and only the 450 photos visited count as checked.
+    expect(state.calls.map(call => call.ids.length)).toEqual([300, 300]);
+    expect(screen.getByText(COPY.summary(450, 0))).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.continueRun(200) })).toBeTruthy();
+    const firstSample = state.calls[0]!.toneSetPhotoIds!;
+
+    // Start Over re-runs every photo once, with the same sample as the first run.
+    state.failOn = null;
+    state.calls = [];
+    fireEvent.click(screen.getByText(COPY.more));
+    fireEvent.click(screen.getByRole('button', { name: COPY.startOver }));
+    await screen.findByText(COPY.summary(650, 0));
+    expect(state.calls.flatMap(call => call.ids)).toEqual(Array.from({ length: 650 }, (_, i) => `p-${i}`));
+    for (const call of state.calls) expect(call.toneSetPhotoIds).toEqual(firstSample);
   });
 
   it('completes a 301-photo set-median run through the real runProjectRoleBatch without throwing on the 300-photo cap', async () => {
