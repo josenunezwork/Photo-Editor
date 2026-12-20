@@ -46,7 +46,8 @@ function lineOffsetX(line: TextEditingLayout['editingLines'][number], text: Text
 }
 
 type Affinity = 'upstream' | 'downstream';
-function positionForOffset(layout: TextEditingLayout, text: TextContent, offset: number, affinity: Affinity): { line: number; x: number; top: number; height: number } {
+type CaretStop = TextEditingLayout['editingLines'][number]['caretStops'][number];
+function positionForOffset(layout: TextEditingLayout, text: TextContent, offset: number, affinity: Affinity): { line: number; x: number; top: number; height: number; stop: CaretStop } {
   const lineIndex = layout.editingLines.findIndex((line, index) => (affinity === 'downstream' && line.start === offset) || (affinity === 'upstream' && line.end === offset) || (line.start < offset && offset < line.end) || index === layout.editingLines.length - 1);
   const line = layout.editingLines[Math.max(0, lineIndex)]!;
   let chosen = line.caretStops[0]!;
@@ -54,7 +55,42 @@ function positionForOffset(layout: TextEditingLayout, text: TextContent, offset:
   // `line.top` / `line.height`, never `index * lineHeight`: paragraph spacing
   // breaks that arithmetic outright, and it was already wrong for a stack whose
   // lines carry different sizes.
-  return { line: Math.max(0, lineIndex), x: lineOffsetX(line, text) + chosen.x, top: line.top, height: line.height };
+  return { line: Math.max(0, lineIndex), x: lineOffsetX(line, text) + chosen.x, top: line.top, height: line.height, stop: chosen };
+}
+
+type CharClass = 'word' | 'space' | 'other';
+function charClass(char: string): CharClass {
+  return /[\p{L}\p{N}\p{M}_]/u.test(char) ? 'word' : /\s/u.test(char) ? 'space' : 'other';
+}
+/** The code point that starts at `index` (forward) or ends at it (backward). */
+function charNear(value: string, index: number, forward: boolean): string {
+  if (forward) return String.fromCodePoint(value.codePointAt(index)!);
+  const unit = value.charCodeAt(index - 1);
+  return String.fromCodePoint(value.codePointAt(unit >= 0xdc00 && unit <= 0xdfff && index >= 2 ? index - 2 : index - 1)!);
+}
+/** Walks while the neighbouring code point matches `accept`; returns the offset reached. */
+function walk(value: string, offset: number, forward: boolean, accept: (char: string) => boolean): number {
+  let index = offset;
+  while (forward ? index < value.length : index > 0) {
+    const char = charNear(value, index, forward);
+    if (!accept(char)) break;
+    index += forward ? char.length : -char.length;
+  }
+  return index;
+}
+/** Option/Ctrl+Arrow: skip separators, then the word, like a desktop text field. */
+function wordBoundary(value: string, offset: number, forward: boolean): number {
+  return walk(value, walk(value, offset, forward, char => charClass(char) !== 'word'), forward, char => charClass(char) === 'word');
+}
+/** Double-click: the run of same-class characters under the pointer. */
+function wordSpan(value: string, offset: number): { start: number; end: number } {
+  if (!value) return { start: 0, end: 0 };
+  const after = offset < value.length ? charNear(value, offset, true) : '\n';
+  const under = after !== '\n' ? after : offset > 0 ? charNear(value, offset, false) : after;
+  if (under === '\n') return { start: offset, end: offset };
+  const kind = charClass(under);
+  const same = (char: string) => char !== '\n' && charClass(char) === kind;
+  return { start: walk(value, offset, false, same), end: walk(value, offset, true, same) };
 }
 
 export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToSource, onLayoutChange, controlsHost, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
@@ -68,7 +104,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   const fitHeight = Math.min(maxHeight, Math.ceil(Math.max(1, ...naturalLayout.editingLines.map(line => line.top + line.height))));
   const overflowing = Boolean(text.boxHeight && layout.editingLines.some(line => line.top + line.height > text.boxHeight! + 0.01 || (text.boxWidth && line.width > text.boxWidth + 0.01)));
   const resizeRef = useRef<{ mode: 'both' | 'width'; pointerId: number; width: number; height: number } | null>(null);
-  const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: 0 });
+  const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: null as number | null });
   const previewRef = useRef<HTMLCanvasElement>(null);
   const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity } | null>(null);
   const visibleLines = layout.editingLines.slice(0, layout.maxLines);
@@ -105,7 +141,8 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     if (node) setSelection((current) => {
       const start = node.selectionStart ?? 0; const end = node.selectionEnd ?? 0;
       const backward = node.selectionDirection === 'backward';
-      return { anchor: backward ? end : start, focus: backward ? start : end, anchorAffinity: current.anchorAffinity, focusAffinity: current.focusAffinity, preferredX: current.preferredX };
+      const focus = backward ? start : end;
+      return { anchor: backward ? end : start, focus, anchorAffinity: current.anchorAffinity, focusAffinity: current.focusAffinity, preferredX: focus === current.focus ? current.preferredX : null };
     });
   }, [inputRef]);
   // Typing or composition can start before the projection mounts.
@@ -129,32 +166,43 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     for (const candidate of line.caretStops) {
       if (Math.abs(target - candidate.x) < Math.abs(target - stop.x)) stop = candidate;
     }
-    return stop;
+    return { stop, line };
   };
   const beginPointerSelection = (event: PointerEvent<HTMLDivElement>) => {
     if (pointerDragRef.current || !event.isPrimary || event.button !== 0 || composing.current) return;
-    const stop = caretStopAt(event);
-    if (!stop) return;
+    const hit = caretStopAt(event);
+    if (!hit) return;
+    const { stop, line } = hit;
     event.preventDefault();
     const node = inputRef.current;
     node?.focus({ preventScroll: true });
-    node?.setSelectionRange(stop.offset, stop.offset);
-    setSelection({ anchor: stop.offset, focus: stop.offset, anchorAffinity: stop.affinity, focusAffinity: stop.affinity, preferredX: stop.x });
-    pointerDragRef.current = { pointerId: event.pointerId, anchor: stop.offset, anchorAffinity: stop.affinity };
+    if (event.detail >= 2 && !event.shiftKey) {
+      // Double-click selects the word under the pointer, triple-click its line.
+      const span = event.detail === 2 ? wordSpan(value, stop.offset) : { start: line.start, end: line.paintEnd };
+      node?.setSelectionRange(span.start, span.end);
+      setSelection({ anchor: span.start, focus: span.end, anchorAffinity: 'downstream', focusAffinity: 'upstream', preferredX: null });
+      return;
+    }
+    // Shift+click extends from the existing anchor; a drag then keeps extending it.
+    const anchor = event.shiftKey ? selection.anchor : stop.offset;
+    const anchorAffinity = event.shiftKey ? selection.anchorAffinity : stop.affinity;
+    node?.setSelectionRange(Math.min(anchor, stop.offset), Math.max(anchor, stop.offset), stop.offset < anchor ? 'backward' : 'forward');
+    setSelection({ anchor, focus: stop.offset, anchorAffinity, focusAffinity: stop.affinity, preferredX: null });
+    pointerDragRef.current = { pointerId: event.pointerId, anchor, anchorAffinity };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
   const extendPointerSelection = (event: PointerEvent<HTMLDivElement>) => {
     const drag = pointerDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId || composing.current) return;
     event.stopPropagation();
-    const stop = caretStopAt(event);
+    const stop = caretStopAt(event)?.stop;
     if (!stop) return;
     inputRef.current?.setSelectionRange(
       Math.min(drag.anchor, stop.offset),
       Math.max(drag.anchor, stop.offset),
       stop.offset < drag.anchor ? 'backward' : 'forward',
     );
-    setSelection({ anchor: drag.anchor, focus: stop.offset, anchorAffinity: drag.anchorAffinity, focusAffinity: stop.affinity, preferredX: stop.x });
+    setSelection({ anchor: drag.anchor, focus: stop.offset, anchorAffinity: drag.anchorAffinity, focusAffinity: stop.affinity, preferredX: null });
   };
   const endPointerSelection = (event: PointerEvent<HTMLDivElement>, updateFocus: boolean) => {
     if (pointerDragRef.current?.pointerId !== event.pointerId) return;
@@ -179,12 +227,13 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   const onArrowKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
-      if (!event.shiftKey && selection.anchor !== selection.focus && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+      const wordJump = horizontal && !event.metaKey && (event.altKey || event.ctrlKey);
+      if (!event.shiftKey && !event.metaKey && !wordJump && selection.anchor !== selection.focus && horizontal) {
         const offset = event.key === 'ArrowLeft' ? Math.min(selection.anchor, selection.focus) : Math.max(selection.anchor, selection.focus);
         const affinity: Affinity = event.key === 'ArrowLeft' ? 'downstream' : 'upstream';
-        const position = positionForOffset(layout, text, offset, affinity);
         inputRef.current?.setSelectionRange(offset, offset);
-        setSelection({ anchor: offset, focus: offset, anchorAffinity: affinity, focusAffinity: affinity, preferredX: position.x });
+        setSelection({ anchor: offset, focus: offset, anchorAffinity: affinity, focusAffinity: affinity, preferredX: null });
         return;
       }
       const current = positionForOffset(layout, text, selection.focus, selection.focusAffinity);
@@ -192,24 +241,36 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
       const stops = line.caretStops;
       const preferredStop = stops.findIndex((stop) => stop.offset === selection.focus && stop.affinity === selection.focusAffinity);
       const stopIndex = Math.max(0, preferredStop < 0 ? stops.findIndex(stop => stop.offset === selection.focus) : preferredStop);
-      let targetLine = current.line; let targetStop = stops[stopIndex]!;
-      if (event.key === 'ArrowLeft') {
+      const lineEndStop = (candidate: typeof line) => candidate.caretStops.find((stop) => stop.offset === candidate.paintEnd && stop.affinity === 'upstream') ?? candidate.caretStops[candidate.caretStops.length - 1]!;
+      let targetStop = stops[stopIndex]!;
+      // Visual X (line placement included), so centred and right-aligned lines keep their column.
+      let preferredX = null as number | null;
+      if (event.metaKey) {
+        // Cmd+Left/Right: visual line start/end; Cmd+Up/Down: text start/end.
+        const lastLine = layout.editingLines[layout.editingLines.length - 1]!;
+        targetStop = event.key === 'ArrowLeft' ? stops[0]! : event.key === 'ArrowRight' ? lineEndStop(line)
+          : event.key === 'ArrowUp' ? layout.editingLines[0]!.caretStops[0]! : lastLine.caretStops[lastLine.caretStops.length - 1]!;
+      } else if (wordJump) {
+        const forward = event.key === 'ArrowRight';
+        targetStop = positionForOffset(layout, text, wordBoundary(value, selection.focus, forward), forward ? 'upstream' : 'downstream').stop;
+      } else if (event.key === 'ArrowLeft') {
         if (selection.focus === line.start && selection.focusAffinity === 'downstream' && current.line > 0) {
-          targetLine = current.line - 1; const previous = layout.editingLines[targetLine]!;
-          targetStop = previous.caretStops.find((stop) => stop.offset === previous.paintEnd && stop.affinity === 'upstream') ?? previous.caretStops[previous.caretStops.length - 1]!;
+          targetStop = lineEndStop(layout.editingLines[current.line - 1]!);
         } else if (stopIndex > 0) targetStop = stops[stopIndex - 1]!;
-        else if (current.line > 0) { targetLine = current.line - 1; const previous = layout.editingLines[targetLine]!; targetStop = previous.caretStops[previous.caretStops.length - 1]!; }
+        else if (current.line > 0) { const previous = layout.editingLines[current.line - 1]!; targetStop = previous.caretStops[previous.caretStops.length - 1]!; }
       } else if (event.key === 'ArrowRight') {
         if (line.paintEnd < line.end && selection.focus >= line.paintEnd && current.line < layout.editingLines.length - 1) {
-          targetLine = current.line + 1; targetStop = layout.editingLines[targetLine]!.caretStops[0]!;
+          targetStop = layout.editingLines[current.line + 1]!.caretStops[0]!;
         } else if (stopIndex < stops.length - 1) targetStop = stops[stopIndex + 1]!;
-        else if (current.line < layout.editingLines.length - 1) { targetLine = current.line + 1; targetStop = layout.editingLines[targetLine]!.caretStops[0]!; }
+        else if (current.line < layout.editingLines.length - 1) targetStop = layout.editingLines[current.line + 1]!.caretStops[0]!;
       } else {
-        targetLine = Math.max(0, Math.min(layout.editingLines.length - 1, current.line + (event.key === 'ArrowUp' ? -1 : 1)));
-        const desired = selection.preferredX || (current.x - lineOffsetX(line, text));
-        targetStop = layout.editingLines[targetLine]!.caretStops.reduce((best, candidate) => Math.abs(candidate.x - desired) < Math.abs(best.x - desired) ? candidate : best);
+        const target = layout.editingLines[Math.max(0, Math.min(layout.editingLines.length - 1, current.line + (event.key === 'ArrowUp' ? -1 : 1)))]!;
+        const desired = selection.preferredX ?? current.x;
+        const visualX = (candidate: CaretStop) => lineOffsetX(target, text) + candidate.x;
+        targetStop = target.caretStops.reduce((best, candidate) => Math.abs(visualX(candidate) - desired) < Math.abs(visualX(best) - desired) ? candidate : best);
+        preferredX = desired;
       }
-      const next = { anchor: event.shiftKey ? selection.anchor : targetStop.offset, focus: targetStop.offset, anchorAffinity: event.shiftKey ? selection.anchorAffinity : targetStop.affinity, focusAffinity: targetStop.affinity, preferredX: event.key === 'ArrowUp' || event.key === 'ArrowDown' ? selection.preferredX || (current.x - lineOffsetX(line, text)) : targetStop.x };
+      const next = { anchor: event.shiftKey ? selection.anchor : targetStop.offset, focus: targetStop.offset, anchorAffinity: event.shiftKey ? selection.anchorAffinity : targetStop.affinity, focusAffinity: targetStop.affinity, preferredX };
       inputRef.current?.setSelectionRange(Math.min(next.anchor, next.focus), Math.max(next.anchor, next.focus), next.focus < next.anchor ? 'backward' : 'forward');
       setSelection(next);
     }

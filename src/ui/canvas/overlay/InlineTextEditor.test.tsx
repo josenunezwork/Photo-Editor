@@ -30,8 +30,8 @@ function InlineTextEditor({ ariaLabel, inputRef, onCancel, onChange, onCommit, .
   </InlineTextInput>;
 }
 
-function pointer(editor: HTMLElement, type: 'pointercancel' | 'pointerdown' | 'pointermove' | 'pointerup', x: number, pointerId = 7, isPrimary = true) {
-  const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 5 });
+function pointer(editor: HTMLElement, type: 'pointercancel' | 'pointerdown' | 'pointermove' | 'pointerup', x: number, pointerId = 7, isPrimary = true, init: MouseEventInit = {}) {
+  const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 5, ...init });
   Object.defineProperties(event, {
     isPrimary: { value: isPrimary },
     pointerId: { value: pointerId },
@@ -203,6 +203,94 @@ describe('InlineTextEditor deferred mount', () => {
       // A press on the third glyph's leading edge (source x = clickSource) puts the caret at offset 2.
       pointer(editor, 'pointerdown', clickSource * 2);
       expect([inputRef.current!.selectionStart, inputRef.current!.selectionEnd]).toEqual([2, 2]);
+    } finally { getContext.mockRestore(); }
+  });
+
+  function renderKeyboardEditor(content: string, align: 'left' | 'center' | 'right' = 'left') {
+    const inputRef = createRef<HTMLTextAreaElement>();
+    // Fallback measurer: 12 px per glyph at 20 px.
+    render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef}
+      onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+      text={{ align, bold: false, color: '#fff', content, fontFamily: 'Arial', fontSize: 20,
+        italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value={content} zoom={1} />);
+    const input = inputRef.current!;
+    const place = (offset: number) => { input.setSelectionRange(offset, offset); fireEvent.select(input); };
+    const range = () => [input.selectionStart, input.selectionEnd];
+    return { input, place, range };
+  }
+
+  it('jumps by word with Option or Ctrl+Arrow and extends with Shift', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      const { input, place, range } = renderKeyboardEditor('hello world test');
+      place(16);
+      fireEvent.keyDown(input, { key: 'ArrowLeft', altKey: true });
+      expect(range()).toEqual([12, 12]);
+      fireEvent.keyDown(input, { key: 'ArrowLeft', altKey: true, shiftKey: true });
+      expect(range()).toEqual([6, 12]);
+      expect(input.selectionDirection).toBe('backward');
+      fireEvent.keyDown(input, { key: 'ArrowLeft', ctrlKey: true });
+      expect(range()).toEqual([0, 0]);
+      fireEvent.keyDown(input, { key: 'ArrowRight', ctrlKey: true });
+      expect(range()).toEqual([5, 5]);
+      fireEvent.keyDown(input, { key: 'ArrowRight', altKey: true });
+      expect(range()).toEqual([11, 11]);
+    } finally { getContext.mockRestore(); }
+  });
+
+  it('jumps to line start and end with Cmd+Left/Right and to text start and end with Cmd+Up/Down', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      const { input, place, range } = renderKeyboardEditor('Wide headline\nHi');
+      place(5);
+      fireEvent.keyDown(input, { key: 'ArrowRight', metaKey: true });
+      expect(range()).toEqual([13, 13]);
+      fireEvent.keyDown(input, { key: 'ArrowLeft', metaKey: true });
+      expect(range()).toEqual([0, 0]);
+      fireEvent.keyDown(input, { key: 'ArrowDown', metaKey: true, shiftKey: true });
+      expect(range()).toEqual([0, 16]);
+      fireEvent.keyDown(input, { key: 'ArrowDown', metaKey: true });
+      expect(range()).toEqual([16, 16]);
+      fireEvent.keyDown(input, { key: 'ArrowUp', metaKey: true });
+      expect(range()).toEqual([0, 0]);
+    } finally { getContext.mockRestore(); }
+  });
+
+  it.each([
+    // Line 1 is 156 px and line 2 24 px wide; the caret keeps its on-screen column, not its column inside the line.
+    { align: 'center' as const, from: 4, to: 14 },
+    { align: 'right' as const, from: 11, to: 14 },
+    { align: 'left' as const, from: 1, to: 15 },
+  ])('keeps the visual column moving Up and Down through $align-aligned lines', ({ align, from, to }) => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      const { input, place, range } = renderKeyboardEditor('Wide headline\nHi', align);
+      place(from);
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      expect(range()).toEqual([to, to]);
+      fireEvent.keyDown(input, { key: 'ArrowUp' });
+      expect(range()).toEqual([from, from]);
+    } finally { getContext.mockRestore(); }
+  });
+
+  it('selects the word on double-click, the line on triple-click and extends on Shift+click', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      const { input, range } = renderKeyboardEditor('hello world test');
+      const editor = document.querySelector<HTMLElement>('[data-inline-text-editor="true"]')!;
+      pointer(editor, 'pointerdown', 96, 7, true, { detail: 2 });
+      pointer(editor, 'pointerup', 96, 7, true, { detail: 2 });
+      expect(range()).toEqual([6, 11]);
+      pointer(editor, 'pointerdown', 96, 7, true, { detail: 3 });
+      pointer(editor, 'pointerup', 96, 7, true, { detail: 3 });
+      expect(range()).toEqual([0, 16]);
+      pointer(editor, 'pointerdown', 24, 7, true, { detail: 1 });
+      pointer(editor, 'pointerup', 24, 7, true, { detail: 1 });
+      expect(range()).toEqual([2, 2]);
+      pointer(editor, 'pointerdown', 96, 7, true, { detail: 1, shiftKey: true });
+      pointer(editor, 'pointerup', 96, 7, true, { detail: 1, shiftKey: true });
+      expect(range()).toEqual([2, 8]);
+      expect(input.selectionDirection).toBe('forward');
     } finally { getContext.mockRestore(); }
   });
 
