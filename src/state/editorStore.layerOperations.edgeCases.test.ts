@@ -340,6 +340,21 @@ describe('layer model & store defects exposed by behaviour tests', () => {
       expect(after.hasMask).toBe(false);
       expect(after.maskProperties).toBeUndefined();
       expect(after.maskLinked).toBe(true);
+
+      // Undo brings the removed mask's settings back exactly.
+      state().undo();
+      const restored = layerById(a.id)!;
+      expect(restored.hasMask).toBe(true);
+      expect(restored.maskLinked).toBe(false);
+      expect(restored.maskProperties).toEqual({ feather: 14, density: 0.4, inverted: true, offset: { x: -8, y: -4 } });
+
+      // Redo, then a later Add Mask starts clean.
+      state().redo();
+      state().addLayerMask('white');
+      const added = layerById(a.id)!;
+      expect(added.hasMask).toBe(true);
+      expect(added.maskProperties).toBeUndefined();
+      expect(added.maskLinked).toBe(true);
     },
   );
 
