@@ -4,6 +4,7 @@
  * Mounts only whole grid rows intersecting the scroll viewport plus overscan so large catalogues
  * (300–500+ photos) avoid mounting hundreds of card shells while keeping CSS grid columns aligned
  * via top/bottom padding on the `<ul>`. Zero-height viewports (jsdom tests) stay unwindowed.
+ * Need a check and the project page's Need-you line reuse the same math and the DOM helpers at the end.
  */
 
 /** Sections with this many rows or fewer mount directly without windowing. */
@@ -159,4 +160,58 @@ export function reviewRowScrollTarget(
   if (block === 'center') return Math.max(0, Math.round((rowTop + rowBottom - insetTop - viewportHeight) / 2));
   if (block === 'start' || rowTop < visibleTop) return Math.max(0, Math.round(rowTop - insetTop));
   return Math.max(0, Math.round(rowBottom - viewportHeight));
+}
+
+// ── Shared DOM helpers for windowed lists outside Review (Need a check, the project page's Need-you line) ──
+
+const windowResizeWatches = new Map<Element, Set<(entry: ResizeObserverEntry) => void>>();
+let sharedWindowResizeObserver: ResizeObserver | null = null;
+
+/** One ResizeObserver shared by every watch; released when the last watch ends. */
+export function observeReviewWindowResize(
+  element: Element,
+  onResize: (entry: ResizeObserverEntry) => void,
+  options?: ResizeObserverOptions,
+): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => undefined;
+  sharedWindowResizeObserver ??= new ResizeObserver(entries => {
+    for (const entry of entries) {
+      const listeners = windowResizeWatches.get(entry.target);
+      if (!listeners) continue;
+      for (const listener of [...listeners]) listener(entry);
+    }
+  });
+  let listeners = windowResizeWatches.get(element);
+  if (!listeners) {
+    listeners = new Set();
+    windowResizeWatches.set(element, listeners);
+    sharedWindowResizeObserver.observe(element, options);
+  }
+  listeners.add(onResize);
+  return () => {
+    const current = windowResizeWatches.get(element);
+    if (!current) return;
+    current.delete(onResize);
+    if (current.size === 0) {
+      windowResizeWatches.delete(element);
+      sharedWindowResizeObserver?.unobserve?.(element);
+      if (windowResizeWatches.size === 0) {
+        sharedWindowResizeObserver?.disconnect();
+        sharedWindowResizeObserver = null;
+      }
+    }
+  };
+}
+
+/** The nearest ancestor (or the element itself) that scrolls vertically, else the document root. */
+export function findReviewWindowScrollHost(start: HTMLElement | null): HTMLElement | null {
+  let scrollHost: HTMLElement | null = start;
+  while (scrollHost?.parentElement && !/(auto|scroll)/u.test(getComputedStyle(scrollHost).overflowY)) {
+    scrollHost = scrollHost.parentElement;
+  }
+  return scrollHost;
+}
+
+export function isReviewWindowDocumentHost(element: HTMLElement): boolean {
+  return element === document.documentElement || element === document.body;
 }

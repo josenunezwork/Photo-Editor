@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
@@ -341,6 +341,43 @@ describe('ProjectMethodNeedCheckGroups windowing, group collapse, and drafts LRU
         const lastCard = scrollHost.querySelector<HTMLElement>(`[data-project-method-result="${lastId}"]`);
         expect(lastCard).not.toBeNull();
         expect(document.activeElement).toBe(lastCard);
+      });
+    } finally {
+      restoreGeometry();
+    }
+  });
+
+  it('lets Review reveal a check card that sits in a folded large group', async () => {
+    const scrollHost = createSizedScrollHost(1120, 760);
+    const restoreGeometry = installGridGeometry(scrollHost, 1088, 760);
+    try {
+      const total = REVIEW_WINDOW_THRESHOLD + 2 + REVIEW_WINDOW_THRESHOLD + 2;
+      const rows: ProjectMethodResultRow[] = [
+        ...makeRows(0, REVIEW_WINDOW_THRESHOLD + 2, { failures: ['source-enlargement-required'] }),
+        ...makeRows(REVIEW_WINDOW_THRESHOLD + 2, REVIEW_WINDOW_THRESHOLD + 2, { failures: ['not-separated'], subjectRoute: 'busy-scene' }),
+      ];
+      let reveal: ((documentRefId: string) => boolean) | null = null;
+      render(
+        <ProjectMethodNeedCheckGroups
+          busy={false}
+          connected={false}
+          jobId="job-reveal"
+          project={makeProject(total)}
+          registerReveal={next => { reveal = next; }}
+          rows={rows}
+          terminal
+        />,
+        { container: scrollHost },
+      );
+      const target = `p${total - 3}`;
+      const folded = scrollHost.querySelectorAll<HTMLDetailsElement>('[data-project-method-check-group]')[1]!;
+      expect(folded.open).toBe(false);
+      expect(scrollHost.querySelector(`[data-project-method-result="${target}"]`)).toBeNull();
+      expect(reveal!('not-a-check')).toBe(false);
+      act(() => { expect(reveal!(target)).toBe(true); });
+      await waitFor(() => {
+        expect(folded.open).toBe(true);
+        expect(document.activeElement).toBe(scrollHost.querySelector(`[data-project-method-result="${target}"]`));
       });
     } finally {
       restoreGeometry();

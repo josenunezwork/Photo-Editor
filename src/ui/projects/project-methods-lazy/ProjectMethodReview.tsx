@@ -1000,6 +1000,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     if (reveal) revealPreparedRegistry.current.set(state, reveal);
     else revealPreparedRegistry.current.delete(state);
   }, []);
+  // Need a check windows large groups and folds later ones, so a check card may not be in the page: it reveals its own.
+  const revealCheckRef = useRef<((refId: string) => boolean) | null>(null);
+  const registerCheckReveal = useCallback((reveal: ((refId: string) => boolean) | null) => { revealCheckRef.current = reveal; }, []);
   const revealPreparedCard = useCallback((refId: string, focus: boolean): boolean => {
     for (const reveal of revealPreparedRegistry.current.values()) {
       if (reveal(refId, focus)) return true;
@@ -1257,6 +1260,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           Array.from(card.querySelectorAll<HTMLButtonElement>('button[data-project-method-point-cutout]')).find(button => !button.disabled)?.focus({ preventScroll: true });
           return;
         }
+        if (revealCheckRef.current?.(focusRefId)) return;
       } else if (initialSection === 'ready' && (focusAfterRefId || focusRefId)) {
         const readyRows = rows.filter(row => row.state === 'changed');
         if (readyRows.length > 0) {
@@ -2082,7 +2086,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const card = Array.from(reviewBody.current?.querySelectorAll<HTMLElement>('[data-project-method-result]') ?? [])
       .find(element => element.dataset.projectMethodResult === firstNotKeptRef);
     if (card) focusProjectMethodResultCard(card);
-    else if (firstNotKeptRef) revealPreparedCard(firstNotKeptRef, true);
+    else if (firstNotKeptRef && !revealCheckRef.current?.(firstNotKeptRef)) revealPreparedCard(firstNotKeptRef, true);
   };
   const showBulkKeepSummary = keepSummary && (keepSummary.kept < keepSummary.requested || kept < preparedCount);
   const keepStatus = singleKeepFailure
@@ -2738,6 +2742,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onTurnOffStep={onTurnOffStep}
         parameters={proofParameters}
         project={project}
+        registerReveal={registerCheckReveal}
         resolvedId="method-review-resolved"
         rows={allChecks}
         scanMarginMarks={scanReviewMarginMarks}
@@ -2906,7 +2911,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           const card = Array.from(reviewBody.current?.querySelectorAll<HTMLElement>('[data-project-method-result]') ?? [])
             .find(element => element.dataset.projectMethodResult === refId);
           if (card?.isConnected) return card;
-          if (revealPreparedCard(refId, true)) return null;
+          if (revealCheckRef.current?.(refId) || revealPreparedCard(refId, true)) return null;
         }
         return inspectorOpener.current?.isConnected ? inspectorOpener.current : document.getElementById('method-review-prepared');
       };

@@ -10,6 +10,9 @@ import { ProjectHoldGlyph, ProjectLineGlyph } from '@/ui/projects/projectHoldGly
 import {
   buildReviewWindowLayout,
   computeReviewWindowRange,
+  findReviewWindowScrollHost,
+  isReviewWindowDocumentHost,
+  observeReviewWindowResize,
   REVIEW_CARD_GAP,
   REVIEW_STOREFRONT_ESTIMATED_HEIGHT,
   REVIEW_WINDOW_THRESHOLD,
@@ -64,53 +67,6 @@ const TILE_ROW = 'flex flex-wrap items-start gap-3';
 /** A line's 12 px glyph and its 6 px gap: what sits under a line starts under its words, not under its glyph. */
 const UNDER_WORDS = 'pl-[18px]';
 
-// Shared ResizeObserver across NeedYouRow's windowed tile list; released when the last watch unmounts.
-const needYouResizeWatches = new Map<Element, Set<(entry: ResizeObserverEntry) => void>>();
-let sharedNeedYouResizeObserver: ResizeObserver | null = null;
-
-function observeNeedYouResize(element: Element, onResize: (entry: ResizeObserverEntry) => void): () => void {
-  if (typeof ResizeObserver === 'undefined') return () => undefined;
-  sharedNeedYouResizeObserver ??= new ResizeObserver(entries => {
-    for (const entry of entries) {
-      const listeners = needYouResizeWatches.get(entry.target);
-      if (!listeners) continue;
-      for (const listener of [...listeners]) listener(entry);
-    }
-  });
-  let listeners = needYouResizeWatches.get(element);
-  if (!listeners) {
-    listeners = new Set();
-    needYouResizeWatches.set(element, listeners);
-    sharedNeedYouResizeObserver.observe(element);
-  }
-  listeners.add(onResize);
-  return () => {
-    const current = needYouResizeWatches.get(element);
-    if (!current) return;
-    current.delete(onResize);
-    if (current.size === 0) {
-      needYouResizeWatches.delete(element);
-      sharedNeedYouResizeObserver?.unobserve?.(element);
-      if (needYouResizeWatches.size === 0) {
-        sharedNeedYouResizeObserver?.disconnect();
-        sharedNeedYouResizeObserver = null;
-      }
-    }
-  };
-}
-
-function findNeedYouScrollHost(start: HTMLElement | null): HTMLElement | null {
-  let scrollHost: HTMLElement | null = start;
-  while (scrollHost?.parentElement && !/(auto|scroll)/u.test(getComputedStyle(scrollHost).overflowY)) {
-    scrollHost = scrollHost.parentElement;
-  }
-  return scrollHost;
-}
-
-function isNeedYouDocumentScrollHost(element: HTMLElement): boolean {
-  return element === document.documentElement || element === document.body;
-}
-
 type NeedYouWindowViewportState = 'unmeasured' | 'unwindowed' | ReviewWindowViewport;
 
 function NeedYouTileList<T extends NeedYouPhotoRef>({
@@ -152,12 +108,12 @@ function NeedYouTileList<T extends NeedYouPhotoRef>({
   const readViewport = useCallback((): ReviewWindowViewport | null => {
     const host = hostRef.current;
     if (!host) return null;
-    const scrollHost = findNeedYouScrollHost(host);
+    const scrollHost = findReviewWindowScrollHost(host);
     if (!scrollHost) return null;
     const width = host.clientWidth;
-    const height = isNeedYouDocumentScrollHost(scrollHost) ? window.innerHeight : scrollHost.clientHeight;
+    const height = isReviewWindowDocumentHost(scrollHost) ? window.innerHeight : scrollHost.clientHeight;
     if (width <= 0 || height <= 0) return null;
-    const hostTop = isNeedYouDocumentScrollHost(scrollHost) ? 0 : scrollHost.getBoundingClientRect().top + scrollHost.clientTop;
+    const hostTop = isReviewWindowDocumentHost(scrollHost) ? 0 : scrollHost.getBoundingClientRect().top + scrollHost.clientTop;
     const top = Math.round(hostTop - host.getBoundingClientRect().top);
     const tileWidth = latest.current.tileMetrics?.width ?? DEFAULT_NEED_YOU_TILE_WIDTH;
     const columns = Math.max(1, Math.floor((width + NEED_YOU_TILE_GAP_PX) / (tileWidth + NEED_YOU_TILE_GAP_PX)));
@@ -182,15 +138,15 @@ function NeedYouTileList<T extends NeedYouPhotoRef>({
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const scrollHost = findNeedYouScrollHost(host);
+    const scrollHost = findReviewWindowScrollHost(host);
     if (!scrollHost) return;
     syncViewport();
-    const scrollTarget: EventTarget = isNeedYouDocumentScrollHost(scrollHost) ? window : scrollHost;
+    const scrollTarget: EventTarget = isReviewWindowDocumentHost(scrollHost) ? window : scrollHost;
     const onScroll = () => { syncViewport(); };
     scrollTarget.addEventListener('scroll', onScroll, { passive: true });
-    const unobserveHost = observeNeedYouResize(host, () => { syncViewport(); });
-    const unobserveScrollHost = scrollHost !== host && !isNeedYouDocumentScrollHost(scrollHost)
-      ? observeNeedYouResize(scrollHost, () => { syncViewport(); })
+    const unobserveHost = observeReviewWindowResize(host, () => { syncViewport(); });
+    const unobserveScrollHost = scrollHost !== host && !isReviewWindowDocumentHost(scrollHost)
+      ? observeReviewWindowResize(scrollHost, () => { syncViewport(); })
       : () => undefined;
     return () => {
       scrollTarget.removeEventListener('scroll', onScroll);
@@ -224,7 +180,7 @@ function NeedYouTileList<T extends NeedYouPhotoRef>({
       ));
     };
     measure();
-    return observeNeedYouResize(firstTile, measure);
+    return observeReviewWindowResize(firstTile, measure);
   }, [endIndex, startIndex, windowed]);
 
   const listStyle: CSSProperties | undefined = range && (range.paddingTop > 0 || range.paddingBottom > 0)

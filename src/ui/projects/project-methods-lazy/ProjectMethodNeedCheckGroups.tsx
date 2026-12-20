@@ -61,6 +61,9 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 import {
   buildReviewWindowLayout,
   computeReviewWindowRange,
+  findReviewWindowScrollHost,
+  isReviewWindowDocumentHost,
+  observeReviewWindowResize,
   REVIEW_WINDOW_THRESHOLD,
   reviewRowScrollTarget,
   shouldWindowReviewSection,
@@ -330,6 +333,8 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly storageRelease?: ProjectMethodStorageReleaseOffer;
   /** Bumped after storage changes (such as freeing stopped runs) so an open storage report refreshes. */
   readonly storageReportRefreshKey?: string | number;
+  /** Hands Review a way to focus any check card by photo id, opening its group and scrolling it into the window. */
+  readonly registerReveal?: (reveal: ((documentRefId: string) => boolean) | null) => void;
 }
 
 /** A sized Free… offer. Freeing deletes stored results, so it is only ever a person's click on this exact size. */
@@ -374,58 +379,6 @@ export function focusProjectMethodResultCard(card: HTMLElement): void {
   if (details) details.open = true;
   card.focus({ preventScroll: true });
   card.scrollIntoView?.({ block: 'nearest' });
-}
-
-// One shared ResizeObserver across all windowed check groups and mounted cards; released when the last watch unmounts
-// so tests stubbing ResizeObserver always observe a clean instance.
-const checkGroupResizeWatches = new Map<Element, Set<(entry: ResizeObserverEntry) => void>>();
-let sharedCheckGroupResizeObserver: ResizeObserver | null = null;
-
-function observeCheckGroupResize(
-  element: Element,
-  onResize: (entry: ResizeObserverEntry) => void,
-  options?: ResizeObserverOptions,
-): () => void {
-  if (typeof ResizeObserver === 'undefined') return () => undefined;
-  sharedCheckGroupResizeObserver ??= new ResizeObserver(entries => {
-    for (const entry of entries) {
-      const listeners = checkGroupResizeWatches.get(entry.target);
-      if (!listeners) continue;
-      for (const listener of [...listeners]) listener(entry);
-    }
-  });
-  let listeners = checkGroupResizeWatches.get(element);
-  if (!listeners) {
-    listeners = new Set();
-    checkGroupResizeWatches.set(element, listeners);
-    sharedCheckGroupResizeObserver.observe(element, options);
-  }
-  listeners.add(onResize);
-  return () => {
-    const current = checkGroupResizeWatches.get(element);
-    if (!current) return;
-    current.delete(onResize);
-    if (current.size === 0) {
-      checkGroupResizeWatches.delete(element);
-      sharedCheckGroupResizeObserver?.unobserve?.(element);
-      if (checkGroupResizeWatches.size === 0) {
-        sharedCheckGroupResizeObserver?.disconnect();
-        sharedCheckGroupResizeObserver = null;
-      }
-    }
-  };
-}
-
-function findCheckScrollHost(start: HTMLElement | null): HTMLElement | null {
-  let scrollHost: HTMLElement | null = start;
-  while (scrollHost?.parentElement && !/(auto|scroll)/u.test(getComputedStyle(scrollHost).overflowY)) {
-    scrollHost = scrollHost.parentElement;
-  }
-  return scrollHost;
-}
-
-function isCheckDocumentScrollHost(element: HTMLElement): boolean {
-  return element === document.documentElement || element === document.body;
 }
 
 function needCheckGridColumns(containerWidth: number, pairCards: boolean): number {
@@ -563,12 +516,12 @@ function NeedCheckGroupCardList({
   const readViewport = useCallback((): ReviewWindowViewport | null => {
     const ul = ulRef.current;
     if (!ul) return null;
-    const scrollHost = findCheckScrollHost(ul);
+    const scrollHost = findReviewWindowScrollHost(ul);
     if (!scrollHost) return null;
     const width = ul.clientWidth;
-    const height = isCheckDocumentScrollHost(scrollHost) ? window.innerHeight : scrollHost.clientHeight;
+    const height = isReviewWindowDocumentHost(scrollHost) ? window.innerHeight : scrollHost.clientHeight;
     if (width <= 0 || height <= 0) return null;
-    const hostTop = isCheckDocumentScrollHost(scrollHost) ? 0 : scrollHost.getBoundingClientRect().top + scrollHost.clientTop;
+    const hostTop = isReviewWindowDocumentHost(scrollHost) ? 0 : scrollHost.getBoundingClientRect().top + scrollHost.clientTop;
     const top = Math.round(hostTop - ul.getBoundingClientRect().top);
     const columns = needCheckGridColumns(width, latest.current.pairCards);
     return { width, top, height, columns };
@@ -592,15 +545,15 @@ function NeedCheckGroupCardList({
   useLayoutEffect(() => {
     const ul = ulRef.current;
     if (!ul) return;
-    const scrollHost = findCheckScrollHost(ul);
+    const scrollHost = findReviewWindowScrollHost(ul);
     if (!scrollHost) return;
     syncViewport();
-    const scrollTarget: EventTarget = isCheckDocumentScrollHost(scrollHost) ? window : scrollHost;
+    const scrollTarget: EventTarget = isReviewWindowDocumentHost(scrollHost) ? window : scrollHost;
     const onScroll = () => { syncViewport(); };
     scrollTarget.addEventListener('scroll', onScroll, { passive: true });
-    const unobserveUl = observeCheckGroupResize(ul, () => { syncViewport(); });
-    const unobserveHost = scrollHost !== ul && !isCheckDocumentScrollHost(scrollHost)
-      ? observeCheckGroupResize(scrollHost, () => { syncViewport(); })
+    const unobserveUl = observeReviewWindowResize(ul, () => { syncViewport(); });
+    const unobserveHost = scrollHost !== ul && !isReviewWindowDocumentHost(scrollHost)
+      ? observeReviewWindowResize(scrollHost, () => { syncViewport(); })
       : () => undefined;
     return () => {
       scrollTarget.removeEventListener('scroll', onScroll);
@@ -632,9 +585,9 @@ function NeedCheckGroupCardList({
     if (index < 0) return false;
     const ul = ulRef.current;
     if (!ul || !currentLayout) return false;
-    const scrollHost = findCheckScrollHost(ul);
+    const scrollHost = findReviewWindowScrollHost(ul);
     if (!scrollHost) return false;
-    const docHost = isCheckDocumentScrollHost(scrollHost);
+    const docHost = isReviewWindowDocumentHost(scrollHost);
     const currentScrollTop = docHost ? window.scrollY : scrollHost.scrollTop;
     const hostTop = docHost ? 0 : scrollHost.getBoundingClientRect().top + scrollHost.clientTop;
     const viewportHeight = docHost ? window.innerHeight : scrollHost.clientHeight;
@@ -664,7 +617,7 @@ function NeedCheckGroupCardList({
       if (!ordinalAttr) continue;
       const ordinal = Number(ordinalAttr);
       if (!Number.isFinite(ordinal)) continue;
-      cleanups.push(observeCheckGroupResize(child, entry => {
+      cleanups.push(observeReviewWindowResize(child, entry => {
         const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
         if (!Number.isFinite(height) || height <= 0) return;
         const previous = measuredHeights.current.get(ordinal);
@@ -694,9 +647,9 @@ function NeedCheckGroupCardList({
           measuredHeights.current.set(ordinal, height);
         }
         if (aboveViewport && delta !== 0 && ulRef.current) {
-          const scrollHost = findCheckScrollHost(ulRef.current);
+          const scrollHost = findReviewWindowScrollHost(ulRef.current);
           if (scrollHost) {
-            if (isCheckDocumentScrollHost(scrollHost)) window.scrollBy(0, delta);
+            if (isReviewWindowDocumentHost(scrollHost)) window.scrollBy(0, delta);
             else scrollHost.scrollTop += delta;
           }
         }
@@ -709,13 +662,12 @@ function NeedCheckGroupCardList({
   }, [endIndex, startIndex, windowed]);
 
   const mountedRows = startIndex === 0 && endIndex === rows.length ? rows : rows.slice(startIndex, endIndex);
-  const visibleFallbackId = !hasMountedRovingActive && firstOpenMountedGroup && mountedRows.length > 0
-    ? (range
-      ? (rows[Math.min(rows.length - 1, range.firstVisibleRow * (layout?.columns ?? 1))]?.documentRefId ?? mountedRows[0]!.documentRefId)
-      : mountedRows[0]!.documentRefId)
-    : null;
+  // The first card in view: it takes the tab stop when the roving card is not mounted, and focus when a focused card unmounts.
   const localVisibleFallbackId = range && mountedRows.length > 0
     ? (rows[Math.min(rows.length - 1, range.firstVisibleRow * (layout?.columns ?? 1))]?.documentRefId ?? mountedRows[0]!.documentRefId)
+    : null;
+  const visibleFallbackId = !hasMountedRovingActive && firstOpenMountedGroup && mountedRows.length > 0
+    ? localVisibleFallbackId ?? mountedRows[0]!.documentRefId
     : null;
 
   // Hand focus to a visible card in this group if the focused card unmounted while scrolling.
@@ -795,6 +747,7 @@ export function ProjectMethodNeedCheckGroups({
   enabledCapabilityIds,
   turningOffCapabilityId = null,
   storageRelease,
+  registerReveal,
   storageReportRefreshKey,
 }: ProjectMethodNeedCheckGroupsProps) {
   const groupId = useId();
@@ -893,19 +846,18 @@ export function ProjectMethodNeedCheckGroups({
   const groupOptions = useMemo(() => ({ lookDefinition, parameters, photoSizes }), [lookDefinition, parameters, photoSizes]);
   const groups = useMemo(() => groupNeedCheckRows(unresolvedChecks, groupOptions), [unresolvedChecks, groupOptions]);
   const isGroupOpen = useCallback((group: ProjectMethodNeedCheckGroup, index: number): boolean => {
-    const override = groupOpenOverrides.get(group.groupKey);
-    if (override !== undefined) return override;
-    return index === 0 || group.rows.length <= REVIEW_WINDOW_THRESHOLD;
+    if (group.rows.length <= REVIEW_WINDOW_THRESHOLD) return true;
+    return groupOpenOverrides.get(group.groupKey) ?? index === 0;
   }, [groupOpenOverrides]);
   const mountedRows = useMemo(() => {
     const list: ProjectMethodResultRow[] = [];
     for (let index = 0; index < groups.length; index += 1) {
       const group = groups[index]!;
-      if (!isGroupOpen(group, index)) continue;
       if (group.rows.length <= REVIEW_WINDOW_THRESHOLD) {
         list.push(...group.rows);
         continue;
       }
+      if (!isGroupOpen(group, index)) continue;
       const slice = mountedRanges.get(group.groupKey);
       if (!slice) continue;
       const [start, end] = slice;
@@ -1076,6 +1028,18 @@ export function ProjectMethodNeedCheckGroups({
     }
     groupRevealRef.current.get(targetGroup.groupKey)?.(row.ordinal);
   }, [groupId, groups, isGroupOpen, orderedChecks]);
+  const latestFocusCheck = useRef({ focusCheck, count: orderedChecks.length });
+  latestFocusCheck.current = { focusCheck, count: orderedChecks.length };
+  useEffect(() => {
+    if (!registerReveal) return undefined;
+    registerReveal(documentRefId => {
+      const index = orderedChecks.findIndex(row => row.documentRefId === documentRefId);
+      if (index < 0) return false;
+      focusCheck(index);
+      return true;
+    });
+    return () => registerReveal(null);
+  }, [focusCheck, orderedChecks, registerReveal]);
   useLayoutEffect(() => {
     const pending = pendingFocusRef.current;
     if (!pending) return;
@@ -1682,11 +1646,13 @@ export function ProjectMethodNeedCheckGroups({
         const tickedRows = deliveryRows.filter(entry => !untickedRows.has(groupDecisionRowKey(entry)));
         const tickHelpId = `${groupId}-${index}-ticks`;
         const open = isGroupOpen(group, index);
-        const shortTitles = open
+        // A small group keeps its cards in the page while closed, as before windowing, so a reveal can still find them.
+        const bodyMounted = group.rows.length <= REVIEW_WINDOW_THRESHOLD || open;
+        const shortTitles = bodyMounted
           ? shortenCardNames(group.rows.map(row => refs.get(row.documentRefId)?.title ?? row.documentRefId), CARD_NAME_MAX)
           : null;
-        const fetchedGroupDrafts = open ? group.rows.filter(row => drafts.has(row.ordinal)) : [];
-        const pairCards = open && (
+        const fetchedGroupDrafts = bodyMounted ? group.rows.filter(row => drafts.has(row.ordinal)) : [];
+        const pairCards = bodyMounted && (
           fetchedGroupDrafts.some(row => Boolean(drafts.get(row.ordinal)))
           || (fetchedGroupDrafts.length === 0 && group.rows.length > 0 && group.rows.every(row => Boolean(row.hasCandidate)))
         );
@@ -1816,12 +1782,13 @@ export function ProjectMethodNeedCheckGroups({
             data-project-method-check-group-capability={heldCapability?.capabilityId}
             data-project-method-check-group-key={group.groupKey}
             key={group.groupKey}
-            onToggle={event => {
+            // A small group is the plain open <details> it always was; only a large group's fold is tracked, so its cards
+            // mount when it opens.
+            onToggle={group.rows.length > REVIEW_WINDOW_THRESHOLD ? event => {
               const nextOpen = event.currentTarget.open;
-              if (nextOpen === open) return;
-              setGroupOpenOverrides(current => new Map(current).set(group.groupKey, nextOpen));
-            }}
-            open={open}
+              setGroupOpenOverrides(current => current.get(group.groupKey) === nextOpen ? current : new Map(current).set(group.groupKey, nextOpen));
+            } : undefined}
+            open={group.rows.length > REVIEW_WINDOW_THRESHOLD ? open : true}
           >
             <summary id={`${groupId}-${index}`}
               className={`focus-ring scroll-mt-[var(--check-sticky-clear,6rem)] -mx-1.5 flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded px-1.5 text-[13px] font-semibold text-primary select-none transition-colors duration-150 ease-pro hover:bg-control-fill-hover [&::-webkit-details-marker]:hidden`}
@@ -1831,7 +1798,7 @@ export function ProjectMethodNeedCheckGroups({
               <span aria-hidden="true" className="numeric font-normal text-secondary">{group.rows.length}</span>
               <span className="sr-only">{COPY.needCheckGroupHeading(group.title, group.rows.length)}</span>
             </summary>
-            {open ? <div className="grid gap-2 pt-1">
+            {bodyMounted ? <div className="grid gap-2 pt-1">
               <p className="pl-5 text-[13px] text-secondary">{group.fix}</p>
               {group.kind === 'storage-full' ? <ProjectMethodStorageReportDetails refreshKey={storageReportRefreshKey} /> : null}
               {isMarginTextGroup ? (
@@ -2096,10 +2063,11 @@ export function ProjectMethodNeedCheckGroups({
         onClose={() => setConfirmation(null)}
         onConfirm={confirmDecision}
         returnFocus={() => {
-          const cards = queue.current?.querySelectorAll<HTMLElement>('[data-project-method-result]');
-          const target = !confirmationSucceeded.current && confirmation.opener.isConnected ? confirmation.opener
-            : cards?.[Math.max(0, Math.min(confirmation.position, cards.length - 1))];
-          if (target) focusProjectMethodResultCard(target);
+          // The card now at the decided group's first position, by list order: with windowed or folded groups it may
+          // not be in the page yet, and focusCheck brings it in.
+          const { focusCheck: focusAt, count } = latestFocusCheck.current;
+          if (!confirmationSucceeded.current && confirmation.opener.isConnected) focusProjectMethodResultCard(confirmation.opener);
+          else if (count > 0) focusAt(Math.max(0, Math.min(confirmation.position, count - 1)));
           else resolvedSummary.current?.focus();
         }} /> : null}
     </div>
