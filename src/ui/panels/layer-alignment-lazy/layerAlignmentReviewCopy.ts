@@ -1,4 +1,4 @@
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
 import type { LayerAlignmentBlock } from '@/lib/layer/layerAlignment';
 import type { LayerAlignKind, LayerAlignTarget } from '@/lib/layer/layerAlign';
 import type { Point } from '@/model/types';
@@ -15,7 +15,7 @@ export const LAYER_ALIGNMENT_REVIEW_COPY = {
   title: 'Align Selected Layers',
   description: 'Every selected layer, top to bottom, including ones hidden by filters or inside closed groups.',
   behavior: 'Each layer lines up with the chosen reference on its own, in one Undo step. Nothing moves until you choose Align Layers.',
-  geometry: 'Alignment uses each layer’s box, not its visible pixels. Rotation, perspective, masks and effects do not change the aligned edge.',
+  geometry: 'Alignment uses each layer’s visible frame, including rotation and perspective. Masks and effects do not change the aligned edge.',
   selectionBounds: 'Current Selection Bounds uses the rectangle around the selection, even for irregular or feathered selections.',
   complete: 'If any selected layer can’t be aligned, nothing moves. Fix or deselect that layer in Layers first.',
   subtitle: 'Line up the selected layers with the canvas or your selection.',
@@ -35,7 +35,7 @@ export const LAYER_ALIGNMENT_REVIEW_COPY = {
   proposalInvalid: 'The proposed positions could not be confirmed. Close this review and inspect the transforms before trying again.',
   hidden: 'Hidden here or inside a hidden group',
   collapsed: 'Inside a collapsed group',
-  transformed: 'Rotated or reshaped: aligned by its box',
+  transformed: 'Rotated or reshaped: aligned by its outer bounds',
   current: 'Current position',
   proposed: 'Proposed position',
   changes: 'Position changes',
@@ -48,7 +48,7 @@ export const LAYER_ALIGNMENT_REVIEW_COPY = {
   changed: (count: number) => `${countNoun(count, 'layer')} will move.`,
   identity: (id: string) => `Layer ID: ${id}`,
   unknownAncestry: (name: string) => `${name} (group unknown)`,
-  coordinates: (point: Point) => `X ${point.x} px, Y ${point.y} px`,
+  coordinates: (point: Point) => `X ${numberText(point.x, 1)} px, Y ${numberText(point.y, 1)} px`,
   bounds: (x: number, y: number, w: number, h: number) => `X ${x} px, Y ${y} px; ${dimensionText(w, h)}`,
   block: (reason: LayerAlignmentBlock) => BLOCKS[reason],
 } as const;
