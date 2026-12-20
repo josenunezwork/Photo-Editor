@@ -169,48 +169,83 @@ export function RecentsSection({
         <div className="text-[11px] font-medium uppercase tracking-normal text-muted">{RECENTS_SECTION_COPY.activityHeading}</div>
         {activityDescription ? <div className="mt-0.5 text-[11px] text-secondary">{activityDescription}</div> : null}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 lg:grid-cols-4" data-recents-grid="true">
+      <div
+        className="mt-3 grid gap-x-6 gap-y-8"
+        data-recents-grid="true"
+        style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
+      >
         {recentPreview.map((entry, index) => {
           const thumbnail = recentAssetThumbnail(recentAssets, entry);
           const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
           const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
+          const isRovingActive = entry.id === rovingRecentId;
+          const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentRelativeTime(entry.timestamp)}`;
 
           return (
-            <Tooltip content={action} key={entry.id} side="top">
-              <button
-                aria-label={action}
-                className="group focus-ring overflow-hidden rounded-floating bg-panel text-left transition-colors duration-150 ease-pro hover:bg-panel-raised"
-                onClick={() => onOpenRecent(entry)}
-                onFocus={() => { setActiveRecentId(entry.id); warmEditorEntry(); }}
-                onKeyDown={(event) => handleRecentKeyDown(index, event)}
-                onPointerDown={warmEditorEntry}
-                onPointerEnter={warmEditorEntry}
-                ref={(node) => {
-                  if (node) recentButtonRefs.current.set(entry.id, node);
-                  else recentButtonRefs.current.delete(entry.id);
-                }}
-                tabIndex={entry.id === rovingRecentId ? 0 : -1}
-                type="button"
-              >
-                <span className="block aspect-[4/3] w-full overflow-hidden bg-inset">
-                  {thumbnail ? (
-                    <img alt="" className="h-full w-full object-contain" draggable={false} src={thumbnail} />
-                  ) : (
-                    <span className="grid h-full w-full place-items-center text-muted">
-                      <ImageIcon aria-hidden="true" className="h-6 w-6" />
-                    </span>
-                  )}
-                </span>
-                <span className="block p-2">
-                  <span className="block truncate text-[12px] font-medium text-primary">{entry.name}</span>
-                  <span className="mt-0.5 flex items-center justify-between gap-2 text-[11px] uppercase tracking-normal text-muted">
-                    <span>{recentFileKindLabel(entry.kind)}</span>
-                    <span className="numeric normal-case">{formatRecentRelativeTime(entry.timestamp)}</span>
+            <div
+              className="group relative flex flex-col overflow-visible rounded"
+              data-recent-card-wrap={entry.id}
+              key={entry.id}
+              onFocusCapture={() => setActiveRecentId(entry.id)}
+            >
+              <Tooltip content={action} side="top">
+                <button
+                  aria-label={hasHandle ? action : undefined}
+                  className="focus-ring flex w-full flex-col rounded-floating text-left"
+                  data-recent-card={entry.id}
+                  onClick={() => onOpenRecent(entry)}
+                  onFocus={() => { setActiveRecentId(entry.id); warmEditorEntry(); }}
+                  onKeyDown={(event) => handleRecentKeyDown(index, event)}
+                  onPointerDown={warmEditorEntry}
+                  onPointerEnter={warmEditorEntry}
+                  ref={(node) => {
+                    if (node) recentButtonRefs.current.set(entry.id, node);
+                    else recentButtonRefs.current.delete(entry.id);
+                  }}
+                  tabIndex={isRovingActive ? 0 : -1}
+                  type="button"
+                >
+                  <span
+                    className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-floating bg-panel transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]"
+                    data-recent-card-cover-frame=""
+                  >
+                    {thumbnail ? (
+                      <img alt="" className="block h-full w-full object-contain" draggable={false} src={thumbnail} />
+                    ) : (
+                      <span className="grid h-full w-full place-items-center text-muted">
+                        <ImageIcon aria-hidden="true" className="h-8 w-8" />
+                      </span>
+                    )}
                   </span>
-                  <span className="mt-1 block text-[11px] text-secondary">{hasHandle ? RECENTS_SECTION_COPY.reopenAction : RECENTS_SECTION_COPY.pickAgainAction}</span>
-                </span>
-              </button>
-            </Tooltip>
+                  <span className={`flex w-full min-w-0 flex-col gap-1 px-1 pt-2 ${hasHandle ? 'pb-2' : 'pb-1.5'}`}>
+                    <span className="min-w-0 truncate text-[13px] font-medium text-primary" title={entry.name}>
+                      {entry.name}
+                    </span>
+                    <span className="numeric truncate text-[11px] text-secondary" data-recent-card-meta={entry.id}>
+                      {metaLine}
+                    </span>
+                    {hasHandle ? (
+                      <span className="truncate text-[11px] text-secondary">{RECENTS_SECTION_COPY.reopenAction}</span>
+                    ) : null}
+                  </span>
+                </button>
+              </Tooltip>
+              {!hasHandle ? (
+                <button
+                  aria-label={action}
+                  className="btn btn-quiet focus-ring mo-press mt-0.5 inline-flex min-h-7 w-fit items-center rounded border border-transparent bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                  data-recent-card-pick-again={entry.id}
+                  onClick={() => onOpenRecent(entry)}
+                  onFocus={() => { setActiveRecentId(entry.id); warmEditorEntry(); }}
+                  onPointerDown={warmEditorEntry}
+                  onPointerEnter={warmEditorEntry}
+                  tabIndex={isRovingActive ? 0 : -1}
+                  type="button"
+                >
+                  {RECENTS_SECTION_COPY.pickAgainAction}
+                </button>
+              ) : null}
+            </div>
           );
         })}
       </div>

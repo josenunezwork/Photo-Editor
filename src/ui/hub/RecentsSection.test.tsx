@@ -23,20 +23,64 @@ it('shows the action for each recent file before the user hovers or opens it', (
   const source = { id: 'source', name: 'Shop.jpg', kind: 'image', timestamp: 1 } as const;
   const download = { id: 'download', name: 'Shop.gimpshop', kind: 'project', timestamp: 2 } as const;
   const onOpenRecent = vi.fn();
-  render(<TooltipProvider><RecentsSection recentPreview={[download, source]}
+  const { container } = render(<TooltipProvider><RecentsSection recentPreview={[download, source]}
     recentAssets={{ source: { id: 'source', handle: { name: source.name } as FileSystemFileHandle, updatedAt: 1 } }}
     onOpenRecent={onOpenRecent} onOpenFilePicker={vi.fn()} /></TooltipProvider>);
 
   const choose = screen.getByRole('button', { name: 'Choose Shop.gimpshop again' });
+  const chooseCard = container.querySelector<HTMLButtonElement>('[data-recent-card="download"]')!;
   const reopen = screen.getByRole('button', { name: COPY.reopenLabel(source.name) });
-  expect(within(choose).getByText('Choose file again')).toBeTruthy();
+  expect(choose.tagName).toBe('BUTTON');
+  expect(chooseCard.contains(choose)).toBe(false);
+  expect(choose.className).toContain('btn-quiet');
+  expect(choose.className).toContain('bg-button-fill');
+  expect(within(choose).getByText('Choose File Again…')).toBeTruthy();
   expect(within(reopen).getByText(COPY.reopenAction)).toBeTruthy();
   expect(screen.getByText('If a file needs to be chosen again, find it in the file picker.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Pick / })).toBeNull();
   expect(screen.queryByText(/Pick |picked again/)).toBeNull();
   fireEvent.click(choose);
+  fireEvent.click(chooseCard);
   fireEvent.click(reopen);
-  expect(onOpenRecent.mock.calls).toEqual([[download], [source]]);
+  expect(onOpenRecent.mock.calls).toEqual([[download], [download], [source]]);
+});
+
+it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-case metadata line', () => {
+  const sixHoursAgo = Date.now() - 6 * 60 * 60 * 1000;
+  const entry = { id: 'photo', name: 'Portrait.jpg', kind: 'image', timestamp: sixHoursAgo } as const;
+  const { container } = render(
+    <TooltipProvider>
+      <RecentsSection
+        onOpenFilePicker={vi.fn()}
+        onOpenRecent={vi.fn()}
+        recentAssets={{ photo: { id: 'photo', thumbnail: 'data:image/png;base64,AAAA', updatedAt: sixHoursAgo } }}
+        recentPreview={[entry]}
+      />
+    </TooltipProvider>,
+  );
+
+  const grid = container.querySelector<HTMLElement>('[data-recents-grid="true"]')!;
+  expect(grid.className).toContain('gap-x-6');
+  expect(grid.className).toContain('gap-y-8');
+  expect(grid.style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(224px, 1fr))');
+
+  const card = container.querySelector<HTMLButtonElement>('[data-recent-card="photo"]')!;
+  expect(card.className).not.toContain('bg-panel');
+
+  const frame = container.querySelector<HTMLElement>('[data-recent-card-cover-frame]')!;
+  expect(frame.className).toContain('aspect-[4/3]');
+  expect(frame.className).toContain('rounded-floating');
+  expect(frame.className).toContain('bg-panel');
+  expect(frame.className).not.toContain('bg-inset');
+  expect(frame.className).toContain('items-center');
+  expect(frame.className).toContain('justify-center');
+
+  const image = frame.querySelector('img')!;
+  expect(image.className).toContain('object-contain');
+
+  const meta = container.querySelector<HTMLElement>('[data-recent-card-meta="photo"]')!;
+  expect(meta.textContent).toBe('Image · 6 hours ago');
+  expect(meta.className).not.toContain('uppercase');
 });
 
 it('says open rather than pick in the unavailable-folder tooltip copy', () => {
@@ -70,7 +114,7 @@ it('drops the file-picker hint and labels saved project files Open on desktop', 
   expect(within(open).getByText('Open')).toBeTruthy();
   expect(within(reopen).getByText(COPY.reopenAction)).toBeTruthy();
   expect(screen.queryByText(/file picker/i)).toBeNull();
-  expect(screen.queryByText(/Choose file again|Pick file again/)).toBeNull();
+  expect(screen.queryByText(/Choose File Again|Choose file again|Pick file again/i)).toBeNull();
   const heading = screen.getByText(COPY.activityHeading);
   expect(heading.parentElement?.children).toHaveLength(1);
   fireEvent.click(open);
@@ -96,16 +140,24 @@ it('navigates recent cards as one Tab stop with Arrow keys, Home, and End', asyn
     </TooltipProvider>,
   );
 
-  const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-recents-grid="true"] button'));
+  const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-recents-grid="true"] button[data-recent-card]'));
+  const pickAgainButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-recents-grid="true"] button[data-recent-card-pick-again]'));
   expect(buttons).toHaveLength(6);
+  expect(pickAgainButtons).toHaveLength(6);
   expect(buttons.map((button) => button.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
+  expect(pickAgainButtons.map((button) => button.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
 
   const user = userEvent.setup();
+  buttons[0]!.focus();
+  await user.tab();
+  expect(document.activeElement).toBe(pickAgainButtons[0]);
+
   buttons[0]!.focus();
 
   await user.keyboard('{ArrowRight}');
   expect(document.activeElement).toBe(buttons[1]);
   expect(buttons.map((button) => button.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1]);
+  expect(pickAgainButtons.map((button) => button.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1]);
 
   // Default desktop grid is 4 columns: index 1 + 4 -> index 5.
   await user.keyboard('{ArrowDown}');

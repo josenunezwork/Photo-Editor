@@ -21,7 +21,7 @@ describe('RECENTS_SECTION_COPY', () => {
   it('keeps the existing browser file-picker wording on the web', () => {
     installPlatformHost(webPlatformHost);
     expect(COPY.activityDescription).toBe('If a file needs to be chosen again, find it in the file picker.');
-    expect(COPY.pickAgainAction).toBe('Choose file again');
+    expect(COPY.pickAgainAction).toBe('Choose File Again…');
     expect(COPY.pickAgainLabel('Shop.gimpshop')).toBe('Choose Shop.gimpshop again');
     expect(COPY.reopenAction).toBe('Reopen file');
     expect(COPY.reopenLabel('Shop.jpg')).toBe('Reopen Shop.jpg');
@@ -52,7 +52,7 @@ describe('RECENTS_SECTION_COPY', () => {
 
   it('reads the platform host dynamically after import', () => {
     expect(COPY.activityDescription).toBe('If a file needs to be chosen again, find it in the file picker.');
-    expect(COPY.pickAgainAction).toBe('Choose file again');
+    expect(COPY.pickAgainAction).toBe('Choose File Again…');
     expect(COPY.pickAgainLabel('Shop.gimpshop')).toBe('Choose Shop.gimpshop again');
 
     installPlatformHost(desktopHost);
@@ -62,6 +62,6 @@ describe('RECENTS_SECTION_COPY', () => {
 
     installPlatformHost(webPlatformHost);
     expect(COPY.activityDescription).toBe('If a file needs to be chosen again, find it in the file picker.');
-    expect(COPY.pickAgainAction).toBe('Choose file again');
+    expect(COPY.pickAgainAction).toBe('Choose File Again…');
   });
 });
