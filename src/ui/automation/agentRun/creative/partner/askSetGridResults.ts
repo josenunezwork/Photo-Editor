@@ -53,12 +53,23 @@ export function askSetGridResults(tiles: readonly GridTile[]): AskSetGridResults
 
 /**
  * True while the set needs Ask's own review instead of the grid: the image engine (its consent, spending and questions
- * live there), a product to point at, or a 100% view. Those photos have no draft to paint.
+ * live there), a 100% view, an unskipped error (Retry lives in the review), or an unkept photo waiting on a review
+ * control the grid does not have (product choice, scene photo, edge check / low-confidence matte, or a smaller-version
+ * keep choice).
  */
 export function askSetNeedsPanel(view: Pick<AskSetSessionView, 'tiles' | 'inspection' | 'engineRunning' | 'engineStarted'>): boolean {
   if (view.inspection || view.engineRunning || view.engineStarted) return true;
-  return view.tiles.some(tile => !tile.skipped && (tile.status === 'needs-engine' || tile.engineQuestion !== undefined
-    || tile.engineWholePhotoQuestion !== undefined || tile.engineDraft === true || tile.subjectReview === 'choose-product'));
+  return view.tiles.some(tile => {
+    if (tile.skipped) return false;
+    if (tile.status === 'needs-engine' || tile.status === 'error'
+      || tile.engineQuestion !== undefined || tile.engineWholePhotoQuestion !== undefined || tile.engineDraft === true) {
+      return true;
+    }
+    if (tile.isReferenceSource || tile.status === 'kept') return false;
+    return tile.subjectReview === 'choose-product' || tile.subjectReview === 'scene-photo'
+      || tile.subjectReview === 'check-edges' || tile.matteConfidence === 'low'
+      || tile.smallerVersionAvailable === true;
+  });
 }
 
 /** Ask's controller publishes its set here while it is on the grid, and null once it is not. */
