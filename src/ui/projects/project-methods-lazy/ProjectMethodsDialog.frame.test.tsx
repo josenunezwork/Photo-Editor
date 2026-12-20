@@ -47,11 +47,12 @@ it('keeps one fixed frame, and trades the repeated description for a step trail 
   const user = userEvent.setup();
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
   const dialog = screen.getByRole('dialog', { name: COPY.title });
-  // The list is the one compact view: narrow, height from its rows, body that grows from its content (never a zero basis).
+  // The list is the one compact view: narrow, height from its content (no floor), scrolling inside 70% of the window height.
   const compact = dialog.className;
   expect(compact).toContain('w-[min(720px,calc(100vw-32px))]');
-  expect(compact).toContain('max-h-[min(820px,calc(100vh-24px))]');
-  expect(compact).toContain('min-h-[min(320px,calc(100vh-24px))]');
+  expect(compact).toContain('max-h-[min(70vh,calc(100vh-24px))]');
+  expect(compact).not.toContain('min-h-[min(320px,calc(100vh-24px))]');
+  expect(compact).not.toContain('max-h-[min(820px,calc(100vh-24px))]');
   expect(compact).toContain('[&>div:nth-child(2)]:flex-auto');
   expect(compact).not.toContain('[&>div:nth-child(2)]:flex-1');
   expect(compact.split(' ')).not.toContain('h-[min(820px,calc(100vh-24px))]');

@@ -173,17 +173,19 @@ it('reopens Review for version checks when Teach saves a new look version', asyn
   expect(screen.getByText(TEACH.stepAddedNotice('Updated look', COPY.version(2)))).toBeTruthy();
 });
 
-it('opens Teach a Step directly from a saved look before any review run', async () => {
+it('opens Teach a Step directly from a saved look More menu before any review run', async () => {
   const { project, method } = await catalogue();
   const photo = project.documents[0]!;
   const extra = { ...photo, id: 'sixth-photo', source: { kind: 'snapshot' as const, tileDocumentId: 'sixth-photo' } };
   mount({ project: { ...project, documents: [...project.documents, extra] }, selectedIds: [] });
   const user = userEvent.setup();
-  const opener = await screen.findByRole('button', { name: TEACH.teachStepAction });
-  await user.click(opener);
+  await screen.findByText(method.name);
+  const more = screen.getByRole('button', { name: COPY.reviewMore });
+  await user.click(more);
+  await user.click(await screen.findByRole('menuitem', { name: TEACH.teachStepAction }));
   await user.click(await screen.findByRole('button', { name: TEACH.cancel }));
   expect(screen.getByText(method.name)).toBeTruthy();
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: TEACH.teachStepAction })));
+  await waitFor(() => expect(document.activeElement).toBe(more));
   expect(ports.submit).not.toHaveBeenCalled();
 });
 
@@ -488,7 +490,6 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   expect(rowButtons.map(button => button.textContent?.trim())).toEqual([
     COPY.applyNew(2),
     COPY.apply,
-    EDIT_COPY.editLook,
     COPY.reviewMore,
   ]);
   expect(within(row).getByRole('button', { name: COPY.apply }).classList.contains('bg-action')).toBe(false);
@@ -530,7 +531,7 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
   ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 5, prepared: 0, total: 5, newPhotoIds: [] }]]));
   const withSelection = mount({ project, selectedIds: ids.slice(0, 3) });
   const row = (await screen.findByText(method.name)).closest('[data-project-method-saved]') as HTMLElement;
-  expect(within(row).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, EDIT_COPY.editLook, COPY.reviewMore]);
+  expect(within(row).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, COPY.reviewMore]);
   fireEvent.click(within(row).getByRole('button', { name: COPY.apply }));
   const selection = screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) });
   expect(on(selection)).toBe(true);
@@ -707,7 +708,12 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   mount({ project: mixedProject, selectedIds: [] });
   await screen.findByRole('button', { name: 'Apply a look to the 75 smaller photos…' });
   const savedRow = document.querySelector(`[data-project-method-saved="${method.methodId}"]`) as HTMLElement;
-  expect(within(savedRow).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, EDIT_COPY.editLook, TEACH.teachStepAction, COPY.reviewMore]);
+  expect(within(savedRow).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, COPY.reviewMore]);
+  const user = userEvent.setup();
+  await user.click(within(savedRow).getByRole('button', { name: COPY.reviewMore }));
+  const mixedMenu = await screen.findAllByRole('menuitem');
+  expect(mixedMenu.slice(0, 2).map(item => item.textContent)).toEqual([EDIT_COPY.editLook, TEACH.teachStepAction]);
+  await user.keyboard('{Escape}');
   fireEvent.click(within(savedRow).getByRole('button', { name: COPY.apply }));
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(43, 1000, 1000) }))).toBe(true);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(118) }))).toBe(false);
@@ -731,18 +737,22 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   const user = userEvent.setup();
   const first = mount({ project, selectedIds: [], onExportKept });
   await screen.findByText(method.name);
-  for (const name of [COPY.versions, PROOF_SHEET_COPY.launch, COPY.exportKept, COPY.saveLookFile, COPY.rename]) {
+  for (const name of [EDIT_COPY.editLook, TEACH.teachStepAction, COPY.versions, PROOF_SHEET_COPY.launch, COPY.exportKept, COPY.saveLookFile, COPY.rename]) {
     expect(screen.queryByRole('button', { name })).toBeNull();
   }
+  const meta = document.querySelector('[data-project-method-saved-meta="true"]') as HTMLElement;
+  expect(meta.className.split(/\s+/)).not.toContain('truncate');
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const items = await screen.findAllByRole('menuitem');
   expect(items.map(item => item.textContent)).toEqual([
+    EDIT_COPY.editLook,
     COPY.versions,
     PROOF_SHEET_COPY.launch,
     COPY.exportKept,
     COPY.saveLookFile,
     COPY.rename,
   ]);
+  expect(items[0]?.getAttribute('title')).toBe(EDIT_COPY.editLookHelp);
   expect(items.every(item => !item.hasAttribute('data-disabled'))).toBe(true);
   await user.click(screen.getByRole('menuitem', { name: COPY.exportKept }));
   await waitFor(() => expect(readKept).toHaveBeenCalledWith(project, method.methodId, expect.anything()));
@@ -754,7 +764,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const minimalItems = await screen.findAllByRole('menuitem');
-  expect(minimalItems.map(item => item.textContent)).toEqual([COPY.versions, COPY.saveLookFile, COPY.rename]);
+  expect(minimalItems.map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.versions, COPY.saveLookFile, COPY.rename]);
   second.unmount();
   readKept.mockRestore();
 });
@@ -1365,7 +1375,8 @@ it('edits a fresh saved look from its row without a job, restoring settings and 
   const user = userEvent.setup();
   const view = mount({ project: sampled, selectedIds: [] });
   await screen.findByText(method.name);
-  await user.click(screen.getByRole('button', { name: EDIT_COPY.editLook }));
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: EDIT_COPY.editLook }));
   const root = view.container.ownerDocument;
   await waitFor(() => expect(root.querySelector('[data-project-methods-view="request"]')).not.toBeNull());
   expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('10');
@@ -1381,7 +1392,9 @@ it('opens Choose Samples when fewer than three saved sample photos remain', asyn
   const { project, method } = await catalogue();
   const view = mount({ project, selectedIds: [] });
   await screen.findByText(method.name);
-  await userEvent.setup().click(screen.getByRole('button', { name: EDIT_COPY.editLook }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: EDIT_COPY.editLook }));
   await waitFor(() => expect(view.container.ownerDocument.querySelector('[data-project-methods-view="samples"]')).not.toBeNull());
   expect(ports.saveLook).not.toHaveBeenCalled();
   expect(ports.submit).not.toHaveBeenCalled();
@@ -1393,11 +1406,14 @@ it('offers no Edit Look on a stale look or a fixed-scope list', async () => {
   const stale = mount({ project, selectedIds: [] });
   await screen.findByText(method.name);
   expect(screen.queryByRole('button', { name: EDIT_COPY.editLook })).toBeNull();
+  await userEvent.setup().click(screen.getByRole('button', { name: COPY.reviewMore }));
+  expect(screen.queryByRole('menuitem', { name: EDIT_COPY.editLook })).toBeNull();
   stale.unmount();
   ports.saved.mockResolvedValue({ methods: [method] });
   mount({ project, selectedIds: [], targetPhotoIds: ids.slice(0, 2) });
   await screen.findByText(method.name);
   expect(screen.queryByRole('button', { name: EDIT_COPY.editLook })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.reviewMore })).toBeNull();
 });
 
 it('defaults the next run to the photos a saved Teach step was for, with the wider scope one click away', async () => {
