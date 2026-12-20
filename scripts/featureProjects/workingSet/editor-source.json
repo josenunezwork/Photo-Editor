@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fe48fdc160872e7c3fd0852aa9d6efada789213c",
-  "editorRevision": "fe48fdc160872e7c3fd0852aa9d6efada789213c",
+  "qualifiedBase": "9d3614ec394964398b2fba5f222b54932ed5a986",
+  "editorRevision": "9d3614ec394964398b2fba5f222b54932ed5a986",
   "files": [
     {
       "path": "index.html",
@@ -15061,8 +15061,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "728ff18e4b38498f8ea7b0f0e6574f04ea963bcbb1799bed5790cf90d2513bcd",
-      "bytes": 605266
+      "sha256": "d9666f7bfda43ce3245b1f17b6a665ec782af128bd07f85ceee2dad181d5b37e",
+      "bytes": 605783
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15656,8 +15656,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasKeyboardInteraction.ts",
-      "sha256": "c1915651671b8bcbb8f100be32879ff2b659e41867eb00e20a4dbfa41d08743b",
-      "bytes": 10076
+      "sha256": "b4e8b7a44151c17afb11eacc4014b884d092b8503901a3e1f0dadafa585507ad",
+      "bytes": 11461
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasPointerBoundary.ts",
