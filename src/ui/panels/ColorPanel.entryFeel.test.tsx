@@ -222,4 +222,40 @@ describe('ColorPanel entry feel', () => {
     expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
     expect(hex.value).toBe('#aabbcc');
   });
+
+  it('round-trips hex and RGB numeric channels cleanly without losing saved swatches', () => {
+    useEditorStore.setState({ foregroundColor: '#112233', savedColors: ['#f4f1ea', '#223344'], recentColors: ['#998877'] });
+    renderPanel();
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
+    const red = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Foreground red channel' });
+    const green = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Foreground green channel' });
+    const blue = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Foreground blue channel' });
+
+    const paste = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+    paste.clipboardData = { getData: () => 'rgb(244, 241, 234)' };
+    fireEvent.focus(hex);
+    fireEvent(hex, paste);
+    expect(useEditorStore.getState().foregroundColor).toBe('#f4f1ea');
+    expect([red.value, green.value, blue.value]).toEqual(['244', '241', '234']);
+
+    // Blurring right after paste does not emit a redundant recentColors update.
+    let recentUpdates = 0;
+    const unsubscribe = useEditorStore.subscribe((next, prev) => {
+      if (next.recentColors !== prev.recentColors) recentUpdates += 1;
+    });
+    try {
+      fireEvent.blur(hex);
+      expect(recentUpdates).toBe(0);
+    } finally {
+      unsubscribe();
+    }
+
+    // Numeric edit round-trips back into the HEX field and leaves saved swatches intact.
+    fireEvent.focus(red);
+    fireEvent.change(red, { target: { value: '200' } });
+    fireEvent.blur(red);
+    expect(useEditorStore.getState().foregroundColor).toBe('#c8f1ea');
+    expect(hex.value).toBe('#c8f1ea');
+    expect(useEditorStore.getState().savedColors).toEqual(['#f4f1ea', '#223344']);
+  });
 });

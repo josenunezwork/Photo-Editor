@@ -82,5 +82,14 @@ describe('hex field draft', () => {
     fireEvent(hex, pasteEvent);
     expect(pasteEvent.defaultPrevented).toBe(true);
     expect(onChange).toHaveBeenLastCalledWith('#12ab34');
+
+    // Clicking inside an already-focused Hex input must not leave a stale pointer flag that breaks later keyboard focus selection.
+    hex.focus();
+    fireEvent.pointerDown(hex);
+    hex.blur();
+    hex.setSelectionRange(0, 0);
+    fireEvent.focus(hex);
+    expect(hex.selectionStart).toBe(0);
+    expect(hex.selectionEnd).toBe(hex.value.length);
   });
 });

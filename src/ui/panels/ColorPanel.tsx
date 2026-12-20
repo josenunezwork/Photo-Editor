@@ -747,6 +747,7 @@ function ColorPanelBody() {
               if (colorEntryController.replaceColor(activeColorTarget, parsed)) {
                 setHexDraft(colorEntryColor(useEditorStore.getState(), activeColorTarget));
                 setHexTried(false);
+                suppressNextColorBlur.current = true;
               }
             }}
             spellCheck={false}

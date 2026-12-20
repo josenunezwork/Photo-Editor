@@ -421,7 +421,10 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
           // draftInput.ts DRAFT_ACTIVE_ATTRIBUTE: tells ColorSwatch's popover that Escape belongs to this draft.
           data-draft-active={hexDraft !== null ? 'true' : undefined}
           maxLength={64}
-          onBlur={() => commitHexDraft('revert')}
+          onBlur={() => {
+            pointerDownOnHex.current = false;
+            commitHexDraft('revert');
+          }}
           onChange={(event) => {
             setHexDraft(event.target.value);
             setHexTried(false);
@@ -440,7 +443,9 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
               revertHexDraft();
             }
           }}
-          onPointerDown={() => { pointerDownOnHex.current = true; }}
+          onPointerDown={(event) => {
+            if (document.activeElement !== event.currentTarget) pointerDownOnHex.current = true;
+          }}
           spellCheck={false}
           type="text"
           value={hexDraft ?? shownHex}
