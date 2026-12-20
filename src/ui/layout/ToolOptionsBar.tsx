@@ -328,6 +328,7 @@ export function ToolOptionsBar() {
     });
     updateToolOptions(textStylePatchToToolOptions(preset.patch));
     setForegroundColor(preset.patch.color);
+    actions?.focusInlineText?.();
   };
   const textToolStylePresets = [...TEXT_STYLE_PRESETS, ...customTextStylePresets];
   const displayedTextOptions = inlineTextStyle
@@ -1009,11 +1010,13 @@ export function ToolOptionsBar() {
           onAlignChange: (textAlign) => {
             actions?.updateInlineTextStyle?.({ align: textAlign });
             updateToolOptions({ textAlign });
+            actions?.focusInlineText?.();
           },
           onApplyStylePreset: applyTextToolStylePreset,
           onBoldChange: (textBold) => {
             actions?.updateInlineTextStyle?.({ bold: textBold, fontWeight: textBold ? 700 : 400 });
             updateToolOptions({ textBold });
+            actions?.focusInlineText?.();
           },
           onColorChange: (color) => {
             actions?.updateInlineTextStyle?.({ color });
@@ -1023,6 +1026,7 @@ export function ToolOptionsBar() {
           onFontFamilyChange: (textFontFamily) => {
             actions?.updateInlineTextStyle?.({ fontFamily: textFontFamily });
             updateToolOptions({ textFontFamily });
+            actions?.focusInlineText?.();
           },
           onFontSizeChange: (textFontSize) => {
             actions?.updateInlineTextStyle?.({ fontSize: textFontSize });
@@ -1031,6 +1035,7 @@ export function ToolOptionsBar() {
           onItalicChange: (textItalic) => {
             actions?.updateInlineTextStyle?.({ italic: textItalic });
             updateToolOptions({ textItalic });
+            actions?.focusInlineText?.();
           },
           onLetterSpacingChange: (textLetterSpacing) => {
             actions?.updateInlineTextStyle?.({ letterSpacing: textLetterSpacing });
@@ -1040,6 +1045,7 @@ export function ToolOptionsBar() {
             actions?.updateInlineTextStyle?.({ lineHeight: textLineHeight });
             updateToolOptions({ textLineHeight });
           },
+          onReturnFocus: () => actions?.focusInlineText?.(),
           selectedStylePresetId: activeTextToolStyleId,
           stylePresets: textToolStylePresets,
         }) : null}
@@ -1676,6 +1682,7 @@ function textToolControls({
   onItalicChange,
   onLetterSpacingChange,
   onLineHeightChange,
+  onReturnFocus,
   selectedStylePresetId,
   stylePresets,
 }: {
@@ -1700,6 +1707,8 @@ function textToolControls({
   onItalicChange: (italic: boolean) => void;
   onLetterSpacingChange: (letterSpacing: number) => void;
   onLineHeightChange: (lineHeight: number) => void;
+  /** A bar text field (size, font search) hands focus back to an open draft on Enter or Escape. */
+  onReturnFocus: () => void;
   selectedStylePresetId: string;
   stylePresets: TextStylePreset[];
 }) {
@@ -1718,7 +1727,9 @@ function textToolControls({
   ];
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2" onKeyDown={(event) => {
+      if ((event.key === 'Enter' || event.key === 'Escape') && event.target instanceof HTMLInputElement) onReturnFocus();
+    }}>
       {group('text-style-preset',
         <div className="w-[122px]">
           <Select

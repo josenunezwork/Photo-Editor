@@ -286,6 +286,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   inlineTextStyle?: TextContent | null;
   /** Updates the open inline text draft style without committing or closing the box. */
   updateInlineTextStyle?: (patch: TextDraftLayout) => void;
+  /** Hands keyboard focus back to the open inline text draft; no-op without one. */
+  focusInlineText?: () => void;
   openFilePicker: () => Promise<void>;
   /** Opens the existing human document setup dialog; creates nothing by itself. */
   openNewDocumentSetup?: () => void;

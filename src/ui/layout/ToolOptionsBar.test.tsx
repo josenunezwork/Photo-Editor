@@ -24,7 +24,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { getStarterBrushTips } from '@/tools/paint/brushTip';
 import { CanvasActionsProvider, useCanvasActionsRegistry } from '@/ui/canvas/CanvasActionsContext';
 import { InlineTextInput } from '@/ui/canvas/overlay/InlineTextInput';
-import { useInlineTextBox } from '@/ui/canvas/hooks/useInlineTextBox';
+import { useInlineTextBox, useInlineTextFocus } from '@/ui/canvas/hooks/useInlineTextBox';
 import type { InlineTextEditState } from '@/ui/canvas/hooks/interactionTypes';
 import type { TextDraftSession } from '@/lib/text/textDraft';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
@@ -36,6 +36,7 @@ const canvasActionsMock = vi.hoisted(() => ({
   showToast: vi.fn(),
   startCropPreview: undefined as undefined | (() => boolean),
   updateInlineTextStyle: undefined as undefined | ((patch: TextDraftLayout) => void),
+  focusInlineText: undefined as undefined | (() => void),
 }));
 
 vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
@@ -368,6 +369,7 @@ afterEach(() => {
   vi.clearAllMocks();
   canvasActionsMock.inlineTextStyle = null;
   canvasActionsMock.updateInlineTextStyle = undefined;
+  canvasActionsMock.focusInlineText = undefined;
   ResizeObserverMock.callbacks.clear();
   resetLocalFontSessionForTests();
 });
@@ -470,7 +472,7 @@ describe('ToolOptionsBar overflow into More', () => {
       act(() => popover.focus());
       await user.keyboard('{Escape}');
       expect(within(region).queryByRole('dialog')).toBeNull();
-      expect(document.activeElement).toBe(more);
+      expect(globalThis.document.activeElement).toBe(more);
 
       // Room again: the groups come back, last out first in, and More goes.
       width = 1300;
@@ -1614,6 +1616,7 @@ describe('preset and specialist controls', () => {
 
     const onCommit = vi.fn();
     const onCancel = vi.fn();
+    const onDraftHistory = vi.fn();
     const liveEditRef = { current: null as InlineTextEditState | null };
     const liveSessionRef = { current: null as TextDraftSession | null };
 
@@ -1631,6 +1634,7 @@ describe('preset and specialist controls', () => {
       };
       const inlineTextBox = useInlineTextBox({ editRef, sessionRef, setEdit });
       canvasActionsMock.updateInlineTextStyle = inlineTextBox.changeLayout;
+      canvasActionsMock.focusInlineText = useInlineTextFocus({ active: edit !== null, inputRef, onHistoryIntent: onDraftHistory });
 
       useEffect(() => {
         inlineTextBox.beginPlacement({ x: 12, y: 16, w: 140, h: 60 }, true);
@@ -1685,9 +1689,28 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('radio', { name: 'Center text' }).getAttribute('aria-checked')).toBe('true');
 
     // Bold, Italic, and Align update the inline draft immediately.
+    const draftInput = screen.getByRole('textbox', { name: 'Edit text' });
+    const expectTypingInDraft = async () => {
+      await waitFor(() => expect(globalThis.document.activeElement).toBe(draftInput));
+      // The next letter goes to the draft, not the Brush shortcut; Cmd+Z undoes draft typing, not the document.
+      await user.keyboard('b');
+      await user.keyboard('{Meta>}z{/Meta}');
+      expect(useEditorStore.getState().activeTool).toBe('text');
+    };
     await clickEnabled(user, 'Turn bold text on');
+    await expectTypingInDraft();
     await clickEnabled(user, 'Turn italic text off');
+    await expectTypingInDraft();
     await clickEnabled(user, 'Align text left');
+    await expectTypingInDraft();
+    // Focus stranded on a control (Tab, a click that changes nothing) still never runs tool shortcuts or document Undo.
+    screen.getByRole('button', { name: 'Turn bold text off' }).focus();
+    const historyCallsBefore = onDraftHistory.mock.calls.length;
+    await user.keyboard('{Meta>}z{/Meta}');
+    expect(onDraftHistory.mock.calls.length).toBe(historyCallsBefore + 1);
+    await user.keyboard('v');
+    expect(useEditorStore.getState().activeTool).toBe('text');
+    expect(globalThis.document.activeElement).toBe(draftInput);
 
     expect(liveEditRef.current?.currentText).toMatchObject({
       align: 'left',
@@ -1701,6 +1724,7 @@ describe('preset and specialist controls', () => {
     const fontTrigger = screen.getByRole('button', { name: 'Font: Serif' });
     await user.click(fontTrigger);
     await user.click(await screen.findByRole('option', { name: /Use Sans \(Inter\)/ }));
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(draftInput));
 
     expect(liveEditRef.current?.currentText.fontFamily).toBe('Inter, system-ui, sans-serif');
     expect(screen.getByTestId('live-style').textContent).toBe('Inter, system-ui, sans-serif|true|700|false|left');
@@ -1708,6 +1732,22 @@ describe('preset and specialist controls', () => {
     expect(onCommit).not.toHaveBeenCalled();
     expect(onCancel).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // The size field keeps focus while the person types in it and hands it back on Enter.
+    const sizeField = screen.getByRole('spinbutton', { name: 'Text font size' });
+    await user.click(sizeField);
+    await user.keyboard('{Control>}a{/Control}36');
+    expect(globalThis.document.activeElement).toBe(sizeField);
+    await user.keyboard('{Enter}');
+    expect(liveEditRef.current?.currentText.fontSize).toBe(36);
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(draftInput));
+
+    // A style preset applies to the draft and typing continues in the text.
+    await user.click(screen.getByRole('combobox', { name: 'Type style preset' }));
+    await user.click(await screen.findByRole('option', { name: 'Caption' }));
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(draftInput));
+    expect(onCommit).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
     // Changing the options-bar Text color swatch updates the live draft and foregroundColor
