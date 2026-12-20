@@ -2,6 +2,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
+import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
@@ -12,6 +13,7 @@ import type { Options } from './args';
 import type { ImageRow } from './report';
 import { assertNewBrandMarkSavePath, readBrandMarkFile } from './methodBrandMarkFile';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
+import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
@@ -447,7 +449,10 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   const raw: unknown = options.look ? JSON.parse((await batchRead(options.look, 4 * 1024 ** 2)).toString('utf8'))
     : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: edge, height: edge },
       background: '#ffffff', margin: 0.075, shadow: 'keep', maxEnlargement: RELEASE_MAX_ENLARGEMENT, logos: { policy: 'remove' } })).definition;
-  const invocation = await resolveLocalMethodInvocation(raw);
+  const invocation = await resolveLocalMethodInvocation(raw).catch(error => {
+    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
+    throw error;
+  });
   if (invocation.method.artifact.logos?.policy !== 'remove') throw new Error('The release Look must use logos: remove.');
   const target = invocation.method.artifact.targetProfile;
   const frame = invocation.method.artifact.helpers.find(helper => helper.op === 'frame-subject');

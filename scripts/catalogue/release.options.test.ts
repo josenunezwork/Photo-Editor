@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { learnBrandMarks, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { parseListings } from './identity';
+import { createMethodFile } from './methodCreate';
+import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { ImageRow } from './report';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import { parseReleaseArgs, planCatalogueRelease, runCatalogueRelease } from './release';
@@ -227,5 +229,21 @@ describe('catalogue release --baseline', () => {
       .rejects.toThrow(/--baseline changed/u);
     await expect(runCatalogueRelease({ ...withBase, jobs: 1, concurrency: 1 }, { prepare, method: runMethod }))
       .rejects.toThrow(/--baseline changed/u);
+  });
+});
+
+describe('catalogue release Look refusals', () => {
+  it('replaces raw local-capability-mismatch with the stale-method guidance before running any stage', async () => {
+    const options = await fixture(['a.jpg']);
+    const lookPath = join(options.root, 'stale.look.json');
+    await createMethodFile({ file: lookPath, name: 'Stale', size: '1000x1000', removeLogo: true });
+    const parsed = JSON.parse(await readFile(lookPath, 'utf8')) as { artifact: { helpers: { digest: string }[] } };
+    parsed.artifact.helpers[0]!.digest = '0'.repeat(64);
+    await writeFile(lookPath, JSON.stringify(parsed, null, 2));
+
+    const prepare = vi.fn();
+    await expect(planCatalogueRelease({ ...options, look: lookPath, dryRun: true })).rejects.toThrow(STALE_METHOD_FILE);
+    await expect(runCatalogueRelease({ ...options, look: lookPath }, { prepare, method: vi.fn() })).rejects.toThrow(STALE_METHOD_FILE);
+    expect(prepare).not.toHaveBeenCalled();
   });
 });
