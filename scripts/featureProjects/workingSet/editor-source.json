@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "af4f909265ea495096d9a8ab115aa7befe962fcf",
-  "editorRevision": "af4f909265ea495096d9a8ab115aa7befe962fcf",
+  "qualifiedBase": "4710ba7b524803c6914ff1227ee910bc126272af",
+  "editorRevision": "4710ba7b524803c6914ff1227ee910bc126272af",
   "files": [
     {
       "path": "index.html",
@@ -3066,8 +3066,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "8a0b8a9d916e16389df96682d20471f29ead2abb41c2a1cb3cb61b4e5b21761e",
-      "bytes": 348587
+      "sha256": "184dcb5e6e26bdbbdc7f7fdc60593224080e656f577ede788507f2dba76120a1",
+      "bytes": 348641
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3081,8 +3081,8 @@
     },
     {
       "path": "src/engine/ResourceManager.ts",
-      "sha256": "6cc04a0cd838d89878ab3ce1ab7465e8099421d203ad27bc40a177c66b6eb6a2",
-      "bytes": 68293
+      "sha256": "3313cf25ab21bc59bff771c6751e8415ea48b55dfcdbc07494bc594dc7d478d4",
+      "bytes": 72425
     },
     {
       "path": "src/engine/TextureUploadVerifier.ts",
