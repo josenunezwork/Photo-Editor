@@ -11,6 +11,7 @@ import {
   premultipliedMixGLSL,
   utilityGLSL,
 } from './shaders/common';
+import { bilinearGLSL } from './shaders/ops/shared';
 
 export const convertFragmentShader = `#version 300 es
 precision highp float;
@@ -64,6 +65,8 @@ uniform sampler2D uDisplacement;
 uniform vec2 uGridSize;
 out vec4 outColor;
 
+${bilinearGLSL}
+
 ivec2 clampCoord(ivec2 coord, ivec2 maxCoord) {
   return ivec2(clamp(coord.x, 0, maxCoord.x), clamp(coord.y, 0, maxCoord.y));
 }
@@ -88,7 +91,8 @@ void main() {
     return;
   }
   vec2 uv = clamp(vUv + vec2(offset.x, -offset.y) / uGridSize, vec2(0.0), vec2(1.0));
-  outColor = texture(uSource, uv);
+  // Premultiplied bilinear sampling keeps transparent neighbors' hidden RGB from bleeding into edges.
+  outColor = sampleBilinear(uSource, uv, vec2(1.0) / vec2(textureSize(uSource, 0)));
 }
 `;
 

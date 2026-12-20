@@ -1080,7 +1080,8 @@ export class Compositor {
     this.gl.viewport(0, 0, destination.width, destination.height);
     this.gl.enable(this.gl.SCISSOR_TEST);
     this.gl.scissor(dirtyPixelRect.x, scissorY, dirtyPixelRect.w, dirtyPixelRect.h);
-    source.setFilter(this.gl.LINEAR);
+    // Keep uSource on NEAREST so sampleBilinear in warpFragmentShader performs premultiplied bilinear filtering.
+    source.setFilter(this.gl.NEAREST);
     try {
       this.warpProgram.use();
       source.bind(0);
@@ -1091,7 +1092,6 @@ export class Compositor {
       this.quad.drawFullscreen(this.warpProgram);
     } finally {
       this.gl.disable(this.gl.SCISSOR_TEST);
-      source.setFilter(this.gl.NEAREST);
       this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_2D, null, 0);
       this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     }
