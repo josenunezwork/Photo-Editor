@@ -59,8 +59,8 @@ export type ToolFamily =
    */
   | 'channel-unrestricted'
   /**
-   * Tools whose stroke starts only on a layer's pixels and refuses a layer mask target: the effect
-   * brushes, Healing Brush and Liquify. Clone, Gradient, Bucket and the plain brushes paint a mask.
+   * Tools whose stroke starts only on a layer's pixels and refuses a layer mask target: Clone, the
+   * effect brushes, Healing Brush and Liquify. Gradient, Bucket and the plain brushes paint a mask.
    * The canvas cursor and hint name the refusal from this family before the press makes it.
    */
   | 'layer-pixels-only';
@@ -199,7 +199,7 @@ export const TOOL_DEFINITIONS = [
     // Written `key === 's' && !shiftKey` since M4: Shift+S is deliberately unbound.
     shortcut: { kind: 'key', key: 's', exactShift: true },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted'],
+    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
     id: 'heal',

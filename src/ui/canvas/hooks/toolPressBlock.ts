@@ -49,7 +49,7 @@ const QUICK_MASK_PAINT: ReadonlySet<ToolId> = new Set(toolsInFamily('basic-paint
 const RASTER_PRESS_TOOLS: ReadonlySet<ToolId> = new Set([...toolsInFamily('quick-mask-paused'), ...QUICK_MASK_PAINT]);
 /**
  * Their begin step refuses a mask target (`target.kind !== 'layer'` in the
- * effect-brush, smudge, blur/sharpen and liquify sessions; Healing's spot-heal apply).
+ * clone, effect-brush, smudge, blur/sharpen and liquify sessions; Healing's spot-heal apply).
  */
 const MASK_REFUSING_TOOLS: ReadonlySet<ToolId> = new Set(toolsInFamily('layer-pixels-only'));
 
@@ -81,8 +81,8 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
   if (layer.locked) return sourcePress ? null : block('locked');
   const maskTarget = activeEditTarget?.layerId === layer.id && activeEditTarget.kind === 'mask' && layer.hasMask;
   if (maskTarget) {
-    // A Healing press that sets the source, or that marks Ask's spot, never reaches the heal.
-    if (activeTool === 'heal' && (sourcePress || spotPointArmed)) return null;
+    // A Clone or Healing press that sets the source, or a Healing press that marks Ask's spot, never paints the mask.
+    if (sourcePress || (activeTool === 'heal' && spotPointArmed)) return null;
     return MASK_REFUSING_TOOLS.has(activeTool) ? block('mask') : null;
   }
   if (layer.type !== 'raster') return sourcePress ? null : block('not-pixels');

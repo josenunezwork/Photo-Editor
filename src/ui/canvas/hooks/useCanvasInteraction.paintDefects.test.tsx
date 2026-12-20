@@ -1043,7 +1043,7 @@ describe('real defects exposed by behaviour tests', () => {
   // `toolRegistry` omits `layer-pixels-only` from `clone`, so `toolPressBlock` reports `null`
   // (allowed, no refusal cursor/hint) on a layer mask, yet `cloneSessionMachine` hard-refuses
   // `target.kind !== 'layer'` and silently drops every Clone stroke on a mask.
-  it.fails('agrees between toolPressBlock and canvas press when Clone Stamp is used on a layer mask', () => {
+  it('agrees between toolPressBlock and canvas press when Clone Stamp is used on a layer mask', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64, hasMask: true });
     env.fillMaskRect(layer.id, { x: 0, y: 0, w: 64, h: 64 }, 255);
