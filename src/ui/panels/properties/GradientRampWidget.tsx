@@ -107,6 +107,9 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
     } else if (current.offset !== current.startOffset) {
       if (current.gesture) current.gesture.commit();
       else onSet(rampWith(current.id, current.offset));
+    } else {
+      // Released where it started: the preview draft is not an edit, so close it with no History entry.
+      current.gesture?.cancel();
     }
   };
   const moveDrag = (event: ReactPointerEvent<HTMLElement>) => {
@@ -137,6 +140,15 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
       setDragView(null);
       return;
     }
+    if (event.key === 'Escape' && keyGesture.current) {
+      // Abandon a held arrow key: the stop returns to where the key run began.
+      event.preventDefault();
+      event.stopPropagation();
+      const gesture = keyGesture.current;
+      keyGesture.current = null;
+      gesture.cancel();
+      return;
+    }
     if ((event.key === 'Delete' || event.key === 'Backspace') && stops.length > 2) {
       event.preventDefault();
       removeStop(index);
@@ -161,6 +173,15 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
     keyGesture.current = null;
     gesture?.commit();
   };
+  // Hiding the panel mid-drag or mid-key-hold must not leave the draft open and the document locked.
+  useEffect(() => () => {
+    const held = drag.current?.gesture;
+    const keyed = keyGesture.current;
+    drag.current = null;
+    keyGesture.current = null;
+    held?.cancel();
+    keyed?.cancel();
+  }, []);
   const removeStop = (index: number) => {
     const removed = stops[index]!;
     pendingFocus.current = { removed: removed.id, neighbour: (stops[index - 1] ?? stops[index + 1])?.id };
@@ -214,6 +235,7 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
               onDoubleClick={(event) => event.stopPropagation()}
               onFocus={() => setSelectedId(stop.id)}
               onKeyDown={(event) => stopKeyDown(event, index)}
+              onBlur={stopKeyUp}
               onKeyUp={stopKeyUp}
               onLostPointerCapture={(event) => endDrag(event, true)}
               onPointerCancel={(event) => endDrag(event, true)}

@@ -285,6 +285,56 @@ describe('GradientRampWidget handles on the ramp', () => {
     expect(globalThis.document.querySelectorAll('[data-gradient-handle]').length).toBe(2);
   });
 
+  it('cancels the draft when a dragged stop is released back where it started', () => {
+    const gesture = { preview: vi.fn(() => true), commit: vi.fn(() => true), cancel: vi.fn(() => true) };
+    const onSet = vi.fn();
+    render(<GradientRampWidget createGesture={() => gesture} onSet={onSet} ramp={ramp(3)} />);
+    stubTrack();
+    const handle = handleOf('stop-1');
+    fireEvent.pointerDown(handle, { button: 0, clientX: 100, clientY: 20, pointerId: 3 });
+    fireEvent.pointerMove(handle, { clientX: 140, clientY: 20, pointerId: 3 });
+    fireEvent.pointerMove(handle, { clientX: 100, clientY: 20, pointerId: 3 });
+    fireEvent.pointerUp(handle, { clientX: 100, clientY: 20, pointerId: 3 });
+    expect(gesture.cancel).toHaveBeenCalledTimes(1);
+    expect(gesture.commit).not.toHaveBeenCalled();
+    expect(onSet).not.toHaveBeenCalled();
+  });
+
+  it('cancels an open drag draft when the widget goes away mid-drag', () => {
+    const gesture = { preview: vi.fn(() => true), commit: vi.fn(() => true), cancel: vi.fn(() => true) };
+    const { unmount } = render(<GradientRampWidget createGesture={() => gesture} onSet={vi.fn()} ramp={ramp(3)} />);
+    stubTrack();
+    const handle = handleOf('stop-1');
+    fireEvent.pointerDown(handle, { button: 0, clientX: 100, clientY: 20, pointerId: 3 });
+    fireEvent.pointerMove(handle, { clientX: 140, clientY: 20, pointerId: 3 });
+    unmount();
+    expect(gesture.cancel).toHaveBeenCalledTimes(1);
+    expect(gesture.commit).not.toHaveBeenCalled();
+  });
+
+  it('settles a held arrow-key draft on Escape, on blur and on unmount', () => {
+    const gesture = { preview: vi.fn(() => true), commit: vi.fn(() => true), cancel: vi.fn(() => true) };
+    const { unmount } = render(<GradientRampWidget createGesture={() => gesture} onSet={vi.fn()} ramp={ramp(3)} />);
+    const handle = handleOf('stop-1');
+    act(() => { handle.focus(); });
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    fireEvent.keyDown(handle, { key: 'Escape' });
+    expect(gesture.cancel).toHaveBeenCalledTimes(1);
+    fireEvent.keyUp(handle, { key: 'ArrowRight' });
+    expect(gesture.commit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    fireEvent.blur(handle);
+    expect(gesture.commit).toHaveBeenCalledTimes(1);
+    fireEvent.keyUp(handle, { key: 'ArrowRight' });
+    expect(gesture.commit).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    unmount();
+    expect(gesture.cancel).toHaveBeenCalledTimes(2);
+    expect(gesture.commit).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps Delete inert at two stops', () => {
     const onSet = renderWidget(ramp(2));
     fireEvent.keyDown(handleOf('stop-0'), { key: 'Delete' });
