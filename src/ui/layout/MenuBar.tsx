@@ -3339,6 +3339,7 @@ export function MenuBar() {
                 ]
               : [
                   {
+                    commandId: 'editor.layer.create-clipping-mask',
                     disabled: !activeLayer || (!activeLayer.clipToBelow && !activeLayerCanClip),
                     disabledReason: !hasDocument
                       ? noDocumentReason

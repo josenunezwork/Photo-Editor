@@ -159,7 +159,7 @@ describe('MenuBar command ID stability and resolution', () => {
     expect(useEditorStore.getState().document!.layers.find((l) => l.id === 'top')!.locked).toBe(false);
   });
 
-  it.fails(
+  it(
     'keeps command id editor.layer.create-clipping-mask stable when clipToBelow flips to true so recipes and recent chips stay resolved (MenuBar.tsx:3351)',
     () => {
       // Defect: MenuBar.tsx:3351 flips label between 'Create Clipping Mask' and

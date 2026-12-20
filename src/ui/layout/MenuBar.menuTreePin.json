@@ -1232,7 +1232,8 @@
                 "label": "Create Clipping Mask",
                 "shortcut": "Ctrl+Alt+G",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.create-clipping-mask"
               }
             ]
           },
@@ -3982,7 +3983,8 @@
                 "label": "Create Clipping Mask",
                 "shortcut": "Ctrl+Alt+G",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.create-clipping-mask"
               }
             ]
           },
@@ -6718,7 +6720,8 @@
                 "label": "Create Clipping Mask",
                 "shortcut": "Ctrl+Alt+G",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.create-clipping-mask"
               }
             ]
           },
