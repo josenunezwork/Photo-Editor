@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9d3614ec394964398b2fba5f222b54932ed5a986",
-  "editorRevision": "9d3614ec394964398b2fba5f222b54932ed5a986",
+  "qualifiedBase": "98692b257f1b06e4432b278a939af6bdadab741e",
+  "editorRevision": "98692b257f1b06e4432b278a939af6bdadab741e",
   "files": [
     {
       "path": "index.html",
@@ -17816,8 +17816,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "032d844aaf927092c5b43ad8a893446daaf3755aa8a5eb74e493a911d0806bfa",
-      "bytes": 107515
+      "sha256": "1de99652888d514ea933cb8bc5b9b13988ef1ec1d0a4346109cd31eca5d30d73",
+      "bytes": 107361
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
@@ -18916,8 +18916,8 @@
     },
     {
       "path": "src/ui/panels/useHistoryBookmarkReturnReview.ts",
-      "sha256": "694a619c0aae91f548247e4109c0924e20bc6a404b3d1d27d4e40019dc15799f",
-      "bytes": 14776
+      "sha256": "d05502ce8f898b9961572b5e6935d1588c3b86af7ebfa0b4e280a08b1c9b182a",
+      "bytes": 14919
     },
     {
       "path": "src/ui/panels/useHistoryRecipeWorkflow.ts",
@@ -18926,13 +18926,13 @@
     },
     {
       "path": "src/ui/panels/useHistorySnapshotWorkflow.ts",
-      "sha256": "9247093da522f64d5e0121418effe448f1f3a7ed07a602e265ce34b279ca3158",
-      "bytes": 9151
+      "sha256": "f6049c314edb8cbffdf31b99543e8b91057d8cacf3890a7090b86a0985d58ebb",
+      "bytes": 9322
     },
     {
       "path": "src/ui/panels/useHistoryTimelineReturn.ts",
-      "sha256": "8095cb5cdc5614091509f97f919de5bdde63f87db678d17b9eb485e9a6bff26d",
-      "bytes": 17923
+      "sha256": "08e614d8d65a3878bc965a85dbd499fe25422d579c0178587e91ebf575b9c408",
+      "bytes": 17926
     },
     {
       "path": "src/ui/panels/useLayerAlignmentWorkflow.ts",
