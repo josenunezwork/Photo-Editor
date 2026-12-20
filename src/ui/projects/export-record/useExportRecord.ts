@@ -23,18 +23,26 @@ export const NO_EXPORT_RECORD: ExportRecordView = Object.freeze({ sameContent: n
 
 /** Pages through one row type; stops after this many pages rather than read forever. */
 const MAX_PAGES = 50;
+/** Delay before a re-read after a head change or record update, so Keep All coalesces into one read. */
+export const EXPORT_RECORD_RE_READ_DEBOUNCE_MS = 500;
 
 // Typed as plain strings: until the integrator adds these names to `RecordEventV1`, they are not `RecordEventType`.
 const EXPORTED: string = 'exported';
 const EXPORT_FINISHED: string = 'export-finished';
 
-/** Every readable row of one type, or null when any row was unreadable or the read did not reach the end. */
-async function readAllOfType(db: ProjectRecordDb, project: ProjectKeyV1, type: string): Promise<readonly unknown[] | null> {
+/** Every readable row of one type, or null when aborted, any row was unreadable, or the read did not reach the end. */
+async function readAllOfType(
+  db: ProjectRecordDb,
+  project: ProjectKeyV1,
+  type: string,
+  signal: AbortSignal,
+): Promise<readonly unknown[] | null> {
   const rows: unknown[] = [];
   let afterSeq = 0;
   for (let page = 0; page < MAX_PAGES; page += 1) {
+    if (signal.aborted) return null;
     const read = await db.readEventsOfType(project, type as RecordEventType, { afterSeq });
-    if (read.unreadable > 0) return null;
+    if (signal.aborted || read.unreadable > 0) return null;
     rows.push(...read.rows);
     if (!read.truncated) return rows;
     const last = read.rows.at(-1);
@@ -48,15 +56,27 @@ async function readAllOfType(db: ProjectRecordDb, project: ProjectKeyV1, type: s
  * A read that cannot see every row says nothing is the same: a missing newer row could otherwise let an older one
  * take a photo out of "changed".
  */
-async function readExportRecord(project: ProjectKeyV1, documents: readonly LibraryDocumentRef[]): Promise<ExportRecordView> {
+async function readExportRecord(
+  project: ProjectKeyV1,
+  documents: readonly LibraryDocumentRef[],
+  signal: AbortSignal,
+): Promise<ExportRecordView> {
+  if (signal.aborted) return NO_EXPORT_RECORD;
   const { projectRecord } = await import('@/lib/automation/project/record/projectRecordHandle');
+  if (signal.aborted) return NO_EXPORT_RECORD;
   const db = projectRecord();
-  const [exported, finished] = await Promise.all([readAllOfType(db, project, EXPORTED), readAllOfType(db, project, EXPORT_FINISHED)]);
-  if (!exported) return NO_EXPORT_RECORD;
+  const [exported, finished] = await Promise.all([
+    readAllOfType(db, project, EXPORTED, signal),
+    readAllOfType(db, project, EXPORT_FINISHED, signal),
+  ]);
+  if (signal.aborted || !exported) return NO_EXPORT_RECORD;
   const ids = new Set(exported.map(row => (row as { refId: string }).refId));
   // A photo no longer among `documents` gets no key, so it never matches.
   const photos = documents.filter(ref => ids.has(ref.id));
-  const now = photos.length > 0 ? await exportContentKeysFromRecord(async () => db)(project, photos) : new Map<string, string | null>();
+  const now = photos.length > 0
+    ? await exportContentKeysFromRecord(async () => db)(project, photos, signal)
+    : new Map<string, string | null>();
+  if (signal.aborted) return NO_EXPORT_RECORD;
   return { sameContent: sameContentIds(exported, now), last: finished ? lastExportOf(exported, finished) : null, writtenNames: lastWrittenNamesOf(exported) };
 }
 
@@ -69,20 +89,49 @@ export function useExportRecord(project: Pick<LibraryProject, 'id' | 'createdAt'
   const heads = useMemo(() => documents.map(ref => `${ref.id}\u0000${photoDeliveryHeadWitness(ref)}`).join('\n'), [documents]);
   const latest = useRef(documents);
   latest.current = documents;
-  const key = `${project.createdAt}:${project.id}\n${heads}`;
+  const projectKey = `${project.createdAt}:${project.id}`;
+  const key = `${projectKey}\n${heads}`;
+  const lastSeen = useRef<{ readonly project: string; readonly key: string } | null>(null);
   useEffect(() => {
     let live = true;
-    let reading = 0;
-    const read = () => {
-      const ticket = ++reading;
-      void readExportRecord({ projectId: project.id, projectCreatedAt: project.createdAt }, latest.current)
-        .catch(() => NO_EXPORT_RECORD)
-        .then(next => { if (live && ticket === reading) setView({ key, view: next }); });
+    let controller = null as AbortController | null;
+    let timer = null as ReturnType<typeof setTimeout> | null;
+    const abort = () => {
+      controller?.abort();
+      controller = null;
     };
-    read();
-    const offLedger = subscribeProjectDeliveryLedger(read);
-    const offRecord = subscribeExportRecord(read);
-    return () => { live = false; offLedger(); offRecord(); };
-  }, [key, project.id, project.createdAt]);
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const startRead = () => {
+      clearTimer();
+      abort();
+      const current = new AbortController();
+      controller = current;
+      void readExportRecord({ projectId: project.id, projectCreatedAt: project.createdAt }, latest.current, current.signal)
+        .catch(() => NO_EXPORT_RECORD)
+        .then(next => { if (live && !current.signal.aborted) setView({ key, view: next }); });
+    };
+    const scheduleRead = () => {
+      abort();
+      clearTimer();
+      timer = setTimeout(() => {
+        timer = null;
+        if (live) startRead();
+      }, EXPORT_RECORD_RE_READ_DEBOUNCE_MS);
+    };
+    const prev = lastSeen.current;
+    lastSeen.current = { project: projectKey, key };
+    // Read immediately on mount, on switching projects, or on StrictMode's replay of the same key;
+    // debounce head moves within the same project so Keep All does not re-read on every photo.
+    if (!prev || prev.project !== projectKey || prev.key === key) startRead();
+    else scheduleRead();
+    const offLedger = subscribeProjectDeliveryLedger(scheduleRead);
+    const offRecord = subscribeExportRecord(scheduleRead);
+    return () => { live = false; clearTimer(); abort(); offLedger(); offRecord(); };
+  }, [key, projectKey, project.id, project.createdAt]);
   return view && view.key === key ? view.view : NO_EXPORT_RECORD;
 }

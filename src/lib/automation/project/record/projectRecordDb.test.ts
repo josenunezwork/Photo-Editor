@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { AutomationJobsDatabase, AUTOMATION_JOBS_DB_VERSION } from '@/lib/automation/project/jobs/database';
 import { assertDurableAutomationMetadataSafe } from '@/lib/automation/project/jobs/types';
-import { createProjectRecordDb, type ProjectRecordDb, type ProjectRecordDbPort } from './projectRecordDb';
+import { createProjectRecordDb, MAX_APPEND_EVENTS_BATCH, type ProjectRecordDb, type ProjectRecordDbPort } from './projectRecordDb';
 import { unattendedTurnedOn, type NewRecordEvent, type RecordEventV1 } from './recordEvents';
 import { RECORD_INSTALL_ID } from './recordPrimitives';
 import type { PhotoFeaturesV1, PhotoLatestV1, RunBindingV1 } from './recordStores';
@@ -40,6 +40,7 @@ describe('project record store', () => {
   let name: string;
   let counter = 0;
   let calls: string[];
+  let txCount: number;
   let store: ProjectRecordDb;
   let clock: number;
 
@@ -92,13 +93,16 @@ describe('project record store', () => {
       },
     });
     return {
-      transactProjectRecord: (stores, mode, work) => database.transactProjectRecord(stores, mode, tx => work(bind(tx, (prop) => {
-        if (prop !== 'objectStore') return undefined;
-        return (storeName: string) => bind(tx.objectStore(storeName), (method, fn) => {
-          if (typeof method !== 'string' || !WRITE_METHODS.has(method) || typeof fn !== 'function') return undefined;
-          return (...args: unknown[]) => { calls.push(`${storeName}.${method}`); return (fn as (...a: unknown[]) => unknown).apply(tx.objectStore(storeName), args); };
-        });
-      }))),
+      transactProjectRecord: (stores, mode, work) => {
+        txCount += 1;
+        return database.transactProjectRecord(stores, mode, tx => work(bind(tx, (prop) => {
+          if (prop !== 'objectStore') return undefined;
+          return (storeName: string) => bind(tx.objectStore(storeName), (method, fn) => {
+            if (typeof method !== 'string' || !WRITE_METHODS.has(method) || typeof fn !== 'function') return undefined;
+            return (...args: unknown[]) => { calls.push(`${storeName}.${method}`); return (fn as (...a: unknown[]) => unknown).apply(tx.objectStore(storeName), args); };
+          });
+        })));
+      },
     };
   }
 
@@ -107,6 +111,7 @@ describe('project record store', () => {
     counter += 1;
     name = `project-record-${counter}`;
     calls = [];
+    txCount = 0;
     clock = 100;
     const database = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory });
     await database.list();
@@ -303,5 +308,81 @@ describe('project record store', () => {
 
   it('offers no way to delete, clear, remove or prune', () => {
     for (const key of Object.keys(store)) expect(key).not.toMatch(/delete|clear|remove|prune/i);
+  });
+
+  it('appendEvents writes rows identical to N single appends, in transactions of at most 250 rows', async () => {
+    const total = MAX_APPEND_EVENTS_BATCH * 2 + 20;
+    const events = Array.from({ length: total }, (_, index) =>
+      newEvent('left-alone-decided', { refId: `photo-${index}`, count: total }));
+
+    txCount = 0;
+    const batched = await store.appendEvents(events);
+    expect(batched.ok).toBe(true);
+    expect(batched.ok ? batched.value : []).toHaveLength(total);
+    expect(txCount).toBe(3);
+    expect(calls.some(call => call.endsWith('.put') || call.endsWith('.delete') || call.endsWith('.clear'))).toBe(false);
+    expect(calls.filter(call => call === 'projectRecord.add')).toHaveLength(total);
+    const batchedRows = await getAllRaw('projectRecord');
+    const batchedMeta = await getAllRaw('recordMeta');
+
+    // Run the exact same sequence through single appendEvent calls on a fresh database with the same clock and rng.
+    const singleFactory = new IDBFactory();
+    const singleName = `${name}-single`;
+    const singleDb = new AutomationJobsDatabase({ databaseName: singleName, indexedDb: singleFactory });
+    await singleDb.list();
+    let singleClock = 100;
+    let singleByte = 0;
+    const singleStore = createProjectRecordDb(singleDb, {
+      now: () => (singleClock += 1),
+      keyRange: IDBKeyRange,
+      randomBytes: length => Uint8Array.from({ length }, () => (singleByte += 17) & 0xff),
+    });
+    for (const event of events) {
+      expect((await singleStore.appendEvent(event)).ok).toBe(true);
+    }
+    const readSingleRaw = async (storeName: string): Promise<unknown[]> => {
+      const rawDb = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = singleFactory.open(singleName, AUTOMATION_JOBS_DB_VERSION);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      try {
+        return await new Promise((resolve, reject) => {
+          const req = rawDb.transaction(storeName).objectStore(storeName).getAll();
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      } finally { rawDb.close(); }
+    };
+
+    expect(batchedRows).toEqual(await readSingleRaw('projectRecord'));
+    expect(batchedMeta).toEqual(await readSingleRaw('recordMeta'));
+  });
+
+  it('appendEvents handles empty input, unreadable rows, concurrent batches, and aborts a refused chunk cleanly', async () => {
+    txCount = 0;
+    expect(await store.appendEvents([])).toEqual({ ok: true, value: [] });
+    expect(txCount).toBe(0);
+
+    // Continues densely past an unreadable row.
+    await putRaw('projectRecord', { ...EVENT_EXAMPLES['fix-proposed'], v: 2, seq: 1 });
+    const [a, b] = await Promise.all([
+      store.appendEvents([newEvent('fix-proposed', { fixId: 'a1' }), newEvent('fix-proposed', { fixId: 'a2' })]),
+      store.appendEvents([newEvent('fix-proposed', { fixId: 'b1' }), newEvent('fix-proposed', { fixId: 'b2' })]),
+    ]);
+    expect(a.ok && b.ok).toBe(true);
+    const seqs = [...(a.ok ? a.value : []), ...(b.ok ? b.value : [])].map(row => row.seq).sort((x, y) => x - y);
+    expect(seqs).toEqual([2, 3, 4, 5]);
+
+    // Refuses an unsafe or illegal row mid-chunk and aborts the whole chunk so nothing from it lands.
+    const beforeCount = (await getAllRaw('projectRecord')).length;
+    const illegal = { ...newEvent('fix-proposed'), fixId: '' } as unknown as NewRecordEvent;
+    expect(await store.appendEvents([newEvent('fix-proposed', { fixId: 'ok-1' }), illegal])).toEqual({ ok: false, refusal: 'illegal-row' });
+    expect(await getAllRaw('projectRecord')).toHaveLength(beforeCount);
+
+    // Refuses when the chunk would exceed MAX_PROJECT_RECORD_EVENTS, aborting the whole chunk.
+    await putRaw('projectRecord', { ...OTHER, seq: 499_999, type: 'fix-proposed', refId: null });
+    expect(await store.appendEvents([newEvent('fix-proposed', OTHER), newEvent('fix-proposed', OTHER)])).toEqual({ ok: false, refusal: 'record-full' });
+    expect((await store.readEvents(OTHER)).rows).toEqual([]);
   });
 });

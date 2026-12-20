@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const handle = vi.hoisted(() => ({ projectRecord: vi.fn() }));
@@ -8,7 +8,7 @@ vi.mock('@/lib/automation/project/record/projectRecordHandle', () => handle);
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import { exportContentKeysFromRecord, writeExportRecord } from '@/lib/library/exportRecord/exportRecordWriter';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { NO_EXPORT_RECORD, useExportRecord } from './useExportRecord';
+import { EXPORT_RECORD_RE_READ_DEBOUNCE_MS, NO_EXPORT_RECORD, useExportRecord } from './useExportRecord';
 
 const H = (c: string) => c.repeat(64);
 const project = { id: 'project-1', createdAt: 7 };
@@ -89,4 +89,73 @@ it('counts a photo retouched by hand after Keep as changed, though its kept look
   expect(result.current.sameContent.size).toBe(0);
   rerender({ now: documents });
   await waitFor(() => expect([...result.current.sameContent]).toEqual(['a']));
+});
+
+it('debounces rapid head changes into one re-read instead of reading on every Keep', async () => {
+  vi.useFakeTimers();
+  try {
+    const made = db();
+    handle.projectRecord.mockReturnValue(made);
+    const { result, rerender } = renderHook(({ now }) => useExportRecord(project, now), { initialProps: { now: documents } });
+    // Initial mount reads immediately.
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(made.readEventsOfType).toHaveBeenCalledTimes(2);
+    expect(made.readPhotoLatest).toHaveBeenCalledTimes(1);
+
+    // 20 rapid head changes (like Keep All) must trigger 0 reads while they arrive.
+    for (let i = 1; i <= 20; i += 1) {
+      rerender({ now: [photo(`kept-${i}`, i)] });
+      await act(async () => { vi.advanceTimersByTime(50); });
+    }
+    expect(made.readEventsOfType).toHaveBeenCalledTimes(2);
+    expect(made.readPhotoLatest).toHaveBeenCalledTimes(1);
+
+    // One debounce window after the last change runs exactly one re-read.
+    await act(async () => {
+      vi.advanceTimersByTime(EXPORT_RECORD_RE_READ_DEBOUNCE_MS);
+    });
+    await act(async () => {
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    });
+    expect(made.readEventsOfType).toHaveBeenCalledTimes(4);
+    expect(made.readPhotoLatest).toHaveBeenCalledTimes(2);
+    expect(result.current.last).not.toBeNull();
+    expect(result.current.sameContent.size).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('aborts an in-flight read before readPhotoLatest and hashing when heads move or it unmounts', async () => {
+  type PageAnswer = { rows: unknown[]; unreadable: number; truncated: boolean };
+  const pendingExported: ((v: PageAnswer) => void)[] = [];
+  const readPhotoLatest = vi.fn(async () => ({ rows: [{ refId: 'a', kept: { outputDigest: H('1') } }], unreadable: 0, truncated: false }));
+  const readEventsOfType = vi.fn((_project: unknown, type: string) => {
+    if (type === 'exported') return new Promise<PageAnswer>(resolve => { pendingExported.push(resolve); });
+    return Promise.resolve({ rows: [finishedRow], unreadable: 0, truncated: false });
+  });
+  handle.projectRecord.mockReturnValue({ readEventsOfType, readPhotoLatest });
+
+  const digestSpy = vi.spyOn(crypto.subtle, 'digest');
+  try {
+    const { rerender, unmount } = renderHook(({ now }) => useExportRecord(project, now), { initialProps: { now: documents } });
+    await waitFor(() => expect(pendingExported).toHaveLength(1));
+
+    // Move a head while the first read is still waiting on readEventsOfType: it must be aborted before readPhotoLatest or hashing.
+    rerender({ now: [photo('moved', 1)] });
+    // Resolve the stale page 1 as truncated; page 2 must never be requested and readPhotoLatest/digest must never run.
+    pendingExported[0]!({ rows: [exportedRow], unreadable: 0, truncated: true });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(readEventsOfType).toHaveBeenCalledTimes(2);
+    expect(readPhotoLatest).not.toHaveBeenCalled();
+    expect(digestSpy).not.toHaveBeenCalled();
+
+    // Unmount before the debounced re-read fires: nothing else starts.
+    unmount();
+    await new Promise(resolve => setTimeout(resolve, EXPORT_RECORD_RE_READ_DEBOUNCE_MS + 50));
+    expect(readEventsOfType).toHaveBeenCalledTimes(2);
+    expect(readPhotoLatest).not.toHaveBeenCalled();
+  } finally {
+    digestSpy.mockRestore();
+  }
 });
