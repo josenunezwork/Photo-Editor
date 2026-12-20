@@ -1723,14 +1723,16 @@ export function LayersPanel() {
     focusLayerRow(nextLayerId);
   };
 
-  const activateLayerForAction = (layerId: string) => {
+  const activateLayerForAction = (layerId: string, keepMaskTarget = false) => {
+    // The layer menu must not move painting off the mask the person is editing.
+    const before = useEditorStore.getState().activeEditTarget;
     if (selectedLayerIdSet.has(layerId)) {
       setLayerSelection(selectedLayerIds, layerId);
-      return;
+    } else {
+      selectionAnchorRef.current = layerId;
+      setActiveLayer(layerId);
     }
-
-    selectionAnchorRef.current = layerId;
-    setActiveLayer(layerId);
+    if (keepMaskTarget && before?.kind === 'mask' && before.layerId === layerId) setActiveEditTarget(before);
   };
 
   // The empty-stack buttons unmount with the empty state; focus the row they created.
@@ -2148,7 +2150,7 @@ export function LayersPanel() {
     if ((changesLayer || layerAnchorTarget || CONTEXT_PLACEMENT_AND_TEXT_EDITS.has(action)) && !admitEdit()) return;
 
     retireLayerRowActionFocus();
-    activateLayerForAction(layer.id);
+    activateLayerForAction(layer.id, true);
 
     if (action === 'rename') startRename(layer);
     if (action === 'duplicate') duplicateActiveLayer();
@@ -2291,7 +2293,7 @@ export function LayersPanel() {
     onContextOpen: (layer: Layer) => {
       retireLayerRowActionFocus();
       if (layer.id !== useEditorStore.getState().activeLayerId && canvasDraftIsOpen()) return;
-      activateLayerForAction(layer.id);
+      activateLayerForAction(layer.id, true);
     },
     onDragEnd: () => retireLayerDrag(),
     onDragOver: (layer: Layer, event: DragEvent<HTMLElement>) => {
