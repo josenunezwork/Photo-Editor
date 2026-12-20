@@ -29,7 +29,10 @@ import {
   createCanvasIdleRenderController,
   installObservedDirtyRef,
   installObservedPresenceRef,
+  overlayRepaintIsRedundant,
+  overlayUsesLiveCursor,
   type IdleRetirablePool,
+  type OverlayLiveSignature,
 } from './CanvasView';
 
 const CANVAS_VIEW = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
@@ -494,5 +497,92 @@ describe('CanvasView idle loop trigger wiring', () => {
     // Context loss, init failure, compositor teardown, and render failure all cancel idle retirement
     expect(CANVAS_VIEW.split('cancelIdleRetirementRef.current();').length).toBeGreaterThanOrEqual(4);
     expect(CANVAS_VIEW.split('controller.cancelIdleRetirement();').length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('overlay idle fence — pointer moves', () => {
+  type Tool = Parameters<typeof overlayUsesLiveCursor>[0];
+  const QUIET_TOOLS: readonly Tool[] = ['move', 'hand', 'zoom', 'crop', 'transform', 'text', 'shape', 'pen', 'bucket', 'gradient', 'marquee', 'lasso', 'magneticLasso', 'wand', 'directSelect'];
+  const RING_TOOLS: readonly Tool[] = ['brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify'];
+
+  function liveFrame(tool: Tool, interactionType: string | null, cursor: { x: number; y: number } | null): OverlayLiveSignature {
+    // Mirrors the effect's preamble: the cursor slot is filled only when the gate says so.
+    return {
+      reducedMotion: false,
+      surfaceWidth: 2880,
+      surfaceHeight: 1800,
+      viewportPanX: 0,
+      viewportPanY: 0,
+      viewportZoom: 1,
+      cursor: overlayUsesLiveCursor(tool, interactionType) ? cursor : null,
+      cloneSource: null,
+      cloneAlignedOffset: null,
+      quickMaskSession: null,
+      quickMaskRevision: -1,
+      selectionCarry: null,
+      pressBlocked: false,
+      antsCommittedStep: 0,
+      antsPreviewStep: 0,
+    };
+  }
+
+  /** Repaints after the instance's first frame, over 120 pointer moves that each hand the ref a fresh point. */
+  function repaintsOverPointerMoves(tool: Tool, interactionType: string | null): number {
+    let painted = null as OverlayLiveSignature | null;
+    let repaints = -1; // the first frame of an instance always paints; count only what follows it
+    for (let move = 0; move <= 120; move += 1) {
+      const live = liveFrame(tool, interactionType, { x: 100 + move, y: 80 + move / 2 });
+      if (!overlayRepaintIsRedundant(painted, live)) {
+        repaints += 1;
+        painted = live;
+      }
+    }
+    return repaints;
+  }
+
+  it('repaints nothing on pointer moves for tools that draw no cursor overlay', () => {
+    for (const tool of QUIET_TOOLS) {
+      expect(overlayUsesLiveCursor(tool, null), tool).toBe(false);
+      expect(repaintsOverPointerMoves(tool, null), tool).toBe(0);
+    }
+  });
+
+  it('keeps repainting on every move for the brush ring, the Eyedropper footprint and selection drags', () => {
+    for (const tool of [...RING_TOOLS, 'picker' as Tool]) {
+      expect(overlayUsesLiveCursor(tool, null), tool).toBe(true);
+      expect(repaintsOverPointerMoves(tool, null), tool).toBe(120);
+    }
+    // Marquee, lasso and magnetic-lasso drags draw a readout at the pointer.
+    expect(repaintsOverPointerMoves('marquee', 'marquee')).toBe(120);
+    expect(repaintsOverPointerMoves('lasso', 'lasso')).toBe(120);
+    expect(repaintsOverPointerMoves('magneticLasso', 'magneticLasso')).toBe(120);
+    // Other drags carry their pointer in `interaction`, an effect dependency, not the cursor ref.
+    for (const drag of ['shape', 'pen', 'gradient', 'crop', 'transform', 'text-placement']) {
+      expect(overlayUsesLiveCursor('move', drag), drag).toBe(false);
+    }
+  });
+
+  it('gates the cursor slot in the live signature, and every cursor read sits behind a gated branch', () => {
+    const start = CANVAS_VIEW.indexOf('let frame = 0;\n    const overlay = overlayRef.current;');
+    const end = CANVAS_VIEW.indexOf('return () => {\n      window.cancelAnimationFrame(frame);', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const effect = CANVAS_VIEW.slice(start, end);
+    expect(effect).toContain('const tracksCursor = overlayUsesLiveCursor(activeTool, interaction?.type ?? null);');
+    expect(effect).toContain('cursor: tracksCursor ? brushCursorRef.current : null,');
+    // Every painter that reads the live pointer, each behind a gate `overlayUsesLiveCursor` covers.
+    // A new read here must be added to that gate (or this list) or it will freeze between moves.
+    for (const gate of [
+      "if (!document || activeTool !== 'picker' || !cursor) {",
+      "if (interaction?.type === 'marquee') {",
+      "} else if (interaction?.type === 'lasso') {",
+      "} else if (interaction?.type === 'magneticLasso') {",
+      "if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {",
+      "if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {",
+    ]) {
+      expect(effect).toContain(gate);
+    }
+    // 1 signature + 1 picker + 3 selection drags + 2 clone preview + 2 ring.
+    expect(effect.match(/brushCursorRef\.current/gu)).toHaveLength(9);
   });
 });

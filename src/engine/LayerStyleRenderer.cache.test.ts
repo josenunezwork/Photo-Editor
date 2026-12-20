@@ -54,6 +54,7 @@ function classifyFragmentShader(src: string): string {
   if (src.includes('uBevel') && src.includes('uHi')) return 'style-bevel-over';
   if (src.includes('uStyle') && src.includes('uColor')) return 'style-over';
   if (src.includes('uPlacement') && src.includes('uWidth')) return 'style-stroke';
+  if (src.includes('uRadius') && src.includes('nearOut')) return 'style-stroke-columns';
   if (src.includes('uLight') && src.includes('uDepth')) return 'style-bevel';
   if (src.includes('uBackdrop') && src.includes('uStyled')) return 'style-fade';
   if (src.includes('uOffset') && src.includes('uSize') && src.includes('uTexel')) return 'style-inner-shadow';
@@ -236,24 +237,44 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; rgba8Only?: 
           const sa = sampleTex(texAt('uSource'), vUvX, vUvY)[3];
           r = sa;
           a = sa;
+        } else if (kind === 'style-stroke-columns') {
+          const src = texAt('uSource');
+          const radius = Number(u.get('uRadius') ?? 0);
+          let nearIn = 255;
+          let nearOut = 255;
+          for (let k = 0; k <= radius && (nearIn === 255 || nearOut === 255); k += 1) {
+            for (const sy of [y - k, y + k]) {
+              if (sy < 0 || sy >= h) continue;
+              const sa = sampleTex(src, vUvX, (sy + 0.5) / h)[3];
+              if (nearIn === 255 && sa >= 0.5) nearIn = k;
+              if (nearOut === 255 && sa < 0.5) nearOut = k;
+            }
+          }
+          r = nearIn / 255;
+          g = nearOut / 255;
+          a = 1;
         } else if (kind === 'style-stroke') {
           const src = texAt('uSource');
-          const texel = (u.get('uTexel') as number[] | undefined) ?? [1 / w, 1 / h];
+          const columns = texAt('uColumns');
           const width = Number(u.get('uWidth') ?? 3);
           const placement = Number(u.get('uPlacement') ?? 1);
+          const radius = Number(u.get('uRadius') ?? 0);
           const here = sampleTex(src, vUvX, vUvY)[3];
-          let maxOut = 0;
-          let minIn = 1;
-          for (let i = 0; i < 16; i += 1) {
-            const ang = (i / 16) * Math.PI * 2;
-            const s = sampleTex(src, vUvX + Math.cos(ang) * texel[0]! * width, vUvY + Math.sin(ang) * texel[1]! * width)[3];
-            if (s > maxOut) maxOut = s;
-            if (s < minIn) minIn = s;
+          let bestIn = 1e9;
+          let bestOut = 1e9;
+          for (let k = -radius; k <= radius; k += 1) {
+            const sx = x + k;
+            if (sx < 0 || sx >= w) continue;
+            const column = sampleTex(columns, (sx + 0.5) / w, vUvY);
+            const colIn = Math.round(column[0] * 255);
+            const colOut = Math.round(column[1] * 255);
+            if (colIn < 255) bestIn = Math.min(bestIn, k * k + colIn * colIn);
+            if (colOut < 255) bestOut = Math.min(bestOut, k * k + colOut * colOut);
           }
-          const inside = here;
-          const outside = 1 - here;
-          const cov = placement === 0 ? inside * (1 - minIn) : placement === 1 ? outside * maxOut : Math.max(inside * (1 - minIn), outside * maxOut);
-          const c = clamp01(cov);
+          const reach = placement === 2 ? width * 0.5 : width;
+          const outsideCov = (1 - here) * clamp01(reach + 1 - Math.sqrt(bestIn));
+          const insideCov = here * clamp01(reach + 1 - Math.sqrt(bestOut));
+          const c = clamp01(placement === 0 ? insideCov : placement === 1 ? outsideCov : insideCov + outsideCov);
           r = c;
           a = c;
         } else if (kind === 'style-inner-shadow') {
@@ -336,7 +357,10 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; rgba8Only?: 
           const opacity = Number(u.get('uOpacity') ?? 1);
           const sa = clamp01(styleCov * opacity * clipBase);
           const rad = (angle * Math.PI) / 180;
-          const t = clamp01((vUvX - 0.5) * Math.cos(rad) + (vUvY - 0.5) * Math.sin(rad) + 0.5);
+          const bounds = (u.get('uBoundsUv') as number[] | undefined) ?? [0, 0, 1, 1];
+          const localX = (vUvX - bounds[0]!) / bounds[2]!;
+          const localY = (vUvY - bounds[1]!) / bounds[3]!;
+          const t = clamp01((localX - 0.5) * Math.cos(rad) + (localY - 0.5) * Math.sin(rad) + 0.5);
           const cr = c1[0]! + (c2[0]! - c1[0]!) * t;
           const cg = c1[1]! + (c2[1]! - c1[1]!) * t;
           const cb = c1[2]! + (c2[2]! - c1[2]!) * t;

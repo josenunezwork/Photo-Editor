@@ -98,7 +98,7 @@ export function shouldIgnoreGlobalEditorKeymapEvent(event: EditorKeymapEvent): b
   // Inspector controls keep canvas keys local while sharing the document's history.
   // Nested text fields and overlays still own their shortcuts.
   return !documentHistoryShortcut(event) || event.defaultPrevented || event.isComposing || event.keyCode === 229
-    || isTextEntryTarget(controlTarget) || Boolean(controlTarget.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR));
+    || (isTextEntryTarget(controlTarget) && !isNonTextInput(controlTarget)) || Boolean(controlTarget.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR));
 }
 
 export function isLocalShortcutBoundary(target: EventTarget | null): boolean {
@@ -138,12 +138,28 @@ export function isClosedSelectTrigger(target: EventTarget | null): boolean {
     && !isEditableTarget(target);
 }
 
+/** Input types that take no typed text: checkboxes, switches, radios, sliders, colour wells and buttons. */
+const NON_TEXT_INPUT_TYPES = new Set(['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'file', 'image']);
+
+function isNonTextInput(target: EventTarget | null): boolean {
+  return target instanceof HTMLInputElement && NON_TEXT_INPUT_TYPES.has((target.type || '').toLowerCase());
+}
+
+/**
+ * The canvas listeners ask this. A focused checkbox, radio or slider stays editable here so its own
+ * Space and arrow keys never pan or nudge the canvas; the global keymap asks
+ * {@link isStandardEditableTarget}, which lets editor shortcuts through from those controls.
+ */
 export function isEditableTarget(target: EventTarget | null): boolean {
+  return isNonTextInput(target) || isEditableExceptNonTextInput(target);
+}
+
+function isEditableExceptNonTextInput(target: EventTarget | null): boolean {
   return isStandardEditableTarget(target) || editorControlShortcutTarget(target) !== null || hasOpenModalLayer();
 }
 
 export function isStandardEditableTarget(target: EventTarget | null): boolean {
-  return isTextEntryTarget(target)
+  return (isTextEntryTarget(target) && !isNonTextInput(target))
     || (target instanceof HTMLElement && Boolean(target.closest?.(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR)));
 }
 
@@ -190,7 +206,7 @@ interface CommandPaletteKeyboardEvent {
 }
 
 export function isCommandPaletteShortcut(event: CommandPaletteKeyboardEvent): boolean {
-  return (!isEditableTarget(event.target) || commandChordSurvivesBoundary(event))
+  return (!isEditableExceptNonTextInput(event.target) || commandChordSurvivesBoundary(event))
     && (event.metaKey || event.ctrlKey)
     && !event.shiftKey
     && !event.altKey

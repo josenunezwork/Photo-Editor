@@ -723,6 +723,87 @@ async function readOriginStorageHeadroomBytes(): Promise<number | null> {
   }
 }
 
+/**
+ * The outcome of a checkpoint that needs no pixels: the tab changed under the write, a save holds the live
+ * document, or the stored copy already is this document. Null when pixels must be read. Runs inside the
+ * recovery mutation queue, against the record just loaded.
+ */
+async function checkpointWithoutPixels(
+  tileDocumentId: string,
+  previousRecord: TileDocumentRecord<unknown> | null,
+  { document, savedSelections = EMPTY_SAVED_SELECTIONS, isCurrent, projectLink, tabId }: CheckpointIdentity,
+  startedAt: number,
+): Promise<TiledRecoverySaveResult | null> {
+  if (isCurrent && !isCurrent()) {
+    return { ...emptySaveResult('superseded'), elapsedMs: elapsedMilliseconds(startedAt) };
+  }
+
+  // The live document is the one this tab last saved (Library saves keep the
+  // tab dirty). The save holds it, so no checkpoint is written, and any stored
+  // one holds only states the user has since moved past. The delete re-checks
+  // both conditions at its own decision point.
+  if (recoverySavepointCovers(tabId, document, savedSelections)) {
+    if (previousRecord) {
+      const removed = await tileStore.deleteDocumentIf(tileDocumentId, () =>
+        recoverySavepointCovers(tabId, document, savedSelections) && (!isCurrent || isCurrent()));
+      if (removed) {
+        lastSavedDocumentByTab.delete(tabId);
+        releaseRecoverySessionOwnerLock(tabId);
+      }
+    }
+    return { ...emptySaveResult('unchanged'), elapsedMs: elapsedMilliseconds(startedAt) };
+  }
+
+  const previousSession = previousRecord ? tiledSessionFromRecord(previousRecord) : null;
+  const previousCapture = lastSavedDocumentByTab.get(tabId);
+  if (
+    previousSession
+    && previousCapture?.document === document
+    && previousCapture.savedSelections.deref() === savedSelections
+    // A link added, moved to a new head or forgotten without a document change still needs writing.
+    && sameRecoveryProjectLink(previousSession.projectLink, projectLink)
+  ) {
+    return {
+      estimatedBytes: previousRecord?.estimatedBytes ?? 0,
+      status: 'unchanged',
+      unchangedTiles: 0,
+      writtenTiles: 0,
+      writtenBytes: 0,
+      reusedResources: 0,
+      writtenResources: 0,
+      collectedResources: 0,
+      elapsedMs: elapsedMilliseconds(startedAt),
+    };
+  }
+  return null;
+}
+
+type CheckpointIdentity = Pick<SaveTiledRecoverySessionOptions, 'document' | 'savedSelections' | 'isCurrent' | 'projectLink' | 'tabId'>;
+
+/**
+ * Answers, without reading any pixels, whether this tab's stored recovery copy already holds `document` (or a
+ * save holds it), so a paged-out background tab need not be brought back to the GPU just to learn that. Null
+ * means a full `saveTiledRecoverySession` is needed; any storage error answers null too.
+ */
+export async function confirmUnchangedRecoveryCheckpoint(identity: CheckpointIdentity): Promise<TiledRecoverySaveResult | null> {
+  if (!idbAvailable()) return null;
+  const startedAt = nowMilliseconds();
+  const clearGeneration = tabClearGeneration(identity.tabId);
+  let result: TiledRecoverySaveResult | null;
+  try {
+    result = await enqueueRecoveryMutation(async () => {
+      const tileDocumentId = recoveryTileDocumentId(identity.tabId);
+      return checkpointWithoutPixels(tileDocumentId, await tileStore.loadDocument<unknown>(tileDocumentId), identity, startedAt);
+    });
+  } catch {
+    return null;
+  }
+  if (result && tabClearGeneration(identity.tabId) === clearGeneration) {
+    reportAutosaveOutcome(identity.tabId, result.status, identity.document.name, result.requiredBytes);
+  }
+  return result;
+}
+
 async function runTiledRecoverySave({
   document,
   storedDocument = document,
@@ -753,48 +834,11 @@ async function runTiledRecoverySave({
       const tileDocumentId = recoveryTileDocumentId(tabId);
       const previousRecord = await tileStore.loadDocument<unknown>(tileDocumentId);
 
-      if (isCurrent && !isCurrent()) {
-        return { ...emptySaveResult('superseded'), elapsedMs: elapsedMilliseconds(startedAt) };
-      }
-
-      // The live document is the one this tab last saved (Library saves keep the
-      // tab dirty). The save holds it, so no checkpoint is written, and any stored
-      // one holds only states the user has since moved past. The delete re-checks
-      // both conditions at its own decision point.
-      if (recoverySavepointCovers(tabId, document, savedSelections)) {
-        if (previousRecord) {
-          const removed = await tileStore.deleteDocumentIf(tileDocumentId, () =>
-            recoverySavepointCovers(tabId, document, savedSelections) && (!isCurrent || isCurrent()));
-          if (removed) {
-            lastSavedDocumentByTab.delete(tabId);
-            releaseRecoverySessionOwnerLock(tabId);
-          }
-        }
-        return { ...emptySaveResult('unchanged'), elapsedMs: elapsedMilliseconds(startedAt) };
-      }
+      const settled = await checkpointWithoutPixels(tileDocumentId, previousRecord, { document, savedSelections, isCurrent, projectLink, tabId }, startedAt);
+      if (settled) return settled;
 
       const previousSession = previousRecord ? tiledSessionFromRecord(previousRecord) : null;
       const previousCapture = lastSavedDocumentByTab.get(tabId);
-      if (
-        previousSession
-        && previousCapture?.document === document
-        && previousCapture.savedSelections.deref() === savedSelections
-        // A link added, moved to a new head or forgotten without a document change still needs writing.
-        && sameRecoveryProjectLink(previousSession.projectLink, projectLink)
-      ) {
-        return {
-          estimatedBytes: previousRecord?.estimatedBytes ?? 0,
-          status: 'unchanged',
-          unchangedTiles: 0,
-          writtenTiles: 0,
-          writtenBytes: 0,
-          reusedResources: 0,
-          writtenResources: 0,
-          collectedResources: 0,
-          elapsedMs: elapsedMilliseconds(startedAt),
-        };
-      }
-
       if (!documentDimensionsHoldable(document)) {
         return { ...emptySaveResult('limit'), elapsedMs: elapsedMilliseconds(startedAt) };
       }

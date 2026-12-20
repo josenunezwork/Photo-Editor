@@ -225,3 +225,26 @@ describe('ShortcutsDialog dialogParts visual language', () => {
     expect(searchRow?.className ?? '').toContain('bg-elevated');
   });
 });
+
+describe('ShortcutsDialog F1', () => {
+  it('closes on F1, the key that opened it, and keeps it from the browser Help', async () => {
+    const onOpenChange = vi.fn();
+    render(
+      <TooltipProvider>
+        <ShortcutsDialog context="editor" onOpenChange={onOpenChange} open />
+      </TooltipProvider>,
+    );
+    const search = screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
+    await userEvent.type(search, '?');
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'F1' });
+    search.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    onOpenChange.mockClear();
+    search.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'F1', shiftKey: true }));
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+});

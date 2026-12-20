@@ -229,10 +229,30 @@ describe('rankPaletteCommands', () => {
       expect(commandPaletteQueryInsight(matches, query)?.matchSource).toBe(COMMAND_PALETTE_SHORTCUT_MATCH_COPY);
     }
 
-    expect(rankPaletteCommands([save], 'Ctrl+S')).toEqual([]);
+    expect(rankPaletteCommands([save], 'Alt+S')).toEqual([]);
     const ordinary = rankPaletteCommands([save], 'save');
     expect(ordinary[0]?.ranges).toEqual([[0, 4]]);
     expect(ordinary[0]?.matchHint).toBeUndefined();
+  });
+
+  it('treats Cmd and Ctrl as the same key in shortcut search, as the keymap does', () => {
+    // The keymap runs every Cmd chord on Ctrl too (metaKey || ctrlKey), so a person
+    // typing the other platform's modifier still means the same shortcut.
+    const macUndo = command({ id: 'undo', title: 'Undo', group: 'Edit', shortcut: 'Cmd+Z' });
+    const pcUndo = command({ id: 'undo', title: 'Undo', group: 'Edit', shortcut: 'Ctrl+Z' });
+
+    for (const undo of [macUndo, pcUndo]) {
+      for (const query of ['cmd z', 'ctrl z', 'Cmd+Z', 'Ctrl+Z', '⌘Z', '⌃Z']) {
+        const matches = rankPaletteCommands([undo], query);
+        expect(matches.map((match) => match.command.id), `${undo.shortcut ?? ''} / ${query}`).toEqual(['undo']);
+        expect(matches[0]?.matchHint).toEqual({ kind: 'shortcut' });
+      }
+      expect(rankPaletteCommands([undo], 'Shift+Ctrl+Z')).toEqual([]);
+      expect(rankPaletteCommands([undo], 'Alt+Z')).toEqual([]);
+    }
+
+    const pcSave = command({ id: 'save', title: 'Save Project', group: 'File', shortcut: 'Ctrl+S' });
+    expect(rankPaletteCommands([pcSave], 'Cmd+S').map((match) => match.command.id)).toEqual(['save']);
   });
 
   it('matches multi-word hidden keyword phrases when the terms are present', () => {

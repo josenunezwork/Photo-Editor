@@ -12,6 +12,7 @@ import {
   adjacentLayerId,
   applyOpacityKey,
   isCommandPaletteShortcut,
+  isEditableTarget,
   toolForKey,
   useGlobalKeymap,
   type GlobalKeymapActions,
@@ -235,5 +236,105 @@ describe('shortcut second-run toggles, Undo/Redo, and empty/zero boundaries', ()
     for (const oddKey of ['', 'Dead', 'Unidentified', '🎨', '§', 'F24']) {
       expect(toolForKey(oddKey, false, 'move')).toBeNull();
     }
+  });
+});
+
+describe('focus left on a non-text control', () => {
+  function focusedInput(type: string, parent: HTMLElement = document.body): HTMLInputElement {
+    const input = document.createElement('input');
+    input.type = type;
+    parent.append(input);
+    input.focus();
+    return input;
+  }
+
+  function press(target: EventTarget, init: KeyboardEventInit): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { cancelable: true, bubbles: true, ...init });
+    act(() => { target.dispatchEvent(event); });
+    return event;
+  }
+
+  it.each(['checkbox', 'radio', 'range', 'color'])('runs Undo, Save, the palette, zoom and tool keys from a focused %s input', (type) => {
+    const actions = makeActions();
+    const dialogs = makeDialogs();
+    const layer = createRasterLayer({ id: 'layer-a', name: 'A', width: 64, height: 64 });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Focus', width: 64, height: 64, layers: [layer], activeLayerId: layer.id }));
+    render(<KeymapHost actions={actions} dialogs={dialogs} />);
+    const input = focusedInput(type);
+
+    press(window, { key: '5' });
+    expect(useEditorStore.getState().document?.layers[0]?.opacity).toBeCloseTo(0.5);
+    expect(press(input, { key: 'z', metaKey: true }).defaultPrevented).toBe(true);
+    expect(useEditorStore.getState().document?.layers[0]?.opacity).toBeCloseTo(1);
+    press(input, { key: 's', metaKey: true });
+    expect(actions.saveProject).toHaveBeenCalledTimes(1);
+    press(input, { key: 'k', metaKey: true });
+    expect(dialogs.toggleCommandPalette).toHaveBeenCalledTimes(1);
+    press(input, { key: '0', metaKey: true });
+    expect(actions.fitToWindow).toHaveBeenCalledTimes(1);
+    press(input, { key: 'b' });
+    expect(useEditorStore.getState().activeTool).toBe('brush');
+  });
+
+  it.each([
+    ['checkbox', ' '], ['radio', 'ArrowDown'], ['range', 'ArrowRight'], ['range', 'Home'], ['radio', ' '],
+  ])('leaves the %s its own %j key', (type, key) => {
+    render(<KeymapHost actions={makeActions()} dialogs={makeDialogs()} />);
+    const input = focusedInput(type);
+    expect(press(input, { key, code: key === ' ' ? 'Space' : key }).defaultPrevented).toBe(false);
+    // The canvas listeners ask isEditableTarget, so Space-pan and arrow nudges stay off this control.
+    expect(isEditableTarget(input)).toBe(true);
+    expect(useEditorStore.getState().activeTool).toBe('move');
+  });
+
+  it.each(['text', 'number', 'search', ''])('still lets a %j text field swallow tool keys, Undo and the palette', (type) => {
+    const actions = makeActions();
+    const dialogs = makeDialogs();
+    render(<KeymapHost actions={actions} dialogs={dialogs} />);
+    const input = focusedInput(type);
+    press(input, { key: 'b' });
+    expect(press(input, { key: 'z', metaKey: true }).defaultPrevented).toBe(false);
+    press(input, { key: 'k', metaKey: true });
+    expect(useEditorStore.getState().activeTool).toBe('move');
+    expect(dialogs.toggleCommandPalette).not.toHaveBeenCalled();
+  });
+
+  // jsdom has no isContentEditable, so contenteditable is covered by keymap.test.ts's stub elements.
+  it('still lets a textarea and a select swallow tool keys', () => {
+    render(<KeymapHost actions={makeActions()} dialogs={makeDialogs()} />);
+    const area = document.createElement('textarea');
+    const select = document.createElement('select');
+    document.body.append(area, select);
+    press(area, { key: 'b' });
+    press(select, { key: 'b' });
+    expect(useEditorStore.getState().activeTool).toBe('move');
+  });
+
+  it('keeps a checkbox inside a dialog behind the dialog boundary', () => {
+    const dialogs = makeDialogs();
+    render(<KeymapHost actions={makeActions()} dialogs={dialogs} />);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.append(dialog);
+    const input = focusedInput('checkbox', dialog);
+    press(input, { key: 'b' });
+    press(input, { key: 'k', metaKey: true });
+    expect(useEditorStore.getState().activeTool).toBe('move');
+    expect(dialogs.toggleCommandPalette).not.toHaveBeenCalled();
+  });
+
+  it('shares Undo from a checkbox inside inspector controls, but not tool keys', () => {
+    render(<KeymapHost actions={makeActions()} dialogs={makeDialogs()} />);
+    const layer = createRasterLayer({ id: 'layer-a', name: 'A', width: 64, height: 64 });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Inspector', width: 64, height: 64, layers: [layer], activeLayerId: layer.id }));
+    const inspector = document.createElement('div');
+    inspector.setAttribute('data-editor-control-shortcuts', '');
+    document.body.append(inspector);
+    press(window, { key: '5' });
+    const input = focusedInput('checkbox', inspector);
+    press(input, { key: 'b' });
+    expect(useEditorStore.getState().activeTool).toBe('move');
+    press(input, { key: 'z', metaKey: true });
+    expect(useEditorStore.getState().document?.layers[0]?.opacity).toBeCloseTo(1);
   });
 });

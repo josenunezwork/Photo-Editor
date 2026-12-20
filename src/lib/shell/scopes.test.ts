@@ -162,6 +162,84 @@ describe('buildVectorscope', () => {
   });
 });
 
+// Rec. 709 YPbPr, computed independently of scopes.ts: the projection the vectorscope promises.
+function rec709Chroma(r: number, g: number, b: number): { u: number; v: number } {
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return { u: (b - y) / 1.8556, v: (r - y) / 1.5748 };
+}
+
+function litCentroid(image: { width: number; height: number; data: Uint8ClampedArray }): { x: number; y: number; count: number } {
+  let sumX = 0;
+  let sumY = 0;
+  let count = 0;
+
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) {
+      if (image.data[(y * image.width + x) * 4 + 1] > 40) {
+        sumX += x;
+        sumY += y;
+        count += 1;
+      }
+    }
+  }
+
+  return { x: sumX / count, y: sumY / count, count };
+}
+
+const VECTOR_PATCHES: ReadonlyArray<{ name: string; rgb: readonly [number, number, number]; tint: readonly [number, number, number] }> = [
+  { name: 'red', rgb: [255, 0, 0], tint: [255, 80, 80] },
+  { name: 'magenta', rgb: [255, 0, 255], tint: [255, 80, 255] },
+  { name: 'blue', rgb: [0, 0, 255], tint: [120, 120, 255] },
+  { name: 'cyan', rgb: [0, 255, 255], tint: [120, 255, 255] },
+  { name: 'green', rgb: [0, 255, 0], tint: [120, 255, 120] },
+  { name: 'yellow', rgb: [255, 255, 0], tint: [255, 255, 120] },
+];
+
+describe('vectorscope targets and skin-tone line', () => {
+  const size = 200;
+  const center = (size - 1) / 2;
+  // A fully transparent source draws the graticule and no trace.
+  const graticule = buildVectorscope(solid(1, 1, 0, 0, 0, 0), size);
+
+  function pixel(x: number, y: number): readonly [number, number, number] {
+    const index = (y * size + x) * 4;
+    return [graticule.data[index], graticule.data[index + 1], graticule.data[index + 2]];
+  }
+
+  it.each(VECTOR_PATCHES)('plots a pure $name patch on the Rec. 709 angle, inside its own target box', ({ rgb, tint }) => {
+    const trace = litCentroid(buildVectorscope(solid(16, 16, rgb[0], rgb[1], rgb[2]), size, { graticule: false, gain: 1, colorize: false }));
+    const expected = rec709Chroma(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255);
+    expect(trace.count).toBeGreaterThan(0);
+    expect(Math.abs(trace.x - (center + expected.u * center))).toBeLessThanOrEqual(1);
+    expect(Math.abs(trace.y - (center - expected.v * center))).toBeLessThanOrEqual(1);
+
+    // The target box centre (marker drawn twice at half opacity) sits on the trace: the trace
+    // pixel itself carries the marker's tint, with every arm of the marker around it.
+    const tx = Math.round(trace.x);
+    const ty = Math.round(trace.y);
+    const markerTint = (x: number, y: number) => {
+      const [r, g, b] = pixel(x, y);
+      return tint.every((channel, index) => Math.abs([r, g, b][index] - (8 + (channel - 8) * 0.5)) <= 30
+        || Math.abs([r, g, b][index] - (8 + (channel - 8) * 0.75)) <= 30);
+    };
+    expect(markerTint(tx, ty)).toBe(true);
+    for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]] as const) {
+      expect(markerTint(tx + dx, ty + dy)).toBe(true);
+    }
+  });
+
+  it('draws the skin-tone line at 123 degrees (upper left) and nothing on the opposite ray', () => {
+    const angle = (123 * Math.PI) / 180;
+
+    for (const t of [0.3, 0.4, 0.6]) {
+      const onLine = pixel(Math.round(center + Math.cos(angle) * t * center), Math.round(center - Math.sin(angle) * t * center));
+      const opposite = pixel(Math.round(center - Math.cos(angle) * t * center), Math.round(center + Math.sin(angle) * t * center));
+      expect(onLine[0]).toBeGreaterThan(30);
+      expect(opposite[0]).toBeLessThanOrEqual(12);
+    }
+  });
+});
+
 function blackTraceStrengths(alpha: number): readonly [number, number, number, number, number] {
   const source = solid(1, 1, 0, 0, 0, alpha);
   const waveform = buildLumaWaveform(source, 1, 3, { graticule: false, gain: 0.5 });

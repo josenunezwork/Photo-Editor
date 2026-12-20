@@ -150,10 +150,11 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
     }
     const stateAfterApply = useEditorStore.getState();
     // The center-zoom adapter confirms camera publication; this observer rejects
-    // additional camera transitions, including an equal-zoom pan away and back.
+    // additional camera transitions, including an equal-zoom pan away and back. Zero
+    // publications is the confirmed no-op of asking for the camera already shown.
     const publicationConfirmed = result?.status === 'confirmed'
       && stateAfterApply.viewport === result.viewport && draft.observedViewport === result.viewport
-      && draft.viewportPublications === 1;
+      && draft.viewportPublications <= 1;
     const confirmed = mountedRef.current && !optionsRef.current.disabled && !draft.interrupted
       && inputRef.current === input && input.isConnected && ownsDocument(draft)
       && publicationConfirmed && stateAfterApply.viewport.zoom === nextZoom;

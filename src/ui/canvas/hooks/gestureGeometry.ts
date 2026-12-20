@@ -33,6 +33,27 @@ const MAGNETIC_CLOSE_RADIUS = 4;
 export function magneticSegmentEndsClose(a: PointShape | undefined, b: PointShape | undefined): boolean {
   return Boolean(a && b && Math.hypot(a.x - b.x, a.y - b.y) <= MAGNETIC_CLOSE_RADIUS);
 }
+/**
+ * Close target on a Polygon or Magnetic Lasso's first vertex: 8 screen px at
+ * any zoom, never under 4 document px. The overlay highlight uses the same rule.
+ */
+export function lassoStartVertexClose(first: PointShape | undefined, point: PointShape | undefined, zoom: number): boolean {
+  return Boolean(first && point
+    && Math.hypot(point.x - first.x, point.y - first.y) <= Math.max(MAGNETIC_CLOSE_RADIUS, 8 / Math.max(0.01, zoom)));
+}
+/**
+ * The Gradient's Shift snap: the end turned to the nearest 45° step about the
+ * start, at the same length. A zero-length drag stays as it is.
+ */
+export function snapAngleEndpoint(start: LocalPoint, end: LocalPoint, snap: boolean): LocalPoint {
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  if (!snap || length === 0) return end;
+  const step = Math.PI / 4;
+  const angle = Math.round(Math.atan2(end.y - start.y, end.x - start.x) / step) * step;
+  // Axis steps land exactly on the axis, without cos/sin rounding residue.
+  const round = (value: number) => Math.abs(value) < 1e-9 ? 0 : value;
+  return { x: start.x + round(Math.cos(angle)) * length, y: start.y + round(Math.sin(angle)) * length };
+}
 /** Drops the duplicate joint vertices where consecutive traced segments meet. */
 export function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
   const joined: PointShape[] = [];

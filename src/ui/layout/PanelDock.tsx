@@ -70,6 +70,7 @@ import {
   type ProPanelDockLowerPanelId,
   type ProPanelDockRoom,
   persistProPanelDockSplitPercent,
+  clearProPanelDockSplitPercent,
   visiblePanelDockPanelIds,
   type EssentialPanelDockPanelId,
   type PanelDockBadgeInput,
@@ -266,6 +267,9 @@ export function PanelDock({
   const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
   const colorPriority = !customProSplit && !collapsedPanels.color;
   const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : 84) + (collapsedPanels.color ? 37 : colorHeight);
+  // A saved divider never hides an upper header or the Layers footer: the row keeps each panel's
+  // own minimum (Layers 216, an open History or Color 84, a closed header 37) and the lower group scrolls.
+  const userStackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history ? 37 : 84) + (collapsedPanels.color ? 37 : 84);
   const effectiveSplitPercent = customProSplit ? proSplitPercent : defaultSplitPercent;
   const proDockRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -331,14 +335,27 @@ export function PanelDock({
   // visible bottom of its group, so the menu shows a check and nothing visibly changes. Scroll
   // that one panel into view once it has rendered. A click on the header is already in view.
   const revealPreviousCollapsedRef = useRef(collapsedPanels);
+  const revealPreviousAutomationRef = useRef(automationCollapsed);
   const headerTogglePanelRef = useRef<PanelDockPanelId | null>(null);
   // A layout effect declared before the room's, so the room sizes the panel opened in this commit
   // rather than the one opened before it (which collapsed the new panel to make room for the old).
   useLayoutEffect(() => {
     const previous = revealPreviousCollapsedRef.current;
     revealPreviousCollapsedRef.current = collapsedPanels;
+    const automationOpened = revealPreviousAutomationRef.current && !automationCollapsed;
+    revealPreviousAutomationRef.current = automationCollapsed;
     const fromHeader = headerTogglePanelRef.current;
     headerTogglePanelRef.current = null;
+    // Opening History, from anywhere, wins its turn below Layers: Color closes, as on History's header.
+    if (experienceMode !== 'essentials' && !customProSplit && previous.history && !collapsedPanels.history && !collapsedPanels.color) {
+      togglePanel('color');
+    }
+    // Automation lives outside the store's panels; opening it makes room for it like any lower panel.
+    if (automationOpened && experienceMode !== 'essentials') {
+      roomFocusRef.current = 'automation';
+      setRoomFocus('automation');
+      return;
+    }
     const panel = panelDockPanelToReveal(previous, collapsedPanels, experienceMode);
     if (panel && isProPanelDockLowerPanelId(panel)) {
       // The room effect sizes this panel first, then scrolls it into view on the new heights.
@@ -364,8 +381,15 @@ export function PanelDock({
     const shown = Math.min(box.height, PRO_PANEL_DOCK_PANEL_HEADER_PX + 120);
     if (box.top >= bounds.top && box.top + shown <= bounds.bottom) return;
     revealProPanelDockTarget(viewport, section, 0);
-  }, [collapsedPanels, experienceMode]);
-  const roomFocusOpen = roomFocus !== null && experienceMode !== 'essentials' && !collapsedPanels[roomFocus as PanelDockPanelId];
+  }, [collapsedPanels, experienceMode, automationCollapsed, customProSplit, togglePanel]);
+  // Go to Panel on a History that is open but folded under Color: History wins, as above.
+  useLayoutEffect(() => {
+    if (panelDockFocusRequest?.panel !== 'history' || experienceMode === 'essentials') return;
+    if (useEditorStore.getState().collapsedPanels.color || customProSplit) return;
+    togglePanel('color');
+  }, [panelDockFocusRequest, experienceMode, customProSplit, togglePanel]);
+  const roomFocusOpen = roomFocus !== null && experienceMode !== 'essentials'
+    && !(roomFocus === 'automation' ? automationCollapsed : collapsedPanels[roomFocus as PanelDockPanelId]);
   useEffect(() => {
     if (!roomFocus || roomFocusOpen) return;
     if (roomFocusRef.current === roomFocus) roomFocusRef.current = null;
@@ -379,7 +403,8 @@ export function PanelDock({
     const focus = roomFocusRef.current;
     const opened = roomPreviousCollapsedRef.current;
     roomPreviousCollapsedRef.current = collapsedPanels;
-    const focusOpen = focus !== null && experienceMode !== 'essentials' && !collapsedPanels[focus as PanelDockPanelId];
+    const focusOpen = focus !== null && experienceMode !== 'essentials'
+      && !(focus === 'automation' ? automationCollapsed : collapsedPanels[focus as PanelDockPanelId]);
     if (!dock || !focusOpen) { setRoom(null); return; }
     const measure = () => {
       const group = dock.querySelector<HTMLElement>('[data-pro-dock-group="inspector"]');
@@ -492,6 +517,12 @@ export function PanelDock({
     setProSplitPercent(next);
     setCustomProSplit(true);
     persistProPanelDockSplitPercent(next);
+  };
+  // Double-click means "reset": forget the saved divider rather than saving the default as one.
+  const resetProSplitPercent = () => {
+    clearProPanelDockSplitPercent();
+    setProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+    setCustomProSplit(false);
   };
   const handleProSplitPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const dock = proDockRef.current;
@@ -780,7 +811,7 @@ export function PanelDock({
             : !customProSplit && defaultStackHeight !== null && !collapsedPanels.layers
               ? `${Math.max(defaultStackHeight, stackMinimum) - (room?.stackGive ?? 0)}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
             : `minmax(${
-              (customProSplit ? 0 : stackMinimum).toString() + 'px'
+              (customProSplit ? userStackMinimum : stackMinimum).toString() + 'px'
             }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
@@ -850,9 +881,7 @@ export function PanelDock({
             // x 0 -> -1) while correctly leaving the split alone.
             // Inset horizontally so its 24x24 target spacing clears the vertical dock resize handle.
             data-automation-workspace-host="true"
-            onDoubleClick={() =>
-              updateProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT)
-            }
+            onDoubleClick={resetProSplitPercent}
             onKeyDown={handleProSplitKeyDown}
             onPointerCancel={endProSplitPointer}
             onPointerDown={handleProSplitPointerDown}

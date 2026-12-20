@@ -1209,6 +1209,45 @@ describe('Magic Wand and Magnetic Lasso on locked layers and All Layers', () => 
     unmount();
   });
 
+  it('keeps the Magic Wand outline on screen between pointer moves, but drops it at once on an options change or leave', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const runFrames = () => act(async () => {
+      const due = frames.splice(0);
+      for (const callback of due) callback(0);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'wand-blink')));
+    const pixels = splitHalvesBuffer();
+    const compositor = { readLayerPixelsSrgb: vi.fn(() => pixels), readCompositePixelsSrgb: vi.fn(() => pixels) } as unknown as Compositor;
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: { activeTool: 'wand' as const, showToast: vi.fn(), compositor, activeRasterLayer: realActiveRasterLayer },
+    });
+
+    act(() => result.current.interaction.onPointerMove(hover(8, 12)));
+    await runFrames();
+    const left = result.current.state.wandPreviewSelection;
+    expect(left?.bounds).toEqual({ x: 0, y: 0, w: 32, h: 64 });
+
+    // Moving to the other half: the left outline stays until the right one is ready.
+    act(() => result.current.interaction.onPointerMove(hover(48, 20)));
+    expect(result.current.state.wandPreviewSelection).toBe(left);
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection?.bounds).toEqual({ x: 32, y: 0, w: 32, h: 64 });
+
+    // A tolerance change makes the shown outline stale: it goes at once.
+    act(() => useEditorStore.getState().updateToolOptions({ wandThreshold: 40 }));
+    expect(result.current.state.wandPreviewSelection).toBeNull();
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection?.bounds).toEqual({ x: 32, y: 0, w: 32, h: 64 });
+
+    act(() => result.current.interaction.clearPointerCursor());
+    expect(result.current.state.wandPreviewSelection).toBeNull();
+    unmount();
+  });
+
   it('previews and selects with Magic Wand Sample All Layers while an adjustment layer is active', async () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));

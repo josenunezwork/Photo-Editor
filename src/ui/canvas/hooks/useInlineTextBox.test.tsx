@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook } from '@testing-library/react';
+import { cleanup, fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
 import type { TextDraftSession } from '@/lib/text/textDraft';
 
 import type { InlineTextEditState } from './interactionTypes';
-import { commitInlineTextPlacement, useInlineTextBox } from './useInlineTextBox';
+import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './useInlineTextBox';
 
 beforeEach(() => {
   useEditorStore.setState({ resourceBridge: null });
@@ -132,4 +132,69 @@ it('syncs foregroundColor changes to a live inline draft without writing History
     color: '#cc2200',
     content: 'Dark ink',
   });
+});
+
+it('sends keys pressed on a non-text control to the open draft, never to tool shortcuts or document Undo', () => {
+  const host = document.createElement('div');
+  host.innerHTML = '<textarea data-inline-text-input="true"></textarea><button type="button">Bold</button><input aria-label="Font size" />';
+  document.body.append(host);
+  const draft = host.querySelector('textarea')!;
+  const bold = host.querySelector('button')!;
+  const size = host.querySelector('input')!;
+  const inputRef = { current: draft as HTMLTextAreaElement | null };
+  const onHistoryIntent = vi.fn();
+  // Stands in for the window keymap, which listens in the bubble phase.
+  const globalKeys = vi.fn();
+  window.addEventListener('keydown', globalKeys);
+  useEditorStore.setState({ hubOpen: false });
+  const before = useEditorStore.getState();
+  try {
+    const { rerender, result } = renderHook(({ active }) => useInlineTextFocus({ active, inputRef, onHistoryIntent }), { initialProps: { active: true } });
+
+    bold.focus();
+    fireEvent.keyDown(bold, { key: 'b' });
+    expect(globalKeys).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(draft);
+
+    bold.focus();
+    const undoPress = fireEvent.keyDown(bold, { key: 'z', metaKey: true });
+    expect(undoPress).toBe(false);
+    expect(onHistoryIntent).toHaveBeenCalledExactlyOnceWith('undo');
+    expect(document.activeElement).toBe(draft);
+    bold.focus();
+    fireEvent.keyDown(bold, { key: 'z', ctrlKey: true, shiftKey: true });
+    expect(onHistoryIntent).toHaveBeenLastCalledWith('redo');
+    expect(globalKeys).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(before.history);
+
+    // A field with its own typing keeps its keys and its focus.
+    size.focus();
+    fireEvent.keyDown(size, { key: '4' });
+    expect(globalKeys).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(size);
+
+    // After an options-bar choice, a popover handing focus back to its trigger is redirected once.
+    result.current();
+    expect(document.activeElement).toBe(draft);
+    bold.focus();
+    expect(document.activeElement).toBe(draft);
+    // A deliberate later click on a control is not overridden.
+    result.current();
+    fireEvent.pointerDown(bold);
+    bold.focus();
+    expect(document.activeElement).toBe(bold);
+
+    // Space keeps activating a focused button.
+    fireEvent.keyDown(bold, { key: ' ' });
+    expect(globalKeys).toHaveBeenCalledTimes(2);
+
+    rerender({ active: false });
+    bold.focus();
+    fireEvent.keyDown(bold, { key: 'b' });
+    expect(globalKeys).toHaveBeenCalledTimes(3);
+    expect(document.activeElement).toBe(bold);
+  } finally {
+    window.removeEventListener('keydown', globalKeys);
+    host.remove();
+  }
 });

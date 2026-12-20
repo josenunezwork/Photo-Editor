@@ -401,7 +401,8 @@ written and nothing enters History.
 ## Gradient
 
 Gradient (`G`) is a drag: press where the ramp should start, release where it should end. Tool hint:
-*"Drag from where the gradient should start to where it should end."* One drag commits one
+*"Drag from where the gradient should start to where it should end; Shift snaps to 45°."* Holding
+**Shift** turns the line to the nearest 45° step at the same length. One drag commits one
 **Gradient fill** step.
 
 - **Gradient shape** — **Linear**, **Radial**, **Conical**, or **Reflected**. Linear projects onto the

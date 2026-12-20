@@ -253,7 +253,9 @@ import {
   joinMagneticSegments,
   layersAtDocumentPoint,
   lockedTextLayerAtDocumentPoint,
+  lassoStartVertexClose,
   magneticSegmentEndsClose,
+  snapAngleEndpoint,
   moveTargetLayer,
   moveTargetOffsets,
   nearestGuideAtPoint,
@@ -4719,8 +4721,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         cached.dedupePoint.y - request.dedupePoint.y,
       ) <= 1;
 
+    // A move under the same key keeps the shown outline until the next one is
+    // ready, so it does not blink off on every pointer move. A changed key
+    // (photo, layer or options) drops the stale outline at once.
+    const staleKey = cached !== null && cached.key !== request.key;
+    if (staleKey) wandPreviewCacheRef.current = null;
     if (wandPreviewPointerInsideRef.current || wandToleranceScrubActiveRef.current) {
-      setWandPreviewSelection(cachedMatches ? cached.selection : null);
+      if (cachedMatches) setWandPreviewSelection(cached.selection);
+      else if (staleKey) setWandPreviewSelection(null);
     }
     if (cachedMatches) {
       return;
@@ -5516,6 +5524,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const point = press.point;
     if (polygon) {
+      if (polygonDraft && polygonDraft.points.length >= 3 && lassoStartVertexClose(polygonDraft.points[0], point, viewport.zoom)) {
+        commitPolygonLasso(polygonDraft.points);
+        // A second click on the closing vertex must not start another trace.
+        lassoTraceClickRef.current = { document: useEditorStore.getState().document, mode: press.mode, vertices: null };
+        return;
+      }
       const points = [...(polygonDraft?.points ?? []), point];
       setInteraction({ type: 'lasso', mode: 'polygon', points, preview: point });
       lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: points };
@@ -5526,7 +5540,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       x: Math.min(press.document.width - 1, Math.max(0, point.x)),
       y: Math.min(press.document.height - 1, Math.max(0, point.y)),
     };
-    if (magneticDraft && magneticDraft.anchors.length >= 2 && magneticSegmentEndsClose(magneticDraft.anchors[0], anchor)) {
+    if (magneticDraft && magneticDraft.anchors.length >= 2 && lassoStartVertexClose(magneticDraft.anchors[0], anchor, viewport.zoom)) {
       commitMagneticLasso(magneticDraft);
       // A second click on the closing anchor must not start another trace.
       lassoTraceClickRef.current = { document: useEditorStore.getState().document, mode: press.mode, vertices: null };
@@ -5848,11 +5862,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const runPicker = useCallback(
-    (docPoint: LocalPoint, background: boolean) => {
-      const color = samplePickerColor(docPoint, true, showToast);
+    (docPoint: LocalPoint, background: boolean, report: ShowNotification | undefined = showToast): boolean => {
+      const color = samplePickerColor(docPoint, true, report);
 
       if (!color) {
-        return;
+        return false;
       }
 
       const hex = rgbaToHex(color);
@@ -5871,6 +5885,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         x: Math.floor(docPoint.x),
         y: Math.floor(docPoint.y),
       });
+      return true;
     },
     [recordPickedColor, samplePickerColor, setBackgroundColor, setForegroundColor, showToast, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
   );
@@ -5884,6 +5899,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // changed; otherwise the next read starts. It reads the WebGL composite, so
   // neither it nor the overlay can sample itself.
   const pickerLoupeRef = useRef<HTMLDivElement | null>(null);
+  // An Eyedropper press-and-drag: each swatch read previews the colour without
+  // touching Recent Colours; the release picks once, as a click does.
+  const pickerDragRef = useRef<{ pointerId: number; background: boolean; original: string; lastDocPoint: LocalPoint | null; preview: (hex: string) => void } | null>(null);
   const pickerLoupeRun = useRef({ point: null as LocalPoint | null, docPoint: null as LocalPoint | null, frame: 0, timer: 0, sampledAt: -Infinity, sampledPixel: '', reading: 0, sample: samplePickerColorAsync });
   pickerLoupeRun.current.sample = samplePickerColorAsync;
   const hidePickerLoupe = useCallback(() => {
@@ -5935,6 +5953,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (label && label.textContent !== hex) label.textContent = hex;
       loupe.dataset.pickerLoupe = hex;
       placeBesidePointer(loupe, run.point);
+      const drag = pickerDragRef.current;
+      if (drag) {
+        drag.preview(hex);
+        drag.lastDocPoint = run.docPoint;
+      }
     });
   }, []);
   const trackPickerLoupe = useCallback((point: LocalPoint, docPoint: LocalPoint) => {
@@ -6416,6 +6439,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, straightPaintGesture, strokeRef]);
 
   const cancelActiveMutationForTouchGesture = () => {
+    if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);
+    pickerDragRef.current = null;
     straightPaintGesture?.retire();
     cancelHealStroke();
     zoomRegionGesture?.cancel();
@@ -7051,7 +7076,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'picker') {
       const pickBackground = toolOptions.pickerTarget === 'background' ? !event.altKey : event.altKey;
-      runPicker(docPoint, pickBackground);
+      const swatches = useEditorStore.getState();
+      const setColor = pickBackground ? setBackgroundColor : setForegroundColor;
+      const color = samplePickerColor(docPoint, true, showToast);
+      if (color) setColor(rgbaToHex(color), false);
+      pickerDragRef.current = {
+        pointerId: event.pointerId,
+        background: pickBackground,
+        original: pickBackground ? swatches.backgroundColor : swatches.foregroundColor,
+        lastDocPoint: color ? docPoint : null,
+        preview: (hex) => setColor(hex, false),
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      trackPickerLoupe(point, docPoint);
       event.preventDefault();
       return;
     }
@@ -7548,7 +7585,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'heal' && event.buttons === 0) updateHealEdgeReadout(point);
     if (pressBlockRef.current) placePressBlockReadout(point);
     const altEyedropperHover = !quickMaskActive && modifierKeysRef.current.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool) && !pressBlockRef.current;
-    if ((activeTool === 'picker' || altEyedropperHover) && event.buttons === 0 && !spacePressedRef.current) trackPickerLoupe(point, docPoint);
+    const pickerDragging = activeTool === 'picker' && pickerDragRef.current?.pointerId === event.pointerId;
+    if ((activeTool === 'picker' || altEyedropperHover) && (event.buttons === 0 || pickerDragging) && !spacePressedRef.current) trackPickerLoupe(point, docPoint);
     else if (activeTool === 'picker' || ALT_EYEDROPPER_TOOLS.has(activeTool)) hidePickerLoupe();
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
@@ -7950,12 +7988,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (interaction?.type === 'gradient' && interaction.pointerId === event.pointerId) {
-      setInteraction({ ...interaction, current: docPoint });
+      setInteraction({ ...interaction, current: snapAngleEndpoint(interaction.start, docPoint, event.shiftKey) });
       event.preventDefault();
     }
   };
 
   const endPointer = (event: PointerEvent<HTMLElement>, cancelledBecauseHidden = false) => {
+    const pickerDrag = pickerDragRef.current?.pointerId === event.pointerId ? pickerDragRef.current : null;
+    if (pickerDrag) {
+      pickerDragRef.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      const release = screenToDocument(getLocalPoint(event.clientX, event.clientY));
+      const picked = event.type === 'pointerup' && !cancelledBecauseHidden && !tabOperationBusyRef.current
+        && (runPicker(release, pickerDrag.background, undefined)
+          || (pickerDrag.lastDocPoint !== null && runPicker(pickerDrag.lastDocPoint, pickerDrag.background, undefined)));
+      if (!picked && pickerDrag.lastDocPoint !== null) pickerDrag.preview(pickerDrag.original);
+    }
     if ((event.type === 'pointercancel' || tabOperationBusyRef.current)
       && lassoTracePressRef.current?.pointerId === event.pointerId) {
       lassoTracePressRef.current = null;
@@ -8106,7 +8154,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // release event supplies the endpoint if the browser skipped a move.
       const distance = Math.hypot(event.clientX - live.pressClient.x, event.clientY - live.pressClient.y);
       if (!cancelled && event.type === 'pointerup' && distance >= GRADIENT_MIN_DRAG_CSS_PIXELS) {
-        const end = screenToDocument(getLocalPoint(event.clientX, event.clientY));
+        const end = snapAngleEndpoint(live.start, screenToDocument(getLocalPoint(event.clientX, event.clientY)), event.shiftKey);
         commitGradient({ start: live.start, end }, live);
       }
       return;

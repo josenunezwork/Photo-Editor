@@ -1,12 +1,17 @@
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
-import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import * as recovery from '@/lib/platform/sessionRecovery';
 import { clearRecoverySession, saveTiledRecoverySession, type TiledRecoverySaveStatus } from '@/lib/platform/sessionRecovery';
 import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 
-vi.mock('@/lib/platform/sessionRecovery', () => ({ clearRecoverySession: vi.fn(), saveTiledRecoverySession: vi.fn() }));
+vi.mock('@/lib/platform/sessionRecovery', async (importOriginal) => {
+  const actual = await importOriginal<typeof recovery>();
+  return { ...actual, clearRecoverySession: vi.fn(), saveTiledRecoverySession: vi.fn(), confirmUnchangedRecoveryCheckpoint: vi.fn() };
+});
 function tab(id: string, dirty = true): DocumentTabSession {
   const document = createDocument({ name: id, width: 4, height: 4 });
   useEditorStore.getState().setDocument(document);
@@ -110,5 +115,92 @@ describe('per-tab checkpoint confirmation', () => {
     expect(compositor.getLayerDirtyRectSince).toHaveBeenCalledWith(layer.id, '1:6000x4000:1:1');
     expect(await wired.readLayerPixelsRegion?.(layer, dirtyRect)).toBe(regionPixels);
     expect(compositor.readLayerRegionPixelsSrgbAsync).toHaveBeenCalledWith(layer, dirtyRect);
+  });
+});
+
+describe('autosave with paged background tabs', () => {
+  it('leaves an unchanged paged tab alone while the active tab is edited, and recovers both', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    const actual = await vi.importActual<typeof recovery>('@/lib/platform/sessionRecovery');
+    vi.mocked(saveTiledRecoverySession).mockImplementation(actual.saveTiledRecoverySession);
+    vi.mocked(clearRecoverySession).mockImplementation(actual.clearRecoverySession);
+    vi.mocked(recovery.confirmUnchangedRecoveryCheckpoint).mockImplementation(actual.confirmUnchangedRecoveryCheckpoint);
+    try {
+      const content = new Map<string, Uint8Array>();
+      const photo = (name: string, fill: number, from?: Document) => {
+        const layer = from?.layers[0] ?? createRasterLayer({ name: 'Photo', width: 2, height: 2 });
+        content.set(layer.id, new Uint8Array(16).fill(fill));
+        return from ? { ...from, revision: from.revision + 1 } : createDocument({ name, width: 2, height: 2, layers: [layer] });
+      };
+      const session = (id: string, document: Document): DocumentTabSession => {
+        useEditorStore.getState().setDocument(document);
+        return { id, title: id, kind: 'document', dirty: true, memoryBytes: 0, session: { ...useEditorStore.getState().captureDocumentSession()!, dirty: true } };
+      };
+      let docA = photo('Tab A', 10);
+      let docB = photo('Tab B', 77);
+      const tabs = [session('hx-tab-a', docA), session('hx-tab-b', docB)];
+      // Tab B is in the background: its pixels are paged out until prepareDocument brings them back.
+      const resident = new Set<string>(docA.layers.map(layer => layer.id));
+      const hydrations = new Map<string, number>();
+      const releases = new Map<string, number>();
+      const read = (layer: Layer) => {
+        if (!resident.has(layer.id)) throw new Error('paged out');
+        return { width: 2, height: 2, data: new Uint8Array(content.get(layer.id)!) };
+      };
+      const saved: string[] = [];
+      const paging = {
+        ...pixels,
+        readLayerPixels: read,
+        onTabSaved: (id: string) => { saved.push(id); },
+        prepareDocument: async (document: Document | null) => {
+          if (!document || document.layers.every(layer => resident.has(layer.id))) return;
+          hydrations.set(document.name, (hydrations.get(document.name) ?? 0) + 1);
+          document.layers.forEach(layer => resident.add(layer.id));
+        },
+        releaseDocument: async (document: Document | null) => {
+          if (!document || document.name !== 'Tab B' || !resident.has(document.layers[0]!.id)) return;
+          releases.set(document.name, (releases.get(document.name) ?? 0) + 1);
+          document.layers.forEach(layer => resident.delete(layer.id));
+        },
+      };
+      const autosave = () => writeRecoveryCheckpointTabs(() => tabs, id => tabs.find(t => t.id === id)?.session ?? null, paging);
+
+      expect(await autosave()).toEqual({ ok: true, saved: 2, failed: [] });
+      expect(hydrations.get('Tab B')).toBe(1);
+      expect(releases.get('Tab B')).toBe(1);
+
+      for (const fill of [20, 30]) {
+        docA = photo('Tab A', fill, docA);
+        tabs[0] = session('hx-tab-a', docA);
+        saved.length = 0;
+        expect(await autosave()).toEqual({ ok: true, saved: 2, failed: [] });
+        expect(saved).toEqual(['hx-tab-a', 'hx-tab-b']);
+      }
+      // The unchanged background tab was never read back, uploaded or released again.
+      expect(hydrations.get('Tab B')).toBe(1);
+      expect(releases.get('Tab B')).toBe(1);
+
+      // After a crash both tabs come back: A as last edited, B as it was.
+      for (const [id, document, fill] of [['hx-tab-a', docA, 30], ['hx-tab-b', docB, 77]] as const) {
+        const stored = await actual.loadRecoverySession(id);
+        if (!stored || !actual.isTiledRecoverySession(stored)) throw new Error(`no recovery copy for ${id}`);
+        expect(stored.document.revision).toBe(document.revision);
+        const snapshot = await actual.loadTiledRecoverySnapshot(stored);
+        const source = snapshot?.session.layerResources[0]?.source;
+        expect(snapshot && source ? (await actual.loadTiledRecoveryPixels(snapshot, source))?.data : null).toEqual(new Uint8Array(16).fill(fill));
+      }
+
+      // A real change to the background tab still hydrates it and stores the new pixels.
+      docB = photo('Tab B', 88, docB);
+      tabs[1] = session('hx-tab-b', docB);
+      expect(await autosave()).toEqual({ ok: true, saved: 2, failed: [] });
+      expect(hydrations.get('Tab B')).toBe(2);
+      const storedB = await actual.loadRecoverySession('hx-tab-b');
+      expect(storedB && actual.isTiledRecoverySession(storedB) ? storedB.document.revision : null).toBe(docB.revision);
+    } finally {
+      await Promise.all(['hx-tab-a', 'hx-tab-b'].map(id => actual.clearRecoverySession(id)));
+      vi.unstubAllGlobals();
+    }
   });
 });
