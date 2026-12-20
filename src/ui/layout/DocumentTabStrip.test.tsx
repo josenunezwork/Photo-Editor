@@ -738,5 +738,12 @@ describe('DocumentTabStrip', () => {
       expect(dirty).toContain('unsaved changes');
       expect(dirty).not.toContain('confirmation required');
     });
+
+    it('marks the tab strip navigation for canvas Space-pan handoff', async () => {
+      renderStrip(makeActions());
+      await screen.findByRole('tab', { name: 'First draft' });
+      const nav = screen.getByRole('navigation', { name: 'Open documents' });
+      expect(nav.getAttribute('data-document-tab-strip')).toBe('true');
+    });
   });
 });

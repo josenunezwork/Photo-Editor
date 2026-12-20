@@ -183,6 +183,10 @@ describe('StatusBar', () => {
     expect(footer.textContent).not.toContain('50%');
     expectStatusField('Document save state: Unsaved changes. Saved to poster.gimpshop on disk', 'Unsaved changes');
     expectStatusField('Tool hint: Drag, or nudge with arrows (Shift: 10 px)');
+    const sizeField = expectStatusField('Image size: 20 × 10 px', '20 × 10 px');
+    const sizeCell = sizeField.parentElement!.parentElement!;
+    expect(sizeCell.className).toContain('min-[1024px]:inline');
+    expect(sizeCell.className).toContain("before:content-['·']");
     expectStatusField('Selection bounds: 10 × 5 px, bounding box covers 25% of the canvas at x 2, y 1');
 
     act(() => {
@@ -236,13 +240,20 @@ describe('StatusBar', () => {
     expect(footer.textContent).toContain('20 × 10 px');
     expect(footer.textContent).toContain('300 dpi');
     expect(footer.textContent).toContain('x 7, y 8');
+    const cursorCell = screen.getByText('x 7, y 8');
+    expect(cursorCell.className).toContain('min-[1440px]:inline');
+    expect(cursorCell.className).toContain("before:content-['·']");
     expectStatusField(/Color pipeline: .*8-bit GPU fallback/, 'RGB/Linear U8');
     expectStatusField('Before and After effects comparison, split at 25%', 'Before 25% · After');
     expectStatusField(/^Active layer: Background · Raster layer/);
-    expectStatusField('Editing pixels for Background', 'Pixels');
+    const targetField = expectStatusField('Editing pixels for Background', 'Pixels');
+    expect(targetField.parentElement!.parentElement!.className).toContain('min-[1440px]:inline');
     expectStatusField('Layer geometry for Background: x 0, y 0 · 20 × 10 px');
-    expectStatusField('Last picked color #12ABEF into the foreground swatch from the visible merged composite using a 3 by 3 average at x 4, y 5');
-    expectStatusField('Selection bounds: 4 × 2 px, bounding box covers 4% of the canvas at x 1, y 2');
+    const pickerField = expectStatusField('Last picked color #12ABEF into the foreground swatch from the visible merged composite using a 3 by 3 average at x 4, y 5');
+    expect(pickerField.parentElement!.parentElement!.className).toContain('min-[1440px]:flex');
+    const selectionField = expectStatusField('Selection bounds: 4 × 2 px, bounding box covers 4% of the canvas at x 1, y 2');
+    expect(selectionField.parentElement!.parentElement!.className).toContain('min-[1440px]:flex');
+    expect(selectionField.parentElement!.parentElement!.className).toContain('max-w-[180px]');
 
     const initialMemoryLabel = documentMemoryStatusMeta(document, history).ariaLabel;
     expectStatusField(initialMemoryLabel);
@@ -263,6 +274,15 @@ describe('StatusBar', () => {
     expectStatusField(documentMemoryStatusMeta(document, nextHistory).ariaLabel);
     expect(screen.queryByText(/^Viewport zoom/)).toBeNull();
     expect(footer.textContent).toContain('x -, y -');
+  });
+
+  it('omits the Pro selection cell when idle so 1440 px status bar stays clean', () => {
+    const document = createBlankDocument(20, 10, 'Idle selection', 300);
+    useEditorStore.setState({ document, experienceMode: 'pro' });
+    render(<StatusBar />);
+
+    const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
+    expect(footer.textContent).not.toContain('No selection');
   });
 
   it('gives the Pro image size and print resolution readouts tooltips as plain text', () => {
@@ -409,10 +429,10 @@ describe('StatusBar', () => {
     expect(screen.queryByText('Editing pixels for Background')).toBeNull();
   });
 
-  // The `Target: Quick Mask` field above is gated at 1536 px, and quick mask
+  // The `Target: Quick Mask` field above is gated at 1440 px, and quick mask
   // replaces the marching ants with a tint. Below that width the Hint — visible
-  // from 1024 px — was the only sentence about the current tool, and it said the
-  // stroke paints pixels.
+  // from 1024 px — is the only sentence about the current tool, so it says the
+  // stroke paints the selection mask instead of pixels.
   it('says the brush writes the selection mask while quick mask is on', () => {
     const document = createBlankDocument(20, 10, 'Mask study', 300);
     useEditorStore.setState({ activeTool: 'brush', document, experienceMode: 'pro', quickMaskActive: true });

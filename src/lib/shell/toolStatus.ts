@@ -945,11 +945,12 @@ export function paintToolStatusLabel(activeTool: ToolId): string | null {
  * The widths come from a fit budget: at each step the unshrinkable fields plus
  * the Hint's minimum slot must fit inside the
  * bar, leaving the shrinkable key/value fields to truncate into their tooltips.
- * 1280 is where that first fails, so the colour pipeline and the paint target —
- * both restated by the Layers panel and the Hint — wait for 1440, as do cursor
- * and geometry, which the canvas, rulers and Inspector already answer. Nothing
- * is ever removed; a field renders with its full text and accessible name once
- * the bar is wide enough to state it honestly.
+ * 1280 keeps the Hint's 380 px floor beside the layer and image size, so the
+ * active-work readouts (target, selection, picker, cursor) wait for 1440, the
+ * pipeline/DPI/paint readouts wait for 1536, structure and memory wait for
+ * 1760, and geometry waits for 1920. Nothing is ever removed; a field renders
+ * with its full text and accessible name once the bar is wide enough to state
+ * it honestly.
  */
 export type StatusBarFieldId =
   | 'color-pipeline'
@@ -977,20 +978,20 @@ export interface StatusBarFieldMeta {
 }
 
 const STATUS_BAR_FIELD_META: Record<StatusBarFieldId, StatusBarFieldMeta> = {
-  'color-pipeline': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 6 },
-  cursor: { className: 'hidden shrink-0 min-[1920px]:inline', minWidth: 1920, rank: 14 },
-  'document-dpi': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 8 },
+  'color-pipeline': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 9 },
+  cursor: { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 8 },
+  'document-dpi': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 10 },
   'document-size': { className: 'hidden shrink-0 min-[1280px]:inline', minWidth: 1280, rank: 4 },
   'effect-comparison': { className: 'hidden shrink-0 min-[700px]:inline', minWidth: 700, rank: 1 },
-  geometry: { className: 'hidden min-[1920px]:flex', minWidth: 1920, rank: 13 },
+  geometry: { className: 'hidden min-[1920px]:flex', minWidth: 1920, rank: 14 },
   hint: { className: 'hidden min-[1024px]:flex', minWidth: 1024, rank: 3 },
   layer: { className: 'hidden min-[768px]:flex', minWidth: 768, rank: 2 },
-  memory: { className: 'hidden shrink-0 min-[1760px]:inline', minWidth: 1760, rank: 12 },
-  paint: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 10 },
-  picker: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 9 },
-  selection: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 7 },
-  structure: { className: 'hidden min-[1760px]:flex', minWidth: 1760, rank: 11 },
-  target: { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 5 },
+  memory: { className: 'hidden shrink-0 min-[1760px]:inline', minWidth: 1760, rank: 13 },
+  paint: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 11 },
+  picker: { className: 'hidden min-[1440px]:flex', minWidth: 1440, rank: 7 },
+  selection: { className: 'hidden min-[1440px]:flex', minWidth: 1440, rank: 6 },
+  structure: { className: 'hidden min-[1760px]:flex', minWidth: 1760, rank: 12 },
+  target: { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 5 },
 };
 
 export function statusBarFieldIds(): StatusBarFieldId[] {

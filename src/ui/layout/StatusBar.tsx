@@ -229,7 +229,7 @@ function StatusBarCursorField() {
   // here prevents the whole status bar from re-deriving memory and layer copy.
   const cursor = useCanvasPointer();
   return (
-    <span className={statusBarFieldClass('cursor')}>
+    <span className={statusBarFieldClass('cursor') + ' ' + FACT_DOT}>
       {cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}
     </span>
   );
@@ -372,6 +372,9 @@ export function StatusBar() {
         <div className={'hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center min-[760px]:flex ' + FACT_DOT}>
           {hintValue}
         </div>
+        <span className={'hidden shrink-0 min-[1024px]:inline ' + FACT_DOT}>
+          <StatusValue className="text-muted" meta={documentSizeStatusMeta(document.width, document.height)} />
+        </span>
         {hasSelection ? (
           <span className={'hidden max-w-[180px] min-w-0 shrink items-center min-[1120px]:flex ' + FACT_DOT}>
             <StatusValue meta={selectionMeta} />
@@ -443,9 +446,11 @@ export function StatusBar() {
         </span>
       ) : null}
       <StatusBarCursorField />
-      <span className={statusBarFieldClass('selection') + ' min-w-0 max-w-[220px] shrink items-center ' + FACT_DOT}>
-        <StatusValue meta={selectionMeta} />
-      </span>
+      {hasSelection ? (
+        <span className={statusBarFieldClass('selection') + ' min-w-0 max-w-[180px] shrink items-center ' + FACT_DOT}>
+          <StatusValue meta={selectionMeta} />
+        </span>
+      ) : null}
     </footer>
   );
 }
