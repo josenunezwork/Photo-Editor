@@ -996,7 +996,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   cancelLayerOpacityChange: (token: LayerOpacityToken) => LayerOpacityResult;
   keepLayerOpacityCurrentState: (token: LayerOpacityToken) => LayerOpacityResult;
   setLayerBlendMode: (layerId: string, blendMode: BlendMode, includeSelection?: boolean) => void;
-  setLayerClipToBelow: (layerId: string, clipToBelow: boolean) => void;
+  setLayerClipToBelow: (layerId: string, clipToBelow: boolean, includeSelection?: boolean) => void;
   /**
    * Mark a raster layer as a Smart Object, so destructive pixel tools refuse it. Model-only: the
    * pixels are untouched, which is why this needs no resource hooks and no byte admission.
@@ -6326,25 +6326,40 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         });
       });
     },
-    setLayerClipToBelow: (layerId, clipToBelow) => {
+    setLayerClipToBelow: (layerId, clipToBelow, includeSelection = true) => {
       runDocumentCommand(clipToBelow ? 'Create clipping mask' : 'Release clipping mask', (document) => {
-        const layer = findLayerById(document.layers, layerId);
+        const targetIds = new Set(operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'property',
+          includeSelection,
+        ));
+        // Bottom to top over the evolving stack, so a layer clipped first stays walkable for the
+        // selected layers above it and they all reach the same base.
+        const layers = [...document.layers];
+        let changed = false;
 
-        if (
-          !layer
-          || layer.clipToBelow === clipToBelow
-          || (clipToBelow && !canLayerClipToBelow(document.layers, layerId))
-        ) {
-          return document;
-        }
+        layers.forEach((layer, index) => {
+          if (
+            !targetIds.has(layer.id)
+            || layer.clipToBelow === clipToBelow
+            || (clipToBelow && !canLayerClipToBelow(layers, layer.id))
+          ) {
+            return;
+          }
 
-        return updateLayer(document, layerId, (current) => ({
-          ...current,
-          adjustmentScope: current.type === 'adjustment'
-            ? clipToBelow ? 'clipping-base' : 'backdrop'
-            : 'backdrop',
-          clipToBelow,
-        }));
+          layers[index] = {
+            ...layer,
+            adjustmentScope: layer.type === 'adjustment'
+              ? clipToBelow ? 'clipping-base' : 'backdrop'
+              : 'backdrop',
+            clipToBelow,
+          };
+          changed = true;
+        });
+
+        return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
       });
     },
     setAdjustmentScope: (layerId, scope) => {
