@@ -4721,8 +4721,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         cached.dedupePoint.y - request.dedupePoint.y,
       ) <= 1;
 
+    // A move under the same key keeps the shown outline until the next one is
+    // ready, so it does not blink off on every pointer move. A changed key
+    // (photo, layer or options) drops the stale outline at once.
+    const staleKey = cached !== null && cached.key !== request.key;
+    if (staleKey) wandPreviewCacheRef.current = null;
     if (wandPreviewPointerInsideRef.current || wandToleranceScrubActiveRef.current) {
-      setWandPreviewSelection(cachedMatches ? cached.selection : null);
+      if (cachedMatches) setWandPreviewSelection(cached.selection);
+      else if (staleKey) setWandPreviewSelection(null);
     }
     if (cachedMatches) {
       return;
