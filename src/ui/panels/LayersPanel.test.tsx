@@ -14,6 +14,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import {
@@ -1950,7 +1951,14 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const base = createRasterLayer({ id: 'vector-base', name: 'Vector Base', width: 100, height: 80 });
     const vector: Layer = {
       ...createRasterLayer({ id: 'vector-layer', locked: true, name: 'Logo Path', width: 100, height: 80 }),
-      vector: { shapes: [] },
+      vector: {
+        shapes: [{
+          id: 'logo-rect',
+          path: shapePathFromRect('rect', { x: 10, y: 10, w: 40, h: 30 }),
+          fill: createVectorFill(),
+          stroke: createVectorStroke(),
+        }],
+      },
     };
     installDocument(createDocument({ activeLayerId: vector.id, id: 'vector-document', layers: [base, vector], name: 'Vector', width: 100, height: 80 }));
     renderPanel();

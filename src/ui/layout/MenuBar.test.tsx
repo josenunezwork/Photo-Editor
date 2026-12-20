@@ -2507,7 +2507,7 @@ describe('enabled rows that cannot work are disabled with a reason', () => {
 
   it.each([
     ['text', { text: createTextContent(4, 4) }],
-    ['shape', { vector: {} as NonNullable<Layer['vector']> }],
+    ['shape', { vector: { shapes: [] } as NonNullable<Layer['vector']> }],
   ] as const)('disables Replace Contents on a %s layer and says to rasterize it', (_kind, patch) => {
     const restore = renderLayer(patch);
     try {
