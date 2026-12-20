@@ -274,7 +274,7 @@ describe('AskSetReviewSurface closing with unpresented engine drafts / open engi
   });
 
   // Defect: AskSetReviewSurface.tsx:1245-1248 omits tile.engineTaskOpen from engineSending even though line 1322 shows Stop and AskSetRuntime.tsx:70 registers the unload guard for it.
-  it.fails('guards Escape when an active engine task is still open after dispatch finished (Stop button shown)', () => {
+  it('guards Escape when an active engine task is still open after dispatch finished (Stop button shown)', () => {
     const props = makeProps(makeView([
       makeTile(0, {
         status: 'needs-engine',

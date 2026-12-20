@@ -1338,7 +1338,10 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     tile => tile.engineDraft && (tile.status === 'ready' || tile.status === 'needs-engine'),
   ).length;
   const engineSending = Boolean(
-    view.engineRunning || groupLocked || view.tiles.some(tile => tile.engineQuestion || tile.engineWholePhotoQuestion),
+    view.engineRunning
+    || groupLocked
+    || (view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen))
+    || view.tiles.some(tile => tile.engineQuestion || tile.engineWholePhotoQuestion),
   );
   const engineWorkAtRisk = engineSending || unkeptEngineDraftCount > 0;
   const requestClose = () => {
