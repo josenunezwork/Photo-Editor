@@ -228,6 +228,12 @@ export interface LiquifySession {
   field: LiquifyField;
   gridScale: number;
   lastLayerPoint: LocalPoint;
+  /** Source pixels per document pixel, so the warp covers the brush ring on a resized layer. */
+  brushScale: number;
+  /** Selection value of a grid cell; absent when nothing is selected. */
+  selectionWeight?: (gx: number, gy: number) => number;
+  /** Alt was held at the press: this stroke runs the opposite mode. */
+  invertMode: boolean;
 }
 
 export interface MoveSession {
