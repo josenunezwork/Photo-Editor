@@ -4,6 +4,7 @@ import { ChevronRight, CircleCheck, CirclePause, Download, FolderDown, GalleryTh
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
@@ -188,6 +189,22 @@ const PRIMARY = `${KIT_PRIMARY} min-h-8`;
 const BUTTON = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 /** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
 const EXPORT_ALL_READY = 'Export all ready';
+/** Shown beside the result summary when a >300-photo brightness-matched run used a bounded tone-set sample. */
+const sampledBrightnessNote = (count: number) => `Brightness was matched from a sample of ${countNoun(count, 'photo')}.`;
+/**
+ * Picks up to `limit` distinct photo ids spread evenly across `ids` (preserving order and endpoints),
+ * so runs above the 300-photo batch limit pass the same bounded tone-set sample to every chunk.
+ */
+function sampleToneSetPhotoIds(ids: readonly string[], limit: number): readonly string[] {
+  if (ids.length <= limit) return ids;
+  if (limit <= 0) return [];
+  if (limit === 1) return [ids[0]!];
+  const sample: string[] = [];
+  for (let i = 0; i < limit; i += 1) {
+    sample.push(ids[Math.floor((i * (ids.length - 1)) / (limit - 1))]!);
+  }
+  return sample;
+}
 /** The folder Export Ready Photos… makes inside the picked one; reused by later exports, whose files never replace it. */
 const EDITED_PHOTOS_FOLDER = 'Edited Photos';
 const GLYPH = { width: 14, height: 14, strokeWidth: 1.5, absoluteStrokeWidth: true, 'aria-hidden': true, className: 'inline-block shrink-0 align-[-2px]' } as const;
@@ -351,6 +368,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
    * exports and saved lists, so the step rail never says "Running" while an export runs.
    */
   const [roleRun, setRoleRun] = useState<number | null>(null);
+  /** Sample size when the current role run matched brightness from a bounded sample (>300 targets); null otherwise. */
+  const [toneSampleSize, setToneSampleSize] = useState<number | null>(null);
   /** Ready-row thumbnails made during the recipe run from the pixels it read and drew, keyed by that run's row object. */
   const recipeThumbs = useRef(new WeakMap<RecordedProjectRunRowV1, RowThumbs>());
   const sampleThumbPool = useRef<RoleThumbnailPool>(createRoleThumbnailPool());
@@ -472,6 +491,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     setSamples([]);
     setApproved([]);
     setRows([]);
+    setToneSampleSize(null);
     setQueue(null);
     setMessage('');
   }
@@ -483,6 +503,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     setProgram(null);
     setMethod(next);
     setRows([]);
+    setToneSampleSize(null);
     setQueue(stored?.queues.get(next.contentDigest) ?? null);
     setMessage('');
   }
@@ -772,21 +793,33 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       const finished = new Set(next.map(row => row.photoId));
       const ids = allTargetIds.filter(id => !finished.has(id));
       const total = next.length + ids.length;
+      const sampledToneIds = allTargetIds.length > MAX_ROLE_METHOD_PHOTOS
+        ? sampleToneSetPhotoIds(allTargetIds, MAX_ROLE_METHOD_PHOTOS)
+        : null;
+      const batchOptions = sampledToneIds
+        ? { toneSetPhotoIds: sampledToneIds }
+        : fresh ? undefined : { toneSetPhotoIds: allTargetIds };
+      const usesSampledTone = Boolean(sampledToneIds && method.program.policies?.toneSync === 'set-median');
       setRows([...next]);
+      if (fresh) setToneSampleSize(usesSampledTone ? sampledToneIds!.length : null);
+      else setToneSampleSize(previous => (usesSampledTone ? sampledToneIds!.length : next.length ? previous : null));
       setRoleRun(total);
       setMessage(COPY.checking(next.length, total));
       // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
       const progress = throttledUpdate(() => { setRows([...next]); setMessage(COPY.checking(next.length, total)); });
       try {
-        if (ids.length > 0) {
-          await runProjectRoleBatch(method, ids, read, (row, raster, source) => {
+        // The role batch runner accepts at most 300 photos per call; larger sets run in chunks under the same Cancel
+        // and share one even sample of up to 300 target ids for set-median brightness matching.
+        for (let start = 0; start < ids.length; start += MAX_ROLE_METHOD_PHOTOS) {
+          signal.throwIfAborted();
+          await runProjectRoleBatch(method, ids.slice(start, start + MAX_ROLE_METHOD_PHOTOS), read, (row, raster, source) => {
             // Thumbnails come from the run itself; the full-size pixels are dropped after this call.
             if (source) {
               scheduleRowThumbs(batchThumbs.current, batchThumbPool.current, row, source, row.output ? raster : null, () => thumbNotify.current?.push());
             }
             next.push(row);
             progress.push();
-          }, signal, fresh ? undefined : { toneSetPhotoIds: allTargetIds });
+          }, signal, batchOptions);
         }
       } catch {
         // Cancel or a failed photo keeps every photo already checked.
@@ -924,7 +957,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     </> : null}
     {method && !program ? <>
       <div className="flex flex-wrap items-center gap-2">
-        <button className={PRIMARY} type="button" ref={runButton} disabled={busy || targets.length === 0 || targets.length > MAX_ROLE_METHOD_PHOTOS}
+        <button className={PRIMARY} type="button" ref={runButton} disabled={busy || targets.length === 0}
           onClick={() => void runRole(!roleResume)}>{roleResume ? COPY.continueRun(roleLeft) : COPY.run}</button>
         {busy ? <button className={BUTTON} type="button" onClick={() => activity.current?.abort()}>
           <X {...GLYPH} className={`${GLYPH.className} mr-1`} />{RUN_COPY.recipeCancel}</button> : null}
@@ -932,8 +965,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         <button className={BUTTON} type="button" disabled={busy} onClick={() => chooseProgram(method.program, method)}>{COPY.replace}</button>
         <button className={BUTTON} type="button" disabled={busy} onClick={() => saveTextFile(`${filename(method.program.name)}.role-method.json`, JSON.stringify(method))}>{COPY.exportMethod}</button>
       </div>
-      {targets.length > MAX_ROLE_METHOD_PHOTOS ? <p className="text-[12px] text-secondary">{COPY.chooseFewer}</p> : null}
       {rows.length ? <SummaryChips full={COPY.summary(ready.length, held.length)} /> : null}
+      {rows.length && toneSampleSize !== null && rows.some(row => !row.confidence.reasons.includes('tone-set-unavailable'))
+        ? <p className="text-[12px] text-secondary">{sampledBrightnessNote(toneSampleSize)}</p> : null}
       {ready.length ? <details className="text-[12px]">
         <summary className="focus-ring cursor-pointer tabular-nums"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${ready.length})`}>{SHORT.readyTitle} · {ready.length}</Short></summary>
         <WindowedRoleList
@@ -993,7 +1027,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     <details className="text-[12px]">
       <summary className="focus-ring w-fit cursor-pointer text-secondary">{COPY.more}</summary>
       <div className="flex flex-wrap gap-2">
-      {roleResume ? <button className={`${BUTTON} mt-1`} type="button" disabled={busy || targets.length === 0 || targets.length > MAX_ROLE_METHOD_PHOTOS}
+      {roleResume ? <button className={`${BUTTON} mt-1`} type="button" disabled={busy || targets.length === 0}
         onClick={() => void runRole(true)}>{COPY.startOver}</button> : null}
       {method && !program && held.length ? <button className={`${BUTTON} mt-1`} type="button" disabled={busy || !stored} onClick={() => void perform(async signal => {
           const next = projectRoleReviewQueue(method!.contentDigest, held);
