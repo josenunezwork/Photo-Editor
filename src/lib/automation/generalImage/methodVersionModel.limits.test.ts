@@ -52,12 +52,7 @@ async function saveChain(count: number) {
 }
 
 describe('12-version limit pruning and replacement', () => {
-  // DEFECT: projectMethodFlow.ts:302-310 passes all historical digests from readReferencedProjectMethodDigests
-  // directly into saveProjectRecipeMethod without filtering to the 12 currently stored versions.
-  // Once >64 historical version digests exist in the jobs ledger, methodLibrary.ts:127,146-150
-  // (MAX_PROTECTED_CONTENT_DIGESTS = 64) rejects the array as invalid, causing saveProvenProjectMethod
-  // to fail with 'stale' even though 11 of the 12 stored versions are completely unused.
-  it.fails('saveProvenProjectMethod saves version 13 when >64 historical versions exist in jobs but stored versions are unused', async () => {
+  it('saveProvenProjectMethod saves version 13 when >64 historical versions exist in jobs but stored versions are unused', async () => {
     const { saved, next } = await saveChain(GENERAL_IMAGE_METHOD_LIMITS.projectVersions);
     const { context, proof } = await sampleTestProof(next);
 
