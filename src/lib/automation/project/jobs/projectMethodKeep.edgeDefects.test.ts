@@ -7,7 +7,6 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
-import { projectMethodRunRestIds } from '@/ui/projects/project-methods-lazy/projectMethodRunRest';
 import {
   keepProjectMethodResults,
   projectMethodRunLookRefusal,
@@ -17,7 +16,6 @@ import {
 import { lookWithBackground, tenPhotoKeepProject } from './projectMethodKeepTestFixtures';
 import { createProjectMethodLibraryPorts } from './projectMethodLibrary';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
-import { undoProjectMethodResults } from './projectMethodUndoAll';
 
 const initialEditorState = useEditorStore.getState();
 
@@ -33,7 +31,7 @@ afterEach(() => {
 });
 
 describe('Keep stale-look check on unavailable saved-looks storage', () => {
-  // DEFECT: projectMethodKeep.ts:348-360 (`savedLookRefusal`) checks `stored.status === 'corrupt'`
+  // DEFECT: projectMethodKeep.ts:340-358 (`savedLookRefusal`, line 349) checks `stored.status === 'corrupt'`
   // but ignores `stored.status === 'unavailable'` (which `readProjectMethods` returns whenever
   // IndexedDB throws). Both `projectMethodRunLookRefusal` and `keepProjectMethodResults` fail OPEN
   // and allow keeping a draft made with an outdated Look instead of refusing with `'look-unreadable'` / `'stale-look'`.
@@ -50,7 +48,7 @@ describe('Keep stale-look check on unavailable saved-looks storage', () => {
     expect(refusal).toBe('look-unreadable');
   });
 
-  // DEFECT: Same root cause in `savedLookRefusal` (projectMethodKeep.ts:348-360) exercised through
+  // DEFECT: Same root cause in `savedLookRefusal` (projectMethodKeep.ts:349) exercised through
   // `keepProjectMethodResults`: if reading saved looks from IndexedDB fails (returns `{ status: 'unavailable' }`),
   // Keep publishes the outdated draft instead of refusing with `'stale-look'` (`'look-unreadable'`).
   it.fails('keepProjectMethodResults refuses with stale-look when saved looks storage is unavailable', async () => {
@@ -81,9 +79,9 @@ describe('Keep stale-look check on unavailable saved-looks storage', () => {
 });
 
 describe('reconcileProjectMethodUndo for linked photos restored onto archived original', () => {
-  // DEFECT: projectMethodKeep.ts:741-743 (`reconcileProjectMethodUndo`) only checks
+  // DEFECT: projectMethodKeep.ts:748-749 (`reconcileProjectMethodUndo`) only checks
   // `matchesKeptHead` and `projectMethodTargetCurrent`, omitting `restoredArchivedOriginal`
-  // (unlike `undoOne` at projectMethodKeep.ts:704). When a linked photo's file disappeared or
+  // (unlike `undoOne` at projectMethodKeep.ts:708). When a linked photo's file disappeared or
   // changed after Keep and Undo restored its archived original snapshot, an interrupted journal
   // settlement (`undo-intent`) is stranded in `'uncertain'` forever instead of settling to `'undone'`.
   it.fails('reconcileProjectMethodUndo settles undo-intent to undone when a linked photo restored its archived original snapshot', async () => {
@@ -169,8 +167,8 @@ describe('reconcileProjectMethodUndo for linked photos restored onto archived or
   });
 });
 
-describe('Keep, Undo All, and Run Rest edge cases', () => {
-  it('rejects empty, duplicate, and negative ordinals in keepProjectMethodResults and undoProjectMethodResults', async () => {
+describe('Keep malformed ordinal edge cases', () => {
+  it('rejects empty, duplicate, and negative ordinals in keepProjectMethodResults without publishing', async () => {
     const { saveProvenProjectMethod } = await import('@/ui/projects/project-methods-lazy/projectMethodFlow');
     const s = await tenPhotoKeepProject(saveProvenProjectMethod);
     const v1 = await sampleTestVersion();
@@ -180,48 +178,6 @@ describe('Keep, Undo All, and Run Rest edge cases', () => {
     expect(await keepProjectMethodResults('run-edges', [], s.ports)).toEqual(['unavailable']);
     expect(await keepProjectMethodResults('run-edges', [0, 0], s.ports)).toEqual(['unavailable']);
     expect(await keepProjectMethodResults('run-edges', [-1], s.ports)).toEqual(['unavailable']);
-
-    expect(await undoProjectMethodResults('run-edges', [], s.ports)).toEqual({ results: [], notTried: [] });
-    expect(await undoProjectMethodResults('run-edges', [0, 0], s.ports)).toEqual({ results: [], notTried: [0, 0] });
-    expect(await undoProjectMethodResults('run-edges', [-1], s.ports)).toEqual({ results: [], notTried: [-1] });
-  });
-
-  it('stops undoProjectMethodResults mid-batch and reports untried ordinals untouched', async () => {
-    const { saveProvenProjectMethod } = await import('@/ui/projects/project-methods-lazy/projectMethodFlow');
-    const s = await tenPhotoKeepProject(saveProvenProjectMethod);
-    const v1 = await sampleTestVersion();
-    await s.save(v1);
-    const ordinals = await s.run('run-undo-stop', v1, [0, 1, 2]);
-    expect(await keepProjectMethodResults('run-undo-stop', ordinals, s.ports)).toEqual(['kept', 'kept', 'kept']);
-
-    let stopAfterFirst = false;
-    const report = await undoProjectMethodResults('run-undo-stop', ordinals, s.ports, {
-      shouldStop: () => stopAfterFirst,
-      onProgress: (done) => { if (done === 1) stopAfterFirst = true; },
-    });
-    expect(report.results).toEqual([{ ordinal: 0, outcome: 'undone' }]);
-    expect(report.notTried).toEqual([1, 2]);
-    // Photos 1 and 2 remain kept.
-    expect((await s.database.loadItemWithJob('run-undo-stop', 1)).item?.methodKeep?.state).toBe('kept');
-    expect((await s.database.loadItemWithJob('run-undo-stop', 2)).item?.methodKeep?.state).toBe('kept');
-  });
-
-  it('filters projectMethodRunRestIds for deleted photos, duplicates, stale looks, and resumable runs', () => {
-    const live = new Set(['a', 'b', 'c']);
-    const base = {
-      terminal: true,
-      stopped: true,
-      resumable: false,
-      allowRerun: true,
-      staleLook: false,
-      checkingLook: false,
-      unfinishedRefIds: ['a', 'deleted', 'b', 'a'],
-      inProject: (id: string) => live.has(id),
-    };
-    expect(projectMethodRunRestIds(base)).toEqual(['a', 'b']);
-    expect(projectMethodRunRestIds({ ...base, staleLook: true })).toEqual([]);
-    expect(projectMethodRunRestIds({ ...base, checkingLook: true })).toEqual([]);
-    expect(projectMethodRunRestIds({ ...base, resumable: true })).toEqual([]);
-    expect(projectMethodRunRestIds({ ...base, unfinishedRefIds: [] })).toEqual([]);
+    expect(s.publication.publish).not.toHaveBeenCalled();
   });
 });

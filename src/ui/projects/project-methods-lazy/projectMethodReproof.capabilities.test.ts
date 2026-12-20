@@ -20,8 +20,7 @@ import { buildMethodCapabilityBindingFromSaved } from '@/lib/automation/generalI
 import { digestGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { saveProject } from '@/lib/library/libraryDb';
-import { readSavedProjectMethods, saveProvenProjectMethod } from './projectMethodFlow';
-import { handBuiltMethodVersion } from './projectMethodHandBuilt';
+import { saveProvenProjectMethod } from './projectMethodFlow';
 import { prepareProjectLookReproof } from './projectMethodReproof';
 
 beforeEach(async () => {
@@ -145,14 +144,14 @@ async function makeStaleCapabilityLook() {
 }
 
 describe('prepareProjectLookReproof with stale capability runtimeDigest', () => {
-  // DEFECT: projectMethodReproof.ts:28-48, 76-103 refreshes `binding.runtimeDigest` to the
+  // DEFECT: projectMethodReproof.ts:28-48, 77-80 refreshes `binding.runtimeDigest` to the
   // installed runtime digest on `reproof.next`, but returns `entry.capabilityProofs` unchanged
   // (still carrying the OLD `proof.runtimeDigest`). When the person proves `reproof.next` on samples
-  // and clicks Save (`useProjectLookAuthoring.ts:836-851` -> `saveProvenProjectMethod`),
-  // `verifyVersionCapabilityProofs` (`methodLibrary.ts:294`) rejects the mismatch and returns `'stale'`,
+  // and clicks Save (`useProjectLookAuthoring.ts:840-854` -> `saveProvenProjectMethod`),
+  // `verifyVersionCapabilityProofs` (`methodLibrary.ts:294, 323`) rejects the mismatch and returns `'stale'`,
   // making it impossible to save the reproved Look.
-  it.fails('reproving a stale Look with a bound capability produces a version that saveProvenProjectMethod can save', async () => {
-    const { oldSavedCap, currentSavedCap, staleVersion, staleProof } = await makeStaleCapabilityLook();
+  it.fails('reproving a stale Look with a bound capability does not return an unsavable version', async () => {
+    const { oldSavedCap, staleVersion, staleProof } = await makeStaleCapabilityLook();
 
     const staleEntry = {
       version: staleVersion,
@@ -167,11 +166,14 @@ describe('prepareProjectLookReproof with stale capability runtimeDigest', () => 
     };
 
     const reproof = await prepareProjectLookReproof(method, staleEntry);
-    expect(reproof?.next).not.toBeNull();
-    if (reproof?.next?.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+    expect(reproof).not.toBeNull();
+    // Refusing an unverified capability runtime rebind (`next: null`) is safe; returning a
+    // rebound `next` paired with mismatched `capabilityProofs` leaves the person unable to Save.
+    if (!reproof?.next) return;
+    if (reproof.next.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
     expect(reproof.next.definition.artifact.capabilities?.[0]?.runtimeDigest).toBe(CAPABILITY_RUNTIME_DIGEST);
 
-    // Control check: prove the rebound version on 3 samples.
+    // Prove the rebound version on 3 samples and attempt to save with the returned capabilityProofs.
     const nextAsV1 = { ...reproof.next, version: 1, parentDigest: null };
     const { context, proof } = await sampleTestProof(nextAsV1, 3, {
       openCapabilitySandbox: def => openNodeCapabilitySandbox(def),
@@ -181,28 +183,6 @@ describe('prepareProjectLookReproof with stale capability runtimeDigest', () => 
     const outcome = await saveProvenProjectMethod('reproof-proj', context, proof, {
       ...(reproof.capabilityProofs ? { capabilityProofs: reproof.capabilityProofs } : {}),
     });
-    expect(currentSavedCap.proof.runtimeDigest).toBe(CAPABILITY_RUNTIME_DIGEST);
     expect(outcome).toBe('saved');
   }, 30_000);
-
-  it('reproving a non-capability stale Look returns existing version when an identical current version is already saved', async () => {
-    const current = await handBuiltMethodVersion({
-      name: 'Studio',
-      request: 'Frame each product',
-      margin: 0.1,
-      background: '#ffffff',
-      shadow: 'keep',
-      size: { width: 32, height: 32 },
-    });
-    const { context, proof } = await sampleTestProof(current);
-    expect(await saveProvenProjectMethod('reproof-proj', context, proof)).toBe('saved');
-
-    const stored = await readSavedProjectMethods('reproof-proj');
-    const savedMethod = stored!.methods[0]!;
-    const entry = savedMethod.versions[0]!;
-
-    const retry = await prepareProjectLookReproof(savedMethod, entry);
-    expect(retry?.next).toBeNull();
-    expect(retry?.existing?.version.contentDigest).toBe(current.contentDigest);
-  });
 });

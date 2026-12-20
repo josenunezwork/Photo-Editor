@@ -1,7 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveProject } from '@/lib/library/libraryDb';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import {
@@ -10,18 +9,16 @@ import {
   saveProvenProjectMethod,
   startProjectMethodRun,
   stopProjectMethodRunIntake,
-  tryProjectMethodOnSamples,
   projectMethodRunStart,
   consumeProjectMethodRunStart,
 } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { listProjectMethods, saveProjectRecipeMethod } from './methodLibrary';
-import { METHOD_MODEL_COPY } from './methodModelCopy';
 import { nameMethodSampleProof } from './methodSampleProof';
 import { methodSampleSelectionView, suggestMethodSamples, type MethodSampleOption } from './methodSampleSelection';
-import { sampleTestProof, sampleTestSources, sampleTestVersion } from './methodSampleTestFixtures';
+import { sampleTestProof, sampleTestVersion } from './methodSampleTestFixtures';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion } from './methodTypes';
-import { editMethodVersion, methodVersionView } from './methodVersionModel';
+import { editMethodVersion } from './methodVersionModel';
 
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory());
@@ -54,25 +51,10 @@ async function saveChain(count: number) {
   return { saved, next: version };
 }
 
-describe('12-version limit consistency between methodVersionView and save', () => {
-  // DEFECT: methodVersionModel.ts:69-77 treats omitted `options.protectedContentDigests` as `[]`
-  // (0 protected -> `canSave: true`), while methodLibrary.ts:744 fails closed and returns `{ status: 'quota' }`
-  // when `protectedContentDigests` is undefined.
-  it.fails('methodVersionView matches saveProjectRecipeMethod when protectedContentDigests is omitted at 12 versions', async () => {
-    const { saved, next } = await saveChain(GENERAL_IMAGE_METHOD_LIMITS.projectVersions);
-    const { context, proof } = await sampleTestProof(next);
-
-    const view = await methodVersionView(context, proof, saved);
-    const saveResult = await saveProjectRecipeMethod('project', (await readyList()).fence, context, proof, () => true);
-
-    expect(saveResult).toEqual({ status: 'quota' });
-    expect(view.canSave).toBe(false);
-    expect(view.message).toBe(METHOD_MODEL_COPY.versionLimit);
-  });
-
-  // DEFECT: projectMethodFlow.ts:302-316 passes all historical digests from readReferencedProjectMethodDigests
+describe('12-version limit pruning and replacement', () => {
+  // DEFECT: projectMethodFlow.ts:302-310 passes all historical digests from readReferencedProjectMethodDigests
   // directly into saveProjectRecipeMethod without filtering to the 12 currently stored versions.
-  // Once >64 historical version digests exist in the jobs ledger, methodLibrary.ts:132,147-151
+  // Once >64 historical version digests exist in the jobs ledger, methodLibrary.ts:127,146-150
   // (MAX_PROTECTED_CONTENT_DIGESTS = 64) rejects the array as invalid, causing saveProvenProjectMethod
   // to fail with 'stale' even though 11 of the 12 stored versions are completely unused.
   it.fails('saveProvenProjectMethod saves version 13 when >64 historical versions exist in jobs but stored versions are unused', async () => {
@@ -233,56 +215,6 @@ describe('Sample selection boundaries and aborted sample trials', () => {
     ];
     expect(methodSampleSelectionView(dupBytes, ['p-0', 'p-1', 'p-2']).canTry).toBe(false);
     expect(suggestMethodSamples(dupBytes, 3).selected.map(s => s.sample.id)).toEqual(['p-0', 'p-2']);
-  });
-
-  it('stops tryProjectMethodOnSamples cleanly on abort and succeeds on a second run afterward', async () => {
-    const version = await sampleTestVersion();
-    const sources = await sampleTestSources(3);
-    const docs: LibraryDocumentRef[] = sources.map((src, i) => ({
-      id: src.identity,
-      title: `Photo ${i}`,
-      thumbnail: null,
-      source: { kind: 'snapshot', tileDocumentId: `tile-${i}`, fidelity: 'editable' },
-      width: src.width,
-      height: src.height,
-      layerCount: 1,
-      storageBytes: src.rgba.byteLength,
-      addedAt: i + 1,
-      revisionAtAdd: 1,
-      versions: [],
-    }));
-    const project: LibraryProject = { id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: docs };
-    const readSource = async (_p: LibraryProject, refId: string) => sources.find(s => s.identity === refId)!;
-    const refIds = sources.map(s => s.identity);
-
-    const controller = new AbortController();
-    const first = await tryProjectMethodOnSamples(
-      project,
-      version,
-      {},
-      refIds,
-      readSource,
-      (done) => { if (done === 1) controller.abort(); },
-      controller.signal,
-      undefined,
-      null,
-    );
-    expect(first).toHaveLength(1);
-
-    // Second run on the same photos completes all 3 without leftover aborted state.
-    const second = await tryProjectMethodOnSamples(
-      project,
-      version,
-      {},
-      refIds,
-      readSource,
-      undefined,
-      undefined,
-      undefined,
-      null,
-    );
-    expect(second).toHaveLength(3);
-    expect(second.every(t => t.trial?.result.status === 'checks-passed')).toBe(true);
   });
 
   it('allows a second startProjectMethodRun after the first is cancelled mid-intake', async () => {

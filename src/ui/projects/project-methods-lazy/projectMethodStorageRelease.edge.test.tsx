@@ -19,7 +19,7 @@ const HELD_A = 2 * 1024 ** 3;
 const HELD_B = 512 * 1024 ** 2;
 
 describe('useProjectMethodStorageRelease races and project switching', () => {
-  // DEFECT: projectMethodStorageRelease.ts:37-40 guards `onFree` with React state `if (pending) return;`
+  // DEFECT: projectMethodStorageRelease.ts:42-44 guards `onFree` with React state `if (pending) return;`
   // instead of a ref. Calling `onFree` twice synchronously (e.g. a double-click before React re-renders)
   // triggers two concurrent destructive `releaseStoppedRunCandidates` calls.
   it.fails('prevents two rapid clicks on onFree from starting two concurrent releases', async () => {
@@ -49,7 +49,7 @@ describe('useProjectMethodStorageRelease races and project switching', () => {
     await waitFor(() => expect(result.current.offer?.pending).toBe(false));
   });
 
-  // DEFECT: projectMethodStorageRelease.ts:29-54 never clears `message` when `projectId` changes
+  // DEFECT: projectMethodStorageRelease.ts:28-55 never clears `message` when `projectId` changes
   // and its in-flight `onFree` completion checks only `mounted.current` (not `projectId`), so
   // freeing stopped runs on Project A leaks Project A's freed-bytes message onto Project B.
   it.fails('does not leak an in-flight onFree status message from project A onto project B after switching projects', async () => {
