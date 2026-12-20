@@ -42,7 +42,7 @@ export function buildResizedCanvasDocumentV1(document: Document, width: number, 
     layers: document.layers.map((layer) => layer.type === 'group'
       ? { ...layer, sourceSize: { w: width, h: height }, size: { w: width, h: height } }
       : layer.type === 'adjustment'
-        ? { ...layer, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, sourceSize: { w: width, h: height }, size: { w: width, h: height } }
+        ? { ...layer, offset: { x: 0, y: 0 }, sourceSize: { w: width, h: height }, size: { w: width, h: height } }
         : {
           ...layer,
           offset: { x: layer.offset.x + offset.x, y: layer.offset.y + offset.y },

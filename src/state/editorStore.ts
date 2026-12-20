@@ -5895,7 +5895,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       const runFlip = () => get().resourceBridge?.flipLayer(layer.id, horizontal, vertical);
-      const nextRotation = layer.rotation === 0 ? 0 : -layer.rotation;
+      // As planDocumentGeometry: a quad carries the reflection, so only an affine layer negates its rotation.
+      const nextRotation = layer.quad || layer.rotation === 0 ? layer.rotation : -layer.rotation;
       let nextQuad = layer.quad;
 
       if (layer.quad) {
