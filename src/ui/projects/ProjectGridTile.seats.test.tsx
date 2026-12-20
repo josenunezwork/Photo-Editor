@@ -81,4 +81,22 @@ describe('the tile seats of the first row, Not This One and Remember this', () =
     expect(plain.querySelector('[data-project-doc-corner]')).toBeNull();
     expect(plain.querySelector('[data-project-look-state="held"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.held);
   });
+
+  it('renders Not This One inside the memoized tile when offerSetAside is true and routes clicks through host.setAside', () => {
+    const setAside = vi.fn();
+    const ref = photo('a');
+    const host = { current: { setAside } as unknown as ProjectGridTileHost };
+    const pane = createRef<HTMLDivElement>() as { current: HTMLDivElement | null };
+    const { container } = render(
+      <ProjectGridTile host={host as ProjectGridTileProps['host']} photo={ref} projectId="project" pane={pane as ProjectGridTileProps['pane']}
+        selected={false} searchHit={false} tabStop working={false} selectionMode={false} square={false} thumbnailHeight={120}
+        triageReason={undefined} preview={null} edited={false} edits={null} lookState="ready" detailsOpen={false} details={null}
+        offerSetAside />,
+    );
+    const button = container.querySelector<HTMLButtonElement>('[data-not-this-one]')!;
+    expect(button).not.toBeNull();
+    fireEvent.click(button);
+    expect(setAside).toHaveBeenCalledTimes(1);
+    expect(setAside).toHaveBeenCalledWith(ref);
+  });
 });

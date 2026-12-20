@@ -10,7 +10,7 @@ import { ProjectGridLookState } from './ProjectGridTile';
 import { loadHoldsWithAsides, setHold } from './projectMethodReviewHolds';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoFilterSummary } from './projectPhotoQueryCopy';
-import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
+import { useProjectPhotoHoldReason, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 
 vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', () => ({ installedLocalMethodCatalog: async () => null }));
 vi.mock('@/lib/automation/generalImage/methodProtocol', () => ({ parseStoredGeneralImageMethodVersion: () => null }));
@@ -92,4 +92,41 @@ it('shows a held photo as Held on its tile and under the Held filter only', () =
   expect(ids('ready')).toEqual(['a', 'c']);
   expect(projectPhotoFilterSummary({ ...EMPTY_PROJECT_PHOTO_QUERY, lookState: 'held' }))
     .toContain(`${PROJECT_PHOTO_QUERY_COPY.lookState}: ${PROJECT_PHOTO_QUERY_COPY.heldLook}`);
+});
+
+it('resolves busy-scene, uncertain, and storage-full hold reasons from job items', async () => {
+  const items = [
+    {
+      ordinal: 0,
+      documentRefId: 'a',
+      status: 'skipped',
+      startedAt: 15,
+      methodFailureJson: JSON.stringify({ failures: ['not-separated'], subjectRoute: 'busy-scene' }),
+    },
+    {
+      ordinal: 1,
+      documentRefId: 'b',
+      status: 'uncertain',
+      startedAt: 15,
+    },
+    {
+      ordinal: 2,
+      documentRefId: 'c',
+      status: 'skipped',
+      startedAt: 15,
+      skipReason: 'Not enough room for prepared results on this device. Results from other runs are using 400 MB.',
+    },
+  ] as unknown as AutomationJobItem[];
+  vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({ items, corruptCount: 0 });
+  useAutomationJobsStore.setState({ jobs: [job(99)] });
+
+  const busy = renderHook(() => useProjectPhotoHoldReason(project.id, 'a', true));
+  const interrupted = renderHook(() => useProjectPhotoHoldReason(project.id, 'b', true));
+  const storageFull = renderHook(() => useProjectPhotoHoldReason(project.id, 'c', true));
+
+  await waitFor(() => {
+    expect(busy.result.current?.short).toBe('Busy background');
+    expect(interrupted.result.current?.short).toBe('Interrupted');
+    expect(storageFull.result.current?.short).toBe('No room left');
+  });
 });

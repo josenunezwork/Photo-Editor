@@ -245,8 +245,12 @@ it('passes displayed grouped order for range selection and supports rating and f
   secondDoorButton.focus();
   await user.keyboard('5');
   expect(onRatePhoto).toHaveBeenCalledWith(doorB, 5);
+  await user.keyboard('0');
+  expect(onRatePhoto).toHaveBeenCalledWith(doorB, null);
   await user.keyboard('x');
   expect(onFlagPhoto).toHaveBeenCalledWith(doorB, 'reject');
+  await user.keyboard('u');
+  expect(onFlagPhoto).toHaveBeenCalledWith(doorB, null);
 });
 
 it('persists Not This Product from the tile menu, reaches Move to… by keyboard, and keeps drag-between-families without bubbling to outer file-drop handlers', async () => {

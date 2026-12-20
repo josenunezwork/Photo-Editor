@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useProjectChanges } from '@/state/projectChangeOrder';
+import { documentFlag, documentRating } from './browserModel';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
 interface Reservation { current: () => boolean; finish: () => void }
-type Edit = { rating: number } | { flag: 'pick' | 'reject' };
+type Edit = { rating: number | null } | { flag: 'pick' | 'reject' | null };
 const findPhoto = (projectId: string, id: string) =>
   useLibraryStore.getState().projects.find(project => project.id === projectId)?.documents.find(photo => photo.id === id);
 /** Direct review keys share the selection work reservation without opening a bulk-results report. */
@@ -22,7 +23,7 @@ export function useProjectGridMetadata(projectId: string, reserve: () => Reserva
     return useLibraryStore.subscribe((state, prev) => {
       if (state.projects === prev.projects) return;
       const ref = findPhoto(projectId, id);
-      const reached = ref && ('rating' in edit ? ref.rating === edit.rating : ref.flag === edit.flag);
+      const reached = ref && ('rating' in edit ? documentRating(ref) === edit.rating : documentFlag(ref) === edit.flag);
       if (reached || (present && !ref)) { setStatus(null); setFailed(null); }
       present = Boolean(ref);
     });
@@ -46,7 +47,7 @@ export function useProjectGridMetadata(projectId: string, reserve: () => Reserva
       const store = useLibraryStore.getState();
       const result = await ('rating' in edit ? store.setDocumentRating(projectId, id, edit.rating) : store.setDocumentFlag(projectId, id, edit.flag));
       const ref = result.status === 'missing' ? undefined : result.project.documents.find(photo => photo.id === id);
-      const confirmed = ref && ('rating' in edit ? ref.rating === edit.rating : ref.flag === edit.flag);
+      const confirmed = ref && ('rating' in edit ? documentRating(ref) === edit.rating : documentFlag(ref) === edit.flag);
       if (shown()) {
         if (!confirmed) fail();
         // The next photo in a fast run of presses must not cover the failure of this one.
@@ -60,6 +61,6 @@ export function useProjectGridMetadata(projectId: string, reserve: () => Reserva
     finally { presses.writes -= 1; request?.finish(); }
   };
   // A saved note goes once its change is undone.
-  return { status: status?.change && !changes.includes(status.change) ? null : status, rate: (id: string, rating: number) => void apply(id, { rating }),
-    flag: (id: string, flag: 'pick' | 'reject') => void apply(id, { flag }) };
+  return { status: status?.change && !changes.includes(status.change) ? null : status, rate: (id: string, rating: number | null) => void apply(id, { rating }),
+    flag: (id: string, flag: 'pick' | 'reject' | null) => void apply(id, { flag }) };
 }

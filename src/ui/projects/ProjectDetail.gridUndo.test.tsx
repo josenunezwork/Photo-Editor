@@ -118,7 +118,7 @@ describe('one undo order in the project grid', () => {
     await flagBoth(user);
     await reaches(id, [[null, 'pick'], [null, 'pick']]);
     await press('a', '5');
-    await reaches(id, [[5, 'pick'], [null, 'pick']]);
+    await reaches(id, [[5, 'pick'], [5, 'pick']]);
 
     await undoKey(tile('a'));
     await reaches(id, [[null, 'pick'], [null, 'pick']]);
@@ -132,6 +132,8 @@ describe('one undo order in the project grid', () => {
     await flagBoth(user);
     await reaches(id, [[null, 'pick'], [null, 'pick']]);
     expect(await screen.findByRole('button', { name: SELECTION.undoMarks })).toBeTruthy();
+    // Toggle photo a out of the selection so pressing x on a edits only photo a without replacing the batch result.
+    fireEvent.click(tile('a'));
     await press('a', 'x');
     await reaches(id, [[null, 'reject'], [null, 'pick']]);
     await waitFor(() => expect(screen.queryByRole('button', { name: SELECTION.undoMarks })).toBeNull());
@@ -535,6 +537,8 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await reaches(id, [[null, 'reject'], [null, null]]);
     expect(await screen.findByText('Earlier ratings and flags restored. Skipped 1 photo changed again since.')).toBeTruthy();
 
+    // Deselect photo a so pressing 3 on b rates only b.
+    fireEvent.click(tile('a'));
     await press('b', '3');
     await reaches(id, [[null, 'reject'], [3, null]]);
     await idle();
@@ -699,7 +703,7 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     expect(await screen.findByText(SELECTION.undoLimit)).toBeTruthy();
     expect(await marks(id)).toEqual([[null, 'pick'], [null, 'pick']]);
     await press('a', '2');
-    await reaches(id, [[2, 'pick'], [null, 'pick']]);
+    await reaches(id, [[2, 'pick'], [2, 'pick']]);
     await waitFor(() => expect(screen.queryByText(SELECTION.undoLimit)).toBeNull());
     await undoKey();
     await reaches(id, [[null, 'pick'], [null, 'pick']]);
@@ -745,21 +749,21 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     const user = userEvent.setup();
     const id = await open(BOTH);
     await press('a', '2');
-    await reaches(id, [[2, null], [null, null]]);
+    await reaches(id, [[2, null], [2, null]]);
     await idle();
     await flagBoth(user);
-    await reaches(id, [[2, 'pick'], [null, 'pick']]);
+    await reaches(id, [[2, 'pick'], [2, 'pick']]);
     const button = await screen.findByRole('button', { name: SELECTION.undoMarks });
     await idle();
     act(() => {
       button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    await reaches(id, [[2, null], [null, null]]);
+    await reaches(id, [[2, null], [2, null]]);
     await settle();
     expect(screen.getByText(SELECTION.marksUndone)).toBeTruthy();
     expect(screen.queryByText(SELECTION.undoNewerFirst)).toBeNull();
-    expect(await marks(id)).toEqual([[2, null], [null, null]]);
+    expect(await marks(id)).toEqual([[2, null], [2, null]]);
   });
 
   it('drops a waiting Cmd+Z, and takes no focus, once the person has left for the editor', async () => {
@@ -889,5 +893,40 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
       const storedProject = (await loadProjectStrict(id))!;
       expect(storedProject.documents.map((doc) => doc.id)).toEqual(['a']);
     });
+  });
+
+  it('applies P, 5, 0, and U to a 3-photo selection in one Undo step each while keeping unfocused-selection single edits isolated', async () => {
+    sequence += 1;
+    const id = `undo-selection-keys-${sequence}`;
+    const photo = (ref: string, title: string): LibraryDocumentRef => ({ ...versionedDocument(), id: ref, title, width: 1000, height: 1000 });
+    const saved = await saveProject(project(id, [photo('a', 'Alpha'), photo('b', 'Beta'), photo('c', 'Gamma'), photo('d', 'Delta')]));
+    useLibraryStore.setState({ projects: [saved], hubProjectId: id });
+    render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><RoutedProjectDetail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
+
+    fireEvent.click(tile('a'));
+    fireEvent.click(tile('c'), { shiftKey: true });
+
+    // A focused photo outside the selection still edits only itself.
+    await press('d', '3');
+    await reaches(id, [[null, null], [null, null], [null, null], [3, null]]);
+
+    // Rating and flagging on any selected photo updates all 3 selected photos and reverts all 3 on one Cmd+Z.
+    await press('a', 'p');
+    await reaches(id, [[null, 'pick'], [null, 'pick'], [null, 'pick'], [3, null]]);
+    await press('b', '5');
+    await reaches(id, [[5, 'pick'], [5, 'pick'], [5, 'pick'], [3, null]]);
+    await press('c', '0');
+    await reaches(id, [[null, 'pick'], [null, 'pick'], [null, 'pick'], [3, null]]);
+    await press('a', 'u');
+    await reaches(id, [[null, null], [null, null], [null, null], [3, null]]);
+
+    await undoKey(tile('a'));
+    await reaches(id, [[null, 'pick'], [null, 'pick'], [null, 'pick'], [3, null]]);
+    await undoKey(tile('a'));
+    await reaches(id, [[5, 'pick'], [5, 'pick'], [5, 'pick'], [3, null]]);
+    await undoKey(tile('a'));
+    await reaches(id, [[null, 'pick'], [null, 'pick'], [null, 'pick'], [3, null]]);
+    await undoKey(tile('a'));
+    await reaches(id, [[null, null], [null, null], [null, null], [3, null]]);
   });
 });

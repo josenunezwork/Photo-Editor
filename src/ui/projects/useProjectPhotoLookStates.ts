@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import {
   projectMethodJobs,
+  projectMethodPhotos,
   readProjectPhotoLookStates,
   type ProjectPhotoLookState,
 } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -10,6 +11,7 @@ import {
   type ProjectMethodFixKind, type ProjectPhotoResolvedLookState,
 } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { photoReplacementEpoch, postReplaceTileDocumentIds } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectRunOrdinal } from './catalogue-flow/useProjectRunTileState';
@@ -96,6 +98,20 @@ export function useProjectPhotoLookStates(project: LibraryProject): ReadonlyMap<
 
 export type ProjectPhotoLookStatus = 'loading' | 'unavailable' | 'ready';
 
+/**
+ * Stable signature of every photo-head field `readProjectPhotoLookStates` inspects, so metadata-only edits
+ * (rating, flag, rename, notes, product family) never trigger IndexedDB job-item reloads.
+ */
+function projectPhotoHeadSignature(project: LibraryProject): string {
+  return projectMethodPhotos(project).map(ref => {
+    const sourceTile = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : '';
+    const epoch = photoReplacementEpoch(ref);
+    const postReplace = postReplaceTileDocumentIds(ref);
+    const lineageIds = postReplace ? [...postReplace].join(',') : '';
+    return `${ref.id}\u001f${ref.source.kind}\u001f${sourceTile}\u001f${ref.revisionAtAdd ?? ''}\u001f${ref.versions?.length ?? 0}\u001f${epoch}\u001f${lineageIds}`;
+  }).join('\u001e');
+}
+
 export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   readonly states: ReadonlyMap<string, ProjectPhotoLookState>;
   /**
@@ -110,29 +126,50 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   const hydration = useAutomationJobsStore(state => state.hydrationState);
   const jobRevision = useAutomationJobsStore(state =>
     JSON.stringify(projectMethodJobs(state.jobs, project).map(job => [job.id, job.status, job.updatedAt])));
+  const headSignature = useMemo(() => projectPhotoHeadSignature(project), [project]);
+  const projectRef = useRef(project);
+  projectRef.current = project;
   const [snapshot, setSnapshot] = useState<{
-    project: LibraryProject;
+    projectId: string;
+    projectCreatedAt: number;
+    headSignature: string;
     jobRevision: string;
     states: ReadonlyMap<string, ProjectPhotoLookState> | null;
   } | null>(null);
   useEffect(() => {
     if (jobRevision === '[]') return;
+    const targetProject = projectRef.current;
     const controller = new AbortController();
-    void readProjectPhotoLookStates(project, {
+    void readProjectPhotoLookStates(targetProject, {
       list: async () => ({ jobs: [...useAutomationJobsStore.getState().jobs], corruptCount: 0 }),
       listItems: id => automationJobsDatabase.listItems(id),
     }, controller.signal).then(states => {
-      if (!controller.signal.aborted) setSnapshot({ project, jobRevision, states });
+      if (!controller.signal.aborted) {
+        setSnapshot({
+          projectId: targetProject.id,
+          projectCreatedAt: targetProject.createdAt,
+          headSignature,
+          jobRevision,
+          states,
+        });
+      }
     }).catch(() => {
-      if (!controller.signal.aborted) setSnapshot({ project, jobRevision, states: null });
+      if (!controller.signal.aborted) {
+        setSnapshot({
+          projectId: targetProject.id,
+          projectCreatedAt: targetProject.createdAt,
+          headSignature,
+          jobRevision,
+          states: null,
+        });
+      }
     });
     return () => { controller.abort(); };
-  }, [jobRevision, project]);
-  // Keep settled badges across metadata-only project updates (rating, flag, rename, added photos)
-  // while the background ledger read refreshes, so tile pills do not flash empty.
-  const sameProject = snapshot?.project.id === project.id && snapshot.project.createdAt === project.createdAt;
+  }, [jobRevision, project.id, project.createdAt, headSignature]);
+  // Keep settled badges across head updates while the background ledger read refreshes, so tile pills do not flash empty.
+  const sameProject = snapshot?.projectId === project.id && snapshot.projectCreatedAt === project.createdAt;
   const states = jobRevision !== '[]' && sameProject ? snapshot.states ?? EMPTY_LOOK_STATES : EMPTY_LOOK_STATES;
-  const current = snapshot?.project === project && snapshot.jobRevision === jobRevision;
+  const current = sameProject && snapshot.headSignature === headSignature && snapshot.jobRevision === jobRevision;
   const status = hydration === 'error' ? 'unavailable'
     : hydration !== 'ready' || (jobRevision !== '[]' && !current) ? 'loading'
       : jobRevision !== '[]' && snapshot?.states === null ? 'unavailable' : 'ready';
@@ -142,9 +179,9 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   const heldPhotoIds = useMemo(() => {
     void holdRevision; // A saved Hold changes only device storage, so the revision alone triggers the re-read.
     if (!hasJobs) return NO_HELD_PHOTOS;
-    return projectHeldPhotoIds(project, projectMethodJobs(useAutomationJobsStore.getState().jobs, project));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- jobRevision stands for the project's jobs.
-  }, [hasJobs, holdRevision, jobRevision, project]);
+    return projectHeldPhotoIds(projectRef.current, projectMethodJobs(useAutomationJobsStore.getState().jobs, projectRef.current));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- jobRevision stands for the project's jobs, and project.id/createdAt identify the project.
+  }, [hasJobs, holdRevision, jobRevision, project.id, project.createdAt]);
   const resolvedStates = useMemo(
     () => resolveHeldLookStates(resolveFixedLookStates(states, fixedPhotoIds), heldPhotoIds),
     [states, fixedPhotoIds, heldPhotoIds],
@@ -361,15 +398,26 @@ function readHoldItems(jobId: string, revision: number): Promise<readonly Automa
   return read;
 }
 
-function itemFailures(item: AutomationJobItem): readonly string[] {
-  if (!item.methodFailureJson) return [];
+function itemFailureContext(item: AutomationJobItem): {
+  readonly failures: readonly string[];
+  readonly subjectRoute?: string;
+  readonly status: AutomationJobItem['status'];
+  readonly skipReason: string | null;
+} {
+  const skipReason = item.skipReason ?? null;
+  if (!item.methodFailureJson) return { failures: [], status: item.status, skipReason };
   try {
-    const parsed = JSON.parse(item.methodFailureJson) as { failures?: unknown; failedCapability?: { code?: unknown } } | null;
+    const parsed = JSON.parse(item.methodFailureJson) as {
+      failures?: unknown;
+      failedCapability?: { code?: unknown };
+      subjectRoute?: unknown;
+    } | null;
     const failures = Array.isArray(parsed?.failures) ? parsed.failures.filter((value): value is string => typeof value === 'string') : [];
     const capability = typeof parsed?.failedCapability?.code === 'string' ? [parsed.failedCapability.code] : [];
-    return [...capability, ...failures];
+    const subjectRoute = typeof parsed?.subjectRoute === 'string' ? parsed.subjectRoute : undefined;
+    return { failures: [...capability, ...failures], subjectRoute, status: item.status, skipReason };
   } catch {
-    return [];
+    return { failures: [], status: item.status, skipReason };
   }
 }
 
@@ -393,7 +441,15 @@ export function useProjectPhotoHoldReason(projectId: string, photoId: string, he
     let active = true;
     void readHoldItems(jobId, Number(revision)).then(items => {
       const item = items?.find(candidate => candidate.ordinal === Number(ordinal) && candidate.documentRefId === photoId);
-      if (active && items) setReason({ key, reason: projectGridHoldReason(item ? itemFailures(item) : [], item?.skipReason ?? null) });
+      if (active && items) {
+        const context = item ? itemFailureContext(item) : null;
+        setReason({
+          key,
+          reason: context
+            ? projectGridHoldReason(context.failures, context.skipReason, { subjectRoute: context.subjectRoute, itemStatus: context.status })
+            : projectGridHoldReason([], null),
+        });
+      }
     });
     return () => { active = false; };
   }, [key, photoId]);

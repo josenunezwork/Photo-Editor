@@ -184,7 +184,7 @@ describe('ProjectLineGlyph', () => {
 
 describe('hold reason families', () => {
   it('gives every reason a card can name one of the drawn families', () => {
-    expect(PROJECT_GRID_HOLD_REASONS).toHaveLength(20);
+    expect(PROJECT_GRID_HOLD_REASONS).toHaveLength(22);
     for (const reason of PROJECT_GRID_HOLD_REASONS) expect(HOLD_GLYPH_FAMILIES, reason.short).toContain(reason.family);
     expect(new Set(PROJECT_GRID_HOLD_REASONS.map(reason => reason.family))).toEqual(new Set(HOLD_GLYPH_FAMILIES));
   });
@@ -195,5 +195,48 @@ describe('hold reason families', () => {
     expect(unnamed.family).toBe('changed');
     expect(projectGridHoldReason(['source-enlargement-required'], null).family).toBe('size');
     expect(projectGridHoldReason(['subject-fill:outside-method-threshold'], null).family).toBe('edge');
+  });
+
+  it('maps busy-scene not-separated, uncertain status, mask failures, and storage-full skip reasons accurately', () => {
+    expect(projectGridHoldReason(['not-separated'], null, { subjectRoute: 'busy-scene' }).short).toBe('Busy background');
+    expect(projectGridHoldReason(['not-separated'], null, { subjectRoute: 'plain-background' }).short).toBe('Product unclear');
+    expect(projectGridHoldReason(['not-separated'], null).short).toBe('Product unclear');
+    expect(projectGridHoldReason(['busy room backdrop'], null).short).toBe('Busy background');
+    expect(projectGridHoldReason([], null, { itemStatus: 'uncertain' }).short).toBe('Interrupted');
+    expect(projectGridHoldReason(['mask touches the frame'], null).short).toBe('Touches the edge');
+    expect(projectGridHoldReason(['mask covers 96% of frame'], null).short).toBe('Product unclear');
+    expect(projectGridHoldReason([], 'Not enough room for prepared results on this device. Results from other runs are using 120 MB.').short)
+      .toBe('No room left');
+  });
+
+  it('makes every entry in PROJECT_GRID_HOLD_REASONS reachable from projectGridHoldReason', () => {
+    const samples: Array<Parameters<typeof projectGridHoldReason>> = [
+      [['source-enlargement-required'], null],
+      [['cropped-at-source-frame'], null],
+      [['more-than-one-product'], null],
+      [['person-or-animal'], null],
+      [['overlay-text'], null],
+      [['margin-text'], null],
+      [['mark-overlap'], null],
+      [['low-contrast'], null],
+      [['not-separated'], null, { subjectRoute: 'busy-scene' }],
+      [['not-separated'], null, { subjectRoute: 'plain-background' }],
+      [['no-subject'], null],
+      [['shadow-policy-conflict'], null],
+      [['background-residual:outside-method-threshold'], null],
+      [['tone-clipping:outside-method-threshold'], null],
+      [['subject-fill:outside-method-threshold'], null],
+      [['output-size:outside-method-threshold'], null],
+      [['product-body-altered'], null],
+      [['capability-check'], null],
+      [['stale-source'], null],
+      [['source-unavailable'], null],
+      [[], null, { itemStatus: 'uncertain' }],
+      [[], 'Not enough room for prepared results on this device.'],
+    ];
+    const reached = new Set(samples.map(args => projectGridHoldReason(...args).short));
+    for (const reason of PROJECT_GRID_HOLD_REASONS) {
+      expect(reached.has(reason.short), `unreachable hold reason: ${reason.short}`).toBe(true);
+    }
   });
 });
