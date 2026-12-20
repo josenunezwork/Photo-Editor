@@ -133,6 +133,39 @@ describe('entries', () => {
     expect(all.some(entry => entry.path.includes('link') || entry.path.includes('secret'))).toBe(false);
     expect(await listEntries(grant, 6, 3)).toHaveLength(3);
   });
+
+  it('lists an excluded subfolder as itself but never walks or counts what is inside it, keeping siblings', async () => {
+    mkdirSync(nodePath.join(root, 'GIMPshop output', 'nested'), { recursive: true });
+    mkdirSync(nodePath.join(root, 'GIMPshop output old'));
+    for (let i = 0; i < 6; i += 1) writeFileSync(nodePath.join(root, `in-${i}.jpg`), 'i');
+    for (let i = 0; i < 6; i += 1) writeFileSync(nodePath.join(root, 'GIMPshop output', `out-${i}.png`), 'o');
+    writeFileSync(nodePath.join(root, 'GIMPshop output', 'nested', 'deep.png'), 'd');
+    writeFileSync(nodePath.join(root, 'GIMPshop output old', 'keep.jpg'), 'k');
+    const grant = await grantRecord();
+
+    // Without exclude, the cap of 10 is saturated by root entries plus output subfolder entries.
+    expect(await listEntries(grant, 3, 10)).toHaveLength(10);
+
+    const readdirSpy = vi.spyOn(nodeFs, 'readdir');
+    try {
+      const listed = await listEntries(grant, 3, 10, 'GIMPshop output');
+      const paths = listed.map(entry => entry.path);
+      // 6 inputs + the excluded folder itself + sibling folder + 1 file in it = 9 entries (below cap of 10).
+      expect(paths).toHaveLength(9);
+      expect(listed).toContainEqual(expect.objectContaining({ path: 'GIMPshop output', kind: 'folder' }));
+      expect(paths).toContain('GIMPshop output old');
+      expect(paths).toContain('GIMPshop output old/keep.jpg');
+      expect(paths.some(path => path.startsWith('GIMPshop output/'))).toBe(false);
+      // The excluded subfolder itself is never passed to readdir.
+      const readDirs = readdirSpy.mock.calls.map(args => String(args[0]));
+      expect(readDirs.some(dir => dir.endsWith(`${nodePath.sep}GIMPshop output`))).toBe(false);
+    } finally {
+      readdirSpy.mockRestore();
+    }
+    // Only the exact path is excluded: a nested folder of the same name, or one differing in case, is walked.
+    expect(await listEntries(grant, 3, 10, 'gimpshop output')).toHaveLength(10);
+    expect(await listEntries(grant, 3, 10, 'nested/GIMPshop output')).toHaveLength(10);
+  });
 });
 
 describe('read', () => {
@@ -421,6 +454,15 @@ describe('the section through the IPC router', () => {
     const grantId = picked.value.id;
     await call('folders.grants', {});
     await call('folders.entries', { grantId, maxDepth: 2, maxFiles: 10 });
+    mkdirSync(nodePath.join(root, 'GIMPshop output'));
+    writeFileSync(nodePath.join(root, 'GIMPshop output', 'done.png'), 'd');
+    expect(await call('folders.entries', { grantId, maxDepth: 2, maxFiles: 10, exclude: 'GIMPshop output' }))
+      .toEqual({ ok: true, value: [
+        expect.objectContaining({ path: 'GIMPshop output', kind: 'folder' }),
+        expect.objectContaining({ path: 'a.txt', kind: 'file' }),
+      ] });
+    expect(await call('folders.entries', { grantId, maxDepth: 2, maxFiles: 10, exclude: '../escape' }))
+      .toEqual({ ok: false, code: 'bad-request' });
     expect(await call('folders.read', { grantId, path: 'a.txt' })).toMatchObject({ ok: true });
     expect(await call('folders.read', { grantId, path: '../userData/folder-grants.json' })).toEqual({ ok: false, code: 'bad-request' });
     expect(await call('folders.write', { grantId, path: 'b.txt', bytes: new Uint8Array([1]) })).toEqual({ ok: true, value: null });

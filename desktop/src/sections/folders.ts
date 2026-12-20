@@ -85,7 +85,12 @@ export function relativeWatchName(name: string | null): string | null {
 
 // --- File operations (exported for tests) -----------------------------------------------------
 
-export async function listEntries(grant: FolderGrantRecord, maxDepth: number, maxFiles: number): Promise<DesktopFolderEntry[]> {
+export async function listEntries(
+  grant: FolderGrantRecord,
+  maxDepth: number,
+  maxFiles: number,
+  exclude?: string,
+): Promise<DesktopFolderEntry[]> {
   const root = await liveRoot(grant);
   const entries: DesktopFolderEntry[] = [];
   // Breadth first, so a cap keeps the shallow entries. Depth 0 = the root's own children.
@@ -114,7 +119,9 @@ export async function listEntries(grant: FolderGrantRecord, maxDepth: number, ma
         if (kind === null) continue;
         entries.push({ path: relative, kind, size: kind === 'file' ? stat.size : 0, modified: Math.max(0, Math.floor(stat.mtimeMs)) });
         if (entries.length >= maxFiles) return entries;
-        if (kind === 'folder') next.push(relative);
+        // The excluded path is listed as itself (so a caller can still see it exists) but never walked,
+        // so nothing inside it is read or counted.
+        if (kind === 'folder' && relative !== exclude) next.push(relative);
       }
     }
     level = next;
@@ -463,7 +470,7 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
         return deps.store.add(chosen);
       },
       'folders.grants': () => deps.store.list(),
-      'folders.entries': request => onGrant(request.grantId, grant => listEntries(grant, request.maxDepth, request.maxFiles)),
+      'folders.entries': request => onGrant(request.grantId, grant => listEntries(grant, request.maxDepth, request.maxFiles, request.exclude)),
       'folders.read': request => onGrant(request.grantId, grant => readInside(grant, request.path, deps.maxReadBytes)),
       'folders.write': request => onGrant(request.grantId, async (grant) => {
         if (request.createParents === true) await ensureParents(grant, request.path);

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { HOT_FOLDER_WRITTEN_FLUSH_MS } from '@/lib/automation/project/hotFolder/hotFolder';
 import {
   PROJECT_DELIVERY_LEDGER_KEY,
   diffProjectDeliveryState,
@@ -8,9 +9,11 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   KEPT_FILES_KEY_PREFIX,
   KEPT_FILES_LIMIT,
+  KEPT_FILES_WAIT_MS,
   keepAndSave,
   keptFilePort,
   keptFilesState,
+  recordKeptFiles,
   savedFor,
   subscribeKeptFiles,
   type KeptFilesFolder,
@@ -91,6 +94,38 @@ describe('kept files', () => {
     keptFilePort({ id: 'project-1', createdAt: 1, documents: [] })(written(2));
     expect(listener).toHaveBeenCalledTimes(1);
   });
+
+  it('batches a kept-file delivery into one keptFiles write, one delivery ledger write and one notification', () => {
+    const kept = Array.from({ length: 20 }, (_, index) => photo(index, `tile-kept-${index}`));
+    const project = { id: 'project-1', createdAt: 1_700_000_000_000, documents: kept };
+    const listener = vi.fn();
+    const off = subscribeKeptFiles(listener);
+    const setItem = vi.spyOn(localStorage, 'setItem');
+    try {
+      recordKeptFiles(project, [
+        ...Array.from({ length: 20 }, (_, index) => written(index)),
+        { path: 'bad.jpg', documentId: 'photo-99', output: '/abs/bad.png' },
+      ]);
+      const keptWrites = setItem.mock.calls.filter(([key]) => key === `${KEPT_FILES_KEY_PREFIX}${project.id}`);
+      const ledgerWrites = setItem.mock.calls.filter(([key]) => key === PROJECT_DELIVERY_LEDGER_KEY);
+      expect(keptWrites).toHaveLength(1);
+      expect(ledgerWrites).toHaveLength(1);
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      // Empty or all-invalid batch writes nothing at all.
+      setItem.mockClear();
+      recordKeptFiles(project, []);
+      recordKeptFiles(project, [{ path: 'bad.jpg', documentId: 'a/b', output: 'out/a.png' }]);
+      expect(setItem).not.toHaveBeenCalled();
+    } finally {
+      setItem.mockRestore();
+      off();
+    }
+    expect(savedFor(project.id, ids(20))).toHaveLength(20);
+    const heads = readProjectDeliveryHeads(project.id, project.createdAt);
+    expect(Object.keys(heads?.heads ?? {})).toHaveLength(20);
+    expect(diffProjectDeliveryState(kept, heads).changedOrNew).toEqual([]);
+  });
 });
 
 describe('keepAndSave', () => {
@@ -120,5 +155,11 @@ describe('keptFilesState', () => {
   it('says nothing after a plain Keep, or after an Undo of photos with no file', () => {
     expect(keptFilesState({ keptIds: ids(13), undoneIds: [], saved: [], saving: false, waited: true })).toBeNull();
     expect(keptFilesState({ keptIds: ids(13), undoneIds: ids(13), saved: [], saving: false, waited: true })).toBeNull();
+  });
+});
+
+describe('the watched folder reports files sooner than the line gives up waiting', () => {
+  it('flushes written files well inside the quiet wait', () => {
+    expect(HOT_FOLDER_WRITTEN_FLUSH_MS * 2).toBeLessThanOrEqual(KEPT_FILES_WAIT_MS);
   });
 });
