@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type Ref } from 'react';
 import { Crop, Link2, Scaling, Sparkles, Unlink2 } from 'lucide-react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -447,6 +447,12 @@ export { ClampNotice, clampNoticeText };
 const SIZE_MIN_PX = 1;
 const SIZE_MAX_PX = 16384;
 
+/** "Height set to 4,096 px, the most that keeps Width within the 16,384 px maximum." */
+function linkedStopNotice(field: string, value: number, other: string): string {
+  return field + ' set to ' + value.toLocaleString('en-US') + ' px, the most that keeps ' + other
+    + ' within the ' + SIZE_MAX_PX.toLocaleString('en-US') + ' px maximum.';
+}
+
 export function SizeFields({
   aspectLink,
   height,
@@ -484,12 +490,38 @@ export function SizeFields({
   const [ownNotice, setOwnNotice] = useState<string | null>(null);
   const notice = onNoticeChange ? (controlledNotice ?? null) : ownNotice;
   const setNotice = onNoticeChange ?? setOwnNotice;
+  // Under the proportions link the caller sets the other side from its own
+  // ratio, with no upper bound: Height 5000 on a 4000 × 1000 photo made Width
+  // 20000, past the field's limit, and the action then did nothing but raise
+  // the browser's own bubble. When the other side lands over the limit, set it
+  // to the limit through the same linked setter, so the caller works the typed
+  // side back out with its true ratio, and say which side stopped where.
+  const [linkedStop, setLinkedStop] = useState<'width' | 'height' | null>(null);
+  const linked = aspectLink?.locked === true;
+  useEffect(() => {
+    if (!linked) return;
+    if (width > SIZE_MAX_PX) {
+      setLinkedStop('height');
+      onWidthChange(SIZE_MAX_PX);
+    } else if (height > SIZE_MAX_PX) {
+      setLinkedStop('width');
+      onHeightChange(SIZE_MAX_PX);
+    }
+  }, [height, linked, onHeightChange, onWidthChange, width]);
+  const linkedStopText = linkedStop === 'height'
+    ? linkedStopNotice('Height', height, 'Width')
+    : linkedStop === 'width'
+      ? linkedStopNotice('Width', width, 'Height')
+      : null;
+  const shownNotice = notice ?? linkedStopText;
   const commitWidth = (next: number) => {
     setNotice(null);
+    setLinkedStop(null);
     onWidthChange(next);
   };
   const commitHeight = (next: number) => {
     setNotice(null);
+    setLinkedStop(null);
     onHeightChange(next);
   };
   const widthField = (
@@ -532,7 +564,7 @@ export function SizeFields({
           {widthField}
           {heightField}
         </div>
-        <ClampNotice text={notice} />
+        <ClampNotice text={shownNotice} />
       </>
     );
   }
@@ -555,7 +587,7 @@ export function SizeFields({
         </TooltipIconButton>
         {heightField}
       </div>
-      <ClampNotice text={notice} />
+      <ClampNotice text={shownNotice} />
     </>
   );
 }

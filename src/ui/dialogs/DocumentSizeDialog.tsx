@@ -131,7 +131,7 @@ export function DocumentSizeDialog({
           <div className={DIALOG_SECTION_LABEL_CLASS}>Presets</div>
           <div className="grid grid-cols-3 gap-2">
             {DOCUMENT_SIZE_PRESETS.map((preset) => {
-              const active = presetMatchesSize(preset, width, height);
+              const active = presetMatchesSize(preset, width, height, includeDpi ? dpi : undefined);
               const Icon = PRESET_ICONS[preset.label] ?? FilePlus2;
 
               return (
@@ -149,6 +149,7 @@ export function DocumentSizeDialog({
                     setDpiNotice(null);
                     onWidthChange(preset.width);
                     onHeightChange(preset.height);
+                    if (includeDpi && preset.dpi !== undefined) setDpi(preset.dpi);
                   }}
                   type="button"
                 >

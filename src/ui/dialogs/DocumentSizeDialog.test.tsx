@@ -16,6 +16,7 @@ function renderNewDocument(overrides: {
   includeDpi?: boolean;
   onHeightChange?: (height: number) => void;
   onWidthChange?: (width: number) => void;
+  setDpi?: (dpi: number) => void;
   width?: number;
 } = {}) {
   const onWidthChange = overrides.onWidthChange ?? vi.fn();
@@ -35,7 +36,7 @@ function renderNewDocument(overrides: {
         onSubmit={vi.fn()}
         onWidthChange={onWidthChange}
         open
-        setDpi={vi.fn()}
+        setDpi={overrides.setDpi ?? vi.fn()}
         title="New Document"
         width={overrides.width ?? 1600}
       />
@@ -82,5 +83,30 @@ describe('DocumentSizeDialog dialog language', () => {
     expect(activePrint.getAttribute('aria-pressed')).toBe('true');
     expect(activePrint.className).toContain('bg-accent-surface');
     expect(screen.getByText('px/in · 8.5 × 11 in')).toBeTruthy();
+  });
+
+  it('gives Print 300 px/in and Letter size, and HD and Square 72 px/in', () => {
+    const setDpi = vi.fn();
+    renderNewDocument({ setDpi });
+
+    fireEvent.click(screen.getByRole('button', { name: /Print/u }));
+    expect(setDpi).toHaveBeenLastCalledWith(300);
+    fireEvent.click(screen.getByRole('button', { name: /HD/u }));
+    expect(setDpi).toHaveBeenLastCalledWith(72);
+    fireEvent.click(screen.getByRole('button', { name: /Square/u }));
+    expect(setDpi).toHaveBeenLastCalledWith(72);
+    cleanup();
+
+    // The Print card is the chosen one only at its own resolution.
+    renderNewDocument({ dpi: 72, height: 3300, width: 2550 });
+    expect(screen.getByRole('button', { name: /Print/u }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('leaves the resolution alone where the dialog has no DPI field', () => {
+    const setDpi = vi.fn();
+    renderNewDocument({ includeDpi: false, setDpi });
+
+    fireEvent.click(screen.getByRole('button', { name: /Print/u }));
+    expect(setDpi).not.toHaveBeenCalled();
   });
 });
