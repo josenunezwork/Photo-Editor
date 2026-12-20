@@ -365,7 +365,9 @@ export async function readReferencedProjectMethodDigests(
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
 ): Promise<readonly string[] | null> {
   try {
-    const { jobs } = await database.list();
+    const { jobs, corruptCount } = await database.list();
+    // A damaged job record may reference a stored Look version; fail closed so callers skip pruning.
+    if (corruptCount > 0) return null;
     const referenced = new Set<string>();
     for (const job of jobs) {
       if (job.plan.kind !== PROJECT_METHOD_JOB_KIND
