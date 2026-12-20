@@ -66,7 +66,7 @@ describe('ProjectDetail drop — real defects exposed by edge cases', () => {
   // In a mixed drop where one item resolves a FileSystemFileHandle and another item's
   // `getAsFileSystemHandle()` returns `null` (while `dataTransfer.files` contains both files),
   // every handleless file is silently dropped — neither imported nor listed in Import Results.
-  it.fails('preserves handleless files in a mixed drop alongside a file handle instead of silently dropping them', async () => {
+  it('preserves handleless files in a mixed drop alongside a file handle instead of silently dropping them', async () => {
     const fileA = new File(['a'], 'a.png', { type: 'image/png' });
     const fileB = new File(['b'], 'b.png', { type: 'image/png' });
     const handleA = makeFileHandle(fileA);
