@@ -2833,6 +2833,21 @@ export function MenuBar() {
       onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'denoiseImage', DENOISE_PHOTO_ACTION_COPY.title),
     };
 
+    const toggleClippingMaskItem: DropdownItem = {
+      commandId: 'editor.layer.create-clipping-mask',
+      disabled: !activeLayer || (!activeLayer.clipToBelow && !activeLayerCanClip),
+      disabledReason: !hasDocument
+        ? noDocumentReason
+        : !activeLayer
+        ? 'Select a layer first'
+        : !activeLayer.clipToBelow && !activeLayerCanClip
+          ? 'Place the layer above a raster layer or group first'
+          : undefined,
+      label: activeLayer?.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+      shortcut: SHORTCUTS.toggleClippingMask,
+      onSelect: () => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow),
+    };
+
     // `paletteOnly` rows never render in the menu; they register in the palette
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
@@ -3337,22 +3352,7 @@ export function MenuBar() {
                     onSelect: () => setAdjustmentScope(activeLayer.id, 'clipping-base'),
                   },
                 ]
-              : [
-                  {
-                    commandId: 'editor.layer.create-clipping-mask',
-                    disabled: !activeLayer || (!activeLayer.clipToBelow && !activeLayerCanClip),
-                    disabledReason: !hasDocument
-                      ? noDocumentReason
-                      : !activeLayer
-                      ? 'Select a layer first'
-                      : !activeLayer.clipToBelow && !activeLayerCanClip
-                        ? 'Place the layer above a raster layer or group first'
-                        : undefined,
-                    label: activeLayer?.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
-                    shortcut: SHORTCUTS.toggleClippingMask,
-                    onSelect: () => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow),
-                  },
-                ],
+              : [toggleClippingMaskItem],
           },
           {
             label: 'Transform',
@@ -3755,6 +3755,10 @@ export function MenuBar() {
             ],
           },
         ],
+        // Adjustment layers show Backdrop / Parent Group / Clipping Base in the
+        // Clipping & Scope submenu, so keep the pinned clipping-mask toggle
+        // registered for Command Palette and saved recipes.
+        ...(activeLayer?.type === 'adjustment' ? { paletteOnly: [toggleClippingMaskItem] } : {}),
       },
       {
         label: 'Select',

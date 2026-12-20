@@ -186,7 +186,7 @@ describe('MenuBar command ID stability and resolution', () => {
     },
   );
 
-  it.fails(
+  it(
     'keeps editor.layer.create-clipping-mask registered when an adjustment layer is active instead of dropping it for unpinned scope ids (MenuBar.tsx:3315-3361)',
     () => {
       // Defect: MenuBar.tsx:3315 swaps the Clipping & Scope submenu children completely when
