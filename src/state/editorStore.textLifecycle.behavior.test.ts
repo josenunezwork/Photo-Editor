@@ -157,7 +157,7 @@ describe('text layer create, transform, style, and rasterise defects', () => {
   // Calling flipLayer on an editable text layer calls bridge.flipLayer directly on the GPU raster
   // without reflecting layer.quad (unlike documentGeometry.ts:285-296) and without rasterizing
   // layer.text, so the next text edit re-rasterizes unflipped glyphs and silently loses the flip.
-  it.fails('flipLayer on an editable text layer preserves the reflection non-destructively via layer.quad instead of mutating raw source pixels', () => {
+  it('flipLayer on an editable text layer preserves the reflection non-destructively via layer.quad instead of mutating raw source pixels', () => {
     stubCanvas2D();
     const { bridge, flipCalls } = makeResourceBridge();
     const layer = createRasterLayer({ id: 'text-flip', name: 'Headline', width: 200, height: 80, offset: { x: 40, y: 30 } });

@@ -171,6 +171,7 @@ import {
 } from '@/model/VectorContent';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
+import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
@@ -5818,13 +5819,42 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
       const layer = findLayerById(document?.layers, targetId) ?? null;
 
-      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.locked) {
+      if (!document || !layer || layer.type !== 'raster' || layer.locked) {
         return;
       }
 
       const horizontal = axis === 'horizontal';
       const vertical = axis === 'vertical';
       const label = horizontal ? 'Flip Layer Horizontal' : 'Flip Layer Vertical';
+
+      if (layer.text || layer.vector) {
+        // Text and vector layers re-rasterize from their sidecars on every edit;
+        // reflecting the layer quad preserves the flip non-destructively instead of
+        // mutating source pixels that the next edit would overwrite.
+        const corners = layerDocumentCorners(layer);
+        const xs = corners.map((corner) => corner.x);
+        const ys = corners.map((corner) => corner.y);
+        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+        const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const quad = layerQuadFromCorners(corners.map((corner) => ({
+          x: horizontal ? 2 * cx - corner.x : corner.x,
+          y: vertical ? 2 * cy - corner.y : corner.y,
+        })));
+        if (!quad) {
+          return;
+        }
+        runDocumentCommand(label, (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
+          current.type === 'raster' && !current.locked && (current.text || current.vector)
+            ? { ...current, quad }
+            : current
+        )));
+        return;
+      }
+
+      if (!bridge) {
+        return;
+      }
+
       const runFlip = () => get().resourceBridge?.flipLayer(layer.id, horizontal, vertical);
 
       bridge.flipLayer(layer.id, horizontal, vertical);
