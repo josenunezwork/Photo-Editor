@@ -92,6 +92,32 @@ function wordSpan(value: string, offset: number): { start: number; end: number }
   const same = (char: string) => char !== '\n' && charClass(char) === kind;
   return { start: walk(value, offset, false, same), end: walk(value, offset, true, same) };
 }
+/** Option+Up: start of the paragraph, or the previous one when already there. */
+function paragraphStart(value: string, offset: number): number {
+  const start = value.lastIndexOf('\n', offset - 1) + 1;
+  return start === offset && offset > 0 ? value.lastIndexOf('\n', offset - 2) + 1 : start;
+}
+/** Option+Down: end of the paragraph, or the next one when already there. */
+function paragraphEnd(value: string, offset: number): number {
+  const endFrom = (from: number) => { const index = value.indexOf('\n', from); return index === -1 ? value.length : index; };
+  const end = endFrom(offset);
+  return end === offset && offset < value.length ? endFrom(offset + 1) : end;
+}
+
+/**
+ * Multi-click is counted here, not read from the event: Chromium sends
+ * `detail` 0 on pointerdown (only mousedown/click carry the count), and the
+ * preventDefault below suppresses the compatibility mousedown anyway.
+ */
+const MULTI_CLICK_MS = 500;
+const MULTI_CLICK_SLOP_PX = 5;
+type ClickRecord = { readonly time: number; readonly x: number; readonly y: number; readonly pointerType: string; readonly count: number };
+function nextClickCount(previous: ClickRecord | null, time: number, x: number, y: number, pointerType: string): number {
+  if (!previous || previous.pointerType !== pointerType || time - previous.time > MULTI_CLICK_MS || time < previous.time) return 1;
+  if (Math.hypot(x - previous.x, y - previous.y) > MULTI_CLICK_SLOP_PX) return 1;
+  return Math.min(3, previous.count + 1);
+}
+type Granularity = 'char' | 'word' | 'line';
 
 export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToSource, onLayoutChange, controlsHost, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
   const { composing, inputRef, presentation } = useInlineTextInput();
@@ -106,7 +132,8 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   const resizeRef = useRef<{ mode: 'both' | 'width'; pointerId: number; width: number; height: number } | null>(null);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: null as number | null });
   const previewRef = useRef<HTMLCanvasElement>(null);
-  const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity } | null>(null);
+  const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity; granularity: Granularity; anchorEnd: number } | null>(null);
+  const lastClickRef = useRef<ClickRecord | null>(null);
   const visibleLines = layout.editingLines.slice(0, layout.maxLines);
   const intrinsicWidth = Math.max(1, ...visibleLines.map((line) => line.caretStops[line.caretStops.length - 1]?.x ?? 0));
   const width = text.boxWidth ?? intrinsicWidth;
@@ -176,11 +203,16 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     event.preventDefault();
     const node = inputRef.current;
     node?.focus({ preventScroll: true });
-    if (event.detail >= 2 && !event.shiftKey) {
-      // Double-click selects the word under the pointer, triple-click its line.
-      const span = event.detail === 2 ? wordSpan(value, stop.offset) : { start: line.start, end: line.paintEnd };
+    const clicks = event.shiftKey ? 1 : nextClickCount(lastClickRef.current, event.timeStamp, event.clientX, event.clientY, event.pointerType);
+    lastClickRef.current = { time: event.timeStamp, x: event.clientX, y: event.clientY, pointerType: event.pointerType, count: clicks };
+    if (clicks >= 2) {
+      // Double-click selects the word under the pointer, triple-click its line;
+      // a drag from there grows the selection by whole words or lines.
+      const span = clicks === 2 ? wordSpan(value, stop.offset) : { start: line.start, end: line.paintEnd };
       node?.setSelectionRange(span.start, span.end);
       setSelection({ anchor: span.start, focus: span.end, anchorAffinity: 'downstream', focusAffinity: 'upstream', preferredX: null });
+      pointerDragRef.current = { pointerId: event.pointerId, anchor: span.start, anchorAffinity: 'downstream', granularity: clicks === 2 ? 'word' : 'line', anchorEnd: span.end };
+      event.currentTarget.setPointerCapture?.(event.pointerId);
       return;
     }
     // Shift+click extends from the existing anchor; a drag then keeps extending it.
@@ -188,15 +220,26 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     const anchorAffinity = event.shiftKey ? selection.anchorAffinity : stop.affinity;
     node?.setSelectionRange(Math.min(anchor, stop.offset), Math.max(anchor, stop.offset), stop.offset < anchor ? 'backward' : 'forward');
     setSelection({ anchor, focus: stop.offset, anchorAffinity, focusAffinity: stop.affinity, preferredX: null });
-    pointerDragRef.current = { pointerId: event.pointerId, anchor, anchorAffinity };
+    pointerDragRef.current = { pointerId: event.pointerId, anchor, anchorAffinity, granularity: 'char', anchorEnd: anchor };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
   const extendPointerSelection = (event: PointerEvent<HTMLDivElement>) => {
     const drag = pointerDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId || composing.current) return;
     event.stopPropagation();
-    const stop = caretStopAt(event)?.stop;
-    if (!stop) return;
+    const hit = caretStopAt(event);
+    if (!hit) return;
+    const { stop } = hit;
+    if (drag.granularity !== 'char') {
+      // The double/triple-clicked span stays selected; the far end snaps to the word or line under the pointer.
+      const span = drag.granularity === 'word' ? wordSpan(value, stop.offset) : { start: hit.line.start, end: hit.line.paintEnd };
+      const backward = span.start < drag.anchor;
+      const anchor = backward ? drag.anchorEnd : drag.anchor;
+      const focus = backward ? span.start : Math.max(drag.anchorEnd, span.end);
+      inputRef.current?.setSelectionRange(Math.min(anchor, focus), Math.max(anchor, focus), backward ? 'backward' : 'forward');
+      setSelection({ anchor, focus, anchorAffinity: backward ? 'upstream' : 'downstream', focusAffinity: backward ? 'downstream' : 'upstream', preferredX: null });
+      return;
+    }
     inputRef.current?.setSelectionRange(
       Math.min(drag.anchor, stop.offset),
       Math.max(drag.anchor, stop.offset),
@@ -225,10 +268,12 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   })();
   const caret = positionForOffset(layout, text, selection.focus, selection.focusAffinity);
   const onArrowKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    const homeEnd = event.key === 'Home' || event.key === 'End';
+    if (homeEnd || event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
       const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
       const wordJump = horizontal && !event.metaKey && (event.altKey || event.ctrlKey);
+      const paragraphJump = !horizontal && !homeEnd && event.altKey && !event.metaKey;
       if (!event.shiftKey && !event.metaKey && !wordJump && selection.anchor !== selection.focus && horizontal) {
         const offset = event.key === 'ArrowLeft' ? Math.min(selection.anchor, selection.focus) : Math.max(selection.anchor, selection.focus);
         const affinity: Affinity = event.key === 'ArrowLeft' ? 'downstream' : 'upstream';
@@ -245,9 +290,17 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
       let targetStop = stops[stopIndex]!;
       // Visual X (line placement included), so centred and right-aligned lines keep their column.
       let preferredX = null as number | null;
-      if (event.metaKey) {
+      const lastLine = layout.editingLines[layout.editingLines.length - 1]!;
+      if (homeEnd) {
+        // Home/End: visual line start/end; with Cmd or Ctrl, text start/end.
+        targetStop = event.metaKey || event.ctrlKey
+          ? (event.key === 'Home' ? layout.editingLines[0]!.caretStops[0]! : lastLine.caretStops[lastLine.caretStops.length - 1]!)
+          : (event.key === 'Home' ? stops[0]! : lineEndStop(line));
+      } else if (paragraphJump) {
+        const up = event.key === 'ArrowUp';
+        targetStop = positionForOffset(layout, text, up ? paragraphStart(value, selection.focus) : paragraphEnd(value, selection.focus), up ? 'downstream' : 'upstream').stop;
+      } else if (event.metaKey) {
         // Cmd+Left/Right: visual line start/end; Cmd+Up/Down: text start/end.
-        const lastLine = layout.editingLines[layout.editingLines.length - 1]!;
         targetStop = event.key === 'ArrowLeft' ? stops[0]! : event.key === 'ArrowRight' ? lineEndStop(line)
           : event.key === 'ArrowUp' ? layout.editingLines[0]!.caretStops[0]! : lastLine.caretStops[lastLine.caretStops.length - 1]!;
       } else if (wordJump) {
