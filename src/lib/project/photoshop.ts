@@ -478,6 +478,8 @@ function resolvePsdIccProfile(
   return { embeddedBytes, profile: resolved.profile, status: resolved.status };
 }
 
+const linearCurve = (value: number): number => value;
+
 function srgbConverterFor(context: ImportContext, kind: 'u8' | 'u16' | 'f32'): SrgbConverter | null {
   const profile = context.colorProfile;
 
@@ -495,7 +497,9 @@ function srgbConverterFor(context: ImportContext, kind: 'u8' | 'u16' | 'f32'): S
     return context.converter16;
   }
 
-  context.converterFloat ??= createSrgbConverter(profile, 1, true);
+  // Photoshop stores 32-bit channels as linear light whatever the tagged profile's tone curve, and the
+  // untagged and sRGB-tagged paths read them as linear too, so only the profile's primaries apply here.
+  context.converterFloat ??= createSrgbConverter({ ...profile, curves: profile.curves.map(() => linearCurve) }, 1, true);
   return context.converterFloat;
 }
 

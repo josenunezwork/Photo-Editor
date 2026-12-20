@@ -2166,6 +2166,31 @@ describe('PSD/PSB embedded ICC profiles and 32-bit sRGB encoding', () => {
     } finally {
       restoreAgPsdModule();
     }
+
+    // 32-bit channels are linear light even when the tagged profile has a gamma tone curve: only the
+    // primaries convert, so a gamma-2.2 Display P3 tag gives the same pixels as the linear P3 tag above.
+    const gammaP3Icc = buildTestIccProfile({ colorants: DISPLAY_P3_D50, curve: curvGamma(2.2) });
+    const gammaHeader32 = injectPsdResources(base, [buildImageResourceBlock(1039, gammaP3Icc)]);
+    new DataView(gammaHeader32.buffer).setUint16(22, 32, false);
+    const moduleGamma32 = await importPhotoshopWithAgPsd({
+      readPsd: () => ({
+        width: 1,
+        height: 1,
+        imageData: { width: 1, height: 1, data: sample32 },
+        children: [{ name: 'P3-32-gamma', top: 0, left: 0, bottom: 1, right: 1, imageData: { width: 1, height: 1, data: sample32 } }],
+      }),
+    });
+
+    try {
+      const parsedGamma32 = moduleGamma32.parsePhotoshopBuffer(gammaHeader32);
+      const expectedLinear = new Uint8Array(4);
+      createSrgbConverter(parseIccProfile(linearP3Icc), 1, true).convert(0.75, 0.05, 0.05, expectedLinear, 0);
+      expectedLinear[3] = Math.round(0.5 * 255);
+      expect(Array.from(parsedGamma32.layerAssets[parsedGamma32.document.layers[0]!.id]!.data)).toEqual(Array.from(expectedLinear));
+      expect(parsedGamma32.document.embeddedColorProfile).toEqual(gammaP3Icc);
+    } finally {
+      restoreAgPsdModule();
+    }
   });
 
   it('warns in plain language without naming ag-psd when an embedded ICC profile is unsupported or oversized', () => {
