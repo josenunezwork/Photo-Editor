@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
 import { layerMergeDownLockReason } from '@/lib/layer/layerMerge';
-import { planPushCommand, type HistoryState } from '@/state/history';
+import { planPushCommand, registerCommandBottomEvictionResources, type HistoryState } from '@/state/history';
 import { setDocumentForLayerMutation } from '@/state/layerStateHelpers';
 
 import type { Compositor } from '@/engine/Compositor';
@@ -54,6 +54,27 @@ function undoUploadedLayerResource(compositor: Compositor | null, layerId: strin
     compositor.disposeLayerResource(layerId);
   }
   compositor.invalidate();
+}
+
+function registerRetiredMergeSourceResources(
+  witness: DocumentCommitWitness | null,
+  retiredLayerIds: readonly string[],
+  compositorRef: MutableRefObject<Compositor | null>,
+): void {
+  const command = commandPublishedForWitness(witness);
+  if (!command || retiredLayerIds.length === 0) {
+    return;
+  }
+  registerCommandBottomEvictionResources(command, retiredLayerIds, (layerId) => {
+    // Never dispose a layer that is present in the live document.
+    if (useEditorStore.getState().document?.layers.some((layer) => layer.id === layerId)) {
+      return;
+    }
+    const compositor = compositorRef.current;
+    if (compositor && typeof compositor.disposeLayerResource === 'function') {
+      compositor.disposeLayerResource(layerId);
+    }
+  });
 }
 
 /** Everything the moved bodies read from `CanvasView`'s closure. */
@@ -561,6 +582,11 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           undefined,
           pixels.data.byteLength,
         );
+        registerRetiredMergeSourceResources(
+          witness,
+          currentDocument.layers.filter((existing) => existing.id !== layer.id).map((existing) => existing.id),
+          compositorRef,
+        );
         showDocumentEditSuccess(showToast, 'Image flattened', witness);
       },
     );
@@ -740,6 +766,11 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           undefined,
           pixels.data.byteLength,
           { selectedLayerIdsAfter },
+        );
+        registerRetiredMergeSourceResources(
+          witness,
+          [lower.id, active.id].filter((id) => id !== mergedLayer.id),
+          compositorRef,
         );
         showDocumentEditSuccess(showToast, 'Merged layer down', witness);
       },

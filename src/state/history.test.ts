@@ -5,6 +5,7 @@ import {
   type HistoryIcon,
   clearHistory,
   createHistoryState,
+  detachHistory,
   disposeHistoryCommands,
   filterHistoryTimelineEntries,
   historyKindFilterCount,
@@ -20,6 +21,7 @@ import {
   planPushCommand,
   pushCommand,
   redoCommand,
+  registerCommandBottomEvictionResources,
   resolveDeviceHistoryMemoryBudgetBytes,
   stampHistoryCommands,
   estimateRetainedMemory,
@@ -879,5 +881,218 @@ describe('device-sized budget, metadata preservation, and spill planning', () =>
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('bottom-eviction-only command resource retirement', () => {
+  it('disposes registered ids on depth-cap bottom eviction and reports evictedCommands separately', () => {
+    const disposeId = vi.fn();
+    const disposeNormal = vi.fn();
+    const merge = cmd('Flatten image', disposeNormal);
+    registerCommandBottomEvictionResources(merge, ['src-a', 'src-b', 'src-a'], disposeId);
+
+    let history = createHistoryState(2);
+    history = pushCommand(history, merge);
+    history = pushCommand(history, cmd('Paint'));
+    expect(disposeId).not.toHaveBeenCalled();
+
+    const plan = planPushCommand(history, cmd('Curves'));
+    expect(plan.retiredCommands).toEqual([merge]);
+    expect(plan.evictedCommands).toEqual([merge]);
+    expect(disposeId).not.toHaveBeenCalled();
+
+    disposeHistoryCommands(plan.retiredCommands);
+    expect(disposeNormal).toHaveBeenCalledTimes(1);
+    expect(disposeId.mock.calls).toEqual([['src-a'], ['src-b']]);
+
+    // Idempotent: a duplicate dispose call never frees the ids again.
+    disposeHistoryCommands(plan.retiredCommands);
+    expect(disposeId).toHaveBeenCalledTimes(2);
+  });
+
+  it('disposes registered ids on memory-cap eviction and redo-triggered bottom trim', () => {
+    const disposeMem = vi.fn();
+    const memMerge = cmd('Merge down', undefined, {
+      memoryBytes: 80,
+      bottomEvictionResources: { ids: ['lower', 'upper'], disposeId: disposeMem },
+    });
+    let memHistory = createHistoryState(10, 100);
+    memHistory = pushCommand(memHistory, memMerge);
+    memHistory = pushCommand(memHistory, cmd('Heavy', undefined, { memoryBytes: 80 }));
+    expect(memHistory.undoStack.map((entry) => entry.label)).toEqual(['Heavy']);
+    expect(disposeMem.mock.calls).toEqual([['lower'], ['upper']]);
+
+    const disposeRedoEvict = vi.fn();
+    const oldest = cmd('Flatten image');
+    registerCommandBottomEvictionResources(oldest, ['bg-0', 'top-1'], disposeRedoEvict);
+    const staged = {
+      ...createHistoryState(1),
+      undoStack: [oldest],
+      redoStack: [cmd('Redone')],
+    };
+    const redone = redoCommand(staged);
+    expect(redone.retiredCommands).toEqual([oldest]);
+    expect(redone.evictedCommands).toEqual([oldest]);
+    expect(disposeRedoEvict).not.toHaveBeenCalled();
+
+    disposeHistoryCommands(redone.retiredCommands);
+    expect(disposeRedoEvict.mock.calls).toEqual([['bg-0'], ['top-1']]);
+  });
+
+  it('never disposes bottom-eviction ids when an undone command is discarded from redo or coalesced', () => {
+    const disposeRedoId = vi.fn();
+    const disposeRedoNormal = vi.fn();
+    const merge = cmd('Merge down', disposeRedoNormal);
+    registerCommandBottomEvictionResources(merge, ['live-a', 'live-b'], disposeRedoId);
+
+    let history = createHistoryState(10);
+    history = pushCommand(history, cmd('Base'));
+    history = pushCommand(history, merge);
+    history = undoCommand(history).history;
+    expect(disposeRedoId).not.toHaveBeenCalled();
+
+    const plan = planPushCommand(history, cmd('Divergent edit'));
+    expect(plan.retiredCommands).toEqual([merge]);
+    expect(plan.evictedCommands).toEqual([]);
+    disposeHistoryCommands(plan.retiredCommands);
+    expect(disposeRedoNormal).toHaveBeenCalledTimes(1);
+    expect(disposeRedoId).not.toHaveBeenCalled();
+
+    // Coalescing replaces the top undo step without losing undoability to `before`.
+    const disposeCoalesceId = vi.fn();
+    const disposeCoalesceNormal = vi.fn();
+    const first = cmd('Move', disposeCoalesceNormal, { coalesceKey: 'move:1' });
+    registerCommandBottomEvictionResources(first, ['live-c'], disposeCoalesceId);
+    const coalesceHistory = pushCommand(createHistoryState(10), first);
+    const coalescePlan = planPushCommand(coalesceHistory, cmd('Move', undefined, { coalesceKey: 'move:1' }));
+    expect(coalescePlan.retiredCommands).toEqual([first]);
+    expect(coalescePlan.evictedCommands).toEqual([]);
+    disposeHistoryCommands(coalescePlan.retiredCommands);
+    expect(disposeCoalesceNormal).toHaveBeenCalledTimes(1);
+    expect(disposeCoalesceId).not.toHaveBeenCalled();
+  });
+
+  it('still disposes bottom-eviction ids after surviving an undo/redo round trip', () => {
+    const disposeId = vi.fn();
+    const merge = cmd('Flatten image');
+    registerCommandBottomEvictionResources(merge, ['src-1', 'src-2'], disposeId);
+
+    let history = createHistoryState(2);
+    history = pushCommand(history, merge);
+    history = undoCommand(history).history;
+    expect(disposeId).not.toHaveBeenCalled();
+
+    history = redoCommand(history).history;
+    expect(disposeId).not.toHaveBeenCalled();
+
+    history = pushCommand(history, cmd('Edit 1'));
+    expect(disposeId).not.toHaveBeenCalled();
+
+    history = pushCommand(history, cmd('Edit 2'));
+    expect(history.undoStack.map((entry) => entry.label)).toEqual(['Edit 1', 'Edit 2']);
+    expect(disposeId.mock.calls).toEqual([['src-1'], ['src-2']]);
+  });
+
+  it('disposes applied undo-stack ids on clearHistory and detachHistory, but never undone redo-stack ids', () => {
+    const disposeApplied = vi.fn();
+    const disposeUndone = vi.fn();
+    const applied = cmd('Flatten image');
+    const undone = cmd('Merge down');
+    registerCommandBottomEvictionResources(applied, ['retired-1'], disposeApplied);
+    registerCommandBottomEvictionResources(undone, ['live-2'], disposeUndone);
+
+    let history = createHistoryState();
+    history = pushCommand(history, applied);
+    history = pushCommand(history, undone);
+    history = undoCommand(history).history;
+
+    // Store-style clear: detachHistory followed by disposeHistoryCommands per entry.
+    const snapshot = { undo: [...history.undoStack], redo: [...history.redoStack] };
+    detachHistory(history);
+    for (const entry of [...snapshot.undo, ...snapshot.redo]) {
+      disposeHistoryCommands([entry]);
+    }
+    expect(disposeApplied.mock.calls).toEqual([['retired-1']]);
+    expect(disposeUndone).not.toHaveBeenCalled();
+
+    // Direct clearHistory helper follows the same contract.
+    const disposeAppliedDirect = vi.fn();
+    const disposeUndoneDirect = vi.fn();
+    const applied2 = cmd('Flatten direct');
+    const undone2 = cmd('Merge direct');
+    registerCommandBottomEvictionResources(applied2, ['retired-direct'], disposeAppliedDirect);
+    registerCommandBottomEvictionResources(undone2, ['live-direct'], disposeUndoneDirect);
+    let history2 = createHistoryState();
+    history2 = pushCommand(history2, applied2);
+    history2 = pushCommand(history2, undone2);
+    history2 = undoCommand(history2).history;
+    clearHistory(history2);
+    expect(disposeAppliedDirect.mock.calls).toEqual([['retired-direct']]);
+    expect(disposeUndoneDirect).not.toHaveBeenCalled();
+  });
+
+  it('does not dispose bottom-eviction ids on variant rollback (undo every step then detach stale public branch)', () => {
+    const disposeId = vi.fn();
+    const merge = cmd('Flatten in variant');
+    registerCommandBottomEvictionResources(merge, ['source-live'], disposeId);
+
+    const publicBranch = pushCommand(createHistoryState(), merge);
+    // Variant rollback undoes every step on a local copy, then detaches `publicBranch`
+    // (which still lists `merge` in `undoStack`) before disposing the local branch.
+    const undoneBranch = undoCommand(publicBranch).history;
+    detachHistory(publicBranch);
+    disposeHistoryCommands([...undoneBranch.undoStack, ...undoneBranch.redoStack]);
+
+    expect(disposeId).not.toHaveBeenCalled();
+  });
+
+  it('does not let an unpublished speculative planPushCommand leak eviction eligibility onto a later redo discard', () => {
+    const disposeId = vi.fn();
+    const merge = cmd('Merge down');
+    registerCommandBottomEvictionResources(merge, ['live-source'], disposeId);
+
+    let history = createHistoryState(1);
+    history = pushCommand(history, merge);
+    // Speculative plan would evict `merge`, but is discarded without publishing.
+    const speculative = planPushCommand(history, cmd('Hypothetical'));
+    expect(speculative.evictedCommands).toEqual([merge]);
+
+    // Real timeline undoes `merge` and diverges instead.
+    history = undoCommand(history).history;
+    history = pushCommand(history, cmd('Real branch'));
+    expect(disposeId).not.toHaveBeenCalled();
+  });
+
+  it('handles immediate maxDepth=0 eviction before late registration and best-effort error collection', () => {
+    const disposed: string[] = [];
+    const merge = cmd('Flatten zero-depth');
+    pushCommand(createHistoryState(0), merge);
+
+    // Late registration after immediate bottom eviction still frees every id best-effort.
+    expect(() => registerCommandBottomEvictionResources(merge, ['a', 'b', 'c'], (id) => {
+      disposed.push(id);
+      if (id === 'b') throw new Error('boom');
+    })).toThrow('Could not dispose every history resource.');
+    expect(disposed).toEqual(['a', 'b', 'c']);
+
+    // Late registration after a redo discard never fires.
+    const discarded = cmd('Discarded');
+    let h = pushCommand(createHistoryState(), discarded);
+    h = undoCommand(h).history;
+    pushCommand(h, cmd('Branch'));
+    const lateSpy = vi.fn();
+    registerCommandBottomEvictionResources(discarded, ['live-x'], lateSpy);
+    expect(lateSpy).not.toHaveBeenCalled();
+
+    // Continues disposing bottom-eviction ids even when `command.dispose` throws.
+    const afterThrow: string[] = [];
+    const failing = cmd('Failing', () => { throw new Error('dispose failed'); });
+    registerCommandBottomEvictionResources(failing, ['s1', 's2'], (id) => {
+      afterThrow.push(id);
+    });
+    let h2 = createHistoryState(1);
+    h2 = pushCommand(h2, failing);
+    expect(() => pushCommand(h2, cmd('Evictor'))).toThrow('Could not dispose every history resource.');
+    expect(afterThrow).toEqual(['s1', 's2']);
   });
 });

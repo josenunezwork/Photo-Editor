@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { createHistoryState } from '@/state/history';
 
 import { useLayerMergeActions, type LayerMergeActionsPorts } from './useLayerMergeActions';
 
@@ -136,5 +137,99 @@ describe('multi-layer merge/flatten GPU layer cleanup on Undo and History retire
 
     useEditorStore.getState().undo();
     expect(uploadedIds.has(mergedLayerId)).toBe(false);
+  });
+
+  it('frees Flatten image source layers on bottom eviction and applied clear, never on redo discard or undone clear', () => {
+    const store = useEditorStore.getState();
+    store.setDocument(createBlankDocument(16, 16, 'Flatten retire'));
+    store.addLayer({ name: 'Overlay' });
+    const sourceIds = useEditorStore.getState().document!.layers.map((layer) => layer.id);
+    expect(sourceIds).toHaveLength(2);
+
+    const { compositor, uploadedIds, disposedIds } = createMockCompositor();
+    for (const id of sourceIds) uploadedIds.add(id);
+    const { result } = renderHook(() => useLayerMergeActions(makePorts(compositor)));
+
+    // 1. Undo + redo-branch discard must NEVER dispose the live source layers.
+    result.current.flattenImage();
+    expect(sourceIds.every((id) => uploadedIds.has(id))).toBe(true);
+    useEditorStore.getState().undo();
+    useEditorStore.getState().setLayerName(sourceIds[0]!, 'Kept after undo');
+    expect(sourceIds.every((id) => uploadedIds.has(id))).toBe(true);
+    expect(sourceIds.some((id) => disposedIds.includes(id))).toBe(false);
+
+    // 2. Undo + clearHistory must NEVER dispose the live source layers.
+    result.current.flattenImage();
+    useEditorStore.getState().undo();
+    useEditorStore.getState().clearHistory();
+    expect(sourceIds.every((id) => uploadedIds.has(id))).toBe(true);
+    expect(sourceIds.some((id) => disposedIds.includes(id))).toBe(false);
+
+    // 3. Applied Flatten evicted from the bottom of Undo DOES dispose its retired sources.
+    useEditorStore.setState({ history: createHistoryState(2) });
+    result.current.flattenImage();
+    const flattenedId = useEditorStore.getState().document!.layers[0]!.id;
+    expect(sourceIds.every((id) => uploadedIds.has(id))).toBe(true);
+
+    useEditorStore.getState().setLayerName(flattenedId, 'Step 2');
+    expect(sourceIds.every((id) => uploadedIds.has(id))).toBe(true);
+
+    // Pushing a 3rd step with maxDepth=2 evicts Flatten from the bottom of Undo.
+    useEditorStore.getState().setLayerName(flattenedId, 'Step 3');
+    expect(sourceIds.every((id) => !uploadedIds.has(id))).toBe(true);
+    expect(sourceIds.every((id) => disposedIds.includes(id))).toBe(true);
+    expect(uploadedIds.has(flattenedId)).toBe(true);
+  });
+
+  it('frees Merge down source layers on bottom eviction after undo/redo and on applied clear, never on redo discard', () => {
+    const store = useEditorStore.getState();
+    store.setDocument(createBlankDocument(16, 16, 'Merge down retire'));
+    store.addLayer({ name: 'Middle' });
+    store.addLayer({ name: 'Upper' });
+    const [baseId, middleId, upperId] = useEditorStore.getState().document!.layers.map((layer) => layer.id);
+    const { compositor, uploadedIds, disposedIds } = createMockCompositor();
+    for (const id of [baseId!, middleId!, upperId!]) uploadedIds.add(id);
+    const { result } = renderHook(() => useLayerMergeActions(makePorts(compositor)));
+
+    // 1. Undo + divergent edit discards Merge down from Redo; source layers stay live.
+    result.current.mergeDown();
+    useEditorStore.getState().undo();
+    useEditorStore.getState().setLayerName(upperId!, 'Diverged');
+    expect(uploadedIds.has(middleId!)).toBe(true);
+    expect(uploadedIds.has(upperId!)).toBe(true);
+    expect(disposedIds).not.toContain(middleId);
+    expect(disposedIds).not.toContain(upperId);
+
+    // 2. Undo -> Redo -> bottom eviction frees the two merged sources while keeping base and merged live.
+    useEditorStore.setState({ history: createHistoryState(2) });
+    result.current.mergeDown();
+    const mergedId = useEditorStore.getState().activeLayerId!;
+    useEditorStore.getState().undo();
+    expect(uploadedIds.has(middleId!)).toBe(true);
+    expect(uploadedIds.has(upperId!)).toBe(true);
+    useEditorStore.getState().redo();
+    expect(uploadedIds.has(middleId!)).toBe(true);
+    expect(uploadedIds.has(upperId!)).toBe(true);
+
+    useEditorStore.getState().setLayerName(mergedId, 'Rename 1');
+    expect(uploadedIds.has(middleId!)).toBe(true);
+    expect(uploadedIds.has(upperId!)).toBe(true);
+
+    useEditorStore.getState().setLayerName(mergedId, 'Rename 2');
+    expect(uploadedIds.has(middleId!)).toBe(false);
+    expect(uploadedIds.has(upperId!)).toBe(false);
+    expect(uploadedIds.has(baseId!)).toBe(true);
+    expect(uploadedIds.has(mergedId)).toBe(true);
+
+    // 3. Merging again and clearing applied history also frees the retired source layers.
+    result.current.mergeDown();
+    const finalMergedId = useEditorStore.getState().activeLayerId!;
+    expect(uploadedIds.has(baseId!)).toBe(true);
+    expect(uploadedIds.has(mergedId)).toBe(true);
+
+    useEditorStore.getState().clearHistory();
+    expect(uploadedIds.has(baseId!)).toBe(false);
+    expect(uploadedIds.has(mergedId)).toBe(false);
+    expect(uploadedIds.has(finalMergedId)).toBe(true);
   });
 });
