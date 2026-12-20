@@ -939,16 +939,22 @@ function isCheapMetadataCommand(
   maxMemoryBytes: number,
   plannedSpills?: ReadonlySet<Command>,
 ): boolean {
-  if (command.structuralSnapshot) {
+  if ((command.retainedSelectionBuffers?.length ?? 0) > 0 || (command.retainedSavedSelectionBuffers?.length ?? 0) > 0) {
     return false;
   }
-  if ((command.retainedSelectionBuffers?.length ?? 0) > 0 || (command.retainedSavedSelectionBuffers?.length ?? 0) > 0) {
+  const residentBytes = commandMemoryBytes(command, plannedSpills);
+  // A 0-byte resident command (including an already-spilled or planned-spill structural snapshot)
+  // frees no RAM if evicted, so memory pressure must skip it rather than dropping it and earlier edits.
+  if (residentBytes === 0) {
+    return true;
+  }
+  if (command.structuralSnapshot) {
     return false;
   }
   const threshold = maxMemoryBytes > 0
     ? Math.min(CHEAP_METADATA_MAX_BYTES, Math.floor(maxMemoryBytes / 32))
     : 0;
-  return commandMemoryBytes(command, plannedSpills) <= threshold;
+  return residentBytes <= threshold;
 }
 
 function estimateSpillableResidentBytes(

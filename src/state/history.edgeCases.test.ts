@@ -46,14 +46,7 @@ function spilledController(bytes: number, initiallySpilled = true): {
 }
 
 describe('history memory ceiling and spilled structural snapshots', () => {
-  // DEFECT (src/state/history.ts:925-938, 1022-1047):
-  // isCheapMetadataCommand unconditionally returns false for any command with
-  // structuralSnapshot=true, even when the checkpoint is already spilled to disk
-  // (residentMemoryBytes() === 0). Under memory pressure, trimUndoStack picks the
-  // 0-byte spilled structural snapshot as its victim, evicts and disposes it plus
-  // every earlier entry, frees 0 bytes of RAM, and then still has to evict the
-  // resident entry afterward.
-  it.fails('does not evict an already-spilled 0-byte structural snapshot (and earlier edits) under memory pressure', () => {
+  it('does not evict an already-spilled 0-byte structural snapshot (and earlier edits) under memory pressure', () => {
     const disposeAdjust = vi.fn();
     const disposeCrop = vi.fn();
     const disposeResident = vi.fn();
