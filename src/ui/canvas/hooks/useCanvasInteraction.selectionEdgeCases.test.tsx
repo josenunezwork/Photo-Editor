@@ -204,7 +204,7 @@ describe('Canvas selection interaction defects', () => {
     },
   );
 
-  it.fails(
+  it(
     'polygon lasso committed with collinear zero-area vertices inside the canvas should not push a History entry or install a bounds-less selection husk',
     () => {
       const { canvas } = mountEditor('lasso');

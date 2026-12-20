@@ -5285,11 +5285,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       height: currentDocument.height,
       antialias: true,
     });
-    applySelection(
-      applyFeatherRadius(selection, toolOptions.featherRadius, true),
-      combineMode,
-      'Polygon lasso select',
-    );
+    if (selection.bounds) {
+      applySelection(
+        applyFeatherRadius(selection, toolOptions.featherRadius, true),
+        combineMode,
+        'Polygon lasso select',
+      );
+    } else if (combineMode === 'replace' && currentDocument.selection?.bounds) {
+      useEditorStore.getState().selectNone();
+    }
   }, [applySelection, finishLassoTrace, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const commitMagneticLasso = useCallback((session: MagneticLassoInteraction) => {
