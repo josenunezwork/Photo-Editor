@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import type { ReactElement } from 'react';
-import { act, cleanup, fireEvent, render as baseRender, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as baseRender, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformEngineSection } from '@/lib/platform/host/platformHost';
-import { generalImageConnection } from './generalImageConnection';
+import { generalImageConnection, type EngineConnection } from './generalImageConnection';
+import { ENGINE_DOOR_CONNECTED_CLOSE_MS } from './EngineDoor';
 import { GeneralImageConnectionStatus } from './GeneralImageConnectionStatus';
-import { ENGINE_CONNECTION_COPY as COPY } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES } from './generalImageConnectionCopy';
 import { DESKTOP_ENGINE_COPY as DESK } from './desktopEngineStart';
 import { SANDBOX_COPY } from '@/ui/dialogs/accounts/accountsCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
@@ -26,9 +28,11 @@ const host = vi.hoisted(() => ({ engine: null as unknown, keys: null as unknown,
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ window: { focus: () => host.focus?.() }, background: null, folders: null, engine: host.engine, keys: host.keys, accounts: host.accounts }),
 }));
-const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: string; worker: null; working?: boolean }));
+const bus = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
+const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: EngineConnection['phase']; worker: EngineConnection['worker']; working?: boolean }));
+const notify = () => { for (const listener of bus.listeners) listener(); };
 vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => null, generalImageConnection: {
-  subscribe: () => () => undefined,
+  subscribe: (listener: () => void) => { bus.listeners.add(listener); return () => { bus.listeners.delete(listener); }; },
   get: () => absent,
   discover: vi.fn(async () => {}), connect: vi.fn(async () => {}),
 } }));
@@ -55,14 +59,22 @@ function fakeEngine(status: DesktopEngineState, start: DesktopEngineState = 'sta
   return { engine, emit: (state: DesktopEngineState) => act(async () => { emit?.({ state }); await new Promise(resolve => setTimeout(resolve, 0)); }) };
 }
 
-async function mountDesktop(fake: ReturnType<typeof fakeEngine>) {
+async function mountDesktop(fake: ReturnType<typeof fakeEngine>, onConnected = vi.fn(), variant: 'inline' | 'header' = 'inline') {
   host.engine = fake.engine;
-  const view = render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  const view = render(<GeneralImageConnectionStatus variant={variant} active={false} working={false} onConnected={onConnected} />);
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
-  return view;
+  return Object.assign(view, { onConnected });
 }
 
-afterEach(() => { cleanup(); host.engine = null; host.keys = null; host.accounts = null; generalImageSessionSetup.clear(); vi.clearAllMocks(); absent.phase = 'absent'; delete absent.working; });
+afterEach(() => {
+  cleanup();
+  host.engine = null; host.keys = null; host.accounts = null;
+  generalImageSessionSetup.clear();
+  vi.clearAllMocks();
+  vi.mocked(generalImageConnection.discover).mockReset().mockImplementation(async () => {});
+  bus.listeners.clear();
+  absent.phase = 'absent'; absent.worker = null; delete absent.working;
+});
 
 describe('GeneralImageConnectionStatus with a desktop engine', () => {
   it('the web panel keeps its Terminal command and has no Start button', () => {
@@ -89,8 +101,74 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
     expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
     expect(generalImageSessionSetup.getOffer()).toBe(TOKEN);
     expect(vi.mocked(generalImageConnection.discover)).toHaveBeenCalled();
+    expect(view.onConnected).not.toHaveBeenCalled();
     expect(view.container.innerHTML).not.toContain(TOKEN);
     expect(fake.engine.stop).not.toHaveBeenCalled();
+  });
+
+  it('calls onConnected once desktop Start connects via discover without calling connect()', async () => {
+    const fake = fakeEngine('stopped');
+    const onConnected = vi.fn();
+    vi.mocked(generalImageConnection.discover).mockImplementationOnce(async () => {
+      absent.phase = 'connected'; absent.worker = candidateFixtureStatus; notify();
+    });
+    await mountDesktop(fake, onConnected);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.start })); });
+    await fake.emit('running');
+    expect(generalImageConnection.discover).toHaveBeenCalledOnce();
+    expect(generalImageConnection.connect).not.toHaveBeenCalled();
+    expect(onConnected).toHaveBeenCalledOnce();
+  });
+
+  it('header popover Start fires onConnected, shows “Engine on”, and closes itself', async () => {
+    const fake = fakeEngine('stopped');
+    const onConnected = vi.fn();
+    await mountDesktop(fake, onConnected, 'header');
+    fireEvent.click(screen.getByRole('button', { name: ENGINE_CONNECTION_STATES.absent.label }));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    const door = screen.getByRole('dialog', { name: DOOR.title });
+    vi.mocked(generalImageConnection.discover).mockImplementationOnce(async () => {
+      absent.phase = 'connected'; absent.worker = candidateFixtureStatus; notify();
+    });
+    await act(async () => { fireEvent.click(within(door).getByRole('button', { name: DESK.start })); });
+    await fake.emit('running');
+    expect(onConnected).toHaveBeenCalledOnce();
+    expect(generalImageConnection.connect).not.toHaveBeenCalled();
+    expect(door.querySelector('[data-engine-door-connected="true"]')).not.toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: DOOR.title })).toBeNull(), { timeout: ENGINE_DOOR_CONNECTED_CLOSE_MS + 1_000 });
+  });
+
+  it('header popover stays open after Start when the connected engine still needs account setup', async () => {
+    const fake = fakeEngine('stopped');
+    const onConnected = vi.fn();
+    await mountDesktop(fake, onConnected, 'header');
+    fireEvent.click(screen.getByRole('button', { name: ENGINE_CONNECTION_STATES.absent.label }));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    const door = screen.getByRole('dialog', { name: DOOR.title });
+    vi.mocked(generalImageConnection.discover).mockImplementationOnce(async () => {
+      absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, providerReady: false }; notify();
+    });
+    await act(async () => { fireEvent.click(within(door).getByRole('button', { name: DESK.start })); });
+    await fake.emit('running');
+    expect(onConnected).toHaveBeenCalledOnce();
+    expect(door.querySelector('[data-engine-door-connected="true"]')).toBeNull();
+    expect(within(door).getByText(DOOR.headline.signIn)).toBeTruthy();
+  });
+
+  it('does not call onConnected if the door unmounts while the post-Start discover is in flight', async () => {
+    const fake = fakeEngine('stopped');
+    const onConnected = vi.fn();
+    let finishDiscover = null as (() => void) | null;
+    vi.mocked(generalImageConnection.discover).mockImplementationOnce(() => new Promise<void>(resolve => {
+      finishDiscover = () => { absent.phase = 'connected'; absent.worker = candidateFixtureStatus; notify(); resolve(); };
+    }));
+    const view = await mountDesktop(fake, onConnected);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.start })); });
+    await fake.emit('running');
+    expect(generalImageConnection.discover).toHaveBeenCalledOnce();
+    view.unmount();
+    await act(async () => { finishDiscover?.(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(onConnected).not.toHaveBeenCalled();
   });
 
   it('a packaged app missing its engine says reinstall, with no desktop.json help', async () => {
@@ -182,7 +260,7 @@ describe('GeneralImageConnectionStatus restarts a desktop engine', () => {
     absent.phase = 'interrupted';
     const fake = fakeEngine('running');
     const view = await mountDesktop(fake);
-    for (const phase of ['origin-refused', 'proof-required', 'absent', 'interrupted']) {
+    for (const phase of ['origin-refused', 'proof-required', 'absent', 'interrupted'] as const) {
       absent.phase = phase;
       view.rerender(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
       await fake.emit('stopped');
@@ -210,7 +288,24 @@ describe('GeneralImageConnectionStatus restarts a desktop engine', () => {
     expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
     expect(generalImageSessionSetup.getOffer()).toBe(TOKEN);
     expect(vi.mocked(generalImageConnection.discover)).toHaveBeenCalled();
+    expect(view.onConnected).not.toHaveBeenCalled();
     expect(view.container.innerHTML).not.toContain(TOKEN);
+  });
+
+  it('calls onConnected once desktop Restart connects via discover without calling connect()', async () => {
+    absent.phase = 'proof-required';
+    const fake = fakeEngine('running', 'starting', 'draining');
+    const onConnected = vi.fn();
+    vi.mocked(generalImageConnection.discover).mockImplementationOnce(async () => {
+      absent.phase = 'connected'; absent.worker = candidateFixtureStatus; notify();
+    });
+    await mountDesktop(fake, onConnected);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.restart })); });
+    await fake.emit('stopped');
+    await fake.emit('running');
+    expect(generalImageConnection.discover).toHaveBeenCalledOnce();
+    expect(generalImageConnection.connect).not.toHaveBeenCalled();
+    expect(onConnected).toHaveBeenCalledOnce();
   });
 
   it('with a run active the first click only warns and the second restarts', async () => {
