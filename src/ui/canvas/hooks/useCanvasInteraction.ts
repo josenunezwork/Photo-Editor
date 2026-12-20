@@ -8923,12 +8923,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;
+    const positiveRect = { ...rect, w: Math.max(1, rect.w), h: Math.max(1, rect.h) };
     const aspectRatio = sessionCropRatio(toolOptions.cropAspectRatio, document);
     const ratioLockedRect = aspectRatio && changedDimension === 'width'
-      ? { ...rect, h: rect.w / aspectRatio }
+      ? { ...positiveRect, h: positiveRect.w / aspectRatio }
       : aspectRatio && changedDimension === 'height'
-        ? { ...rect, w: rect.h * aspectRatio }
-        : rect;
+        ? { ...positiveRect, w: positiveRect.h * aspectRatio }
+        : positiveRect;
     const ratioScale = aspectRatio && changedDimension
       ? Math.min(1, document.width / ratioLockedRect.w, document.height / ratioLockedRect.h)
       : 1;

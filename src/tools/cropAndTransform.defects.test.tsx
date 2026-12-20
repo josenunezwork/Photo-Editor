@@ -242,7 +242,7 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: typing a negative width in CropActionStrip with a locked aspect ratio expands the crop to full document size because ratioScale goes negative (useCanvasInteraction.ts:8702-8707)',
     () => {
       const initial: CanvasInteraction = {
