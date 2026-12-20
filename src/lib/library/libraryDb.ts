@@ -1822,7 +1822,7 @@ export async function duplicateProjectWithTileIntegrity(
 ): Promise<LibraryProject | null> {
   return withTileIntegrityLock(() => transactProjectRows((rows, store, tx) => {
     const source = rows.projects.find((candidate) => candidate.id === sourceProjectId);
-    if (!source) return null;
+    if (!source || source.deletedAt !== undefined) return null;
     const duplicate = buildDuplicate(source);
     assertProjectStorable(duplicate);
     if (rows.projects.some((project) => project.id === duplicate.id)) {

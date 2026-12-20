@@ -112,7 +112,7 @@ describe('project lifecycle races and leftovers', () => {
 
   // Defect: src/lib/library/libraryDb.ts:1782 never checks source.deletedAt !== undefined, so duplicating
   // a project that raced into Recently deleted resurrects a brand-new active copy.
-  it.fails('duplicateProject refuses a project already moved to Recently deleted instead of resurrecting an active copy', async () => {
+  it('duplicateProject refuses a project already moved to Recently deleted instead of resurrecting an active copy', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Trashed right before duplicate');
     await store.addDocumentToProject(project.id, makeRef('doc-1'));
