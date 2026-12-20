@@ -483,6 +483,26 @@ function drawableBecameHidden(startedIn: EditorDocument | null, layerId: string)
   return live !== startedIn && documentDrawableIsHidden(live, layerId);
 }
 
+function bucketTargetIsBlocked(live: EditorState, candidate: DrawableTarget | null): boolean {
+  if (live.quickMaskActive || live.activeTool !== 'bucket' || !live.document || !candidate) {
+    return true;
+  }
+  const liveLayer = activeLayerOf(live.document);
+  if (!liveLayer || liveLayer.id !== candidate.layer.id || liveLayer.locked) {
+    return true;
+  }
+  if (documentDrawableIsHidden(live.document, liveLayer.id)) {
+    return true;
+  }
+  if (candidate.kind === 'layer' && (liveLayer.smartObject || liveLayer.text || liveLayer.vector)) {
+    return true;
+  }
+  if (candidate.kind === 'mask' && !liveLayer.hasMask) {
+    return true;
+  }
+  return false;
+}
+
 interface CoalescedDocSample {
   readonly docPoint: LocalPoint;
   readonly pressure: number;
@@ -4205,6 +4225,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const startBucketFill = useCallback(
     (docPoint: LocalPoint): Promise<void> | undefined => {
+      const liveState = useEditorStore.getState();
+      const target = getDrawableTarget();
+      if (bucketTargetIsBlocked(liveState, target)) {
+        return undefined;
+      }
       // A fill at 0% opacity paints nothing: say so once per click, before any wand work.
       if (toolOptions.fillOpacity <= 0) {
         showToast(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
@@ -4212,8 +4237,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       const { computeWandSelection } = wandSelectionMathIfLoaded()!;
       const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      const target = getDrawableTarget();
+      const currentDocument = liveState.document;
 
       if (!compositor || !currentDocument || !target) {
         return undefined;
@@ -4255,10 +4279,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return undefined;
       }
 
-      const isStale = () => !bucketFillMountedRef.current
-        || compositorRef.current !== compositor
-        || useEditorStore.getState().document !== currentDocument
-        || useEditorStore.getState().quickMaskActive;
+      const isStale = () => {
+        const live = useEditorStore.getState();
+        return !bucketFillMountedRef.current
+          || compositorRef.current !== compositor
+          || live.document !== currentDocument
+          || bucketTargetIsBlocked(live, latestDrawableTargetRef.current());
+      };
       const targetIsLive = () => {
         const liveTarget = latestDrawableTargetRef.current();
         return !isStale()

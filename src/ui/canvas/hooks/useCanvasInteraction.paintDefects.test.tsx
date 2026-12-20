@@ -1341,7 +1341,7 @@ describe('real defects exposed by behaviour tests', () => {
   // layer is hidden before click 1 finishes, click 1 drops as stale, then the queued click 2 runs
   // `startBucketFill` directly — bypassing `onPointerDown`'s hidden-layer refusal — and mutates
   // the hidden layer!
-  it.fails('refuses a queued second Bucket Fill click if the active layer is hidden before it starts', async () => {
+  it('refuses a queued second Bucket Fill click if the active layer is hidden before it starts', async () => {
     const width = 1004;
     const height = 1000;
     const layer = createRasterLayer({ id: 'large', name: 'Large', width, height });
