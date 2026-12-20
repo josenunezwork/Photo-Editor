@@ -90,7 +90,7 @@ describe('sessionRecovery edge cases and race conditions', () => {
   // transient tab disposal) while its autosave is in flight and fails (e.g. quota or readback
   // failure), the failed autosave reports its error AFTER forgetAutosaveTab ran, leaving
   // autosaveStatus permanently stuck in an unprotected state for a tab that was already cleared.
-  it.fails('does not leave a ghost autosave failure when clearRecoverySession races an in-flight failing save', async () => {
+  it('does not leave a ghost autosave failure when clearRecoverySession races an in-flight failing save', async () => {
     const tabId = 'tab-race-ghost-autosave';
     const doc = makeDoc('Poster');
     let rejectReadback = null as ((error: Error) => void) | null;
