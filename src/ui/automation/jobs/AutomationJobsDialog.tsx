@@ -1416,7 +1416,7 @@ function JobRow({
           {project?.available && onOpenProject ? (
             <button
               className={
-                isRunningLook || primaryReview
+                primaryReview
                   ? 'btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
                   : 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11'
               }
