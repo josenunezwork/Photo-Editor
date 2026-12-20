@@ -184,10 +184,9 @@ interface XmlElement {
 }
 
 interface ExportContext {
-  assetFiles: Record<string, Uint8Array>;
   childrenByParent: Map<string | null, Layer[]>;
-  encodePng: (pixels: ReadbackPixels) => Promise<Uint8Array>;
   nextAsset: number;
+  pendingAssets: Array<{ label: string; path: string; pixels: ReadbackPixels }>;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
   warnings: OpenRasterWarning[];
 }
@@ -240,10 +239,9 @@ export async function createOpenRasterArchive({
   const warnings: OpenRasterWarning[] = [];
   const childrenByParent = buildExportHierarchy(document.layers, warnings);
   const context: ExportContext = {
-    assetFiles: {},
     childrenByParent,
-    encodePng,
     nextAsset: 1,
+    pendingAssets: [],
     readLayerPixels,
     warnings,
   };
@@ -270,7 +268,7 @@ export async function createOpenRasterArchive({
     addWarning(warnings, 'dpi-rounded', `Document resolution ${document.dpi.toString()} was rounded to ${dpi.toString()} ppi for OpenRaster.`, 'lossy');
   }
 
-  const childrenXml = await serializeExportChildren(null, context, 2);
+  const childrenXml = serializeExportChildren(null, context, 2);
   const stackXml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<image version="${OPEN_RASTER_VERSION}" w="${width.toString()}" h="${height.toString()}" xres="${dpi.toString()}" yres="${dpi.toString()}">`,
@@ -292,9 +290,24 @@ export async function createOpenRasterArchive({
     throw new Error('OpenRaster merged image dimensions must match the document canvas.');
   }
 
-  const mergedPng = await encodeAndValidatePng(mergedPixels, encodePng, 'OpenRaster merged image');
   const thumbnailPixels = createOpenRasterThumbnailPixels(mergedPixels);
-  const thumbnailPng = await encodeAndValidatePng(thumbnailPixels, encodePng, 'OpenRaster thumbnail');
+  const files: Zippable = {
+    [MIMETYPE_PATH]: [strToU8(OPEN_RASTER_MIME_TYPE), { level: 0 }],
+    [STACK_PATH]: strToU8(stackXml),
+  };
+  let mergedPng: Uint8Array;
+  let thumbnailPng: Uint8Array;
+  if (encodePng === encodeOpenRasterPng) {
+    const { encodeExactPngsInWorker } = await import('@/lib/export/encoderWorker');
+    const encoded = await encodeExactPngsInWorker([...context.pendingAssets.map((e) => e.pixels), mergedPixels, thumbnailPixels]);
+    context.pendingAssets.forEach((e, i) => { files[e.path] = [validateEncodedPng(encoded[i]!, e.pixels, e.label), { level: 0 }]; });
+    mergedPng = validateEncodedPng(encoded[context.pendingAssets.length]!, mergedPixels, 'OpenRaster merged image');
+    thumbnailPng = validateEncodedPng(encoded[context.pendingAssets.length + 1]!, thumbnailPixels, 'OpenRaster thumbnail');
+  } else {
+    for (const e of context.pendingAssets) files[e.path] = [await encodeAndValidatePng(e.pixels, encodePng, e.label), { level: 0 }];
+    mergedPng = await encodeAndValidatePng(mergedPixels, encodePng, 'OpenRaster merged image');
+    thumbnailPng = await encodeAndValidatePng(thumbnailPixels, encodePng, 'OpenRaster thumbnail');
+  }
   const mergedInfo = readOpenRasterPngInfo(mergedPng, 'OpenRaster merged image');
   const thumbnailInfo = readOpenRasterPngInfo(thumbnailPng, 'OpenRaster thumbnail');
 
@@ -309,14 +322,6 @@ export async function createOpenRasterArchive({
     || thumbnailInfo.height > OPEN_RASTER_THUMBNAIL_MAX_SIZE
   ) {
     throw new Error('OpenRaster thumbnail must be a non-interlaced 8-bit PNG within 256 × 256 pixels.');
-  }
-  const files: Zippable = {
-    [MIMETYPE_PATH]: [strToU8(OPEN_RASTER_MIME_TYPE), { level: 0 }],
-    [STACK_PATH]: strToU8(stackXml),
-  };
-
-  for (const [path, png] of Object.entries(context.assetFiles)) {
-    files[path] = [png, { level: 0 }];
   }
 
   files[MERGED_IMAGE_PATH] = [mergedPng, { level: 0 }];
@@ -686,16 +691,16 @@ function buildExportHierarchy(layers: Layer[], warnings: OpenRasterWarning[]): M
   return children;
 }
 
-async function serializeExportChildren(
+function serializeExportChildren(
   parentId: string | null,
   context: ExportContext,
   depth: number,
-): Promise<string[]> {
+): string[] {
   const siblings = [...(context.childrenByParent.get(parentId) ?? [])].reverse();
   const lines: string[] = [];
 
   for (const layer of siblings) {
-    const layerLines = await serializeExportLayer(layer, context, depth);
+    const layerLines = serializeExportLayer(layer, context, depth);
 
     if (layerLines) {
       lines.push(...layerLines);
@@ -705,11 +710,11 @@ async function serializeExportChildren(
   return lines;
 }
 
-async function serializeExportLayer(
+function serializeExportLayer(
   layer: Layer,
   context: ExportContext,
   depth: number,
-): Promise<string[] | null> {
+): string[] | null {
   warnUnsupportedLayerSemantics(layer, context.warnings);
 
   if (layer.type === 'adjustment') {
@@ -733,7 +738,7 @@ async function serializeExportLayer(
       `composite-op="${compositeOp}"`,
       `isolation="${isolation}"`,
     ].join(' ');
-    const children = await serializeExportChildren(layer.id, context, depth + 1);
+    const children = serializeExportChildren(layer.id, context, depth + 1);
 
     return [`${indent}<stack ${attributes}>`, ...children, `${indent}</stack>`];
   }
@@ -745,10 +750,9 @@ async function serializeExportLayer(
   }
 
   validatePixels(pixels, `OpenRaster layer "${layer.name}"`);
-  const png = await encodeAndValidatePng(pixels, context.encodePng, `OpenRaster layer "${layer.name}"`);
   const path = `data/layer${context.nextAsset.toString().padStart(4, '0')}.png`;
   context.nextAsset += 1;
-  context.assetFiles[path] = png;
+  context.pendingAssets.push({ label: `OpenRaster layer "${layer.name}"`, path, pixels });
   const x = roundedOffset(layer.offset.x, layer, 'x', context.warnings);
   const y = roundedOffset(layer.offset.y, layer, 'y', context.warnings);
   const compositeOp = exportCompositeOp(layer.blendMode, layer, context.warnings);
@@ -1174,28 +1178,26 @@ function requireFile(files: Record<string, Uint8Array>, path: string): Uint8Arra
   return file;
 }
 
+function validateEncodedPng(png: Uint8Array, pixels: ReadbackPixels, label: string): Uint8Array {
+  const info = readOpenRasterPngInfo(png, label);
+  if (info.width !== pixels.width || info.height !== pixels.height) {
+    throw new Error(`${label} encoder returned ${info.width.toString()} × ${info.height.toString()} instead of ${pixels.width.toString()} × ${pixels.height.toString()}.`);
+  }
+  return png;
+}
+
 async function encodeAndValidatePng(
   pixels: ReadbackPixels,
   encodePng: (pixels: ReadbackPixels) => Promise<Uint8Array>,
   label: string,
 ): Promise<Uint8Array> {
-  const png = await encodePng(pixels);
-  const info = readOpenRasterPngInfo(png, label);
-
-  if (info.width !== pixels.width || info.height !== pixels.height) {
-    throw new Error(`${label} encoder returned ${info.width.toString()} × ${info.height.toString()} instead of ${pixels.width.toString()} × ${pixels.height.toString()}.`);
-  }
-
-  return png;
+  return validateEncodedPng(await encodePng(pixels), pixels, label);
 }
 
-/** Exact straight-alpha PNG bytes, for the same reason `.gimpshop` uses them. */
+/** Exact straight-alpha PNG bytes, off the main thread when Workers are available. */
 async function encodeOpenRasterPng(pixels: ReadbackPixels): Promise<Uint8Array> {
-  // Loaded on demand: the writer is only needed when a project is actually saved, and a
-  // static import here would put it (and fflate's deflate) in the boot chunk for every visitor.
-  const { encodeRgba8Png } = await import('@/lib/export/pngWriter');
-
-  return encodeRgba8Png(pixels);
+  const { encodeExactPngInWorker } = await import('@/lib/export/encoderWorker');
+  return encodeExactPngInWorker(pixels);
 }
 
 function validatePixels(pixels: ReadbackPixels, label: string): void {

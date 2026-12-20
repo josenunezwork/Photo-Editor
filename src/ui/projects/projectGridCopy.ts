@@ -52,7 +52,7 @@ export const PROJECT_GRID_COPY = {
     removeOne: 'Remove from Project…', removeMany: 'Remove Photos from Project…',
   },
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
-  keyboard: 'Arrows select · Shift-click range · Space previews · Enter opens · F2 renames · 1–5 rate · P/X pick/reject',
+  keyboard: 'Arrows/Home/End navigate · Shift-click range · ⌘A select shown · Space previews · Enter opens · F2 renames · 1–5/0 rate · P/X/U flag',
 };
 
 /**
@@ -83,6 +83,8 @@ const HOLD_REASONS = {
   step: HOLD('Held by a step', 'A step of the Look held this photo.', 'changed'),
   edited: HOLD('Edited since the run', 'The photo changed after the run.', 'changed'),
   unreadable: HOLD('Couldn’t prepare', 'A result couldn’t be prepared for this photo.', 'changed'),
+  interrupted: HOLD('Interrupted', 'Interrupted while saving this result.', 'changed'),
+  storageFull: HOLD('No room left', 'No storage space left on this device for prepared results.', 'changed'),
 } as const;
 
 /** Every reason a card can name, for surfaces and tests that list them. */
@@ -116,21 +118,39 @@ const HOLD_METRICS: ReadonlyMap<string, ProjectGridHoldReason> = new Map<string,
   ['tone-clipping', HOLD_REASONS.tone], ['output-size', HOLD_REASONS.size],
 ]);
 
+/** Matches `STORAGE_LIMIT_LEAD` in `projectMethodCopy.ts` without importing lazy method copy into the eager grid bundle. */
+const STORAGE_LIMIT_LEAD = 'Not enough room for prepared results on this device.';
+
+export interface ProjectGridHoldReasonContext {
+  readonly subjectRoute?: string;
+  readonly itemStatus?: string;
+}
+
 /**
  * The run's recorded hold reasons (`failures`, newest structure first, or the item's skip reason) in a few words,
  * following Review's grouping. Only known tokens are named, so no internal word reaches the card; anything else reads
  * "Open to check".
  */
-export function projectGridHoldReason(failures: readonly string[], skipReason: string | null): ProjectGridHoldReason {
+export function projectGridHoldReason(
+  failures: readonly string[],
+  skipReason: string | null,
+  context?: ProjectGridHoldReasonContext,
+): ProjectGridHoldReason {
   for (const failure of failures.length ? failures : skipReason ? [skipReason] : []) {
     if (failure.startsWith('capability-')) return HOLD_REASONS.step;
     // `<head>; <detail>` keeps its most specific part last.
     for (const token of failure.split('; ').reverse()) {
+      if (token === 'not-separated' && context?.subjectRoute === 'busy-scene') return HOLD_REASONS.busy;
       const named = HOLD_TOKENS.get(token);
       if (named) return named;
     }
     const metric = HOLD_METRICS.get(failure.split(':')[0]!);
     if (metric) return metric;
+    if (/^mask covers/u.test(failure)) return HOLD_REASONS.unclear;
+    if (/^mask touches/u.test(failure)) return HOLD_REASONS.edge;
+    if (/busy/u.test(failure)) return HOLD_REASONS.busy;
   }
+  if (typeof skipReason === 'string' && skipReason.startsWith(STORAGE_LIMIT_LEAD)) return HOLD_REASONS.storageFull;
+  if (context?.itemStatus === 'uncertain') return HOLD_REASONS.interrupted;
   return HOLD(PROJECT_GRID_COPY.openToCheck, PROJECT_GRID_COPY.openToCheckTooltip, 'changed');
 }

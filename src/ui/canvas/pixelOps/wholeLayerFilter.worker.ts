@@ -1,16 +1,20 @@
 import { interpolateRgbaLinearPremultiplied } from '@/lib/bilinearResample';
 import { linearToSrgbChannel } from '@/lib/color/color';
 import { matchColor } from '@/lib/matchColor';
+import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
 import { loadFiltersWasm } from '@/lib/pixelOps/filtersWasm';
 import { loadFilters2Wasm } from '@/lib/pixelOps/filters2Wasm';
+import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { workerFilterSpec } from './wholeLayerFilterRegistry';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterJobIdentity,
+  WholeLayerFilterMeasureNoiseRequest,
   WholeLayerFilterResampleBandRequest,
   WholeLayerFilterRunRequest,
+  WholeLayerFilterWorkerCoverage,
   WholeLayerFilterWorkerFailure,
   WholeLayerFilterWorkerResponse,
   WholeLayerMatchColorRequest,
@@ -51,16 +55,51 @@ function hasValidIdentity(identity: Partial<WholeLayerFilterJobIdentity> | undef
     && Number.isInteger(identity.revision);
 }
 
+function isWorkerCoverage(
+  value: unknown,
+  width: number,
+  height: number,
+): value is WholeLayerFilterWorkerCoverage {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Partial<WholeLayerFilterWorkerCoverage>;
+  const rect = candidate.rect as Partial<WholeLayerFilterWorkerCoverage['rect']> | undefined;
+  if (typeof rect !== 'object' || rect === null) return false;
+  const x = rect.x ?? -1;
+  const y = rect.y ?? -1;
+  const w = rect.w ?? 0;
+  const h = rect.h ?? 0;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(w) || !Number.isInteger(h)) return false;
+  if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) return false;
+  if (candidate.bytes === null) return true;
+  return candidate.bytes instanceof ArrayBuffer && candidate.bytes.byteLength === w * h;
+}
+
 function isRunRequest(value: unknown): value is WholeLayerFilterRunRequest {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<WholeLayerFilterRunRequest>;
+  const width = candidate.width ?? 0;
+  const height = candidate.height ?? 0;
   return candidate.kind === 'run'
     && typeof candidate.method === 'string'
     && typeof candidate.params === 'object' && candidate.params !== null
-    && Number.isInteger(candidate.width) && (candidate.width ?? 0) > 0
-    && Number.isInteger(candidate.height) && (candidate.height ?? 0) > 0
+    && Number.isInteger(width) && width > 0
+    && Number.isInteger(height) && height > 0
     && candidate.pixels instanceof ArrayBuffer
-    && candidate.pixels.byteLength === (candidate.width ?? 0) * (candidate.height ?? 0) * 4
+    && candidate.pixels.byteLength === width * height * 4
+    && (candidate.coverage === undefined || isWorkerCoverage(candidate.coverage, width, height))
+    && hasValidIdentity(candidate.identity);
+}
+
+function isMeasureNoiseRequest(value: unknown): value is WholeLayerFilterMeasureNoiseRequest {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Partial<WholeLayerFilterMeasureNoiseRequest>;
+  const width = candidate.width ?? 0;
+  const height = candidate.height ?? 0;
+  return candidate.kind === 'measure-noise'
+    && Number.isInteger(width) && width > 0
+    && Number.isInteger(height) && height > 0
+    && candidate.pixels instanceof ArrayBuffer
+    && candidate.pixels.byteLength === width * height * 4
     && hasValidIdentity(candidate.identity);
 }
 
@@ -98,6 +137,7 @@ function isBandRequest(value: unknown): value is WholeLayerFilterBandRequest {
     && trimTop + keepHeight <= height
     && candidate.pixels instanceof ArrayBuffer
     && candidate.pixels.byteLength === width * height * 4
+    && (candidate.coverage === undefined || isWorkerCoverage(candidate.coverage, width, keepHeight))
     && hasValidIdentity(candidate.identity);
 }
 
@@ -112,6 +152,7 @@ function isResampleBandRequest(value: unknown): value is WholeLayerFilterResampl
   const dstHeight = candidate.dstHeight ?? 0;
   const dstRowStart = candidate.dstRowStart ?? -1;
   const dstRowCount = candidate.dstRowCount ?? 0;
+  const hasOriginal = candidate.originalPixels !== undefined;
   return candidate.kind === 'resample-band'
     && Number.isInteger(candidate.stage) && (candidate.stage ?? -1) >= 0
     && Number.isInteger(candidate.bandIndex) && (candidate.bandIndex ?? -1) >= 0
@@ -127,6 +168,11 @@ function isResampleBandRequest(value: unknown): value is WholeLayerFilterResampl
     && dstRowStart + dstRowCount <= dstHeight
     && candidate.pixels instanceof ArrayBuffer
     && candidate.pixels.byteLength === srcWidth * srcRowCount * 4
+    && (!hasOriginal
+      || (candidate.originalPixels instanceof ArrayBuffer
+        && candidate.originalPixels.byteLength === dstWidth * dstRowCount * 4))
+    && (candidate.coverage === undefined
+      || (hasOriginal && isWorkerCoverage(candidate.coverage, dstWidth, dstRowCount)))
     && hasValidIdentity(candidate.identity);
 }
 
@@ -264,7 +310,20 @@ function handleResampleBand(request: WholeLayerFilterResampleBandRequest): void 
     fail('kernel-threw');
     return;
   }
-  const pixels = out.buffer;
+  let pixels: ArrayBuffer = out.buffer;
+  if (request.originalPixels) {
+    const originalBand = new Uint8ClampedArray(request.originalPixels);
+    for (let a = 3; a < out.length; a += 4) {
+      out[a] = originalBand[a]!;
+    }
+    if (request.coverage) {
+      const merged = mergeInsideSelection(originalBand, out, request.dstWidth, {
+        rect: request.coverage.rect,
+        bytes: request.coverage.bytes ? new Uint8Array(request.coverage.bytes) : null,
+      });
+      pixels = merged.buffer as ArrayBuffer;
+    }
+  }
   scope.postMessage(
     {
       kind: 'band-ok',
@@ -279,6 +338,30 @@ function handleResampleBand(request: WholeLayerFilterResampleBandRequest): void 
   );
 }
 
+function handleMeasureNoise(request: WholeLayerFilterMeasureNoiseRequest): void {
+  let noise: string;
+  try {
+    noise = encodeNoiseProfile(measurePhotoNoise({
+      width: request.width,
+      height: request.height,
+      data: new Uint8ClampedArray(request.pixels),
+    }));
+  } catch {
+    scope.postMessage({ kind: 'failed', identity: request.identity, reason: 'kernel-threw' }, []);
+    return;
+  }
+  // Transfer the full-layer buffer straight back so the host does not allocate a 96 MB duplicate.
+  scope.postMessage(
+    {
+      kind: 'noise-ok',
+      identity: request.identity,
+      noise,
+      pixels: request.pixels,
+    },
+    [request.pixels],
+  );
+}
+
 function handleBandRun(request: WholeLayerFilterBandRequest): void {
   const fail = (reason: WholeLayerFilterWorkerFailure['reason']): void => {
     scope.postMessage({ kind: 'failed', identity: request.identity, reason }, []);
@@ -288,6 +371,11 @@ function handleBandRun(request: WholeLayerFilterBandRequest): void {
     fail('unknown-operation');
     return;
   }
+  const rowBytes = request.width * 4;
+  const startByte = request.trimTop * rowBytes;
+  const keepBytes = request.keepHeight * rowBytes;
+  const inputData = new Uint8ClampedArray(request.pixels);
+  const originalKeep = request.coverage ? inputData.slice(startByte, startByte + keepBytes) : null;
   let result;
   try {
     // Band requests always arrive already at working resolution (the host runs parallel resample
@@ -296,7 +384,7 @@ function handleBandRun(request: WholeLayerFilterBandRequest): void {
       {
         width: request.width,
         height: request.height,
-        data: new Uint8ClampedArray(request.pixels),
+        data: inputData,
       },
       request.params,
     );
@@ -310,16 +398,23 @@ function handleBandRun(request: WholeLayerFilterBandRequest): void {
     fail('bad-output');
     return;
   }
-  const rowBytes = request.width * 4;
-  const startByte = request.trimTop * rowBytes;
-  const keepBytes = request.keepHeight * rowBytes;
-  const pixels = startByte === 0
-    && keepBytes === result.data.byteLength
-    && result.data.buffer instanceof ArrayBuffer
-    && result.data.byteOffset === 0
-    && result.data.byteLength === result.data.buffer.byteLength
-    ? result.data.buffer
-    : result.data.slice(startByte, startByte + keepBytes).buffer;
+  let pixels: ArrayBuffer;
+  if (request.coverage && originalKeep) {
+    const filteredKeep = result.data.subarray(startByte, startByte + keepBytes);
+    const merged = mergeInsideSelection(originalKeep, filteredKeep, request.width, {
+      rect: request.coverage.rect,
+      bytes: request.coverage.bytes ? new Uint8Array(request.coverage.bytes) : null,
+    });
+    pixels = merged.buffer as ArrayBuffer;
+  } else {
+    pixels = startByte === 0
+      && keepBytes === result.data.byteLength
+      && result.data.buffer instanceof ArrayBuffer
+      && result.data.byteOffset === 0
+      && result.data.byteLength === result.data.buffer.byteLength
+      ? result.data.buffer
+      : result.data.slice(startByte, startByte + keepBytes).buffer;
+  }
   scope.postMessage(
     {
       kind: 'band-ok',
@@ -335,6 +430,10 @@ function handleBandRun(request: WholeLayerFilterBandRequest): void {
 }
 
 function handleMessage(raw: unknown): void {
+  if (isMeasureNoiseRequest(raw)) {
+    handleMeasureNoise(raw);
+    return;
+  }
   if (isResampleBandRequest(raw)) {
     handleResampleBand(raw);
     return;
@@ -387,17 +486,32 @@ function handleMessage(raw: unknown): void {
     return;
   }
 
+  const inputData = new Uint8ClampedArray(request.pixels);
+  const original = request.coverage ? inputData.slice() : null;
   let result;
   try {
+    // Single-worker full-size Denoise measures and encodes the noise profile right here so its
+    // 3-decimal quantization matches the banded `measure-noise` path bit-for-bit without blocking
+    // the main thread.
+    const params = request.method === PHOTO_NOISE_METHOD && typeof request.params.noise !== 'string'
+      ? {
+          ...request.params,
+          noise: encodeNoiseProfile(measurePhotoNoise({
+            width: request.width,
+            height: request.height,
+            data: inputData,
+          })),
+        }
+      : request.params;
     result = applyWholeLayerFilter(
       spec,
       {
         width: request.width,
         height: request.height,
         // The transferred buffer is this thread's now; wrap it rather than copy it again.
-        data: new Uint8ClampedArray(request.pixels),
+        data: inputData,
       },
-      request.params,
+      params,
     );
   } catch {
     // A kernel fault must not take the worker's message loop with it, and its message must not
@@ -413,12 +527,19 @@ function handleMessage(raw: unknown): void {
     return;
   }
 
+  const finalData = request.coverage && original
+    ? mergeInsideSelection(original, result.data, request.width, {
+        rect: request.coverage.rect,
+        bytes: request.coverage.bytes ? new Uint8Array(request.coverage.bytes) : null,
+      })
+    : result.data;
+
   // `applyWholeLayerFilter` may return the very buffer it was handed (a filter that mutates in
   // place), or a fresh one. Either way the worker keeps no reference after the transfer.
-  const pixels = result.data.buffer instanceof ArrayBuffer && result.data.byteOffset === 0
-    && result.data.byteLength === result.data.buffer.byteLength
-    ? result.data.buffer
-    : result.data.slice().buffer;
+  const pixels = finalData.buffer instanceof ArrayBuffer && finalData.byteOffset === 0
+    && finalData.byteLength === finalData.buffer.byteLength
+    ? finalData.buffer
+    : finalData.slice().buffer;
 
   scope.postMessage(
     { kind: 'ok', identity: request.identity, width: result.width, height: result.height, pixels },

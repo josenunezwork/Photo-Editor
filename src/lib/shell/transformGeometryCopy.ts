@@ -21,6 +21,7 @@ export const transformGeometryCopy = {
   lockedReason: 'Unlock the layer to change its size.',
   notPixelReason: (type: 'group' | 'adjustment') => 'This is ' + (type === 'group' ? 'a group layer' : 'an adjustment layer') + '. These fields work on pixel layers.',
   belowMin: (name: string, min: number, unit: 'px' | '%') => name + ' must be at least ' + min + (unit === 'px' ? ' px' : '%') + '.',
+  invalidCorner: 'Corners must form a valid four-sided shape.',
   finishEditFirst: 'Finish the current edit first.',
   layerChanged: 'The layer changed while you typed. Enter the value again.',
 };

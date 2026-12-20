@@ -142,8 +142,11 @@ describe('askComposerFocusKey', () => {
     expect(at('3', null)).toEqual({ action: 'focus-composer', character: '3' });
     // Elsewhere in the editor letters keep their own meaning.
     expect(at('a', 'layer')).toBeNull();
-    // Named keys and Space (which pans) are not characters.
-    for (const key of [' ', 'Enter', 'ArrowUp', 'Escape', 'Shift', 'Dead', 'F2']) expect(at(key, 'canvas-workspace'), key).toBeNull();
+    // Named keys, Space (which pans) and ? (which opens Keyboard Shortcuts) are not captured into the composer.
+    for (const key of [' ', '?', 'Enter', 'ArrowUp', 'Escape', 'Shift', 'Dead', 'F2']) expect(at(key, 'canvas-workspace'), key).toBeNull();
+    expect(at('?', 'chip')).toBeNull();
+    expect(at('?', null)).toBeNull();
+    expect(at('?', 'canvas-workspace', {}, true)).toBeNull();
   });
 
   it('leaves a typed character alone in a text field, with Cmd/Ctrl/Alt, during composition and inside a menu', () => {

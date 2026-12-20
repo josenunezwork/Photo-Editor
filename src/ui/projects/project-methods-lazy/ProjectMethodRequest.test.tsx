@@ -147,6 +147,44 @@ it('does not show the background note for an unrelated instruction', () => {
   expect(view.queryByText(COPY.whiteBackgroundBrief)).toBeNull();
 });
 
+it('normalizes pasted or blurred bare hex, shorthand, and rgb() in the Look background field without disabling Try on Samples', () => {
+  const view = render(<Request />);
+  const input = view.getByRole('textbox', { name: COPY.backgroundHex }) as HTMLInputElement;
+  const tryButton = view.getByRole('button', { name: COPY.tryOnSamples }) as HTMLButtonElement;
+  expect(input.maxLength).toBe(64);
+
+  const paste = (text: string) => {
+    const event = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+    event.clipboardData = { getData: () => text };
+    fireEvent(input, event);
+    return event;
+  };
+
+  expect(paste('F4F3EF').defaultPrevented).toBe(true);
+  expect(input.value).toBe('#f4f3ef');
+  expect(input.getAttribute('aria-invalid')).toBe('false');
+  expect(tryButton.disabled).toBe(false);
+
+  expect(paste('rgb(244, 241, 234)').defaultPrevented).toBe(true);
+  expect(input.value).toBe('#f4f1ea');
+  expect(tryButton.disabled).toBe(false);
+
+  expect(paste('--bg: #fff;').defaultPrevented).toBe(true);
+  expect(input.value).toBe('#ffffff');
+  expect(tryButton.disabled).toBe(false);
+
+  // Typing bare hex or shorthand and blurring / pressing Enter normalizes cleanly.
+  fireEvent.change(input, { target: { value: '  f4f3ef  ' } });
+  fireEvent.blur(input);
+  expect(input.value).toBe('#f4f3ef');
+  expect(tryButton.disabled).toBe(false);
+
+  fireEvent.change(input, { target: { value: '#abc' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(input.value).toBe('#aabbcc');
+  expect(tryButton.disabled).toBe(false);
+});
+
 it('links Margin to the sample check status without blocking Try on Samples', () => {
   const onTry = vi.fn();
   const view = render(<Request measuringMargin onTry={onTry} />);

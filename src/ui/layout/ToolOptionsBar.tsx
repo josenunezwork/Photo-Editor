@@ -1229,6 +1229,7 @@ export function ToolOptionsBar() {
       aria-label={toolOptionsBarCopy.controlsLabel(activeToolMeta.label)}
       className="graphite-top flex h-optionsbar min-w-0 items-center overflow-hidden border-b border-strong bg-panel-raised px-3"
       data-document-state="ready"
+      data-tool-options-bar="true"
       ref={optionsBarRef}
     >
       {/* Horizontal scrolling stays as the last resort for a phone-width bar

@@ -4,9 +4,11 @@ import {
   clamp01,
   hexToRgba,
   hsvToRgb,
+  isPartialCssColorDraft,
   linearToSrgbChannel,
   lumaSrgb,
   normalizeHexColor,
+  parseCssColorInput,
   rgbToHsv,
   rgbaToHex,
   rgbaToLinearTuple,
@@ -86,6 +88,61 @@ describe('normalizeHexColor', () => {
     expect(normalizeHexColor('#12')).toBeNull();
     expect(normalizeHexColor('#1234')).toBeNull();
     expect(normalizeHexColor('#gggggg')).toBeNull();
+  });
+});
+
+describe('parseCssColorInput', () => {
+  it('accepts hex, bare hex, shorthand, CSS rgb/rgba, and single-token CSS declarations', () => {
+    expect(parseCssColorInput('#fff')).toBe('#ffffff');
+    expect(parseCssColorInput('F4F3EF')).toBe('#f4f3ef');
+    expect(parseCssColorInput('  #F4F1EA  ')).toBe('#f4f1ea');
+    expect(parseCssColorInput('rgb(244, 241, 234)')).toBe('#f4f1ea');
+    expect(parseCssColorInput('rgb(244 241 234)')).toBe('#f4f1ea');
+    expect(parseCssColorInput('rgba(244, 241, 234, 1)')).toBe('#f4f1ea');
+    expect(parseCssColorInput('rgba(244, 241, 234, 100%)')).toBe('#f4f1ea');
+    expect(parseCssColorInput('--bg: #f4f1ea;')).toBe('#f4f1ea');
+    expect(parseCssColorInput('--brand-bg: rgb(244, 241, 234);')).toBe('#f4f1ea');
+    expect(parseCssColorInput('background-color: #abc;')).toBe('#aabbcc');
+  });
+
+  it('handles alpha forms only when alpha is enabled', () => {
+    expect(parseCssColorInput('#12ab3480')).toBeNull();
+    expect(parseCssColorInput('#f80c')).toBeNull();
+    expect(parseCssColorInput('rgba(244, 241, 234, 0.5)')).toBeNull();
+    expect(parseCssColorInput('rgb(244 241 234 / 50%)')).toBeNull();
+
+    expect(parseCssColorInput('#12ab3480', { alpha: true })).toBe('#12ab3480');
+    expect(parseCssColorInput('f80c', { alpha: true })).toBe('#ff8800cc');
+    expect(parseCssColorInput('#f4f1ea', { alpha: true })).toBe('#f4f1eaff');
+    expect(parseCssColorInput('rgba(244, 241, 234, 0.5)', { alpha: true })).toBe('#f4f1ea80');
+    expect(parseCssColorInput('rgb(244 241 234 / 50%)', { alpha: true })).toBe('#f4f1ea80');
+  });
+
+  it('rejects out-of-range channels, multi-token strings, and malformed values', () => {
+    expect(parseCssColorInput('')).toBeNull();
+    expect(parseCssColorInput('not-a-color')).toBeNull();
+    expect(parseCssColorInput('rgb(256, 0, 0)')).toBeNull();
+    expect(parseCssColorInput('rgb(-1, 0, 0)')).toBeNull();
+    expect(parseCssColorInput('rgb(244, 241)')).toBeNull();
+    expect(parseCssColorInput('rgb(244.5, 0, 0)')).toBeNull();
+    expect(parseCssColorInput('rgba(244, 241, 234, 1.5)', { alpha: true })).toBeNull();
+    expect(parseCssColorInput('1px solid #f4f1ea')).toBeNull();
+    expect(parseCssColorInput('#f4f1ea #ffffff')).toBeNull();
+    expect(parseCssColorInput('--bg: #f4f1ea; --fg: #000;')).toBeNull();
+  });
+});
+
+describe('isPartialCssColorDraft', () => {
+  it('allows unfinished hex and rgb() prefixes while flagging impossible characters immediately', () => {
+    expect(isPartialCssColorDraft('#')).toBe(true);
+    expect(isPartialCssColorDraft('#f4f1e')).toBe(true);
+    expect(isPartialCssColorDraft('F4F3')).toBe(true);
+    expect(isPartialCssColorDraft('rgb(244, 241')).toBe(true);
+    expect(isPartialCssColorDraft('#12zz')).toBe(false);
+    expect(isPartialCssColorDraft('not-a-color')).toBe(false);
+    expect(isPartialCssColorDraft('red')).toBe(false);
+    expect(isPartialCssColorDraft('#1234567')).toBe(false);
+    expect(isPartialCssColorDraft('#1234567', true)).toBe(true);
   });
 });
 

@@ -47,21 +47,77 @@ afterEach(() => {
 const effects = () => useEditorStore.getState().document?.layers[0]?.effects ?? [];
 const press = (key: string) => fireEvent.keyDown(screen.getByTestId('canvas'), { key, metaKey: true, ctrlKey: true });
 
-describe('Levels, Curves and Hue-Saturation shortcuts', () => {
-  it.each([['l', 'levels'], ['m', 'curves'], ['u', 'hue-saturation']] as const)(
-    'Cmd+%s reopens an untouched %s effect instead of stacking another',
+describe('Levels, Curves, Hue-Saturation and Color Balance shortcuts', () => {
+  it.each([
+    ['l', 'levels'],
+    ['m', 'curves'],
+    ['u', 'hue-saturation'],
+    ['b', 'color-balance'],
+  ] as const)(
+    'Cmd+%s reveals Inspector and reopens an untouched %s effect instead of stacking another',
     (key, type) => {
+      useEditorStore.setState({
+        experienceMode: 'essentials',
+        activeEssentialPanel: 'layers',
+        showPanels: false,
+        panelDockFocusRequest: null,
+      });
       render(<Harness />);
 
       press(key);
+      const firstId = effects()[0]?.id;
+      expect(firstId).toBeTruthy();
+      expect(useEditorStore.getState().showPanels).toBe(true);
+      expect(useEditorStore.getState().activeEssentialPanel).toBe('properties');
+      expect(useEditorStore.getState().panelDockFocusRequest).toMatchObject({
+        panel: 'properties',
+        target: { kind: 'effect', nodeId: firstId },
+      });
+
+      useEditorStore.setState({ activeEssentialPanel: 'layers', panelDockFocusRequest: null });
       press(key);
       press(key);
 
       expect(effects().map((node) => node.type)).toEqual([type]);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-      expect(useEditorStore.getState().selectedEffectId).toBe(effects()[0]?.id);
+      expect(useEditorStore.getState().selectedEffectId).toBe(firstId);
+      expect(useEditorStore.getState().activeEssentialPanel).toBe('properties');
+      expect(useEditorStore.getState().panelDockFocusRequest).toMatchObject({
+        panel: 'properties',
+        target: { kind: 'effect', nodeId: firstId },
+      });
     },
   );
+
+  it('keeps Cmd+I (Invert) instant without forcing Inspector open', () => {
+    useEditorStore.setState({
+      experienceMode: 'essentials',
+      activeEssentialPanel: 'layers',
+      showPanels: false,
+      panelDockFocusRequest: null,
+    });
+    render(<Harness />);
+
+    press('i');
+
+    expect(effects().map((node) => node.type)).toEqual(['invert-perceptual']);
+    expect(useEditorStore.getState().showPanels).toBe(false);
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('layers');
+    expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+  });
+
+  it('Cmd+Shift+U reveals Inspector and reopens an untouched Desaturate like its menu row', () => {
+    useEditorStore.setState({ experienceMode: 'essentials', activeEssentialPanel: 'layers', showPanels: false, panelDockFocusRequest: null });
+    render(<Harness />);
+    const pressShiftU = () => fireEvent.keyDown(screen.getByTestId('canvas'), { key: 'u', metaKey: true, ctrlKey: true, shiftKey: true });
+
+    pressShiftU();
+    pressShiftU();
+
+    expect(effects().map((node) => node.type)).toEqual(['desaturate']);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('properties');
+  });
 
   it('adds a new effect once the top one has been adjusted', () => {
     render(<Harness />);

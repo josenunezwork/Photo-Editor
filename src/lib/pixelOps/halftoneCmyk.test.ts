@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import { halftoneCmyk } from './halftoneCmyk';
@@ -97,5 +99,66 @@ describe('halftoneCmyk', () => {
     const a = halftoneCmyk(build());
     const b = halftoneCmyk(build());
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
+  });
+
+  it('stays bit-identical to per-pixel Math.cos/Math.sin evaluation across colour and alpha channels', () => {
+    const width = 97;
+    const height = 83;
+    const img = makeImage(width, height, (x, y) => {
+      if ((x * 13 + y * 7) % 19 === 0) return [11, 22, 33, 0];
+      return [(x * 11 + y * 3) % 256, (y * 17 + x * 5) % 256, ((x + y) * 9) % 256, 255];
+    });
+    const out = halftoneCmyk(img, { cellSize: 6 });
+
+    // Reference computation using unhoisted Math.cos / Math.sin inside the pixel loop.
+    const angles = [(15 * Math.PI) / 180, (75 * Math.PI) / 180, 0, (45 * Math.PI) / 180];
+    const cell = 6;
+    const dmax = (cell * Math.SQRT2) / 2;
+    const refScreen = (x: number, y: number, ink: number, angle: number) => {
+      if (ink <= 0) return 0;
+      const ca = Math.cos(angle);
+      const sa = Math.sin(angle);
+      const u = x * ca + y * sa;
+      const v = -x * sa + y * ca;
+      const cu = (u / cell - Math.round(u / cell)) * cell;
+      const cv = (v / cell - Math.round(v / cell)) * cell;
+      const d = Math.sqrt(cu * cu + cv * cv);
+      const radius = dmax * Math.sqrt(ink <= 1 ? ink : 1);
+      let cov = radius - d + 0.5;
+      if (cov <= 0) return 0;
+      const cap = radius * 2;
+      if (cov > cap) cov = cap;
+      return cov >= 1 ? 1 : cov;
+    };
+    const expected = new Uint8ClampedArray(img.data);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = (y * width + x) * 4;
+        if (img.data[i + 3] === 0) continue;
+        const r = img.data[i]! / 255;
+        const g = img.data[i + 1]! / 255;
+        const b = img.data[i + 2]! / 255;
+        const k = 1 - Math.max(r, g, b);
+        let c = 0;
+        let m = 0;
+        let yk = 0;
+        if (k < 1) {
+          const inv = 1 / (1 - k);
+          c = (1 - r - k) * inv;
+          m = (1 - g - k) * inv;
+          yk = (1 - b - k) * inv;
+        }
+        const covC = refScreen(x, y, c, angles[0]!);
+        const covM = refScreen(x, y, m, angles[1]!);
+        const covY = refScreen(x, y, yk, angles[2]!);
+        const covK = refScreen(x, y, k, angles[3]!);
+        expected[i] = Math.round(Math.max(0, (1 - covC) * (1 - covK)) * 255);
+        expected[i + 1] = Math.round(Math.max(0, (1 - covM) * (1 - covK)) * 255);
+        expected[i + 2] = Math.round(Math.max(0, (1 - covY) * (1 - covK)) * 255);
+      }
+    }
+
+    expect(createHash('sha256').update(out.data).digest('hex'))
+      .toBe(createHash('sha256').update(expected).digest('hex'));
   });
 });

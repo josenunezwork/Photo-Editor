@@ -204,6 +204,7 @@ import {
   LUT_IMPORT_FAILED,
   LUT_IMPORT_INPUT_LABEL,
   LUT_IMPORT_UNAVAILABLE_TOOLTIP,
+  lutImportFailedMessage,
   addPickerActiveOptionAnnouncement,
   adjustmentPickerActiveOptionAnnouncement,
   adjustmentPickerNewLayerActionLabel,
@@ -220,8 +221,10 @@ import {
 import { stackMoveTarget } from './stackReorder';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-/** Effects whose panel opens like a Photoshop adjustment dialog, so Escape cancels a fresh one. */
-const CANCELABLE_ON_ESCAPE: ReadonlySet<AdjustmentOpType> = new Set<AdjustmentOpType>(['levels', 'curves', 'hue-saturation']);
+/** Parameterised adjustments and filters (excluding imported 3D LUTs) cancel on Escape while fresh and untouched. */
+function isCancelableOnEscape(type: AdjustmentOpType): boolean {
+  return type !== '3d-lut' && hasOp(type) && getOpDefinition(type).params.length > 0;
+}
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Shared inspector primitives           — Constants and disclosure/popover helpers centralize panel chrome without owning editor state.
@@ -474,6 +477,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const opSearchActive = opSearch.trim().length > 0;
   const opEmptyState = filteredCategories.length === 0 ? opSearchEmptyState(opSearch) : null;
 
+  const closeAddPopover = useCallback(() => {
+    setAddPopoverOpen(false);
+    setActiveOpType(null);
+  }, []);
+
   const importLut = useCallback(async (file: File | null) => {
     if (!file) return;
     const expected = document && activeLayer ? { documentId: document.id, revision: document.revision, layerId: activeLayer.id } : null;
@@ -489,18 +497,25 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       // Parsing only begins after a person chooses a local file. It is an
       // optional picker surface, not part of opening/recovering/rendering an
       // existing LUT-bearing document.
-      const { importLocalLutAsset } = await import('./properties/lutImport');
-      const asset = await importLocalLutAsset(file, createId('lut'));
+      const { importLocalLutAsset, mapLocalLutImportReason } = await import('./properties/lutImport');
+      let asset: Awaited<ReturnType<typeof importLocalLutAsset>>;
+      try {
+        asset = await importLocalLutAsset(file, createId('lut'));
+      } catch (error) {
+        actions?.showToast(lutImportFailedMessage(mapLocalLutImportReason(error)), 'error');
+        return;
+      }
       const before = useEditorStore.getState();
       if (!addLutEffect(asset, expected)) {
         actions?.showToast(LUT_IMPORT_CHANGED_ERROR, 'error');
         return;
       }
+      closeAddPopover();
       showDocumentEditSuccess(actions?.showToast, 'Imported 3D LUT.', before);
     } catch {
       actions?.showToast(LUT_IMPORT_FAILED, 'error');
     }
-  }, [actions, activeLayer, addLutEffect, canAddToLayer, document]);
+  }, [actions, activeLayer, addLutEffect, canAddToLayer, closeAddPopover, document]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
   const filteredCustomLookPresets = useMemo(() => filterEffectPresets(customPresets, lookPresetSearch), [customPresets, lookPresetSearch]);
   const visibleLookPresetCount = filteredBuiltInLookPresets.length + filteredCustomLookPresets.length;
@@ -818,10 +833,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     );
   }
 
-  const closeAddPopover = () => {
-    setAddPopoverOpen(false);
-    setActiveOpType(null);
-  };
   const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
     if (asAdjustmentLayer || !canAddToLayer) {
       addAdjustmentLayer(op.type);
@@ -1024,6 +1035,19 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       {activeLayer.text ? sourceDetails : null}
 
       <div data-inspector-primary={activeLayer.text ? 'effects-secondary' : 'effects'} ref={effectSectionRef}>
+        <input
+          accept=".cube,text/plain"
+          aria-hidden="true"
+          aria-label={LUT_IMPORT_INPUT_LABEL}
+          className="sr-only"
+          onChange={(event) => {
+            void importLut(event.currentTarget.files?.[0] ?? null);
+            event.currentTarget.value = '';
+          }}
+          ref={lutImportInputRef}
+          tabIndex={-1}
+          type="file"
+        />
         <div className="flex min-h-9 items-center gap-1.5 px-3 py-1" data-inspector-effects-header="true">
           {/* The layer this acts on is the dock tab's accessible name and the Layers selection; the header names the section. */}
           <div className="flex min-w-0 flex-1 items-baseline gap-1.5" title={activeLayer.name + ' · ' + layerKindLabel}>
@@ -1088,17 +1112,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               triggerClassName="focus-ring inline-flex min-h-8 items-center gap-0.5 rounded bg-control-fill pl-1.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
               triggerRef={effectAddButtonRef}
             >
-                  <input
-                    accept=".cube,text/plain"
-                    aria-label={LUT_IMPORT_INPUT_LABEL}
-                    className="sr-only"
-                    onChange={(event) => {
-                      void importLut(event.currentTarget.files?.[0] ?? null);
-                      event.currentTarget.value = '';
-                    }}
-                    ref={lutImportInputRef}
-                    type="file"
-                  />
                   <TooltipButton
                     className="focus-ring mb-2 min-h-8 w-full rounded bg-control-fill px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
                     disabled={!canAddToLayer}
@@ -1293,10 +1306,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               className="focus-ring border-b border-border px-3 py-2"
               data-effect-editor={selectedNode.id}
               onKeyDown={(event) => {
-                // Escape on a Levels, Curves or Hue-Saturation that was just added and never touched
+                // Escape on a parameterised adjustment or filter that was just added and never touched
                 // cancels it like a dialog's Cancel: the node and its History step both go.
                 if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing
-                  || !CANCELABLE_ON_ESCAPE.has(selectedNode.type)) return;
+                  || !isCancelableOnEscape(selectedNode.type)) return;
                 const owner = useEditorStore.getState();
                 if (untouchedTopEffectId(owner.document, selectedNode.type) !== selectedNode.id
                   || !owner.discardJustAddedEffect(activeLayer.id, selectedNode.id)) return;

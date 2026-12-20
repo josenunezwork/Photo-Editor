@@ -4,7 +4,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
-import { createDocumentColorSettings } from '@/lib/image/colorProfile';
+import { MAX_EMBEDDED_ICC_PROFILE_BYTES, createDocumentColorSettings } from '@/lib/image/colorProfile';
+import { createSrgbConverter, parseIccProfile, srgbEncode } from '@/lib/image/tiffIcc';
+import { SRGB_D50_COLORANTS, SRGB_PARA, buildTestIccProfile, curvGamma } from '@/lib/image/tiffIcc.testing';
 import { textLayerCss, textLayerHtmlCss } from '@/lib/text/textCss';
 import { photoshopExportCopy } from './photoshopCopy';
 import {
@@ -20,6 +22,7 @@ import {
   PHOTOSHOP_MIME_TYPE,
   PhotoshopLimitError,
   createPhotoshopDocument,
+  extractPsdIccProfile,
   parsePhotoshopBuffer,
   parsePhotoshopFile,
   photoshopCapabilityReport,
@@ -361,8 +364,8 @@ describe('Photoshop PSD import', () => {
     expect(warningCodes(parsed.warnings)).toEqual(expect.arrayContaining([
       'partial-lock-collapsed',
       'text-layout-approximated',
-      'color-profile-assumed',
     ]));
+    expect(warningCodes(parsed.warnings)).not.toContain('color-profile-assumed');
   });
 
   it('imports opaque overlapping siblings and nested clipping in their PSD stacking order', () => {
@@ -1870,5 +1873,544 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     expect(() => parsePhotoshopBuffer(deepBytes)).toThrow(/maximum depth of 64/);
     const deepFile = new File([deepBytes as Uint8Array<ArrayBuffer>], 'deep.psd', { type: PHOTOSHOP_MIME_TYPE });
     await expect(readPhotoshopHandleSummary(deepFile)).rejects.toThrow(/maximum depth of 64/);
+  });
+});
+
+describe('PSD/PSB embedded ICC profiles and 32-bit sRGB encoding', () => {
+  // Standard D50 Bradford-adapted matrix colorants.
+  const DISPLAY_P3_D50: readonly (readonly number[])[] = [
+    [0.5151215, 0.2411957, -0.0010529],
+    [0.2919769, 0.6922455, 0.0418854],
+    [0.1571045, 0.0665741, 0.7840729],
+  ];
+  const ADOBE_RGB_D50: readonly (readonly number[])[] = [
+    [0.6097412, 0.3111115, 0.0194702],
+    [0.2052765, 0.6256714, 0.0608673],
+    [0.1491852, 0.0632172, 0.7445679],
+  ];
+  const PROPHOTO_RGB_D50: readonly (readonly number[])[] = [
+    [0.7976749, 0.2880402, 0.0000000],
+    [0.1351917, 0.7118741, 0.0000000],
+    [0.0313534, 0.0000857, 0.8252100],
+  ];
+
+  function buildImageResourceBlock(resourceId: number, payload: Uint8Array, name = ''): Uint8Array {
+    const nameLen = name.length;
+    const nameFieldBytes = nameLen + 1 + ((nameLen + 1) % 2);
+    const paddedPayload = payload.byteLength + (payload.byteLength % 2);
+    const block = new Uint8Array(4 + 2 + nameFieldBytes + 4 + paddedPayload);
+    const view = new DataView(block.buffer);
+    block.set([0x38, 0x42, 0x49, 0x4d], 0); // '8BIM'
+    view.setUint16(4, resourceId, false);
+    block[6] = nameLen;
+    for (let index = 0; index < nameLen; index += 1) {
+      block[7 + index] = name.charCodeAt(index);
+    }
+    const sizeAt = 6 + nameFieldBytes;
+    view.setUint32(sizeAt, payload.byteLength, false);
+    block.set(payload, sizeAt + 4);
+    return block;
+  }
+
+  function injectPsdResources(
+    psdBytes: Uint8Array,
+    blocks: readonly Uint8Array[],
+    colorModeData?: Uint8Array,
+  ): Uint8Array {
+    const view = new DataView(psdBytes.buffer, psdBytes.byteOffset, psdBytes.byteLength);
+    const oldColorModeLen = view.getUint32(26, false);
+    const oldResourcesLenAt = 30 + oldColorModeLen;
+    const oldResourcesLen = view.getUint32(oldResourcesLenAt, false);
+    const oldResourcesStart = oldResourcesLenAt + 4;
+    const oldResourcesEnd = oldResourcesStart + oldResourcesLen;
+
+    const nextColorMode = colorModeData ?? psdBytes.subarray(30, 30 + oldColorModeLen);
+    const extraBytes = blocks.reduce((sum, block) => sum + block.byteLength, 0);
+    const nextResourcesLen = oldResourcesLen + extraBytes;
+    const rest = psdBytes.subarray(oldResourcesEnd);
+
+    const out = new Uint8Array(30 + nextColorMode.byteLength + 4 + nextResourcesLen + rest.byteLength);
+    const outView = new DataView(out.buffer);
+    out.set(psdBytes.subarray(0, 26), 0);
+    outView.setUint32(26, nextColorMode.byteLength, false);
+    out.set(nextColorMode, 30);
+    const nextResourcesLenAt = 30 + nextColorMode.byteLength;
+    outView.setUint32(nextResourcesLenAt, nextResourcesLen, false);
+    let cursor = nextResourcesLenAt + 4;
+    out.set(psdBytes.subarray(oldResourcesStart, oldResourcesEnd), cursor);
+    cursor += oldResourcesLen;
+    for (const block of blocks) {
+      out.set(block, cursor);
+      cursor += block.byteLength;
+    }
+    out.set(rest, cursor);
+    return out;
+  }
+
+  function srgbToLabDeltaE(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+    const toLinear = (c: number) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const toLab = (rgb: readonly [number, number, number]): [number, number, number] => {
+      const r = toLinear(rgb[0]);
+      const g = toLinear(rgb[1]);
+      const bl = toLinear(rgb[2]);
+      const x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * bl) / 0.95047;
+      const y = (0.2126729 * r + 0.7151522 * g + 0.0721750 * bl) / 1.00000;
+      const z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * bl) / 1.08883;
+      const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+      const fx = f(x);
+      const fy = f(y);
+      const fz = f(z);
+      return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+    };
+    const la = toLab(a);
+    const lb = toLab(b);
+    return Math.hypot(la[0] - lb[0], la[1] - lb[1], la[2] - lb[2]);
+  }
+
+  it.each([
+    ['Display P3', DISPLAY_P3_D50, SRGB_PARA()],
+    ['Adobe RGB (1998)', ADOBE_RGB_D50, curvGamma(563 / 256)],
+    ['ProPhoto RGB', PROPHOTO_RGB_D50, curvGamma(1.8)],
+  ] as const)(
+    'converts %s PSD layers and composite to sRGB within Delta E < 1.5 and matches readPhotoshopHandleSummary',
+    async (_label, colorants, curve) => {
+      const icc = buildTestIccProfile({ colorants, curve });
+      const samplePixels = new Uint8Array([
+        220, 40, 40, 200,
+        40, 200, 40, 128,
+        40, 80, 210, 255,
+        128, 128, 128, 64,
+      ]);
+      const basePsd = writePsdUint8Array({
+        width: 4,
+        height: 1,
+        imageData: { width: 4, height: 1, data: samplePixels.slice() },
+        children: [{ name: 'Product', top: 0, left: 0, bottom: 1, right: 4, imageData: { width: 4, height: 1, data: samplePixels.slice() } }],
+      }, { noBackground: true });
+      const tagged = injectPsdResources(basePsd, [buildImageResourceBlock(1039, icc)]);
+
+      const header = readPhotoshopHeader(tagged);
+      const extracted = extractPsdIccProfile(tagged, header);
+      expect(extracted).not.toBeNull();
+      expect(extracted!.buffer).toBe(tagged.buffer);
+      expect(Array.from(extracted!)).toEqual(Array.from(icc));
+
+      const parsed = parsePhotoshopBuffer(tagged, { sourceName: 'studio.psd' });
+      expect(parsed.fidelity).toBe('full');
+      expect(parsed.warnings).toEqual([]);
+      expect(parsed.document.embeddedColorProfile).not.toBeNull();
+      // Retained copy must not pin the entire PSD ArrayBuffer.
+      expect(parsed.document.embeddedColorProfile!.buffer.byteLength).toBe(icc.byteLength);
+      expect(parsed.document.colorSettings.sourceProfile.source).toBe('embedded');
+      expect(parsed.document.colorSettings.sourceProfile.byteLength).toBe(icc.byteLength);
+
+      const expected = new Uint8Array(samplePixels.length);
+      const referenceConverter = createSrgbConverter(parseIccProfile(icc), 255, false);
+      referenceConverter.convertRgba8(samplePixels, 0, 4, 4, expected, 0);
+      for (let i = 3; i < samplePixels.length; i += 4) expected[i] = samplePixels[i]!;
+
+      const layerId = parsed.document.layers[0]!.id;
+      const convertedLayer = parsed.layerAssets[layerId]!.data;
+      const convertedComposite = parsed.compositeAsset!.data;
+      expect(Array.from(convertedLayer)).toEqual(Array.from(expected));
+      // Must visibly differ from naive untagged sRGB on saturated tones.
+      expect(Array.from(convertedLayer)).not.toEqual(Array.from(samplePixels));
+
+      for (let p = 0; p < 4; p += 1) {
+        const at = p * 4;
+        const dE = srgbToLabDeltaE(
+          [convertedLayer[at]!, convertedLayer[at + 1]!, convertedLayer[at + 2]!],
+          [expected[at]!, expected[at + 1]!, expected[at + 2]!],
+        );
+        expect(dE).toBeLessThan(1.5);
+        expect(convertedLayer[at + 3]).toBe(samplePixels[at + 3]);
+        expect(convertedComposite[at + 3]).toBe(samplePixels[at + 3]);
+        const compositeDeltaE = srgbToLabDeltaE(
+          [convertedComposite[at]!, convertedComposite[at + 1]!, convertedComposite[at + 2]!],
+          [expected[at]!, expected[at + 1]!, expected[at + 2]!],
+        );
+        expect(compositeDeltaE).toBeLessThan(1.5);
+      }
+
+      // readPhotoshopHandleSummary applies the exact same ICC conversion to the composite.
+      const file = new File([tagged as Uint8Array<ArrayBuffer>], 'studio.psd', { type: PHOTOSHOP_MIME_TYPE });
+      const summary = await readPhotoshopHandleSummary(file);
+      expect(Array.from(summary.composite!.data)).toEqual(Array.from(convertedComposite));
+    },
+  );
+
+  it('opens untagged and sRGB-tagged 8-bit RGB PSDs with fidelity full, zero warnings, and byte-identical pixels', () => {
+    const rawPixels = new Uint8Array([19, 120, 241, 255, 250, 12, 88, 255]);
+    const untagged = writePsdUint8Array({
+      width: 2,
+      height: 1,
+      imageData: { width: 2, height: 1, data: rawPixels.slice() },
+      children: [{ name: 'Photo', top: 0, left: 0, bottom: 1, right: 2, imageData: { width: 2, height: 1, data: rawPixels.slice() } }],
+    }, { noBackground: true });
+    const srgbIcc = buildTestIccProfile({ colorants: SRGB_D50_COLORANTS, curve: SRGB_PARA() });
+    const srgbTagged = injectPsdResources(untagged, [buildImageResourceBlock(1039, srgbIcc)]);
+
+    const parsedUntagged = parsePhotoshopBuffer(untagged, { sourceName: 'plain.psd' });
+    const parsedSrgb = parsePhotoshopBuffer(srgbTagged, { sourceName: 'srgb.psd' });
+
+    expect(parsedUntagged.fidelity).toBe('full');
+    expect(parsedUntagged.warnings).toEqual([]);
+    expect(parsedUntagged.document.embeddedColorProfile).toBeNull();
+    expect(parsedUntagged.document.colorSettings.sourceProfile.source).toBe('unmanaged');
+
+    expect(parsedSrgb.fidelity).toBe('full');
+    expect(parsedSrgb.warnings).toEqual([]);
+    expect(parsedSrgb.document.embeddedColorProfile).not.toBeNull();
+    expect(parsedSrgb.document.colorSettings.sourceProfile.source).toBe('embedded');
+
+    const untaggedLayer = parsedUntagged.layerAssets[parsedUntagged.document.layers[0]!.id]!.data;
+    const srgbLayer = parsedSrgb.layerAssets[parsedSrgb.document.layers[0]!.id]!.data;
+    expect(Array.from(untaggedLayer)).toEqual(Array.from(rawPixels));
+    expect(Array.from(srgbLayer)).toEqual(Array.from(rawPixels));
+    expect(Array.from(parsedSrgb.compositeAsset!.data)).toEqual(Array.from(parsedUntagged.compositeAsset!.data));
+  });
+
+  it('encodes untagged 32-bit linear PSDs with exact srgbEncode and applies ICC profiles to 16-bit and 32-bit buffers', async () => {
+    const base = writePsdUint8Array({
+      width: 2,
+      height: 1,
+      imageData: psdPixels(2, 1),
+      children: [{ name: 'Base', top: 0, left: 0, bottom: 1, right: 2, imageData: psdPixels(2, 1) }],
+    }, { noBackground: true });
+    const floatHeader = base.slice();
+    new DataView(floatHeader.buffer).setUint16(22, 32, false);
+
+    const linearSample = new Float32Array([0.002, 0.25, 0.5, 0.5, 1.5, -0.25, 0.1, 1.0]);
+    const module = await importPhotoshopWithAgPsd({
+      readPsd: () => ({
+        width: 2,
+        height: 1,
+        imageData: { width: 2, height: 1, data: linearSample },
+        children: [{ name: 'HDR', top: 0, left: 0, bottom: 1, right: 2, imageData: { width: 2, height: 1, data: linearSample } }],
+      }),
+    });
+
+    try {
+      const parsed = module.parsePhotoshopBuffer(floatHeader);
+      const layerData = parsed.layerAssets[parsed.document.layers[0]!.id]!.data;
+      expect(Array.from(layerData)).toEqual([
+        Math.round(srgbEncode(0.002) * 255),
+        Math.round(srgbEncode(0.25) * 255),
+        Math.round(srgbEncode(0.5) * 255),
+        Math.round(0.5 * 255),
+        255,
+        0,
+        Math.round(srgbEncode(0.1) * 255),
+        255,
+      ]);
+      // Explicitly distinct from the old pow(v, 1/2.2) approximation at 0.002 (15) and 0.5 (186).
+      expect(layerData[0]).toBe(7);
+      expect(layerData[2]).toBe(188);
+      expect(warningCodes(parsed.warnings)).toContain('precision-converted');
+      expect(warningCodes(parsed.warnings)).not.toContain('color-profile-assumed');
+    } finally {
+      restoreAgPsdModule();
+    }
+
+    // 16-bit Display P3 conversion preserves alpha and converts RGB through the 16-bit LUT.
+    const icc = buildTestIccProfile({ colorants: DISPLAY_P3_D50, curve: SRGB_PARA() });
+    const p3Header16 = injectPsdResources(base, [buildImageResourceBlock(1039, icc)]);
+    new DataView(p3Header16.buffer).setUint16(22, 16, false);
+    const sample16 = new Uint16Array([56_000, 10_000, 10_000, 32_768]);
+    const module16 = await importPhotoshopWithAgPsd({
+      readPsd: () => ({
+        width: 1,
+        height: 1,
+        imageData: { width: 1, height: 1, data: sample16 },
+        children: [{ name: 'P3-16', top: 0, left: 0, bottom: 1, right: 1, imageData: { width: 1, height: 1, data: sample16 } }],
+      }),
+    });
+
+    try {
+      const parsed16 = module16.parsePhotoshopBuffer(p3Header16);
+      const expected16 = new Uint8Array(4);
+      createSrgbConverter(parseIccProfile(icc), 65535, false).convertRgba16(sample16, 0, 4, 1, expected16, 0);
+      expected16[3] = Math.round(32_768 / 257);
+      expect(Array.from(parsed16.layerAssets[parsed16.document.layers[0]!.id]!.data)).toEqual(Array.from(expected16));
+      expect(warningCodes(parsed16.warnings)).not.toContain('color-profile-assumed');
+    } finally {
+      restoreAgPsdModule();
+    }
+
+    // 32-bit linear Display P3 conversion applies the float converter and preserves alpha.
+    const linearP3Icc = buildTestIccProfile({ colorants: DISPLAY_P3_D50, curve: curvGamma(1) });
+    const p3Header32 = injectPsdResources(base, [buildImageResourceBlock(1039, linearP3Icc)]);
+    new DataView(p3Header32.buffer).setUint16(22, 32, false);
+    const sample32 = new Float32Array([0.75, 0.05, 0.05, 0.5]);
+    const module32 = await importPhotoshopWithAgPsd({
+      readPsd: () => ({
+        width: 1,
+        height: 1,
+        imageData: { width: 1, height: 1, data: sample32 },
+        children: [{ name: 'P3-32', top: 0, left: 0, bottom: 1, right: 1, imageData: { width: 1, height: 1, data: sample32 } }],
+      }),
+    });
+
+    try {
+      const parsed32 = module32.parsePhotoshopBuffer(p3Header32);
+      const expected32 = new Uint8Array(4);
+      createSrgbConverter(parseIccProfile(linearP3Icc), 1, true).convert(0.75, 0.05, 0.05, expected32, 0);
+      expected32[3] = Math.round(0.5 * 255);
+      const actual32 = parsed32.layerAssets[parsed32.document.layers[0]!.id]!.data;
+      expect(Array.from(actual32)).toEqual(Array.from(expected32));
+      expect(actual32[0]).not.toBe(Math.round(srgbEncode(0.75) * 255));
+      expect(warningCodes(parsed32.warnings)).not.toContain('color-profile-assumed');
+    } finally {
+      restoreAgPsdModule();
+    }
+
+    // 32-bit channels are linear light even when the tagged profile has a gamma tone curve: only the
+    // primaries convert, so a gamma-2.2 Display P3 tag gives the same pixels as the linear P3 tag above.
+    const gammaP3Icc = buildTestIccProfile({ colorants: DISPLAY_P3_D50, curve: curvGamma(2.2) });
+    const gammaHeader32 = injectPsdResources(base, [buildImageResourceBlock(1039, gammaP3Icc)]);
+    new DataView(gammaHeader32.buffer).setUint16(22, 32, false);
+    const moduleGamma32 = await importPhotoshopWithAgPsd({
+      readPsd: () => ({
+        width: 1,
+        height: 1,
+        imageData: { width: 1, height: 1, data: sample32 },
+        children: [{ name: 'P3-32-gamma', top: 0, left: 0, bottom: 1, right: 1, imageData: { width: 1, height: 1, data: sample32 } }],
+      }),
+    });
+
+    try {
+      const parsedGamma32 = moduleGamma32.parsePhotoshopBuffer(gammaHeader32);
+      const expectedLinear = new Uint8Array(4);
+      createSrgbConverter(parseIccProfile(linearP3Icc), 1, true).convert(0.75, 0.05, 0.05, expectedLinear, 0);
+      expectedLinear[3] = Math.round(0.5 * 255);
+      expect(Array.from(parsedGamma32.layerAssets[parsedGamma32.document.layers[0]!.id]!.data)).toEqual(Array.from(expectedLinear));
+      expect(parsedGamma32.document.embeddedColorProfile).toEqual(gammaP3Icc);
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+
+  it('warns in plain language without naming ag-psd when an embedded ICC profile is unsupported or oversized', () => {
+    const rawPixels = new Uint8Array([200, 100, 50, 255]);
+    const base = writePsdUint8Array({
+      width: 1,
+      height: 1,
+      imageData: { width: 1, height: 1, data: rawPixels.slice() },
+      children: [{ name: 'Base', top: 0, left: 0, bottom: 1, right: 1, imageData: { width: 1, height: 1, data: rawPixels.slice() } }],
+    }, { noBackground: true });
+
+    // Unsupported PCS (Lab) simulates a LUT/unsupported ICC profile.
+    const labIcc = buildTestIccProfile({ pcs: 'Lab ', curve: SRGB_PARA() });
+    const withUnsupported = injectPsdResources(base, [buildImageResourceBlock(1039, labIcc)]);
+    const parsed = parsePhotoshopBuffer(withUnsupported);
+
+    expect(parsed.fidelity).toBe('lossy');
+    const warning = parsed.warnings.find((entry) => entry.code === 'color-profile-assumed');
+    expect(warning).toMatchObject({
+      code: 'color-profile-assumed',
+      message: 'This PSD uses an embedded color profile that could not be converted; RGB values were treated as sRGB.',
+      severity: 'lossy',
+    });
+    expect(warning?.message).not.toMatch(/ag-psd/i);
+    expect(parsed.document.embeddedColorProfile).toBeNull();
+    expect(parsed.document.colorSettings.sourceProfile.source).toBe('unmanaged');
+    expect(Array.from(parsed.layerAssets[parsed.document.layers[0]!.id]!.data)).toEqual(Array.from(rawPixels));
+
+    // Export ICC warning also avoids naming ag-psd.
+    const doc = createDocument({
+      colorSettings: { ...createDocumentColorSettings(), sourceProfile: { ...createDocumentColorSettings().sourceProfile, source: 'embedded' } },
+      embeddedColorProfile: buildTestIccProfile({ colorants: DISPLAY_P3_D50, curve: SRGB_PARA() }),
+      height: 1,
+      layers: [createRasterLayer({ height: 1, id: 'base', name: 'Base', width: 1 })],
+      name: 'Wide gamut',
+      width: 1,
+    });
+    const exported = createPhotoshopDocument({ document: doc, readLayerPixels: () => pixels(1, 1) });
+    const exportWarning = exported.warnings.find((entry) => entry.code === 'icc-profile-not-exported');
+    expect(exportWarning?.message).toBe('The source ICC profile cannot be written in PSD exports and was omitted.');
+    expect(exportWarning?.message).not.toMatch(/ag-psd/i);
+
+    // Truncated resource 1039 stops safely without reading past the buffer.
+    const truncatedHeader = new Uint8Array(64);
+    const truncatedView = new DataView(truncatedHeader.buffer);
+    truncatedHeader.set([0x38, 0x42, 0x50, 0x53], 0);
+    truncatedView.setUint16(4, 1, false);
+    truncatedView.setUint16(12, 3, false);
+    truncatedView.setUint32(14, 1, false);
+    truncatedView.setUint32(18, 1, false);
+    truncatedView.setUint16(22, 8, false);
+    truncatedView.setUint16(24, 3, false);
+    truncatedView.setUint32(26, 0, false); // color mode data
+    truncatedView.setUint32(30, 30, false); // image resources length
+    truncatedHeader.set([0x38, 0x42, 0x49, 0x4d], 34);
+    truncatedView.setUint16(38, 1039, false);
+    truncatedHeader[40] = 0; // empty pascal string + pad
+    truncatedHeader[41] = 0;
+    truncatedView.setUint32(42, MAX_EMBEDDED_ICC_PROFILE_BYTES + 1, false);
+    expect(extractPsdIccProfile(truncatedHeader, readPhotoshopHeader(truncatedHeader))).toBeNull();
+
+    // Real oversized resource 1039 (> MAX_EMBEDDED_ICC_PROFILE_BYTES) returns null and warns without copying.
+    const oversizedBlock = buildImageResourceBlock(1039, new Uint8Array(MAX_EMBEDDED_ICC_PROFILE_BYTES + 1));
+    const withOversized = injectPsdResources(base, [oversizedBlock]);
+    expect(extractPsdIccProfile(withOversized, readPhotoshopHeader(withOversized))).toBeNull();
+    const parsedOversized = parsePhotoshopBuffer(withOversized);
+    expect(parsedOversized.document.embeddedColorProfile).toBeNull();
+    expect(parsedOversized.document.colorSettings.sourceProfile.source).toBe('unmanaged');
+    expect(warningCodes(parsedOversized.warnings)).toContain('color-profile-assumed');
+  });
+
+  it('extracts resource 1039 from PSB v2 files past Color Mode Data, non-8BIM blocks, and odd-padded named blocks', () => {
+    const icc = buildTestIccProfile({ colorants: DISPLAY_P3_D50, curve: SRGB_PARA() });
+    const psb = flatPsd(2, 1, 3, [[220, 40], [40, 200], [40, 40]], true);
+    const non8bimBlock = buildImageResourceBlock(1039, new Uint8Array([1, 2, 3, 4]));
+    non8bimBlock.set([0x4d, 0x65, 0x53, 0x61], 0); // 'MeSa'
+    const taggedPsb = injectPsdResources(
+      psb,
+      [
+        // Non-8BIM resource reusing ID 1039 must be skipped, not read as Photoshop's ICC profile.
+        non8bimBlock,
+        // Odd name length ('abc' -> 4 bytes) and odd payload length (3 bytes -> padded to 4) before 1039.
+        buildImageResourceBlock(1028, new Uint8Array([1, 2, 3]), 'abc'),
+        buildImageResourceBlock(1039, icc, 'P3'),
+      ],
+      new Uint8Array([9, 8, 7, 6]),
+    );
+
+    const header = readPhotoshopHeader(taggedPsb);
+    expect(header.version).toBe(2);
+    expect(Array.from(extractPsdIccProfile(taggedPsb, header) ?? [])).toEqual(Array.from(icc));
+
+    const parsed = parsePhotoshopBuffer(taggedPsb, { sourceName: 'studio.psb' });
+    expect(warningCodes(parsed.warnings)).not.toContain('color-profile-assumed');
+    expect(parsed.document.embeddedColorProfile).not.toBeNull();
+    const expected = new Uint8Array(8);
+    createSrgbConverter(parseIccProfile(icc), 255, false).convertRgba8(
+      new Uint8Array([220, 40, 40, 255, 40, 200, 40, 255]),
+      0,
+      4,
+      2,
+      expected,
+      0,
+    );
+    expected[3] = 255;
+    expected[7] = 255;
+    const layer = parsed.document.layers.find((candidate) => candidate.type === 'raster')!;
+    expect(Array.from(parsed.layerAssets[layer.id]!.data)).toEqual(Array.from(expected));
+  });
+
+  it('applies embedded GRAY kTRC ICC profiles to Grayscale PSDs without color-profile-assumed warnings', () => {
+    const grayIcc = buildTestIccProfile({ space: 'GRAY', curve: curvGamma(1.8) });
+    const grayPsd = flatPsd(4, 1, 1, [[0, 64, 128, 255]], false);
+    const taggedGray = injectPsdResources(grayPsd, [buildImageResourceBlock(1039, grayIcc)]);
+
+    const parsed = parsePhotoshopBuffer(taggedGray, { sourceName: 'mono.psd' });
+    expect(warningCodes(parsed.warnings)).not.toContain('color-profile-assumed');
+    expect(parsed.document.embeddedColorProfile).not.toBeNull();
+    expect(parsed.document.colorSettings.sourceProfile.source).toBe('embedded');
+
+    const expected = new Uint8Array(16);
+    const srcRgba = new Uint8Array([0, 0, 0, 255, 64, 64, 64, 255, 128, 128, 128, 255, 255, 255, 255, 255]);
+    createSrgbConverter(parseIccProfile(grayIcc), 255, false).convertRgba8(srcRgba, 0, 4, 4, expected, 0);
+    for (let i = 3; i < 16; i += 4) expected[i] = 255;
+
+    const layer = parsed.document.layers.find((candidate) => candidate.type === 'raster')!;
+    expect(Array.from(parsed.layerAssets[layer.id]!.data)).toEqual(Array.from(expected));
+    // Gamma 1.8 mid-gray (128) maps brighter in sRGB than untagged 128.
+    expect(parsed.layerAssets[layer.id]!.data[8]).toBeGreaterThan(128);
+  });
+});
+
+describe('PSD Smart Object import warnings and composite alpha round-trip', () => {
+  it('reports accurate Smart Object warnings after source binding for both retained and unretained sources', () => {
+    const retainedId = '20953ddb-9391-11ec-b4f1-c15674f50bc4';
+    const missingId = '30953ddb-9391-11ec-b4f1-c15674f50bc5';
+    const placedRetained = { id: retainedId, type: 'raster' as const, width: 1, height: 1, transform: [0, 0, 1, 0, 1, 1, 0, 1] };
+    const placedMissing = { id: missingId, type: 'raster' as const, width: 1, height: 1, transform: [0, 0, 1, 0, 1, 1, 0, 1] };
+
+    const retainedPsd = writePsdUint8Array({
+      width: 1,
+      height: 1,
+      imageData: psdPixels(1, 1, 30),
+      linkedFiles: [{ id: retainedId, name: 'badge.psb', data: new Uint8Array([1, 2, 3, 4]) }],
+      children: [{ name: 'Logo badge', top: 0, left: 0, bottom: 1, right: 1, imageData: psdPixels(1, 1, 40), placedLayer: placedRetained }],
+    }, { noBackground: true });
+
+    const parsedRetained = parsePhotoshopBuffer(retainedPsd);
+    const retainedLayer = parsedRetained.document.layers[0]!;
+    expect(retainedLayer.smartObject?.originalSourceId).toBeTruthy();
+    const retainedPreviewWarning = parsedRetained.warnings.find((w) => w.code === 'smart-object-preview-only');
+    expect(retainedPreviewWarning?.message).toBe(
+      'Smart object "Logo badge" imported with its rendered preview and retained embedded source. Layer → Smart Object → Edit Contents or File → Replace Contents… updates the preview; Layer → Smart Object → Rasterize Smart Object unlocks painting.',
+    );
+    expect(retainedPreviewWarning?.message).not.toMatch(/not readable|unavailable|▸/i);
+    expect(warningCodes(parsedRetained.warnings)).not.toContain('smart-object-source-not-retained');
+
+    const missingPsd = writePsdUint8Array({
+      width: 1,
+      height: 1,
+      imageData: psdPixels(1, 1, 30),
+      children: [{ name: 'Missing badge', top: 0, left: 0, bottom: 1, right: 1, imageData: psdPixels(1, 1, 40), placedLayer: placedMissing }],
+    }, { noBackground: true });
+
+    const parsedMissing = parsePhotoshopBuffer(missingPsd);
+    const missingLayer = parsedMissing.document.layers[0]!;
+    expect(missingLayer.smartObject?.originalSourceId).toBeUndefined();
+    const missingPreviewWarning = parsedMissing.warnings.find((w) => w.code === 'smart-object-preview-only');
+    expect(missingPreviewWarning?.message).toBe(
+      'Smart object "Missing badge" imported with Photoshop\'s rendered preview. Layer → Smart Object → Edit Contents or File → Replace Contents… updates the preview; Layer → Smart Object → Rasterize Smart Object unlocks painting.',
+    );
+    expect(missingPreviewWarning?.message).not.toMatch(/not readable|unavailable|▸/i);
+    const missingLossWarning = parsedMissing.warnings.find((w) => w.code === 'smart-object-source-not-retained');
+    expect(missingLossWarning?.message).toContain('no embedded source matches its ID');
+  });
+
+  it('preserves 4-channel composite alpha on transparent PSD exports while keeping opaque exports at 3 channels', async () => {
+    const layer = createRasterLayer({ height: 1, id: 'cutout', name: 'Cutout', width: 4 });
+    const document = createDocument({ height: 1, layers: [layer], name: 'Cutout', width: 4 });
+
+    const transparentPixels = new Uint8Array([
+      84, 114, 144, 128,
+      0, 0, 0, 0,
+      200, 100, 50, 255,
+      10, 20, 30, 64,
+    ]);
+    const transparentExport = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => ({ width: 4, height: 1, data: transparentPixels.slice() }),
+      readMergedPixels: () => ({ width: 4, height: 1, data: transparentPixels.slice() }),
+    });
+    expect(readPhotoshopHeader(transparentExport.data).channels).toBe(4);
+    const reopenedTransparent = parsePhotoshopBuffer(transparentExport.data);
+    const compositeData = reopenedTransparent.compositeAsset!.data;
+    expect(compositeData[3]).toBe(128);
+    expect(compositeData[7]).toBe(0);
+    expect(compositeData[11]).toBe(255);
+    expect(compositeData[15]).toBe(64);
+    expect(Math.abs(compositeData[0]! - 84)).toBeLessThanOrEqual(1);
+    expect(Math.abs(compositeData[1]! - 114)).toBeLessThanOrEqual(1);
+    expect(Math.abs(compositeData[2]! - 144)).toBeLessThanOrEqual(1);
+
+    const summary = await readPhotoshopHandleSummary(
+      new File([transparentExport.data as Uint8Array<ArrayBuffer>], 'cutout.psd', { type: PHOTOSHOP_MIME_TYPE }),
+    );
+    expect(Array.from(summary.composite!.data)).toEqual(Array.from(compositeData));
+
+    const opaquePixels = new Uint8Array([
+      84, 114, 144, 255,
+      20, 40, 60, 255,
+      200, 100, 50, 255,
+      10, 20, 30, 255,
+    ]);
+    const opaqueExport = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => ({ width: 4, height: 1, data: opaquePixels.slice() }),
+      readMergedPixels: () => ({ width: 4, height: 1, data: opaquePixels.slice() }),
+    });
+    expect(readPhotoshopHeader(opaqueExport.data).channels).toBe(3);
+    const reopenedOpaque = parsePhotoshopBuffer(opaqueExport.data);
+    expect(Array.from(reopenedOpaque.compositeAsset!.data)).toEqual(Array.from(opaquePixels));
   });
 });

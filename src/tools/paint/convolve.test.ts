@@ -182,4 +182,27 @@ describe('Convolve paint', () => {
     expect(() => convolveRegion(packedWindow(pixels, width, rect), width, height, packedCoverage(coverage, width, rect), rect, 'sharpen', 50))
       .toThrow('outside its source window');
   });
+
+  it.each(['blur', 'sharpen'] as const)('scales %s strength by opacity and leaves pixels unchanged at opacity 0', (mode) => {
+    const width = 17;
+    const height = 13;
+    const { pixels, coverage } = seededImage(width, height, mode === 'blur' ? 31 : 37);
+    const whole = { x: 0, y: 0, w: width, h: height };
+    const halfCoverage = Float32Array.from(coverage, (v) => Math.min(1, Math.max(0, v)) * 0.5);
+
+    // opacity = 0.5 matches half-coverage at opacity = 1 bit-for-bit (both convolveStroke and convolveRegion).
+    const halfByOpacity = convolveStroke(pixels, width, height, coverage, whole, mode, 80, 0.5);
+    const halfByCoverage = convolveStroke(pixels, width, height, halfCoverage, whole, mode, 80, 1);
+    expect(halfByOpacity).toEqual(halfByCoverage);
+
+    const rect = { x: 3, y: 2, w: 9, h: 7 };
+    const window = packedWindow(pixels, width, convolveSourceRect(rect, width, height));
+    const regionHalf = convolveRegion(window, width, height, packedCoverage(coverage, width, rect), rect, mode, 80, undefined, 0.5);
+    expect(regionHalf).toEqual(packedWindow(halfByCoverage, width, rect).data);
+
+    // opacity = 0 leaves every pixel byte-identical to source.
+    expect(convolveStroke(pixels, width, height, coverage, whole, mode, 80, 0)).toEqual(pixels);
+    const regionZero = convolveRegion(window, width, height, packedCoverage(coverage, width, rect), rect, mode, 80, undefined, 0);
+    expect(regionZero).toEqual(packedWindow(pixels, width, rect).data);
+  });
 });

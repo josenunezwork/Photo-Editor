@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const canvasActionsMock = vi.hoisted(() => ({
@@ -20,10 +20,12 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { mergeInsideSelection } from '@/ui/canvas/pixelOps/wholeLayerFilterMerge';
 import {
   WholeLayerFilterWorkerHost,
   type WholeLayerFilterWorkerRunInput,
 } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
+import type { WholeLayerFilterWorkerCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
 
 import { PhotoActionPreviewHost } from './PhotoActionPreviewHost';
 
@@ -401,18 +403,31 @@ describe('PhotoActionPreviewHost', () => {
         },
       })) as never);
 
-      // Fake worker that replaces every pixel with 200 so mergeInsideSelection's boundary is exact.
+      // Fake worker that replaces every pixel with 200 and honours worker-side `coverage` so
+      // `mergeInsideSelection`'s boundary is exact.
       const host = new WholeLayerFilterWorkerHost(() => {
         const listeners: Array<(event: { data: unknown }) => void> = [];
         return {
           addEventListener(_type: string, fn: (event: { data: unknown }) => void) { listeners.push(fn); },
           removeEventListener() { /* unused */ },
-          postMessage(msg: { identity: unknown; width: number; height: number }) {
+          postMessage(msg: {
+            identity: unknown;
+            width: number;
+            height: number;
+            pixels: ArrayBuffer;
+            coverage?: WholeLayerFilterWorkerCoverage;
+          }) {
             const out = new Uint8ClampedArray(msg.width * msg.height * 4).fill(200);
             for (let i = 3; i < out.length; i += 4) out[i] = 255;
+            const merged = msg.coverage
+              ? mergeInsideSelection(new Uint8ClampedArray(msg.pixels), out, msg.width, {
+                  rect: msg.coverage.rect,
+                  bytes: msg.coverage.bytes ? new Uint8Array(msg.coverage.bytes) : null,
+                })
+              : out;
             queueMicrotask(() => {
               for (const fn of listeners) {
-                fn({ data: { kind: 'ok', identity: msg.identity, width: msg.width, height: msg.height, pixels: out.buffer } });
+                fn({ data: { kind: 'ok', identity: msg.identity, width: msg.width, height: msg.height, pixels: merged.buffer } });
               }
             });
           },
@@ -491,6 +506,94 @@ describe('PhotoActionPreviewHost', () => {
       );
       await act(async () => { await Promise.resolve(); });
       expect(runs[1]?.coverage).toBe('none');
+    });
+  });
+
+  describe('preview errors and checkerboard backing', () => {
+    beforeEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('renders the shared checkerboard class behind the preview canvas', () => {
+      canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(640, 426) };
+      render(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => new Promise<WholeLayerFilterWorkerHost>(() => undefined)}
+          label="Surface Blur"
+          method="surfaceBlur"
+          values={{ radius: 4, rangeSigma: 30 }}
+        />,
+      );
+      const container = screen.getByLabelText('Surface Blur live preview').closest('[data-photo-action-preview-container="true"]');
+      expect(container?.className).toContain('checkerboard');
+    });
+
+    it('shows a visible status notice when the worker host fails to initialize', async () => {
+      canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(640, 426) };
+      render(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => Promise.reject(new Error('worker init failed'))}
+          label="Surface Blur"
+          method="surfaceBlur"
+          values={{ radius: 4, rangeSigma: 30 }}
+        />,
+      );
+
+      const status = await screen.findByRole('status');
+      expect(status.textContent).toBe('Live preview unavailable — applying the filter still works.');
+    });
+
+    it('shows a visible status notice when host.run fails and clears it on the next ok frame', async () => {
+      canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(640, 426) };
+      let shouldFail = true;
+      let nextReq = 0;
+      const host = {
+        generation: 0,
+        busy: false,
+        nextIdentity: (d: string, l: string, r: number) => {
+          nextReq += 1;
+          return { requestId: nextReq, generation: 0, documentId: d, layerId: l, revision: r };
+        },
+        run: (input: WholeLayerFilterWorkerRunInput) => Promise.resolve(
+          shouldFail
+            ? { kind: 'failed' as const, reason: 'The selection does not overlap the active layer.' }
+            : {
+                kind: 'ok' as const,
+                width: input.width,
+                height: input.height,
+                data: new Uint8ClampedArray(input.width * input.height * 4),
+              },
+        ),
+        cancel() { /* unused */ },
+        dispose() { /* unused */ },
+      } as unknown as WholeLayerFilterWorkerHost;
+
+      const { rerender } = render(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => Promise.resolve(host)}
+          label="Surface Blur"
+          method="surfaceBlur"
+          values={{ radius: 4, rangeSigma: 30 }}
+        />,
+      );
+
+      const status = await screen.findByRole('status');
+      expect(status.textContent).toBe('The selection does not overlap the active layer.');
+
+      shouldFail = false;
+      rerender(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => Promise.resolve(host)}
+          label="Surface Blur"
+          method="surfaceBlur"
+          values={{ radius: 5, rangeSigma: 30 }}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByLabelText('Surface Blur live preview').getAttribute('data-photo-action-preview-ready')).toBe('true');
+      });
     });
   });
 });

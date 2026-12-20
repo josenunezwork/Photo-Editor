@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { snapshotBytesForRefs } from '@/lib/library/projectDocuments';
+import { estimateBrowserStorage } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { undoneProject } from '@/lib/library/projectChangeUndo';
@@ -484,7 +490,7 @@ describe('project grid windowing with 2,000 photos', () => {
     } });
     renderLargeProject();
 
-    scrollPaneTo(GRID_OFFSET + STRIDE * 332);
+    scrollPaneTo(GRID_OFFSET + STRIDE * 166);
     expect(target('ref-999')).not.toBeNull();
     act(() => target('ref-999')!.focus());
     fireEvent.keyDown(document.activeElement!, { key: 'F2' });
@@ -508,14 +514,14 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(document.querySelector('[data-project-doc-title="ref-999"]')?.textContent).toBe('Product 999');
   });
 
-  it('shows an active filter count pill on the collapsed Filters button for non-title filters (including More Filters)', () => {
+  it('shows an active filter count pill on the collapsed Filters button only for filters hidden inside the drawer (including More Filters)', () => {
     writeProjectGridView('catalogue', {
       expanded: false,
       query: {
         title: 'Product',
         flag: 'pick',
         rating: 4,
-        camera: 'any',
+        camera: 'unknown',
         capture: 'any',
         size: 'any',
         shape: 'any',
@@ -531,8 +537,268 @@ describe('project grid windowing with 2,000 photos', () => {
     });
     renderLargeProject(photos(12));
     const pill = document.querySelector('[data-project-photo-disclosure] [data-project-photo-filter-count]');
-    expect(pill?.textContent).toBe('3');
+    // Excludes title and always-visible quick chips (flag: 'pick', rating: 4); counts lookState: 'held' and More Filters camera: 'unknown'.
+    expect(pill?.textContent).toBe('2');
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-project-photo-disclosure]')!);
     expect(document.querySelector('[data-project-photo-filter-count]')).toBeNull();
+  });
+
+  it('skips snapshot byte scans and Look job item reloads on rating, flag, and rename edits', async () => {
+    const docs = photos(30);
+    const job = {
+      id: 'job-perf-1',
+      status: 'succeeded',
+      createdAt: 100,
+      updatedAt: 200,
+      plan: {
+        kind: PROJECT_METHOD_JOB_KIND,
+        recipeId: 'look-1',
+        recipeVersion: 1,
+        target: { kind: 'project', projectId: 'catalogue' },
+        projectMethod: {
+          projectCreatedAt: 1,
+          targets: docs.map(doc => ({ documentRefId: doc.id })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const items = docs.map((doc, ordinal) => ({
+      ordinal,
+      documentRefId: doc.id,
+      status: 'succeeded',
+      startedAt: 150,
+      methodResult: { resultId: `res-${ordinal}` },
+    })) as unknown as AutomationJobItem[];
+    const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({ items, corruptCount: 0 });
+    const snapshotMock = vi.mocked(snapshotBytesForRefs);
+    const storageMock = vi.mocked(estimateBrowserStorage);
+    snapshotMock.mockClear();
+    storageMock.mockClear();
+    useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
+    try {
+      renderLargeProject(docs);
+      await waitFor(() => {
+        expect(document.querySelector('[data-project-doc-tile="ref-1"] [data-project-look-state="ready"]')).not.toBeNull();
+      });
+      const initialSnapshots = snapshotMock.mock.calls.length;
+      const initialStorage = storageMock.mock.calls.length;
+      const initialListItems = listItemsSpy.mock.calls.length;
+      expect(initialSnapshots).toBeGreaterThanOrEqual(1);
+      expect(initialListItems).toBeGreaterThanOrEqual(1);
+
+      // Update rating, flag, and title on the live project without changing any snapshot tile ids.
+      act(() => {
+        const current = useLibraryStore.getState().projects[0]!;
+        useLibraryStore.setState({
+          projects: [{
+            ...current,
+            updatedAt: current.updatedAt + 1,
+            documents: current.documents.map(doc => doc.id === 'ref-1'
+              ? { ...doc, rating: 5, flag: 'pick', title: 'Renamed Product 1' }
+              : doc),
+          }],
+        });
+      });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+
+      expect(snapshotMock.mock.calls.length).toBe(initialSnapshots);
+      expect(storageMock.mock.calls.length).toBe(initialStorage);
+      expect(listItemsSpy.mock.calls.length).toBe(initialListItems);
+    } finally {
+      listItemsSpy.mockRestore();
+      useAutomationJobsStore.setState({ jobs: [] });
+    }
+  });
+
+  it('keeps ProjectGridTile memoization intact when ready tiles offer Not This One', async () => {
+    const docs = photos(30);
+    const job = {
+      id: 'job-memo-1',
+      status: 'succeeded',
+      createdAt: 100,
+      updatedAt: 200,
+      plan: {
+        kind: PROJECT_METHOD_JOB_KIND,
+        recipeId: 'look-1',
+        recipeVersion: 1,
+        target: { kind: 'project', projectId: 'catalogue' },
+        projectMethod: {
+          projectCreatedAt: 1,
+          targets: docs.map(doc => ({ documentRefId: doc.id })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const items = docs.map((doc, ordinal) => ({
+      ordinal,
+      documentRefId: doc.id,
+      status: 'succeeded',
+      startedAt: 150,
+      methodResult: { resultId: `res-${ordinal}` },
+    })) as unknown as AutomationJobItem[];
+    const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({ items, corruptCount: 0 });
+    useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
+    try {
+      renderLargeProject(docs);
+      await waitFor(() => {
+        expect(document.querySelectorAll('[data-not-this-one]').length).toBeGreaterThan(10);
+      });
+      fireEvent.click(target('ref-1')!);
+      const before = thumbnails.renders;
+      fireEvent.click(target('ref-8')!);
+      // Only the newly selected tile and the previously selected tile re-render, not every mounted ready tile.
+      expect(thumbnails.renders - before).toBeLessThanOrEqual(3);
+    } finally {
+      listItemsSpy.mockRestore();
+      useAutomationJobsStore.setState({ jobs: [] });
+    }
+  });
+
+  it('restores saved scrollTop in By Product view once family sections measure and saves subsequent scrolls', async () => {
+    const docs = Array.from({ length: 24 }, (_, index) => ({
+      ...photos(1)[0]!,
+      id: `ref-${(index + 1).toString()}`,
+      title: `${(index + 1).toString().padStart(2, '0')}-custom-door-engraving-${index.toString()}.jpg`,
+      addedAt: 100 - index,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${index.toString()}` },
+    }));
+    writeProjectGridView('catalogue', { groupByProduct: true, scrollTop: 900 });
+    useAutomationJobsStore.setState({ jobs: [], hydrationState: 'ready' });
+    renderLargeProject(docs);
+    // Simulate browser clamping scrollTop to 0 before the lazy families grid mounts.
+    pane().scrollTop = 0;
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-project-families-grid]')).not.toBeNull();
+      expect(pane().getAttribute('data-project-scroll-pending')).toBeNull();
+    });
+    expect(pane().scrollTop).toBe(900);
+
+    scrollPaneTo(1400);
+    cleanup();
+    expect(readProjectGridView('catalogue').scrollTop).toBe(1400);
+  });
+
+  it('waits until async Look states finish loading before restoring saved scrollTop on a Look-filtered grid', async () => {
+    const docs = photos(30);
+    const job = {
+      id: 'job-scroll-filter',
+      status: 'succeeded',
+      createdAt: 100,
+      updatedAt: 200,
+      plan: {
+        kind: PROJECT_METHOD_JOB_KIND,
+        recipeId: 'look-1',
+        recipeVersion: 1,
+        target: { kind: 'project', projectId: 'catalogue' },
+        projectMethod: {
+          projectCreatedAt: 1,
+          targets: docs.map(doc => ({ documentRefId: doc.id })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const items = docs.map((doc, ordinal) => ({
+      ordinal,
+      documentRefId: doc.id,
+      status: 'skipped',
+      startedAt: 150,
+      skipReason: 'not-separated',
+    })) as unknown as AutomationJobItem[];
+    let resolveItems!: (value: { items: AutomationJobItem[]; corruptCount: number }) => void;
+    const pendingItems = new Promise<{ items: AutomationJobItem[]; corruptCount: number }>(resolve => { resolveItems = resolve; });
+    const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(() => pendingItems);
+    writeProjectGridView('catalogue', {
+      scrollTop: 640,
+      query: {
+        title: '', flag: 'any', rating: 'any', camera: 'any', capture: 'any',
+        size: 'any', shape: 'any', lookState: 'needs-check', from: '', to: '',
+        fromInvalid: false, toInvalid: false, source: 'any', structure: 'any', versions: 'any',
+      },
+    });
+    useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
+    try {
+      renderLargeProject(docs);
+      await waitFor(() => expect(listItemsSpy).toHaveBeenCalled());
+      // While Look states are loading, the saved offset remains pending even if the browser clamped scrollTop to 0.
+      pane().scrollTop = 0;
+      expect(pane().getAttribute('data-project-scroll-pending')).toBe('true');
+
+      await act(async () => {
+        resolveItems({ items, corruptCount: 0 });
+        await pendingItems;
+      });
+      await waitFor(() => {
+        expect(pane().getAttribute('data-project-scroll-pending')).toBeNull();
+      });
+      expect(pane().scrollTop).toBe(640);
+    } finally {
+      listItemsSpy.mockRestore();
+      useAutomationJobsStore.setState({ jobs: [] });
+    }
+  });
+
+  it('cancels pending scroll restoration immediately on real wheel input so manual scrolling is never overwritten', async () => {
+    const docs = photos(30);
+    const job = {
+      id: 'job-scroll-cancel',
+      status: 'succeeded',
+      createdAt: 100,
+      updatedAt: 200,
+      plan: {
+        kind: PROJECT_METHOD_JOB_KIND,
+        recipeId: 'look-1',
+        recipeVersion: 1,
+        target: { kind: 'project', projectId: 'catalogue' },
+        projectMethod: {
+          projectCreatedAt: 1,
+          targets: docs.map(doc => ({ documentRefId: doc.id })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const items = docs.map((doc, ordinal) => ({
+      ordinal,
+      documentRefId: doc.id,
+      status: 'succeeded',
+      startedAt: 150,
+      methodResult: { resultId: `res-${ordinal}` },
+    })) as unknown as AutomationJobItem[];
+    let resolveItems!: (value: { items: AutomationJobItem[]; corruptCount: number }) => void;
+    const pendingItems = new Promise<{ items: AutomationJobItem[]; corruptCount: number }>(resolve => { resolveItems = resolve; });
+    const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(() => pendingItems);
+    writeProjectGridView('catalogue', { scrollTop: 900 });
+    useAutomationJobsStore.setState({ jobs: [job], hydrationState: 'ready' });
+    try {
+      renderLargeProject(docs);
+      await waitFor(() => expect(listItemsSpy).toHaveBeenCalled());
+      expect(pane().getAttribute('data-project-scroll-pending')).toBe('true');
+
+      // User scrolls manually via wheel while Look states are still loading.
+      pane().scrollTop = 120;
+      fireEvent.wheel(pane());
+      expect(pane().getAttribute('data-project-scroll-pending')).toBeNull();
+
+      await act(async () => {
+        resolveItems({ items, corruptCount: 0 });
+        await pendingItems;
+      });
+      // Finishing async Look load must not yank the user back to 900.
+      expect(pane().scrollTop).toBe(120);
+    } finally {
+      listItemsSpy.mockRestore();
+      useAutomationJobsStore.setState({ jobs: [] });
+    }
+  });
+
+  it('persists 0 when returning to the top of the grid instead of keeping the prior non-zero scrollTop', async () => {
+    writeProjectGridView('catalogue', { scrollTop: 720 });
+    useAutomationJobsStore.setState({ jobs: [], hydrationState: 'ready' });
+    renderLargeProject(photos(60));
+    await waitFor(() => {
+      expect(pane().getAttribute('data-project-scroll-pending')).toBeNull();
+    });
+    expect(pane().scrollTop).toBe(720);
+
+    // Scroll back to the top (0) and unmount before the 150ms debounce fires.
+    pane().scrollTop = 0;
+    cleanup();
+    expect(readProjectGridView('catalogue').scrollTop).toBe(0);
   });
 });

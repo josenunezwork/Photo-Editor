@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Link2, Unlink2 } from 'lucide-react';
 
-import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerQuadFromCorners, layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -63,11 +63,23 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
     refuse(null, '');
     apply();
   };
+  const axisMin = (axis: 'w' | 'h') => {
+    if (!linked) return 1;
+    const other = axis === 'w' ? 'h' : 'w';
+    return size[other] > 0 ? Math.max(1, size[axis] / size[other]) : 1;
+  };
   const resize = (axis: 'w' | 'h', value: number) => guard(() => {
-    const ratio = value / size[axis];
+    const other = axis === 'w' ? 'h' : 'w';
+    const min = axisMin(axis);
+    if (value < min) {
+      refuse(axis, copy.belowMin(axis === 'w' ? copy.widthName : copy.heightName, Math.ceil(min * 10) / 10, 'px'));
+      return;
+    }
+    // Multiply before dividing and floor at 1 so a value right on axisMin never underflows to 0.9999999999999999.
+    const companion = linked ? Math.max(1, size[other] * value / size[axis]) : size[other];
     useEditorStore.getState().setLayerSize(layer.id, {
-      w: axis === 'w' ? value : linked ? size.w * ratio : size.w,
-      h: axis === 'h' ? value : linked ? size.h * ratio : size.h,
+      w: axis === 'w' ? value : companion,
+      h: axis === 'h' ? value : companion,
     });
   });
   const scaleMin = Math.max(1, size.w / size.h) * 100 / original.w;
@@ -80,18 +92,30 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
         <div className="space-y-1" key={index}>
           <div className="text-[11px] text-secondary">{copy.corners[index]}</div>
           <div className="grid grid-cols-2 gap-2">
-            {(['x', 'y'] as const).map((axis) => (
-              <LayerTransformNumberInput
-                {...common}
-                aria-label={copy.corners[index] + ' ' + axis.toUpperCase()}
-                key={axis}
-                label={axis.toUpperCase()}
-                math
-                unit="px"
-                onCommit={(value) => guard(() => useEditorStore.getState().setLayerCorner(layer.id, index, { ...corner, [axis]: value }))}
-                value={corner[axis]}
-              />
-            ))}
+            {(['x', 'y'] as const).map((axis) => {
+              const cornerField = 'corner-' + index + '-' + axis;
+              return (
+                <LayerTransformNumberInput
+                  {...common}
+                  {...invalid(cornerField)}
+                  aria-label={copy.corners[index] + ' ' + axis.toUpperCase()}
+                  key={axis}
+                  label={axis.toUpperCase()}
+                  math
+                  unit="px"
+                  onCommit={(value) => guard(() => {
+                    const nextPoint = { ...corner, [axis]: value };
+                    const nextCorners = corners.map((candidate, candidateIndex) => candidateIndex === index ? nextPoint : candidate);
+                    if (!layerQuadFromCorners(nextCorners)) {
+                      refuse(cornerField, copy.invalidCorner);
+                      return;
+                    }
+                    useEditorStore.getState().setLayerCorner(layer.id, index, nextPoint);
+                  })}
+                  value={corner[axis]}
+                />
+              );
+            })}
           </div>
         </div>
       ))}
@@ -122,37 +146,41 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
         />
       </div> : null}
       <div className={inline ? 'flex w-[320px] items-center gap-2' : 'grid grid-cols-[1.3fr_24px_1.3fr_0.9fr] items-center gap-1'}>
-        {(['w', 'h'] as const).map((axis) => [
-          axis === 'h' ? (
-            <TooltipIconButton
-              active={linked}
-              activeMarkOutside
-              className="h-7 w-6"
-              key="link"
-              label={copy.linked}
-              onClick={() => setLinked((value) => !value)}
-              side="bottom"
-              size="sm"
-              tooltip={KEEP_PROPORTIONS}
-            >
-              {linked ? <Link2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlink2 aria-hidden="true" className="h-3.5 w-3.5" />}
-            </TooltipIconButton>
-          ) : null,
-          <LayerTransformNumberInput
-            {...common}
-            {...invalid(axis)}
-            aria-label={axis === 'w' ? copy.width : copy.height}
-            key={axis}
-            label={axis === 'w' ? 'W' : 'H'}
-            math
-            min={1}
-            onCommit={(value) => resize(axis, value)}
-            onRefuseMin={() => refuse(axis, copy.belowMin(axis === 'w' ? copy.widthName : copy.heightName, 1, 'px'))}
-            tooltip={axis === 'w' ? copy.widthPixels : copy.heightPixels}
-            unit="px"
-            value={size[axis]}
-          />,
-        ])}
+        {(['w', 'h'] as const).map((axis) => {
+          const min = axisMin(axis);
+          return [
+            axis === 'h' ? (
+              <TooltipIconButton
+                active={linked}
+                activeMarkOutside
+                className="h-7 w-6"
+                key="link"
+                label={copy.linked}
+                onClick={() => setLinked((value) => !value)}
+                side="bottom"
+                size="sm"
+                tooltip={KEEP_PROPORTIONS}
+              >
+                {linked ? <Link2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlink2 aria-hidden="true" className="h-3.5 w-3.5" />}
+              </TooltipIconButton>
+            ) : null,
+            <LayerTransformNumberInput
+              {...common}
+              {...invalid(axis)}
+              aria-label={axis === 'w' ? copy.width : copy.height}
+              key={axis}
+              label={axis === 'w' ? 'W' : 'H'}
+              math
+              // Keep DOM min at integer 1 so label scrubbing stays on whole pixels; resize() enforces the linked companion floor.
+              min={1}
+              onCommit={(value) => resize(axis, value)}
+              onRefuseMin={() => refuse(axis, copy.belowMin(axis === 'w' ? copy.widthName : copy.heightName, Math.ceil(min * 10) / 10, 'px'))}
+              tooltip={axis === 'w' ? copy.widthPixels : copy.heightPixels}
+              unit="px"
+              value={size[axis]}
+            />,
+          ];
+        })}
         <LayerTransformNumberInput
           {...common}
           {...invalid('scale')}

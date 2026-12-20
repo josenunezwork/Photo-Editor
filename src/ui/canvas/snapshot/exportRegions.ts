@@ -309,19 +309,43 @@ function cropReadbackPixels16(pixels: ReadbackPixels16, rect: RectShape): Readba
   return { width: bounds.w, height: bounds.h, data };
 }
 
-/** Reads bounded strips between animation frames so full-size exports leave input responsive. */
+const ASYNC_FALLBACK_STRIP_PIXELS = 2_097_152;
+
+/** Reads full-document exports asynchronously through pipelined PBO readback so input stays responsive. */
 export async function scopedExportPixelsAsync(
   compositor: Compositor, document: EditorDocument, scope: ExportScope, isCurrent: () => boolean,
 ): Promise<ReadbackPixels> {
-  if (scope !== 'document' || typeof compositor.readCompositeRegionPixelsSrgbAsync !== 'function') {
+  if (scope !== 'document') {
+    return scopedExportPixels(compositor, document, scope);
+  }
+  if (typeof compositor.readCompositePixelsSrgbAsync === 'function') {
+    if (!isCurrent()) throw new Error('The photo changed. Open Export again to use the current photo.');
+    const controller = new AbortController();
+    const poll = setInterval(() => {
+      if (!isCurrent()) controller.abort();
+    }, 16);
+    try {
+      const pixels = await readPixelOnlyDocumentOutput('export', document, (target) =>
+        compositor.readCompositePixelsSrgbAsync(target, controller.signal, { exactSpatialOps: true }),
+      );
+      if (!pixels || !isCurrent()) throw new Error('The photo changed while preparing the export. Try again.');
+      return pixels;
+    } finally {
+      clearInterval(poll);
+    }
+  }
+  if (typeof compositor.readCompositeRegionPixelsSrgbAsync !== 'function') {
     return scopedExportPixels(compositor, document, scope);
   }
   const data = new Uint8Array(document.width * document.height * 4);
-  const rows = Math.max(1, Math.floor(262_144 / document.width));
+  const rows = Math.max(1, Math.floor(ASYNC_FALLBACK_STRIP_PIXELS / document.width));
   for (let y = 0; y < document.height; y += rows) {
     if (!isCurrent()) throw new Error('The photo changed. Open Export again to use the current photo.');
-    const strip = await readPixelOnlyDocumentOutput('export', document, (target) =>
-      compositor.readCompositeRegionPixelsSrgbAsync(target, { x: 0, y, w: document.width, h: Math.min(rows, document.height - y) }));
+    const strip = await withExactExport(compositor, () =>
+      readPixelOnlyDocumentOutput('export', document, (target) =>
+        compositor.readCompositeRegionPixelsSrgbAsync(target, { x: 0, y, w: document.width, h: Math.min(rows, document.height - y) }),
+      ),
+    );
     if (!strip || !isCurrent()) throw new Error('The photo changed while preparing the export. Try again.');
     data.set(strip.data, y * document.width * 4);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));

@@ -831,4 +831,205 @@ describe('useLayerMergeActions', () => {
       });
     });
   });
+
+  describe('exact quality and async >4 MP readback for Flatten, Stamp, and Merge Down', () => {
+    it.each(['flattenImage', 'stampVisible', 'mergeDown'] as const)(
+      'enables exactSpatialOps synchronously on small documents for %s',
+      (action) => {
+        const lower = createRasterLayer({ id: 'lower', name: 'Lower', width: 16, height: 8 });
+        const upper = createRasterLayer({ id: 'upper', name: 'Upper', width: 16, height: 8 });
+        const document = createDocument({
+          name: 'Small exact',
+          width: 16,
+          height: 8,
+          layers: [lower, upper],
+          activeLayerId: upper.id,
+        });
+        useEditorStore.getState().setDocument(document);
+
+        let exactActive = false;
+        const exactSeen: boolean[] = [];
+        const compositor = {
+          invalidate: vi.fn(),
+          withExactSpatialOps: vi.fn(<T,>(fn: () => T): T => {
+            exactActive = true;
+            try { return fn(); } finally { exactActive = false; }
+          }),
+          readCompositePixelsSrgb: vi.fn((target: EditorDocument) => {
+            exactSeen.push(exactActive);
+            return { width: target.width, height: target.height, data: new Uint8Array(target.width * target.height * 4).fill(77) };
+          }),
+          readCompositePixelsSrgbAsync: vi.fn(),
+          uploadPixelsToLayer: vi.fn(),
+        } as unknown as Compositor;
+        const deferHeavyWork = vi.fn(async (_label: string, work: () => void | Promise<void>) => { await work(); });
+
+        const { result } = renderHook(() => useLayerMergeActions(ports({
+          compositorRef: { current: compositor },
+          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+          deferHeavyWork,
+        })));
+
+        result.current[action]();
+
+        expect(deferHeavyWork).not.toHaveBeenCalled();
+        expect(compositor.readCompositePixelsSrgbAsync).not.toHaveBeenCalled();
+        expect(exactSeen).toEqual([true]);
+        expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      },
+    );
+
+    it.each(['flattenImage', 'stampVisible', 'mergeDown'] as const)(
+      'runs %s asynchronously through deferHeavyWork with exactSpatialOps on >4 MP documents',
+      async (action) => {
+        // 2500 x 2000 = 5,000,000 px (> 4,000,000 threshold).
+        const width = 2500;
+        const height = 2000;
+        const lower = createRasterLayer({ id: 'lower', name: 'Lower', width, height });
+        const upper = createRasterLayer({ id: 'upper', name: 'Upper', width, height });
+        const document = createDocument({
+          name: 'Big exact',
+          width,
+          height,
+          layers: [lower, upper],
+          activeLayerId: upper.id,
+        });
+        useEditorStore.getState().setDocument(document);
+
+        const payload = new Uint8Array([11, 22, 33, 255]);
+        const asyncCalls: Array<{ exactSpatialOps?: boolean; aborted: boolean }> = [];
+        const compositor = {
+          invalidate: vi.fn(),
+          isContextLost: () => false,
+          readCompositePixelsSrgb: vi.fn(),
+          readCompositePixelsSrgbAsync: vi.fn(async (
+            _target: EditorDocument,
+            signal?: AbortSignal,
+            options?: { readonly exactSpatialOps?: boolean },
+          ) => {
+            asyncCalls.push({ exactSpatialOps: options?.exactSpatialOps, aborted: signal?.aborted ?? false });
+            return { width, height, data: payload };
+          }),
+          uploadPixelsToLayer: vi.fn(),
+        } as unknown as Compositor;
+        const deferHeavyWork = vi.fn(async (_label: string, work: () => void | Promise<void>) => { await work(); });
+
+        const { result } = renderHook(() => useLayerMergeActions(ports({
+          compositorRef: { current: compositor },
+          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+          deferHeavyWork,
+        })));
+
+        result.current[action]();
+
+        await waitFor(() => expect(useEditorStore.getState().history.undoStack).toHaveLength(1));
+        expect(deferHeavyWork).toHaveBeenCalledOnce();
+        expect(compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
+        expect(asyncCalls).toEqual([{ exactSpatialOps: true, aborted: false }]);
+        expect(compositor.uploadPixelsToLayer).toHaveBeenCalledOnce();
+        // Redo keeps its pixels in memory exactly as before; nothing is written to the on-device spill store.
+        expect(useEditorStore.getState().history.undoStack[0]?.spill).toBeUndefined();
+      },
+    );
+
+    it.each(['flattenImage', 'stampVisible', 'mergeDown'] as const)(
+      'aborts large-document %s cleanly without mutating the document when the document changes mid-readback',
+      async (action) => {
+        const width = 2500;
+        const height = 2000;
+        const lower = createRasterLayer({ id: 'lower', name: 'Lower', width, height });
+        const upper = createRasterLayer({ id: 'upper', name: 'Upper', width, height });
+        const document = createDocument({
+          name: 'Stale big',
+          width,
+          height,
+          layers: [lower, upper],
+          activeLayerId: upper.id,
+        });
+        useEditorStore.getState().setDocument(document);
+
+        let resolveRead: ((value: { width: number; height: number; data: Uint8Array } | null) => void) | null = null;
+        let sawAbort = false;
+        const compositor = {
+          invalidate: vi.fn(),
+          isContextLost: () => false,
+          readCompositePixelsSrgbAsync: vi.fn((_target: EditorDocument, signal?: AbortSignal) => new Promise<{ width: number; height: number; data: Uint8Array } | null>((resolve) => {
+            signal?.addEventListener('abort', () => { sawAbort = true; }, { once: true });
+            resolveRead = resolve;
+          })),
+          uploadPixelsToLayer: vi.fn(),
+        } as unknown as Compositor;
+        let workPromise: Promise<void> | null = null;
+        const deferHeavyWork = vi.fn((_label: string, work: () => void | Promise<void>) => {
+          workPromise = Promise.resolve(work());
+          return workPromise;
+        });
+
+        const { result } = renderHook(() => useLayerMergeActions(ports({
+          compositorRef: { current: compositor },
+          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+          deferHeavyWork,
+        })));
+
+        result.current[action]();
+        await waitFor(() => expect(resolveRead).not.toBeNull());
+
+        // Mutate document while async readback is in flight.
+        const replacement = createBlankDocument(16, 8, 'Replacement');
+        useEditorStore.getState().setDocument(replacement);
+        expect(sawAbort).toBe(true);
+
+        // Even if the readback resolves late with pixels, nothing uploads or commits.
+        resolveRead!({ width, height, data: new Uint8Array([1, 2, 3, 255]) });
+        await workPromise;
+
+        expect(compositor.uploadPixelsToLayer).not.toHaveBeenCalled();
+        expect(useEditorStore.getState().document).toBe(replacement);
+        expect(useEditorStore.getState().history.undoStack).toEqual([]);
+      },
+    );
+
+    it('surfaces an error toast when async >4 MP readback returns null on a still-current document', async () => {
+      const width = 2500;
+      const height = 2000;
+      const lower = createRasterLayer({ id: 'lower', name: 'Lower', width, height });
+      const upper = createRasterLayer({ id: 'upper', name: 'Upper', width, height });
+      const document = createDocument({
+        name: 'Null readback',
+        width,
+        height,
+        layers: [lower, upper],
+        activeLayerId: upper.id,
+      });
+      useEditorStore.getState().setDocument(document);
+
+      const showToast = vi.fn();
+      let workPromise: Promise<void> | null = null;
+      const compositor = {
+        invalidate: vi.fn(),
+        isContextLost: () => false,
+        readCompositePixelsSrgbAsync: vi.fn(async () => null),
+        uploadPixelsToLayer: vi.fn(),
+      } as unknown as Compositor;
+      const deferHeavyWork = vi.fn((_label: string, work: () => void | Promise<void>) => {
+        workPromise = Promise.resolve(work());
+        return workPromise;
+      });
+
+      const { result } = renderHook(() => useLayerMergeActions(ports({
+        compositorRef: { current: compositor },
+        commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+        deferHeavyWork,
+        showToast,
+      })));
+
+      result.current.flattenImage();
+      await waitFor(() => expect(workPromise).not.toBeNull());
+      await workPromise;
+
+      expect(showToast).toHaveBeenCalledWith(expect.any(String), 'error');
+      expect(compositor.uploadPixelsToLayer).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(document);
+    });
+  });
 });

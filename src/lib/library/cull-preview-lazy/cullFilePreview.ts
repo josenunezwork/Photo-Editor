@@ -39,9 +39,9 @@ async function decodeCullFilePreview(file: File, display?: DisplaySize, signal?:
   }
   const name = file.name.toLowerCase();
   if (name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === 'image/vnd.adobe.photoshop') {
-    const { parsePhotoshopFile } = await loadPhotoshop();
+    const { readPhotoshopHandleSummary } = await loadPhotoshop();
     signal?.throwIfAborted();
-    const pixels = (await parsePhotoshopFile(file)).compositeAsset;
+    const pixels = (await readPhotoshopHandleSummary(file)).composite;
     signal?.throwIfAborted();
     return pixels ? { width: pixels.width, height: pixels.height, data: pixels.data, previewKind: 'saved-composite' } : null;
   }

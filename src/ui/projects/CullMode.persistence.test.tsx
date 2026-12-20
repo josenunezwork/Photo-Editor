@@ -832,9 +832,12 @@ describe('CullMode persistence', () => {
     expect(questionEvent.defaultPrevented).toBe(true);
     const legend = document.querySelector('[data-cull-key-legend="true"]');
     expect(legend).not.toBeNull();
-    expect(legend?.textContent).toContain('Pick & next');
-    expect(legend?.textContent).toContain('Compare side by side');
-    expect(legend?.textContent).toContain('Lock zoom while browsing');
+    expect(legend?.textContent).toContain('Flag as pick and go to next photo in single view');
+    expect(legend?.textContent).toContain('Compare photos side by side');
+    expect(legend?.textContent).toContain('Lock 100% zoom while browsing');
+    expect(legend?.textContent).not.toContain('Cmd+Z');
+    expect(legend?.textContent).not.toContain('(desktop)');
+    expect(legend?.textContent).not.toMatch(/candidate/i);
 
     // Escape closes ONLY the popover and keeps CullMode open with focus on the trigger
     act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
@@ -847,8 +850,12 @@ describe('CullMode persistence', () => {
     expect(document.querySelector('[data-cull-pane="challenger"]')).not.toBeNull();
     fireEvent.click(trigger);
     const compareLegend = document.querySelector('[data-cull-key-legend="true"]');
-    expect(compareLegend?.textContent).toContain('Browse candidates');
+    expect(compareLegend?.textContent).toContain('Browse comparison photos');
+    expect(compareLegend?.textContent).toContain('Next comparison photo');
+    expect(compareLegend?.textContent).toContain('Space');
     expect(compareLegend?.textContent).toContain('Exit compare');
+    expect(compareLegend?.textContent).not.toContain('Cmd+Z');
+    expect(compareLegend?.textContent).not.toMatch(/candidate/i);
 
     // Second Escape (after dismissing popover) closes CullMode
     act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
@@ -856,6 +863,35 @@ describe('CullMode persistence', () => {
     expect(useLibraryStore.getState().cullRequest).not.toBeNull();
     act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
     expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it('formats Mac undo glyph (⌘Z) in the Keyboard shortcuts popover', async () => {
+    vi.resetModules();
+    const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      const [{ CullMode: MacCullMode }, { useLibraryStore: macLibraryStore }] = await Promise.all([
+        import('./CullMode'),
+        import('@/state/libraryStore'),
+      ]);
+      const docs = [documentRef('first'), documentRef('second')];
+      macLibraryStore.setState({
+        projects: [{
+          id: 'p1', name: 'Shoot', createdAt: 1, updatedAt: 1, documents: docs,
+        }],
+        cullRequest: { source: 'library', projectId: 'p1', initialIndex: 0, documentIds: docs.map((d) => d.id) },
+      });
+      render(<MacCullMode />);
+      fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+      const legend = document.querySelector('[data-cull-key-legend="true"]');
+      expect(legend).not.toBeNull();
+      expect(legend?.textContent).toContain('⌘Z');
+      expect(legend?.textContent).not.toContain('Cmd+Z');
+      cleanup();
+      macLibraryStore.setState({ cullRequest: null, projects: [] });
+    } finally {
+      platformSpy.mockRestore();
+      vi.resetModules();
+    }
   });
 
   it('yields ? to an open modal above Cull and to text inputs', () => {

@@ -10,6 +10,10 @@ export const LUT_IMPORT_SIZE_ERROR = 'This LUT is empty or larger than 2 MiB. Yo
 export const LUT_IMPORT_CHANGED_ERROR = 'The document changed during import. The LUT was not added. Choose the file again.';
 export const LUT_IMPORT_FAILED = 'The LUT could not be read. Your photo is unchanged. Check the file or choose another LUT.';
 export const LUT_IMPORT_UNAVAILABLE_TOOLTIP = 'Select a raster or adjustment layer to import a 3D LUT';
+
+export function lutImportFailedMessage(reason: string | null): string {
+  return reason ? `${reason} Your photo is unchanged.` : LUT_IMPORT_FAILED;
+}
 export const ADJUSTMENT_PICKER_ROUTE_LABEL = 'Adjustment layer';
 export const ADJUSTMENT_PICKER_NEW_LAYER_TEXT = 'New layer';
 

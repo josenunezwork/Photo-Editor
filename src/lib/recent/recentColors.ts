@@ -2,6 +2,32 @@ import { normalizeHexColor } from '@/lib/color/color';
 
 export const MAX_RECENT_COLORS = 12;
 
+export interface RecentColorBridge {
+  read: () => readonly string[];
+  publish: (hex: string) => void;
+}
+
+let recentColorBridge: RecentColorBridge | null = null;
+
+/** Connects picker popovers to the workspace slice without importing editorStore from UI primitives. */
+export function registerRecentColorBridge(bridge: RecentColorBridge | null): void {
+  recentColorBridge = bridge;
+}
+
+export function readBridgedRecentColors(): readonly string[] | null {
+  return recentColorBridge ? recentColorBridge.read() : null;
+}
+
+export function publishBridgedRecentColor(hex: string): boolean {
+  if (!recentColorBridge) return false;
+  try {
+    recentColorBridge.publish(hex);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export type RecentColorTarget = 'background' | 'foreground';
 
 export interface RecentColorsEmptyState {

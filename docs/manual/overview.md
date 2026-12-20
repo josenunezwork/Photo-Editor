@@ -38,10 +38,12 @@ analytics, and file handles all live in browser storage on this device and are n
 **Offline and installable.** The default build ships a web manifest and a service worker, so a
 supporting browser offers an **Install** action; installed, it launches in its own window and works
 with no network connection. The app shell and nearly every code and asset chunk are cached on first
-visit. Three on-demand payloads are deliberately fetched on first use rather than at install — the
-local segmentation model and its device-selected LiteRT runtime (~26 MB raw on first use, behind Local Region Treatment), Ask’s `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and any
-future RAW decoder. The worker caches each on that first load, so they keep working offline
-afterwards.
+visit. On-demand payloads are deliberately fetched only when needed rather than at install — the
+on-device segmentation model and its device-selected LiteRT runtime (~26 MB on first use of
+**Select ▸ Subject** or Marketplace cutouts), the optional 176 MB on-device object segmentation model
+(used by Looks that separate a product from its background, only after explicit download consent),
+Ask’s `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and any future RAW
+decoder. The worker caches each on that first load, so they keep working offline afterwards.
 
 **The network exceptions are explicit:**
 

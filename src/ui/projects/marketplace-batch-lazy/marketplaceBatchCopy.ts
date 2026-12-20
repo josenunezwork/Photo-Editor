@@ -22,11 +22,12 @@ export const COPY = {
   cutoutWorking: (name: string) => `Cutting out “${name}”…`,
   cutoutReady: 'Inspect this cutout before running. You can cancel if it misses the subject.',
   cutoutPreview: (name: string) => `Cutout source for “${name}”`,
-  cutoutDetails: `Uses the same on-device tool as ${arrowText('Select', 'Subject')}. The first use downloads about 26 MB. It works best on people. Check cutouts from dark or busy backgrounds.`,
+  cutoutDetails: `Uses the same on-device tool as ${arrowText('Select', 'Subject')} and on-device plain-background product cutout. The first use downloads about 26 MB. Inspect each cutout preview before running.`,
   cutoutFailed: 'The cutout could not be prepared. Try again or cancel and use a manually cut-out image.',
   folderFailed: 'The folder could not be read. Existing inputs remain available. Choose the folder again.',
   runFailed: 'Processing stopped. Your source files remain available. Try again.',
   imageFailed: 'This image could not be processed. The source is unchanged. Try again.',
+  imageEmptyMatte: 'No visible product was found in this cutout. Check the image’s transparency or cut it out in the editor, then run again.',
   cutoutEmpty: 'Could not find the subject on this photo.',
   cutoutNeedsCheck: 'This cutout needs a check. Select the subject before running.',
   cutoutMoreThanOneProduct: 'Needs a check: more than one product was found. Select the subject before running.',
@@ -65,3 +66,19 @@ export const COPY = {
   set: (n: number, preset: boolean, layout: boolean) => `${countNoun(n, 'outlier')}; preset identical: ${preset ? 'Yes' : 'No'}; layout identical: ${layout ? 'Yes' : 'No'}`,
   folderBound: (depth: number, files: number) => `Scans up to ${countNoun(depth, 'level')} and ${countNoun(files, 'file')}.`,
 };
+
+export type MarketplaceImageErrorCode = 'empty-matte' | 'encode-failed' | 'unknown';
+export const MARKETPLACE_EMPTY_MATTE_PREFIX = 'empty-matte:';
+export const MARKETPLACE_ENCODE_FAILED_PREFIX = 'encode-failed:';
+
+export function classifyMarketplaceImageError(error: string | null | undefined): MarketplaceImageErrorCode {
+  if (!error) return 'unknown';
+  if (error.startsWith(MARKETPLACE_EMPTY_MATTE_PREFIX)) return 'empty-matte';
+  if (error.startsWith(MARKETPLACE_ENCODE_FAILED_PREFIX)) return 'encode-failed';
+  return 'unknown';
+}
+
+export function marketplaceImageErrorCopy(error: string | null | undefined): string {
+  if (classifyMarketplaceImageError(error) === 'empty-matte') return COPY.imageEmptyMatte;
+  return COPY.imageFailed;
+}

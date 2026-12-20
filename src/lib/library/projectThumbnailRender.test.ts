@@ -7,8 +7,9 @@ import { iccProfileForNclx } from '@/lib/image/nclxColorProfile';
 import { decodeTiff } from '@/lib/image/tiffDecoder';
 import { createSrgbConverter, resolveTiffProfile } from '@/lib/image/tiffIcc';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
+import { ArchiveLimitError, MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { createOpenRasterArchive } from '@/lib/project/openRaster';
-import { createPhotoshopDocument } from '@/lib/project/photoshop';
+import { createPhotoshopDocument, MAX_PHOTOSHOP_FILE_BYTES, PhotoshopLimitError } from '@/lib/project/photoshop';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { renderProjectThumbnail } from './projectThumbnailRender';
@@ -403,5 +404,66 @@ describe('worker thumbnail rendering', () => {
     const xmpResult = await renderProjectThumbnail({ source: { kind: 'file', file: xmpJpeg, width: 4000, height: 6000 }, edge: 300 });
     expect(xmpResult?.renderedEdge).toBe(300);
     expect(surface.drawImage).toHaveBeenCalled();
+  });
+
+  it('uses readPhotoshopHandleSummary for multi-layer PSDs and guards oversized PSD/PSB/ORA files before arrayBuffer()', async () => {
+    const surface = surfaces(() => 'bounded');
+    const bottom = createRasterLayer({ name: 'Bottom', width: 64, height: 32 });
+    const top = createRasterLayer({ name: 'Top', width: 64, height: 32, visible: false });
+    const doc = createDocument({ name: 'Multi', width: 64, height: 32, layers: [bottom, top], activeLayerId: top.id });
+    const bottomPixels = { width: 64, height: 32, data: syntheticRgba(64, 32) };
+    const topPixels = { width: 64, height: 32, data: new Uint8Array(64 * 32 * 4).fill(99) };
+    const mergedPixels = { width: 64, height: 32, data: syntheticRgba(64, 32) };
+    const psd = createPhotoshopDocument({
+      document: doc,
+      readLayerPixels: (layer) => (layer.id === top.id ? topPixels : bottomPixels),
+      readMergedPixels: () => mergedPixels,
+    });
+    const psdFile = new File([psd.data as Uint8Array<ArrayBuffer>], 'multi-layer.psd');
+
+    const photoshop = await import('@/lib/project/photoshop');
+    const summarySpy = vi.spyOn(photoshop, 'readPhotoshopHandleSummary');
+    const bufferSpy = vi.spyOn(photoshop, 'parsePhotoshopBuffer');
+    const fileSpy = vi.spyOn(photoshop, 'parsePhotoshopFile');
+
+    const result = await renderProjectThumbnail({ source: { kind: 'file', file: psdFile, width: 64, height: 32 }, edge: 32 });
+    expect(summarySpy).toHaveBeenCalledOnce();
+    expect(bufferSpy).not.toHaveBeenCalled();
+    expect(fileSpy).not.toHaveBeenCalled();
+    const expected = downsamplePixelBuffer(mergedPixels, 32);
+    expect(result?.renderedEdge).toBe(32);
+    expect(new Uint8Array((surface.putImageData.mock.calls[0]?.[0] as { data: Uint8ClampedArray }).data)).toEqual(expected.data);
+
+    // Oversized >512 MB PSD, PSB, and ORA files fail safely before arrayBuffer() runs.
+    const makeOversized = (name: string, size: number) => {
+      const arrayBuffer = vi.fn(async () => { throw new Error(`arrayBuffer should not run for ${name}`); });
+      return {
+        arrayBuffer,
+        file: {
+          name,
+          size,
+          type: '',
+          arrayBuffer,
+          slice: () => ({ arrayBuffer: async () => new ArrayBuffer(0) }),
+        } as unknown as File,
+      };
+    };
+
+    for (const name of ['huge.psd', 'huge.psb']) {
+      const oversized = makeOversized(name, MAX_PHOTOSHOP_FILE_BYTES + 1);
+      await expect(
+        renderProjectThumbnail({ source: { kind: 'file', file: oversized.file, width: 64, height: 32 }, edge: 32 }),
+      ).rejects.toThrow(PhotoshopLimitError);
+      expect(oversized.arrayBuffer).not.toHaveBeenCalled();
+    }
+
+    const openRaster = await import('@/lib/project/openRaster');
+    const oraFileSpy = vi.spyOn(openRaster, 'parseOpenRasterFile');
+    const oversizedOra = makeOversized('huge.ora', MAX_ARCHIVE_COMPRESSED_BYTES + 1);
+    await expect(
+      renderProjectThumbnail({ source: { kind: 'file', file: oversizedOra.file, width: 64, height: 32 }, edge: 32 }),
+    ).rejects.toThrow(ArchiveLimitError);
+    expect(oraFileSpy).toHaveBeenCalledOnce();
+    expect(oversizedOra.arrayBuffer).not.toHaveBeenCalled();
   });
 });

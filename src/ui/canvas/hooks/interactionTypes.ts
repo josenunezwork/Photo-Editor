@@ -72,6 +72,8 @@ export interface HealSession {
   tiles: HealStrokeTiles;
   /** Layer pixels read so far in this gesture, kept in step with every checked dab upload. */
   pixels: HealStrokePixels;
+  /** Document-composite pixels cached for `Sample: Merged` so consecutive dabs reuse composite tiles. */
+  mergedPixels?: HealStrokePixels;
   origin: LocalPoint;
   source: LocalPoint | null;
   options: ToolOptionsState;

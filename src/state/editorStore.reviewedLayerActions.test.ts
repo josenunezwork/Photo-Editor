@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { detachLayerStylePreset } from '@/lib/layer/layerStylePresetCapture';
 import type { LayerStyleSelectionRequest } from '@/state/slices/layerStyleSelectionSlice';
 
@@ -73,6 +74,32 @@ describe('native reviewed selected-layer actions', () => {
     expect(after.layers.slice(0, 2).map(layer => layer.offset)).toEqual([{ x: 30, y: 3 }, { x: 30, y: 4 }]);
     expect(after.layers[2]).toBe(before.layers[2]);
     expectRoundTrip(before);
+  });
+
+  it('aligns rotated and perspective children inside a group by visible bounds in one reversible command', () => {
+    const group = createGroupLayer({ id: 'Group', name: 'Group', width: 200, height: 150 });
+    const rotated = createRasterLayer({ id: 'First', name: 'First', parentId: group.id, width: 40, height: 20, offset: { x: 10, y: 12 }, rotation: Math.PI / 4 });
+    const quad = {
+      ...createRasterLayer({ id: 'Second', name: 'Second', parentId: group.id, width: 40, height: 20, offset: { x: 0, y: 0 } }),
+      quad: { corners: [{ x: 30, y: 20 }, { x: 80, y: 15 }, { x: 75, y: 60 }, { x: 25, y: 55 }] as const },
+    };
+    useEditorStore.getState().setDocument(createDocument({ name: 'Transformed group', width: 200, height: 150, layers: [group, rotated, quad], activeLayerId: 'Second' }));
+    useEditorStore.getState().setLayerSelection(['First', 'Second'], 'Second');
+    const before = useEditorStore.getState().document!;
+
+    useEditorStore.getState().alignLayerSelection({ expectedDocument: before, memberIds: ['First', 'Second'], kind: 'right', target: 'canvas' });
+    const after = useEditorStore.getState().document!;
+    for (const id of ['First', 'Second']) {
+      const bounds = layerDocumentBounds(after.layers.find((layer) => layer.id === id)!);
+      expect(bounds.x + bounds.w).toBeCloseTo(200, 9);
+    }
+    expectRoundTrip(before);
+
+    // Repeating the same alignment is a complete no-op with no extra History entry.
+    const aligned = useEditorStore.getState();
+    aligned.alignLayerSelection({ expectedDocument: aligned.document!, memberIds: ['First', 'Second'], kind: 'right', target: 'canvas' });
+    expect(useEditorStore.getState().document).toBe(aligned.document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
   it('refuses the entire alignment when one selected member is locked', () => {

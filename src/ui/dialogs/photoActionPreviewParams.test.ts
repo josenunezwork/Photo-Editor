@@ -30,24 +30,33 @@ describe('scalePhotoActionPreviewParams', () => {
       256,
     );
     expect(draft).toEqual({ radius: 1, tensorRadius: 1, anisotropy: 2.5 });
+
+    // lowPolyImage triangulates at workingEdge = 1600, so 640 px is 0.4x of 1600.
+    const lowPolyRefined = scalePhotoActionPreviewParams(
+      'lowPolyImage',
+      { cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 7 },
+      6000,
+      640,
+    );
+    expect(lowPolyRefined).toEqual({ cellSize: 16, jitter: 0.5, edgePoints: 1, seed: 7 });
   });
 
   it('scales uncapped spatial parameters against the full source long edge and clamps to safe floors', () => {
     const refined = scalePhotoActionPreviewParams(
-      'lowPolyImage',
-      { cellSize: 60, jitter: 0.5, edgePoints: 1, seed: 7 },
+      'halftoneImage',
+      { cellSize: 30 },
       6000,
       600,
     );
-    expect(refined).toEqual({ cellSize: 6, jitter: 0.5, edgePoints: 1, seed: 7 });
+    expect(refined).toEqual({ cellSize: 3 });
 
     const draft = scalePhotoActionPreviewParams(
-      'lowPolyImage',
-      { cellSize: 20, jitter: 0.5, edgePoints: 1, seed: 7 },
+      'halftoneImage',
+      { cellSize: 6 },
       6000,
       256,
     );
-    expect(draft.cellSize).toBe(4);
+    expect(draft.cellSize).toBe(2);
   });
 
   it('keeps parameters unscaled when the preview already covers the effective working resolution', () => {

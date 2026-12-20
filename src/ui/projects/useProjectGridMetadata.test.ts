@@ -70,4 +70,26 @@ describe('direct grid review keys', () => {
     act(() => useLibraryStore.setState({ projects: [{ id: 'a', name: 'A', createdAt: 1, updatedAt: 2, documents: [] }] }));
     expect(hook.result.current.status).toBeNull();
   });
+  it('clears rating and flag with null and confirms undefined document fields as cleared', async () => {
+    const finish = vi.fn();
+    const doc = { id: 'photo', title: 'Photo', width: 8, height: 8, layerCount: 1,
+      addedAt: 1, thumbnail: null, source: { kind: 'placeholder' as const, reason: 'remote-pending' as const } };
+    const cleared: LibraryProject = { id: 'a', name: 'A', createdAt: 1, updatedAt: 2, documents: [doc] };
+    const rate = vi.fn(async () => ({ status: 'changed' as const, project: cleared }));
+    const flag = vi.fn(async () => ({ status: 'changed' as const, project: cleared }));
+    useLibraryStore.setState({ projects: [cleared], setDocumentRating: rate, setDocumentFlag: flag });
+    const hook = renderHook(() => useProjectGridMetadata('a', () => ({ current: () => true, finish })));
+    act(() => hook.result.current.rate('photo', null));
+    await waitFor(() => {
+      expect(hook.result.current.status).toEqual({ error: false, message: COPY.metadataSaved });
+      expect(finish).toHaveBeenCalledTimes(1);
+    });
+    expect(rate).toHaveBeenCalledWith('a', 'photo', null);
+    act(() => hook.result.current.flag('photo', null));
+    await waitFor(() => {
+      expect(flag).toHaveBeenCalledWith('a', 'photo', null);
+      expect(hook.result.current.status).toEqual({ error: false, message: COPY.metadataSaved });
+      expect(finish).toHaveBeenCalledTimes(2);
+    });
+  });
 });

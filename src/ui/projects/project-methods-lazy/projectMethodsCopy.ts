@@ -458,6 +458,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     `Canvas scaling · up to ${scale} for ${dimensionText(width, height)}`,
   resultDraft: 'Draft',
   needCheckGroupHeading: (title: string, count: number) => `${title} (${count})`,
+  retryGroupSameLook: (count: number) => count === 1 ? 'Apply Look Again' : `Apply Look Again to ${count} Photos…`,
   tryGroupAgain: (count: number) => `Try These ${count} Again with Other Settings…`,
   selectGroupInProject: (count: number) => count === 1 ? 'Select This Photo in the Project' : `Select These ${count} in the Project`,
   tryGroupTooFew: 'Trying other settings needs at least 3 photos. Select in the project or open in the editor instead.',

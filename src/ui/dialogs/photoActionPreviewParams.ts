@@ -34,6 +34,7 @@ const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Ob
     params: [{ name: 'regionSize', integer: true, min: 4, max: 64 }],
   },
   lowPolyImage: {
+    workingEdge: 1600,
     params: [{ name: 'cellSize', integer: true, min: 4, max: 120 }],
   },
   inkSketch: {

@@ -24,7 +24,7 @@ export function layerAlignmentBounds(document: Document, target: LayerAlignTarge
     && bounds.w > 0 && bounds.h > 0 ? bounds : null;
 }
 
-/** Alignment follows stored-box geometry and translates quads through layerMovedToOffset. */
+/** Alignment follows visible document bounds and translates quads through layerMovedToOffset. */
 export function layerAlignmentBlock(layer: Layer, byId: ReadonlyMap<string, Layer>): LayerAlignmentBlock | null {
   if (layer.type === 'group') return 'group';
   if (layer.type !== 'raster') return 'adjustment';

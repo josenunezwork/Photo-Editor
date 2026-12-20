@@ -208,15 +208,21 @@ describe('HEIC colour for callers outside the open path', () => {
       seen.push(new Uint8Array(await source.arrayBuffer()));
       return { close: () => undefined };
     });
-    vi.doMock('@/engine/readExportBitmapPixels', () => ({ readExportBitmapPixels: () => converted }));
+    const readSrgbSpy = vi.fn(() => converted);
+    const readRawSpy = vi.fn();
+    vi.doMock('./readSrgbExportBitmapPixels', () => ({ readSrgbExportBitmapPixels: readSrgbSpy }));
+    vi.doMock('@/engine/readExportBitmapPixels', () => ({ readExportBitmapPixels: readRawSpy }));
     try {
       const { decodeForeignImageToSrgbPixels } = await import('./foreignImageDecode');
       for (const bytes of [fixture('heic-display-p3.heic'), heicWithNclx(12, 13)]) {
         expect(await decodeForeignImageToSrgbPixels(new File([bytes as Uint8Array<ArrayBuffer>], 'a.heic'))).toBe(converted);
       }
+      expect(readSrgbSpy).toHaveBeenCalledTimes(2);
+      expect(readRawSpy).not.toHaveBeenCalled();
       expect(seen.map(png => extractColorProfileFromBytes(png).summary.name)).toEqual(['Display P3', 'Display P3']);
     } finally {
       setIccTransformWasmSourceForTests(null);
+      vi.doUnmock('./readSrgbExportBitmapPixels');
       vi.doUnmock('@/engine/readExportBitmapPixels');
       vi.unstubAllGlobals();
     }

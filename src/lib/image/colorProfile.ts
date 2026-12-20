@@ -1,6 +1,7 @@
 import { concatenateBytes as concatBytes } from '@/lib/bytes';
 import { unzlibSync } from 'fflate';
 import { MAX_EMBEDDED_ICC_PROFILE_BYTES, SRGB_PROFILE, UNMANAGED_PROFILE, type ColorProfileSummary, type ExtractedColorProfile, type ImageContainer } from './documentColorSettings';
+import { extractIsobmffColorProfile, isAvifContainer } from './isobmffColorProfile';
 import { resolveTiffProfile, tiffProfileChannels } from './tiffIcc';
 export * from './documentColorSettings';
 
@@ -36,12 +37,22 @@ export function extractColorProfileFromBytes(bytes: Uint8Array): ExtractedColorP
   if (container === 'unknown') {
     const tiffProfile = extractTiffProfile(bytes);
     if (tiffProfile) return { container, ...tiffProfile };
+    const avifProfile = extractAvifProfile(bytes);
+    if (avifProfile) return { container, ...avifProfile };
   }
 
   return { container, data: null, summary: { ...UNMANAGED_PROFILE } };
 }
 
-const TIFF_PROFILE_NOT_APPLIED = 'Embedded profile not applied (treated as sRGB)';
+export const TIFF_PROFILE_NOT_APPLIED = 'Embedded profile not applied (treated as sRGB)';
+
+/** An AVIF whose ISO-BMFF `colr` box declares an embedded ICC (`prof`/`rICC`) or wide-gamut SDR `nclx` profile. */
+function extractAvifProfile(bytes: Uint8Array): { data: Uint8Array; summary: ColorProfileSummary } | null {
+  if (!isAvifContainer(bytes)) return null;
+  const data = extractIsobmffColorProfile(bytes, MAX_EMBEDDED_ICC_PROFILE_BYTES);
+  if (!data) return null;
+  return { data, summary: summarizeIccProfile(data) };
+}
 
 /**
  * A TIFF whose first image directory carries an ICC profile (tag 34675). The decision is the TIFF
@@ -256,7 +267,7 @@ function extractWebpProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb
   return null;
 }
 
-function summarizeIccProfile(bytes: Uint8Array, containerName?: string): ColorProfileSummary {
+export function summarizeIccProfile(bytes: Uint8Array, containerName?: string): ColorProfileSummary {
   const validHeader = bytes.length >= 128 && ascii(bytes, 36, 4) === 'acsp';
   const major = validHeader ? bytes[8] ?? 0 : 0;
   const minorBugfix = validHeader ? bytes[9] ?? 0 : 0;

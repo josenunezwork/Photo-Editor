@@ -158,3 +158,121 @@ describe('warmed export preview worker lifecycle', () => {
     expect(idleWorker.terminate).toHaveBeenCalledOnce();
   });
 });
+
+describe('exact straight-alpha PNG worker encoding', () => {
+  it('routes encodeExactPngInWorker and encodeExactPngsInWorker through exportEncodePool with exactPng: true and zero buffer transfers', async () => {
+    const { encodeRgba8Png } = await import('./pngWriter');
+    const requests: Array<{ request: { id: number; exactPng?: boolean; pixels?: { width: number; height: number; data: Uint8Array }; options: { format: string } }; transfer?: Transferable[] }> = [];
+    class ExactFakeWorker {
+      static instances: ExactFakeWorker[] = [];
+      onmessage: ((event: { data: { id: number; blob: Blob } }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage = vi.fn((request: { id: number; exactPng?: boolean; pixels?: { width: number; height: number; data: Uint8Array }; options: { format: string } }, transfer?: Transferable[]) => {
+        requests.push({ request, transfer });
+        const bytes = encodeRgba8Png(request.pixels!);
+        queueMicrotask(() => this.onmessage?.({ data: { id: request.id, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' }) } }));
+      });
+      constructor() { ExactFakeWorker.instances.push(this); }
+    }
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal('Worker', ExactFakeWorker);
+
+    const { encodeExactPngInWorker, encodeExactPngsInWorker, exportEncodePool } = await import('./encoderWorker');
+    try {
+      const lowAlpha = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 1, 15, 240, 88, 3]) };
+      const second = { width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) };
+
+      const single = await encodeExactPngInWorker(lowAlpha);
+      expect(single).toEqual(encodeRgba8Png(lowAlpha));
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.request).toMatchObject({ exactPng: true, options: { format: 'png' } });
+      expect(requests[0]!.transfer).toEqual([]);
+      expect(lowAlpha.data.byteLength).toBe(8);
+
+      // Parallel batch dispatches across separate pool workers concurrently without transferring buffers.
+      const batch = await encodeExactPngsInWorker([lowAlpha, second]);
+      expect(ExactFakeWorker.instances.length).toBeGreaterThanOrEqual(2);
+      expect(batch).toEqual([encodeRgba8Png(lowAlpha), encodeRgba8Png(second)]);
+      expect(requests[1]!.request.exactPng).toBe(true);
+      expect(requests[2]!.request.exactPng).toBe(true);
+      expect(requests[1]!.transfer).toEqual([]);
+      expect(requests[2]!.transfer).toEqual([]);
+    } finally {
+      exportEncodePool().dispose();
+    }
+  });
+
+  it('cancels in-flight sibling workers when one job fails and encodes the batch inline instead', async () => {
+    class FailingPairWorker {
+      static instances: FailingPairWorker[] = [];
+      onmessage: ((event: { data: { id: number; error?: string; blob?: Blob } }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage = vi.fn((request: { id: number }) => {
+        if (FailingPairWorker.instances[0] === this) {
+          queueMicrotask(() => this.onmessage?.({ data: { id: request.id, error: 'encode failed' } }));
+        }
+      });
+      constructor() { FailingPairWorker.instances.push(this); }
+    }
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal('Worker', FailingPairWorker);
+
+    const { encodeExactPngInWorker, encodeExactPngsInWorker, exportEncodePool } = await import('./encoderWorker');
+    try {
+      const a = { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) };
+      const b = { width: 1, height: 1, data: new Uint8Array([4, 5, 6, 255]) };
+      const { encodeRgba8Png } = await import('./pngWriter');
+      await expect(encodeExactPngsInWorker([a, b])).resolves.toEqual([encodeRgba8Png(a), encodeRgba8Png(b)]);
+      await expect(encodeExactPngInWorker(a)).resolves.toEqual(encodeRgba8Png(a));
+      expect(FailingPairWorker.instances).toHaveLength(2);
+      expect(FailingPairWorker.instances[1]!.terminate).toHaveBeenCalledOnce();
+    } finally {
+      exportEncodePool().dispose();
+    }
+  });
+
+  it('falls back inline to encodeRgba8Png when Worker is absent and matches bit-for-bit including low-alpha straight RGB', async () => {
+    vi.stubGlobal('Worker', undefined);
+    const { encodeRgba8Png } = await import('./pngWriter');
+    const { encodeExactPngInWorker, encodeExactPngsInWorker } = await import('./encoderWorker');
+
+    const lowAlpha = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 1, 9, 180, 250, 2]) };
+    const opaque = { width: 1, height: 2, data: new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255]) };
+
+    expect(await encodeExactPngInWorker(lowAlpha)).toEqual(encodeRgba8Png(lowAlpha));
+    expect(await encodeExactPngsInWorker([lowAlpha, opaque])).toEqual([
+      encodeRgba8Png(lowAlpha),
+      encodeRgba8Png(opaque),
+    ]);
+  });
+
+  it('executes exportEncode.worker.ts exactPng branch and produces bytes bit-identical to encodeRgba8Png', async () => {
+    const { encodeRgba8Png } = await import('./pngWriter');
+    const posted: Array<{ id: number; blob?: Blob; error?: string }> = [];
+    const originalOnMessage = (globalThis as { onmessage?: unknown }).onmessage;
+    const originalPostMessage = (globalThis as { postMessage?: unknown }).postMessage;
+    vi.stubGlobal('self', { name: 'export' });
+    (globalThis as { postMessage?: (msg: { id: number; blob?: Blob; error?: string }) => void }).postMessage = (msg) => { posted.push(msg); };
+    try {
+      vi.resetModules();
+      await import('./exportEncode.worker');
+      const onmessage = (globalThis as { onmessage: (ev: MessageEvent) => void }).onmessage;
+      const lowAlpha = { width: 2, height: 1, data: new Uint8Array([200, 100, 37, 1, 77, 88, 99, 128]) };
+
+      onmessage({ data: { id: 1, pixels: lowAlpha, options: { format: 'png' }, exactPng: true } } as MessageEvent);
+      await vi.waitFor(() => { expect(posted).toHaveLength(1); });
+      expect(posted[0]!.error).toBeUndefined();
+      const workerBytes = new Uint8Array(await posted[0]!.blob!.arrayBuffer());
+      expect(workerBytes).toEqual(encodeRgba8Png(lowAlpha));
+
+      onmessage({ data: { id: 2, options: { format: 'png' }, exactPng: true } } as MessageEvent);
+      await vi.waitFor(() => { expect(posted).toHaveLength(2); });
+      expect(posted[1]!.error).toBe('There are no pixels to export.');
+    } finally {
+      (globalThis as { onmessage?: unknown }).onmessage = originalOnMessage;
+      (globalThis as { postMessage?: unknown }).postMessage = originalPostMessage;
+    }
+  });
+});

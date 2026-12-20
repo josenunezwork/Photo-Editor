@@ -717,6 +717,14 @@ describe('ToolOptionsBar branch routing', () => {
     expect(screen.queryByRole('slider', { name: 'Brush size' })).toBeNull();
   });
 
+  it('marks the ready options bar region for canvas Space-pan handoff', () => {
+    renderReadyBar('brush');
+
+    const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') });
+    expect(region.getAttribute('data-document-state')).toBe('ready');
+    expect(region.getAttribute('data-tool-options-bar')).toBe('true');
+  });
+
   it('routes every registered tool to its own controls without leaking a neighboring branch', () => {
     renderReadyBar('move');
 

@@ -75,6 +75,24 @@ const SETTINGS_RETRYABLE_GROUPS = new Set<ProjectMethodNeedCheckGroupKind>([
   'other-check',
 ]);
 
+/** Groups whose hold reason is transient, storage-limited, unfinished, or source-edited, so re-running the same Look can resolve them. */
+export const SAME_LOOK_RETRYABLE_GROUPS: ReadonlySet<ProjectMethodNeedCheckGroupKind> = new Set<ProjectMethodNeedCheckGroupKind>([
+  'source-unreadable',
+  'storage-full',
+  'not-processed',
+  'uncertain',
+  'source-changed',
+]);
+
+/** Eligible photo IDs (unique, in group order) that can be re-run with the same saved Look from Review. */
+export function sameLookRetryIds(
+  group: Pick<ProjectMethodNeedCheckGroup, 'kind' | 'rows'>,
+  eligiblePhotoIds: ReadonlySet<string>,
+): readonly string[] {
+  if (!SAME_LOOK_RETRYABLE_GROUPS.has(group.kind)) return [];
+  return [...new Set(group.rows.map(row => row.documentRefId).filter(id => eligiblePhotoIds.has(id)))];
+}
+
 type RedundantGroupCardReasons = Readonly<Record<ProjectMethodNeedCheckGroupKind, ReadonlySet<string>>>;
 
 let cachedRedundantGroupCardReasons: RedundantGroupCardReasons | null = null;

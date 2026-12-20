@@ -1438,11 +1438,11 @@ describe('status-bar field density', () => {
   });
 
   // The selection label grew a word when the percentage was named for what it
-  // measures. It is gated at 1536 px into a 220 px truncating cell, so a longer
-  // string truncates into its own tooltip rather than crowding a neighbour --
-  // but only while this gate is where it is.
+  // measures. It is gated at 1440 px into a 180 px truncating cell (only when
+  // a selection exists), so a longer string truncates into its own tooltip
+  // rather than crowding a neighbour.
   it('keeps the selection field gated where a longer label cannot crowd a neighbour', () => {
-    expect(statusBarFieldMeta('selection')).toMatchObject({ minWidth: 1536, rank: 7 });
+    expect(statusBarFieldMeta('selection')).toMatchObject({ minWidth: 1440, rank: 6 });
   });
 
   it('never asks a more important field for a wider window', () => {
@@ -1486,10 +1486,15 @@ describe('status-bar field density', () => {
     }
   });
 
-  it('shows the document size from 1280 and the pipeline and target only from 1536', () => {
-    expect(statusBarFieldMeta('document-size').minWidth).toBe(1280);
-    expect(statusBarFieldMeta('color-pipeline').minWidth).toBe(1536);
-    expect(statusBarFieldMeta('target').minWidth).toBe(1536);
+  it('shows document size from 1280, active-work fields from 1440, and pipeline/DPI/paint from 1536', () => {
+    expect(statusBarFieldMeta('document-size')).toMatchObject({ minWidth: 1280, rank: 4 });
+    expect(statusBarFieldMeta('target')).toMatchObject({ minWidth: 1440, rank: 5 });
+    expect(statusBarFieldMeta('selection')).toMatchObject({ minWidth: 1440, rank: 6 });
+    expect(statusBarFieldMeta('picker')).toMatchObject({ minWidth: 1440, rank: 7 });
+    expect(statusBarFieldMeta('cursor')).toMatchObject({ minWidth: 1440, rank: 8 });
+    expect(statusBarFieldMeta('color-pipeline')).toMatchObject({ minWidth: 1536, rank: 9 });
+    expect(statusBarFieldMeta('document-dpi')).toMatchObject({ minWidth: 1536, rank: 10 });
+    expect(statusBarFieldMeta('paint')).toMatchObject({ minWidth: 1536, rank: 11 });
   });
 
   it('keeps the layer readout ahead of the Hint', () => {
@@ -1503,15 +1508,11 @@ describe('status-bar field density', () => {
     expect(ids).not.toContain('tool');
   });
 
-  it('demotes the cursor and geometry readouts furthest', () => {
-    const lastTwo = [...ids]
-      .sort((a, b) => statusBarFieldMeta(b).rank - statusBarFieldMeta(a).rank)
-      .slice(0, 2)
-      .sort();
+  it('demotes the geometry readout furthest', () => {
+    const last = [...ids].sort((a, b) => statusBarFieldMeta(b).rank - statusBarFieldMeta(a).rank)[0];
     const widest = Math.max(...ids.map((id) => statusBarFieldMeta(id).minWidth));
 
-    expect(lastTwo).toEqual(['cursor', 'geometry']);
-    expect(statusBarFieldMeta('cursor').minWidth).toBe(widest);
+    expect(last).toBe('geometry');
     expect(statusBarFieldMeta('geometry').minWidth).toBe(widest);
   });
 

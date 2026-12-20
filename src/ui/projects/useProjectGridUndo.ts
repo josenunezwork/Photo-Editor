@@ -10,11 +10,14 @@ interface Ports {
   covered: boolean;
   isCurrentView: () => boolean;
   undoNewest: () => void;
+  onSelectAllShown?: () => void;
 }
 
 /** Selection checkboxes are inputs too, but hold no text to undo. */
 function ownsTextUndo(target: EventTarget | null): boolean {
-  return isTextEntryTarget(target) && !(target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio'));
+  return (isTextEntryTarget(target) && !(target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio')))
+    || (typeof Element !== 'undefined' && target instanceof Element
+      && target.closest('[role="textbox"], [contenteditable]:not([contenteditable="false"])') !== null);
 }
 
 function overlayOpen(): boolean {
@@ -25,16 +28,24 @@ function overlayOpen(): boolean {
   ) !== null;
 }
 
-/** Cmd+Z for the whole project page: one listener, so it works from a photo, a star in the details panel or the selection bar alike. */
+/** Cmd+Z and Cmd+A for the whole project page: one listener, so they work from a photo, a star in the details panel or the selection bar alike. */
 export function useProjectGridUndo(bindings: Ports): void {
   const ports = useRef(bindings);
   ports.current = bindings;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && (key !== 'a' || !ports.current.onSelectAllShown)) return;
       // Ask beside the project owns its own keys, its buttons included.
       if (ownsTextUndo(event.target) || isAutomationWorkspaceTarget(event.target) || overlayOpen() || !ports.current.isCurrentView()) return;
+      if (key === 'a') {
+        if (ports.current.covered) return;
+        event.preventDefault();
+        ports.current.onSelectAllShown?.();
+        return;
+      }
       event.preventDefault();
       if (!ports.current.covered) ports.current.undoNewest();
     };

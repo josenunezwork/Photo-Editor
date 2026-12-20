@@ -11,7 +11,7 @@ const notificationCenter = readFileSync(new URL('./overlay/NotificationCenter.ts
 describe('Content-Aware Scale cancellation accessibility contract', () => {
   it('keeps its control outside the atomic status and exposes the named Escape shortcut', () => {
     expect(canvasView).toContain('<span aria-atomic="true" aria-live="polite" className="sr-only" role="status">');
-    expect(canvasView).toContain('aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? \'Escape\' : undefined}');
+    expect(canvasView).toContain('aria-keyshortcuts="Escape"');
     expect(canvasView).toContain('aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}');
     expect(canvasView).toContain('focus-ring mo-press pointer-events-auto h-8 rounded');
     // The busy mark is decorative (aria-hidden) and stills itself under reduced motion on its own.
@@ -27,6 +27,8 @@ describe('Content-Aware Scale cancellation accessibility contract', () => {
     expect(canvasView).toContain('target.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)');
     expect(canvasView).toContain('[data-notification-center-open="true"]');
     expect(canvasView).toContain('event.stopImmediatePropagation();');
+    expect(canvasView).toContain('const busyWork = cancellableBusyWorkRef.current;');
+    expect(canvasView).toContain('busyWork?.cancel();');
     expect(canvasView).toContain("globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true })");
     expect(notificationCenter).toContain('data-notification-center-open="true"');
   });

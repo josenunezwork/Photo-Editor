@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ACCENT_PRESETS,
@@ -6,6 +6,7 @@ import {
   DEFAULT_APPEARANCE,
   GRAPHITE_ACCENT,
   accentVarsFor,
+  applyAppearance,
   isThemeMode,
   loadAppearance,
   normalizeAccent,
@@ -13,6 +14,11 @@ import {
   resolveThemeMode,
   saveAppearance,
 } from './appearance';
+
+afterEach(() => {
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
 
 describe('normalizeAppearance', () => {
   it('follows the system for a new or invalid preference', () => {
@@ -32,16 +38,26 @@ describe('normalizeAppearance', () => {
     expect(normalizeAppearance({ theme: 'sepia', accent: '#abc' })).toEqual({ theme: 'system', accent: '#aabbcc' });
   });
 
-  it('keeps graphite and loads the retired blue default as graphite', () => {
+  it('keeps graphite, migrates unversioned retired blue, and keeps explicit #0a84ff', () => {
     expect(DEFAULT_ACCENT).toBe(GRAPHITE_ACCENT);
     expect(normalizeAppearance({ theme: 'dark', accent: 'graphite' }).accent).toBe(GRAPHITE_ACCENT);
     expect(normalizeAppearance({ theme: 'dark', accent: '#0A84FF' }).accent).toBe(GRAPHITE_ACCENT);
+    expect(normalizeAppearance({ version: 1, theme: 'dark', accent: '#0A84FF' }).accent).toBe(GRAPHITE_ACCENT);
+    expect(normalizeAppearance({ version: '2', theme: 'dark', accent: '#0A84FF' }).accent).toBe(GRAPHITE_ACCENT);
+    expect(normalizeAppearance({ version: 2, theme: 'dark', accent: '#0A84FF' }).accent).toBe('#0a84ff');
+    expect(normalizeAppearance({ version: 3, theme: 'dark', accent: '#0a84ff' }).accent).toBe('#0a84ff');
+    expect(normalizeAccent('#0a84ff')).toBe('#0a84ff');
+    expect(normalizeAccent('#0A84FF')).toBe('#0a84ff');
     expect(normalizeAccent('#10b981')).toBe('#10b981');
     expect(normalizeAccent('blue')).toBeNull();
   });
 
   it('falls back the accent when it is not a valid hex', () => {
     expect(normalizeAppearance({ theme: 'light', accent: 'rebeccapurple' })).toEqual({ theme: 'light', accent: DEFAULT_ACCENT });
+    expect(normalizeAppearance({ version: 2, theme: 'light', accent: 'unknown-token' })).toEqual({ theme: 'light', accent: DEFAULT_ACCENT });
+    expect(normalizeAppearance({ version: 2, theme: 'dark', accent: '' })).toEqual({ theme: 'dark', accent: DEFAULT_ACCENT });
+    expect(normalizeAppearance({ version: 2, theme: 'dark', accent: 42 })).toEqual({ theme: 'dark', accent: DEFAULT_ACCENT });
+    expect(normalizeAppearance({ version: 2, theme: 'dark', accent: '#0a84ffff' })).toEqual({ theme: 'dark', accent: DEFAULT_ACCENT });
   });
 });
 
@@ -93,9 +109,53 @@ describe('accentVarsFor', () => {
 });
 
 describe('persistence', () => {
-  it('round-trips through storage', () => {
+  it('round-trips through storage, including explicit #0a84ff', () => {
     saveAppearance({ theme: 'light', accent: '#10b981' });
     expect(loadAppearance()).toEqual({ theme: 'light', accent: '#10b981' });
+
+    saveAppearance({ theme: 'dark', accent: '#0a84ff' });
+    expect(loadAppearance()).toEqual({ theme: 'dark', accent: '#0a84ff' });
+  });
+
+  it('keeps loading unversioned legacy saves unchanged', () => {
+    localStorage.setItem('gimpshop:appearance', JSON.stringify({ theme: 'dark', accent: '#0A84FF' }));
+    expect(loadAppearance()).toEqual({ theme: 'dark', accent: GRAPHITE_ACCENT });
+
+    localStorage.setItem('gimpshop:appearance', JSON.stringify({ theme: 'light', accent: '#10b981' }));
+    expect(loadAppearance()).toEqual({ theme: 'light', accent: '#10b981' });
+
+    localStorage.setItem('gimpshop:appearance', JSON.stringify({ theme: 'system', accent: 'graphite' }));
+    expect(loadAppearance()).toEqual({ theme: 'system', accent: GRAPHITE_ACCENT });
+
+    localStorage.setItem('gimpshop:appearance', JSON.stringify({ theme: 'dark', accent: '#abc' }));
+    expect(loadAppearance()).toEqual({ theme: 'dark', accent: '#aabbcc' });
+
+    localStorage.setItem('gimpshop:appearance', JSON.stringify({ theme: 'light', accent: 'unknown-accent' }));
+    expect(loadAppearance()).toEqual({ theme: 'light', accent: GRAPHITE_ACCENT });
+  });
+
+  it('applies an explicit #0a84ff accent instead of clearing it to graphite', () => {
+    const props = new Map<string, string>();
+    vi.stubGlobal('document', {
+      documentElement: {
+        dataset: {} as Record<string, string>,
+        style: {
+          colorScheme: '',
+          setProperty: (name: string, value: string) => { props.set(name, value); },
+          removeProperty: (name: string) => { props.delete(name); },
+        },
+      },
+      querySelector: () => null,
+    });
+
+    applyAppearance({ theme: 'dark', accent: '#0a84ff' });
+    expect(props.get('--accent')).toBe('#0a84ff');
+
+    applyAppearance({ theme: 'light', accent: '#0a84ff' });
+    expect(props.get('--accent')).toBe(accentVarsFor('#0a84ff', 'light').accent);
+
+    applyAppearance({ theme: 'light', accent: 'unknown-accent' });
+    expect(props.has('--accent')).toBe(false);
   });
 
   it('returns defaults when nothing is stored', () => {

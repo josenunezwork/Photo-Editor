@@ -8,8 +8,10 @@ This guide describes the isolated General Image Task implementation in GIMPshop 
 
 Open a photo and **Ask**, then describe the change. A request that needs the engine can be
 carried into the engine view, with **Open in the Engine** available to reopen it. A layered-source
-notice can also offer **Send to the Engine**. Connecting does not share images: without a connection,
-start `npm run engine` and open the link it prints, or use **Enter Address** and **Connect**.
+notice can also offer **Send to the Engine**. Connecting does not share images: open **Engine…** to
+check status, use **Start Engine** on desktop (or **Copy Start Command** in a browser to start
+`npm run engine` locally), and choose **Connect Engine** when a running engine is found. While
+disconnected, the **Engine Address** disclosure in Engine setup lets you enter a custom address.
 
 For a connected engine's first request, the **Send to the engine** card shows your words, a
 thumbnail of the photo (and of any reference), the image-service switch with its money line and
@@ -28,10 +30,11 @@ photo and starts the request with the choices shown. Ask remembers the request s
 
 In the full setup, **Use Current Photo** explicitly captures the composite before submission.
 **Add Reference** and **Add Mask** attach images, and **Edit Area** chooses how the selection is
-used. **Limits** holds the spending limit and pace. **What Is Shared** holds
-the full disclosure. **Let the image service edit this photo** starts enabled when a service is
-available, with a $2.00 initial task allowance. Turn it off here or turn off **Allow paid image
-generation in Ask** in **Preferences**. **Start** submits the captured photo with these reviewed choices;
+used. **Limits** holds the spending limit ($1.50 initial model allowance by default) and pace.
+**What Is Shared** holds the full disclosure. **Let the image service edit this photo** starts
+enabled when a service is available, with a $2.00 initial image-service allowance (capped at $0.50
+for regional crop handoffs). Turn it off here or turn off **Allow paid image generation in Ask** in
+**Preferences**. **Start** submits the captured photo with these reviewed choices;
 it does not capture a replacement automatically. During a request, **Details** →
 **Request setup** shows the choices that were used.
 

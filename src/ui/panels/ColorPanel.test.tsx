@@ -352,7 +352,7 @@ describe('ColorPanel color editing', () => {
     });
   });
 
-  it('commits normalized HEX on Enter, retains invalid blur input for correction, and restores a valid draft on Escape', async () => {
+  it('commits normalized HEX on Enter, keeps invalid Enter focused, reverts invalid blur input, and restores a valid draft on Escape', async () => {
     const user = userEvent.setup();
     renderPanel();
     const input = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
@@ -368,15 +368,17 @@ describe('ColorPanel color editing', () => {
     await user.type(input, 'not-a-color');
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Invalid foreground HEX. Use #RGB or #RRGGBB.')).toBeTruthy();
-    await user.tab();
-    expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
-    expect(input.value).toBe('not-a-color');
-    expect(input.getAttribute('aria-invalid')).toBe('true');
-
-    await user.click(input);
     await user.keyboard('{Enter}');
     expect(document.activeElement).toBe(input);
     expect(input.value).toBe('not-a-color');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+
+    await user.tab();
+    expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
+    expect(input.value).toBe('#aabbcc');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+
+    await user.click(input);
     await user.clear(input);
     await user.type(input, '#123456');
     await user.keyboard('{Escape}');

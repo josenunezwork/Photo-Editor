@@ -222,7 +222,7 @@ export function filterProjectsByColor(
  * - `added` — most-recently-added first (newest `addedAt` first);
  * - `rating` — highest rating first, unrated documents last, ties by newest
  *   `addedAt` (the "tie by addedAt" rule from the design brief);
- * - `title` — case-insensitive locale ascending, ties by newest `addedAt`;
+ * - `title` — natural numeric, case-insensitive locale ascending, ties by newest `addedAt`;
  * - `capture` — EXIF capture time ASCENDING (oldest first), undated documents
  *   last, ties by newest `addedAt`.
  *
@@ -260,7 +260,7 @@ export function sortDocuments(
       });
     case 'title':
       return copy.sort((a, b) => {
-        const byTitle = a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+        const byTitle = a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
         return byTitle !== 0 ? byTitle : b.addedAt - a.addedAt;
       });
     case 'capture':

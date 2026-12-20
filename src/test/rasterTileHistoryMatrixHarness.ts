@@ -107,8 +107,8 @@ export function createCompositorMatrixBackend(compositor: Compositor, width: num
     stageCloneMergedSource: (doc) => compositor.stageCloneMergedSource(doc),
     applyGpuBrushDabs: (id, kind, bId, key, w, h, rect, dabs, restyle, color, op, erase, blend, eff) =>
       compositor.applyGpuBrushDabsToDrawable(id, kind, bId, key, w, h, rect, dabs, restyle, color, op, erase, blend, eff),
-    applyGpuCloneDabs: (id, bId, key, w, h, rect, dabs, restyle, op, merged, offset, geometry) =>
-      compositor.applyGpuCloneDabsToDrawable(id, bId, key, w, h, rect, dabs, restyle, op, merged, offset, geometry),
+    applyGpuCloneDabs: (id, bId, key, w, h, rect, dabs, restyle, op, merged, offset, geometry, selectionClip) =>
+      compositor.applyGpuCloneDabsToDrawable(id, bId, key, w, h, rect, dabs, restyle, op, merged, offset, geometry, selectionClip),
     restoreLayer: (s, t) => compositor.restoreLayerTexture(s, t),
     copyLayerChecked: (s, t) => compositor.copyLayerTexture(s, t),
     restoreLayerChecked: (s, t) => compositor.restoreLayerTexture(s, t),

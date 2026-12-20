@@ -3,6 +3,7 @@ import {
   clamp01,
   createSelectionFromMask,
   createSelectionFromNormalizedMask,
+  selectionBoundsInWindow,
   type Selection,
   type SelectionBounds,
 } from '@/model/Selection';
@@ -97,6 +98,18 @@ export function composeQuickMaskSelection(
     throw new Error('Quick mask coverage size does not match the document dimensions.');
   }
 
+  const rect = dirtyRect ?? { x: 0, y: 0, w: docWidth, h: docHeight };
+  const x0 = Math.max(0, rect.x);
+  const y0 = Math.max(0, rect.y);
+  const x1 = Math.min(docWidth, rect.x + rect.w);
+  const y1 = Math.min(docHeight, rect.y + rect.h);
+  const shrinking = kind === 'eraser' || gray <= 0;
+
+  // Shrinking an empty selection can never create coverage; skip allocating a full-frame mask.
+  if (shrinking && (base === null || base.bounds === null)) {
+    return null;
+  }
+
   const result = new Float32Array(docWidth * docHeight);
 
   if (base) {
@@ -104,27 +117,100 @@ export function composeQuickMaskSelection(
   }
 
   const opacityFraction = clamp01(opacity / 100);
-  const rect = dirtyRect ?? { x: 0, y: 0, w: docWidth, h: docHeight };
-  const x0 = Math.max(0, rect.x);
-  const y0 = Math.max(0, rect.y);
-  const x1 = Math.min(docWidth, rect.x + rect.w);
-  const y1 = Math.min(docHeight, rect.y + rect.h);
 
-  // Fast path: a sparse reader, a pull toward a positive gray and a known base extent. Texels
-  // with zero coverage compose to exactly `base`, so only allocated tiles are visited, and the
-  // result can only gain nonzero pixels, so its bounds grow from the base bounds instead of
-  // rescanning the whole plane. Erase, gray <= 0 and no base bounds keep the full path below.
-  if (
-    isTiledStrokeCoverageReader(coverage)
-    && kind !== 'eraser'
-    && gray > 0
-    && gray <= 1
-    && (base === null || base.bounds !== null)
-  ) {
-    let minX = base?.bounds ? base.bounds.x : docWidth;
-    let minY = base?.bounds ? base.bounds.y : docHeight;
-    let maxX = base?.bounds ? base.bounds.x + base.bounds.w - 1 : -1;
-    let maxY = base?.bounds ? base.bounds.y + base.bounds.h - 1 : -1;
+  // Sparse tiled fast path for all modes (growing white/mid-gray and shrinking black/eraser):
+  // texels with zero coverage compose to `base`, so only allocated tiles are visited, `result`
+  // stays normalized in [0, 1], and bounds are tracked directly or rescanned strictly inside
+  // the relevant window via `selectionBoundsInWindow` (avoiding a second full-frame allocation
+  // and full-plane scan at 24 MP).
+  if (isTiledStrokeCoverageReader(coverage)) {
+    if (!shrinking && gray <= 1 && (base === null || base.bounds !== null)) {
+      let minX = base?.bounds ? base.bounds.x : docWidth;
+      let minY = base?.bounds ? base.bounds.y : docHeight;
+      let maxX = base?.bounds ? base.bounds.x + base.bounds.w - 1 : -1;
+      let maxY = base?.bounds ? base.bounds.y + base.bounds.h - 1 : -1;
+
+      coverage.forEachAllocatedTile({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, (tx0, ty0, tx1, ty1, tile, stride, tileX, tileY) => {
+        for (let y = ty0; y < ty1; y += 1) {
+          const tileRow = (y - tileY) * stride - tileX;
+          const row = y * docWidth;
+
+          for (let x = tx0; x < tx1; x += 1) {
+            const cv = tile[tileRow + x] ?? 0;
+
+            if (cv <= 0) {
+              continue;
+            }
+
+            const index = row + x;
+            const value = composeQuickMaskValue(result[index] ?? 0, cv, gray, kind, opacityFraction);
+            result[index] = value;
+
+            if (value > 0) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+      });
+
+      const bounds: SelectionBounds | null = maxX < minX || maxY < minY
+        ? null
+        : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+      return bounds
+        ? createSelectionFromNormalizedMask(docWidth, docHeight, result, base?.feather ?? 0, bounds)
+        : null;
+    }
+
+    if (shrinking && base?.bounds) {
+      const b = base.bounds;
+      const bx1 = b.x + b.w;
+      const by1 = b.y + b.h;
+      const wx0 = Math.max(x0, b.x);
+      const wy0 = Math.max(y0, b.y);
+      const wx1 = Math.min(x1, bx1);
+      const wy1 = Math.min(y1, by1);
+      let touchedBoundary = false;
+
+      if (wx1 > wx0 && wy1 > wy0) {
+        coverage.forEachAllocatedTile({ x: wx0, y: wy0, w: wx1 - wx0, h: wy1 - wy0 }, (tx0, ty0, tx1, ty1, tile, stride, tileX, tileY) => {
+          for (let y = ty0; y < ty1; y += 1) {
+            const tileRow = (y - tileY) * stride - tileX;
+            const row = y * docWidth;
+            const yOnBoundary = y === b.y || y === by1 - 1;
+
+            for (let x = tx0; x < tx1; x += 1) {
+              const cv = tile[tileRow + x] ?? 0;
+
+              if (cv <= 0) {
+                continue;
+              }
+
+              const index = row + x;
+              const prev = result[index] ?? 0;
+              if (prev <= 0) {
+                continue;
+              }
+
+              const value = clamp01(composeQuickMaskValue(prev, cv, gray, kind, opacityFraction));
+              result[index] = value;
+              if (value <= 0 && (yOnBoundary || x === b.x || x === bx1 - 1)) {
+                touchedBoundary = true;
+              }
+            }
+          }
+        });
+      }
+
+      const bounds = touchedBoundary
+        ? selectionBoundsInWindow(docWidth, result, b.x, bx1, b.y, by1)
+        : { ...b };
+      return bounds
+        ? createSelectionFromNormalizedMask(docWidth, docHeight, result, base.feather, bounds)
+        : null;
+    }
 
     coverage.forEachAllocatedTile({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, (tx0, ty0, tx1, ty1, tile, stride, tileX, tileY) => {
       for (let y = ty0; y < ty1; y += 1) {
@@ -139,22 +225,16 @@ export function composeQuickMaskSelection(
           }
 
           const index = row + x;
-          const value = composeQuickMaskValue(result[index] ?? 0, cv, gray, kind, opacityFraction);
-          result[index] = value;
-
-          if (value > 0) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
+          result[index] = clamp01(composeQuickMaskValue(result[index] ?? 0, cv, gray, kind, opacityFraction));
         }
       }
     });
 
-    const bounds: SelectionBounds | null = maxX < minX || maxY < minY
-      ? null
-      : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+    const scanX0 = base?.bounds ? Math.min(base.bounds.x, x0) : x0;
+    const scanY0 = base?.bounds ? Math.min(base.bounds.y, y0) : y0;
+    const scanX1 = base?.bounds ? Math.max(base.bounds.x + base.bounds.w, x1) : x1;
+    const scanY1 = base?.bounds ? Math.max(base.bounds.y + base.bounds.h, y1) : y1;
+    const bounds = selectionBoundsInWindow(docWidth, result, scanX0, scanX1, scanY0, scanY1);
     return bounds
       ? createSelectionFromNormalizedMask(docWidth, docHeight, result, base?.feather ?? 0, bounds)
       : null;

@@ -1044,6 +1044,7 @@ export class GpuPaintEvaluator {
       readonly rotation: number;
       readonly size: { readonly w: number; readonly h: number };
     },
+    selectionClip?: GpuSelectionClip | null,
   ): boolean {
     if (this.host.unavailable()) {
       return false;
@@ -1062,6 +1063,11 @@ export class GpuPaintEvaluator {
     if (rw <= 0 || rh <= 0) {
       return true;
     }
+    const programs = this.ensurePrograms();
+    const clipped = this.resolveSelectionClip(selectionClip, programs.dab);
+    if (!clipped) {
+      return false;
+    }
     const extraReadRect = sampleMerged
       ? null
       : {
@@ -1072,7 +1078,6 @@ export class GpuPaintEvaluator {
         };
     this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, 'layer', { x: rx, y: ry, w: rw, h: rh }, extraReadRect);
 
-    const programs = this.ensurePrograms();
     const stamped = this.stampGpuDabsIntoCoverage(
       strokeKey,
       width,
@@ -1080,7 +1085,8 @@ export class GpuPaintEvaluator {
       { x: rx, y: ry, w: rw, h: rh },
       dabs,
       restyle,
-      programs.dab,
+      clipped.dab,
+      clipped.selection,
     );
     if (!stamped) {
       return false;

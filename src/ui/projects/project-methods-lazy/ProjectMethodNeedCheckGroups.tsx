@@ -43,7 +43,7 @@ import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projec
 import { projectMethodCheckListName } from './projectMethodCheckListName';
 import { ProjectContextWhyLine } from './ProjectContextWhyLine';
 import { useProjectContextNotes } from './useProjectContextNotes';
-import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, sameLookRetryIds, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
   eligibleMarginTextOrdinals,
@@ -298,6 +298,7 @@ export interface ProjectMethodNeedCheckGroupsProps {
   /** The card's `Fix this photo…` menu, owned by Review; it shares the card's tab stop. */
   readonly renderFixMenu?: (row: ProjectMethodResultRow, tabIndex: number) => ReactNode;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
+  readonly onRetryGroupSameLook?: (photoIds: readonly string[]) => void;
   readonly onRetryChangedPhoto?: (photoId: string) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
   readonly scanMarginMarks?: (project: LibraryProject, ordinals: readonly number[], signal: AbortSignal) => Promise<ScannedMarginTextMarks>;
@@ -380,6 +381,7 @@ export function ProjectMethodNeedCheckGroups({
   onOpenInAsk,
   renderFixMenu,
   onTryGroupAgain,
+  onRetryGroupSameLook,
   onRetryChangedPhoto,
   onSelectInProject,
   scanMarginMarks,
@@ -1185,9 +1187,13 @@ export function ProjectMethodNeedCheckGroups({
               && source && smallerLocalMethodCanvas(v6Artifact.targetProfile, source);
           }).map(row => row.ordinal)
           : [];
+        const sameLookIds = terminal && onRetryGroupSameLook ? sameLookRetryIds(group, eligiblePhotoIds) : [];
+        // One changed photo already has its card's own Apply Look Again, which also checks for unsaved editor edits.
+        const retrySameLookIds = group.kind === 'source-changed' && onRetryChangedPhoto && sameLookIds.length < 2 ? [] : sameLookIds;
         const canTrySettings = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings && groupPhotoIds.length >= 3;
         const showTooFewNote = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings
           && group.kind !== 'capability-held' && !(group.kind === 'source-changed' && onRetryChangedPhoto)
+          && retrySameLookIds.length === 0
           && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
         const canSelectInProject = terminal && Boolean(onSelectInProject) && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
         const heldCapability = group.kind === 'capability-held' ? group.capability : undefined;
@@ -1209,6 +1215,11 @@ export function ProjectMethodNeedCheckGroups({
             label: storageRelease.pending ? RELEASE_COPY.freeing : RELEASE_COPY.free(storageRelease.bytes, storageRelease.runs),
             disabled: busy || storageRelease.pending,
             run: () => { if (!storageRelease.pending) storageRelease.onFree(); },
+          }] : []),
+          ...(retrySameLookIds.length > 0 ? [{
+            key: 'retry-same-look', action: 'retry-same-look',
+            label: COPY.retryGroupSameLook(retrySameLookIds.length), disabled: busy,
+            run: () => onRetryGroupSameLook?.(retrySameLookIds),
           }] : []),
           ...(delivery?.scope && offersDelivery ? needCheckDeliveryChoices(group.kind).map((kind): GroupAction => ({
             key: `delivery-${kind}`,

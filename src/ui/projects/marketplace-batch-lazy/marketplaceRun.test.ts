@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { flattenOverWhite } from '@/lib/marketplace/render';
 import { validateMarketplaceReport } from '@/lib/marketplace/report';
-import { classifyMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type MarketplaceInputItem } from './marketplaceRun';
+import { classifyMarketplaceImageError, classifyMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type MarketplaceInputItem } from './marketplaceRun';
 
 function pixels(width: number, height: number, disk: boolean) { const rgba = new Uint8Array(width * height * 4); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const i = (y * width + x) * 4, r = Math.hypot(x + .5 - width / 2, y + .5 - height / 2); const alpha = disk ? Math.max(0, Math.min(1, 450.5 - r)) : Number(x >= width / 2 - 6 && x < width / 2 + 6 && y >= height / 2 - 6 && y < height / 2 + 6); const shade = disk ? 1 - .35 * (r / 450) ** 2 : 1; rgba[i] = disk ? Math.round(200 * shade) : 50; rgba[i+1] = disk ? Math.round(40 * shade) : 50; rgba[i+2] = rgba[i+1]!; rgba[i+3] = Math.round(alpha * 255); } return { kind: 'pixels' as const, width, height, rgba }; }
 function item(name: string, value: ReturnType<typeof pixels>): MarketplaceInputItem { return { id: name, name, path: name, origin: 'file', load: async () => ({ ...value }) }; }
@@ -64,6 +64,10 @@ it('isolates an empty matte and lists unavailable inputs without invalid report 
   const unavailable = { ...item('missing.png', empty), load: async () => { throw new Error('missing'); } };
   const result = await runMarketplaceBatchInBrowser([item('empty.png', empty), unavailable, item('tiny.png', pixels(400,400,false))], options, {}, control());
   expect(result.report.images[0]?.error).toContain('empty-matte');
+  expect(classifyMarketplaceImageError(result.report.images[0]?.error)).toBe('empty-matte');
+  expect(classifyMarketplaceImageError('encode-failed: png buffer truncated')).toBe('encode-failed');
+  expect(classifyMarketplaceImageError('unexpected stack trace')).toBe('unknown');
+  expect(classifyMarketplaceImageError(null)).toBe('unknown');
   expect(result.report.images[1]?.outputs).toHaveLength(1);
   expect(result.skipped.map(entry => entry.reason)).toEqual(['unavailable']);
   expect(validateMarketplaceReport(result.report).ok).toBe(true);

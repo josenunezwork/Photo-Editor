@@ -1,0 +1,12 @@
+{
+  "lane": "mb-b-x1-colouricc",
+  "files": [
+    "src/lib/image/colorProfile.ts",
+    "src/lib/image/open.ts",
+    "src/lib/image/isobmffColorProfile.ts",
+    "src/lib/image/nclxColorProfile.ts",
+    "src/lib/export/srgbProfile.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "colorProfile.ts only adds AVIF colr detection in the unknown-container branch (metadata for the open notice and status bar; the CLI decodes no AVIF and qualification checks only JPEG/PNG outputs) and exports two existing names; open.ts only adds the open notice for a TIFF profile that was not applied. Decoding, pixels, mattes, tones and holds are unchanged. isobmffColorProfile.ts, nclxColorProfile.ts and srgbProfile.ts are listed only because colorProfile.ts now reaches them (source closure)."
+}

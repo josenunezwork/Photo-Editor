@@ -122,14 +122,15 @@ const REVIEW_CHARACTERS = new Set(['k', 'K', 'h', 'H', '[', ']']);
  * holds the composer itself).
  *
  * - `/` reaches the box from anywhere and types nothing (`character: null`).
- * - Any other single printable character except Space (which pans the photo) starts the request with that character,
- *   but only from inside one of `surfaces` (the photo's workspace and Ask's panel) or with nothing focused. Elsewhere,
- *   for example the Layers panel, letters keep their own meaning.
+ * - Any other single printable character except Space (which pans the photo) and `?` (which opens Keyboard
+ *   Shortcuts) starts the request with that character, but only from inside one of `surfaces` (the photo's workspace
+ *   and Ask's panel) or with nothing focused. Elsewhere, for example the Layers panel, letters keep their own meaning.
  * - While `draftShowing`, `K`, `H`, `[` and `]` stay review keys.
  */
 export function askComposerFocusKey(event: AskKeyEvent, field: Element | null,
   options: { readonly surfaces?: readonly (Element | null)[]; readonly draftShowing?: boolean } = {}): AskComposerFocus | null {
   if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229) return null;
+  if (event.key === '?') return null;
   const slash = event.key === '/';
   // A printable key names one character; named keys ("Enter", "ArrowUp", "Dead") are longer.
   if (!slash && (Array.from(event.key).length !== 1 || event.key.trim() === '')) return null;

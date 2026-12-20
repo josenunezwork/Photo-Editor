@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MAX_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/shell/panelDock';
 import type { LayerSelectionPixels } from '@/engine/CompositorReadback';
 import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
-import { createAdjustmentNode } from '@/engine/ops/registry';
+import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
+import { setSeedLocked } from '@/lib/effect/seedLock';
 import { getTextStylePreset } from '@/lib/text/textStylePresets';
 import { createBlankDocument, createDocument, replaceLayers } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
@@ -2193,6 +2194,77 @@ describe('editorStore.resetEffectParams', () => {
     const undoBefore = useEditorStore.getState().history.undoStack.length;
     useEditorStore.getState().resetEffectParams(layerId, node.id);
     expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore);
+  });
+
+  it.each([
+    'levels',
+    'curves',
+    'hue-saturation',
+    'color-balance',
+    'selective-color',
+    'gradient-map',
+  ] as const)('is a no-op with zero History entries on untouched %s structured defaults', (type) => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    useEditorStore.getState().addEffectToActiveLayer(type);
+    const node = activeLayer().effects[0]!;
+    const documentBefore = useEditorStore.getState().document;
+    const undoBefore = useEditorStore.getState().history.undoStack.length;
+
+    useEditorStore.getState().resetEffectParams(layerId, node.id);
+
+    expect(useEditorStore.getState().document).toBe(documentBefore);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore);
+  });
+
+  it('restores modified structured defaults without aliasing shared registry objects', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+
+    useEditorStore.getState().addEffectToActiveLayer('curves');
+    const curvesNode = activeLayer().effects[0]!;
+    const curvesSpec = getOpDefinition('curves').params.find((spec) => spec.name === 'curves')!;
+    const bentCurves = JSON.parse(JSON.stringify(curvesSpec.defaultValue));
+    bentCurves.value = [{ id: 'p0', x: 0, y: 0 }, { id: 'p1', x: 0.5, y: 0.75 }, { id: 'p2', x: 1, y: 1 }];
+    useEditorStore.getState().setEffectParam(layerId, curvesNode.id, 'curves', bentCurves);
+    useEditorStore.getState().resetEffectParams(layerId, curvesNode.id);
+
+    const resetCurves = activeLayer().effects[0]!;
+    expect(resetCurves.params.curves).toEqual(curvesSpec.defaultValue);
+    expect(resetCurves.params.curves).not.toBe(curvesSpec.defaultValue);
+
+    useEditorStore.getState().addEffectToActiveLayer('color-balance');
+    const cbNode = activeLayer().effects[1]!;
+    const cbSpec = getOpDefinition('color-balance').params.find((spec) => spec.name === 'cyanRed')!;
+    useEditorStore.getState().setEffectParam(layerId, cbNode.id, 'cyanRed', [0.5, 0, -0.25]);
+    useEditorStore.getState().resetEffectParams(layerId, cbNode.id);
+
+    const resetCb = activeLayer().effects[1]!;
+    expect(resetCb.params.cyanRed).toEqual(cbSpec.defaultValue);
+    expect(resetCb.params.cyanRed).not.toBe(cbSpec.defaultValue);
+  });
+
+  it('preserves a locked seed across reset and skips History when only the locked seed differs', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    useEditorStore.getState().addEffectToActiveLayer('noise-rgb');
+    const node = activeLayer().effects[0]!;
+    useEditorStore.getState().setEffectParam(layerId, node.id, 'seed', 7777);
+    useEditorStore.getState().setEffectParam(layerId, node.id, 'red', 0.85);
+    setSeedLocked(node.id, true);
+
+    try {
+      useEditorStore.getState().resetEffectParams(layerId, node.id);
+      const reset = activeLayer().effects[0]!;
+      expect(reset.params.seed).toBe(7777);
+      expect(reset.params.red).toBe(getOpDefinition('noise-rgb').params.find((spec) => spec.name === 'red')!.defaultValue);
+
+      const undoBefore = useEditorStore.getState().history.undoStack.length;
+      useEditorStore.getState().resetEffectParams(layerId, node.id);
+      expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore);
+    } finally {
+      setSeedLocked(node.id, false);
+    }
   });
 });
 

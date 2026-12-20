@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -80,22 +80,39 @@ it('skips item reads when a project has no look jobs and settles look states whe
     expect(result.current.get('p-kept')).toBe('kept');
     expect(result.current.get('p-ready')).toBe('ready');
   });
+  expect(listItemsSpy).toHaveBeenCalledTimes(1);
   expect(listItemsSpy).toHaveBeenCalledWith('job-1');
 
-  // A metadata-only project update keeps the settled badges visible while the background read refreshes.
-  let resolveRefresh: ((value: { items: AutomationJobItem[]; corruptCount: number }) => void) | undefined;
-  listItemsSpy.mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve; }));
+  // Metadata-only project updates (rating, flag, rename, notes) trigger 0 additional IndexedDB item reads.
   const ratedProject: LibraryProject = {
     ...project,
     updatedAt: 250,
-    documents: project.documents.map(doc => doc.id === 'p-kept' ? { ...doc, rating: 5 } : doc),
+    documents: project.documents.map(doc => doc.id === 'p-kept'
+      ? { ...doc, rating: 5, flag: 'pick', title: 'Renamed Kept', notes: 'Updated note' }
+      : doc),
   };
   rerender({ current: ratedProject });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(result.current.get('p-kept')).toBe('kept');
+  expect(result.current.get('p-ready')).toBe('ready');
+  expect(listItemsSpy).toHaveBeenCalledTimes(1);
+
+  // A genuine photo-head update keeps settled badges visible while refreshing from IndexedDB.
+  let resolveRefresh: ((value: { items: AutomationJobItem[]; corruptCount: number }) => void) | undefined;
+  listItemsSpy.mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve; }));
+  const headUpdatedProject: LibraryProject = {
+    ...ratedProject,
+    updatedAt: 260,
+    documents: ratedProject.documents.map(doc => doc.id === 'p-ready'
+      ? { ...doc, source: { kind: 'snapshot', tileDocumentId: 'head-edited', fidelity: 'editable' } }
+      : doc),
+  };
+  rerender({ current: headUpdatedProject });
   expect(result.current.get('p-kept')).toBe('kept');
   expect(result.current.get('p-ready')).toBe('ready');
 
   await waitFor(() => expect(resolveRefresh).toBeDefined());
-  expect(result.current.get('p-kept')).toBe('kept');
+  expect(listItemsSpy).toHaveBeenCalledTimes(2);
   resolveRefresh!({ items, corruptCount: 0 });
   await waitFor(() => {
     expect(result.current.get('p-kept')).toBe('kept');

@@ -1,8 +1,8 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
-import { quadCorners } from '@/lib/layer/layerQuad';
-import { layerRectToSourceRect } from '@/lib/layer/layerTransform';
+import { quadCorners, quadTransform } from '@/lib/layer/layerQuad';
+import { layerDocumentBounds, layerRectToSourceRect } from '@/lib/layer/layerTransform';
 
 export type LayerAlignTarget = 'canvas' | 'selection';
 export type LayerAlignKind = 'left' | 'horizontal-center' | 'right' | 'top' | 'vertical-center' | 'bottom';
@@ -95,10 +95,22 @@ const ALIGN_X_PLACEMENT: Partial<Record<LayerAlignKind, AxisPlacement>> = { left
 const ALIGN_Y_PLACEMENT: Partial<Record<LayerAlignKind, AxisPlacement>> = { top: 'start', 'vertical-center': 'center', bottom: 'end' };
 
 function placedLayerOffset(layer: Layer, bounds: LayerAlignBounds, x: AxisPlacement | undefined, y: AxisPlacement | undefined): Point {
-  // Only a placed axis is rounded; an axis the caller did not name keeps its exact offset.
+  if (quadTransform(layer) === null && Math.abs(layer.rotation) <= 1e-12) {
+    // Only a placed axis is rounded; an axis the caller did not name keeps its exact offset.
+    return {
+      x: x ? Math.round(placeOnAxis(x, bounds.x, bounds.w, layer.size.w)) : layer.offset.x,
+      y: y ? Math.round(placeOnAxis(y, bounds.y, bounds.h, layer.size.h)) : layer.offset.y,
+    };
+  }
+
+  // Rotated and quad layers align by their visible document bounds; keeping the exact delta places
+  // rotated edges flush, and the epsilon guard prevents a repeated click from recording a float-drift step.
+  const visible = layerDocumentBounds(layer);
+  const dx = x ? placeOnAxis(x, bounds.x, bounds.w, visible.w) - visible.x : 0;
+  const dy = y ? placeOnAxis(y, bounds.y, bounds.h, visible.h) - visible.y : 0;
   return {
-    x: x ? Math.round(placeOnAxis(x, bounds.x, bounds.w, layer.size.w)) : layer.offset.x,
-    y: y ? Math.round(placeOnAxis(y, bounds.y, bounds.h, layer.size.h)) : layer.offset.y,
+    x: Math.abs(dx) < 1e-9 ? layer.offset.x : layer.offset.x + dx,
+    y: Math.abs(dy) < 1e-9 ? layer.offset.y : layer.offset.y + dy,
   };
 }
 

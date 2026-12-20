@@ -41,6 +41,21 @@ export interface WholeLayerFilterJobIdentity {
   readonly revision: number;
 }
 
+/**
+ * Selection coverage serialised for off-main-thread merging inside a filter worker.
+ * Coordinates are relative to the pixel buffer carried by the same request.
+ */
+export interface WholeLayerFilterWorkerCoverage {
+  readonly rect: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+  };
+  /** One byte per pixel inside `rect` (`rect.w * rect.h` bytes), transferred, or null for solid coverage. */
+  readonly bytes: ArrayBuffer | null;
+}
+
 export interface WholeLayerFilterRunRequest {
   readonly kind: 'run';
   readonly identity: WholeLayerFilterJobIdentity;
@@ -50,6 +65,17 @@ export interface WholeLayerFilterRunRequest {
   readonly width: number;
   readonly height: number;
   /** A dedicated copy's buffer, transferred. The caller retains the original readback. */
+  readonly pixels: ArrayBuffer;
+  /** Optional selection coverage; when present, the worker merges the filtered pixels into the original. */
+  readonly coverage?: WholeLayerFilterWorkerCoverage;
+}
+
+export interface WholeLayerFilterMeasureNoiseRequest {
+  readonly kind: 'measure-noise';
+  readonly identity: WholeLayerFilterJobIdentity;
+  readonly width: number;
+  readonly height: number;
+  /** Full-layer buffer, transferred out and transferred back in `noise-ok`. */
   readonly pixels: ArrayBuffer;
 }
 
@@ -84,6 +110,8 @@ export interface WholeLayerFilterBandRequest {
   readonly keepHeight: number;
   /** Dedicated haloed band buffer, transferred. */
   readonly pixels: ArrayBuffer;
+  /** Optional selection coverage clipped to the trimmed output band (`0 <= y`, `y + h <= keepHeight`). */
+  readonly coverage?: WholeLayerFilterWorkerCoverage;
 }
 
 export interface WholeLayerFilterResampleBandRequest {
@@ -107,10 +135,18 @@ export interface WholeLayerFilterResampleBandRequest {
   readonly dstRowCount: number;
   /** Dedicated source strip buffer, transferred. */
   readonly pixels: ArrayBuffer;
+  /**
+   * Optional full-resolution original band rows (`dstWidth * dstRowCount * 4` bytes) for alpha
+   * restoration and selection merging inside the worker on the final upsample stage.
+   */
+  readonly originalPixels?: ArrayBuffer;
+  /** Optional selection coverage clipped to this output band (`0 <= y`, `y + h <= dstRowCount`). */
+  readonly coverage?: WholeLayerFilterWorkerCoverage;
 }
 
 export type WholeLayerFilterWorkerRequest =
   | WholeLayerFilterRunRequest
+  | WholeLayerFilterMeasureNoiseRequest
   | WholeLayerFilterBandRequest
   | WholeLayerFilterResampleBandRequest
   | WholeLayerMatchColorRequest;
@@ -120,6 +156,15 @@ export interface WholeLayerFilterWorkerSuccess {
   readonly identity: WholeLayerFilterJobIdentity;
   readonly width: number;
   readonly height: number;
+  readonly pixels: ArrayBuffer;
+}
+
+export interface WholeLayerFilterMeasureNoiseSuccess {
+  readonly kind: 'noise-ok';
+  readonly identity: WholeLayerFilterJobIdentity;
+  /** Encoded noise profile returned by `encodeNoiseProfile(measurePhotoNoise(...))`. */
+  readonly noise: string;
+  /** The same full-layer buffer transferred back to the host without copying. */
   readonly pixels: ArrayBuffer;
 }
 
@@ -142,6 +187,7 @@ export interface WholeLayerFilterWorkerFailure {
 
 export type WholeLayerFilterWorkerResponse =
   | WholeLayerFilterWorkerSuccess
+  | WholeLayerFilterMeasureNoiseSuccess
   | WholeLayerFilterBandSuccess
   | WholeLayerFilterWorkerFailure;
 

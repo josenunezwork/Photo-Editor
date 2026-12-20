@@ -223,4 +223,20 @@ describe('Project Hub Continue ownership', () => {
     );
     expect(returned.container.querySelector<HTMLElement>('[data-project-detail="proj-scroll"]')?.scrollTop).toBe(320);
   });
+
+  it('does not overwrite saved scrollTop with 0 when leaving while a project detail scroll restore is still pending', () => {
+    localStorage.clear();
+    writeProjectGridView('proj-pending-scroll', { scrollTop: 480 });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'proj-pending-scroll' });
+    const view = render(
+      <TooltipProvider>
+        <ProjectHub {...props(async () => false)} projectsSlot={<div data-project-detail="proj-pending-scroll" data-project-scroll-pending="true" />} />
+      </TooltipProvider>,
+    );
+    const pane = view.container.querySelector<HTMLElement>('[data-project-detail="proj-pending-scroll"]')!;
+    pane.scrollTop = 0;
+    view.unmount();
+
+    expect(readProjectGridView('proj-pending-scroll').scrollTop).toBe(480);
+  });
 });

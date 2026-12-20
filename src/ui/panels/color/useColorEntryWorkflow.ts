@@ -267,6 +267,22 @@ export function useColorEntryWorkflow(intent: MutableRefObject<number>, selected
         if (!confirmed && live.mounted) setSnapshot({ draft: null, message: COPY.unconfirmed });
         return confirmed;
       },
+      previewColor(target: ColorEntryTarget, hex: string): boolean {
+        intent.current++; retire(null); clearNumeric();
+        updateHints({ ...live.hints, [target]: null });
+        const confirmed = dispatch(target, hex, 'preview');
+        if (!confirmed && live.mounted) setSnapshot({ draft: null, message: COPY.unconfirmed });
+        return confirmed;
+      },
+      commitPreviewColor(target: ColorEntryTarget, hex: string): boolean {
+        intent.current++; retire(null); clearNumeric();
+        const confirmed = dispatch(target, hex, 'recent');
+        if (!confirmed && live.mounted) {
+          updateHints({ ...live.hints, [target]: null });
+          setSnapshot({ draft: null, message: COPY.unconfirmed });
+        }
+        return confirmed;
+      },
       beginSpectrum(target: ColorEntryTarget, input: HTMLButtonElement): ColorSpectrumEntry | null {
         retire(null); clearNumeric(); intent.current++;
         const state = useEditorStore.getState();

@@ -158,7 +158,6 @@ import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { recheckWatchedFolder, useWatchedFolder } from './away/watchRuntime';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import { NotThisOne } from './first-row/NotThisOne';
 import { SET_ASIDE_COPY } from './first-row/setAsideCopy';
 import { useFirstRow } from './first-row/useFirstRow';
 import { useSetAside } from './first-row/useSetAside';
@@ -732,7 +731,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // an already-started capture busy while a stale preflight can be discarded.
   const addCurrentRequestRef = useRef<AddCurrentRequest | null>(null);
 
-  const [sizeBytes, setSizeBytes] = useState<number | null>(null);
+  const [snapshotBytes, setSnapshotBytes] = useState<{ key: string; bytes: number | null } | null>(null);
   const [storage, setStorage] = useState<BrowserStorageEstimate | null>(null);
   const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
   const [projectDetailsOpen, setProjectDetailsOpen] = useState(readProjectDetailsOpen);
@@ -1166,20 +1165,31 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks, selection.focusPhotos);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
+  const rateGridPhoto = (ref: LibraryDocumentRef, value: number | null) => {
+    if (selection.ids.has(ref.id) && selection.ids.size > 1) selection.run({ kind: 'rating', value }, captureSelectedDocuments());
+    else gridMetadata.rate(ref.id, value);
+  };
+  const flagGridPhoto = (ref: LibraryDocumentRef, value: 'pick' | 'reject' | null) => {
+    if (selection.ids.has(ref.id) && selection.ids.size > 1) selection.run({ kind: 'flag', value }, captureSelectedDocuments());
+    else gridMetadata.flag(ref.id, value);
+  };
   const grid = useProjectGridInteraction({
-    projectId: project.id, documents: project.documents, shown: windowedDocuments, allShown: gridDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
+    projectId: project.id, documents: project.documents, shown: windowedDocuments, allShown: gridDocuments,
+    contentReady: photoLookSnapshot.status !== 'loading' && (!showingLeftAlone || lookScope.known),
+    reset: photoQuery.resetVersion, renameOpen: photoRename.open,
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: (ref, opener) => openGridPhoto(ref, opener),
     rename: photoRename.begin,
-    rate: (ref, value) => gridMetadata.rate(ref.id, value),
-    flag: (ref, value) => gridMetadata.flag(ref.id, value),
+    rate: rateGridPhoto,
+    flag: flagGridPhoto,
   });
   useProjectGridUndo({
     covered: versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(),
+    onSelectAllShown: () => { if (!working) selection.selectShown(visibleDocuments); },
   });
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
@@ -1508,22 +1518,36 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Project size and browser storage ---
+  const snapshotTileSignature = useMemo(() => {
+    const ids: string[] = [];
+    for (const ref of project.documents) {
+      if (ref.source.kind === 'snapshot') ids.push(ref.source.tileDocumentId);
+      for (const version of ref.versions ?? []) ids.push(version.tileDocumentId);
+    }
+    return ids.join('\u0000');
+  }, [project.documents]);
+  const snapshotKey = `${project.id}\u0001${snapshotTileSignature}`;
+  const projectDocumentsRef = useRef(project.documents);
+  projectDocumentsRef.current = project.documents;
+  const sizeBytes = snapshotBytes?.key === snapshotKey && snapshotBytes.bytes !== null
+    ? snapshotBytes.bytes + rollup.metadataBytes
+    : null;
+
   useEffect(() => {
     let cancelled = false;
-    setSizeBytes(null);
     // Sum snapshot residency bytes (tile-store `estimatedBytes`) and combine with
     // the exact metadata figure the library budget enforces. `null` (tile DB
     // unavailable) leaves the size unknown.
-    void snapshotBytesForRefs(project.documents).then((snap) => {
+    void snapshotBytesForRefs(projectDocumentsRef.current).then((snap) => {
       if (cancelled) {
         return;
       }
-      setSizeBytes(snap === null ? null : snap + rollup.metadataBytes);
+      setSnapshotBytes({ key: snapshotKey, bytes: snap });
     });
     return () => {
       cancelled = true;
     };
-  }, [project.documents, rollup.metadataBytes]);
+  }, [project.id, snapshotTileSignature, snapshotKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1540,7 +1564,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return () => {
       cancelled = true;
     };
-  }, [project.id, project.documents]);
+  }, [project.id, snapshotTileSignature]);
 
   const canAddCurrent = Boolean(actions && activeDocument) && !working;
   const commitTitle = () => {
@@ -3183,6 +3207,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       },
       versionsOpen: ref => versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id,
       otherDetailsOpen: ref => photoDetailsRefId !== null && photoDetailsRefId !== ref.id,
+      setAside: ref => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); },
     };
   });
 
@@ -3239,8 +3264,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
-        corner={!askResult && setAside.offered(ref.id) ? <NotThisOne tabIndex={pinned || grid.tabStopId === ref.id ? 0 : -1}
-          onPress={() => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); }} /> : undefined}
+        offerSetAside={!askResult && setAside.offered(ref.id)}
         lookStateWord={!askResult && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
         usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (
@@ -3551,6 +3575,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         scrollPaddingBottom: selectionBarVisible ? 'var(--project-floating-inset, 0px)' : undefined,
       }}
       data-project-detail={project.id}
+      data-project-scroll-pending={grid.scrollPending ? 'true' : undefined}
       data-project-ingest-drop="true"
       onPointerDownCapture={tileCull.cancelFocus}
       ref={tileCull.paneRef}
@@ -4221,7 +4246,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
               else selection.selectOnly(ref.id);
             }}
-            onFlagPhoto={(ref, value) => gridMetadata.flag(ref.id, value)}
+            onFlagPhoto={flagGridPhoto}
+            onLayoutReady={grid.notifyGroupedReady}
             onLoadClose={() => grid.setGroupByProduct(false)}
             onMakeFamilyConsistent={(familyPhotos, opener) => {
               if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
@@ -4231,7 +4257,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
             onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
             onQuickLookPhoto={grid.openQuickLook}
-            onRatePhoto={(ref, value) => gridMetadata.rate(ref.id, value)}
+            onRatePhoto={rateGridPhoto}
             onRenamePhoto={ref => gridTileHost.current?.renameFromMenu(ref)}
             onToggleCheckPhoto={(ref, extendRange, ordered) => {
               if (extendRange) selection.selectRange(ref.id, ordered, true);

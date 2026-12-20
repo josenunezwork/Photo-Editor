@@ -320,4 +320,94 @@ describe('Quick Mask document-session paint routing', () => {
     guardFirst(body('const runWholeLayerPixelOp = useCallback(', 'const wholeLayerFilterActions'), ['assertCanvasMutationActive(']);
     guardFirst(body('const matchColorToBelow = useCallback(', 'const pasteImageFromClipboard = useCallback('), ['assertCanvasMutationActive(']);
   });
+
+  it('consumes multi-point getCoalescedEvents samples during Quick Mask paint', () => {
+    const bridge = resourceBridge();
+    useEditorStore.setState({
+      resourceBridge: bridge,
+      document: createBlankDocument(100, 100, 'qm-coalesced'),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      foregroundColor: '#ffffff',
+      toolOptions: {
+        ...useEditorStore.getState().toolOptions,
+        brushSize: 6,
+        brushHardness: 100,
+        brushOpacity: 100,
+        brushFlow: 100,
+        brushSpacing: 25,
+        brushSmoothing: 0,
+      },
+    });
+    const { result, unmount } = renderHook(() => useHarness());
+
+    act(() => {
+      expect(useEditorStore.getState().toggleQuickMask()).toBe('entered');
+    });
+
+    const target = document.createElement('div');
+    target.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+    target.setPointerCapture = vi.fn();
+    target.releasePointerCapture = vi.fn();
+    target.hasPointerCapture = vi.fn(() => true);
+
+    const down = {
+      type: 'pointerdown',
+      button: 0,
+      buttons: 1,
+      clientX: 10,
+      clientY: 10,
+      currentTarget: target,
+      pointerId: 88,
+      pointerType: 'pen',
+      pressure: 1,
+      preventDefault: vi.fn(),
+    } as unknown as PointerEvent<HTMLElement>;
+
+    // Move directly from (10, 10) to (10, 80) on the outer event, with an intermediate
+    // coalesced dogleg point out at (80, 45) that only appears if coalesced events are drained.
+    const move = {
+      type: 'pointermove',
+      button: 0,
+      buttons: 1,
+      clientX: 10,
+      clientY: 80,
+      currentTarget: target,
+      pointerId: 88,
+      pointerType: 'pen',
+      pressure: 1,
+      preventDefault: vi.fn(),
+      nativeEvent: {
+        getCoalescedEvents: () => [
+          { clientX: 80, clientY: 45, pressure: 1 },
+          { clientX: 10, clientY: 80, pressure: 1 },
+        ],
+      },
+    } as unknown as PointerEvent<HTMLElement>;
+
+    const up = {
+      type: 'pointerup',
+      button: 0,
+      buttons: 0,
+      clientX: 10,
+      clientY: 80,
+      currentTarget: target,
+      pointerId: 88,
+      pointerType: 'pen',
+      pressure: 1,
+      preventDefault: vi.fn(),
+    } as unknown as PointerEvent<HTMLElement>;
+
+    act(() => {
+      result.current.onPointerDown(down);
+      result.current.onPointerMove(move);
+      result.current.endPointer(up);
+    });
+
+    const selection = useEditorStore.getState().document?.selection;
+    expect(selection).not.toBeNull();
+    // Intermediate coalesced vertex (80, 45) must have coverage > 0.
+    expect(selection!.data[45 * 100 + 80]).toBeGreaterThan(0);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Quick mask paint');
+    unmount();
+  });
 });

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { layerMovedToOffset } from './layerQuad';
+import { layerDocumentBounds } from './layerTransform';
 
-import { alignedLayerOffset, anchoredLayerOffset, centeredLayerOffset, croppedLayerRect, croppedLayerRefusal, LAYER_STACK_END_REASON, layerSetMoveEndRefusal } from './layerAlign';
+import { alignedLayerOffset, anchoredLayerOffset, centeredLayerOffset, croppedLayerRect, croppedLayerRefusal, LAYER_STACK_END_REASON, layerSetMoveEndRefusal, type LayerAnchor } from './layerAlign';
 
 const BOUNDS = { x: 0, y: 0, w: 100, h: 100 };
 
@@ -20,6 +22,109 @@ describe('placement keeps the axis it does not name', () => {
   it('center and anchor still round both axes they place', () => {
     expect(centeredLayerOffset(layer, BOUNDS)).toEqual({ x: 40, y: 40 });
     expect(anchoredLayerOffset(layer, BOUNDS, 'top-center')).toEqual({ x: 40, y: 0 });
+  });
+});
+
+describe('align, center, and anchor use visible bounds on rotated and perspective layers', () => {
+  const TARGET = { x: 40, y: 20, w: 400, h: 300 };
+
+  it('places a 45-degree rotated layer flush with target edges and stays idempotent', () => {
+    const rotated = createRasterLayer({ name: 'Turned', width: 100, height: 60, offset: { x: 20, y: 30 }, rotation: Math.PI / 4 });
+    const initial = layerDocumentBounds(rotated);
+
+    const leftOffset = alignedLayerOffset(rotated, TARGET, 'left');
+    expect(leftOffset.y).toBe(rotated.offset.y);
+    const leftLayer = layerMovedToOffset(rotated, leftOffset);
+    expect(layerDocumentBounds(leftLayer).x).toBeCloseTo(TARGET.x, 9);
+    expect(alignedLayerOffset(leftLayer, TARGET, 'left')).toEqual(leftLayer.offset);
+
+    const rightOffset = alignedLayerOffset(rotated, TARGET, 'right');
+    expect(rightOffset.y).toBe(rotated.offset.y);
+    const rightLayer = layerMovedToOffset(rotated, rightOffset);
+    const rightBounds = layerDocumentBounds(rightLayer);
+    expect(rightBounds.x + rightBounds.w).toBeCloseTo(TARGET.x + TARGET.w, 9);
+    expect(alignedLayerOffset(rightLayer, TARGET, 'right')).toEqual(rightLayer.offset);
+
+    const topOffset = alignedLayerOffset(rotated, TARGET, 'top');
+    expect(topOffset.x).toBe(rotated.offset.x);
+    const topLayer = layerMovedToOffset(rotated, topOffset);
+    expect(layerDocumentBounds(topLayer).y).toBeCloseTo(TARGET.y, 9);
+
+    const bottomOffset = alignedLayerOffset(rotated, TARGET, 'bottom');
+    expect(bottomOffset.x).toBe(rotated.offset.x);
+    const bottomLayer = layerMovedToOffset(rotated, bottomOffset);
+    const bottomBounds = layerDocumentBounds(bottomLayer);
+    expect(bottomBounds.y + bottomBounds.h).toBeCloseTo(TARGET.y + TARGET.h, 9);
+
+    const centered = layerMovedToOffset(rotated, centeredLayerOffset(rotated, TARGET));
+    const centeredBounds = layerDocumentBounds(centered);
+    expect(centeredBounds.x + centeredBounds.w / 2).toBeCloseTo(TARGET.x + TARGET.w / 2, 9);
+    expect(centeredBounds.y + centeredBounds.h / 2).toBeCloseTo(TARGET.y + TARGET.h / 2, 9);
+    expect(centeredBounds.w).toBeCloseTo(initial.w, 9);
+    expect(centeredBounds.h).toBeCloseTo(initial.h, 9);
+    expect(centeredLayerOffset(centered, TARGET)).toEqual(centered.offset);
+
+    const anchors: Array<[LayerAnchor, number, number]> = [
+      ['top-left', TARGET.x, TARGET.y],
+      ['top-right', TARGET.x + TARGET.w - initial.w, TARGET.y],
+      ['bottom-left', TARGET.x, TARGET.y + TARGET.h - initial.h],
+      ['bottom-right', TARGET.x + TARGET.w - initial.w, TARGET.y + TARGET.h - initial.h],
+    ];
+    for (const [anchor, expectedX, expectedY] of anchors) {
+      const anchored = layerMovedToOffset(rotated, anchoredLayerOffset(rotated, TARGET, anchor));
+      const anchoredBounds = layerDocumentBounds(anchored);
+      expect(anchoredBounds.x).toBeCloseTo(expectedX, 9);
+      expect(anchoredBounds.y).toBeCloseTo(expectedY, 9);
+      expect(anchoredLayerOffset(anchored, TARGET, anchor)).toEqual(anchored.offset);
+    }
+  });
+
+  it('places a perspective-quad layer by its visible corners even when raw offset matches target', () => {
+    // Raw offset already equals TARGET's top-left, but the visible quad sits far inside.
+    const base = createRasterLayer({ name: 'Quad', width: 100, height: 80, offset: { x: TARGET.x, y: TARGET.y } });
+    const bent = {
+      ...base,
+      quad: {
+        corners: [
+          { x: 110, y: 80 },
+          { x: 240, y: 65 },
+          { x: 225, y: 175 },
+          { x: 95, y: 160 },
+        ] as NonNullable<typeof base.quad>['corners'],
+      },
+    };
+    const initial = layerDocumentBounds(bent);
+
+    const leftLayer = layerMovedToOffset(bent, alignedLayerOffset(bent, TARGET, 'left'));
+    expect(layerDocumentBounds(leftLayer).x).toBeCloseTo(TARGET.x, 9);
+    expect(leftLayer.offset.y).toBe(bent.offset.y);
+    expect(alignedLayerOffset(leftLayer, TARGET, 'left')).toEqual(leftLayer.offset);
+
+    const rightLayer = layerMovedToOffset(bent, alignedLayerOffset(bent, TARGET, 'right'));
+    const rightBounds = layerDocumentBounds(rightLayer);
+    expect(rightBounds.x + rightBounds.w).toBeCloseTo(TARGET.x + TARGET.w, 9);
+
+    const topLayer = layerMovedToOffset(bent, alignedLayerOffset(bent, TARGET, 'top'));
+    expect(layerDocumentBounds(topLayer).y).toBeCloseTo(TARGET.y, 9);
+    expect(topLayer.offset.x).toBe(bent.offset.x);
+
+    const bottomLayer = layerMovedToOffset(bent, alignedLayerOffset(bent, TARGET, 'bottom'));
+    const bottomBounds = layerDocumentBounds(bottomLayer);
+    expect(bottomBounds.y + bottomBounds.h).toBeCloseTo(TARGET.y + TARGET.h, 9);
+
+    const centered = layerMovedToOffset(bent, centeredLayerOffset(bent, TARGET));
+    const centeredBounds = layerDocumentBounds(centered);
+    expect(centeredBounds.x + centeredBounds.w / 2).toBeCloseTo(TARGET.x + TARGET.w / 2, 9);
+    expect(centeredBounds.y + centeredBounds.h / 2).toBeCloseTo(TARGET.y + TARGET.h / 2, 9);
+    expect(centeredBounds.w).toBeCloseTo(initial.w, 9);
+    expect(centeredBounds.h).toBeCloseTo(initial.h, 9);
+    expect(centeredLayerOffset(centered, TARGET)).toEqual(centered.offset);
+
+    const bottomRight = layerMovedToOffset(bent, anchoredLayerOffset(bent, TARGET, 'bottom-right'));
+    const brBounds = layerDocumentBounds(bottomRight);
+    expect(brBounds.x + brBounds.w).toBeCloseTo(TARGET.x + TARGET.w, 9);
+    expect(brBounds.y + brBounds.h).toBeCloseTo(TARGET.y + TARGET.h, 9);
+    expect(anchoredLayerOffset(bottomRight, TARGET, 'bottom-right')).toEqual(bottomRight.offset);
   });
 });
 

@@ -4,9 +4,9 @@ import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronLeft, ChevronRight, Columns2, Flag, Keyboard, Lock, Pin, Star, X } from 'lucide-react';
 
 import { countNoun } from '@/lib/shell/copyFormat';
-import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
+import { cullActionAdvances, cullKeyAction, cullShortcutRows, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
-import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import type { ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore, type CullExitAction, type CullRequest } from '@/state/libraryStore';
@@ -267,44 +267,6 @@ const CULL_ICON_BUTTON_CLASS =
   'hover:bg-control-fill-hover [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
 const CULL_TOGGLE_ACTIVE_CLASS =
   'bg-accent-surface-strong text-accent hover:bg-accent-surface-strong hover:text-accent';
-
-function cullShortcutRows(comparison: boolean, desktop: boolean): readonly (readonly [string, string])[] {
-  if (comparison) {
-    return [
-      ['← →', 'Browse candidates'],
-      ['1–5', 'Rate focused photo'],
-      ['0', 'Clear rating'],
-      ['P', 'Pick focused photo'],
-      ['X', 'Reject focused photo'],
-      ['U', 'Clear flag'],
-      [SHORTCUTS.undo, 'Undo last mark'],
-      ['Z', 'Toggle 100% zoom'],
-      ['C', 'Exit compare'],
-      ['L', 'Lock zoom while browsing'],
-      ['?', CULL_SHORTCUTS_LABEL],
-      ['Esc', 'Close cull mode'],
-    ];
-  }
-  return [
-    ['← →', 'Previous or next photo'],
-    ['Space', 'Next photo'],
-    ['1–5', 'Rate & next'],
-    ['0', 'Clear rating'],
-    ['P', 'Pick & next'],
-    ['X', 'Reject & next'],
-    ['U', 'Clear flag'],
-    [SHORTCUTS.undo, 'Undo last mark'],
-    ['Z', 'Toggle 100% zoom'],
-    ...(desktop
-      ? ([
-        ['C', 'Compare side by side'],
-        ['L', 'Lock zoom while browsing'],
-      ] as const)
-      : []),
-    ['?', CULL_SHORTCUTS_LABEL],
-    ['Esc', 'Close cull mode'],
-  ];
-}
 
 function useCullDesktop(): boolean {
   const [desktop, setDesktop] = useState(() => window.matchMedia?.(CULL_DESKTOP_QUERY).matches ?? window.innerWidth >= 1024);
@@ -1688,11 +1650,11 @@ export function CullMode() {
                 ) : null}
               </div>
               <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
-                {shortcutRows.map(([key, action]) => (
-                  <div className="contents" key={key}>
+                {shortcutRows.map(({ shortcut, action }) => (
+                  <div className="contents" key={shortcut}>
                     <dt>
                       <kbd className="inline-flex min-w-6 justify-center rounded bg-control-fill px-1.5 py-0.5 font-sans text-[11px] font-medium tabular-nums text-primary shadow-[inset_0_0_0_1px_var(--hairline)]">
-                        {key}
+                        {shortcutGlyphLabel(shortcut)}
                       </kbd>
                     </dt>
                     <dd className="text-[12px] text-secondary">{action}</dd>

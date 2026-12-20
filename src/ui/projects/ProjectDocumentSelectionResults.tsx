@@ -12,6 +12,28 @@ function wasExported(outcome: ProjectDocumentOutcome): boolean {
   return outcome.status === 'written' || outcome.status === 'download-requested';
 }
 
+function isMarkOperation(operation: ProjectDocumentBatchResult['operation']): boolean {
+  return operation.kind === 'rating' || operation.kind === 'flag' || operation.kind === 'clear-product';
+}
+
+function isCleanMarkOutcome(outcome: ProjectDocumentOutcome): boolean {
+  return outcome.status === 'changed' || outcome.status === 'no-op' || outcome.status === 'absent';
+}
+
+function operationLabel(operation: ProjectDocumentBatchResult['operation']): string {
+  const kind = COPY.resultKinds[operation.kind];
+  if (operation.kind === 'rating') {
+    return `${kind} · ${operation.value === null ? COPY.unrated : COPY.ratingValue(operation.value)}`;
+  }
+  if (operation.kind === 'flag') {
+    const value = operation.value === 'pick' ? COPY.pick : operation.value === 'reject' ? COPY.reject : COPY.clearFlag;
+    return `${kind} · ${value}`;
+  }
+  return kind;
+}
+
+const COMPACT_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex h-6 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+
 function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[]; render: (target: ProjectDocumentTarget) => ReactNode }) {
   const [navigation, setNavigation] = useState<{ items: typeof items; page: number } | null>(null);
   const pages = Math.max(1, Math.ceil(items.length / 50));
@@ -86,6 +108,9 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
     && !manifestIssue
     && result.outcomes.every(wasExported);
+  const compactMark = result !== null && isMarkOperation(result.operation) && result.outcomes.length > 0
+    && result.outcomes.every(isCleanMarkOutcome);
+  const compact = compactExport || compactMark;
   const anyRetryable = result?.outcomes.some(outcome => isRetryableProjectDocumentOutcome(result.operation, outcome)) ?? false;
   const retryRefusal = !retryAvailable && !busy ? COPY.retryUnavailable : null;
   const exportScope = result?.operation.kind === 'export'
@@ -109,7 +134,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
   };
   return <>
-    {notice || (!compactExport && (progress || result)) ? <p aria-live="polite" aria-atomic="true"
+    {notice || (progress && !exportProgressShown) || (!compact && (progress || result)) ? <p aria-live="polite" aria-atomic="true"
       className={statusLine ? 'mt-1.5 text-[12px] text-secondary' : 'sr-only'}>{statusLine}</p> : null}
     {result && compactExport ? <section aria-label={COPY.results} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -128,14 +153,34 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
             <TargetPages items={projection.targets} render={renderOutcome} />
           </div>
         </details>
-        <button className="btn btn-quiet focus-ring mo-press inline-flex h-6 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+        <button className={COMPACT_ACTION_CLASS}
+          disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
+      </div>
+    </section> : result && compactMark ? <section aria-label={COPY.results} className="mt-1.5 rounded bg-panel px-2.5 py-1.5 text-[12px]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p aria-atomic="true" aria-live="polite" className="min-w-0 text-primary" role="status">
+          <span className="font-medium">{operationLabel(result.operation)}</span>
+          <span className="text-secondary"> · </span>
+          <span className="text-secondary">{projection.summary}</span>
+        </p>
+        {onUndo ? (
+          <ProjectUndoButton busy={busy} className={COMPACT_ACTION_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>
+            {COPY.undoMarks}
+          </ProjectUndoButton>
+        ) : null}
+        <details className="min-w-0 flex-1">
+          <summary className="focus-ring cursor-pointer rounded text-[11px] text-secondary hover:text-primary">{COPY.resultDetails}</summary>
+          <div className="mt-2">
+            <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
+            <TargetPages items={projection.targets} render={renderOutcome} />
+          </div>
+        </details>
+        <button className={COMPACT_ACTION_CLASS}
           disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>
     </section> : result ? <section aria-label={COPY.results} className="mt-2 rounded-floating bg-panel p-3">
       <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
-      <p className="mt-1 text-[11px] text-secondary">{COPY.resultKinds[result.operation.kind]}
-        {result.operation.kind === 'rating' ? ' · ' + (result.operation.value === null ? COPY.unrated : COPY.ratingValue(result.operation.value)) : null}
-        {result.operation.kind === 'flag' ? ' · ' + (result.operation.value === 'pick' ? COPY.pick : result.operation.value === 'reject' ? COPY.reject : COPY.clearFlag) : null}</p>
+      <p className="mt-1 text-[11px] text-secondary">{operationLabel(result.operation)}</p>
       {exportScope ? <p className="text-[11px] text-secondary">{exportScope}</p> : null}
       {zipReceipt}
       {result.operation.kind === 'export' && exportNotice ? <p className="mt-2 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
@@ -146,7 +191,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         </p>
       ) : null}
       <TargetPages items={projection.targets} render={renderOutcome} />
-      {!isExport ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p> : null}
+      {!isExport && anyRetryable ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag' || result.operation.kind === 'clear-product')
           ? <ProjectUndoButton busy={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>{COPY.undoMarks}</ProjectUndoButton> : null}

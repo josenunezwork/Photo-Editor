@@ -275,6 +275,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   undoProjectDeleted: 'This project is in Recently deleted. Restore it to undo changes.',
   progress: (done: number, total: number) => `Processed ${done.toString()} of ${countNoun(total, 'selected photo')}…`,
   results: 'Results',
+  resultDetails: 'Details',
   targets: 'Selected Photos',
   resultKinds: { rating: 'Rating', flag: 'Flag', 'clear-product': 'Clear product details', remove: 'Removal', export: 'Export' },
   /** Only the non-zero counts, in this order; all zero reads as "0 changes saved". */

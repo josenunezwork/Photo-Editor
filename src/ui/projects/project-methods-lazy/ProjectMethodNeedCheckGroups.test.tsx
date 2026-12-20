@@ -3,6 +3,7 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './projectMethodGroupDecisionCopy';
 import type { LibraryProject } from '@/lib/library/types';
 import * as fileExport from '@/lib/export/encode';
@@ -1328,5 +1329,106 @@ describe('local delivery decisions', () => {
     render(<DeliveryGroups {...props} rows={[{ ...a, state: 'stale' }, { ...b, state: 'running' }]} />);
     expect(screen.queryByRole('button', { name: copy.original(1) })).toBeNull();
     expect(screen.queryByRole('button', { name: copy.omit(1) })).toBeNull();
+  });
+
+  it('offers Apply Look Again on retryable groups even for 1-2 photos, after Free and before Use Originals / Leave Out', () => {
+    const ids = ['u1', 'u2', 's1', 's2', 'q1', 'n1', 'c1', 'b1'];
+    const retryProject = makeProject(ids);
+    const full = PROJECT_METHOD_COPY.storageLimit(50 * 1024 ** 2);
+    const retryRows: ProjectMethodResultRow[] = [
+      row(0, 'u1', { failure: { failures: ['execution-time-limit'] }, recordedHead: head('u1') }),
+      row(1, 'u2', { failure: { failures: ['source-unavailable'] }, recordedHead: head('u2') }),
+      row(2, 's1', { reason: full, recordedHead: head('s1') }),
+      row(3, 's2', { reason: full, recordedHead: head('s2') }),
+      row(4, 'q1', { state: 'uncertain', reason: 'Interrupted', recordedHead: head('q1') }),
+      row(5, 'n1', { state: 'pending', reason: null }),
+      row(6, 'c1', { state: 'stale', reason: PROJECT_METHOD_COPY.staleSource }),
+      row(7, 'b1', { failure: { failures: ['not-separated'], subjectRoute: 'busy-scene' }, recordedHead: head('b1') }),
+    ];
+    const retryScope: ProjectMethodScope = {
+      versionJson: '{}',
+      proofJson: '{}',
+      projectCreatedAt: 1,
+      targets: ids.map(id => ({ documentRefId: id, sourceJson: '{}', ...head(id) })),
+    };
+    const onRetryGroupSameLook = vi.fn();
+    const { container } = render(
+      <DeliveryGroups
+        {...props}
+        project={retryProject}
+        rows={retryRows}
+        decisionScope={retryScope}
+        onRetryGroupSameLook={onRetryGroupSameLook}
+        storageRelease={{ bytes: 50 * 1024 ** 2, runs: 1, pending: false, onFree: vi.fn() }}
+      />,
+    );
+
+    const groupEl = (kind: string) => container.querySelector<HTMLElement>(`[data-project-method-check-group="${kind}"]`)!;
+
+    // source-unreadable (2 photos): Apply Look Again comes ahead of Use Originals / Leave Out.
+    const unreadable = groupEl('source-unreadable');
+    const unreadableButtons = [...unreadable.querySelectorAll<HTMLButtonElement>('button[data-project-method-group-action], summary ~ div button')];
+    const unreadableRetry = unreadable.querySelector<HTMLButtonElement>('[data-project-method-group-action="retry-same-look"]')!;
+    expect(unreadableRetry.textContent).toBe(COPY.retryGroupSameLook(2));
+    expect(unreadableButtons[0]).toBe(unreadableRetry);
+    fireEvent.click(unreadableRetry);
+    expect(onRetryGroupSameLook).toHaveBeenLastCalledWith(['u1', 'u2']);
+
+    // storage-full (2 photos): Free comes first, then Apply Look Again right after it.
+    const storage = groupEl('storage-full');
+    const storageActions = [...storage.querySelectorAll<HTMLButtonElement>('[data-project-method-group-action]')];
+    expect(storageActions.map(b => b.dataset.projectMethodGroupAction)).toEqual(['free-stopped-runs', 'retry-same-look']);
+    expect(storageActions[1]!.textContent).toBe(COPY.retryGroupSameLook(2));
+    fireEvent.click(storageActions[1]!);
+    expect(onRetryGroupSameLook).toHaveBeenLastCalledWith(['s1', 's2']);
+
+    // uncertain, not-processed, source-changed (1 photo each): singular "Apply Look Again".
+    for (const [kind, expectedId] of [['uncertain', 'q1'], ['not-processed', 'n1'], ['source-changed', 'c1']] as const) {
+      const btn = groupEl(kind).querySelector<HTMLButtonElement>('[data-project-method-group-action="retry-same-look"]')!;
+      expect(btn.textContent).toBe(COPY.retryGroupSameLook(1));
+      fireEvent.click(btn);
+      expect(onRetryGroupSameLook).toHaveBeenLastCalledWith([expectedId]);
+    }
+
+    // busy-background is not a same-Look retryable group.
+    expect(groupEl('busy-background').querySelector('[data-project-method-group-action="retry-same-look"]')).toBeNull();
+  });
+
+  it('leaves one changed photo to its card\'s own Apply Look Again and offers the group action from two', () => {
+    const changedRows = (ids: readonly string[]) => ids.map((id, index) => row(index, id, { state: 'stale', reason: PROJECT_METHOD_COPY.staleSource }));
+    const scopeFor = (ids: readonly string[]): ProjectMethodScope => ({
+      versionJson: '{}', proofJson: '{}', projectCreatedAt: 1, targets: ids.map(id => ({ documentRefId: id, sourceJson: '{}', ...head(id) })),
+    });
+    const onRetryGroupSameLook = vi.fn();
+    const onRetryChangedPhoto = vi.fn();
+    const one = ['c1'];
+    const { container, rerender } = render(<DeliveryGroups {...props} project={makeProject(one)} rows={changedRows(one)} decisionScope={scopeFor(one)}
+      onRetryGroupSameLook={onRetryGroupSameLook} onRetryChangedPhoto={onRetryChangedPhoto} />);
+    const changed = () => container.querySelector<HTMLElement>('[data-project-method-check-group="source-changed"]')!;
+    expect(changed().querySelector('[data-project-method-group-action="retry-same-look"]')).toBeNull();
+    expect(within(changed()).getAllByRole('button', { name: COPY.applyAgain })).toHaveLength(1);
+
+    const two = ['c1', 'c2'];
+    rerender(<DeliveryGroups {...props} project={makeProject(two)} rows={changedRows(two)} decisionScope={scopeFor(two)}
+      onRetryGroupSameLook={onRetryGroupSameLook} onRetryChangedPhoto={onRetryChangedPhoto} />);
+    const groupRetry = changed().querySelector<HTMLButtonElement>('[data-project-method-group-action="retry-same-look"]')!;
+    expect(groupRetry.textContent).toBe(COPY.retryGroupSameLook(2));
+    fireEvent.click(groupRetry);
+    expect(onRetryGroupSameLook).toHaveBeenLastCalledWith(['c1', 'c2']);
+  });
+
+  it('withholds Apply Look Again when not terminal or when no handler is provided', () => {
+    const retryRows: ProjectMethodResultRow[] = [
+      row(0, 'a', { failure: { failures: ['execution-time-limit'] } }),
+    ];
+    const { rerender } = render(
+      <ProjectMethodNeedCheckGroups busy={false} connected={false} jobId="job-1" onRetryGroupSameLook={vi.fn()} project={project} rows={retryRows} terminal={false} />,
+    );
+    expect(document.querySelector('[data-project-method-group-action="retry-same-look"]')).toBeNull();
+
+    rerender(
+      <ProjectMethodNeedCheckGroups busy={false} connected={false} jobId="job-1" project={project} rows={retryRows} terminal />,
+    );
+    expect(document.querySelector('[data-project-method-group-action="retry-same-look"]')).toBeNull();
   });
 });

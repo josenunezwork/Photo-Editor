@@ -9,6 +9,7 @@ import {
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import { setMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { parseCssColorInput } from '@/lib/color/color';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
@@ -546,7 +547,26 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
                   onChange={value => onSettingsChange({ ...settings, background: value })}
                   value={backgroundValid ? settings.background.toLowerCase() : HAND_BUILT_DEFAULTS.background} />
                 <input aria-describedby={backgroundValid ? undefined : backgroundErrorId} aria-invalid={!backgroundValid} aria-label={COPY.backgroundHex}
-                  className={`${INPUT} w-24 font-mono`} maxLength={7} onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
+                  className={`${INPUT} w-24 font-mono`} maxLength={64}
+                  onBlur={() => {
+                    const parsed = parseCssColorInput(settings.background);
+                    if (parsed && parsed !== settings.background) onSettingsChange({ ...settings, background: parsed });
+                  }}
+                  onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
+                  onKeyDown={event => {
+                    if (event.key !== 'Enter') return;
+                    const parsed = parseCssColorInput(settings.background);
+                    if (parsed && parsed !== settings.background) {
+                      event.preventDefault();
+                      onSettingsChange({ ...settings, background: parsed });
+                    }
+                  }}
+                  onPaste={event => {
+                    const parsed = parseCssColorInput(event.clipboardData.getData('text'));
+                    if (!parsed) return;
+                    event.preventDefault();
+                    onSettingsChange({ ...settings, background: parsed });
+                  }}
                   spellCheck={false} type="text" value={settings.background} />
               </div>
             </div>

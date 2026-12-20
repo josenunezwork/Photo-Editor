@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
-import { delaunay, lowPoly, type Point } from './lowPoly';
+import { delaunay, LOW_POLY_WORKING_EDGE, lowPoly, type Point } from './lowPoly';
 import type { RgbaImage } from './rgbaImage';
 
 function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): RgbaImage {
@@ -141,5 +143,70 @@ describe('lowPoly', () => {
     const a = lowPoly(build(), { cellSize: 16, seed: 9 });
     const b = lowPoly(build(), { cellSize: 16, seed: 9 });
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
+  });
+
+  it('keeps images at or below LOW_POLY_WORKING_EDGE bit-identical to pre-cap output', () => {
+    expect(LOW_POLY_WORKING_EDGE).toBe(1600);
+    const width = 1600;
+    const height = 1067;
+    const data = new Uint8ClampedArray(width * height * 4);
+    let s = 202 >>> 0;
+    for (let i = 0; i < data.length; i += 4) {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      data[i] = (s >>> 24) & 0xff;
+      data[i + 1] = (s >>> 16) & 0xff;
+      data[i + 2] = (s >>> 8) & 0xff;
+      data[i + 3] = (s & 15) === 0 ? 0 : 255;
+    }
+    const out = lowPoly({ width, height, data }, { cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1 });
+    const sha = createHash('sha256').update(out.data).digest('hex');
+    expect(sha).toBe('dea1766e0adf7c2a6bc3e2786631192998154aced367958ff7129818af4b99f7');
+  });
+
+  it('bounds triangulation above LOW_POLY_WORKING_EDGE while rendering sharp full-res facets on 3200x2400', () => {
+    const width = 3200;
+    const height = 2400;
+    // Unique RGB per pixel block on a smooth gradient + crisp step so raw/unpainted pixels are detectable
+    // and unique flat-facet colours reflect the bounded triangle count.
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      const gy = (y * 255) / (height - 1);
+      for (let x = 0; x < width; x += 1) {
+        const i = (y * width + x) * 4;
+        data[i] = Math.round((x * 255) / (width - 1));
+        data[i + 1] = Math.round(gy);
+        data[i + 2] = x < width / 2 ? 40 : 210;
+        data[i + 3] = (x === 0 && y === 0) ? 0 : 255;
+      }
+    }
+    const out = lowPoly({ width, height, data }, { cellSize: 80, jitter: 0.5, edgePoints: 1, seed: 5 });
+    expect(out.width).toBe(width);
+    expect(out.height).toBe(height);
+    // Transparent corner stays untouched.
+    expect(out.data[3]).toBe(0);
+
+    // Count distinct facet colours across the full 3200x2400 frame.
+    // On a 1600x1200 working grid at cellSize=80, grid cells = 20x15 = 300 (~600 points, ~1200 triangles),
+    // far below the ~4800 triangles an uncapped 3200x2400 mesh would produce.
+    const colours = new Set<number>();
+    for (let p = 1; p < width * height; p += 1) {
+      const i = p * 4;
+      colours.add((out.data[i]! << 16) | (out.data[i + 1]! << 8) | out.data[i + 2]!);
+    }
+    expect(colours.size).toBeGreaterThan(100);
+    expect(colours.size).toBeLessThan(1800);
+
+    // Full-resolution hull coverage: last row and last column are painted by flat facets (matching a neighbour).
+    const key = (x: number, y: number) => {
+      const i = (y * width + x) * 4;
+      return (out.data[i]! << 16) | (out.data[i + 1]! << 8) | out.data[i + 2]!;
+    };
+    let edgeFlat = 0;
+    for (let x = 1; x < width; x += 1) {
+      if (key(x, height - 1) === key(x - 1, height - 1) || key(x, height - 1) === key(x, height - 2)) {
+        edgeFlat += 1;
+      }
+    }
+    expect(edgeFlat).toBeGreaterThan(width * 0.95);
   });
 });
