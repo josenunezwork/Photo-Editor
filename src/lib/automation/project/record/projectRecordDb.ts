@@ -85,7 +85,7 @@ const META = 'recordMeta' as const satisfies AutomationProjectRecordStoreName;
 /** Byte caps per store (section 5 of the ADR draft). */
 const CAP = { record: MAX_RECORD_EVENT_BYTES, fixes: 4_096, features: 2_048, latest: 4_096, evidence: 32_768, bindings: 98_304, meta: 512 } as const;
 const MAX_READ = 10_000;
-/** Maximum events appended in one readwrite transaction so large batches keep IndexedDB commits short. */
+/** Most events one `appendEvents` call takes; each call is one readwrite transaction, kept short. */
 export const MAX_APPEND_EVENTS_BATCH = 250;
 const INSTALL_KEY = 'install';
 
@@ -232,16 +232,12 @@ export function createProjectRecordDb(port: ProjectRecordDbPort, options: Projec
 
     appendEvent: event => refusing(() => port.transactProjectRecord([RECORD, META], 'readwrite', tx => appendIn(tx, event))),
 
+    // One transaction per call, so a refusal or failure means no row of the call was written. A longer list throws
+    // rather than commit some transactions and then report the whole call as refused.
     async appendEvents(events) {
+      if (events.length > MAX_APPEND_EVENTS_BATCH) throw new RangeError(`appendEvents takes at most ${MAX_APPEND_EVENTS_BATCH} events.`);
       if (events.length === 0) return { ok: true, value: [] };
-      const written: RecordEventV1[] = [];
-      for (let offset = 0; offset < events.length; offset += MAX_APPEND_EVENTS_BATCH) {
-        const chunk = events.slice(offset, offset + MAX_APPEND_EVENTS_BATCH);
-        const result = await refusing(() => port.transactProjectRecord([RECORD, META], 'readwrite', tx => appendManyIn(tx, chunk)));
-        if (!result.ok) return result;
-        written.push(...result.value);
-      }
-      return { ok: true, value: written };
+      return refusing(() => port.transactProjectRecord([RECORD, META], 'readwrite', tx => appendManyIn(tx, events)));
     },
 
     readEvents: (project, readOptions) => port.transactProjectRecord([RECORD], 'readonly', tx =>

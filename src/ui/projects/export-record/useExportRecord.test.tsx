@@ -159,3 +159,21 @@ it('aborts an in-flight read before readPhotoLatest and hashing when heads move 
     digestSpy.mockRestore();
   }
 });
+
+it('reads at once on a lone change after a quiet spell, as before the debounce', async () => {
+  vi.useFakeTimers();
+  try {
+    const made = db();
+    handle.projectRecord.mockReturnValue(made);
+    const { rerender } = renderHook(({ now }) => useExportRecord(project, now), { initialProps: { now: documents } });
+    await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+    expect(made.readEventsOfType).toHaveBeenCalledTimes(2);
+    await act(async () => { vi.advanceTimersByTime(EXPORT_RECORD_RE_READ_DEBOUNCE_MS); });
+    // One Keep after a quiet spell: the read starts without waiting out the window.
+    rerender({ now: [photo('kept-once', 1)] });
+    await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+    expect(made.readEventsOfType).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});

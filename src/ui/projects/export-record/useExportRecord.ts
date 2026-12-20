@@ -92,6 +92,7 @@ export function useExportRecord(project: Pick<LibraryProject, 'id' | 'createdAt'
   const projectKey = `${project.createdAt}:${project.id}`;
   const key = `${projectKey}\n${heads}`;
   const lastSeen = useRef<{ readonly project: string; readonly key: string } | null>(null);
+  const lastAsked = useRef(Number.NEGATIVE_INFINITY);
   useEffect(() => {
     let live = true;
     let controller = null as AbortController | null;
@@ -123,14 +124,24 @@ export function useExportRecord(project: Pick<LibraryProject, 'id' | 'createdAt'
         if (live) startRead();
       }, EXPORT_RECORD_RE_READ_DEBOUNCE_MS);
     };
+    // A change after a quiet spell reads at once, as a lone Keep or export always did; only changes that arrive
+    // within the window of the one before (Keep All) wait for the window to pass, which coalesces them into one read.
+    const readSoon = () => {
+      const now = Date.now();
+      const quiet = now - lastAsked.current >= EXPORT_RECORD_RE_READ_DEBOUNCE_MS;
+      lastAsked.current = now;
+      if (quiet) startRead();
+      else scheduleRead();
+    };
     const prev = lastSeen.current;
     lastSeen.current = { project: projectKey, key };
-    // Read immediately on mount, on switching projects, or on StrictMode's replay of the same key;
-    // debounce head moves within the same project so Keep All does not re-read on every photo.
-    if (!prev || prev.project !== projectKey || prev.key === key) startRead();
-    else scheduleRead();
-    const offLedger = subscribeProjectDeliveryLedger(scheduleRead);
-    const offRecord = subscribeExportRecord(scheduleRead);
+    // Read immediately on mount, on switching projects, or on StrictMode's replay of the same key.
+    if (!prev || prev.project !== projectKey || prev.key === key) {
+      lastAsked.current = Date.now();
+      startRead();
+    } else readSoon();
+    const offLedger = subscribeProjectDeliveryLedger(readSoon);
+    const offRecord = subscribeExportRecord(readSoon);
     return () => { live = false; clearTimer(); abort(); offLedger(); offRecord(); };
   }, [key, projectKey, project.id, project.createdAt]);
   return view && view.key === key ? view.view : NO_EXPORT_RECORD;

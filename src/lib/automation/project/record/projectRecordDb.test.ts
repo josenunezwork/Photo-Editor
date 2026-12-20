@@ -316,9 +316,13 @@ describe('project record store', () => {
       newEvent('left-alone-decided', { refId: `photo-${index}`, count: total }));
 
     txCount = 0;
-    const batched = await store.appendEvents(events);
-    expect(batched.ok).toBe(true);
-    expect(batched.ok ? batched.value : []).toHaveLength(total);
+    const batchedSeqs: number[] = [];
+    for (let offset = 0; offset < total; offset += MAX_APPEND_EVENTS_BATCH) {
+      const batched = await store.appendEvents(events.slice(offset, offset + MAX_APPEND_EVENTS_BATCH));
+      expect(batched.ok).toBe(true);
+      batchedSeqs.push(...(batched.ok ? batched.value.map(row => row.seq) : []));
+    }
+    expect(batchedSeqs).toEqual(Array.from({ length: total }, (_, index) => index + 1));
     expect(txCount).toBe(3);
     expect(calls.some(call => call.endsWith('.put') || call.endsWith('.delete') || call.endsWith('.clear'))).toBe(false);
     expect(calls.filter(call => call === 'projectRecord.add')).toHaveLength(total);
@@ -357,6 +361,35 @@ describe('project record store', () => {
 
     expect(batchedRows).toEqual(await readSingleRaw('projectRecord'));
     expect(batchedMeta).toEqual(await readSingleRaw('recordMeta'));
+  });
+
+  it('appendEvents is one transaction per call: a longer list throws and writes nothing', async () => {
+    const events = Array.from({ length: MAX_APPEND_EVENTS_BATCH + 1 }, (_, index) => newEvent('left-alone-decided', { refId: `photo-${index}` }));
+    txCount = 0;
+    await expect(store.appendEvents(events)).rejects.toThrow(RangeError);
+    expect(txCount).toBe(0);
+    expect(await getAllRaw('projectRecord')).toEqual([]);
+    const exact = await store.appendEvents(events.slice(0, MAX_APPEND_EVENTS_BATCH));
+    expect(exact.ok && exact.value.at(-1)?.seq).toBe(MAX_APPEND_EVENTS_BATCH);
+    expect(txCount).toBe(1);
+  });
+
+  it('two tabs appending batches and single rows at once never share a seq', async () => {
+    const otherTab = createProjectRecordDb(new AutomationJobsDatabase({ databaseName: name, indexedDb: factory }), { now: () => 1, keyRange: IDBKeyRange });
+    const batch = (prefix: string) => Array.from({ length: 40 }, (_, index) => newEvent('left-alone-decided', { refId: `${prefix}-${index}` }));
+    const results = await Promise.all([
+      store.appendEvents(batch('a')), otherTab.appendEvents(batch('b')),
+      store.appendEvent(newEvent('fix-proposed')), otherTab.appendEvent(newEvent('fix-proposed')),
+      otherTab.appendEvents(batch('c')),
+    ]);
+    expect(results.every(result => result.ok)).toBe(true);
+    const seqs = (await store.readEvents(PROJECT)).rows.map(row => row.seq);
+    expect(seqs).toEqual(Array.from({ length: 122 }, (_, index) => index + 1));
+    // Each batch's rows are consecutive and in the order given.
+    for (const result of results) {
+      const rows = result.ok ? [result.value].flat() : [];
+      expect(rows.map(row => row.seq)).toEqual(rows.map((_, index) => rows[0]!.seq + index));
+    }
   });
 
   it('appendEvents handles empty input, unreadable rows, concurrent batches, and aborts a refused chunk cleanly', async () => {
