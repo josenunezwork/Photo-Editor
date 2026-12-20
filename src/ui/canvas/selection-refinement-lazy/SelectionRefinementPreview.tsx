@@ -71,6 +71,8 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
   const screenCacheRef = useRef<{ source: Selection; maxSide: number; screen: Selection } | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
+  const scheduleDrawRef = useRef(null as (() => void) | null);
+  const drawnRef = useRef(null as { preview: Selection | null; mode: string; source: Selection | null } | null);
 
   const { preview: publish, refineEdge } = workflow;
   const { source, kind, radii, token, decision, ready, area, applied } = view;
@@ -212,6 +214,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
     let frame = 0;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const draw = () => {
+      frame = 0;
       const current = viewRef.current;
       if (!current.preview || !current.ready) return;
       const rect = host.getBoundingClientRect();
@@ -237,11 +240,30 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
         publish(current.token, current.decision, null);
         return;
       }
-      frame = window.requestAnimationFrame(draw);
+      drawnRef.current = { preview: current.preview, mode: current.mode, source: current.source };
+      // Only marching ants move. Every other view (and ants under reduced motion) holds its last paint until something changes.
+      if (current.mode === 'ants' && !reduced) frame = window.requestAnimationFrame(draw);
     };
+    const schedule = () => { if (!frame) frame = window.requestAnimationFrame(draw); };
+    scheduleDrawRef.current = schedule;
     draw();
-    return () => { window.cancelAnimationFrame(frame); renderer.dispose(); };
+    const unsubscribe = useEditorStore.subscribe((state, previous) => { if (state.viewport !== previous.viewport) schedule(); });
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+    resize?.observe(host);
+    return () => {
+      scheduleDrawRef.current = null;
+      window.cancelAnimationFrame(frame);
+      unsubscribe();
+      resize?.disconnect();
+      renderer.dispose();
+    };
   }, [hasPreview, ready, publish]);
+
+  // A new mask, view mode or source redraws a still preview once (the ants loop picks it up on its own).
+  useEffect(() => {
+    const drawn = drawnRef.current;
+    if (drawn && (drawn.preview !== view.preview || drawn.mode !== view.mode || drawn.source !== view.source)) scheduleDrawRef.current?.();
+  }, [view.preview, view.mode, view.source]);
 
   const host = globalThis.document.getElementById('canvas-workspace');
   return host && view.ready && view.preview ? createPortal(<canvas aria-hidden="true" data-refinement-preview={view.mode} data-refinement-preview-stage={view.previewBusy ? 'screen' : 'exact'}
