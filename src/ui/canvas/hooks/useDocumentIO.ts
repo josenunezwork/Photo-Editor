@@ -43,7 +43,7 @@ import {
   isFsAccessAbort,
   scanOpenableFilesInDirectory,
   pickDirectory,
-  pickOpenFile,
+  pickOpenFiles,
   supportsDirectoryPicker,
   supportsFileSystemAccess,
   writeFileHandle,
@@ -3864,21 +3864,29 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
   }, [fileInputRef, filePickerModeRef, isOpenableFileName, openFileList, showToast]);
 
-  // Open a single file. On Chromium the File System Access picker captures a
-  // re-grantable handle (carried through one opaque open token to its Recents
-  // capture); elsewhere it falls back to the hidden
-  // multi-file <input>, whose change handler routes through openPickedFiles.
+  // Open one or more files. On Chromium the File System Access picker captures a
+  // re-grantable handle per file (carried through one opaque open token to its
+  // Recents capture); elsewhere it falls back to the hidden multi-file <input>,
+  // whose change handler routes through openPickedFiles. Several picked files
+  // open into tabs exactly as openPickedFiles opens them, keeping each handle.
   const openFilePicker = useCallback(async () => {
     if (supportsFileSystemAccess()) {
       try {
-        const picked = await pickOpenFile(OPEN_FILE_ACCEPT_TYPES);
+        const picked = await pickOpenFiles(OPEN_FILE_ACCEPT_TYPES);
+        const [first] = picked ?? [];
 
-        if (picked) {
-          const openingPhoto = beginHubPhotoOpen([picked.file]);
+        if (picked && first && picked.length === 1) {
+          const openingPhoto = beginHubPhotoOpen([first.file]);
           try {
-            await openFileByMode(picked.file, 'open', {}, picked.handle);
+            await openFileByMode(first.file, 'open', {}, first.handle);
           } finally {
             settleHubPhotoOpen(openingPhoto);
+          }
+        } else if (picked && picked.length > 1) {
+          if (!picked.some(({ file }) => isOpenableFile(file))) {
+            showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+          } else {
+            await openFileList(picked.map(({ file }) => file), {}, picked.map(({ handle }) => handle));
           }
         }
       } catch {
@@ -3890,7 +3898,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     filePickerModeRef.current = 'open';
     fileInputRef.current?.click();
-  }, [fileInputRef, filePickerModeRef, openFileByMode, showToast]);
+  }, [fileInputRef, filePickerModeRef, isOpenableFile, openFileByMode, openFileList, showToast]);
 
   // Reopen a recent entry. When a re-grantable handle was captured (Chromium),
   // re-request read permission and open it losslessly; otherwise fall back to the
