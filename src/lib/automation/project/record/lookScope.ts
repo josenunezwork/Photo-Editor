@@ -4,7 +4,7 @@
  * is a person's choice from the grid.
  */
 import type { ProjectRecordDb } from './projectRecordDb';
-import type { RecordEventV1 } from './recordEvents';
+import type { NewRecordEvent, RecordEventV1 } from './recordEvents';
 import type { ProjectKeyV1 } from './recordPrimitives';
 
 type LeftAloneEvent = Extract<RecordEventV1, { type: 'left-alone-decided' }>;
@@ -12,6 +12,8 @@ export type LeftAloneDecision = 'leave' | 'use-the-look';
 
 /** The decoder's own limit on `count`; a larger choice still writes every photo's row, with the count held at this. */
 const MAX_DECISION_COUNT = 5_000;
+/** Rows sent per `appendEvents` call so each batch is one atomic transaction and any fallback never duplicates rows. */
+const APPEND_BATCH_SIZE = 250;
 /** Pages of a truncated read followed before giving up as incomplete; each page is up to the reader's own limit. */
 const MAX_READ_PAGES = 1_000;
 
@@ -74,22 +76,47 @@ export async function readLeftAlone(db: Pick<ProjectRecordDb, 'readEventsOfType'
 
 /** One event per distinct photo. Never throws; a refused or failed append is counted in `refused`. */
 export async function writeLeftAlone(
-  db: Pick<ProjectRecordDb, 'appendEvent'>, project: ProjectKeyV1, lookMethodId: string, refIds: readonly string[], decision: LeftAloneDecision,
+  db: Pick<ProjectRecordDb, 'appendEvent'> & Partial<Pick<ProjectRecordDb, 'appendEvents'>>,
+  project: ProjectKeyV1,
+  lookMethodId: string,
+  refIds: readonly string[],
+  decision: LeftAloneDecision,
 ): Promise<{ readonly written: number; readonly refused: number }> {
   const photos = [...new Set(refIds)];
+  if (photos.length === 0) return { written: 0, refused: 0 };
   const count = Math.min(photos.length, MAX_DECISION_COUNT);
+  const events: NewRecordEvent[] = photos.map(refId => ({
+    projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', refId, jobId: null,
+    type: 'left-alone-decided', lookMethodId, count, decision,
+  }));
   let written = 0, refused = 0;
-  for (const refId of photos) {
-    try {
-      const result = await db.appendEvent({
-        projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', refId, jobId: null,
-        type: 'left-alone-decided', lookMethodId, count, decision,
-      });
-      if (result.ok) written += 1;
-      else refused += 1;
-    } catch {
-      refused += 1;
+  const appendOneByOne = async (slice: readonly NewRecordEvent[]) => {
+    for (const event of slice) {
+      try {
+        const result = await db.appendEvent(event);
+        if (result.ok) written += 1;
+        else refused += 1;
+      } catch {
+        refused += 1;
+      }
     }
+  };
+  if (!db.appendEvents) {
+    await appendOneByOne(events);
+    return { written, refused };
+  }
+  for (let offset = 0; offset < events.length; offset += APPEND_BATCH_SIZE) {
+    const chunk = events.slice(offset, offset + APPEND_BATCH_SIZE);
+    try {
+      const result = await db.appendEvents(chunk);
+      if (result.ok) {
+        written += result.value.length;
+        continue;
+      }
+    } catch {
+      // A refused or failed batch transaction wrote nothing; retry per row so valid rows land and refusals are counted.
+    }
+    await appendOneByOne(chunk);
   }
   return { written, refused };
 }

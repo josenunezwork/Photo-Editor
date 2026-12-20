@@ -26,8 +26,15 @@ export async function storedExportFileName(fileName: string, kept: 'name' | 'dig
   return kept === 'name' ? fileName : EXPORT_FILE_NAME_DIGEST_PREFIX + await sha256Text(fileName, { domain: FILE_NAME_DIGEST_DOMAIN });
 }
 
-export interface ExportRecordPort { appendEvent(event: unknown): Promise<{ readonly ok: boolean }> }
-export type ExportContentKeys = (project: ProjectKeyV1, photos: readonly LibraryDocumentRef[]) => Promise<ReadonlyMap<string, Sha256Hex | null>>;
+export interface ExportRecordPort {
+  appendEvent(event: unknown): Promise<{ readonly ok: boolean }>;
+  appendEvents?(events: readonly unknown[]): Promise<{ readonly ok: boolean }>;
+}
+export type ExportContentKeys = (
+  project: ProjectKeyV1,
+  photos: readonly LibraryDocumentRef[],
+  signal?: AbortSignal,
+) => Promise<ReadonlyMap<string, Sha256Hex | null>>;
 
 /** Every photo: null, which never matches, so "changed" stays exactly as the delivery ledger says. */
 export const NO_EXPORT_CONTENT_KEYS: ExportContentKeys = async (_project, photos) => new Map(photos.map(ref => [ref.id, null]));
@@ -42,16 +49,20 @@ const CONTENT_KEY_DOMAIN = 'gimpshop.record.export-content-key.v2';
  * unreadable: what would be written is then unknown, and an unknown key never matches.
  */
 export function exportContentKeysFromRecord(db: () => Promise<Pick<ProjectRecordDb, 'readPhotoLatest'>>): ExportContentKeys {
-  return async (project, photos) => {
+  return async (project, photos, signal) => {
     const keys = new Map<string, Sha256Hex | null>(photos.map(ref => [ref.id, null]));
+    if (signal?.aborted) return keys;
     const read = await (await db()).readPhotoLatest(project);
-    if (read.unreadable > 0 || read.truncated) return keys;
+    if (signal?.aborted || read.unreadable > 0 || read.truncated) return keys;
     const digests = new Map<string, Sha256Hex[]>();
     for (const row of read.rows) {
       if (!row.kept?.outputDigest || !keys.has(row.refId)) continue;
-      digests.set(row.refId, [...digests.get(row.refId) ?? [], row.kept.outputDigest]);
+      let list = digests.get(row.refId);
+      if (!list) digests.set(row.refId, list = []);
+      list.push(row.kept.outputDigest);
     }
     for (const ref of photos) {
+      if (signal?.aborted) return keys;
       const found = digests.get(ref.id);
       if (found?.length !== 1) continue;
       keys.set(ref.id, await sha256Text(`${found[0]!}\u0000${photoDeliveryHeadWitness(ref)}`, { domain: CONTENT_KEY_DOMAIN }));
@@ -63,9 +74,56 @@ export function exportContentKeysFromRecord(db: () => Promise<Pick<ProjectRecord
 type Destination = 'downloads' | 'folder' | 'zip';
 type Outcome = 'completed' | 'stopped' | 'unconfirmed';
 
-/** Rows appended between yields to the page, so a 5,000-photo export does not hold the main thread. */
+/** Rows appended per record transaction; matches `projectRecordDb`'s batch ceiling without importing its chunk. */
+const APPEND_BATCH_SIZE = 250;
+/** Rows appended between yields when falling back to single-row appends. */
 const ROWS_PER_SLICE = 25;
 const yieldToPage = () => new Promise<void>(resolve => { setTimeout(resolve, 0); });
+
+async function appendOneByOne<T extends { readonly event: unknown }>(
+  port: ExportRecordPort,
+  items: readonly T[],
+  succeeded: T[],
+): Promise<void> {
+  for (let index = 0; index < items.length; index += 1) {
+    if (index > 0 && index % ROWS_PER_SLICE === 0) await yieldToPage();
+    const item = items[index]!;
+    try {
+      const appended = await port.appendEvent(item.event);
+      if (appended.ok) succeeded.push(item);
+    } catch {
+      // A refused or failed row does not stop the others; it counts in `unhashed`.
+    }
+  }
+}
+
+async function appendExportRows<T extends { readonly event: unknown }>(
+  port: ExportRecordPort,
+  items: readonly T[],
+): Promise<T[]> {
+  const succeeded: T[] = [];
+  if (items.length === 0) return succeeded;
+  if (!port.appendEvents) {
+    await appendOneByOne(port, items, succeeded);
+    return succeeded;
+  }
+  for (let offset = 0; offset < items.length; offset += APPEND_BATCH_SIZE) {
+    if (offset > 0) await yieldToPage();
+    const chunk = items.slice(offset, offset + APPEND_BATCH_SIZE);
+    let batchOk = false;
+    try {
+      batchOk = (await port.appendEvents(chunk.map(item => item.event))).ok;
+    } catch {
+      // A refused or failed batch transaction wrote nothing; retry per row so valid rows land and refusals count in `unhashed`.
+    }
+    if (batchOk) {
+      succeeded.push(...chunk);
+      continue;
+    }
+    await appendOneByOne(port, chunk, succeeded);
+  }
+  return succeeded;
+}
 
 const listeners = new Set<() => void>();
 /** Called after each export's rows are written (or given up on), so a reader can read again. */
@@ -96,24 +154,19 @@ export async function writeExportRecord(input: {
     const account = exportAccount(input.projectPhotoIds, input.askedIds, new Set(handedOff), input.result);
     const written = new Set(account.written);
     const base = { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', jobId: null } as const;
-    let rows = 0;
-    let tried = 0;
+    const pending: { readonly event: unknown }[] = [];
     for (const file of files) {
       if (!written.has(file.photoId)) continue;
       // One row per photo: the account lists a photo once even if a broken writer handed it off twice.
       written.delete(file.photoId);
-      if (tried > 0 && tried % ROWS_PER_SLICE === 0) await yieldToPage();
-      tried += 1;
-      try {
-        const appended = await port.appendEvent({
+      pending.push({
+        event: {
           ...base, refId: file.photoId, type: 'exported', receiptId, fileName: await storedExportFileName(file.fileName),
           fileDigest: file.fileDigest, fileByteLength: file.fileByteLength, contentKey: keys.get(file.photoId) ?? null,
-        });
-        if (appended.ok) rows += 1;
-      } catch {
-        // A refused or failed row does not stop the others; it counts in `unhashed` below.
-      }
+        },
+      });
     }
+    const rows = (await appendExportRows(port, pending)).length;
     await port.appendEvent({
       ...base, refId: null, type: 'export-finished', receiptId, destination: input.destination, outcome: input.outcome,
       inProject: account.inProject, asked: account.asked, written: account.written.length, failed: account.failed.length,
@@ -175,19 +228,19 @@ export async function writeMultiPresetExportRecord(input: {
     const writtenPhotos = new Set(account.written);
     const unhashedPhotos = new Set<string>();
     const base = { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', jobId: null } as const;
-    let tried = 0;
-    for (const { part, settled } of settledParts) {
+    const pending: { readonly partIndex: number; readonly photoId: string; readonly event: unknown }[] = [];
+    for (let partIndex = 0; partIndex < settledParts.length; partIndex += 1) {
+      const { part, settled } = settledParts[partIndex]!;
       const partAccount = exportAccount(input.projectPhotoIds, input.askedIds, new Set(settled.handedOff), part.result);
       const partWritten = new Set(partAccount.written);
-      const appendedInPart = new Set<string>();
       for (const file of settled.files) {
         if (!partWritten.has(file.photoId)) continue;
         // At most one row per photo per preset.
         partWritten.delete(file.photoId);
-        if (tried > 0 && tried % ROWS_PER_SLICE === 0) await yieldToPage();
-        tried += 1;
-        try {
-          const appended = await port.appendEvent({
+        pending.push({
+          partIndex,
+          photoId: file.photoId,
+          event: {
             ...base,
             refId: file.photoId,
             type: 'exported',
@@ -196,12 +249,15 @@ export async function writeMultiPresetExportRecord(input: {
             fileDigest: file.fileDigest,
             fileByteLength: file.fileByteLength,
             contentKey: input.deliveredIds.has(file.photoId) ? (keys.get(file.photoId) ?? null) : null,
-          });
-          if (appended.ok) appendedInPart.add(file.photoId);
-        } catch {
-          // A refused or failed row does not stop the others; counted in `unhashed` below.
-        }
+          },
+        });
       }
+    }
+    const appendedByPart = settledParts.map(() => new Set<string>());
+    for (const item of await appendExportRows(port, pending)) {
+      appendedByPart[item.partIndex]!.add(item.photoId);
+    }
+    for (const appendedInPart of appendedByPart) {
       for (const photoId of writtenPhotos) {
         if (!appendedInPart.has(photoId)) unhashedPhotos.add(photoId);
       }
