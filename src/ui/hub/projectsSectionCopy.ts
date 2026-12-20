@@ -21,7 +21,7 @@ export type HubProjectRollupKind = typeof HUB_PROJECT_ROLLUP_KINDS[number];
 const STATUS_CHIP_LABELS: Readonly<Record<HubProjectRollupKind, string>> = {
   running: 'Running',
   stopped: 'Stopped',
-  review: 'Needs review',
+  review: 'Needs you',
   'new-photos': 'New photos',
   'stale-look': 'Look out of date',
   exported: 'Exported',

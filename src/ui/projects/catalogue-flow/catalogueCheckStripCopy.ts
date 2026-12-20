@@ -54,7 +54,7 @@ export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askO
 export const CATALOGUE_CHECK_STRIP_COPY = {
   region: (position: number, total: number, reason: string) => `Check ${position} of ${total}: ${reason}`,
   progress: (position: number, total: number) => `Check ${position} of ${total}`,
-  loading: 'Reading the photos that need a check…',
+  loading: 'Reading the photos that need you…',
   unavailable: 'These photos could not be read here. Open the full review instead.',
   // The same names Review's Fix This Photo menu uses, so one decision has one name.
   original: PROJECT_METHOD_FIX_COPY.original,
@@ -78,7 +78,7 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   draftLabel: 'Result so far',
   size: (width: number, height: number) => `${width} × ${height} px`,
   decided: (title: string, kind: 'original' | 'left-out') => `${title}: ${PROJECT_METHOD_FIX_COPY.recorded[kind].toLowerCase()}. Press U to undo.`,
-  undone: (title: string) => `${title} needs a check again.`,
+  undone: (title: string) => `${title} needs you again.`,
   askOpened: (title: string) => `${title} is open in Ask. It leaves this list once its fix is saved.`,
   notSaved: PROJECT_METHOD_FIX_COPY.notSaved,
   undoChanged: 'That decision changed since. Open the full review to see it.',
@@ -95,6 +95,6 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   needYouNothingDecided: 'These photos cannot be decided here yet. Open Full Review in Details.',
   needYouUndo: 'Undo',
   needYouAskUnavailable: 'Ask is not available here. Open Full Review in Details to fix this photo.',
-  groupUndone: (count: number, changed = 0) => `${countNoun(count, 'photo')} ${count === 1 ? 'needs' : 'need'} a check again.${changed > 0
+  groupUndone: (count: number, changed = 0) => `${countNoun(count, 'photo')} ${count === 1 ? 'needs' : 'need'} you again.${changed > 0
     ? ` ${countNoun(changed, 'photo')} decided again since ${changed === 1 ? 'was' : 'were'} left as ${changed === 1 ? 'it is' : 'they are'}.` : ''}`,
 } as const;

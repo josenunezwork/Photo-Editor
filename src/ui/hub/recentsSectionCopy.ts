@@ -14,7 +14,7 @@ export const RECENTS_SECTION_COPY = {
   reopenAction: 'Reopen file',
   /** Read per use: the desktop app saves directly rather than through browser downloads. */
   get pickAgainAction(): string {
-    return savesGoStraightToDownloads() ? 'Open' : 'Choose file again';
+    return savesGoStraightToDownloads() ? 'Open' : 'Choose File Again…';
   },
   reopenLabel: (name: string) => `Reopen ${name}`,
   pickAgainLabel: (name: string) =>

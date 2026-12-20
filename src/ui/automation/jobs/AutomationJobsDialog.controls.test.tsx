@@ -283,3 +283,123 @@ it('uses desktop 28/32 px rhythm on Activity action buttons and Cancel instead o
     expect(tokens.some(token => token === 'min-h-7' || token === 'min-h-8' || token === 'h-7')).toBe(true);
   }
 });
+
+it('renders finished Look runs as compact rows with non-zero counts and one primary Review action', async () => {
+  const base = await seed('look-base');
+  const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+  const makeLook = (
+    id: string,
+    updatedAt: number,
+    name: string,
+    projectId: string,
+    summary: { total: number; completed: number; processed: number; skipped: number; needsCheck?: number },
+  ) => ({
+    ...base,
+    id,
+    dedupeKey: id,
+    createdAt: updatedAt - 10,
+    updatedAt,
+    status: 'succeeded' as const,
+    lease: null,
+    outcome: { kind: 'succeeded' as const, completedAt: updatedAt },
+    plan: {
+      ...base.plan,
+      kind: 'project-method-v1' as const,
+      recipeSnapshot: { ...base.plan.recipeSnapshot, name },
+      target: { kind: 'project' as const, projectId, projectName: projectId === 'project-1' ? 'Catalogue' : 'Deleted' },
+    },
+    batchSummary: {
+      ...base.batchSummary!,
+      ...summary,
+      exported: 0,
+      nextOrdinal: summary.total,
+      activeOrdinal: null,
+      activeTimeMs: null,
+    },
+  });
+
+  const deletedNeedsYou = makeLook('look-deleted', 5000, 'Archived Look', 'project-missing', {
+    total: 4, completed: 4, processed: 2, skipped: 2, needsCheck: 2,
+  });
+  const newestAllDone = makeLook('look-clean', 4000, 'Clean Look', 'project-1', {
+    total: 9, completed: 9, processed: 9, skipped: 0, needsCheck: 0,
+  });
+  const newestNeedsYou = makeLook('look-needs-1', 3000, 'Main Look', 'project-1', {
+    total: 9, completed: 9, processed: 3, skipped: 6, needsCheck: 6,
+  });
+  const olderNeedsYou = makeLook('look-needs-2', 2000, 'Older Look', 'project-1', {
+    total: 5, completed: 5, processed: 4, skipped: 1, needsCheck: 1,
+  });
+
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [deletedNeedsYou, newestAllDone, newestNeedsYou, olderNeedsYou] });
+  const onOpenProject = vi.fn();
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={onOpenProject} />);
+
+  const cleanRow = document.querySelector<HTMLElement>('[data-automation-job="look-clean"]')!;
+  const mainRow = document.querySelector<HTMLElement>('[data-automation-job="look-needs-1"]')!;
+  const olderRow = document.querySelector<HTMLElement>('[data-automation-job="look-needs-2"]')!;
+  const deletedRow = document.querySelector<HTMLElement>('[data-automation-job="look-deleted"]')!;
+
+  for (const element of [deletedRow, cleanRow, mainRow, olderRow]) {
+    expect(element.getAttribute('data-automation-job-compact')).toBe('true');
+    expect(within(element).queryByRole('progressbar')).toBeNull();
+    expect(element.textContent).not.toContain('Done:');
+    expect(element.textContent).not.toContain('Need a check');
+    expect(element.textContent).not.toContain('9 of 9 photos');
+    expect(element.textContent).not.toContain('0 Skipped');
+    expect(element.textContent).not.toContain('Skipped');
+  }
+
+  expect(within(cleanRow).getByText('9 done')).toBeTruthy();
+  expect(within(mainRow).getByText('3 done · 6 need you')).toBeTruthy();
+  expect(within(olderRow).getByText('4 done · 1 needs you')).toBeTruthy();
+  expect(within(deletedRow).getByText('2 done · 2 need you')).toBeTruthy();
+
+  expect(within(deletedRow).queryByRole('button', { name: ACTIVITY_COPY.review })).toBeNull();
+  const cleanReview = within(cleanRow).getByRole('button', { name: ACTIVITY_COPY.review });
+  const mainReview = within(mainRow).getByRole('button', { name: ACTIVITY_COPY.review });
+  const olderReview = within(olderRow).getByRole('button', { name: ACTIVITY_COPY.review });
+
+  expect(cleanReview.className).toContain('bg-button-fill');
+  expect(cleanReview.className).not.toContain('bg-action');
+  expect(mainReview.className).toContain('bg-action');
+  expect(olderReview.className).toContain('bg-button-fill');
+  expect(olderReview.className).not.toContain('bg-action');
+
+  fireEvent.click(mainReview);
+  expect(onOpenProject).toHaveBeenCalledWith('project-1', 'look-needs-1');
+
+  const details = mainRow.querySelector<HTMLDetailsElement>('[data-automation-job-more]')!;
+  expect(details.open).toBe(false);
+  fireEvent.click(within(mainRow).getByText(ACTIVITY_COPY.more));
+  expect(details.open).toBe(true);
+  expect(within(details).getByRole('button', { name: ACTIVITY_COPY.openProject })).toBeTruthy();
+  expect(within(details).getByRole('button', { name: 'Pin' })).toBeTruthy();
+});
+
+it('keeps a thin progress bar and bare counts on a running Look row', async () => {
+  const recipe = await seed('look-running');
+  const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+  const claim = await database.claim(recipe.id, 'running-compact-test', 1000);
+  if (claim.status !== 'claimed') throw new Error('Fixture was not claimed.');
+  const look = {
+    ...claim.job,
+    plan: {
+      ...recipe.plan,
+      kind: 'project-method-v1' as const,
+      recipeSnapshot: { ...recipe.plan.recipeSnapshot, name: 'White Catalogue' },
+    },
+    batchSummary: { ...recipe.batchSummary!, completed: 4, total: 9 },
+  };
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [look] });
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={vi.fn()} />);
+
+  const element = document.querySelector<HTMLElement>('[data-automation-job="look-running"]')!;
+  expect(element.getAttribute('data-automation-job-compact')).toBe('true');
+  expect(within(element).getByText('4 of 9')).toBeTruthy();
+  const bar = within(element).getByRole('progressbar');
+  expect(bar.className).toContain('h-1');
+  expect(bar.getAttribute('aria-label')).toBe('4 of 9');
+});

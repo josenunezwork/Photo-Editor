@@ -45,9 +45,9 @@ export const PROJECT_CARD_COPY = {
   resumeOrReview: 'Resume or Review',
   holdReasons: { 'storage-full': 'storage full' } as Readonly<Record<string, string>>,
   leftToProcess: (count: number) => `${countNoun(count, 'photo')} left to process`,
-  checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
+  checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
   reviewBatch: (name: string | undefined, count: number, total: number) => {
-    const scope = `${count} of ${countNoun(total, 'photo')} ${count === 1 ? 'needs' : 'need'} a check`;
+    const scope = `${count} of ${countNoun(total, 'photo')} ${count === 1 ? 'needs' : 'need'} you`;
     return name ? `“${name}” · ${scope}` : scope;
   },
   staleLook: (name: string) => `“${name}” was made with an earlier version of the editor`,

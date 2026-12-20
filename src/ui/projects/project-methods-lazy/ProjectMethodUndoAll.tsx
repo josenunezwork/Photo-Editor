@@ -10,6 +10,7 @@ export interface ProjectMethodReviewMenuItem {
   readonly key: string;
   readonly label: string;
   readonly disabled?: boolean;
+  readonly title?: string;
   readonly dataAttribute: string;
   readonly opensDialog?: boolean;
   readonly onSelect: () => void;
@@ -46,7 +47,7 @@ export function ProjectMethodReviewMenu({
     <DropdownMenu.Portal>
       <DropdownMenu.Content align="end" className="z-50 min-w-[220px] rounded-floating border border-border bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
         onCloseAutoFocus={event => { if (opensDialog.current) { opensDialog.current = false; event.preventDefault(); } }} side={side} sideOffset={4}>
-        {items.map(item => <DropdownMenu.Item className={ITEM} disabled={item.disabled} key={item.key}
+        {items.map(item => <DropdownMenu.Item className={ITEM} disabled={item.disabled} key={item.key} title={item.title}
           onSelect={() => { opensDialog.current = item.opensDialog !== false; item.onSelect(); }} {...{ [item.dataAttribute]: 'true' }}>{item.label}</DropdownMenu.Item>)}
       </DropdownMenu.Content>
     </DropdownMenu.Portal>

@@ -7,6 +7,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { ProjectGridTile, type ProjectGridTileHost, type ProjectGridTileProps } from './ProjectGridTile';
 import { PROJECT_GRID_COPY, projectGridHoldReason } from './projectGridCopy';
+import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 
 const reads = vi.hoisted(() => ({ items: [] as unknown[], count: 0 }));
 vi.mock('@/lib/automation/project/jobs/database', async importOriginal => {
@@ -81,6 +82,16 @@ describe('one state per grid card', () => {
     expect(glyph.getAttribute('aria-hidden')).toBe('true');
     expect(glyph.getAttribute('class')).toContain('text-warn');
     expect(state()?.querySelectorAll('svg')).toHaveLength(1);
+  });
+
+  it('uses "Needs you" for tile state labels and sr-only text while keeping the filter chip wording', async () => {
+    expect(PROJECT_GRID_COPY.lookStates['needs-check']).toBe('Needs you');
+    expect(PROJECT_PHOTO_QUERY_COPY.needsCheckLook).toBe('Needs a check');
+    useAutomationJobsStore.setState({ jobs: [job('run', ['bottle'])] });
+    reads.items = [item(0, 'bottle', ['shadow-policy-conflict'])];
+    const { container } = renderTile(photo('bottle'), 'needs-check');
+    const state = () => container.querySelector('[data-project-look-state="needs-check"]');
+    await waitFor(() => expect(state()?.textContent).toBe('Needs you: Hard shadow'));
   });
 
   it('says Open to check when the held photo carries no reason it can name', async () => {
