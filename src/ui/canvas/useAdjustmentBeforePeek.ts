@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 
 import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { INITIAL_TRANSIENT_RENDER_REVISION } from '@/lib/layer/layerBlendPreview';
-import { isLocalShortcutBoundary, isTextEntryTarget, shouldIgnoreGlobalEditorKeymapEvent } from '@/lib/shell/keymap';
+import { isLocalShortcutBoundary, shouldIgnoreGlobalEditorKeymapEvent } from '@/lib/shell/keymap';
+import { isStandardEditableTarget } from '@/lib/shell/shortcutBoundaries';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -33,7 +34,7 @@ export function useAdjustmentBeforePeek(document: Document | null, selectedEffec
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.code !== 'Backslash' || !event.shiftKey || event.repeat || event.ctrlKey || event.metaKey || event.altKey
-        || event.defaultPrevented || event.isComposing || isTextEntryTarget(event.target)
+        || event.defaultPrevented || event.isComposing || isStandardEditableTarget(event.target)
         || isLocalShortcutBoundary(event.target) || shouldIgnoreGlobalEditorKeymapEvent(event)) return;
       const state = useEditorStore.getState();
       if (state.hubOpen || !state.document || !state.selectedEffectId || state.compareEffectsPeek) return;

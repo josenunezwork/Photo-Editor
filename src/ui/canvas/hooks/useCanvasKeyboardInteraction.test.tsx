@@ -542,3 +542,23 @@ describe('clipboard image choice and paste notices', () => {
     expect(clipboardPasteErrorMessage(new Error('decode failed'), true)).toBe(EDITOR_ACTION_ERROR_COPY.paste);
   });
 });
+
+describe('canvas paste from a focused non-text control', () => {
+  it.each(['checkbox', 'range'])('opens a pasted image when a %s holds focus, under the real isEditableTarget', (type) => {
+    const ports = mountKeyboard({ isEditableTarget });
+    const control = document.createElement('input');
+    control.type = type;
+    document.body.append(control);
+    const event = pasteImage(control);
+    expect(event.defaultPrevented).toBe(true);
+    expect(ports.openImage).toHaveBeenCalledTimes(1);
+  });
+
+  it('still leaves a paste in a text field alone', () => {
+    const ports = mountKeyboard({ isEditableTarget });
+    const field = document.createElement('input');
+    document.body.append(field);
+    pasteImage(field);
+    expect(ports.openImage).not.toHaveBeenCalled();
+  });
+});
