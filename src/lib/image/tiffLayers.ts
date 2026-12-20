@@ -211,7 +211,7 @@ export async function readTiffPhotoshopLayers(bytes: Uint8Array, documentName: s
     const parsed = parsePhotoshopBuffer(psd, { documentName });
     // Any lossy reader warning means the layers would not reproduce the file (an omitted adjustment, fill
     // opacity, an unsupported effect, the reader's own composite stand-in); the flat first image is exact.
-    if (parsed.warnings.some((warning) => warning.severity === 'lossy' && warning.code !== 'color-profile-assumed')) return null;
+    if (parsed.warnings.some((warning) => warning.severity === 'lossy')) return null;
     if (!parsed.document.layers.some((layer) => layer.type === 'raster')) return null;
     const composite = { width: decoded.width, height: decoded.height, data: decoded.data };
     // Tools that re-render the first image can copy tag 37724 through unchanged; stale layers are not used.
