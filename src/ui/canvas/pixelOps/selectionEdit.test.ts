@@ -9,6 +9,7 @@ import {
   type LayerResourceBridge,
 } from '@/state/editorStore';
 
+import { fullLayerHistoryBytes } from './regionTileHistory';
 import { applySelectionEdit } from './selectionEdit';
 
 const initial = useEditorStore.getState();
@@ -148,6 +149,125 @@ describe('selection edit history', () => {
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(finishSync).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('keeps a whole 24 MP mask fill on spillable tile history with a bounded read window', () => {
+    vi.useFakeTimers();
+    const { capture, commit, dispose } = setup();
+    const document = useEditorStore.getState().document!;
+    const layer = activeLayerOf(document)!;
+    const maskBackup = vi.fn();
+    const checkedRestore = vi.fn();
+    const bridge = useEditorStore.getState().resourceBridge as unknown as Record<string, unknown>;
+    bridge.beginLazyMaskBackup = maskBackup;
+    bridge.restoreDrawableTilesChecked = checkedRestore;
+    let inFlight = 0;
+    let peak = 0;
+    const cancels: Array<ReturnType<typeof vi.fn>> = [];
+    const tile = (rect: { x: number; y: number; width: number; height: number }, value: number) => ({
+      ...rect,
+      glY: 4000 - rect.y - rect.height,
+      storage: 'rgba8' as const,
+      role: 'resource-mask' as const,
+      data: new Uint8Array(rect.width * rect.height * 4).map((_byte, index) => (index % 4 === 3 ? 255 : value)),
+    });
+    capture.mockImplementation((_id, _kind, _before, _after, rects) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      let open = true;
+      const cancel = vi.fn(() => { if (open) inFlight -= 1; open = false; });
+      cancels.push(cancel);
+      return {
+        pollReady: () => true,
+        finishSync: () => {
+          if (open) inFlight -= 1;
+          open = false;
+          return { before: rects.map((rect) => tile(rect, 0)), after: rects.map((rect) => tile(rect, 255)) };
+        },
+        cancel,
+      };
+    });
+    applySelectionEdit({
+      target: { layer, kind: 'mask', width: 6000, height: 4000, offset: layer.offset },
+      coverage: { rect: { x: 0, y: 0, w: 6000, h: 4000 }, bytes: null },
+      label: 'Fill mask',
+      color: [1, 1, 1, 1],
+      erase: false,
+      onApplied: vi.fn(),
+    });
+    expect(maskBackup).toHaveBeenCalledTimes(1);
+    expect(capture.mock.calls.length).toBeGreaterThan(0);
+    expect(capture.mock.calls.length).toBeLessThanOrEqual(24);
+    flushPendingRasterCommit();
+
+    const batches = capture.mock.calls.map(([, , , , batch]) => batch);
+    expect(batches).toHaveLength(48);
+    expect(batches.flat()).toHaveLength(384);
+    expect(batches.flat().reduce((area, rect) => area + rect.width * rect.height, 0)).toBe(6000 * 4000);
+    expect(peak).toBeLessThanOrEqual(24);
+    expect(maskBackup).toHaveBeenCalledTimes(1);
+    expect(commit).toHaveBeenCalledTimes(1);
+    const [label, redo, undo, ids, memoryBytes, options] = commit.mock.calls[0]!;
+    expect(label).toBe('Fill mask');
+    expect(ids).toBeUndefined();
+    expect(memoryBytes).toBeLessThan(fullLayerHistoryBytes(6000, 4000) / 100);
+    expect(options?.spillController).toBeDefined();
+    expect(dispose).toHaveBeenCalledTimes(1);
+
+    undo();
+    redo();
+    const [[undoId, undoKind, undoDesired, undoCurrent], [, , redoDesired, redoCurrent]] = checkedRestore.mock.calls as Array<
+      [string, string, Array<{ x: number; y: number; data: Uint8Array }>, Array<{ data: Uint8Array }>]
+    >;
+    expect([undoId, undoKind]).toEqual([layer.id, 'mask']);
+    expect(undoDesired).toHaveLength(384);
+    const gray = (entries: ReadonlyArray<{ data: Uint8Array }>, value: number) =>
+      entries.every((entry) => entry.data.every((byte, index) => byte === (index % 4 === 3 ? 255 : value)));
+    expect(gray(undoDesired, 0)).toBe(true);
+    expect(gray(undoCurrent!, 255)).toBe(true);
+    expect(gray(redoDesired!, 255)).toBe(true);
+    expect(gray(redoCurrent!, 0)).toBe(true);
+    expect(new Set(undoDesired.map((entry) => `${entry.x},${entry.y}`)).size).toBe(384);
+  });
+
+  it('stops submitting mask tile reads and cancels every open read when the document changes', () => {
+    vi.useFakeTimers();
+    const { capture, commit, dispose } = setup();
+    const layer = activeLayerOf(useEditorStore.getState().document!)!;
+    (useEditorStore.getState().resourceBridge as unknown as Record<string, unknown>).beginLazyMaskBackup = vi.fn();
+    const cancels: Array<ReturnType<typeof vi.fn>> = [];
+    const finishes: Array<ReturnType<typeof vi.fn>> = [];
+    capture.mockImplementation((_id, _kind, _before, _after, rects) => {
+      const cancel = vi.fn();
+      const finishSync = vi.fn(() => ({
+        before: rects.map((rect) => ({ ...rect, glY: 0, storage: 'rgba8' as const, role: 'resource-mask' as const, data: new Uint8Array(rect.width * rect.height * 4) })),
+        after: rects.map((rect) => ({ ...rect, glY: 0, storage: 'rgba8' as const, role: 'resource-mask' as const, data: new Uint8Array(rect.width * rect.height * 4).fill(255) })),
+      }));
+      cancels.push(cancel);
+      finishes.push(finishSync);
+      return { pollReady: () => true, finishSync, cancel };
+    });
+    applySelectionEdit({
+      target: { layer, kind: 'mask', width: 6000, height: 4000, offset: layer.offset },
+      coverage: { rect: { x: 0, y: 0, w: 6000, h: 4000 }, bytes: null },
+      label: 'Fill mask',
+      color: [0, 0, 0, 1],
+      erase: false,
+      onApplied: vi.fn(),
+    });
+    vi.advanceTimersByTime(4 * 3);
+    const submitted = capture.mock.calls.length;
+    expect(submitted).toBeGreaterThan(0);
+    expect(submitted).toBeLessThan(48);
+    useEditorStore.setState({ document: createBlankDocument(16, 16) });
+    vi.advanceTimersByTime(4 * 100);
+    expect(capture).toHaveBeenCalledTimes(submitted);
+    const open = cancels.filter((_cancel, index) => finishes[index]!.mock.calls.length === 0);
+    expect(open.length).toBeGreaterThan(0);
+    for (const cancel of open) expect(cancel).toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(hasPendingRasterCommit()).toBe(false);
   });
 
   it('preserves Cut history for identical pixels', () => {

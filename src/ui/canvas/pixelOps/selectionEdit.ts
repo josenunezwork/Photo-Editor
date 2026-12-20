@@ -42,8 +42,9 @@ interface SelectionHistoryRead {
 }
 
 /**
- * Submit all reads against the same before/after textures, then collect one
- * batch at a time. A fence alone does not bound getBufferSubData or pruning.
+ * Keep at most 24 batches of reads queued against the same before/after
+ * textures and collect one batch at a time, topping the window up as each
+ * lands. A fence alone does not bound getBufferSubData or pruning.
  */
 function beginBatchedTileHistory(
   rects: readonly TileCaptureRect[],
@@ -52,34 +53,50 @@ function beginBatchedTileHistory(
 ): SelectionHistoryRead | null {
   // Eight 256 × 256 half-float tile pairs contain 8 MiB before atlas padding.
   const tilesPerBatch = 8;
-  // Bound the sum of the queued PBOs as well as each main-thread transfer.
-  if (rects.length > 192) return null;
-  const batches: Array<{ rects: TileCaptureRect[]; capture: AsyncRawTextureTilePairCapture }> = [];
-  let index = 0;
+  // 24 batches (192 tiles) bounds the sum of the queued PBOs.
+  const maxInFlightBatches = 24;
+  const pending: TileCaptureRect[][] = [];
+  for (let start = 0; start < rects.length; start += tilesPerBatch) pending.push(rects.slice(start, start + tilesPerBatch));
+  const total = pending.length;
+  const inFlight: Array<{ rects: TileCaptureRect[]; capture: AsyncRawTextureTilePairCapture }> = [];
+  let finished = 0;
+  let stopped = false;
   const cancel = () => {
-    for (let pending = index; pending < batches.length; pending += 1) batches[pending]!.capture.cancel();
-    index = batches.length;
+    stopped = true;
+    pending.length = 0;
+    for (const entry of inFlight.splice(0)) entry.capture.cancel();
+  };
+  // Returns false when a read could not be started; the caller treats that as unavailable.
+  const fillWindow = (): boolean => {
+    try {
+      while (!stopped && inFlight.length < maxInFlightBatches && pending.length > 0) {
+        const batch = pending.shift()!;
+        const capture = begin(batch);
+        if (!capture) {
+          cancel();
+          return false;
+        }
+        inFlight.push({ rects: batch, capture });
+      }
+    } catch {
+      cancel();
+      return false;
+    }
+    return true;
   };
 
-  try {
-    for (let start = 0; start < rects.length; start += tilesPerBatch) {
-      const batch = rects.slice(start, start + tilesPerBatch);
-      const capture = begin(batch);
-      if (!capture) {
-        cancel();
-        return null;
-      }
-      batches.push({ rects: batch, capture });
-    }
-  } catch {
-    cancel();
-    return null;
-  }
+  if (!fillWindow()) return null;
 
   const combined: RegionTileDiff = { before: [], after: [], bytes: 0 };
   let result: RegionTileHistoryPlan = { status: 'no-op' };
+  const fail = () => {
+    cancel();
+    result = { status: 'unavailable' };
+  };
+  const done = () => stopped || finished === total;
   const collect = () => {
-    const batch = batches[index++]!;
+    const batch = inFlight.shift()!;
+    finished += 1;
     let next: RegionTileHistoryPlan;
     try {
       const pair = batch.capture.finishSync();
@@ -89,23 +106,25 @@ function beginBatchedTileHistory(
       next = { status: 'unavailable' };
     }
     if (next.status === 'unavailable') {
-      cancel();
-      result = next;
-    } else if (next.status === 'tiles') {
+      fail();
+      return;
+    }
+    if (next.status === 'tiles') {
       combined.before.push(...next.diff.before);
       combined.after.push(...next.diff.after);
       combined.bytes += next.diff.bytes;
       result = { status: 'tiles', diff: combined };
     }
+    if (!fillWindow()) fail();
   };
 
   return {
     tryFinish: () => {
-      if (batches[index]?.capture.pollReady()) collect();
-      return index === batches.length ? result : null;
+      if (!done() && inFlight[0]?.capture.pollReady()) collect();
+      return done() ? result : null;
     },
     finishSync: () => {
-      while (index < batches.length) collect();
+      while (!done()) collect();
       return result;
     },
     cancel,
