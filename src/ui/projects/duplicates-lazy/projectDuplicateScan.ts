@@ -11,7 +11,8 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { groupDuplicates, type DuplicatePhoto } from './duplicateGroups';
 import { duplicateSignature, SIGNATURE_INPUT_EDGE, type DuplicateSignature } from './duplicateSignatures';
 
-const MAX_CACHED_SIGNATURES = 5120;
+// Each cached signature is about 80 KB, so 1,536 entries hold about 120 MB.
+const MAX_CACHED_SIGNATURES = 1536;
 const MAX_LINKED_DIGEST_BYTES = 16 * 1024 * 1024;
 const signatures = new Map<string, DuplicateSignature>();
 

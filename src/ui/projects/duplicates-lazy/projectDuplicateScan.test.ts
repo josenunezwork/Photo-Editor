@@ -263,10 +263,10 @@ describe('scanProjectDuplicates scale optimizations', () => {
     expect(result.groups.map(group => group.map(photo => photo.ref.id))).toEqual([['f-dup-1', 'f-dup-2']]);
   });
 
-  it('retains up to 5,120 decoded thumbnail signatures in cache without re-decoding', async () => {
+  it('retains up to 1,536 decoded thumbnail signatures in cache without re-decoding', async () => {
     mocks.fastSignature = true;
-    const count = 5120;
-    const projectId = 'dup-cache-5120';
+    const count = 1536;
+    const projectId = 'dup-cache-1536';
     const thumbRef = (i: number) => libraryThumbnailReference(projectId, `s-${i}`, `dup-cache-rev-${i}`);
     const baseRecord = encodeStoredThumbnail(projectId, 's-0', VALID_PNG_DATA_URL, 'dup-cache-rev-0')!;
 
@@ -322,12 +322,12 @@ describe('scanProjectDuplicates scale optimizations', () => {
     await scanProjectDuplicates(makeProject(docs), new AbortController().signal, () => {});
     expect(createImageBitmapMock).toHaveBeenCalledTimes(count);
 
-    // Re-scanning the earliest entries hits the 5,120-entry signature cache with zero decodes.
+    // Re-scanning the earliest entries hits the 1,536-entry signature cache with zero decodes.
     createImageBitmapMock.mockClear();
     await scanProjectDuplicates(makeProject(docs.slice(0, 16)), new AbortController().signal, () => {});
     expect(createImageBitmapMock).not.toHaveBeenCalled();
 
-    // Entry 5,121 evicts entry 0 while keeping entry 1 cached.
+    // Entry 1,537 evicts entry 0 while keeping entry 1 cached.
     await scanProjectDuplicates(makeProject([makeSnapshotDoc(count)]), new AbortController().signal, () => {});
     createImageBitmapMock.mockClear();
     await scanProjectDuplicates(makeProject([docs[0]!, docs[1]!]), new AbortController().signal, () => {});
