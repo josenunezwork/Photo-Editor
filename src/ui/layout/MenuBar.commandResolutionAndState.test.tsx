@@ -272,9 +272,9 @@ describe('MenuBar disabled reasons and AskEditorTools tooltip integrity', () => 
 
 describe('MenuBar command count, focus return, and menu state on Hub transition', () => {
   it.fails(
-    'matches the command count advertised on the launcher button to the deduplicated count inside CommandPalette (MenuBar.tsx:4755 vs 4424,4656)',
+    'matches the command count advertised on the launcher button to the deduplicated count inside CommandPalette (MenuBar.tsx:4756 vs 4424,4656)',
     async () => {
-      // Defect: MenuBar.tsx:4755 passes `hubScopedPaletteCommands.length` to MenuBarLaunchers,
+      // Defect: MenuBar.tsx:4756 passes `hubScopedPaletteCommands.length` to MenuBarLaunchers,
       // while CommandPalette receives `searchPaletteCommands = uniquePaletteActions(hubScopedPaletteCommands)`
       // (1 fewer because Edit -> Free Transform and Tools -> Free Transform merge).
       const doc = makeTwoLayerDoc();
@@ -351,20 +351,21 @@ describe('MenuBar command count, focus return, and menu state on Hub transition'
       // 3. Close the unrelated dialog: focus must return to workspaceButton, NOT the stale Edit menu trigger!
       act(() => setOtherDialogOpen?.(false));
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Unrelated Dialog' })).toBeNull());
-      await new Promise((resolve) => window.requestAnimationFrame(resolve));
-      await new Promise((resolve) => window.requestAnimationFrame(resolve));
+      await waitFor(() => expect(document.activeElement).not.toBe(document.body));
 
       expect(document.activeElement).toBe(workspaceButton);
     },
   );
 
   it.fails(
-    'clears openMenuLabel when switching to Project Hub while an editor-only menu is open so hovering in Hub does not pop open menus and returning does not reopen the old menu (MenuBar.tsx:1065,4206-4276)',
+    'clears openMenuLabel when switching to Project Hub while an editor-only menu is open so hovering in Hub does not pop open menus and returning does not reopen the old menu (MenuBar.tsx:1065,4210-4276)',
     async () => {
-      // Defect: Switching hubOpen to true removes editor-only menus (e.g. Layer, Window) from
-      // visibleMenus and unmounts their MenuBarMenu without firing onOpenChange(false).
-      // `openMenuLabel` remains stuck at 'Layer': hovering File in Hub pops it open without clicking,
-      // and returning to the editor (hubOpen = false) spontaneously reopens the Layer menu!
+      // Defect: When an async transition switches hubOpen to true (e.g. clicking an OS
+      // run-finish notification or an async Ask set return to Hub), editor-only menus
+      // (Layer, Image, Select, Filter) are removed from visibleMenus and unmount without
+      // firing onOpenChange(false). `openMenuLabel` remains stuck at 'Layer': hovering
+      // File in Hub pops it open without clicking, and returning to the editor (hubOpen = false)
+      // spontaneously reopens the Layer menu.
       const doc = makeTwoLayerDoc();
       useEditorStore.getState().setDocument(doc);
       renderRealMenuBar();
@@ -375,7 +376,7 @@ describe('MenuBar command count, focus return, and menu state on Hub transition'
       await user.click(layerTrigger);
       await screen.findByRole('menuitem', { name: /New Layer/ });
 
-      // Switch to Project Hub (e.g. via Cmd+Shift+P or store transition).
+      // Async Hub transition (e.g. run-finish notification click or Ask set return).
       act(() => useEditorStore.setState({ hubOpen: true }));
       expect(screen.queryByRole('menuitem', { name: 'Layer' })).toBeNull();
 

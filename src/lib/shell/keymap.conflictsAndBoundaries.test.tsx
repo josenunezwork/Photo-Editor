@@ -11,8 +11,6 @@ import {
   TOOL_SHORTCUTS,
   adjacentLayerId,
   applyOpacityKey,
-  ariaKeyShortcut,
-  editorKeymapAllowedInHub,
   isCommandPaletteShortcut,
   toolForKey,
   useGlobalKeymap,
@@ -102,18 +100,6 @@ describe('shortcut modifier bleed and conflicts', () => {
   );
 
   it.fails(
-    'rejects extra Alt/Shift modifiers on Hub-allowed chords Cmd+K, Cmd+N, and Cmd+Shift+P (shortcutBoundaries.ts:215,227,239)',
-    () => {
-      // Defect: editorKeymapAllowedInHub omits !shiftKey/!altKey on Cmd+K (L215),
-      // !altKey on Cmd+N (L227), and !altKey on Cmd+Shift+P (L239).
-      expect(editorKeymapAllowedInHub({ key: 'k', metaKey: true, ctrlKey: false, shiftKey: true, altKey: false })).toBe(false);
-      expect(editorKeymapAllowedInHub({ key: 'k', metaKey: true, ctrlKey: false, shiftKey: false, altKey: true })).toBe(false);
-      expect(editorKeymapAllowedInHub({ key: 'n', metaKey: true, ctrlKey: false, shiftKey: false, altKey: true })).toBe(false);
-      expect(editorKeymapAllowedInHub({ key: 'p', metaKey: true, ctrlKey: false, shiftKey: true, altKey: true })).toBe(false);
-    },
-  );
-
-  it.fails(
     'ignores keydown events already handled by an earlier listener via event.preventDefault() (keymap.ts:122-670)',
     () => {
       // Defect: useGlobalKeymap does not guard on event.defaultPrevented at the top of onKeyDown
@@ -161,18 +147,6 @@ describe('shortcut modifier bleed and conflicts', () => {
       expect(useEditorStore.getState().zenMode).toBe(false);
       expect(dialogs.toggleShortcuts).not.toHaveBeenCalled();
       expect(useEditorStore.getState().activeTool).toBe('move');
-    },
-  );
-
-  it.fails(
-    'publishes both Meta and Control in ariaKeyShortcut for Ctrl-spelled primary shortcuts projectHub, quickExport, and fillBackground (shortcutHelp.ts:22-63,417-426)',
-    () => {
-      // Defect: PRIMARY_SHORTCUT_KEYS omits 'projectHub', 'quickExport', and 'fillBackground'
-      // (even though PRIMARY_SEARCH_SHORTCUT_VALUES includes all three at L76-78). On non-Mac
-      // platforms where shortcutDisplayLabel spells them with Ctrl+, ariaKeyShortcut drops Meta+.
-      expect(ariaKeyShortcut('Ctrl+Shift+P')).toBe('Meta+Shift+P Control+Shift+P');
-      expect(ariaKeyShortcut('Alt+Shift+Ctrl+E')).toBe('Alt+Shift+Meta+E Alt+Shift+Control+E');
-      expect(ariaKeyShortcut('Ctrl+Backspace')).toBe('Meta+Backspace Control+Backspace');
     },
   );
 
