@@ -181,6 +181,30 @@ export function cancelledCropDragRect(drag: { baseRect: RectShape }): RectShape 
   return drag.baseRect.w >= 1 && drag.baseRect.h >= 1 ? { ...drag.baseRect } : null;
 }
 
+/** CSS px one wheel "line" moves: a 3-line notch then moves about what a pixel-mode notch does (~100 px). */
+const WHEEL_LINE_PX = 32;
+/** Page size used for a page-mode wheel when the workspace has no measured size. */
+const WHEEL_FALLBACK_PAGE_PX = 800;
+
+/**
+ * Wheel deltas in CSS px whatever unit the browser reported them in, so one
+ * notch zooms and pans by the same amount in line mode (Firefox) and page mode
+ * as in pixel mode. Pixel-mode deltas (trackpads, Chromium, Safari) come back
+ * exactly as sent.
+ */
+export function normalizeWheelDeltaPx(
+  event: { deltaX: number; deltaY: number; deltaMode?: number },
+  pageSize?: { width: number; height: number },
+): { deltaX: number; deltaY: number } {
+  if (event.deltaMode === 1) return { deltaX: event.deltaX * WHEEL_LINE_PX, deltaY: event.deltaY * WHEEL_LINE_PX };
+  if (event.deltaMode === 2) {
+    const width = pageSize?.width || WHEEL_FALLBACK_PAGE_PX;
+    const height = pageSize?.height || WHEEL_FALLBACK_PAGE_PX;
+    return { deltaX: event.deltaX * width, deltaY: event.deltaY * height };
+  }
+  return { deltaX: event.deltaX, deltaY: event.deltaY };
+}
+
 /**
  * Horizontal pan (screen px, positive = content moves left) a wheel event asks
  * for, or null when the event zooms instead. Shift turns the wheel sideways; a
