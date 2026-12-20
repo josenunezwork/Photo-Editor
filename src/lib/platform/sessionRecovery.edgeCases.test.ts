@@ -131,7 +131,7 @@ describe('sessionRecovery edge cases and race conditions', () => {
   // committed, it acquires the exclusive owner Web Lock at commit time AFTER clearRecoverySession's
   // early release ran. The queued deletion then removes the IDB record without releasing the
   // newly-acquired owner lock, leaking the lock forever.
-  it.fails('releases the owner Web Lock when clearRecoverySession races an in-flight succeeding save', async () => {
+  it('releases the owner Web Lock when clearRecoverySession races an in-flight succeeding save', async () => {
     const locks = createExclusiveLockManager();
     vi.stubGlobal('navigator', { locks: locks.manager });
 
