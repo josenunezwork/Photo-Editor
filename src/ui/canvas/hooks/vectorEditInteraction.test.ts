@@ -100,3 +100,29 @@ describe('Pen close target and commit (hx-vectoredit)', () => {
     expect(source).not.toMatch(/session\.closed && style\.fill\.enabled/);
   });
 });
+
+describe('Direct Selection Delete key and hover cursor (hx-vectoredit)', () => {
+  const deleteBranch = source.slice(
+    source.indexOf('// Delete or Backspace removes the selected anchor'),
+    source.indexOf("if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction)"),
+  );
+
+  it('deletes the selected anchor as one History step before the pixel-clear branch', () => {
+    const pixelIndex = source.indexOf("if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction)");
+    expect(source.indexOf('// Delete or Backspace removes the selected anchor')).toBeGreaterThan(-1);
+    expect(source.indexOf('// Delete or Backspace removes the selected anchor')).toBeLessThan(pixelIndex);
+    expect(deleteBranch).toMatch(/activeTool === 'directSelect'/);
+    expect(deleteBranch).toMatch(/deleteVectorAnchor\(layer\.vector, ref\)/);
+    expect(deleteBranch).toMatch(/store\.updateVectorContent\(layer\.id, next, 'Delete anchor'\)/);
+    expect(deleteBranch).toMatch(/showToast\(VECTOR_STYLE_COPY\.deleteAnchorBlocked, 'info'\)/);
+    // A locked layer refuses before any edit is built.
+    expect(deleteBranch.indexOf('layer.locked')).toBeGreaterThan(-1);
+    expect(deleteBranch.indexOf('layer.locked')).toBeLessThan(deleteBranch.indexOf('deleteVectorAnchor('));
+  });
+
+  it('shows a move cursor over a hittable anchor and grabbing while dragging one', () => {
+    expect(source).toMatch(/setVectorEditHover\(/);
+    expect(source).toMatch(/interaction\?\.type === 'vectorEdit' \? 'cursor-grabbing'/);
+    expect(source).toMatch(/activeTool === 'directSelect' && !interaction && vectorEditHover \? 'cursor-move'/);
+  });
+});

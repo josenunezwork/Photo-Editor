@@ -71,6 +71,8 @@ import {
   reconcileAnchorRef,
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
+import { deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
+import { VECTOR_STYLE_COPY } from '@/ui/panels/properties/vectorSectionCopy';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
@@ -2393,6 +2395,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const zoomPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   /** The pointer rests where a selection-tool press would carry the outline. */
   const [selectionMoveHover, setSelectionMoveHover] = useState(false);
+  const [vectorEditHover, setVectorEditHover] = useState(false);
   const modifierKeysRef = useRef<SelectionModifierKeys>({ shiftKey: false, altKey: false });
   const [modifierKeys, setModifierKeys] = useState<SelectionModifierKeys>({ shiftKey: false, altKey: false });
 
@@ -7641,6 +7644,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         })()
       : null;
     setTransformHoverCursor((current) => (current === transformHover ? current : transformHover));
+    // Idle Direct Selection: the same hit test as the press, so the cursor tells the truth.
+    const vectorHoverLayer = activeTool === 'directSelect' && !interaction && event.buttons === 0 ? activeLayerOf(document) : null;
+    const overVectorAnchor = vectorHoverLayer?.vector
+      ? hitTestProjectedVectorAnchors(projectVectorAnchors(vectorHoverLayer, vectorHoverLayer.vector), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) !== null
+      : false;
+    setVectorEditHover((current) => (current === overVectorAnchor ? current : overVectorAnchor));
 
     if (activeTool === 'wand' && toolOptions.wandPreview && event.pointerType !== 'touch') {
       if (
@@ -8842,6 +8851,27 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // Delete or Backspace removes the selected anchor, as the Properties button does.
+      if (
+        activeTool === 'directSelect' && !interaction && (event.key === 'Delete' || event.key === 'Backspace')
+        && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      ) {
+        const state = useEditorStore.getState();
+        if (activeLayerOf(state.document)?.vector && state.vectorSelection) {
+          event.preventDefault();
+          // Settle pending pixels first so Undo of the delete cannot revert them.
+          flushPendingRasterCommit();
+          const store = useEditorStore.getState();
+          const layer = activeLayerOf(store.document);
+          const ref = store.vectorSelection;
+          if (!layer?.vector || !ref || layer.locked) return;
+          const next = deleteVectorAnchor(layer.vector, ref);
+          if (next) store.updateVectorContent(layer.id, next, 'Delete anchor');
+          else showToast(VECTOR_STYLE_COPY.deleteAnchorBlocked, 'info');
+          return;
+        }
+      }
+
       if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction) {
         // A layer or selection drag lives outside `interaction`; filling under
         // it would commit the live drag preview as the fill's before-document.
@@ -9062,7 +9092,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         )
       : null;
   const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass
-    ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null);
+    ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null)
+    ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null);
   const activeSelectionCursorClass = selectionCursorClass({
     activeTool,
     defaultMode: toolOptions.selectionMode,
@@ -9103,6 +9134,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setCropHoverTarget(null);
     setTransformHoverCursor(null);
     setSelectionMoveHover(false);
+    setVectorEditHover(false);
     setCursor(null);
     hideWandPreview();
     placePressBlockReadout(null);
