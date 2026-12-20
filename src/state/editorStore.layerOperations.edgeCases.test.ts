@@ -181,7 +181,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/lib/layer/layerUngroup.ts:5-11 + src/state/layerStateHelpers.ts:555-747 —
   // reorderLayer moves only the group record, leaving children at their old indices; ungrouping
   // then leaves children at those stale indices, teleporting them below layers the group was moved above.
-  it.fails('preserves visual Z-order when ungrouping a group after dragging it above a sibling', () => {
+  it('preserves visual Z-order when ungrouping a group after dragging it above a sibling', () => {
     const bg = createRasterLayer({ id: 'bg', name: 'Background', width: 10, height: 10 });
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
     const c1 = createRasterLayer({ id: 'c1', name: 'Child 1', width: 10, height: 10, parentId: group.id });
@@ -206,7 +206,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   // Defect: src/lib/layer/layerUngroup.ts:5-11 + src/state/layerStateHelpers.ts:656-747 —
   // moveActiveLayer(-1) / moveActiveLayerToBoundary(-1) moves only the group entry in document.layers;
   // ungrouping teleports the group's children back above the layers the group was moved below.
-  it.fails('preserves visual Z-order when ungrouping a group after moving it down with moveActiveLayer', () => {
+  it('preserves visual Z-order when ungrouping a group after moving it down with moveActiveLayer', () => {
     const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 10, height: 10 });
     const middle = createRasterLayer({ id: 'middle', name: 'Middle', width: 10, height: 10 });
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
@@ -228,7 +228,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/lib/layer/layerUngroup.ts:5-11 — ungrouping a moved group that anchors a clipped
   // sibling silently re-anchors the clipped sibling to an unrelated layer instead of the group's child.
-  it.fails('keeps a layer clipped to a moved group anchored to the group child after ungrouping', () => {
+  it('keeps a layer clipped to a moved group anchored to the group child after ungrouping', () => {
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
     const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
     const middle = createRasterLayer({ id: 'middle', name: 'Middle', width: 10, height: 10 });
