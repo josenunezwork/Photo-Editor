@@ -26,7 +26,7 @@ function setupWithEffect(type: AdjustmentOpType) {
 }
 
 describe('Adjustment reset and draft settlement defects', () => {
-  it.fails.each(['levels', 'curves', 'hue-saturation', 'color-balance', 'selective-color', 'gradient-map'] as const)(
+  it.each(['levels', 'curves', 'hue-saturation', 'color-balance', 'selective-color', 'gradient-map'] as const)(
     'Defect: resetEffectParams on an already-default %s node is a no-op with 0 History and never leaks registry default references',
     (type) => {
       // src/state/effectStateHelpers.ts:107-113 uses strict reference equality (`===`) to test
