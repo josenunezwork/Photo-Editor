@@ -179,7 +179,7 @@ describe('text layer create, transform, style, and rasterise defects', () => {
   // When a tightly-sized point text layer has a layer style (e.g. drop-shadow), runPointTextPlacement
   // declines and falls back to document-sized centering with preserveTextSourceSize: true, writing
   // text.x / text.y far outside layer.sourceSize so the rendered text vanishes completely.
-  it.fails('centerTextLayer keeps a styled point text layer visible inside its own source bounds and centered on canvas', () => {
+  it('centerTextLayer keeps a styled point text layer visible inside its own source bounds and centered on canvas', () => {
     stubCanvas2D();
     const { bridge } = makeResourceBridge();
     const bg = createRasterLayer({ id: 'bg', name: 'Background', width: 800, height: 600 });

@@ -171,8 +171,8 @@ import {
 } from '@/model/VectorContent';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
-import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
-import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
+import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
+import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
   croppedLayerRefusal,
@@ -6610,6 +6610,39 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (runPointTextPlacement(document, layer, TEXT_CENTER_LABELS[axis],
         { x: 0, y: 0, w: document.width, h: document.height },
         axis === 'horizontal' ? 'center-horizontal' : axis === 'vertical' ? 'center-vertical' : 'center-both')) return;
+      const sourceSize = layerSourceSize(layer);
+      // Tightly-sized unmasked unrotated text layers (such as styled point text) would lose their
+      // glyphs if text.x/y moved past sourceSize; center them by translating layer.offset instead.
+      if (!layer.hasMask && layer.rotation === 0 && (sourceSize.w < document.width || sourceSize.h < document.height)) {
+        const localSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
+        if (!localSelection.bounds) {
+          return;
+        }
+        const { x, y, w, h } = localSelection.bounds;
+        const corners = [
+          sourceToDocumentPoint(layer, { x, y }),
+          sourceToDocumentPoint(layer, { x: x + w, y }),
+          sourceToDocumentPoint(layer, { x: x + w, y: y + h }),
+          sourceToDocumentPoint(layer, { x, y: y + h }),
+        ];
+        const xs = corners.map((corner) => corner.x);
+        const ys = corners.map((corner) => corner.y);
+        const inkCenterX = (Math.min(...xs) + Math.max(...xs)) / 2;
+        const inkCenterY = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const dx = axis === 'vertical' ? 0 : document.width / 2 - inkCenterX;
+        const dy = axis === 'horizontal' ? 0 : document.height / 2 - inkCenterY;
+        if (dx === 0 && dy === 0) {
+          return;
+        }
+        const nextOffset = { x: layer.offset.x + dx, y: layer.offset.y + dy };
+        runDocumentCommand(
+          TEXT_CENTER_LABELS[axis],
+          (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
+            current.text && !current.locked ? layerMovedToOffset(current, nextOffset) : current
+          )),
+        );
+        return;
+      }
       const selection = textToSelection(layer.text, document.width, document.height);
 
       if (!selection.bounds) {
