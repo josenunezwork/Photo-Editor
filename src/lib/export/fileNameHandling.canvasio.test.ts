@@ -57,10 +57,7 @@ describe('file name handling — uncovered edge cases and defects', () => {
     expect(photoshopDownloadName({ name: '.psd' })).toBe('Untitled.psd');
   });
 
-  it.fails('exportTargetFileName agrees with exportFileNamePreview for double-extension names and preserves suffix text', () => {
-    // Defect: src/lib/export/workspace.ts:221-232 passes the stripped stem back into exportFileNamePreview,
-    // which strips a second extension ("photo.jpg.png" -> "photo.png" instead of "photo.jpg.png") and
-    // strips extensions from user suffixes ("-web.jpg" -> "-web").
+  it('exportTargetFileName agrees with exportFileNamePreview for double-extension names and preserves suffix text', () => {
     const singlePreview = exportFileNamePreview('photo.jpg.png', 'png').downloadName;
     expect(singlePreview).toBe('photo.jpg.png');
     expect(exportTargetFileName('photo.jpg.png', 'png', { scale: 1, suffix: '' }, 1)).toBe(singlePreview);
