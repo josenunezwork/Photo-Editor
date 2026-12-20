@@ -175,11 +175,7 @@ export function buildExistingPhotoCandidateIndex(
         addedAt: doc.addedAt,
         order,
       };
-      const keys = new Set<string>([normalizeStoredTitle(doc.title)]);
-      if (doc.importedSnapshot.sourceFilename) {
-        keys.add(normalizeExactFileName(doc.importedSnapshot.sourceFilename));
-      }
-      for (const key of keys) recordKey(key, candidate);
+      recordKey(normalizeStoredTitle(doc.title), candidate);
     }
   }
   for (const list of index.values()) {
@@ -338,13 +334,7 @@ async function isProvingCandidateStillCurrent(
     && currentDoc.replacedSource === undefined
     && currentDoc.originalHandle === undefined
     && currentDoc.originalFolder === undefined
-    && (
-      normalizeStoredTitle(currentDoc.title) === normalizedIncomingName
-      || (
-        currentDoc.importedSnapshot.sourceFilename !== undefined
-        && normalizeExactFileName(currentDoc.importedSnapshot.sourceFilename) === normalizedIncomingName
-      )
-    )
+    && normalizeStoredTitle(currentDoc.title) === normalizedIncomingName
   );
 }
 
