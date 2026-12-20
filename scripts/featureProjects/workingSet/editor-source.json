@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2c9946adf61a74af87a063eaed3f88288aed37f7",
-  "editorRevision": "2c9946adf61a74af87a063eaed3f88288aed37f7",
+  "qualifiedBase": "ea4d217736164cf6dca7e9d40ee3ce5fbaff8a3d",
+  "editorRevision": "ea4d217736164cf6dca7e9d40ee3ce5fbaff8a3d",
   "files": [
     {
       "path": "index.html",
@@ -11801,13 +11801,13 @@
     },
     {
       "path": "src/state/editorStore.publicSurface.json",
-      "sha256": "f617888ed9af95fc9d5aeec9e4b7e2e8c75ddfeb552a0e61910064451c8670d0",
-      "bytes": 7779
+      "sha256": "496564674d452025d855382fa8d6e1d68cab2ac2489526387d3abe63aa5bc176",
+      "bytes": 7869
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "e849fc1502f4bf1a8d00d54e86e3d509890866fcc99b706a4b7d045844816400",
-      "bytes": 394611
+      "sha256": "13f83bb032348e72ef0ad889b8502fdb11929b05848c25e20f5f5ce4c6bdc4c4",
+      "bytes": 395465
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -11926,8 +11926,8 @@
     },
     {
       "path": "src/state/slices/layerStyleSlice.ts",
-      "sha256": "1a3c8c972999021dde1e706d923a5b48aecb3dccd0aade9ee1d6f1076ffce711",
-      "bytes": 7036
+      "sha256": "214828e7ee333823cf21ca0d37b24f4a728cb13cc5608c3ead98c47a9b793b32",
+      "bytes": 10119
     },
     {
       "path": "src/state/slices/layerThumbnailSlice.ts",
@@ -17876,8 +17876,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "e90d91304b735620949238c17d9f4e2c7168eba9656919c181e2e780c8ba0443",
-      "bytes": 190112
+      "sha256": "20957b1bde12088e3960b5526f35d204ba795f8f91200160fefe60a4863e557e",
+      "bytes": 191372
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
