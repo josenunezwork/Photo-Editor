@@ -262,6 +262,23 @@ describe('ScopesPanel', () => {
     expect(screen.getByLabelText('Luma waveform built from a 2 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
   });
 
+  it('refreshes the scope when a same-id, same-revision document replaces the open one', () => {
+    const replacementSample = { data: sample.data.slice(0, 16), height: 2, width: 2 };
+    let currentSample = sample;
+    const capture = installSampleBridge(vi.fn(() => currentSample));
+    render(<ScopesPanel />);
+    expect(screen.getByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+
+    currentSample = replacementSample;
+    const state = useEditorStore.getState();
+    const replacement = { ...state.document!, name: 'Reopened scope document' };
+    act(() => useEditorStore.setState({ document: replacement, documentReplacementEpoch: state.documentReplacementEpoch + 1 }));
+
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(clearRect).toHaveBeenCalled();
+    expect(screen.getByLabelText('Luma waveform built from a 2 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+  });
+
   it('drops an old queued sample after a document change, including a switch during readback', () => {
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
