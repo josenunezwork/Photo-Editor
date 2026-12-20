@@ -35,7 +35,7 @@ it('shows the action for each recent file before the user hovers or opens it', (
   expect(choose.className).toContain('btn-quiet');
   expect(choose.className).toContain('bg-button-fill');
   expect(within(choose).getByText('Choose File Again…')).toBeTruthy();
-  expect(within(reopen).getByText(COPY.reopenAction)).toBeTruthy();
+  expect(within(reopen).queryByText(COPY.reopenAction)).toBeNull();
   expect(screen.getByText('If a file needs to be chosen again, find it in the file picker.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Pick / })).toBeNull();
   expect(screen.queryByText(/Pick |picked again/)).toBeNull();
@@ -70,8 +70,8 @@ it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-
   const frame = container.querySelector<HTMLElement>('[data-recent-card-cover-frame]')!;
   expect(frame.className).toContain('aspect-[4/3]');
   expect(frame.className).toContain('rounded-floating');
-  expect(frame.className).toContain('bg-panel');
-  expect(frame.className).not.toContain('bg-inset');
+  expect(frame.className).toContain('bg-inset');
+  expect(frame.className).not.toContain('bg-panel');
   expect(frame.className).toContain('items-center');
   expect(frame.className).toContain('justify-center');
 
@@ -112,7 +112,7 @@ it('drops the file-picker hint and labels saved project files Open on desktop', 
   const open = screen.getByRole('button', { name: 'Open Shop.gimpshop' });
   const reopen = screen.getByRole('button', { name: COPY.reopenLabel(source.name) });
   expect(within(open).getByText('Open')).toBeTruthy();
-  expect(within(reopen).getByText(COPY.reopenAction)).toBeTruthy();
+  expect(within(reopen).queryByText(COPY.reopenAction)).toBeNull();
   expect(screen.queryByText(/file picker/i)).toBeNull();
   expect(screen.queryByText(/Choose File Again|Choose file again|Pick file again/i)).toBeNull();
   const heading = screen.getByText(COPY.activityHeading);

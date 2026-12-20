@@ -206,7 +206,7 @@ export function RecentsSection({
                   type="button"
                 >
                   <span
-                    className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-floating bg-panel transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]"
+                    className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-floating bg-inset transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]"
                     data-recent-card-cover-frame=""
                   >
                     {thumbnail ? (
@@ -224,9 +224,6 @@ export function RecentsSection({
                     <span className="numeric truncate text-[11px] text-secondary" data-recent-card-meta={entry.id}>
                       {metaLine}
                     </span>
-                    {hasHandle ? (
-                      <span className="truncate text-[11px] text-secondary">{RECENTS_SECTION_COPY.reopenAction}</span>
-                    ) : null}
                   </span>
                 </button>
               </Tooltip>
