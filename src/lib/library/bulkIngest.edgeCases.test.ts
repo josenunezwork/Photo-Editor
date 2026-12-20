@@ -91,7 +91,7 @@ describe('bulkIngest — real defects exposed by edge cases', () => {
   // time to `'sku'`. Meanwhile incoming `'sku.01.png'` normalizes to `'sku.01'`. Lookup misses and
   // `isProvingCandidateStillCurrent` also double-strips `currentDoc.title`, so every re-drop of a
   // snapshot file with a dot in its stem (e.g. `2026.12.19.png`, `sku.01.png`) creates a duplicate.
-  it.fails('recognises a re-imported untouched snapshot photo whose filename contains a dot in its stem (e.g. sku.01.png)', async () => {
+  it('recognises a re-imported untouched snapshot photo whose filename contains a dot in its stem (e.g. sku.01.png)', async () => {
     const file = makePngFile('sku.01.png', 11);
     const deps = realProjectDeps();
 
@@ -116,7 +116,7 @@ describe('bulkIngest — real defects exposed by edge cases', () => {
   // (`doc.title = 'sku.01'`), `normalizeExactFileName(doc.title)` strips `.01` to `'sku'`, so a
   // differently named file `sku.png` with identical bytes falsely matches and is skipped as
   // "already in this project".
-  it.fails('does not falsely skip a differently named file sku.png as a duplicate of existing sku.01.png', async () => {
+  it('does not falsely skip a differently named file sku.png as a duplicate of existing sku.01.png', async () => {
     const bytes = makePngBytes(22);
     const existingFile = new File([bytes], 'sku.01.png', { type: 'image/png' });
     const existingHandle = makeHandle(existingFile);
@@ -148,7 +148,7 @@ describe('bulkIngest — real defects exposed by edge cases', () => {
   // `flush()` keeps the first `storageFull` (`storageFull ??= full`) but pushes `full` into
   // `skipped`. `ingestSummaryToast` only filters `entry.reason !== summary.storageFull`, so it
   // prints a second `"Stopped. ..."` sentence inside `Skipped (...)`.
-  it.fails('does not repeat a second "Stopped." storage-full sentence inside Skipped when pending flush also hits storage limits', async () => {
+  it('does not repeat a second "Stopped." storage-full sentence inside Skipped when pending flush also hits storage limits', async () => {
     const a = makePngFile('a.png', 1);
     const b = makePngFile('b.png', 2);
     // File c triggers a QuotaExceededError during snapshot persistence via an oversized read failure,

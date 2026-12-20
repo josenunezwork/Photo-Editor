@@ -1,4 +1,4 @@
-import { defaultLevelsMap } from '@/engine/ops/registry';
+import { defaultLevelsChannel, defaultLevelsMap } from '@/engine/ops/registry';
 import type { LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 import type { HistogramData } from '@/model/Histogram';
 
@@ -46,10 +46,20 @@ function meanNorm(bins: Uint32Array, total: number): number {
 
 function channelStretch(bins: Uint32Array, total: number, clip: number, neutralizeMid: boolean): LevelsChannelState {
   const n = bins.length;
-  const clipLow = clipPoint(bins, total, clip, false) / (n - 1);
-  const clipHigh = clipPoint(bins, total, clip, true) / (n - 1);
+  if (total <= 0) {
+    return defaultLevelsChannel();
+  }
+  const clipLowBin = clipPoint(bins, total, clip, false);
+  const clipHighBin = clipPoint(bins, total, clip, true);
+  // A flat (or clip-collapsed) channel has no tonal span to stretch; returning identity leaves solid
+  // photos unchanged instead of mapping non-black values (such as near-white 250) toward black.
+  if (clipHighBin <= clipLowBin) {
+    return defaultLevelsChannel();
+  }
+  const clipLow = clipLowBin / (n - 1);
+  const clipHigh = clipHighBin / (n - 1);
   // Keep highInput inside [0, 1]: pulling lowInput down when the 0.01 minimum span would overshoot 1
-  // prevents pure-white histograms from producing highInput=1.01 and mapping white to black.
+  // prevents narrow near-white histograms from producing highInput > 1.
   const rawHigh = Math.max(clipLow + 0.01, clipHigh);
   const highInput = Math.min(1, rawHigh);
   const lowInput = rawHigh > 1 ? Math.max(0, highInput - 0.01) : clipLow;

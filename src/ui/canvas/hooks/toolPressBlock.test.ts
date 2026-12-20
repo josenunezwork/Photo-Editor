@@ -54,15 +54,16 @@ describe('toolPressBlock', () => {
   it('names a mask target for the tools that only stroke layer pixels, and lets the rest through', () => {
     const masked = raster({ hasMask: true });
     const mask = { layerId: 'paint', kind: 'mask' } as ToolPressBlockInput['activeEditTarget'];
-    for (const activeTool of ['dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify', 'heal'] as const) {
+    for (const activeTool of ['clone', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify', 'heal'] as const) {
       expect(toolPressBlock(input(masked, { activeTool, activeEditTarget: mask }))?.kind, activeTool).toBe('mask');
       // The same tools on the layer's pixels are fine.
       expect(toolPressBlock(input(masked, { activeTool })), activeTool).toBeNull();
     }
-    for (const activeTool of ['brush', 'pencil', 'eraser', 'clone', 'gradient', 'bucket'] as const) {
+    for (const activeTool of ['brush', 'pencil', 'eraser', 'gradient', 'bucket'] as const) {
       expect(toolPressBlock(input(masked, { activeTool, activeEditTarget: mask })), activeTool).toBeNull();
     }
-    // A Healing press that sets the source or marks Ask's spot never heals the mask.
+    // A Clone or Healing press that sets the source, or a Healing press that marks Ask's spot, never paints the mask.
+    expect(toolPressBlock(input(masked, { activeTool: 'clone', activeEditTarget: mask, settingSource: true }))).toBeNull();
     expect(toolPressBlock(input(masked, { activeTool: 'heal', activeEditTarget: mask, settingSource: true }))).toBeNull();
     expect(toolPressBlock(input(masked, { activeTool: 'heal', activeEditTarget: mask, spotPointArmed: true }))).toBeNull();
     // Hidden still outranks the mask refusal, as it does in the press handler.

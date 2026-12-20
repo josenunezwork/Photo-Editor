@@ -70,10 +70,15 @@ export function slicMosaic(img: RgbaImage, options: SlicOptions = {}): RgbaImage
   const fast = slicMosaicWasm(data, width, height, S, m, iterations);
   if (fast) return { width, height, data: fast };
 
-  // Initialise centres on a regular grid.
+  // Initialise centres on a regular grid. When an axis is narrower than S / 2,
+  // start at its midpoint so small icons and narrow strips still get centres
+  // without shifting the grid on layers that already fit at least one cell.
+  const halfS = Math.floor(S / 2);
+  const startY = halfS < height ? halfS : Math.floor((height - 1) / 2);
+  const startX = halfS < width ? halfS : Math.floor((width - 1) / 2);
   const centers: Center[] = [];
-  for (let cy = Math.floor(S / 2); cy < height; cy += S) {
-    for (let cx = Math.floor(S / 2); cx < width; cx += S) {
+  for (let cy = startY; cy < height; cy += S) {
+    for (let cx = startX; cx < width; cx += S) {
       // Seed from the first visible pixel of this grid cell: the hidden colour under
       // alpha 0 must not pull opaque pixels toward a phantom centre.
       const seed = firstVisible(data, width, height, cx, cy, S);

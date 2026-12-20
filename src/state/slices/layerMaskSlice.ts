@@ -10,11 +10,23 @@ import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { normalizeSelectedLayerIds } from '@/state/layerStateHelpers';
 
-/** A copied mask: document-space coverage plus the properties that travel with it. */
+/** Raw top-down mask coverage and the effective pose it occupied on its source layer. */
+export interface LayerMaskClipboardRaw {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Float32Array;
+  readonly offset: { readonly x: number; readonly y: number };
+  readonly size: { readonly w: number; readonly h: number };
+  readonly rotation: number;
+  readonly quad?: Layer['quad'];
+}
+
+/** A copied mask: document-space coverage plus the properties and optional exact source plane that travel with it. */
 export interface LayerMaskClipboard {
   selection: Selection;
   properties: Layer['maskProperties'];
   enabled: boolean;
+  raw?: LayerMaskClipboardRaw;
 }
 
 declare const maskPropertiesDraftToken: unique symbol;
@@ -133,16 +145,48 @@ function maskPropertiesDiffLabel(before: MaskProperties | undefined, after: Mask
   return layerMaskPropertiesLabel(changed);
 }
 
-/** A GPU mask readback (RGBA8, coverage in red) as a document-space selection. */
-function maskCoverageInDocument(
-  pixels: { width: number; height: number; data: ArrayLike<number> },
-  source: Layer,
-  document: Document,
-): Selection {
+/** Extracts normalized coverage (0..1) from an RGBA8 mask readback (coverage in red). */
+function maskCoverageFromPixels(pixels: { width: number; height: number; data: ArrayLike<number> }): Float32Array {
   const data = new Float32Array(pixels.width * pixels.height);
   for (let i = 0; i < data.length; i += 1) data[i] = (pixels.data[i * 4] ?? 0) / 255;
+  return data;
+}
 
-  return sourceSelectionToDocument(createSelectionFromMask(pixels.width, pixels.height, data), maskGeometry(source), document);
+function cloneQuad(quad: Layer['quad']): Layer['quad'] {
+  if (!quad) return undefined;
+  return {
+    corners: [
+      { x: quad.corners[0].x, y: quad.corners[0].y },
+      { x: quad.corners[1].x, y: quad.corners[1].y },
+      { x: quad.corners[2].x, y: quad.corners[2].y },
+      { x: quad.corners[3].x, y: quad.corners[3].y },
+    ],
+  };
+}
+
+function sameQuad(left: Layer['quad'], right: Layer['quad']): boolean {
+  if (!left && !right) return true;
+  if (!left || !right) return false;
+  for (let i = 0; i < 4; i += 1) {
+    if (left.corners[i]!.x !== right.corners[i]!.x || left.corners[i]!.y !== right.corners[i]!.y) return false;
+  }
+  return true;
+}
+
+function sameMaskPose(raw: LayerMaskClipboardRaw, target: Layer): boolean {
+  const targetSource = layerSourceSize(target);
+  return raw.width > 0
+    && raw.height > 0
+    && raw.width === targetSource.w
+    && raw.height === targetSource.h
+    && raw.data instanceof Float32Array
+    && raw.data.length === raw.width * raw.height
+    && raw.offset.x === target.offset.x
+    && raw.offset.y === target.offset.y
+    && raw.size.w === target.size.w
+    && raw.size.h === target.size.h
+    && raw.rotation === target.rotation
+    && sameQuad(raw.quad, target.quad);
 }
 
 export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<LayerMaskSlice, 'pasteLayerMask'>>(
@@ -158,13 +202,30 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
     if (!before || !source?.hasMask || !bridge?.readMaskPixels) return null;
     const pixels = bridge.readMaskPixels(source);
     if (!pixels) return null;
-    const selection = maskCoverageInDocument(pixels, source, before);
+    const coverage = maskCoverageFromPixels(pixels);
+    const pose = maskGeometry(source);
+    const selection = sourceSelectionToDocument(createSelectionFromMask(pixels.width, pixels.height, coverage), pose, before);
     if (get().document !== before || get().resourceBridge !== bridge) return null;
+
+    const sourceSize = layerSourceSize(source);
+    const raw: LayerMaskClipboardRaw | undefined =
+      pixels.width > 0 && pixels.height > 0 && pixels.width === sourceSize.w && pixels.height === sourceSize.h
+        ? {
+            width: pixels.width,
+            height: pixels.height,
+            data: coverage,
+            offset: { x: pose.offset.x, y: pose.offset.y },
+            size: { w: pose.size.w, h: pose.size.h },
+            rotation: pose.rotation,
+            ...(pose.quad ? { quad: cloneQuad(pose.quad) } : {}),
+          }
+        : undefined;
 
     return {
       selection,
       properties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined,
       enabled: source.maskEnabled,
+      ...(raw ? { raw } : {}),
     };
   };
 
@@ -427,8 +488,9 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       const target = findLayerById(before?.layers, targetId);
       const bridge = get().resourceBridge;
       if (!before || !snapshot || !target || target.locked || !bridge?.readMaskPixels) return;
-      const selection = snapshot.selection;
-      const mapped = documentSelectionToSource(selection, target);
+      const mapped = snapshot.raw && sameMaskPose(snapshot.raw, target)
+        ? { width: snapshot.raw.width, height: snapshot.raw.height, data: snapshot.raw.data.slice() }
+        : documentSelectionToSource(snapshot.selection, target);
       const previous = target.hasMask ? bridge.readMaskPixels(target) : null;
       if (target.hasMask && !previous) return;
       const previousData = previous ? new Float32Array(previous.width * previous.height) : null;

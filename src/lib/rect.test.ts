@@ -175,4 +175,78 @@ describe('resizeRectFromHandle', () => {
       h: 35,
     });
   });
+
+  it('preserves locked aspect ratio when corner or edge handles drag past bounds', () => {
+    const se = resizeRectFromHandle(
+      { x: 20, y: 20, w: 60, h: 60 },
+      40,
+      40,
+      'se',
+      { aspectRatio: 1, bounds: { width: 100, height: 90 } },
+    );
+    expect(se).toEqual({ x: 20, y: 20, w: 70, h: 70 });
+
+    const nw = resizeRectFromHandle(
+      { x: 20, y: 30, w: 60, h: 45 },
+      -50,
+      -50,
+      'nw',
+      { aspectRatio: 4 / 3, bounds: { width: 100, height: 90 } },
+    );
+    expect(nw.x).toBeGreaterThanOrEqual(0);
+    expect(nw.y).toBeGreaterThanOrEqual(0);
+    expect(nw.x + nw.w).toBeCloseTo(80, 6);
+    expect(nw.y + nw.h).toBeCloseTo(75, 6);
+    expect(nw.w / nw.h).toBeCloseTo(4 / 3, 6);
+
+    const east = resizeRectFromHandle(
+      { x: 20, y: 20, w: 60, h: 60 },
+      30,
+      0,
+      'e',
+      { aspectRatio: 1, bounds: { width: 100, height: 100 } },
+    );
+    expect(east).toEqual({ x: 20, y: 10, w: 80, h: 80 });
+
+    const south = resizeRectFromHandle(
+      { x: 10, y: 20, w: 40, h: 40 },
+      0,
+      80,
+      's',
+      { aspectRatio: 16 / 9, bounds: { width: 100, height: 100 } },
+    );
+    expect(south.x).toBeGreaterThanOrEqual(0);
+    expect(south.x + south.w).toBeLessThanOrEqual(100 + 1e-6);
+    expect(south.y).toBe(20);
+    expect(south.y + south.h).toBeLessThanOrEqual(100 + 1e-6);
+    expect(south.w / south.h).toBeCloseTo(16 / 9, 6);
+  });
+
+  it('keeps at least minSize inside bounds when dragging a handle past the opposite boundary', () => {
+    const bounds = { width: 100, height: 100 };
+    expect(resizeRectFromHandle({ x: 90, y: 10, w: 10, h: 10 }, 20, 0, 'w', { bounds, minSize: 1 })).toEqual({
+      x: 99,
+      y: 10,
+      w: 1,
+      h: 10,
+    });
+    expect(resizeRectFromHandle({ x: 0, y: 10, w: 10, h: 10 }, -20, 0, 'e', { bounds, minSize: 1 })).toEqual({
+      x: 0,
+      y: 10,
+      w: 1,
+      h: 10,
+    });
+    expect(resizeRectFromHandle({ x: 10, y: 90, w: 10, h: 10 }, 0, 20, 'n', { bounds, minSize: 1 })).toEqual({
+      x: 10,
+      y: 99,
+      w: 10,
+      h: 1,
+    });
+    expect(resizeRectFromHandle({ x: 10, y: 0, w: 10, h: 10 }, 0, -20, 's', { bounds, minSize: 1 })).toEqual({
+      x: 10,
+      y: 0,
+      w: 10,
+      h: 1,
+    });
+  });
 });

@@ -402,9 +402,9 @@ export function CommandPalette({
     }
     setAskDraftFailure(null);
 
-    // The synthetic agent-offer row is query-specific, so it never enters the
-    // recent-commands MRU; every real command records exactly as before.
-    if (command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID) {
+    // The synthetic agent-offer row is query-specific, and Command Palette itself
+    // never enters Recent (matching MenuBar.tsx); every other real command records as before.
+    if (command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID && command.id !== 'editor.edit.command-palette') {
       const nextRecentCommandIds = recentCommandsWith(recentCommandIds, command.id);
 
       setRecentCommandIds(nextRecentCommandIds);
@@ -608,6 +608,7 @@ export function CommandPalette({
                 )}
                 onClick={() => {
                   setQuery('');
+                  setAskDraftFailure(null);
                   setGroupFilter(null);
                   resetSearchNavigation();
                   inputRef.current?.focus();
@@ -837,6 +838,7 @@ export function CommandPalette({
                   key={item.query}
                   onClick={() => {
                     setQuery(item.query);
+                    setAskDraftFailure(null);
                     setGroupFilter(null);
                     resetSearchNavigation();
                     inputRef.current?.focus();
@@ -884,6 +886,7 @@ export function CommandPalette({
                     data-command-palette-filter-chip={item.group ?? 'all'}
                     key={item.group ?? 'all'}
                     onClick={() => {
+                      setAskDraftFailure(null);
                       setGroupFilter(item.group);
                       resetSearchNavigation();
                       inputRef.current?.focus();
@@ -910,6 +913,7 @@ export function CommandPalette({
                     className={DIALOG_CANCEL_BUTTON_CLASS}
                     onClick={() => {
                       if (!missingGroup) setQuery('');
+                      setAskDraftFailure(null);
                       setGroupFilter(null);
                       resetSearchNavigation();
                       inputRef.current?.focus();

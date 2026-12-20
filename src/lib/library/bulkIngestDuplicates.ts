@@ -64,8 +64,12 @@ export type ExistingPhotoCandidate =
 
 export type ExistingPhotoCandidateIndex = ReadonlyMap<string, readonly ExistingPhotoCandidate[]>;
 
+function normalizeStoredTitle(title: string): string {
+  return title.normalize('NFKC').trim().toLowerCase();
+}
+
 export function normalizeExactFileName(name: string): string {
-  return baseName(name).normalize('NFKC').trim().toLowerCase();
+  return normalizeStoredTitle(baseName(name));
 }
 
 function compareCandidateRecency(left: ExistingPhotoCandidate, right: ExistingPhotoCandidate): number {
@@ -101,8 +105,7 @@ export function buildExistingPhotoCandidateIndex(
 ): ExistingPhotoCandidateIndex | null {
   if (!documents || documents.length === 0) return null;
   const index = new Map<string, ExistingPhotoCandidate[]>();
-  const record = (name: string, candidate: ExistingPhotoCandidate) => {
-    const key = normalizeExactFileName(name);
+  const recordKey = (key: string, candidate: ExistingPhotoCandidate) => {
     let list = index.get(key);
     if (!list) {
       list = [];
@@ -136,8 +139,11 @@ export function buildExistingPhotoCandidateIndex(
         addedAt: doc.addedAt,
         order,
       };
-      const names = new Set<string>([doc.title, doc.source.handle.name]);
-      for (const name of names) record(name, candidate);
+      const keys = new Set<string>([
+        normalizeStoredTitle(doc.title),
+        normalizeExactFileName(doc.source.handle.name),
+      ]);
+      for (const key of keys) recordKey(key, candidate);
       continue;
     }
     // A stored snapshot is eligible only when its current head is provably the untouched
@@ -169,7 +175,7 @@ export function buildExistingPhotoCandidateIndex(
         addedAt: doc.addedAt,
         order,
       };
-      record(doc.title, candidate);
+      recordKey(normalizeStoredTitle(doc.title), candidate);
     }
   }
   for (const list of index.values()) {
@@ -305,7 +311,7 @@ async function isProvingCandidateStillCurrent(
     if (currentDoc.sourceByteHash !== candidate.hintHash) return false;
     if (currentDoc.replacedSource !== undefined) return false;
     if (currentDoc.versions !== undefined && currentDoc.versions.length > 0) return false;
-    const matchesName = normalizeExactFileName(currentDoc.title) === normalizedIncomingName
+    const matchesName = normalizeStoredTitle(currentDoc.title) === normalizedIncomingName
       || normalizeExactFileName(currentDoc.source.handle.name) === normalizedIncomingName;
     if (!matchesName) return false;
     return sameCandidateHandle(currentDoc.source.handle, candidate.handle);
@@ -328,7 +334,7 @@ async function isProvingCandidateStillCurrent(
     && currentDoc.replacedSource === undefined
     && currentDoc.originalHandle === undefined
     && currentDoc.originalFolder === undefined
-    && normalizeExactFileName(currentDoc.title) === normalizedIncomingName
+    && normalizeStoredTitle(currentDoc.title) === normalizedIncomingName
   );
 }
 

@@ -146,7 +146,7 @@ import { menuPhotoActionCommand } from './menuPhotoActionCommand';
 import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
-import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
+import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { retryableSurface, SeparateSuspense } from './LazySurfaceBoundary';
@@ -1064,7 +1064,6 @@ export function MenuBar() {
   const [activeMenuIndex, setActiveMenuIndex] = useState(0);
   const [openMenuLabel, setOpenMenuLabel] = useState<string | null>(null);
   const openMenuLabelRef = useRef<string | null>(null);
-  openMenuLabelRef.current = openMenuLabel;
   // Read only while File or Command Search is open: an always-on read would rerun on every autosave.
   const recoveryCheckpointsWaiting = useRecoveryCheckpointsWaiting(
     actions?.reviewRecoveryCheckpoints !== undefined && (openMenuLabel === 'File' || commandPaletteOpen),
@@ -1246,8 +1245,9 @@ export function MenuBar() {
   const hasSelection = Boolean(document?.selection?.bounds);
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
   const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
+  const canCropPixelLayer = canFitPixelLayer && !activeLayer.vector;
   const layerBlocks = useMemo(() => {
-    const crop = (target: LayerAlignTarget) => document && activeLayer && canFitPixelLayer
+    const crop = (target: LayerAlignTarget) => document && activeLayer && canCropPixelLayer
       ? croppedLayerRefusal(activeLayer, layerAlignTargetBounds(document, target), target)
       : null;
     // Arrange moves the whole selection when the active layer is in it (`moveActiveLayer`), so refuse only when none of it can move.
@@ -1256,13 +1256,14 @@ export function MenuBar() {
       : activeLayer ? [activeLayer] : [];
     const move = (direction: -1 | 1) => document && activeLayer ? layerSetMoveEndRefusal(document.layers, moving, direction) : null;
     return { cropCanvas: crop('canvas'), cropSelection: crop('selection'), moveDown: move(-1), moveUp: move(1) };
-  }, [activeLayer, canFitPixelLayer, document, selectedLayerIds]);
+  }, [activeLayer, canCropPixelLayer, document, selectedLayerIds]);
   const canFitViewToSelection = hasDocument && hasSelection;
   const canFitViewToActiveLayer = activeLayer !== null && activeLayer.type !== 'group';
   const canCombineTextWithSelection = canTextToSelection && hasSelection;
   const canCombineLayerBoundsWithSelection = canLayerBoundsToSelection && hasSelection;
   const canAlignLayerToSelection = canAlignLayer && hasSelection;
   const canFitPixelLayerToSelection = canFitPixelLayer && hasSelection;
+  const canCropPixelLayerToSelection = canCropPixelLayer && hasSelection;
   const canFitTextToSelection = canFitText && hasSelection;
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
@@ -2833,6 +2834,21 @@ export function MenuBar() {
       onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'denoiseImage', DENOISE_PHOTO_ACTION_COPY.title),
     };
 
+    const toggleClippingMaskItem: DropdownItem = {
+      commandId: 'editor.layer.create-clipping-mask',
+      disabled: !activeLayer || (!activeLayer.clipToBelow && !activeLayerCanClip),
+      disabledReason: !hasDocument
+        ? noDocumentReason
+        : !activeLayer
+        ? 'Select a layer first'
+        : !activeLayer.clipToBelow && !activeLayerCanClip
+          ? 'Place the layer above a raster layer or group first'
+          : undefined,
+      label: activeLayer?.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+      shortcut: SHORTCUTS.toggleClippingMask,
+      onSelect: () => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow),
+    };
+
     // `paletteOnly` rows never render in the menu; they register in the palette
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
@@ -2841,18 +2857,21 @@ export function MenuBar() {
         label: 'File',
         items: [
           { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
-          { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => actions?.openFilePicker() },
+          // Native file pickers never mount a React Dialog using useDialogFocusRestore,
+          // so clear the opener captured by withRememberedDialogOpener to avoid hijacking
+          // focus return of the next unrelated dialog.
+          { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => { rememberDialogOpener(null); actions?.openFilePicker(); } },
           { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
           { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Checkpoints…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
-          { label: 'Open Folder…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
-          { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
+          { label: 'Open Folder…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => { rememberDialogOpener(null); actions?.openFolderPicker(); } },
+          { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => { rememberDialogOpener(null); actions?.placeFilePicker(); } },
           {
             label: 'Replace Contents…',
             sideEffect: 'external',
             opensDialog: true,
             disabled: !hasDocument || activeLayer?.type !== 'raster' || Boolean(activeLayer?.locked),
             disabledReason: paletteDisabledReason('File', 'Replace Contents'),
-            onSelect: () => actions?.replaceContentsFilePicker(),
+            onSelect: () => { rememberDialogOpener(null); actions?.replaceContentsFilePicker(); },
           },
           // Discards the open document with its layers and undo history. It was
           // gated only as a side effect of living in the File menu, whose group
@@ -2938,7 +2957,9 @@ export function MenuBar() {
       {
         label: 'Edit',
         items: [
-          { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => setCommandPaletteOpen(true) },
+          // CommandPalette manages its own focus return via onReturnFocus instead of
+          // useDialogFocusRestore, so clear pendingDialogOpener right away.
+          { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => { rememberDialogOpener(null); setCommandPaletteOpen(true); } },
           { label: '-' },
           { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: () => undo('press') },
           { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
@@ -3337,21 +3358,7 @@ export function MenuBar() {
                     onSelect: () => setAdjustmentScope(activeLayer.id, 'clipping-base'),
                   },
                 ]
-              : [
-                  {
-                    disabled: !activeLayer || (!activeLayer.clipToBelow && !activeLayerCanClip),
-                    disabledReason: !hasDocument
-                      ? noDocumentReason
-                      : !activeLayer
-                      ? 'Select a layer first'
-                      : !activeLayer.clipToBelow && !activeLayerCanClip
-                        ? 'Place the layer above a raster layer or group first'
-                        : undefined,
-                    label: activeLayer?.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
-                    shortcut: SHORTCUTS.toggleClippingMask,
-                    onSelect: () => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow),
-                  },
-                ],
+              : [toggleClippingMaskItem],
           },
           {
             label: 'Transform',
@@ -3387,7 +3394,7 @@ export function MenuBar() {
               {
                 label: 'Crop Layer to Canvas',
                 sideEffect: 'destructive',
-                disabled: !canFitPixelLayer,
+                disabled: !canCropPixelLayer,
                 disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Canvas'),
                 ...blockedRow(layerBlocks.cropCanvas),
                 onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId)),
@@ -3395,7 +3402,7 @@ export function MenuBar() {
               {
                 label: 'Crop Layer to Selection',
                 sideEffect: 'destructive',
-                disabled: !canFitPixelLayerToSelection,
+                disabled: !canCropPixelLayerToSelection,
                 disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Selection'),
                 ...blockedRow(layerBlocks.cropSelection),
                 onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId, 'selection')),
@@ -3754,6 +3761,10 @@ export function MenuBar() {
             ],
           },
         ],
+        // Adjustment layers show Backdrop / Parent Group / Clipping Base in the
+        // Clipping & Scope submenu, so keep the pinned clipping-mask toggle
+        // registered for Command Palette and saved recipes.
+        ...(activeLayer?.type === 'adjustment' ? { paletteOnly: [toggleClippingMaskItem] } : {}),
       },
       {
         label: 'Select',
@@ -4166,7 +4177,8 @@ export function MenuBar() {
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
     canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
-    canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCutPixels,
+    canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
+    canCropPixelLayerToSelection, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
     canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
@@ -4218,6 +4230,25 @@ export function MenuBar() {
 
   const visibleMenusRef = useRef(visibleMenus);
   visibleMenusRef.current = visibleMenus;
+  const effectiveOpenMenuLabel = openMenuLabel !== null && visibleMenus.some((menu) => menu.label === openMenuLabel)
+    ? openMenuLabel
+    : null;
+  openMenuLabelRef.current = effectiveOpenMenuLabel;
+
+  // Switching between Editor and Project Hub (or hiding a menu from visibleMenus)
+  // can unmount an open dropdown without Radix firing onOpenChange(false); reset
+  // openMenuLabel so hovering in Hub never pops menus open and returning never
+  // reopens the previous menu.
+  useEffect(() => {
+    setOpenMenuLabel(null);
+  }, [hubOpen]);
+
+  useEffect(() => {
+    if (openMenuLabel !== null && effectiveOpenMenuLabel === null) {
+      setOpenMenuLabel(null);
+    }
+  }, [effectiveOpenMenuLabel, openMenuLabel]);
+
   const effectiveActiveMenuIndex = visibleMenus.length > 0
     ? Math.min(activeMenuIndex, visibleMenus.length - 1)
     : 0;
@@ -4667,7 +4698,7 @@ export function MenuBar() {
       ) : null}
       {/* Mount, placement and persistence live with the strip; MenuBar hands over what only the catalog knows. */}
       <ContextualActionBarMount
-        commandCount={hubScopedPaletteCommands.length}
+        commandCount={searchPaletteCommands.length}
         onMoreActions={() => setCommandPaletteOpen(true)}
         onRun={runContextualAction}
         suggestions={contextualSuggestions}
@@ -4719,7 +4750,7 @@ export function MenuBar() {
                 admit={menuAdmission.admitMenuItem}
                 index={index}
                 isActive={effectiveActiveMenuIndex === index}
-                isOpen={openMenuLabel === menu.label}
+                isOpen={effectiveOpenMenuLabel === menu.label}
                 items={displayMenuItems(menu.items, isDesktopAccountsHost(getPlatformHost()))}
                 key={menu.label}
                 label={menu.label}
@@ -4752,7 +4783,7 @@ export function MenuBar() {
           ) : null}
           {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
           <MenuBarLaunchers
-            commandCount={hubScopedPaletteCommands.length}
+            commandCount={searchPaletteCommands.length}
             experienceMode={experienceMode}
             hubOpen={hubOpen}
             launch={launcherHandlers}

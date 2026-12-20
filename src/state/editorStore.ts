@@ -5895,6 +5895,47 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       const runFlip = () => get().resourceBridge?.flipLayer(layer.id, horizontal, vertical);
+      // As planDocumentGeometry: a quad carries the reflection, so only an affine layer negates its rotation.
+      const nextRotation = layer.quad || layer.rotation === 0 ? layer.rotation : -layer.rotation;
+      let nextQuad = layer.quad;
+
+      if (layer.quad) {
+        // The physical source flip reverses source corners; reflect the visible quad
+        // about its bounding center and permute corner indices to keep correspondence.
+        const corners = layerDocumentCorners(layer);
+        const xs = corners.map((corner) => corner.x);
+        const ys = corners.map((corner) => corner.y);
+        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+        const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const reflected = corners.map((corner) => ({
+          x: horizontal ? 2 * cx - corner.x : corner.x,
+          y: vertical ? 2 * cy - corner.y : corner.y,
+        }));
+        const order = horizontal ? [1, 0, 3, 2] : [3, 2, 1, 0];
+        const quad = layerQuadFromCorners(order.map((index) => reflected[index]!));
+        if (!quad) {
+          return;
+        }
+        nextQuad = quad;
+      }
+
+      if (nextRotation !== layer.rotation || nextQuad !== layer.quad) {
+        runDocumentCommand(
+          label,
+          (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
+            current.type === 'raster' && !current.locked
+              ? {
+                ...current,
+                rotation: nextRotation,
+                ...(nextQuad ? { quad: nextQuad } : {}),
+              }
+              : current
+          )),
+          runFlip,
+          runFlip,
+        );
+        return;
+      }
 
       bridge.flipLayer(layer.id, horizontal, vertical);
       get().commitCompletedResourceCommand(label, runFlip, runFlip);
@@ -5907,7 +5948,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const layer = findLayerById(document?.layers, targetId) ?? null;
       const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
-      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
+      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.vector || layer.locked || !bounds) {
         return;
       }
 
@@ -5925,13 +5966,34 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         bridge.copyMask(layer.id, maskBackup);
       }
 
+      const maskOffset = maskBackup ? layer.maskProperties?.offset : undefined;
+      const maskSourceRect = maskOffset && (maskOffset.x !== 0 || maskOffset.y !== 0)
+        ? {
+          ...cropped.sourceRect,
+          x: cropped.sourceRect.x - maskOffset.x * (layer.sourceSize.w / layer.size.w),
+          y: cropped.sourceRect.y - maskOffset.y * (layer.sourceSize.h / layer.size.h),
+        }
+        : cropped.sourceRect;
+
       const before = document;
-      const after = updateLayer(document, layer.id, (current) => ({
-        ...current,
-        offset: cropped.offset,
-        sourceSize: cropped.sourceSize,
-        size: cropped.size,
-      }));
+      const after = updateLayer(document, layer.id, (current) => {
+        if (!maskBackup || !current.maskProperties?.offset) {
+          return {
+            ...current,
+            offset: cropped.offset,
+            sourceSize: cropped.sourceSize,
+            size: cropped.size,
+          };
+        }
+        const { offset: _maskOffset, ...restMaskProperties } = current.maskProperties;
+        return {
+          ...current,
+          offset: cropped.offset,
+          sourceSize: cropped.sourceSize,
+          size: cropped.size,
+          maskProperties: Object.keys(restMaskProperties).length > 0 ? restMaskProperties : undefined,
+        };
+      });
       const redo = () => {
         const currentBridge = get().resourceBridge;
 
@@ -5944,7 +6006,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
         if (maskBackup) {
           currentBridge.replaceMask(maskBackup, layer.id);
-          currentBridge.resampleDrawable(layer.id, 'mask', cropped.sourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
+          currentBridge.resampleDrawable(layer.id, 'mask', maskSourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
         }
       };
       const undo = () => {

@@ -182,8 +182,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
           const { quad: _quad, ...rest } = current;
 
           return {
-            ...rest,
-            offset: { x: 0, y: 0 },
+            ...layerMovedToOffset(rest, { x: 0, y: 0 }),
             rotation: 0,
             size: { ...layerSourceSize(current) },
           };

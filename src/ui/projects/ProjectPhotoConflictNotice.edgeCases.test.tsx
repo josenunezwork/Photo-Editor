@@ -77,7 +77,7 @@ describe('ProjectPhotoConflictNotice reloadLatest edge cases (two tabs on one do
   // the stale tab refuses), `tabs.activeTabId` is now `sourceTabId` instead of `latestTabId`.
   // Because line 73 checks `tabs.activeTabId === latestTabId`, rollback skips closing
   // `latestTabId` and strands a duplicate tab on the tab strip!
-  it.fails('closes the newly opened latestTabId during rollback even if closing the dirty stale tab switched activeTabId back to sourceTabId', async () => {
+  it('closes the newly opened latestTabId during rollback even if closing the dirty stale tab switched activeTabId back to sourceTabId', async () => {
     const staleDoc = makeSingleLayerDocument();
     const latestDoc = makeSingleLayerDocument();
 

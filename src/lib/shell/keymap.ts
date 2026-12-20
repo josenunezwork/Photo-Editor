@@ -23,6 +23,7 @@ import {
   isCommandPaletteShortcut,
   isDocumentNavigationBoundary,
   isGridNavigationBoundary,
+  isClosedSelectTrigger,
   isLocalShortcutBoundary,
   isStandardEditableTarget,
   shouldIgnoreGlobalEditorKeymapEvent,
@@ -122,6 +123,10 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
     const onKeyDown = (event: KeyboardEvent) => {
       // Keep isolated and local shortcuts behind their automation boundary.
       if (shouldIgnoreGlobalEditorKeymapEvent(event)) {
+        return;
+      }
+
+      if ((event.defaultPrevented && !isClosedSelectTrigger(event.target)) || event.isComposing || event.keyCode === 229) {
         return;
       }
 

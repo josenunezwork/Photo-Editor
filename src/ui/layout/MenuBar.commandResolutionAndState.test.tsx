@@ -159,7 +159,7 @@ describe('MenuBar command ID stability and resolution', () => {
     expect(useEditorStore.getState().document!.layers.find((l) => l.id === 'top')!.locked).toBe(false);
   });
 
-  it.fails(
+  it(
     'keeps command id editor.layer.create-clipping-mask stable when clipToBelow flips to true so recipes and recent chips stay resolved (MenuBar.tsx:3351)',
     () => {
       // Defect: MenuBar.tsx:3351 flips label between 'Create Clipping Mask' and
@@ -186,7 +186,7 @@ describe('MenuBar command ID stability and resolution', () => {
     },
   );
 
-  it.fails(
+  it(
     'keeps editor.layer.create-clipping-mask registered when an adjustment layer is active instead of dropping it for unpinned scope ids (MenuBar.tsx:3315-3361)',
     () => {
       // Defect: MenuBar.tsx:3315 swaps the Clipping & Scope submenu children completely when
@@ -268,10 +268,39 @@ describe('MenuBar disabled reasons and AskEditorTools tooltip integrity', () => 
       expect(disabledWithoutReason, `disabled commands missing reason in state "${s.label}"`).toEqual([]);
     }
   });
+
+  it('disables Crop Layer to Canvas and Crop Layer to Selection on vector layers while keeping Fit Layer enabled', () => {
+    const vectorLayer = {
+      ...createRasterLayer({ id: 'vec', name: 'Shape', width: 32, height: 32, offset: { x: -10, y: 0 } }),
+      vector: { shapes: [] },
+    };
+    const doc = createDocument({
+      name: 'Vector Doc',
+      width: 32,
+      height: 32,
+      layers: [vectorLayer],
+      activeLayerId: vectorLayer.id,
+    });
+    useEditorStore.getState().setDocument(doc);
+    renderRealMenuBar();
+
+    const byId = new Map(
+      capturedRegistry!.getCommands().map((cmd) => [editorCommandDescriptor(cmd).id, cmd]),
+    );
+    const cropCanvas = byId.get('editor.layer.crop-layer-to-canvas')!;
+    const cropSelection = byId.get('editor.layer.crop-layer-to-selection')!;
+    const fitCanvas = byId.get('editor.layer.fit-layer-to-canvas')!;
+
+    expect(cropCanvas.enabled).toBe(false);
+    expect(cropCanvas.disabledReason?.trim().length).toBeGreaterThan(0);
+    expect(cropSelection.enabled).toBe(false);
+    expect(cropSelection.disabledReason?.trim().length).toBeGreaterThan(0);
+    expect(fitCanvas.enabled).toBe(true);
+  });
 });
 
 describe('MenuBar command count, focus return, and menu state on Hub transition', () => {
-  it.fails(
+  it(
     'matches the command count advertised on the launcher button to the deduplicated count inside CommandPalette (MenuBar.tsx:4756 vs 4424,4656)',
     async () => {
       // Defect: MenuBar.tsx:4756 passes `hubScopedPaletteCommands.length` to MenuBarLaunchers,
@@ -296,7 +325,7 @@ describe('MenuBar command count, focus return, and menu state on Hub transition'
     },
   );
 
-  it.fails(
+  it(
     'does not leave a stale pendingDialogOpener behind after Edit -> Command Palette… that hijacks focus return of the next unrelated dialog (MenuBar.tsx:2942,4144; useDialogFocusRestore.ts:25-75)',
     async () => {
       // Defect: MenuBar.tsx:4144 wraps every `opensDialog: true` menu item with
@@ -357,7 +386,53 @@ describe('MenuBar command count, focus return, and menu state on Hub transition'
     },
   );
 
-  it.fails(
+  it(
+    'does not leave a stale pendingDialogOpener behind after native file-picker items like File -> Open…',
+    async () => {
+      const doc = makeTwoLayerDoc();
+      useEditorStore.getState().setDocument(doc);
+
+      let setOtherDialogOpen = null as ((open: boolean) => void) | null;
+      function UnrelatedDialogHost() {
+        const [open, setOpen] = useState(false);
+        setOtherDialogOpen = setOpen;
+        return (
+          <Dialog onOpenChange={setOpen} open={open} title="Unrelated Dialog">
+            <button type="button">Inside unrelated dialog</button>
+          </Dialog>
+        );
+      }
+
+      renderRealMenuBar(
+        <>
+          <button type="button">Workspace Action Button</button>
+          <UnrelatedDialogHost />
+        </>,
+      );
+
+      const user = userEvent.setup();
+      const fileTrigger = screen.getByRole('menuitem', { name: 'File' });
+      const workspaceButton = screen.getByRole('button', { name: 'Workspace Action Button' });
+
+      await user.click(fileTrigger);
+      const openItem = await screen.findByRole('menuitem', { name: /^Open…/ });
+      await user.click(openItem);
+
+      act(() => workspaceButton.focus());
+      expect(document.activeElement).toBe(workspaceButton);
+
+      act(() => setOtherDialogOpen?.(true));
+      await screen.findByRole('dialog', { name: 'Unrelated Dialog' });
+
+      act(() => setOtherDialogOpen?.(false));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Unrelated Dialog' })).toBeNull());
+      await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+
+      expect(document.activeElement).toBe(workspaceButton);
+    },
+  );
+
+  it(
     'clears openMenuLabel when switching to Project Hub while an editor-only menu is open so hovering in Hub does not pop open menus and returning does not reopen the old menu (MenuBar.tsx:1065,4210-4276)',
     async () => {
       // Defect: When an async transition switches hubOpen to true (e.g. clicking an OS

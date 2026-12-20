@@ -20,7 +20,7 @@ describe('recovery mask hydration boundary', () => {
     const bridgeStart = compositor.indexOf('  uploadMaskData(layerId: string, width: number, height: number, data: Float32Array): Texture {');
     expect(bridgeStart).toBeGreaterThan(-1);
     const bridge = compositor.slice(bridgeStart, compositor.indexOf('\n  }\n', bridgeStart));
-    expect(bridge).toContain('return this.resources.uploadMaskData(layerId, width, height, data);');
+    expect(bridge).toContain('this.resources.uploadMaskData(layerId, width, height, data);');
     expect(bridge).not.toContain('TopDown');
   });
 

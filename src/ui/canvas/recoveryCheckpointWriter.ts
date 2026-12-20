@@ -1,5 +1,7 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import { reportAutosaveOutcome } from '@/lib/platform/autosaveStatus';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { clearRecoverySession, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions } from '@/lib/platform/sessionRecovery';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
@@ -43,6 +45,16 @@ export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMa
 
 type ReadSession = (id: string) => DocumentTabSession['session'];
 
+const TAB_TRANSITION_WAIT_MESSAGE = 'Recovery waits for the photo change.';
+
+function isTabTransitionWaitError(error: unknown): boolean {
+  return error instanceof Error && error.message === TAB_TRANSITION_WAIT_MESSAGE;
+}
+
+function isQuotaError(error: unknown): boolean {
+  return isQuotaExceededError(error) || (error instanceof Error && isQuotaExceededError(error.cause));
+}
+
 /** A tab is protected only while its document, saved selections and project link still match the stored write. */
 async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { masks, onLostMasks, onTabSaved: _onTabSaved, ...pixels }: Pixels) {
   const session = tab.session;
@@ -73,7 +85,12 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
     });
     if (result.status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);
     return { tab, saved: result.status === 'saved' || result.status === 'unchanged', current };
-  } catch {
+  } catch (error) {
+    // CanvasView throws TAB_TRANSITION_WAIT_MESSAGE when a photo switch is mid-flight; that transient wait
+    // retries after the switch and must not mark the tab unprotected.
+    if (current() && !isTabTransitionWaitError(error)) {
+      reportAutosaveOutcome(tab.id, isQuotaError(error) ? 'quota' : 'failed', document.name);
+    }
     return { tab, saved: false, current };
   } finally {
     try { await pixels.releaseDocument?.(document); } catch { /* A failed resource release remains charged to the next visit. */ }

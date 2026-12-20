@@ -3276,7 +3276,12 @@ fn photo_denoise<const HIDDEN: bool>(
             let (dy, dx) = (k as isize / reach - search as isize, k as isize % reach - search as isize);
             (start(row) as isize + dy * pw as isize + dx) as usize
         };
+        let self_k = count / 2;
         for k in 0..count {
+            // Self-shift (dx = 0, dy = 0): zero difference even beside alpha-0 pixels.
+            if k == self_k {
+                continue;
+            }
             let (cy, cc) = unsafe { (col.add(2 * k * stride), col.add((2 * k + 1) * stride)) };
             for row in search..search + 2 * patch {
                 unsafe { denoise_add_row::<HIDDEN, true>(cy, cc, row_at(start(row)), row_at(shifted(row, k)), n, hidden) };
@@ -3300,8 +3305,10 @@ fn photo_denoise<const HIDDEN: bool>(
             let acc = sums.as_mut_ptr();
             for k in 0..count {
                 let (cy, cc) = unsafe { (col.add(2 * k * stride), col.add((2 * k + 1) * stride)) };
-                let enter = y + search + 2 * patch;
-                unsafe { denoise_add_row::<HIDDEN, true>(cy, cc, row_at(start(enter)), row_at(shifted(enter, k)), n, hidden) };
+                if k != self_k {
+                    let enter = y + search + 2 * patch;
+                    unsafe { denoise_add_row::<HIDDEN, true>(cy, cc, row_at(start(enter)), row_at(shifted(enter, k)), n, hidden) };
+                }
                 let q = row_at(shifted(y + pad, k) + patch);
                 let mut x = 0;
                 while x < tw {
@@ -3336,8 +3343,10 @@ fn photo_denoise<const HIDDEN: bool>(
                     }
                     x += 4;
                 }
-                let leave = y + search;
-                unsafe { denoise_add_row::<HIDDEN, false>(cy, cc, row_at(start(leave)), row_at(shifted(leave, k)), n, hidden) };
+                if k != self_k {
+                    let leave = y + search;
+                    unsafe { denoise_add_row::<HIDDEN, false>(cy, cc, row_at(start(leave)), row_at(shifted(leave, k)), n, hidden) };
+                }
             }
             for x in 0..tw {
                 let s = ((y + from) * w + x0 + x) * 4;
@@ -3348,7 +3357,12 @@ fn photo_denoise<const HIDDEN: bool>(
                 }
                 let (r, g, b) = (data[s] as f32, data[s + 1] as f32, data[s + 2] as f32);
                 let mix = |now: f32, slot: usize, weight: usize| {
-                    now + amount * (sums[slot * DENOISE_TILE + x] / sums[weight * DENOISE_TILE + x] - now)
+                    let wt = sums[weight * DENOISE_TILE + x];
+                    if wt > 0.0 {
+                        now + amount * (sums[slot * DENOISE_TILE + x] / wt - now)
+                    } else {
+                        now
+                    }
                 };
                 let (ny, no, ng) = (mix(r + 2.0 * g + b, 1, 0), mix(r - b, 3, 2), mix(2.0 * g - r - b, 4, 2));
                 let byte = |v: f32| (v + 0.5).floor().clamp(0.0, 255.0) as u8;

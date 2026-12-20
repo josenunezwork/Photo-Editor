@@ -368,25 +368,34 @@ describe('findImportUpgradeMatches', () => {
     expect(uncomparedPairs.every(pair => pair.defaultSelected === false && pair.comparisonUnavailable === true)).toBe(true);
   });
 
-  it('pairs desktop folder-linked photos by folder path basename and strips .hif and .jpe extensions', async () => {
+  it('pairs handle-linked photos with .hif and .jpe extensions and skips folder-linked photos', async () => {
+    const makeHandle = (name: string) => ({ kind: 'file', name }) as unknown as FileSystemFileHandle;
     const existing: LibraryDocumentRef[] = [
       {
-        ...makePhoto('ex-folder-hif', '', 320, 320),
-        source: { kind: 'folder', grantId: 'grant-1', path: 'shoot-a/SKU-4001.hif' },
+        ...makePhoto('ex-handle-hif', '', 320, 320),
+        source: { kind: 'handle', handle: makeHandle('SKU-4001.hif') },
       },
       {
-        ...makePhoto('ex-folder-jpe', 'SKU-4002', 320, 320),
-        source: { kind: 'folder', grantId: 'grant-1', path: 'shoot-a/SKU-4002.jpe' },
+        ...makePhoto('ex-handle-jpe', 'SKU-4002', 320, 320),
+        source: { kind: 'handle', handle: makeHandle('SKU-4002.jpe') },
+      },
+      {
+        ...makePhoto('ex-folder', 'SKU-4003', 320, 320),
+        source: { kind: 'folder', grantId: 'grant-1', path: 'shoot-a/SKU-4003.jpg' },
       },
     ];
     const incoming: LibraryDocumentRef[] = [
       {
-        ...makePhoto('in-folder-hif', 'Renamed incoming title', 1600, 1600),
-        source: { kind: 'folder', grantId: 'grant-2', path: 'retouched/SKU-4001.HIF' },
+        ...makePhoto('in-handle-hif', 'Renamed incoming title', 1600, 1600),
+        source: { kind: 'handle', handle: makeHandle('SKU-4001.HIF') },
       },
       {
-        ...makePhoto('in-folder-jpe', 'Another renamed tile', 1600, 1600),
-        source: { kind: 'folder', grantId: 'grant-2', path: 'retouched/SKU-4002.jpe' },
+        ...makePhoto('in-handle-jpe', 'Another renamed tile', 1600, 1600),
+        source: { kind: 'handle', handle: makeHandle('SKU-4002.jpe') },
+      },
+      {
+        ...makePhoto('in-folder', 'SKU-4003', 1600, 1600),
+        source: { kind: 'folder', grantId: 'grant-2', path: 'retouched/SKU-4003.jpg' },
       },
     ];
     const pairs = await findImportUpgradeMatches({
@@ -403,15 +412,15 @@ describe('findImportUpgradeMatches', () => {
       defaultSelected: pair.defaultSelected,
     }))).toEqual([
       {
-        existingId: 'ex-folder-hif',
-        incomingId: 'in-folder-hif',
+        existingId: 'ex-handle-hif',
+        incomingId: 'in-handle-hif',
         stem: 'sku-4001',
         incomingFileName: 'SKU-4001.HIF',
         defaultSelected: true,
       },
       {
-        existingId: 'ex-folder-jpe',
-        incomingId: 'in-folder-jpe',
+        existingId: 'ex-handle-jpe',
+        incomingId: 'in-handle-jpe',
         stem: 'sku-4002',
         incomingFileName: 'SKU-4002.jpe',
         defaultSelected: true,

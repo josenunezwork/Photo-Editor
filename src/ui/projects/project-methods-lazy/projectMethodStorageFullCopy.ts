@@ -2,8 +2,9 @@
  * Words for photos a run could not prepare because prepared results filled their room on this device, and for
  * freeing the room that stopped runs hold.
  *
- * Contract: nothing here names an action the screen does not offer. The fix line points at Free…, which the group
- * shows only when stopped runs hold something to free.
+ * Contract: nothing here names an action the screen does not offer. The other-runs fix line points at Free…,
+ * which the group shows only when stopped runs hold something to free; when this run filled its own limit,
+ * `fixThisRun` says so without blaming other runs.
  */
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -16,6 +17,7 @@ export function formatPreparedResultBytes(bytes: number): string {
 export const PROJECT_METHOD_STORAGE_FULL_GROUP = Object.freeze({
   title: 'Not prepared: no room left',
   fix: 'Prepared results from other runs filled the room on this device. These photos and their originals are unchanged.',
+  fixThisRun: 'Prepared results from this run filled the room on this device. These photos and their originals are unchanged.',
 });
 
 export const PROJECT_METHOD_STORAGE_RELEASE_COPY = Object.freeze({

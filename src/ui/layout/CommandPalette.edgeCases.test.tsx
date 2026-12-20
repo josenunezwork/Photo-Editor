@@ -63,7 +63,7 @@ describe('CommandPalette state left behind after Ask failure or cancel', () => {
       title: ASK_ENTRY_COPY.label,
     });
 
-  it.fails(
+  it(
     'clears the stale Ask draft failure banner when clicking the Clear search button (CommandPalette.tsx:609-614)',
     () => {
       // Defect: CommandPalette.tsx:609-614 clears query/group/navigation on Clear search click
@@ -97,7 +97,7 @@ describe('CommandPalette state left behind after Ask failure or cancel', () => {
     },
   );
 
-  it.fails(
+  it(
     'clears the stale Ask draft failure banner when clicking a group filter chip (CommandPalette.tsx:886-890)',
     () => {
       // Defect: CommandPalette.tsx:886-890 updates groupFilter and resets navigation without
@@ -135,7 +135,7 @@ describe('CommandPalette state left behind after Ask failure or cancel', () => {
 });
 
 describe('CommandPalette execution and recent-command hygiene', () => {
-  it.fails(
+  it(
     'does not pollute Recent commands when running Command Palette from inside Command Palette (CommandPalette.tsx:407 vs MenuBar.tsx:4493)',
     () => {
       // Defect: MenuBar.tsx:4493 deliberately skips persisting 'editor.edit.command-palette'
@@ -264,7 +264,7 @@ describe('CommandPalette execution and recent-command hygiene', () => {
 });
 
 describe('command search with odd characters, Unicode punctuation, and size boundaries', () => {
-  it.fails(
+  it(
     'matches "Dither (Floyd–Steinberg)" for "dither steinberg" across the en-dash boundary (commandPaletteCore.ts:98)',
     () => {
       // Defect: commandPaletteCore.ts:98 lists ASCII '-' in WORD_BOUNDARY_CHARS, but omits

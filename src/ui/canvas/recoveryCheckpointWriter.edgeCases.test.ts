@@ -49,7 +49,7 @@ describe('recoveryCheckpointWriter edge cases (with real sessionRecovery & autos
   // BEFORE saveTiledRecoverySession() runs and returns { saved: false } without reporting the
   // failure to autosaveStatus. Background autosave discards the return value, so the user sees
   // no protection warning or rescue toast even though their inactive dirty tab could not be saved.
-  it.fails('reports an unprotected autosave status when prepareDocument fails for a paged dirty tab', async () => {
+  it('reports an unprotected autosave status when prepareDocument fails for a paged dirty tab', async () => {
     const pagedTab = makeTab('tab-paged-dirty', 'Paged Portrait', true);
     const tabs = [pagedTab];
     const releaseDocument = vi.fn(async () => undefined);
@@ -127,5 +127,32 @@ describe('recoveryCheckpointWriter edge cases (with real sessionRecovery & autos
     expect(result).toEqual({ ok: false, saved: 1, failed: ['Broken Paged'] });
     expect(onTabSaved).toHaveBeenCalledTimes(1);
     expect(onTabSaved).toHaveBeenCalledWith(healthyTab.id);
+  });
+
+  it('reports quota status when prepareDocument hits QuotaExceededError and ignores transient tab-transition waits', async () => {
+    const quotaTab = makeTab('tab-paged-quota', 'Quota Paged', true);
+    const waitingTab = makeTab('tab-paged-wait', 'Waiting Paged', true);
+    const tabs = [quotaTab, waitingTab];
+
+    const result = await writeRecoveryCheckpointTabs(
+      () => tabs,
+      (id) => tabs.find((entry) => entry.id === id)?.session ?? null,
+      {
+        readLayerPixels: () => solidPixels(),
+        readMaskPixels: () => null,
+        onLostMasks: () => undefined,
+        masks: { maskIsGone: () => false, reinstallMask: () => undefined, maskGeometryToken: () => '0' },
+        prepareDocument: async (doc) => {
+          if (doc?.id === quotaTab.session!.document!.id) {
+            throw Object.assign(new Error('disk full'), { name: 'QuotaExceededError' });
+          }
+          throw new Error('Recovery waits for the photo change.');
+        },
+      },
+    );
+
+    expect(result).toEqual({ ok: false, saved: 0, failed: ['Quota Paged', 'Waiting Paged'] });
+    expect(autosaveProtectionForTab(quotaTab.id).code).toBe('quota');
+    expect(autosaveProtectionForTab(waitingTab.id).code).toBe('protected');
   });
 });

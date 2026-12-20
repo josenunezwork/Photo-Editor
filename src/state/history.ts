@@ -18,6 +18,22 @@ export interface CommandSpillController {
   readonly hydrate: () => Promise<boolean>;
 }
 
+export interface CommandBottomEvictionResources {
+  /** Resource IDs owned by the pre-command state, freed only when Undo is permanently lost. */
+  readonly ids: readonly string[];
+  readonly disposeId: (id: string) => void;
+}
+
+export interface DisposeHistoryCommandsOptions {
+  /**
+   * Explicit retirement reason when the caller is not relying on `planPushCommand`,
+   * `redoCommand`, or `detachHistory` to classify the command.
+   * - `'bottom-eviction'`: also disposes bottom-eviction-only resources.
+   * - `'discard'`: suppresses bottom-eviction-only resources (redo discard, rollback).
+   */
+  readonly retirement?: 'bottom-eviction' | 'discard';
+}
+
 export interface Command {
   label: string;
   do: () => void;
@@ -44,6 +60,12 @@ export interface Command {
    * on ordinary undo/redo, where the snapshots are still needed.
    */
   dispose?: () => void;
+  /**
+   * Optional resource IDs disposed only when this command is evicted from the undo
+   * stack (depth/memory trim or clearing applied history), never when an undone
+   * command is discarded from the redo branch or rolled back.
+   */
+  bottomEvictionResources?: CommandBottomEvictionResources;
   /**
    * Local-only exact recipe data attached by a trusted command producer.
    * Labels are never parsed into recipe instructions. Kept `unknown` here so
@@ -257,6 +279,8 @@ export interface HistoryPushPlan {
   history: HistoryState;
   /** Commands detached by this transition and safe to dispose after publish. */
   retiredCommands: readonly Command[];
+  /** Subset of `retiredCommands` evicted from the undo stack (depth/memory trim). */
+  evictedCommands: readonly Command[];
   /** Commands selected to spill their pixel tiles to OPFS/IndexedDB after publish. */
   spilledCommands: readonly Command[];
   trimSignal: HistoryTrimSignal | null;
@@ -530,20 +554,92 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
   // A malformed external caller can reuse command identities. Never dispose a
   // command that remains reachable in the planned next timeline.
   const retained = new Set<Command>([...nextHistory.undoStack, ...nextHistory.redoStack]);
+  const redoSet = new Set<Command>(history.redoStack);
   const retiredCommands = uniqueDetachedCommands(
     [superseded, ...history.redoStack, ...trimmedCommands],
     retained,
   );
+  const evictedCommands = uniqueDetachedCommands(
+    bottomPrefixOf(mergedUndoStack, undoStack, trimmedCommands)
+      .filter((entry) => entry !== superseded && !redoSet.has(entry)),
+    retained,
+  );
+
+  // Track retirement classification so post-publish cleanup via
+  // `disposeHistoryCommands` distinguishes undo-stack eviction from
+  // redo-branch discard and coalescing without changing callers.
+  commandCurrentlyUndone.delete(command);
+  commandEligibleForBottomEviction.delete(command);
+  if (superseded) {
+    commandEligibleForBottomEviction.delete(superseded);
+  }
+  for (const entry of retained) {
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  for (const entry of history.redoStack) {
+    commandCurrentlyUndone.add(entry);
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  for (const entry of retiredCommands) {
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  for (const entry of evictedCommands) {
+    if (!commandCurrentlyUndone.has(entry)) {
+      commandEligibleForBottomEviction.add(entry);
+    }
+  }
 
   return {
     history: nextHistory,
     retiredCommands,
+    evictedCommands,
     spilledCommands: spilledCommands.filter((entry) => retained.has(entry)),
     trimSignal: keptOversizedEntry || evictedForMemory > 0 ? { evictedForMemory, keptOversizedEntry } : null,
   };
 }
 
 const commandUndoObservers = new WeakMap<Command, () => void>();
+const registeredBottomEvictionResources = new WeakMap<Command, CommandBottomEvictionResources[]>();
+// Last-transition undo flag so detaching a stale public undo stack after
+// undoing every step (such as variant rollback) never treats undone commands
+// as applied bottom evictions.
+const commandCurrentlyUndone = new WeakSet<Command>();
+const commandEligibleForBottomEviction = new WeakSet<Command>();
+const commandBottomEvicted = new WeakSet<Command>();
+const commandBottomEvictionSettled = new WeakSet<Command>();
+
+/**
+ * Registers resource IDs to dispose only when `command` leaves the undo stack
+ * permanently (depth/memory eviction or clearing applied history), never when
+ * an undone command is discarded from the redo stack or rolled back.
+ */
+export function registerCommandBottomEvictionResources(
+  command: Command,
+  ids: readonly string[],
+  disposeId: (id: string) => void,
+): void {
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) {
+    return;
+  }
+  if (commandBottomEvicted.has(command)) {
+    const errors: unknown[] = [];
+    disposeBottomEvictionEntries([{ ids: uniqueIds, disposeId }], errors);
+    if (errors.length > 0) {
+      throw new CleanupAggregateError(errors, 'Could not dispose every history resource.');
+    }
+    return;
+  }
+  if (commandBottomEvictionSettled.has(command)) {
+    return;
+  }
+  const existing = registeredBottomEvictionResources.get(command);
+  if (existing) {
+    existing.push({ ids: uniqueIds, disposeId });
+  } else {
+    registeredBottomEvictionResources.set(command, [{ ids: uniqueIds, disposeId }]);
+  }
+}
 
 /** Records an observer for the first successful Undo of this exact command. */
 export function observeHistoryCommandUndo(command: Command, onUndo: () => void): void {
@@ -565,6 +661,8 @@ export function undoCommand(history: HistoryState): { history: HistoryState; com
 
   const undoStack = history.undoStack.slice(0, -1);
   const redoStack = [...history.redoStack, command];
+  commandCurrentlyUndone.add(command);
+  commandEligibleForBottomEviction.delete(command);
 
   const nextHistory: HistoryState = {
     ...history,
@@ -591,13 +689,14 @@ export function redoCommand(history: HistoryState): {
   history: HistoryState;
   command: Command | null;
   retiredCommands: readonly Command[];
+  evictedCommands: readonly Command[];
   spilledCommands: readonly Command[];
   trimSignal: HistoryTrimSignal | null;
 } {
   const command = history.redoStack[history.redoStack.length - 1] ?? null;
 
   if (!command) {
-    return { history, command, retiredCommands: [], spilledCommands: [], trimSignal: null };
+    return { history, command, retiredCommands: [], evictedCommands: [], spilledCommands: [], trimSignal: null };
   }
 
   const redoStack = history.redoStack.slice(0, -1);
@@ -618,6 +717,24 @@ export function redoCommand(history: HistoryState): {
   // Never hand back a command that is still reachable in the new timeline:
   // a malformed external caller can reuse command identities.
   const retained = new Set<Command>([...undoStack, ...redoStack]);
+  const retiredCommands = uniqueDetachedCommands(trimmedCommands, retained);
+  const evictedCommands = uniqueDetachedCommands(
+    bottomPrefixOf([...history.undoStack, command], undoStack, trimmedCommands),
+    retained,
+  );
+  commandCurrentlyUndone.delete(command);
+  commandEligibleForBottomEviction.delete(command);
+  for (const entry of retained) {
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  for (const entry of retiredCommands) {
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  for (const entry of evictedCommands) {
+    if (!commandCurrentlyUndone.has(entry)) {
+      commandEligibleForBottomEviction.add(entry);
+    }
+  }
   const nextHistory: HistoryState = {
     ...history,
     undoStack,
@@ -633,7 +750,8 @@ export function redoCommand(history: HistoryState): {
   return {
     command,
     history: nextHistory,
-    retiredCommands: uniqueDetachedCommands(trimmedCommands, retained),
+    retiredCommands,
+    evictedCommands,
     spilledCommands: spilledCommands.filter((entry) => retained.has(entry)),
     trimSignal: keptOversizedEntry || evictedForMemory > 0 ? { evictedForMemory, keptOversizedEntry } : null,
   };
@@ -647,6 +765,18 @@ export function clearHistory(history: HistoryState): HistoryState {
 
 /** Returns a detached empty timeline without touching command resources. */
 export function detachHistory(history: HistoryState): HistoryState {
+  const redoSet = new Set<Command>(history.redoStack);
+  for (const entry of history.redoStack) {
+    commandCurrentlyUndone.add(entry);
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  for (const entry of history.undoStack) {
+    if (redoSet.has(entry) || commandCurrentlyUndone.has(entry)) {
+      commandEligibleForBottomEviction.delete(entry);
+    } else {
+      commandEligibleForBottomEviction.add(entry);
+    }
+  }
   const detached: HistoryState = {
     ...history,
     undoStack: [],
@@ -659,6 +789,18 @@ export function detachHistory(history: HistoryState): HistoryState {
 
 /** Best-effort resource cleanup for a previously detached timeline. */
 export function disposeHistoryResources(history: HistoryState): void {
+  const redoSet = new Set<Command>(history.redoStack);
+  for (const entry of history.redoStack) {
+    commandCurrentlyUndone.add(entry);
+    commandEligibleForBottomEviction.delete(entry);
+  }
+  for (const entry of history.undoStack) {
+    if (redoSet.has(entry) || commandCurrentlyUndone.has(entry)) {
+      commandEligibleForBottomEviction.delete(entry);
+    } else {
+      commandEligibleForBottomEviction.add(entry);
+    }
+  }
   const errors: unknown[] = [];
   try {
     disposeHistoryCommands(history.undoStack);
@@ -666,7 +808,7 @@ export function disposeHistoryResources(history: HistoryState): void {
     errors.push(error);
   }
   try {
-    disposeHistoryCommands(history.redoStack);
+    disposeHistoryCommands(history.redoStack, { retirement: 'discard' });
   } catch (error) {
     errors.push(error);
   }
@@ -971,8 +1113,46 @@ export function historyPanelSearchMeta(hasDocument: boolean, timelineEntryCount:
   };
 }
 
+/**
+ * Trimmed commands older than every kept undo step. Memory trim can drop a heavy
+ * step from the middle; older kept steps can still undo to its pre-command
+ * state, so only this prefix may free bottom-eviction resources.
+ */
+function bottomPrefixOf(
+  before: readonly Command[],
+  kept: readonly Command[],
+  trimmed: readonly Command[],
+): Command[] {
+  const firstKept = kept.length > 0 ? before.indexOf(kept[0]!) : before.length;
+  const prefix = new Set<Command>(firstKept < 0 ? [] : before.slice(0, firstKept));
+  return trimmed.filter((entry) => prefix.has(entry));
+}
+
+function disposeBottomEvictionEntries(
+  entries: readonly CommandBottomEvictionResources[],
+  errors: unknown[],
+): void {
+  for (const entry of entries) {
+    const seen = new Set<string>();
+    for (const id of entry.ids) {
+      if (seen.has(id)) {
+        continue;
+      }
+      seen.add(id);
+      try {
+        entry.disposeId(id);
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+  }
+}
+
 /** Best-effort cleanup for commands that have already been detached. */
-export function disposeHistoryCommands(commands: readonly Command[]): void {
+export function disposeHistoryCommands(
+  commands: readonly Command[],
+  options?: DisposeHistoryCommandsOptions,
+): void {
   const errors: unknown[] = [];
 
   for (const command of commands) {
@@ -982,6 +1162,30 @@ export function disposeHistoryCommands(commands: readonly Command[]): void {
       // Session cleanup must make a best effort to release every snapshot even
       // when one WebGL/resource disposer is already failing.
       errors.push(error);
+    }
+
+    const shouldDisposeBottomEviction = options?.retirement === 'bottom-eviction'
+      ? true
+      : options?.retirement === 'discard'
+        ? false
+        : commandEligibleForBottomEviction.has(command) && !commandCurrentlyUndone.has(command);
+
+    commandEligibleForBottomEviction.delete(command);
+    if (!commandBottomEvictionSettled.has(command)) {
+      commandBottomEvictionSettled.add(command);
+      const registered = registeredBottomEvictionResources.get(command);
+      registeredBottomEvictionResources.delete(command);
+      if (shouldDisposeBottomEviction) {
+        commandBottomEvicted.add(command);
+        const entries: CommandBottomEvictionResources[] = [];
+        if (command.bottomEvictionResources) {
+          entries.push(command.bottomEvictionResources);
+        }
+        if (registered) {
+          entries.push(...registered);
+        }
+        disposeBottomEvictionEntries(entries, errors);
+      }
     }
   }
 

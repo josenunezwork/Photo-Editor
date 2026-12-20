@@ -69,7 +69,7 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
   // projectLinkedFailureMessage only checks `error instanceof StorageFullError`, the user is
   // shown the generic "Could not confirm the save" toast instead of the actionable "Storage is
   // full" message guiding them to free space.
-  it.fails('surfaces an actionable Storage is full message when createProject hits QuotaExceededError', async () => {
+  it('surfaces an actionable Storage is full message when createProject hits QuotaExceededError', async () => {
     const doc = setupActiveStandaloneDocument('Hero Shot');
     const showToast = vi.fn();
 
@@ -112,7 +112,7 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
   // catching cleanup errors when the primary failure is already a StorageFullError / quota error
   // (unlike saveProjectEdit.ts:110). If storage is broken/unavailable during cleanup, the cleanup
   // error replaces the StorageFullError and hides the storage-full message from the user.
-  it.fails('preserves the original StorageFullError message even if discarding the fresh snapshot also fails', async () => {
+  it('preserves the original StorageFullError message even if discarding the fresh snapshot also fails', async () => {
     const doc = setupActiveStandaloneDocument('Hero Shot 2');
     const showToast = vi.fn();
     const quotaError = new StorageFullError(STORAGE_FULL_OPERATION.savePhoto, 65_536);

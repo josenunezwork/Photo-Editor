@@ -3462,12 +3462,12 @@ export function CanvasView() {
         get applyGpuCloneDabs() {
           return compositor.gpuPaintReady ? applyGpuCloneDabs : undefined;
         },
-        applyImage: (layerId, kind, width, height, pixels, opacity, replace) =>
-          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace),
+        applyImage: (layerId, kind, width, height, pixels, opacity, replace, paintEncoding) =>
+          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, paintEncoding),
         applyGradient: (layerId, kind, width, height, spec, opacity, selection) =>
           compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
-        applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace) =>
-          compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace),
+        applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding) =>
+          compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding),
         applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
           compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>

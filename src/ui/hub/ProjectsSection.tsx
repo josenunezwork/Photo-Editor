@@ -735,8 +735,9 @@ export function ProjectsSection() {
             }
             scanned += entries.length;
             for (const entry of entries) {
+              // Nested folder entries are not top-level DataTransfer files; adding their basenames to
+              // `handledNames` would skip a co-dropped loose file that shares the same filename.
               sources.push({ file: entry.file, handle: entry.handle });
-              handledNames.add(entry.file.name);
             }
           }
         }
@@ -1057,7 +1058,8 @@ export function ProjectsSection() {
     let cancelled = false;
     void browserStoragePersisted().then((value) => {
       if (!cancelled) {
-        setPersisted(value);
+        // Never let a stale initial `false` overwrite a grant received while the read was in flight.
+        setPersisted((current) => (current === true ? true : value));
       }
     });
     const unsubscribe = onProjectsKeptAfterSave(() => setPersisted(true));

@@ -8,6 +8,7 @@ import {
   type HotFolderDeps,
   type HotFolderRunResult,
 } from './hotFolder';
+import { HOT_FOLDER_LEDGER_FILE, parseHotFolderLedger } from './hotFolderLedger';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
 const SUB = 'GIMPshop output';
@@ -116,7 +117,7 @@ describe('hotFolder — real race defects on pause during start / runLook', () =
   // line 452 returns immediately (`if (!running) return;`) without marking `submitted: true` or
   // persisting the ledger (unlike `addPhoto` at line 442). On resume, `hotFolder` submits the Look
   // a second time for the same photo and cannot collect a Keep from the first run.
-  it.fails('records submitted=true when pause() arrives while runLook() is awaiting and resolves "started"', async () => {
+  it('records submitted=true when pause() arrives while runLook() is awaiting and resolves "started"', async () => {
     const fake = new FakeWatchFolder();
     fake.addFile('shoe.jpg', new Uint8Array([1, 2, 3]), 1_000);
     let releaseRunLook: ((result: HotFolderRunResult) => void) | null = null;
@@ -152,6 +153,10 @@ describe('hotFolder — real race defects on pause during start / runLook', () =
     const pausePromise = hf.pause();
     releaseRunLook!('started');
     await pausePromise;
+
+    const persisted = fake.files.get(`${SUB}/${HOT_FOLDER_LEDGER_FILE}`);
+    expect(persisted).toBeDefined();
+    expect(parseHotFolderLedger(persisted!.bytes).entries['shoe.jpg']?.submitted).toBe(true);
 
     // Resume: shoe.jpg was already submitted, so runLook must NOT be called a second time.
     await hf.start();

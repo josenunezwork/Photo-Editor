@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe('shortcut modifier bleed and conflicts', () => {
-  it.fails(
+  it(
     'does not hijack Cmd+Shift+K or Cmd+Alt+K as the Command Palette shortcut (shortcutBoundaries.ts:174-178)',
     () => {
       // Defect: isCommandPaletteShortcut only checks (metaKey || ctrlKey) && key === 'k'
@@ -99,7 +99,7 @@ describe('shortcut modifier bleed and conflicts', () => {
     },
   );
 
-  it.fails(
+  it(
     'ignores keydown events already handled by an earlier listener via event.preventDefault() (keymap.ts:122-670)',
     () => {
       // Defect: useGlobalKeymap does not guard on event.defaultPrevented at the top of onKeyDown
@@ -127,7 +127,18 @@ describe('shortcut modifier bleed and conflicts', () => {
     },
   );
 
-  it.fails(
+  it('still fires a tool key when a closed Select trigger has focus and prevented the event itself', () => {
+    const actions = makeActions();
+    const dialogs = makeDialogs();
+    render(<><KeymapHost actions={actions} dialogs={dialogs} /><button aria-expanded="false" data-testid="sel" role="combobox" type="button" /></>);
+    const trigger = document.querySelector('[data-testid="sel"]')!;
+    trigger.addEventListener('keydown', (e) => e.preventDefault());
+    (trigger as HTMLElement).focus();
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', cancelable: true, bubbles: true }));
+    expect(useEditorStore.getState().activeTool).toBe('brush');
+  });
+
+  it(
     'ignores global shortcuts while an IME composition is active (keymap.ts:122-670)',
     () => {
       // Defect: useGlobalKeymap only checks event.isComposing / keyCode === 229 inside the

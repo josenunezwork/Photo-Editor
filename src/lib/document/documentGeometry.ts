@@ -309,7 +309,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     if (layer.type !== 'raster') {
       const size = { w: output.w, h: output.h };
       const next = layer.type === 'group' ? { ...layer, sourceSize: { ...size }, size: { ...size } }
-        : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: { x: 0, y: 0 }, effects: moveFloorShadow(layer.effects, map, { w: before.width, h: before.height }, output) };
+        : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, effects: moveFloorShadow(layer.effects, map, { w: before.width, h: before.height }, output) };
       const movedCrop = operation.kind === 'crop' ? movedMaskCrop(layer, operation) : null;
       // The cut mask lies in place again, so nothing is left of the move.
       layers.push(operation.kind === 'crop' && layer.hasMask ? { ...next, offset: { x: 0, y: 0 }, rotation: 0,

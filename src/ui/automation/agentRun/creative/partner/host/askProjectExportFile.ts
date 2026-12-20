@@ -30,7 +30,11 @@ export async function askProjectExportFile(projectId: string, ref: LibraryDocume
   const { encodePixelsToBlob } = await import('@/lib/export/encode');
   const blob = await encodePixelsToBlob(pixels, {
     format: 'jpeg', quality: preset.quality, matte: [255, 255, 255], flattenAlpha: true, metadataPolicy: 'strip-all',
-    ...(preset.size.kind === 'square' ? { squareSize: preset.size.pixels } : preset.size.kind === 'long-edge' ? { resize: { mode: 'long-edge', value: preset.size.pixels } } : {}),
+    ...(preset.size.kind === 'square'
+      ? { squareSize: preset.size.pixels }
+      : preset.size.kind === 'long-edge' && Math.max(pixels.width, pixels.height) > preset.size.pixels
+        ? { resize: { mode: 'long-edge', value: preset.size.pixels } }
+        : {}),
   });
   return new File([blob], `${ref.title.replace(/\.[^.]+$/u, '')}.jpg`, { type: 'image/jpeg' });
 }

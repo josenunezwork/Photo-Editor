@@ -128,6 +128,16 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * A closed Select trigger preventDefaults single-key presses on purpose (to skip Radix typeahead),
+ * so the global keymap must not read that as "already handled" for it.
+ */
+export function isClosedSelectTrigger(target: EventTarget | null): boolean {
+  return target instanceof Element
+    && target.matches('button[role="combobox"][aria-expanded="false"]')
+    && !isEditableTarget(target);
+}
+
 export function isEditableTarget(target: EventTarget | null): boolean {
   return isStandardEditableTarget(target) || editorControlShortcutTarget(target) !== null || hasOpenModalLayer();
 }
@@ -171,15 +181,19 @@ export function commandChordSurvivesBoundary(
 }
 
 interface CommandPaletteKeyboardEvent {
+  altKey?: boolean;
   ctrlKey: boolean;
   key: string;
   metaKey: boolean;
+  shiftKey?: boolean;
   target: EventTarget | null;
 }
 
 export function isCommandPaletteShortcut(event: CommandPaletteKeyboardEvent): boolean {
   return (!isEditableTarget(event.target) || commandChordSurvivesBoundary(event))
     && (event.metaKey || event.ctrlKey)
+    && !event.shiftKey
+    && !event.altKey
     && event.key.toLowerCase() === 'k';
 }
 
@@ -225,7 +239,7 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent, canSaveProjectPh
   const command = event.metaKey || event.ctrlKey;
   const key = event.key.toLowerCase();
 
-  if (command && key === 'k') {
+  if (command && !event.shiftKey && !event.altKey && key === 'k') {
     return true;
   }
 

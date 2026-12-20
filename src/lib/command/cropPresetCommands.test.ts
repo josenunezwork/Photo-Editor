@@ -3,10 +3,14 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { CROP_PRESETS, STRAIGHTEN_TOOL_COMMAND_TITLE, centeredCropRect } from '@/tools/cropPresets';
+import { useCropSession } from '@/tools/cropSession';
 import { cropPresetCommands, selectCropPreset, selectStraightenTool } from './cropPresetCommands';
 
 const baseline = useEditorStore.getState();
-afterEach(() => useEditorStore.setState(baseline, true));
+afterEach(() => {
+  useEditorStore.setState(baseline, true);
+  useCropSession.setState({ custom: false, width: 3, height: 2, flipped: false, constrain: true });
+});
 
 describe('crop preset commands', () => {
   it.each(CROP_PRESETS.filter(preset => preset.value !== 'free'))('prepares $title exactly like the manual preset without editing or history', preset => {
@@ -78,5 +82,17 @@ describe('crop preset commands', () => {
     const withAliases = cropPresetCommands(vi.fn(() => true), true, lookup).find(entry => entry.id === 'tool-options:crop:straighten')!;
     expect(withAliases.keywords).toBe('level horizon');
     expect(cropPresetCommands(vi.fn(() => true), true).find(entry => entry.id === 'tool-options:crop:straighten')!.keywords).toBeUndefined();
+  });
+
+  it('resets stale flipped orientation when entering Straighten while leaving preset Flip sticky', () => {
+    const document = createBlankDocument(1200, 800, 'Landscape');
+    useEditorStore.setState({ document, activeTool: 'crop' });
+    useCropSession.setState({ flipped: true });
+
+    selectCropPreset('4:3', () => true);
+    expect(useCropSession.getState().flipped).toBe(true);
+
+    selectStraightenTool(() => true);
+    expect(useCropSession.getState().flipped).toBe(false);
   });
 });
