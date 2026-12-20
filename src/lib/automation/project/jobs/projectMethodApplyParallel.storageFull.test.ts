@@ -232,6 +232,70 @@ it('stops preparing remaining photos when own bytes plus needed exceed the limit
   for (const item of items.slice(FULL_AT)) expect(item).toMatchObject({ needsCheck: true, skipReason: COPY.storageLimit(held) });
 }, 60_000);
 
+/** Every stored candidate row's id, without the running total. */
+function candidateIds(s: Setup): Promise<IDBValidKey[]> {
+  return new Promise((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const read = db.transaction(AUTOMATION_METHOD_CANDIDATES_STORE, 'readonly').objectStore(AUTOMATION_METHOD_CANDIDATES_STORE).getAllKeys();
+      read.onsuccess = () => { db.close(); resolve(read.result.filter(key => key !== TOTAL_ID)); };
+      read.onerror = () => { db.close(); reject(read.error); };
+    };
+  });
+}
+
+it('deletes nothing when it skips on its own limit, and a run paused mid-skip prepares the rest once there is room', async () => {
+  const { s, prepared, skips } = await twentyPhotos();
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  // `skips` already spies on the instance; call the class's own method underneath it.
+  const skip = (Object.getPrototypeOf(s.database) as typeof s.database).skipNextMethodItem.bind(s.database);
+  const PAUSE_AT = FULL_AT + 3;
+  let realOwn = 0;
+  let preparedAtRefusal = null as number | null;
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    if (args[2].ordinal === FULL_AT && !realOwn) {
+      realOwn = (await s.database.load('method-job')).job!.batchSummary!.candidateStorageBytes!;
+      await fillWithOwnResults(s, LIMIT - 1);
+    }
+    const result = await stage(...args);
+    if (result.status === 'storage-full') preparedAtRefusal ??= prepared.length;
+    return result;
+  });
+  skips.mockImplementation(async (...args) => {
+    // The person pauses while the run is skipping the photos it never prepared.
+    if (args[2] === PAUSE_AT) expect(await s.database.requestControl('method-job', 'pause', 'person')).toMatchObject({ status: 'updated' });
+    return skip(...args);
+  });
+
+  expect(await run(s)).toEqual({ stopped: true, markCheckError: null });
+
+  expect(prepared.slice(preparedAtRefusal!)).toEqual([]);
+  const preparedBeforeResume = prepared.length;
+  // Skipped rows carry only the storage reason: no failure, so they group as "no room left" and Run again takes exactly them.
+  expect(skips.mock.calls.map(call => [call[2], call[3], call[4]])).toEqual(
+    Array.from({ length: PAUSE_AT - FULL_AT + 1 }, (_, index) => [FULL_AT + index, COPY.storageLimit(0), undefined]));
+  let { items } = await s.database.listItems('method-job');
+  expect(items.map(item => item.status)).toEqual([...Array(FULL_AT).fill('succeeded'),
+    ...Array(PAUSE_AT - FULL_AT).fill('skipped'), ...Array(TOTAL - PAUSE_AT).fill('pending')]);
+  expect(items.filter(item => item.status === 'skipped').every(item => isProjectMethodStorageLimitReason(item.skipReason)
+    && item.needsCheck === true && item.methodFailureJson === undefined)).toBe(true);
+  expect((await s.database.load('method-job')).job).toMatchObject({ status: 'paused', batchSummary: { nextOrdinal: PAUSE_AT } });
+  // Nothing stored was removed: every photo prepared before the limit keeps its candidate.
+  expect(await candidateIds(s)).toHaveLength(FULL_AT);
+
+  // Room again (stand-in for freeing results); Resume prepares and stores every photo still pending.
+  await fillWithOwnResults(s, realOwn);
+  expect(await s.database.requestControl('method-job', 'resume', 'person')).toMatchObject({ status: 'updated' });
+  expect(await run(s)).toEqual({ stopped: false, markCheckError: null });
+  expect(prepared.slice(preparedBeforeResume)).toEqual(Array.from({ length: TOTAL - PAUSE_AT }, (_, index) => PAUSE_AT + index));
+  ({ items } = await s.database.listItems('method-job'));
+  expect(items.map(item => item.status)).toEqual([...Array(FULL_AT).fill('succeeded'),
+    ...Array(PAUSE_AT - FULL_AT).fill('skipped'), ...Array(TOTAL - PAUSE_AT).fill('succeeded')]);
+  expect(await candidateIds(s)).toHaveLength(FULL_AT + TOTAL - PAUSE_AT);
+}, 60_000);
+
 it('skips only a result too large for this run to ever store, even while other runs hold results', async () => {
   const { s, skips } = await twentyPhotos();
   const stage = s.database.stageNextMethodItem.bind(s.database);

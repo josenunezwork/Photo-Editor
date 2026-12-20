@@ -135,6 +135,8 @@ it('pauses with a storage hold when other runs fill the prepared-results limit a
   expect(committer.stopped).toBe(true);
   expect(committer.hold).toEqual({ kind: 'storage-full', ordinal: 0, reason: COPY.storageLimit(LIMIT - 1), heldByOtherJobs: LIMIT - 1,
     neededBytes: expect.any(Number) });
+  // Another run's results caused this refusal: it pauses and never latches the skip-the-rest path.
+  expect(committer.storageExhaustedReason).toBeNull();
   expect((await job()).status).toBe('paused');
   expect((await items())[0]).toMatchObject({ status: 'pending' });
   const { events } = await s.database.listEvents('method-job');
