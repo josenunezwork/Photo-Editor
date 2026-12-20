@@ -119,6 +119,25 @@ describe('custom controls in the parameter list', () => {
     expect(screen.getByRole('slider', { name: 'Phase' })).toBeTruthy();
   });
 
+  it('types a percent-formatted bar in the percent it shows: 50 and 50% both set 50%', () => {
+    const { params } = mount('photo-filter');
+    const bar = screen.getByRole('slider', { name: 'Density' });
+    expect(bar.getAttribute('aria-valuetext')).toBe('25%');
+    bar.focus();
+    fireEvent.keyDown(bar, { key: 'Enter' });
+    const input = screen.getByRole('textbox', { name: 'Density value' }) as HTMLInputElement;
+    expect(input.value).toBe('25');
+    fireEvent.change(input, { target: { value: '50' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(params().density).toBe(0.5);
+    fireEvent.keyDown(bar, { key: 'Enter' });
+    const again = screen.getByRole('textbox', { name: 'Density value' });
+    fireEvent.change(again, { target: { value: '75%' } });
+    fireEvent.keyDown(again, { key: 'Enter' });
+    expect(params().density).toBe(0.75);
+    expect(historySize()).toBe(2);
+  });
+
   it('holds the seed lock per node in the session store, so Reset can honour it', () => {
     const { nodeId } = mount('noise-rgb');
     fireEvent.click(screen.getByRole('button', { name: 'Lock seed' }));
