@@ -168,7 +168,7 @@ export function layerMovedToOffset<T extends { offset: Point; quad?: LayerQuad; 
 }
 
 /** True when a layer without a quad is drawn rotated, so its visible box differs from its offset and size. */
-function turnedWithoutQuad(layer: QuadGeometry & { rotation?: number }): layer is QuadGeometry & { rotation: number } {
+function turnedWithoutQuad(layer: QuadGeometry & { rotation?: number }): boolean {
   return !quadTransform(layer) && Number.isFinite(layer.rotation) && Math.abs(layer.rotation ?? 0) > 1e-12;
 }
 
@@ -176,8 +176,9 @@ function turnedWithoutQuad(layer: QuadGeometry & { rotation?: number }): layer i
 export function layerTransformPosition(layer: QuadGeometry & { offset: Point; rotation?: number }): Point {
   if (turnedWithoutQuad(layer)) {
     // Inline rotated-box math: layerTransform imports this module, so it cannot be imported here.
-    const cos = Math.abs(Math.cos(layer.rotation));
-    const sin = Math.abs(Math.sin(layer.rotation));
+    const rotation = layer.rotation ?? 0;
+    const cos = Math.abs(Math.cos(rotation));
+    const sin = Math.abs(Math.sin(rotation));
     return {
       x: layer.offset.x + (layer.size.w - (cos * layer.size.w + sin * layer.size.h)) / 2,
       y: layer.offset.y + (layer.size.h - (sin * layer.size.w + cos * layer.size.h)) / 2,
