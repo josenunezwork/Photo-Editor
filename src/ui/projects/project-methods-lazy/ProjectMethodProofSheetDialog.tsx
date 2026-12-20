@@ -83,7 +83,7 @@ const BUCKET_TONE: Readonly<Record<ProofBucket, string>> = {
 const BUCKET_WORD: Readonly<Record<ProofBucket, string>> = {
   kept: 'Kept',
   ready: 'Ready',
-  'needs-check': 'Needs a check',
+  'needs-check': 'Needs you',
 };
 
 interface RingArc {

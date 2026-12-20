@@ -40,7 +40,9 @@ describe('NeedYouRow', () => {
     const { container } = render(<NeedYouRow held={EIGHT_HELD} {...handlers} />);
 
     expect(screen.getByRole('heading', { level: 2, name: '8 need you' })).toBeTruthy();
-    expect(container.querySelectorAll('p')).toHaveLength(0);
+    const paragraphs = [...container.querySelectorAll('p')];
+    expect(paragraphs.map(el => el.dataset.needYouWaits)).toEqual(['true']);
+    expect(paragraphs[0]?.textContent).toBe('These 8 wait for you.');
 
     const groups = [...container.querySelectorAll<HTMLElement>('[data-need-you-group]')];
     expect(groups.map(el => el.dataset.needYouGroup)).toEqual([

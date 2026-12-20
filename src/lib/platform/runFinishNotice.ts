@@ -58,7 +58,7 @@ const COPY = RUN_FINISH_NOTICE_COPY;
 function countsText(ready: number, needsCheck: number): string {
   const parts = [] as string[];
   if (ready > 0) parts.push(`${ready} ready`);
-  if (needsCheck > 0) parts.push(`${needsCheck} ${needsCheck === 1 ? 'needs' : 'need'} a check`);
+  if (needsCheck > 0) parts.push(`${needsCheck} ${needsCheck === 1 ? 'needs' : 'need'} you`);
   return parts.length ? `${parts.join(', ')}.` : '';
 }
 
