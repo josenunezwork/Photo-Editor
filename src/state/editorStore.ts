@@ -5895,6 +5895,46 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       const runFlip = () => get().resourceBridge?.flipLayer(layer.id, horizontal, vertical);
+      const nextRotation = layer.rotation === 0 ? 0 : -layer.rotation;
+      let nextQuad = layer.quad;
+
+      if (layer.quad) {
+        // The physical source flip reverses source corners; reflect the visible quad
+        // about its bounding center and permute corner indices to keep correspondence.
+        const corners = layerDocumentCorners(layer);
+        const xs = corners.map((corner) => corner.x);
+        const ys = corners.map((corner) => corner.y);
+        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+        const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const reflected = corners.map((corner) => ({
+          x: horizontal ? 2 * cx - corner.x : corner.x,
+          y: vertical ? 2 * cy - corner.y : corner.y,
+        }));
+        const order = horizontal ? [1, 0, 3, 2] : [3, 2, 1, 0];
+        const quad = layerQuadFromCorners(order.map((index) => reflected[index]!));
+        if (!quad) {
+          return;
+        }
+        nextQuad = quad;
+      }
+
+      if (nextRotation !== layer.rotation || nextQuad !== layer.quad) {
+        runDocumentCommand(
+          label,
+          (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
+            current.type === 'raster' && !current.locked
+              ? {
+                ...current,
+                rotation: nextRotation,
+                ...(nextQuad ? { quad: nextQuad } : {}),
+              }
+              : current
+          )),
+          runFlip,
+          runFlip,
+        );
+        return;
+      }
 
       bridge.flipLayer(layer.id, horizontal, vertical);
       get().commitCompletedResourceCommand(label, runFlip, runFlip);

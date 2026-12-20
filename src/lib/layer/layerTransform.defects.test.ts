@@ -241,18 +241,41 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: flipLayer on a rotated raster layer flips raw source bytes without negating layer.rotation, flipping along the wrong visual axis (editorStore.ts:5813-5832)',
     () => {
+      const flips: Array<{ layerId: string; horizontal: boolean; vertical: boolean }> = [];
       const rotated = createRasterLayer({ id: 'r1', name: 'Rotated', width: 80, height: 40, offset: { x: 10, y: 30 }, rotation: Math.PI / 4 });
-      const doc = createDocument({ id: 'flip-rot', name: 'RotFlip', width: 100, height: 100, layers: [rotated], activeLayerId: 'r1' });
+      const warped: Layer = {
+        ...createRasterLayer({ id: 'q1', name: 'Warped', width: 80, height: 40, offset: { x: 0, y: 0 } }),
+        quad: { corners: [{ x: 20, y: 0 }, { x: 80, y: 0 }, { x: 90, y: 40 }, { x: 0, y: 40 }] },
+      };
+      const doc = createDocument({ id: 'flip-rot', name: 'RotFlip', width: 100, height: 100, layers: [rotated, warped], activeLayerId: 'r1' });
       useEditorStore.getState().setDocument(doc);
-      useEditorStore.getState().setResourceBridge(makeBridge());
+      useEditorStore.getState().setResourceBridge(makeBridge({
+        flipLayer: (layerId, horizontal, vertical) => { flips.push({ layerId, horizontal, vertical }); },
+      }));
 
       useEditorStore.getState().flipLayer('r1', 'horizontal');
       const after = activeLayerOf(useEditorStore.getState().document)!;
       // Conjugation F_x * R(theta) = R(-theta) * F_x: physically flipping source pixels horizontally requires negating residual rotation so the layer flips horizontally on canvas.
       expect(after.rotation).toBeCloseTo(-Math.PI / 4, 10);
+      expect(flips).toEqual([{ layerId: 'r1', horizontal: true, vertical: false }]);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+      useEditorStore.getState().undo();
+      expect(activeLayerOf(useEditorStore.getState().document)?.rotation).toBeCloseTo(Math.PI / 4, 10);
+      expect(flips).toHaveLength(2);
+
+      // Perspective quad raster layer reflects and permutes corners alongside the GPU flip in one History entry.
+      useEditorStore.getState().flipLayer('q1', 'horizontal');
+      expect(useEditorStore.getState().document!.layers[1]!.quad?.corners).toEqual([
+        { x: 10, y: 0 },
+        { x: 70, y: 0 },
+        { x: 90, y: 40 },
+        { x: 0, y: 40 },
+      ]);
+      expect(flips[2]).toEqual({ layerId: 'q1', horizontal: true, vertical: false });
     },
   );
 
