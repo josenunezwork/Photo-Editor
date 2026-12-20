@@ -3080,6 +3080,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (!session || session.pointerId !== pointerId) return;
       if (!target || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
+        const bridge = useEditorStore.getState().resourceBridge;
+        if (session.targetKind === 'mask') bridge?.restoreMask(session.backupId, session.layerId);
+        else bridge?.restoreLayer(session.backupId, session.layerId);
+        bridge?.disposeBackup(session.backupId);
+        strokeRef.current = null;
+        dirtyRef.current = true;
         straightPaintGesture?.retire();
         return;
       }
@@ -3287,7 +3293,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       strokeRef.current = null;
       straightPaintGesture?.settle(pointerId, witness, endpoint);
     },
-    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, showToast, straightPaintGesture, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, document, getDrawableTarget, planTileHistory, restoreTarget, showToast, straightPaintGesture, strokeRef, toolOptions],
   );
 
   // GPU dab evaluation is fetched when a tool that uses it is first chosen, so it

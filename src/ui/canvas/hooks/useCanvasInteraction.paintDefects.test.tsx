@@ -883,7 +883,7 @@ describe('real defects exposed by behaviour tests', () => {
   // The partial stroke stays written on the layer with no Undo entry, the GPU backup leaks,
   // and `strokeRef.current !== null` permanently blocks every subsequent mouse Brush stroke
   // (at line 6644) even after unlocking the layer.
-  it.fails('rolls back, disposes backup, and unblocks future strokes when a layer is locked mid-Brush-stroke', () => {
+  it('rolls back, disposes backup, and unblocks future strokes when a layer is locked mid-Brush-stroke', () => {
     const env = createMemoryPaintEnvironment(64, 64);
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
     env.fillLayer(layer.id, [0, 0, 0, 0]);
@@ -920,7 +920,7 @@ describe('real defects exposed by behaviour tests', () => {
       result.current.interaction.endPointer(pointerEvent('pointerup', 40, 40, { target: targetEl, pointerId: 2 }));
     });
     expect(env.pixelOf('layer', layer.id, 40, 40)[0]).toBe(255);
-    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Brush stroke']);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Lock layer', 'Unlock layer', 'Brush stroke']);
 
     unmount();
   });
