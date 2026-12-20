@@ -6765,6 +6765,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // The rulers and their corner box are opaque chrome: a press there that
+      // pulls no guide reaches no tool underneath.
+      if (showRulers && !shouldPan
+        && ((point.y >= 0 && point.y < RULER_TOP_HEIGHT) || (point.x >= 0 && point.x < RULER_LEFT_WIDTH))) {
+        event.preventDefault();
+        return;
+      }
+
       const pointerTarget = event.target instanceof Element
         ? event.target.closest<HTMLElement>('[data-canvas-guide-id]')
         : null;

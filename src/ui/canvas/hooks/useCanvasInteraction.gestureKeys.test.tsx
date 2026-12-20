@@ -431,3 +431,47 @@ describe('Eyedropper drag on a layer mask', () => {
     expect(useEditorStore.getState()).toMatchObject({ maskForegroundWhite: false, foregroundColor: '#f2f2f4', backgroundColor: '#17171a' });
   });
 });
+
+describe('Presses on the rulers', () => {
+  // The photo sits at the canvas origin, so the rulers cover its top and left edges.
+  function openRulers(activeTool: EditorState['activeTool'], { rulers, guides }: { rulers: boolean; guides: boolean }) {
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Rulers'));
+    const bridge = bridgeRecorder();
+    useEditorStore.setState({
+      activeTool, hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 0, panY: 0 }, resourceBridge: bridge,
+      toolOptions: { ...useEditorStore.getState().toolOptions, brushSmoothing: 0, selectionMode: 'replace', featherRadius: 0 },
+    });
+    render(<Canvas guides={guides} rulers={rulers} />);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    canvas.setPointerCapture = vi.fn();
+    canvas.hasPointerCapture = () => true;
+    canvas.releasePointerCapture = vi.fn();
+    return { canvas, bridge, before: useEditorStore.getState().document };
+  }
+  function drag(canvas: HTMLElement, from: Position, to: Position) {
+    pointer(canvas, 'pointerdown', from);
+    pointer(canvas, 'pointermove', to);
+    pointer(canvas, 'pointerup', to);
+  }
+
+  it.each([
+    ['brush', 'the top ruler with guides hidden', false, [60, 10]],
+    ['brush', 'the left ruler with guides hidden', false, [10, 60]],
+    ['brush', 'the corner box', true, [10, 10]],
+    ['marquee', 'the top ruler with guides hidden', false, [60, 10]],
+    ['move', 'the left ruler with guides hidden', false, [10, 60]],
+    ['marquee', 'the corner box', true, [10, 10]],
+  ] as const)('%s pressed on %s changes nothing', (tool, _where, guides, start) => {
+    const { canvas, bridge, before } = openRulers(tool, { rulers: true, guides });
+    drag(canvas, start, [70, 70]);
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+    expect(undoLabels()).toEqual([]);
+    expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it('with the rulers hidden the same press still paints', () => {
+    const { canvas } = openRulers('brush', { rulers: false, guides: false });
+    drag(canvas, [60, 10], [70, 70]);
+    expect(undoLabels()).toEqual(['Brush stroke']);
+  });
+});
