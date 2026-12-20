@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c0992fdfd3ae5b80d28dfab2fb601a9421eee9f2",
-  "editorRevision": "c0992fdfd3ae5b80d28dfab2fb601a9421eee9f2",
+  "qualifiedBase": "7b86298166b4529e6f042c281bb2176b50ad56a0",
+  "editorRevision": "7b86298166b4529e6f042c281bb2176b50ad56a0",
   "files": [
     {
       "path": "index.html",
@@ -11381,8 +11381,8 @@
     },
     {
       "path": "src/lib/shell/panelDock.ts",
-      "sha256": "49d69c9baebecc469a3e7d4bd9e3aaa640e3cb6cfe4f70dec9915ce35593d051",
-      "bytes": 32283
+      "sha256": "f41c32e75ce19e4919b8ff9be3e966abc3eea3fa6dba165395592d00595a1d7f",
+      "bytes": 33346
     },
     {
       "path": "src/lib/shell/penDraft.ts",
@@ -17566,8 +17566,8 @@
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
-      "sha256": "b615737fb5d09395df186f96dd2d5c6d408aefbd978b5e2223516f4d7e239f53",
-      "bytes": 54435
+      "sha256": "e884d3c65312ee4e93d470c38705c2aee84d0b1d4571c5c2ac3ece84a4c5c67a",
+      "bytes": 55898
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -17901,8 +17901,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "ce956c31314e0a7d1b4ade5b4dd4faed950ddebc57e1b4dc349b07f58a433e5a",
-      "bytes": 202854
+      "sha256": "6a033d9ef1e3358656813192e684629d0e4d9de0b7c2dfeeb5686a9c8936055d",
+      "bytes": 204789
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
