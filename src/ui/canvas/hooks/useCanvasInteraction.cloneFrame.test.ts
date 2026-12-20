@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
-import { activeLayerOf, createRasterLayer } from '@/model/Layer';
+import { activeLayerOf, createRasterLayer, type Layer } from '@/model/Layer';
 import { createEmptySelection, createSelectionFromNormalizedMask } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import {
@@ -291,11 +291,13 @@ function openClonePhoto(
     brushOpacity?: number;
     brushSize?: number;
     rotation?: number;
+    quad?: Layer['quad'];
   },
 ) {
   const layer = {
     ...createRasterLayer({ id: LAYER_ID, name: 'Photo', width: WIDTH, height: HEIGHT }),
     rotation: opts.rotation ?? 0,
+    ...(opts.quad ? { quad: opts.quad } : {}),
   };
   const doc = {
     ...createBlankDocument(WIDTH, HEIGHT, 'Clone'),
@@ -429,6 +431,21 @@ describe('applyCloneFrame inside a selection', () => {
       expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
       expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Clone stamp');
     }
+  });
+
+  it('a perspective (quad) layer keeps its corners in the Clone session, so Sample Merged and the selection clip map through them', () => {
+    const original = makePatternPixels(WIDTH, HEIGHT);
+    const selection = createSelectionFromNormalizedMask(WIDTH, HEIGHT, new Float32Array(WIDTH * HEIGHT).fill(1), 0, { x: 0, y: 0, w: WIDTH, h: HEIGHT });
+    const quad = { corners: [{ x: 40, y: 20 }, { x: 600, y: 0 }, { x: 640, y: 470 }, { x: 0, y: 480 }] as const };
+    const backend = createCloneBackend(original);
+    openClonePhoto(backend, { selection, sourcePoint: { x: 60, y: 60 }, sampleMerged: true, quad });
+    const { result, unmount } = renderHook(() => useCloneHarness(backend.compositor));
+    act(() => result.current.api.onPointerDown(pointer('pointerdown', 200, 200)));
+    const session = result.current.cloneRef.current;
+    expect(session?.layerGeometry.quad).toEqual(quad);
+    expect(session?.stroke.quad).toEqual(quad);
+    act(() => result.current.api.endPointer(pointer('pointerup', 200, 200)));
+    unmount();
   });
 
   it('throttles CPU clone moves via schedulePaintFrameFlush, flushes synchronously on finish, and ignores stale callbacks', () => {

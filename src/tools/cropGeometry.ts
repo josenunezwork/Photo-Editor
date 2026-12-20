@@ -26,6 +26,21 @@ export function constrainRotatedCrop(rect: RectShape, size: { width: number; hei
   return { x: cropCenter.x - w / 2, y: cropCenter.y - h / 2, w, h };
 }
 
+/**
+ * Arrow-key nudge of a straightened crop: slides the integer rect by up to
+ * (dx, dy) whole pixels, stopping where a corner would leave the photo, so its
+ * size never changes. Expects a rect that already fits (cropOutputRect).
+ */
+export function moveConstrainedRotatedCrop(rect: RectShape, dx: number, dy: number, size: { width: number; height: number }, angle: number): RectShape {
+  const steps = Math.max(Math.abs(dx), Math.abs(dy));
+  for (let step = steps; step > 0; step--) {
+    const candidate = { x: rect.x + Math.round(dx * step / steps), y: rect.y + Math.round(dy * step / steps), w: rect.w, h: rect.h };
+    const fitted = constrainRotatedCrop(candidate, size, angle);
+    if (fitted.w === candidate.w && fitted.h === candidate.h) return candidate;
+  }
+  return rect;
+}
+
 /** Integer edges keep the visible pixel readout identical to the eventual History command. */
 export function cropOutputRect(rect: RectShape, size: { width: number; height: number }, angle = 0, constrain = true): RectShape {
   if (![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite) || rect.w <= 0 || rect.h <= 0) return { x: 0, y: 0, w: 0, h: 0 };

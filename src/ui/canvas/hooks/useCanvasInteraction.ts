@@ -173,7 +173,7 @@ import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
-import { cropOutputRect, horizonCorrection } from '@/tools/cropGeometry';
+import { cropOutputRect, horizonCorrection, moveConstrainedRotatedCrop } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
@@ -248,6 +248,7 @@ import {
   selectionMoveDelta,
   translateSelectionMask,
   normalizeWheelDeltaPx,
+  wheelLooksLikeMouseNotch,
   wheelSidewaysPan,
   guideCoordinate,
   joinMagneticSegments,
@@ -1691,6 +1692,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       rotation: target.layer.rotation,
       size: { ...target.layer.size },
       sourceSize: { ...target.layer.sourceSize },
+      ...(target.layer.quad ? { quad: target.layer.quad } : {}),
     };
     const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     const session: CloneSession = {
@@ -6841,7 +6843,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'crop' && interaction?.type === 'crop') {
       if (interaction.drawHorizon) {
-        startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId } });
+        startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId, baseAngle: interaction.angle ?? 0 } });
         return;
       }
       const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
@@ -6871,7 +6873,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const outsideDocument = docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height;
     // The transform overlay can extend past the image. A hit there owns the
     // press, while empty workspace must never start the box-scale fallback.
-    if (outsideDocument && !transformHandle) {
+    // A Zoom click (Alt-click, tap) works on the workspace around the photo too.
+    if (outsideDocument && !transformHandle && activeTool !== 'zoom') {
       return;
     }
 
@@ -7242,9 +7245,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'zoom') {
-      const nextZoom = viewport.zoom * (event.altKey ? 1 / 1.25 : 1.25);
+      // Live zoom, not this render's: rapid clicks step from the latest view,
+      // and the readout names the zoom reached after the limits.
+      const nextZoom = useEditorStore.getState().viewport.zoom * (event.altKey ? 1 / 1.25 : 1.25);
       zoomAtPoint(point.x, point.y, nextZoom);
-      showZoomReadout(nextZoom);
+      showZoomReadout(useEditorStore.getState().viewport.zoom);
       event.preventDefault();
       return;
     }
@@ -7601,6 +7606,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     else if (activeTool === 'picker' || ALT_EYEDROPPER_TOOLS.has(activeTool)) hidePickerLoupe();
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
+            // Draw Horizon: a press anywhere draws the line, so no resize cursor.
+          if (interaction.drawHorizon) return 'draw';
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
           return rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
         })()
@@ -8725,6 +8732,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // Draw Horizon: Escape mid-line drops the line and its angle; Escape
+      // while armed leaves the mode. The box stays either way.
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229
+        && interaction?.type === 'crop' && (interaction.horizon || interaction.drawHorizon)) {
+        const horizon = interaction.horizon;
+        const cropContainer = containerRef.current;
+        if (horizon && cropContainer?.hasPointerCapture(horizon.pointerId)) cropContainer.releasePointerCapture(horizon.pointerId);
+        const next = horizon
+          ? { ...interaction, angle: horizon.baseAngle, horizon: undefined }
+          : { ...interaction, drawHorizon: false };
+        interactionRef.current = next;
+        setInteraction(next);
+        event.preventDefault();
+        return;
+      }
+
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
         if (interaction.type === 'lasso' && interaction.mode === 'ring-assist') {
           circleItRingRef.current?.onRingCleared();
@@ -8776,7 +8799,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const nextRect = moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
+        const nextRect = interaction.angle && interaction.constrain !== false
+          ? moveConstrainedRotatedCrop(rect, dx, dy, currentDocument, interaction.angle)
+          : moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
         setInteraction({
           ...interaction,
           current: rectCenter(nextRect),
@@ -8991,7 +9016,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     const point = getLocalPoint(event.clientX, event.clientY);
-    const factor = event.ctrlKey ? pinchWheelFactor(deltaY) : Math.exp(-deltaY * 0.0015);
+    const factor = event.ctrlKey && !wheelLooksLikeMouseNotch(event) ? pinchWheelFactor(deltaY) : Math.exp(-deltaY * 0.0015);
     // More wheel events can arrive before React commits the new viewport.
     const nextZoom = useEditorStore.getState().viewport.zoom * factor;
     zoomAtPoint(point.x, point.y, nextZoom);

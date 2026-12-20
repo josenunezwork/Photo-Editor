@@ -24,6 +24,7 @@ import {
   extendBrushStroke,
   forkBrushStroke,
   selectionClipTexelShift,
+  strokeCoverageAt,
   strokeCoverageSource,
   strokeHasCoverage,
   strokeSelectionClip,
@@ -571,5 +572,33 @@ describe('deferred GPU dab tracking and tight subtile bounds', () => {
     expect(strokeSelectionClip([rotated])).toBeNull();
     expect(allStrokeDabs([rotated])).toHaveLength(0);
     expect(strokeHasCoverage(rotated)).toBe(true);
+  });
+});
+
+describe('selection clip on a perspective (quad) layer', () => {
+  // A 20x20 layer whose offset says document 0..20, but whose quad puts its
+  // pixels at document x 40..60. The selection covers only x 40..60.
+  const geometry = {
+    offset: { x: 0, y: 0 }, rotation: 0, size: { w: 20, h: 20 }, sourceSize: { w: 20, h: 20 },
+    quad: { corners: [{ x: 40, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 20 }, { x: 40, y: 20 }] as const },
+  };
+  const mask = new Float32Array(80 * 20).map((_, i) => (i % 80 >= 40 && i % 80 < 60 ? 1 : 0));
+  const selection = createSelectionFromMask(80, 20, mask);
+
+  it('paints where the layer really is, inside the selection', () => {
+    const stroke = beginBrushStroke(20, 20, { x: 0, y: 0 }, { x: 10, y: 10, pressure: 1 }, options({ size: 6, spacing: 100 }), selection, geometry);
+    expect(strokeCoverageAt(stroke, 10, 10)).toBeGreaterThan(0);
+  });
+
+  it('mirror strokes forked from it clip the same way', () => {
+    const primary = beginBrushStroke(20, 20, { x: 0, y: 0 }, { x: 5, y: 5, pressure: 1 }, options({ size: 6, spacing: 100 }), selection, geometry);
+    const mirror = forkBrushStroke(primary, { x: 15, y: 15, pressure: 1 }, options({ size: 6, spacing: 100 }), selection);
+    expect(strokeCoverageAt(mirror, 15, 15)).toBeGreaterThan(0);
+  });
+
+  it('paints nothing where the quad puts the layer outside the selection', () => {
+    const outside = createSelectionFromMask(80, 20, new Float32Array(80 * 20).map((_, i) => (i % 80 < 20 ? 1 : 0)));
+    const stroke = beginBrushStroke(20, 20, { x: 0, y: 0 }, { x: 10, y: 10, pressure: 1 }, options({ size: 6, spacing: 100 }), outside, geometry);
+    expect(strokeCoverageAt(stroke, 10, 10)).toBe(0);
   });
 });

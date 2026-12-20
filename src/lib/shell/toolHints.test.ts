@@ -165,8 +165,8 @@ describe('toolHintText', () => {
   });
 
   it('covers navigation tools with visible viewport behavior', () => {
-    expect(toolHintText('zoom', rasterContext, 'MacIntel')).toBe('Click to zoom in, Option-click to zoom out, Shift-drag to frame an area; Esc cancels.');
-    expect(toolHintText('zoom', rasterContext, 'Win32')).toBe('Click to zoom in, Alt-click to zoom out, Shift-drag to frame an area; Esc cancels.');
+    expect(toolHintText('zoom', rasterContext, 'MacIntel')).toBe('Click to zoom in, Option-click to zoom out, drag to frame an area; Esc cancels.');
+    expect(toolHintText('zoom', rasterContext, 'Win32')).toBe('Click to zoom in, Alt-click to zoom out, drag to frame an area; Esc cancels.');
     expect(toolHintText('hand', rasterContext)).toBe('Drag to pan the canvas; Space temporarily pans from most tools.');
   });
 });

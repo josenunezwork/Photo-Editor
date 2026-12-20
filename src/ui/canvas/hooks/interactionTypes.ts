@@ -289,7 +289,8 @@ interface RectInteraction {
   angle?: number;
   constrain?: boolean;
   drawHorizon?: boolean;
-  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number };
+  /** baseAngle is the straighten angle before this line, which Escape puts back. */
+  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number };
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;

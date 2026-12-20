@@ -350,7 +350,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'zoom') {
-    return 'Click to zoom in, ' + alt + '-click to zoom out, Shift-drag to frame an area; Esc cancels.';
+    return 'Click to zoom in, ' + alt + '-click to zoom out, drag to frame an area; Esc cancels.';
   }
 
   if (activeTool === 'hand') {

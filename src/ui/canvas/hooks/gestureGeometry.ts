@@ -226,6 +226,18 @@ export function normalizeWheelDeltaPx(
   return { deltaX: event.deltaX, deltaY: event.deltaY };
 }
 
+/** Smallest pixel-mode delta read as a mouse wheel notch; a trackpad pinch step stays far below it. */
+const MOUSE_NOTCH_MIN_PX = 50;
+
+/**
+ * Whether a Ctrl+wheel event came from a mouse wheel notch rather than a
+ * trackpad pinch (which Chromium sends as Ctrl+wheel with small fractional
+ * pixel deltas). A notch zooms by the plain wheel step, not the pinch scale.
+ */
+export function wheelLooksLikeMouseNotch(event: { deltaY: number; deltaMode?: number }): boolean {
+  return (event.deltaMode ?? 0) !== 0 || Math.abs(event.deltaY) >= MOUSE_NOTCH_MIN_PX;
+}
+
 /**
  * Horizontal pan (screen px, positive = content moves left) a wheel event asks
  * for, or null when the event zooms instead. Shift turns the wheel sideways; a

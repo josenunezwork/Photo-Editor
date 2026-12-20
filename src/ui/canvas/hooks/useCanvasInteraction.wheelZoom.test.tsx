@@ -92,6 +92,14 @@ describe('canvas wheel zoom', () => {
     expect(imagePointUnder().y).toBeCloseTo(anchor.y, 9);
   });
 
+  it.each([
+    ['a pixel-mode notch', { deltaY: 100 }, 100],
+    ['a line-mode notch', { deltaMode: WheelEvent.DOM_DELTA_LINE, deltaY: 3 }, 96],
+  ] as const)('zooms a Ctrl+mouse-wheel %s by the plain wheel step, not a 2.7x pinch', (_name, init, px) => {
+    act(() => { wheel(screen.getByTestId('photo'), { ctrlKey: true, ...init }); });
+    expect(viewport().zoom).toBeCloseTo(START_ZOOM * Math.exp(-px * 0.0015), 9);
+  });
+
   it('preserves the plain mouse wheel rate over the photo', () => {
     act(() => {
       expect(wheel(screen.getByTestId('photo'), { deltaY: 100 }).defaultPrevented).toBe(true);
