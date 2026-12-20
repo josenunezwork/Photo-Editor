@@ -91,7 +91,7 @@ describe('bulkIngest — real defects exposed by edge cases', () => {
   // time to `'sku'`. Meanwhile incoming `'sku.01.png'` normalizes to `'sku.01'`. Lookup misses and
   // `isProvingCandidateStillCurrent` also double-strips `currentDoc.title`, so every re-drop of a
   // snapshot file with a dot in its stem (e.g. `2026.12.19.png`, `sku.01.png`) creates a duplicate.
-  it.fails('recognises a re-imported untouched snapshot photo whose filename contains a dot in its stem (e.g. sku.01.png)', async () => {
+  it('recognises a re-imported untouched snapshot photo whose filename contains a dot in its stem (e.g. sku.01.png)', async () => {
     const file = makePngFile('sku.01.png', 11);
     const deps = realProjectDeps();
 

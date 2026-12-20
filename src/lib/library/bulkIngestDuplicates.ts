@@ -64,8 +64,12 @@ export type ExistingPhotoCandidate =
 
 export type ExistingPhotoCandidateIndex = ReadonlyMap<string, readonly ExistingPhotoCandidate[]>;
 
+function normalizeStoredTitle(title: string): string {
+  return title.normalize('NFKC').trim().toLowerCase();
+}
+
 export function normalizeExactFileName(name: string): string {
-  return baseName(name).normalize('NFKC').trim().toLowerCase();
+  return normalizeStoredTitle(baseName(name));
 }
 
 function compareCandidateRecency(left: ExistingPhotoCandidate, right: ExistingPhotoCandidate): number {
@@ -101,8 +105,7 @@ export function buildExistingPhotoCandidateIndex(
 ): ExistingPhotoCandidateIndex | null {
   if (!documents || documents.length === 0) return null;
   const index = new Map<string, ExistingPhotoCandidate[]>();
-  const record = (name: string, candidate: ExistingPhotoCandidate) => {
-    const key = normalizeExactFileName(name);
+  const recordKey = (key: string, candidate: ExistingPhotoCandidate) => {
     let list = index.get(key);
     if (!list) {
       list = [];
@@ -114,6 +117,9 @@ export function buildExistingPhotoCandidateIndex(
     } else if (compareCandidateRecency(candidate, list[existingIndex]!) < 0) {
       list[existingIndex] = candidate;
     }
+  };
+  const record = (name: string, candidate: ExistingPhotoCandidate) => {
+    recordKey(normalizeExactFileName(name), candidate);
   };
   for (let order = 0; order < documents.length; order += 1) {
     const doc = documents[order]!;
@@ -169,7 +175,11 @@ export function buildExistingPhotoCandidateIndex(
         addedAt: doc.addedAt,
         order,
       };
-      record(doc.title, candidate);
+      const keys = new Set<string>([normalizeStoredTitle(doc.title)]);
+      if (doc.importedSnapshot.sourceFilename) {
+        keys.add(normalizeExactFileName(doc.importedSnapshot.sourceFilename));
+      }
+      for (const key of keys) recordKey(key, candidate);
     }
   }
   for (const list of index.values()) {
@@ -328,7 +338,13 @@ async function isProvingCandidateStillCurrent(
     && currentDoc.replacedSource === undefined
     && currentDoc.originalHandle === undefined
     && currentDoc.originalFolder === undefined
-    && normalizeExactFileName(currentDoc.title) === normalizedIncomingName
+    && (
+      normalizeStoredTitle(currentDoc.title) === normalizedIncomingName
+      || (
+        currentDoc.importedSnapshot.sourceFilename !== undefined
+        && normalizeExactFileName(currentDoc.importedSnapshot.sourceFilename) === normalizedIncomingName
+      )
+    )
   );
 }
 
