@@ -173,12 +173,36 @@ export const colorBalanceFragmentShader = [
   '}',
 ].join('\n');
 
+/**
+ * Selective Color range weights for one sRGB pixel, in shader order (Reds, Yellows, Greens, Cyans, Blues, Magentas,
+ * Whites, Neutrals, Blacks). The TypeScript twin of `selectiveColorFragmentShader`; they change together.
+ */
+export function selectiveColorWeights(r: number, g: number, b: number): number[] {
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const chroma = mx - mn;
+  let h6 = 0;
+  if (chroma > 1e-6) {
+    if (mx === r) h6 = (g - b) / chroma;
+    else if (mx === g) h6 = (b - r) / chroma + 2;
+    else h6 = (r - g) / chroma + 4;
+    if (h6 < 0) h6 += 6;
+  }
+  const weights = Array.from({ length: 6 }, (_, k) => {
+    const d = Math.abs(h6 - k);
+    return Math.max(0, 1 - Math.min(d, 6 - d)) * chroma;
+  });
+  weights.push(Math.max(0, 2 * mn - 1), Math.max(0, 1 - Math.abs(mx - 0.5) - Math.abs(mn - 0.5)), Math.max(0, 1 - 2 * mx));
+  return weights;
+}
+
 // Photoshop-style Selective Color: per-hue-range CMYK ink adjustment. Nine ranges in a fixed
 // order — Reds, Yellows, Greens, Cyans, Blues, Magentas (chromatic), then Whites, Neutrals,
-// Blacks (tonal). Each pixel's membership in the six chromatic ranges is a saturation-weighted
-// triangular blend of the two nearest hue sextants (mirrors the hue-saturation bucket logic);
-// the three tonal ranges partition lightness and are weighted by desaturation, so the nine
-// weights form a partition of unity. Deltas are applied to CMY inks (c=1-r, etc.); the Black
+// Blacks (tonal). The weights are Photoshop's channel-bound ones: a primary range takes
+// max - mid and a secondary mid - min, written here as the triangular blend of the two nearest
+// hue sextants times RGB chroma (max - min), so a one-level tint on a white wall gets a
+// one-level weight, not HSL saturation's 100%. Whites take 2*min - 1, Blacks 1 - 2*max and
+// Neutrals 1 - |max - 0.5| - |min - 0.5|, so the nine weights sum to 1 for every colour. Deltas are applied to CMY inks (c=1-r, etc.); the Black
 // slider shifts all three channels. Relative mode scales each delta by the ink already present
 // (ink*(1+delta)); absolute adds directly. Alpha is preserved.
 export const selectiveColorFragmentShader = [
@@ -208,21 +232,17 @@ export const selectiveColorFragmentShader = [
   'void main() {',
   '  vec4 source = texture(uSource, vUv);',
   '  vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0));',
-  '  vec3 hsl = rgb2hsl(rgb);',
-  '  float h6 = hsl.x * 6.0;',
-  '  float s = hsl.y;',
-  '  float L = hsl.z;',
+  '  float h6 = rgb2hsl(rgb).x * 6.0;',
+  '  float mx = max(rgb.r, max(rgb.g, rgb.b));',
+  '  float mn = min(rgb.r, min(rgb.g, rgb.b));',
+  '  float chroma = mx - mn;',
   '  float w[9];',
   '  for (int k = 0; k < 6; k++) {',
-  '    w[k] = max(0.0, 1.0 - hexDist(h6, float(k))) * s;',
+  '    w[k] = max(0.0, 1.0 - hexDist(h6, float(k))) * chroma;',
   '  }',
-  '  float blackTri = max(0.0, 1.0 - 2.0 * L);',
-  '  float whiteTri = max(0.0, 2.0 * L - 1.0);',
-  '  float neutralTri = 1.0 - blackTri - whiteTri;',
-  '  float achroma = 1.0 - s;',
-  '  w[6] = whiteTri * achroma;',
-  '  w[7] = neutralTri * achroma;',
-  '  w[8] = blackTri * achroma;',
+  '  w[6] = max(0.0, 2.0 * mn - 1.0);',
+  '  w[7] = max(0.0, 1.0 - abs(mx - 0.5) - abs(mn - 0.5));',
+  '  w[8] = max(0.0, 1.0 - 2.0 * mx);',
   '  float dC = 0.0;',
   '  float dM = 0.0;',
   '  float dY = 0.0;',
