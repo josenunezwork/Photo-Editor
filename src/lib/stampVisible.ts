@@ -1,5 +1,6 @@
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
+import { insertionIndexAboveClippingRun } from '@/model/LayerClipping';
 
 export interface StampVisibleActionMeta {
   disabled: boolean;
@@ -82,7 +83,7 @@ export function stampVisibleInsertIndex(document: Document): number {
     }
   }
 
-  return lastIndex + 1;
+  return Math.max(lastIndex + 1, insertionIndexAboveClippingRun(document.layers, rootId, null));
 }
 
 export function stampVisibleActionMeta(document: Document | null): StampVisibleActionMeta {
