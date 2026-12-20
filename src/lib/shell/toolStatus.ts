@@ -84,6 +84,10 @@ const DIRECT_SELECT_ACTION = 'Edit anchors';
 export const BRUSH_SIZE_MIN = 1;
 export const BRUSH_SIZE_MAX = 1000;
 
+/** Liquify's own brush range, shared by its Size slider and the `[`/`]` keys. */
+export const LIQUIFY_SIZE_MIN = 10;
+export const LIQUIFY_SIZE_MAX = 512;
+
 export interface PaintToolFixedBehavior {
   label: string;
   tooltip: string;

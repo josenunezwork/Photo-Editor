@@ -36,6 +36,8 @@ import {
   bucketScopeToggleItems,
   BRUSH_SIZE_MAX,
   BRUSH_SIZE_MIN,
+  LIQUIFY_SIZE_MAX,
+  LIQUIFY_SIZE_MIN,
   cloneAlignmentToggleItems,
   cloneSampleSourceToggleItems,
   healToolGuideText,
@@ -823,8 +825,8 @@ export function ToolOptionsBar() {
             ariaLabel="Liquify brush size"
             defaultValue={120}
             label="Size"
-            max={512}
-            min={10}
+            max={LIQUIFY_SIZE_MAX}
+            min={LIQUIFY_SIZE_MIN}
             onChange={(liquifySize) => updateToolOptions({ liquifySize })}
             tooltip={toolOptionsBarCopy.liquifySizeTooltip}
             value={options.liquifySize}

@@ -15,7 +15,7 @@ import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effect
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolStatus';
 import {
   commandChordSurvivesBoundary,
   documentHistoryShortcut,
@@ -630,14 +630,10 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       const brushAdjustment = brushKeyAdjustment(event);
 
       if (brushAdjustment) {
-        const { direction } = brushAdjustment;
-        const options = store.toolOptions;
+        const patch = brushKeyPatch(store.activeTool, store.toolOptions, brushAdjustment);
 
-        if (brushAdjustment.kind === 'hardness') {
-          store.updateToolOptions(brushHardnessKeyPatch(store.activeTool, options, direction));
-        } else {
-          const size = store.activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
-          store.updateToolOptions({ brushSize: clampBrushSize(size + direction * brushSizeStep(size), store.activeTool, options.healAutomatic === true) });
+        if (patch) {
+          store.updateToolOptions(patch);
         }
 
         event.preventDefault();
@@ -870,6 +866,37 @@ export function brushKeyAdjustment(
   }
 
   return { direction, kind: event.shiftKey ? 'hardness' : 'size' };
+}
+
+/**
+ * What a bracket press changes for the tool in hand, or `null` when that tool
+ * has no such control. Before 2026-12-20 the handler wrote `brushSize` and
+ * `brushHardness` whatever the tool: on Liquify the ring and Size slider stayed
+ * frozen while Brush's size moved unseen, and on Move or Text the same.
+ */
+export function brushKeyPatch(
+  activeTool: ToolId,
+  options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'brushTipId' | 'eraserTipId' | 'healAutomatic' | 'healHardness' | 'liquifySize'>,
+  adjustment: BrushKeyAdjustment,
+): Partial<ToolOptionsState> | null {
+  // The ring is the registry's `brush-cursor` family; a tool without one has no brush to resize.
+  if (!toolHasFamily(activeTool, 'brush-cursor')) {
+    return null;
+  }
+  const { direction } = adjustment;
+  if (adjustment.kind === 'hardness') {
+    // Only where the options bar shows a hardness slider: Liquify has none, Pencil's
+    // edge is locked hard, and a brush/eraser tip brings its own edge.
+    const noHardness = activeTool === 'liquify' || activeTool === 'pencil'
+      || (activeTool === 'brush' && options.brushTipId !== null) || (activeTool === 'eraser' && options.eraserTipId !== null);
+    return noHardness ? null : brushHardnessKeyPatch(activeTool, options, direction);
+  }
+  if (activeTool === 'liquify') {
+    const next = Math.round(options.liquifySize + direction * brushSizeStep(options.liquifySize));
+    return { liquifySize: Math.min(LIQUIFY_SIZE_MAX, Math.max(LIQUIFY_SIZE_MIN, next)) };
+  }
+  const size = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
+  return { brushSize: clampBrushSize(size + direction * brushSizeStep(size), activeTool, options.healAutomatic === true) };
 }
 
 /**

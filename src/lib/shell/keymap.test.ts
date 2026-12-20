@@ -8,6 +8,7 @@ import {
   ariaKeyShortcut,
   brushHardnessKeyPatch,
   brushKeyAdjustment,
+  brushKeyPatch,
   brushSizeStep,
   clampBrushSize,
   countShortcutRows,
@@ -30,10 +31,10 @@ import {
 } from './keymap';
 import { CULL_SHORTCUT_HINTS } from './cullKeys';
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, toolSliderMeta } from './toolStatus';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, toolSliderMeta } from './toolStatus';
 // Not restated here: a hand-copied ToolId list is exactly the kind of second registry
 // IMP53 removed, and it would go stale the next time a tool is added.
-import { TOOL_IDS, toolDefinition } from '@/model/toolRegistry';
+import { TOOL_IDS, toolDefinition, toolHasFamily } from '@/model/toolRegistry';
 
 
 describe('SHORTCUTS', () => {
@@ -1125,6 +1126,63 @@ describe('brushHardnessKeyPatch', () => {
       expect(brushHardnessKeyPatch(tool, { brushHardness: 80, healAutomatic: true, healHardness: 20 }, -1), tool).toEqual({ brushHardness: 75 });
     }
     expect(brushHardnessKeyPatch('brush', { brushHardness: 98, healAutomatic: true, healHardness: 20 }, 1)).toEqual({ brushHardness: 100 });
+  });
+});
+
+/**
+ * `[` / `]` used to write `brushSize` whatever tool was in hand: on Liquify the
+ * ring and the Size slider stayed frozen while Brush's size moved behind the
+ * person's back, and on Move or Text the keys did the same. Shift+[ / Shift+]
+ * likewise moved `brushHardness` on tools that show no hardness at all.
+ */
+describe('brushKeyPatch', () => {
+  const options = {
+    brushHardness: 80,
+    brushSize: 24,
+    brushTipId: null,
+    eraserTipId: null,
+    healAutomatic: false,
+    healHardness: 50,
+    liquifySize: 120,
+  } as const;
+  const size = (direction: 1 | -1) => ({ direction, kind: 'size' as const });
+  const hardness = (direction: 1 | -1) => ({ direction, kind: 'hardness' as const });
+
+  it('resizes the Liquify brush, not the Brush size, while Liquify is in hand', () => {
+    expect(brushKeyPatch('liquify', options, size(1))).toEqual({ liquifySize: 130 });
+    expect(brushKeyPatch('liquify', options, size(-1))).toEqual({ liquifySize: 110 });
+  });
+
+  it('clamps Liquify at its own slider range', () => {
+    expect(brushKeyPatch('liquify', { ...options, liquifySize: LIQUIFY_SIZE_MIN }, size(-1))).toEqual({ liquifySize: LIQUIFY_SIZE_MIN });
+    expect(brushKeyPatch('liquify', { ...options, liquifySize: LIQUIFY_SIZE_MAX }, size(1))).toEqual({ liquifySize: LIQUIFY_SIZE_MAX });
+  });
+
+  it('keeps the Brush and Heal size paths', () => {
+    expect(brushKeyPatch('brush', options, size(1))).toEqual({ brushSize: 25 });
+    expect(brushKeyPatch('smudge', { ...options, brushSize: 100 }, size(-1))).toEqual({ brushSize: 90 });
+    expect(brushKeyPatch('heal', { ...options, brushSize: 512 }, size(1))).toEqual({ brushSize: 192 });
+  });
+
+  it('does nothing on a tool that shows no brush ring', () => {
+    for (const tool of TOOL_IDS) {
+      const patch = brushKeyPatch(tool, options, size(1));
+      expect(patch === null, tool).toBe(!toolHasFamily(tool, 'brush-cursor'));
+      expect(brushKeyPatch(tool, options, hardness(1)) === null || toolHasFamily(tool, 'brush-cursor'), tool).toBe(true);
+    }
+  });
+
+  it('hardness keys do nothing where no hardness slider is shown', () => {
+    expect(brushKeyPatch('liquify', options, hardness(-1))).toBeNull();
+    expect(brushKeyPatch('pencil', options, hardness(-1))).toBeNull();
+    expect(brushKeyPatch('brush', { ...options, brushTipId: 'tip-1' }, hardness(-1))).toBeNull();
+    expect(brushKeyPatch('eraser', { ...options, eraserTipId: 'tip-1' }, hardness(-1))).toBeNull();
+  });
+
+  it('hardness keys still move the hardness of the tool in hand', () => {
+    expect(brushKeyPatch('brush', options, hardness(-1))).toEqual({ brushHardness: 75 });
+    expect(brushKeyPatch('eraser', options, hardness(1))).toEqual({ brushHardness: 85 });
+    expect(brushKeyPatch('heal', options, hardness(1))).toEqual({ healHardness: 55 });
   });
 });
 
