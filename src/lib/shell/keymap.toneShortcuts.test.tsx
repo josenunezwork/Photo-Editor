@@ -106,6 +106,19 @@ describe('Levels, Curves, Hue-Saturation and Color Balance shortcuts', () => {
     expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
   });
 
+  it('Cmd+Shift+U reveals Inspector and reopens an untouched Desaturate like its menu row', () => {
+    useEditorStore.setState({ experienceMode: 'essentials', activeEssentialPanel: 'layers', showPanels: false, panelDockFocusRequest: null });
+    render(<Harness />);
+    const pressShiftU = () => fireEvent.keyDown(screen.getByTestId('canvas'), { key: 'u', metaKey: true, ctrlKey: true, shiftKey: true });
+
+    pressShiftU();
+    pressShiftU();
+
+    expect(effects().map((node) => node.type)).toEqual(['desaturate']);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('properties');
+  });
+
   it('adds a new effect once the top one has been adjusted', () => {
     render(<Harness />);
 

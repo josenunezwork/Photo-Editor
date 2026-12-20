@@ -325,7 +325,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
           if (key === 'u') {
             if (hasDocument && admitEdit()) {
-              store.addEffectToActiveLayer('desaturate');
+              // Same rule as the Image menu's Desaturate row: an untouched top Desaturate is reopened, not stacked.
+              openToneAdjustmentOfType('desaturate', () => store.addEffectToActiveLayer('desaturate'));
             }
             event.preventDefault();
             return;
