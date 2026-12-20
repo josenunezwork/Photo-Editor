@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "738fdf3834f4951aca7f0f573398281429ce8f8a",
-  "editorRevision": "738fdf3834f4951aca7f0f573398281429ce8f8a",
+  "qualifiedBase": "baabe13abaf630407e00f56565a6be33757bfd33",
+  "editorRevision": "baabe13abaf630407e00f56565a6be33757bfd33",
   "files": [
     {
       "path": "index.html",
@@ -18456,8 +18456,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "a27a85e79451117205cb2e62569f29cf46577658b2540295e71533e31e42eede",
-      "bytes": 25162
+      "sha256": "2caed906240d7309196ca22bd1ab845d99edc43887cb8ec22001954cf1bcec12",
+      "bytes": 25208
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
@@ -18571,8 +18571,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/FillBar.tsx",
-      "sha256": "1779e350241756c512af513b522cb0241ee5778bc8fea9d8fc1162c3c556b8c6",
-      "bytes": 13776
+      "sha256": "c5424d66e4fa5de3b3f50ac1e59b8cb7e4a70a535d14698c0480dbd28c697c4d",
+      "bytes": 14250
     },
     {
       "path": "src/ui/panels/properties/custom/HistogramThresholdTrack.tsx",
