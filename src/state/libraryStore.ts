@@ -1134,7 +1134,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
       hubProjectId: clearOpen && state.hubProjectId === id ? null : state.hubProjectId,
       // An archive this call made offers Undo (and replaces any delete Undo); Unarchive withdraws it.
-      ...(changed && archived ? { lastArchivedProjectId: id, lastDeletedProjectId: null } : {}),
+      ...(changed && archived ? {
+        lastArchivedProjectId: id,
+        lastDeletedProjectId: null,
+        cullRequest: state.cullRequest?.projectId === id ? null : state.cullRequest,
+        projectAutomationProjectId: state.projectAutomationProjectId === id ? null : state.projectAutomationProjectId,
+      } : {}),
       ...(!archived && state.lastArchivedProjectId === id ? { lastArchivedProjectId: null } : {}) }));
   },
 

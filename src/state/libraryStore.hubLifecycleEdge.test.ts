@@ -95,7 +95,7 @@ describe('project lifecycle races and leftovers', () => {
 
   // Defect: src/state/libraryStore.ts:1133-1137 clears hubProjectId when archiving but leaves cullRequest and
   // projectAutomationProjectId pointing at the archived project (unlike deleteProject at lines 1099-1101).
-  it.fails('archiving a project closes Cull and Project Automation on that project', async () => {
+  it('archiving a project closes Cull and Project Automation on that project', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Open in cull');
     useLibraryStore.setState({
