@@ -364,3 +364,89 @@ describe('SizeOnlyDialog with nothing to change', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });
+
+/*
+ * Image Size and Content-Aware Scale keep proportions in the caller: typing one
+ * side sets the other from the caller's own ratio. On a 4000 × 1000 photo a
+ * Height of 5000 made Width 20000, over the field's 16,384 px limit, and Resize
+ * then did nothing but raise the browser's own validation bubble.
+ */
+describe('SizeOnlyDialog keeps a linked size inside the 16,384 px limit', () => {
+  function LinkedImageSize({ onSubmit }: { onSubmit: (width: number, height: number) => void }) {
+    // The same linked setters MenuBar gives Image Size, with an unrounded ratio.
+    const ratio = 4000 / 1000;
+    const [width, setWidth] = useState(4000);
+    const [height, setHeight] = useState(1000);
+    const setLinkedWidth = (next: number) => {
+      const nextWidth = Math.max(1, Math.round(next));
+      setWidth(nextWidth);
+      setHeight(Math.max(1, Math.round(nextWidth / ratio)));
+    };
+    const setLinkedHeight = (next: number) => {
+      const nextHeight = Math.max(1, Math.round(next));
+      setHeight(nextHeight);
+      setWidth(Math.max(1, Math.round(nextHeight * ratio)));
+    };
+    return (
+      <TooltipProvider>
+        <SizeOnlyDialog
+          actionLabel="Resize"
+          aspectLocked
+          height={height}
+          onAspectLockedChange={vi.fn()}
+          onHeightChange={setLinkedHeight}
+          onOpenChange={vi.fn()}
+          onSubmit={() => onSubmit(width, height)}
+          onWidthChange={setLinkedWidth}
+          open
+          sizeHint={`4000 × 1000 px → ${width} × ${height} px`}
+          title="Image Size"
+          width={width}
+        />
+      </TooltipProvider>
+    );
+  }
+
+  it('lowers the typed Height until Width fits, says why, and Resize then applies', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const onSubmit = vi.fn();
+    render(<LinkedImageSize onSubmit={onSubmit} />);
+    const user = userEvent.setup();
+    const widthField = screen.getByRole('spinbutton', { name: 'Width in pixels' }) as HTMLInputElement;
+    const heightField = screen.getByRole('spinbutton', { name: 'Height in pixels' }) as HTMLInputElement;
+
+    await user.clear(heightField);
+    await user.type(heightField, '5000');
+    await user.tab();
+
+    expect(widthField.value).toBe('16384');
+    expect(heightField.value).toBe('4096');
+    expect(widthField.checkValidity()).toBe(true);
+    expect(heightField.checkValidity()).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe(
+      'Height set to 4,096 px, the most that keeps Width within the 16,384 px maximum.',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resize' }));
+    fireEvent.submit(heightField.form as HTMLFormElement);
+    expect(onSubmit).toHaveBeenCalledWith(16384, 4096);
+  });
+
+  it('clears the reason on the next edit', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    render(<LinkedImageSize onSubmit={vi.fn()} />);
+    const user = userEvent.setup();
+    const heightField = screen.getByRole('spinbutton', { name: 'Height in pixels' });
+
+    await user.clear(heightField);
+    await user.type(heightField, '5000');
+    await user.tab();
+    expect(screen.queryByRole('status')).not.toBeNull();
+
+    await user.clear(heightField);
+    await user.type(heightField, '2000');
+    await user.tab();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect((screen.getByRole('spinbutton', { name: 'Width in pixels' }) as HTMLInputElement).value).toBe('8000');
+  });
+});
