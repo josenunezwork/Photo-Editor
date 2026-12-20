@@ -60,4 +60,20 @@ describe('runProjectRoleBatch visit source', () => {
     const gone = visits.find(visit => visit.row.photoId === 'gone')!;
     expect(gone).toMatchObject({ raster: null, source: null, row: { output: null, confidence: { reasons: ['source-unavailable'] } } });
   });
+
+  it('computes the tone-set summary over options.toneSetPhotoIds when continuing a partial batch', async () => {
+    const approvals = await Promise.all([0, 1, 2].map(i => prepareProjectRoleSample(tone, { photoId: `s${i}`, ...photos[i]! })));
+    const method = await synthesizeProjectRoleMethod(tone, approvals);
+    if (!method) throw new Error('refused');
+
+    const fullRows: ProjectRoleBatchRow[] = [];
+    await runProjectRoleBatch(method, ids, read, row => { fullRows.push(row); });
+
+    const continuedRows: ProjectRoleBatchRow[] = [];
+    await runProjectRoleBatch(method, ids.slice(3), read, row => { continuedRows.push(row); }, undefined, { toneSetPhotoIds: ids });
+
+    expect(continuedRows).toHaveLength(2);
+    expect(continuedRows).toEqual(fullRows.slice(3));
+    expect(continuedRows[0]!.setSummary).toBeDefined();
+  });
 });

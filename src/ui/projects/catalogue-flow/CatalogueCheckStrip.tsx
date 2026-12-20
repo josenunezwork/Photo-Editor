@@ -24,7 +24,7 @@ import { CATALOGUE_BAND_COPY } from './catalogueBandCopy';
 import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyAction, type CatalogueCheckGroupAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './catalogueCheckStripCopy';
 import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
-import type { NeedYouReasonKind } from './needYouCopy';
+import { NEED_YOU_COPY, type NeedYouReasonKind } from './needYouCopy';
 import { NeedYouRow, type NeedYouRowProps } from './NeedYouRow';
 import { resolveNeedYouReason, type NeedYouGroup } from './needYouGroups';
 import { pageChoiceOrdinals, resolveGroupOnPage, type PageChoice } from '@/ui/projects/remember/catalogueResolveGroup';
@@ -457,6 +457,13 @@ export function CatalogueNeedYou({
 }: CatalogueNeedYouProps) {
   const queue = useCatalogueCheckQueue(project, jobId);
   const { entries, lookDefinition } = queue;
+  const decisionsDisabledReason = queue.deliveryUnavailableReason === 'running'
+    ? NEED_YOU_COPY.runningDecisionsRefusal
+    : queue.deliveryUnavailableReason === 'paused'
+      ? NEED_YOU_COPY.pausedDecisionsRefusal
+      : queue.deliveryUnavailableReason === 'stopped'
+        ? NEED_YOU_COPY.stoppedDecisionsRefusal
+        : null;
   // What the record says was last sent to the image engine for this run, for the line under the row.
   const lastSend = useLastGroupSend(project, jobId);
   const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
@@ -479,6 +486,7 @@ export function CatalogueNeedYou({
     return { ref, reason: byRef.get(ref.id)?.group.kind ?? null, ...(ordinal === undefined ? {} : { ordinal }) };
   }), [asideIds, byRef, held, runOrdinal]);
   const decide = (refs: readonly LibraryDocumentRef[], kind: 'original' | 'left-out') => {
+    if (decisionsDisabledReason !== null) return;
     const result = queue.decidePhotos(refs.map(ref => ref.id), kind);
     if (!result.ok) { setMessage({ text: entries === null || queue.unavailable ? COPY.needYouNothingDecided : COPY.notSaved, alert: true }); return; }
     setLast(result.decisions);
@@ -508,7 +516,7 @@ export function CatalogueNeedYou({
   };
   const extras = (group: NeedYouGroup<LibraryDocumentRef>) => {
     const page = renderGroupExtras?.(group) ?? null;
-    const choices = group.reason === 'would-enlarge' && (keepSize.length > 0 || smaller.length > 0)
+    const choices = group.reason === 'would-enlarge' && !queue.live && (keepSize.length > 0 || smaller.length > 0)
       ? <NeedYouChoices keepOwnSize={keepSize.length} smallerResult={smaller.length} busy={choosing} disabled={choosing !== null}
         onChoose={choice => { void choose(choice); }} />
       : null;
@@ -518,7 +526,7 @@ export function CatalogueNeedYou({
         onClick={event => onOpenFullReview(firstPhoto.id, event.currentTarget)}>{CATALOGUE_BAND_COPY.openInFullReview}</button>
       : null;
     const second = secondLine?.(group.reason, {
-      photos: group.refs.length, applying: choosing !== null, holds: holdReason => resolveNeedYouReason(holdReason) === group.reason,
+      photos: group.refs.length, applying: choosing !== null || decisionsDisabledReason !== null, holds: holdReason => resolveNeedYouReason(holdReason) === group.reason,
       again: outcome => decide(group.refs, outcome === 'original' ? 'original' : 'left-out'),
     }) ?? null;
     if (!page && choices === null && fullReviewButton === null && second === null) return null;
@@ -544,7 +552,8 @@ export function CatalogueNeedYou({
   };
   return <div data-catalogue-need-you={jobId}>
     <NeedYouRow held={photos} renderTile={renderTile} onFixWithAsk={fixWithAsk}
-      onUseOriginals={refs => decide(refs, 'original')} onLeaveOut={refs => decide(refs, 'left-out')} applying={choosing !== null}
+      onUseOriginals={refs => decide(refs, 'original')} onLeaveOut={refs => decide(refs, 'left-out')}
+      applying={choosing !== null} decisionsDisabledReason={decisionsDisabledReason}
       setAside={setAside} onPutBack={onPutBack} onFixSetAsideWithAsk={fixSetAsideWithAsk}
       readyCount={readyCount} renderThumb={renderThumb} renderGroupExtras={extras} />
     <GroupEngineBoardLine projectId={project.id} jobId={jobId} lastSend={lastSend} />

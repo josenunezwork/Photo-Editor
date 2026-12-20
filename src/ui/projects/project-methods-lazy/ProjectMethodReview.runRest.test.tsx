@@ -6,7 +6,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as snapshots from '@/lib/library/projectDocuments';
-import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
@@ -94,4 +94,37 @@ it('shows nothing when Resume is offered, the run finished, or the host gives no
   await screen.findByRole('heading', { name: REVIEW_COPY.title });
   expect(screen.queryByRole('button', { name: /Left$/ })).toBeNull();
   expect(within(document.body).queryByText(/The run stopped/)).toBeNull();
+});
+
+it('exposes Apply Look Again on failed check groups in Review and withholds it when paused or stale', async () => {
+  const failedItem = (ordinal: number) => ({
+    jobId: 'job', ordinal, attachmentId: `m:${ordinal}`, documentRefId: IDS[ordinal],
+    status: 'skipped', needsCheck: true, startedAt: 1, endedAt: 2, exportCount: 0, skipReason: 'Timed out',
+    methodFailureJson: JSON.stringify({ failures: ['execution-time-limit'] }),
+  });
+  items.value = [row(0, 'succeeded'), failedItem(1), failedItem(2), row(3, 'succeeded'), row(4, 'succeeded')];
+  setJob({ status: 'succeeded' });
+  const onRetryGroupSameLook = vi.fn();
+  const footer = document.createElement('footer');
+  document.body.append(footer);
+  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} onRetryGroupSameLook={onRetryGroupSameLook} project={project(IDS)} />);
+  const retryBtn = await screen.findByRole('button', { name: 'Apply Look Again to 2 Photos…' });
+  fireEvent.click(retryBtn);
+  expect(onRetryGroupSameLook).toHaveBeenCalledExactlyOnceWith(['b', 'c']);
+  cleanup();
+
+  // Paused run withholds same-Look retry.
+  setJob({ status: 'paused' });
+  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} onRetryGroupSameLook={vi.fn()} project={project(IDS)} />);
+  await screen.findByRole('heading', { name: REVIEW_COPY.title });
+  expect(screen.queryByRole('button', { name: /Apply Look Again/ })).toBeNull();
+  cleanup();
+
+  // Stale look (helper digest no longer matches this editor's implementation) withholds same-Look retry.
+  const { version: staleVersion } = await staleSampleTestLook(await sampleTestVersion(), {} as never);
+  versionJson = JSON.stringify(staleVersion);
+  setJob({ status: 'succeeded' });
+  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} onRetryGroupSameLook={vi.fn()} project={project(IDS)} />);
+  await screen.findByRole('heading', { name: REVIEW_COPY.title });
+  expect(screen.queryByRole('button', { name: /Apply Look Again/ })).toBeNull();
 });

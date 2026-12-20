@@ -86,6 +86,11 @@ export async function renderApprovedRolePhoto(method: ProjectRoleMethod, photoId
   return (await renderApprovedWithSource(method, photoId, read, setSummary)).result;
 }
 
+export interface RunProjectRoleBatchOptions {
+  /** Full target photo IDs used to compute the set-median tone summary when continuing a partial batch. */
+  readonly toneSetPhotoIds?: readonly string[];
+}
+
 /**
  * Delivers one row at a time with its output raster and the source it was rendered from (so a review can make its
  * thumbnails without rendering again); both are dropped after `visit`. The held disposition carries reasons but no
@@ -93,8 +98,14 @@ export async function renderApprovedRolePhoto(method: ProjectRoleMethod, photoId
  */
 export async function runProjectRoleBatch(method: ProjectRoleMethod, photoIds: readonly string[], read: ProjectRolePhotoReader,
   visit: (row: ProjectRoleBatchRow, raster: Raster | null, source: Raster | null) => Promise<void> | void,
-  signal?: AbortSignal): Promise<void> {
-  if (photoIds.length > MAX_ROLE_METHOD_PHOTOS || new Set(photoIds).size !== photoIds.length) {
+  signal?: AbortSignal, options?: RunProjectRoleBatchOptions): Promise<void> {
+  const toneIds = options?.toneSetPhotoIds ?? photoIds;
+  if (
+    photoIds.length > MAX_ROLE_METHOD_PHOTOS
+    || new Set(photoIds).size !== photoIds.length
+    || toneIds.length > MAX_ROLE_METHOD_PHOTOS
+    || new Set(toneIds).size !== toneIds.length
+  ) {
     throw new Error('A method batch requires up to 300 distinct photos.');
   }
   signal?.throwIfAborted();
@@ -102,12 +113,16 @@ export async function runProjectRoleBatch(method: ProjectRoleMethod, photoIds: r
   try {
     // One pre-pass per run. If it fails, brightness cannot be matched: every row is held rather than passed as recorded.
     let toneSetFailed = false;
-    const setSummary = await runToneSetPrepass(method, photoIds, read, signal, ports).catch(() => {
+    const setSummary = await runToneSetPrepass(method, toneIds, read, signal, ports).catch(() => {
       signal?.throwIfAborted();
       toneSetFailed = true;
       return undefined;
     });
     if (toneSetFailed) clearCatalogueTonePrepassCache(ports);
+    else if (options?.toneSetPhotoIds) {
+      const runSet = new Set(photoIds);
+      for (const id of toneIds) if (!runSet.has(id)) dropCatalogueTonePrepassEntry(ports, id);
+    }
     for (const photoId of photoIds) {
       signal?.throwIfAborted();
       const { source, result } = toneSetFailed
