@@ -6,9 +6,11 @@ import { NumberInput } from '@/ui/primitives/NumberInput';
 import { SELECTION_REFINEMENT_COPY as COPY } from './selectionRefinementCopy';
 
 /** Keeps numeric draft decisions focused inside the nonmodal refinement visit. */
-export function SelectionRefinementNumberInput({ inputRef, onCommit, value }: {
+export function SelectionRefinementNumberInput({ inputRef, onCommit, onSubmit, value }: {
   inputRef?: Ref<HTMLInputElement>;
   onCommit: (value: number) => void;
+  /** Enter with nothing new to commit: the person accepts the radius shown, so the panel may apply. */
+  onSubmit?: () => void;
   value: number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -22,22 +24,26 @@ export function SelectionRefinementNumberInput({ inputRef, onCommit, value }: {
     setNotice(clamped !== rounded ? COPY.radiusClamped(rounded, clamped) : null);
     return clamped;
   };
-  const commit = (input: HTMLInputElement) => {
+  /** Returns whether the field held anything new: a changed radius, or text that did not read as a number. */
+  const commit = (input: HTMLInputElement): boolean => {
     // Arithmetic ("8+4", "*2") is read on commit; a plain number or an unchanged one commits nothing new.
     const typed = composingRef.current || draft === null ? null : evaluateNumberExpression(input.value, value);
+    const rejected = draft !== null && !composingRef.current && typed === null;
     const next = typed === null || typed === value ? null : typed;
     setDraft(null);
     draftRef.current = null;
-    if (next === null) return;
+    if (next === null) return rejected;
     const clamped = clampAndNotice(next);
     if (clamped !== value) onCommit(clamped);
+    return clamped !== value;
   };
-  /** The field types as text so it can hold arithmetic, so the arrows step it here (Shift x10, Alt x0.1) and preview live. */
+  /** The field types as text so it can hold arithmetic, so the arrows step it here (Shift x10) and preview live. */
   const stepWithArrow = (event: KeyboardEvent<HTMLInputElement>) => {
     const field = event.currentTarget;
     const typed = draft === null ? null : evaluateNumberExpression(field.value, value);
     const from = typed ?? value;
-    const amount = scrubMultiplier({ alt: event.altKey, shift: event.shiftKey });
+    // Radius is whole pixels, so Alt's fine step (x0.1) would round straight back; it moves one pixel instead.
+    const amount = Math.max(1, scrubMultiplier({ alt: event.altKey, shift: event.shiftKey }));
     const next = clampAndNotice(from + (event.key === 'ArrowUp' ? 1 : -1) * amount);
     event.preventDefault();
     if (draft === null || draftRef.current === null) draftRef.current = { start: value, live: value };
@@ -57,7 +63,7 @@ export function SelectionRefinementNumberInput({ inputRef, onCommit, value }: {
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      commit(event.currentTarget);
+      if (!commit(event.currentTarget)) onSubmit?.();
     } else if (event.key === 'Escape' && draft !== null) {
       event.preventDefault();
       const started = draftRef.current;
