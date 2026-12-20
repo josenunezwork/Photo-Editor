@@ -234,3 +234,32 @@ it('supports K to keep and held H to preview Before in the 100% view, refusing K
   fireEvent.keyDown(viewport, { key: 'k' });
   expect(onKeepTile).toHaveBeenCalledTimes(1);
 });
+
+it('leaves K and H to a text field or a dialog inside the 100% view, and to modifier chords', () => {
+  const onKeepTile = vi.fn();
+  const current = inspection('t-2', 2, false, { draftUrl: 'blob:after' });
+  render(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn(), TILES, { onKeepTile })} />);
+  const viewport = document.querySelector<HTMLElement>('[data-ask-set-inspection-viewport="true"]')!;
+  const image = () => viewport.querySelector<HTMLImageElement>('img')!;
+  const field = document.createElement('input');
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  const inDialog = document.createElement('button');
+  dialog.append(inDialog);
+  viewport.append(field, dialog);
+
+  for (const target of [field, inDialog]) {
+    fireEvent.keyDown(target, { key: 'k' });
+    fireEvent.keyDown(target, { key: 'h' });
+  }
+  fireEvent.keyDown(viewport, { key: 'h', metaKey: true });
+  fireEvent.keyDown(viewport, { key: 'h', ctrlKey: true });
+  fireEvent.keyDown(viewport, { key: 'h', altKey: true });
+  expect(onKeepTile).not.toHaveBeenCalled();
+  expect(image().getAttribute('src')).toBe('blob:after');
+
+  // K presses the same Keep as the button: the inspected photo only.
+  fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-set-inspection-keep="true"]')!);
+  fireEvent.keyDown(viewport, { key: 'K' });
+  expect(onKeepTile.mock.calls).toEqual([['t-2'], ['t-2']]);
+});

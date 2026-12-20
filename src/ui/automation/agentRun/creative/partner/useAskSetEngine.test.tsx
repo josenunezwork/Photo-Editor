@@ -551,6 +551,11 @@ it('forwards engine question options and detail onto tile.engineQuestion without
     detail: 'Keeps the product shadow intact.',
   });
 
-  await act(() => result.current.answerEngineQuestion(result.current.view.tiles[0]!.id, question!, 'Cool slate'));
+  // A chip clicked while that answer is still waiting or in flight sends nothing more.
+  const tileId = result.current.view.tiles[0]!.id;
+  await act(() => Promise.all([
+    result.current.answerEngineQuestion(tileId, question!, 'Cool slate'),
+    result.current.answerEngineQuestion(tileId, question!, 'Warm linen'),
+  ]));
   expect(answer).toHaveBeenCalledExactlyOnceWith('Cool slate');
 });
