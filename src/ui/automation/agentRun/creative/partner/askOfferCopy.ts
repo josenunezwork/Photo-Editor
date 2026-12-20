@@ -4,6 +4,8 @@ export const ASK_OFFER_COPY = Object.freeze({
   turnOnEngine: 'Turn On Engine',
   /** The same primary once the engine is on: one click sends the person's own words through the normal send. */
   sendToEngine: 'Send to Engine',
+  /** When the engine is on without a tab setup yet: opens the Send card so the person reviews sharing and limits first. */
+  reviewInEngine: 'Review in Engine',
   /** Leads the row of things that work on this device. */
   orHere: 'Or here:',
   offersLabel: 'What works here',

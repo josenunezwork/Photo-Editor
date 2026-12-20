@@ -730,6 +730,32 @@ describe('AskComposer keys', () => {
     expect(document.activeElement).toBe(field());
   });
 
+  it("prefers a live '#general-image-direction' field on '/', and falls back when disabled or hidden", () => {
+    const rendered = render(<><button type="button">Canvas</button><input id="general-image-direction" aria-label="Engine direction" /><AskComposer {...props()} /></>);
+    const plain = screen.getByRole('button', { name: 'Canvas' });
+    const direction = screen.getByLabelText('Engine direction') as HTMLInputElement;
+    plain.focus();
+    expect(fireEvent.keyDown(plain, { key: '/' })).toBe(false);
+    expect(document.activeElement).toBe(direction);
+
+    // Disabled or hidden direction inputs fall back to Ask's composer.
+    direction.disabled = true;
+    plain.focus();
+    fireEvent.keyDown(plain, { key: '/' });
+    expect(document.activeElement).toBe(field());
+
+    direction.disabled = false;
+    direction.hidden = true;
+    plain.focus();
+    fireEvent.keyDown(plain, { key: '/' });
+    expect(document.activeElement).toBe(field());
+
+    rendered.rerender(<><button type="button">Canvas</button><AskComposer {...props()} /></>);
+    plain.focus();
+    fireEvent.keyDown(plain, { key: '/' });
+    expect(document.activeElement).toBe(field());
+  });
+
   it('toggles the hover outlines and Brush by chord from inside the field without touching the words', () => {
     const input = props({ text: 'make it warmer', areaTools: tools });
     render(<AskComposer {...input} />);
