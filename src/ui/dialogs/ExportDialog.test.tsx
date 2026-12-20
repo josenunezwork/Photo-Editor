@@ -715,7 +715,8 @@ describe('ExportDialog', () => {
 
   it('fills a visible, editable maximum size when the limit is ticked, so Export stays enabled', async () => {
     const user = userEvent.setup({ delay: null });
-    const { onSubmit } = renderExportDialog();
+    const onSubmit = vi.fn(requestDownloads);
+    renderExportDialog({ onSubmit });
     const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
     if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
     await user.click(screen.getByRole('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable }));
