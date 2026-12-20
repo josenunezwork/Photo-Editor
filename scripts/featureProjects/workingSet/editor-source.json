@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7b86298166b4529e6f042c281bb2176b50ad56a0",
-  "editorRevision": "7b86298166b4529e6f042c281bb2176b50ad56a0",
+  "qualifiedBase": "c510b634ce68a5353c28725352a61375198c6556",
+  "editorRevision": "c510b634ce68a5353c28725352a61375198c6556",
   "files": [
     {
       "path": "index.html",
@@ -3076,8 +3076,8 @@
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
-      "sha256": "d00f0b75c01f13f87f9ba83961bc9c14e68c84c59afd0bac460dcf959fa2b7c0",
-      "bytes": 44332
+      "sha256": "3acb9c5bb88fd496d3cd154d1af16f80c903f53ebd53b93c6ad062e9c210ab7f",
+      "bytes": 53089
     },
     {
       "path": "src/engine/ResourceManager.ts",
