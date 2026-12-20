@@ -63,7 +63,7 @@ describe('CommandPalette state left behind after Ask failure or cancel', () => {
       title: ASK_ENTRY_COPY.label,
     });
 
-  it.fails(
+  it(
     'clears the stale Ask draft failure banner when clicking the Clear search button (CommandPalette.tsx:609-614)',
     () => {
       // Defect: CommandPalette.tsx:609-614 clears query/group/navigation on Clear search click

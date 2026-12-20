@@ -608,6 +608,7 @@ export function CommandPalette({
                 )}
                 onClick={() => {
                   setQuery('');
+                  setAskDraftFailure(null);
                   setGroupFilter(null);
                   resetSearchNavigation();
                   inputRef.current?.focus();
@@ -837,6 +838,7 @@ export function CommandPalette({
                   key={item.query}
                   onClick={() => {
                     setQuery(item.query);
+                    setAskDraftFailure(null);
                     setGroupFilter(null);
                     resetSearchNavigation();
                     inputRef.current?.focus();
@@ -910,6 +912,7 @@ export function CommandPalette({
                     className={DIALOG_CANCEL_BUTTON_CLASS}
                     onClick={() => {
                       if (!missingGroup) setQuery('');
+                      setAskDraftFailure(null);
                       setGroupFilter(null);
                       resetSearchNavigation();
                       inputRef.current?.focus();
