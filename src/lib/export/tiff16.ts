@@ -143,17 +143,20 @@ export function encodeTiff16(pixels: PixelBuffer16, options: EncodeTiffOptions =
 
 /**
  * Match the linear-light 8-bit export matte while keeping a full 16-bit output.
+ * A fully opaque buffer is returned as is; otherwise the input is copied on the
+ * first translucent pixel and never written (a 60 MP copy is ~480 MB).
  */
 export function flattenU16AlphaForOpaqueMatte(
   source: Uint16Array,
   matte: readonly [number, number, number],
 ): Uint16Array {
-  const flattened = source.slice();
+  let flattened: Uint16Array | undefined;
   const matteLinear = matte.map(code => srgbToLinearChannel(code / U16_MAX));
 
   for (let index = 0; index < source.length; index += 4) {
     const coverage = source[index + 3]!;
     if (coverage === U16_MAX) continue;
+    flattened ??= source.slice();
     const alpha = coverage / U16_MAX;
     for (let channel = 0; channel < 3; channel += 1) {
       flattened[index + channel] = coverage === 0 ? matte[channel]! : Math.round(U16_MAX * linearToSrgbChannel(
@@ -163,7 +166,7 @@ export function flattenU16AlphaForOpaqueMatte(
     flattened[index + 3] = U16_MAX;
   }
 
-  return flattened;
+  return flattened ?? source;
 }
 
 export interface DeepTiffBlobOptions {
@@ -171,13 +174,6 @@ export interface DeepTiffBlobOptions {
   metadata?: ExportMetadata;
   /** Authoring density in dots per inch (`Document.dpi`). */
   resolution?: number;
-}
-
-/** Local copy of `encode.ts`'s helper so this lazy module's runtime graph stays codec-only. */
-function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const buffer = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(buffer).set(bytes);
-  return buffer;
 }
 
 /**
@@ -208,5 +204,6 @@ export async function encodeDeepTiffToBlob(
   }
 
   const bytes = encodeTiff16(pixels, { colorProfile, metadata, resolution: options.resolution });
-  return new Blob([toArrayBuffer(bytes)], { type: 'image/tiff' });
+  // The encoder's own array goes straight in: no second full-file copy (as encoding.ts does for 8-bit).
+  return new Blob([bytes as BlobPart], { type: 'image/tiff' });
 }
