@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "01992f437f17ae2fdaf696035a075ebf3b9529c2",
-  "editorRevision": "01992f437f17ae2fdaf696035a075ebf3b9529c2",
+  "qualifiedBase": "d7829c4944b58ccfed4febc6870a03c9cc550b8b",
+  "editorRevision": "d7829c4944b58ccfed4febc6870a03c9cc550b8b",
   "files": [
     {
       "path": "index.html",
@@ -3251,8 +3251,8 @@
     },
     {
       "path": "src/engine/gl/rawTextureTileSnapshot.ts",
-      "sha256": "44ccc4d621ccff853a9d5466093bbf58a3f0b64010b4150be7caf2efa7a86dca",
-      "bytes": 64035
+      "sha256": "794e8dc3b7e70f1ac510dd7a8f752e25118d83ed54e4a20f963f2cf0341a54b1",
+      "bytes": 68670
     },
     {
       "path": "src/engine/gl/selectionRefinementPreview.ts",
