@@ -933,9 +933,11 @@ export function ExportDialog({
     // format without canvas pixels is still measured from the full snapshot, as before.
     const regionEstimated = regionMeasured && !isBrowserDisplayableExportFormat(exportFormat);
     // Where the bytes come from elsewhere the snapshot is only the picture, so it never reads the full-size photo again.
+    // 16-bit TIFF bytes are never measured from the 8-bit snapshot, so it is only the picture too, sized as for 8-bit TIFF.
     const captureMaxEdge = !estimateEligibility.eligible || (sampledDocument && (canEncodePixels || regionEstimated))
+      || (deepColor && maxSourceEdge > EXPORT_PREVIEW_DETAIL_THRESHOLD)
       ? EXPORT_PREVIEW_MAX_EDGE
-      : readsPixels ? Math.min(Math.max(64, maxSourceEdge), EXPORT_PREVIEW_DETAIL_THRESHOLD)
+      : readsPixels || deepColor ? Math.min(Math.max(64, maxSourceEdge), EXPORT_PREVIEW_DETAIL_THRESHOLD)
         : Math.max(64, maxSourceEdge);
     // Full-size pixels are read once per source and scope, whatever the format or size.
     const pixelsKey = previewSource;
