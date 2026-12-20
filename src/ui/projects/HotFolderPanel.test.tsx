@@ -7,7 +7,7 @@ import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automation/project/record/projectRecordHandle';
 import type { LibraryProject } from '@/lib/library/types';
 import type { PlatformFoldersSection } from '@/lib/platform/host/platformHost';
-import { PROJECT_DELIVERY_LEDGER_KEY } from '@/lib/library/projectDeliveryLedger';
+import { PROJECT_DELIVERY_LEDGER_KEY, readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { KEPT_FILES_KEY_PREFIX, savedFor } from './away/keptFiles';
 import { answerReshot, pendingReshots, replacePort, reshotKey, resetReshotsForTests } from './away/reshot';
 import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk';
@@ -438,5 +438,25 @@ describe('a watched folder\'s re-shot files and written files', () => {
       setItem.mockRestore();
     }
     expect(savedFor('p1', ['photo-0', 'photo-4'])).toHaveLength(2);
+  });
+
+  it('keeps a photo kept again during the batch off the delivery record, but remembers its file', () => {
+    fake.projects = [{
+      ...project,
+      documents: Array.from({ length: 2 }, (_, index) => ({
+        id: `photo-${index}`, title: `p-${index}.jpg`, width: 1000, height: 1000, layerCount: 1, thumbnail: null,
+        source: { kind: 'snapshot', tileDocumentId: `tile-${index}`, fidelity: 'editable' },
+        addedAt: 1_700_000_000_000 + index, revisionAtAdd: 1,
+      })),
+    }];
+    const port = deps();
+    const head1 = port.photoHead('photo-1');
+    expect(head1).not.toBeNull();
+    port.onWrittenBatch?.([
+      { path: 'p-0.jpg', documentId: 'photo-0', output: 'Done/p-0.png', head: 'an-earlier-head' },
+      { path: 'p-1.jpg', documentId: 'photo-1', output: 'Done/p-1.png', head: head1 ?? undefined },
+    ]);
+    expect(savedFor('p1', ['photo-0', 'photo-1'])).toHaveLength(2);
+    expect(Object.keys(readProjectDeliveryHeads('p1', project.createdAt)?.heads ?? {})).toEqual(['photo-1']);
   });
 });

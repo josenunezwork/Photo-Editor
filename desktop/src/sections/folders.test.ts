@@ -134,7 +134,7 @@ describe('entries', () => {
     expect(await listEntries(grant, 6, 3)).toHaveLength(3);
   });
 
-  it('excludes a named subfolder without walking it or counting it against maxFiles, keeping siblings', async () => {
+  it('lists an excluded subfolder as itself but never walks or counts what is inside it, keeping siblings', async () => {
     mkdirSync(nodePath.join(root, 'GIMPshop output', 'nested'), { recursive: true });
     mkdirSync(nodePath.join(root, 'GIMPshop output old'));
     for (let i = 0; i < 6; i += 1) writeFileSync(nodePath.join(root, `in-${i}.jpg`), 'i');
@@ -150,17 +150,21 @@ describe('entries', () => {
     try {
       const listed = await listEntries(grant, 3, 10, 'GIMPshop output');
       const paths = listed.map(entry => entry.path);
-      // 6 inputs + sibling folder + 1 file in sibling folder = 8 entries (below cap of 10).
-      expect(paths).toHaveLength(8);
+      // 6 inputs + the excluded folder itself + sibling folder + 1 file in it = 9 entries (below cap of 10).
+      expect(paths).toHaveLength(9);
+      expect(listed).toContainEqual(expect.objectContaining({ path: 'GIMPshop output', kind: 'folder' }));
       expect(paths).toContain('GIMPshop output old');
       expect(paths).toContain('GIMPshop output old/keep.jpg');
-      expect(paths.some(path => path === 'GIMPshop output' || path.startsWith('GIMPshop output/'))).toBe(false);
+      expect(paths.some(path => path.startsWith('GIMPshop output/'))).toBe(false);
       // The excluded subfolder itself is never passed to readdir.
       const readDirs = readdirSpy.mock.calls.map(args => String(args[0]));
       expect(readDirs.some(dir => dir.endsWith(`${nodePath.sep}GIMPshop output`))).toBe(false);
     } finally {
       readdirSpy.mockRestore();
     }
+    // Only the exact path is excluded: a nested folder of the same name, or one differing in case, is walked.
+    expect(await listEntries(grant, 3, 10, 'gimpshop output')).toHaveLength(10);
+    expect(await listEntries(grant, 3, 10, 'nested/GIMPshop output')).toHaveLength(10);
   });
 });
 
@@ -453,7 +457,10 @@ describe('the section through the IPC router', () => {
     mkdirSync(nodePath.join(root, 'GIMPshop output'));
     writeFileSync(nodePath.join(root, 'GIMPshop output', 'done.png'), 'd');
     expect(await call('folders.entries', { grantId, maxDepth: 2, maxFiles: 10, exclude: 'GIMPshop output' }))
-      .toEqual({ ok: true, value: [expect.objectContaining({ path: 'a.txt', kind: 'file' })] });
+      .toEqual({ ok: true, value: [
+        expect.objectContaining({ path: 'GIMPshop output', kind: 'folder' }),
+        expect.objectContaining({ path: 'a.txt', kind: 'file' }),
+      ] });
     expect(await call('folders.entries', { grantId, maxDepth: 2, maxFiles: 10, exclude: '../escape' }))
       .toEqual({ ok: false, code: 'bad-request' });
     expect(await call('folders.read', { grantId, path: 'a.txt' })).toMatchObject({ ok: true });

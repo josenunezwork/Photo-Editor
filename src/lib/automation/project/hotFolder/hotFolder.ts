@@ -113,6 +113,8 @@ export interface HotFolderWritten {
   readonly documentId: string;
   /** The written file's relative path. */
   readonly output: string;
+  /** The photo's head when its kept result was exported, so a batch listener can tell a photo kept again since. */
+  readonly head?: string;
 }
 
 export interface HotFolderDeps {
@@ -324,18 +326,6 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     return null;
   };
 
-  /**
-   * Verifies the output subfolder exists before reading a batch: `folders.entries` excludes it so its
-   * entries are neither walked nor counted, so a missing subfolder pauses here before any photo is read.
-   */
-  const ensureOutputFolder = async (): Promise<boolean> => {
-    const written = await folders.write({ grantId, path: ledgerPath, bytes: serializeHotFolderLedger(ledger), replace: true });
-    if (!running) return false;
-    if (written.ok) { dirty = false; return true; }
-    await pauseFor(written.code === 'not-found' || written.code === 'bad-request' ? 'no-output-folder' : reasonFor(written.code));
-    return false;
-  };
-
   const collectKeptNow = async () => {
     const written: HotFolderWritten[] = [];
     try {
@@ -354,7 +344,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (!running) return;
         if (!output) continue;
         record(key, { ...entry, state: 'done', output });
-        written.push({ path, documentId: entry.documentId, output });
+        written.push({ path, documentId: entry.documentId, output, head });
       }
     } finally {
       if (written.length > 0) {
@@ -370,6 +360,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   };
 
   const passBody = async () => {
+    // The output subfolder is listed as itself but never walked, so its files neither count against the cap nor cost reads.
     const listed = await folders.entries({ grantId, maxDepth: HOT_FOLDER_MAX_DEPTH, maxFiles: DESKTOP_MAX_FILES, exclude: sub });
     if (!running) return;
     if (!listed.ok) { await pauseFor(reasonFor(listed.code)); return; }
@@ -410,7 +401,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       asking.delete(entry.path);
       batch.push({ entry, answer });
     }
-    if (batch.length > 0 && !hasOutputFolder && !await ensureOutputFolder()) return;
+    if (batch.length > 0 && !hasOutputFolder) { await pauseFor('no-output-folder'); return; }
     for (const { entry, answer } of batch) {
       if (!running) break;
       const read = await folders.read({ grantId, path: entry.path });

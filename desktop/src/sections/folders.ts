@@ -107,8 +107,6 @@ export async function listEntries(
       for (const name of names) {
         const relative = folder === '' ? name : `${folder}/${name}`;
         if (!isSafeRelativePath(relative)) continue;
-        // Skip before lstat, entries.push and next.push so the excluded path and its subtree are neither walked nor counted.
-        if (exclude !== undefined && relative === exclude) continue;
         let stat;
         try {
           stat = await nodeFs.lstat(nodePath.join(root, ...relative.split('/')));
@@ -121,7 +119,9 @@ export async function listEntries(
         if (kind === null) continue;
         entries.push({ path: relative, kind, size: kind === 'file' ? stat.size : 0, modified: Math.max(0, Math.floor(stat.mtimeMs)) });
         if (entries.length >= maxFiles) return entries;
-        if (kind === 'folder') next.push(relative);
+        // The excluded path is listed as itself (so a caller can still see it exists) but never walked,
+        // so nothing inside it is read or counted.
+        if (kind === 'folder' && relative !== exclude) next.push(relative);
       }
     }
     level = next;

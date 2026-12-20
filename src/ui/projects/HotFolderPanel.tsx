@@ -159,7 +159,15 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     },
     onWrittenBatch(written) {
       const project = currentProject(projectId);
-      if (project) recordKeptFiles(project, written);
+      if (!project) return;
+      // The project is read once at the end of the batch: a photo kept again since its file was written keeps its
+      // file on the page but does not go on the delivery record at a head that file does not hold.
+      const byId = new Map(project.documents.map(ref => [ref.id, ref]));
+      const stale = new Set(written.filter((item) => {
+        const ref = byId.get(item.documentId);
+        return ref !== undefined && item.head !== undefined && headOf(ref) !== item.head;
+      }).map(item => item.documentId));
+      recordKeptFiles(stale.size === 0 ? project : { ...project, documents: project.documents.filter(ref => !stale.has(ref.id)) }, written);
     },
     async runLook(documentIds) {
       const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([

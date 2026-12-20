@@ -42,7 +42,8 @@ class FakeFolder {
   section: HotFolderDeps['folders'] = {
     entries: async ({ maxFiles, exclude }) => {
       if (this.gone) return fail('gone');
-      const excluded = (path: string) => exclude !== undefined && (path === exclude || path.startsWith(`${exclude}/`));
+      // Like the desktop shell: the excluded folder is listed as itself, its contents are not.
+      const excluded = (path: string) => exclude !== undefined && path.startsWith(`${exclude}/`);
       const entries: DesktopFolderEntry[] = [];
       for (const path of this.dirs) {
         if (excluded(path)) continue;
@@ -339,6 +340,22 @@ describe('hot folder', () => {
     await h.tick();
     expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'no-output-folder' });
     expect(h.added).toEqual([]);
+  });
+
+  it('an output folder named only in another case (or nested) is not the output folder: pauses, reads nothing', async () => {
+    const folder = new FakeFolder();
+    folder.dirs.clear();
+    folder.dirs.add(OUT.toLowerCase());
+    folder.dirs.add(`photos/${OUT}`);
+    folder.put(`${OUT.toLowerCase()}/done.png`, 'out');
+    folder.put('a.jpg', 'aaa');
+    const h = harness(folder);
+    await h.hot.start();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'no-output-folder' });
+    expect(h.added).toEqual([]);
+    expect(h.folder.reads).toEqual([]);
+    expect(h.folder.writes).toEqual([]);
   });
 
   it('crash between adding a photo and saving the ledger: the next start runs the Look on the photo already in the project', async () => {
@@ -649,8 +666,8 @@ describe('hot folder: written files', () => {
     await h.hot.collectKept();
     await h.hot.collectKept();
     expect(written).toEqual([
-      { path: 'a.jpg', documentId: 'doc1', output: `${OUT}/a.png` },
-      { path: 'b.jpg', documentId: 'doc2', output: `${OUT}/b.png` },
+      { path: 'a.jpg', documentId: 'doc1', output: `${OUT}/a.png`, head: 'kept' },
+      { path: 'b.jpg', documentId: 'doc2', output: `${OUT}/b.png`, head: 'kept' },
     ]);
     expect(h.hot.status()).toMatchObject({ kind: 'watching', done: 2 });
   });
@@ -675,9 +692,9 @@ describe('hot folder: written files', () => {
     await h.hot.collectKept();
     expect(single).toEqual([]);
     expect(batches).toEqual([[
-      { path: 'a.jpg', documentId: 'doc1', output: `${OUT}/a.png` },
-      { path: 'b.jpg', documentId: 'doc2', output: `${OUT}/b.png` },
-      { path: 'c.jpg', documentId: 'doc3', output: `${OUT}/c.png` },
+      { path: 'a.jpg', documentId: 'doc1', output: `${OUT}/a.png`, head: 'kept' },
+      { path: 'b.jpg', documentId: 'doc2', output: `${OUT}/b.png`, head: 'kept' },
+      { path: 'c.jpg', documentId: 'doc3', output: `${OUT}/c.png`, head: 'kept' },
     ]]);
     expect(h.hot.status()).toMatchObject({ kind: 'watching', done: 3 });
 
@@ -701,7 +718,7 @@ describe('hot folder: written files', () => {
     h2.heads.set('doc1', 'kept');
     h2.heads.set('doc2', 'kept');
     await h2.hot.collectKept();
-    expect(partialBatches).toEqual([[{ path: 'a.jpg', documentId: 'doc1', output: `${OUT}/a.png` }]]);
+    expect(partialBatches).toEqual([[{ path: 'a.jpg', documentId: 'doc1', output: `${OUT}/a.png`, head: 'kept' }]]);
   });
 
   it('a collect asked for while another is running runs after it instead of being dropped', async () => {
