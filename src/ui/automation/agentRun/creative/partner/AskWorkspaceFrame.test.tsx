@@ -77,6 +77,7 @@ describe('AskWorkspaceFrame', () => {
       const section = document.querySelector('[data-ask-experience="true"]');
       expect(section?.getAttribute('data-ask-presentation')).toBe(presentation);
       expect(section?.hasAttribute('hidden'), presentation).toBe(hidden);
+      expect(section?.getAttribute('data-ask-open'), presentation).toBe(hidden ? null : 'true');
       // Same node throughout: a reparent would take the unsent words with it.
       expect(screen.getByRole('textbox', { hidden: true })).toBe(composer);
       expect((composer as HTMLTextAreaElement).value).toBe('unsent words');

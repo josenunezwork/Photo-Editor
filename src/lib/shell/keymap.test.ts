@@ -806,9 +806,11 @@ describe('isEditableTarget', () => {
       } as KeyboardEvent), boundary).toBe(true);
     }
 
+    // Even when `data-ask-document-shortcuts` is omitted (draft showing, engine task, set review, draft bar),
+    // unmodified ? and F1 still open Keyboard Shortcuts while document chords stay blocked.
     const plainHost = new StubHTMLElement();
-    const jobsButton = new StubHTMLElement();
-    jobsButton.closestResolver = (selector) => (
+    const askDraftControl = new StubHTMLElement();
+    askDraftControl.closestResolver = (selector) => (
       selector.includes('data-automation-workspace-host') ? plainHost : null
     );
     expect(shouldIgnoreGlobalEditorKeymapEvent({
@@ -817,7 +819,37 @@ describe('isEditableTarget', () => {
       metaKey: false,
       ctrlKey: false,
       altKey: false,
-      target: jobsButton as unknown as EventTarget,
+      target: askDraftControl as unknown as EventTarget,
+    } as KeyboardEvent)).toBe(false);
+    expect(shouldIgnoreGlobalEditorKeymapEvent({
+      key: 'F1',
+      shiftKey: false,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      target: askDraftControl as unknown as EventTarget,
+    } as KeyboardEvent)).toBe(false);
+    expect(shouldIgnoreGlobalEditorKeymapEvent({
+      key: 'z',
+      shiftKey: false,
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      target: askDraftControl as unknown as EventTarget,
+    } as KeyboardEvent)).toBe(true);
+
+    // Creative Studio still blocks ? and F1.
+    const studioButton = new StubHTMLElement();
+    studioButton.closestResolver = (selector) => (
+      selector.includes('data-creative-studio-root') ? studioButton : null
+    );
+    expect(shouldIgnoreGlobalEditorKeymapEvent({
+      key: '?',
+      shiftKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      target: studioButton as unknown as EventTarget,
     } as KeyboardEvent)).toBe(true);
   });
 

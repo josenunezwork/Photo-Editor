@@ -66,11 +66,14 @@ function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
 
   // An inner automation surface owns its keys even when it is displayed inside Ask.
   const host = target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}]`);
-  if (!host?.hasAttribute('data-ask-document-shortcuts')
+  if (!host
     || target.closest(`[${CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE}]`)
     || isEditableTarget(target) || target.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR + ', [role="textbox"]')) return false;
 
+  // Read-only shortcut help (? / F1) stays reachable across Ask states (drafts, set review, engine tasks);
+  // document-mutating chords below still require `data-ask-document-shortcuts`.
   if (helpShortcut) return true;
+  if (!host.hasAttribute('data-ask-document-shortcuts')) return false;
 
   // A selection in an Ask reply still has the browser's text selection shortcuts.
   const key = event.key.toLowerCase();

@@ -138,7 +138,37 @@ export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: stri
   { action: 'Clear flag', shortcut: 'U' },
   { action: 'Undo last mark', shortcut: SHORTCUTS.undo },
   { action: 'Toggle 100% zoom', shortcut: 'Z' },
-  { action: 'Compare photos side by side (desktop)', shortcut: 'C' },
-  { action: 'Lock 100% zoom while browsing (desktop)', shortcut: 'L' },
+  { action: 'Compare photos side by side', shortcut: 'C' },
+  { action: 'Lock 100% zoom while browsing', shortcut: 'L' },
+  { action: 'Keyboard shortcuts', shortcut: '?' },
   { action: 'Close cull mode', shortcut: 'Esc' },
 ];
+
+const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
+  '← →': 'Browse comparison photos',
+  Space: 'Next comparison photo',
+  '1–5': 'Rate focused photo',
+  P: 'Pick focused photo',
+  X: 'Reject focused photo',
+  C: 'Exit compare',
+};
+
+const DESKTOP_ONLY_SHORTCUTS = new Set(['C', 'L']);
+
+/**
+ * Shortcut legend rows for Cull Mode's in-overlay `?` popover, derived from
+ * {@link CULL_SHORTCUT_HINTS} so both legends stay in sync.
+ */
+export function cullShortcutRows(
+  comparison: boolean,
+  desktop = true,
+): ReadonlyArray<{ readonly action: string; readonly shortcut: string }> {
+  const rows = !comparison && !desktop
+    ? CULL_SHORTCUT_HINTS.filter((hint) => !DESKTOP_ONLY_SHORTCUTS.has(hint.shortcut))
+    : CULL_SHORTCUT_HINTS;
+  if (!comparison) return rows;
+  return rows.map((hint) => ({
+    shortcut: hint.shortcut,
+    action: COMPARE_ACTION_OVERRIDES[hint.shortcut] ?? hint.action,
+  }));
+}

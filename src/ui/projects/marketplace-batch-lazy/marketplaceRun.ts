@@ -7,7 +7,14 @@ import { MARKETPLACE_REPORT_SCHEMA, summarizeReportImages, validateMarketplaceRe
 import { summarizeSet, type SetSummaryItem } from '@/lib/marketplace/setSummary';
 import { canonicalPresetHash, canonicalPresetJson, SHADOW_PRESETS, type ShadowPresetId } from '@/lib/marketplace/shadowPresets';
 import { measureSourceSubject } from '@/lib/marketplace/subject';
-import { COPY } from './marketplaceBatchCopy';
+import {
+  COPY,
+  MARKETPLACE_EMPTY_MATTE_PREFIX,
+  classifyMarketplaceImageError,
+  type MarketplaceImageErrorCode,
+} from './marketplaceBatchCopy';
+
+export { classifyMarketplaceImageError, type MarketplaceImageErrorCode };
 
 export const MAX_LOCAL_PIXELS = 40_000_000;
 export type MarketplaceInputOrigin = 'file' | 'folder' | 'project' | 'document';
@@ -108,7 +115,7 @@ export async function runMarketplaceBatchInBrowser(items: readonly MarketplaceIn
           sourceRgba = flattenOverWhite(pixels.rgba); segmentation = item.keepBackground ? null : { route: 'alpha-input', status: 'ok', reason: null };
         }
         const size = { width, height }, bbox = alphaExtent(alpha, size);
-        if (!bbox) throw new Error('empty-matte: the cutout found no product pixels (alpha >= 0.5)');
+        if (!bbox) throw new Error(`${MARKETPLACE_EMPTY_MATTE_PREFIX} the cutout found no product pixels (alpha >= 0.5)`);
         const measured = measureSourceSubject(alpha, size, 1, { status: segmentation?.status ?? 'ok', reason: segmentation?.reason ?? null }, sourceRgba);
         const subject = segmentation?.route === 'alpha-input' ? { ...measured, borderContact: null } : measured;
         const outputs: MarketplaceReportOutput[] = [], pendingFiles = new Map<string, Blob>(), pendingSet: { id: string; item: SetSummaryItem }[] = [];

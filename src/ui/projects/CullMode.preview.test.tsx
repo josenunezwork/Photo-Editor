@@ -485,8 +485,8 @@ describe('automatic linked-photo previews', () => {
     const legend = document.querySelector<HTMLElement>('[data-cull-key-legend]');
     expect(legend).not.toBeNull();
     expect(legend?.closest('header')).toBeNull();
-    expect(legend?.textContent).toContain('Compare side by side');
-    expect(legend?.textContent).toContain('Lock zoom while browsing');
+    expect(legend?.textContent).toContain('Compare photos side by side');
+    expect(legend?.textContent).toContain('Lock 100% zoom while browsing');
   });
 
   it('decodes fitted and 100% zoom previews for desktop folder-linked photos in Cull', async () => {
