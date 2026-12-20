@@ -164,12 +164,11 @@ describe('Review resolution on desktop folder-linked photos (fresh read-time las
     const source = s.sources[0]!;
     const pixelDigest = await sha256Bytes(source.rgba);
     const byteLength = source.originalByteLength ?? source.rgba.byteLength;
-    const runRead = { ...source, revision: `file:1000:${byteLength}` };
     const reviewRead = { ...source, revision: `file:2000:${byteLength}` };
 
-    // Run fails subject cutout so photo 0 lands in Need a check.
+    // Run fails subject cutout so photo 0 lands in Need a check with a point-cutout failure receipt.
     s.publication.readSource.mockResolvedValueOnce({
-      ...runRead,
+      ...source,
       evidence: {
         width: source.width,
         height: source.height,
@@ -181,8 +180,9 @@ describe('Review resolution on desktop folder-linked photos (fresh read-time las
 
     const item = (await s.database.listItems('method-job')).items[0]!;
     expect(item).toMatchObject({ status: 'skipped', needsCheck: true });
+    expect(item.methodFailureJson).toBeTruthy();
 
-    // Review reads the same unchanged folder file later, so File.lastModified is now 2000 instead of 1000.
+    // Review reads the same unchanged folder file later, so File.lastModified is now 2000 instead of the run's 1234.
     const review = await preparePointCutoutInReview({
       database: s.database,
       jobId: 'method-job',
