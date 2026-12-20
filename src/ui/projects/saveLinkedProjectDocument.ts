@@ -75,6 +75,7 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
     if (!thumbnail || !current()) throw new Error(COPY.firstSaveChanged);
     const saved = await actions.captureLibrarySnapshot('editable', { ...request, ownedFresh: true });
     let committed = false;
+    let quota: StorageFullError | null = null;
     try {
       if (!current()) throw new Error(COPY.firstSaveChanged);
       const ref: LibraryDocumentRef = {
@@ -101,11 +102,14 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
         useEditorStore.getState().releaseDocumentTransition(token);
       }
     } catch (error) {
-      throw (error instanceof StorageFullError
+      quota = error instanceof StorageFullError
         ? error
-        : storageFullErrorFor(error, STORAGE_FULL_OPERATION.savePhoto, saved.estimatedBytes)) ?? error;
+        : storageFullErrorFor(error, STORAGE_FULL_OPERATION.savePhoto, saved.estimatedBytes);
+      throw quota ?? error;
     } finally {
-      if (!committed) await discardFreshProjectDocumentSnapshotV1(saved);
+      if (!committed) await discardFreshProjectDocumentSnapshotV1(saved).catch((cleanupError: unknown) => {
+        if (!quota) throw cleanupError;
+      });
     }
   } catch (error) {
     actions.showToast(projectLinkedFailureMessage(error, COPY.firstSaveFailed), 'error');
