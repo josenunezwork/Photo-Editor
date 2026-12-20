@@ -5,7 +5,8 @@ type Bounds = { readonly x: number; readonly y: number; readonly w: number; read
 
 /** Actions follow the draft's ink rather than the placeholder or last committed caption. */
 export function inlineTextDraftBounds(text: TextContent, fallback: Bounds): Bounds {
-  const ink = measureTextInkBounds(text);
+  const measured = measureTextInkBounds(text);
+  const ink = measured && measured.right > measured.left && measured.bottom > measured.top ? measured : null;
   const x = text.boxWidth ? text.x : ink?.left ?? fallback.x;
   const y = text.boxWidth ? text.y : ink?.top ?? fallback.y;
   return {

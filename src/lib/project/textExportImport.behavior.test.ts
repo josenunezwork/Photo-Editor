@@ -61,22 +61,34 @@ describe('text export and import defects', () => {
   // regex rejects any CSS stack with a named secondary fallback. Every built-in Font Browser choice
   // in FALLBACK_FONT_CATALOG ('Arial, Helvetica, sans-serif', '"Times New Roman", Times, serif',
   // '"Courier New", Courier, monospace') therefore returns null and is silently rasterized on PSD export.
-  it.fails('exportPhotoshopPointText exports editable PSD text for built-in Font Browser stacks of Arial, Times New Roman, and Courier New', () => {
+  it('exportPhotoshopPointText exports editable PSD text for built-in Font Browser stacks of Arial, Times New Roman, and Courier New', () => {
     stubPointTextMetricsCanvas();
-    const builtInIds = ['fallback:arial', 'fallback:times', 'fallback:courier-new'];
+    const expectedFaces: Record<string, string> = {
+      'fallback:arial': 'ArialMT',
+      'fallback:times': 'TimesNewRomanPSMT',
+      'fallback:courier-new': 'CourierNewPSMT',
+    };
 
-    for (const id of builtInIds) {
+    for (const [id, expectedFace] of Object.entries(expectedFaces)) {
       const entry = FALLBACK_FONT_CATALOG.find((item) => item.id === id);
       expect(entry).toBeDefined();
       const exported = exportPhotoshopPointText(makePlainPointTextLayer(entry!.value));
       expect(exported).not.toBeNull();
+      expect(exported?.style?.font?.name).toBe(expectedFace);
+    }
+
+    // Stacks whose primary family is unsupported must still stay raster even when a fallback is supported.
+    for (const id of ['fallback:helvetica-neue', 'fallback:georgia', 'fallback:trebuchet']) {
+      const entry = FALLBACK_FONT_CATALOG.find((item) => item.id === id);
+      expect(entry).toBeDefined();
+      expect(exportPhotoshopPointText(makePlainPointTextLayer(entry!.value))).toBeNull();
     }
   });
 
   // Defect: src/lib/project/gimpshop.ts:1268-1279 (parseTextContent)
   // parseTextContent checks finiteness/bounds for boxWidth, boxHeight, fontWeight, and fontStretch,
   // but accepts fontSize: 0 / -20 / NaN, lineHeight: 0 / -2, letterSpacing: NaN, and x / y: NaN.
-  it.fails('parseTextContent rejects or defaults zero, negative, and non-finite fontSize, lineHeight, letterSpacing, x, and y', () => {
+  it('parseTextContent rejects or defaults zero, negative, and non-finite fontSize, lineHeight, letterSpacing, x, and y', () => {
     const parsed = parseTextContent({
       content: 'Corrupted',
       fontSize: 0,
@@ -92,6 +104,27 @@ describe('text export and import defects', () => {
     expect(Number.isFinite(parsed!.letterSpacing)).toBe(true);
     expect(Number.isFinite(parsed!.x)).toBe(true);
     expect(Number.isFinite(parsed!.y)).toBe(true);
+
+    // Negative and non-finite fontSize/lineHeight fall back to defaults; valid negative tracking/coordinates survive.
+    const edge = parseTextContent({
+      content: 'Edge',
+      fontSize: -20,
+      lineHeight: Number.POSITIVE_INFINITY,
+      letterSpacing: -1.5,
+      x: -40,
+      y: -12,
+    });
+    expect(edge).toMatchObject({
+      fontSize: 48,
+      lineHeight: 1.25,
+      letterSpacing: -1.5,
+      x: -40,
+      y: -12,
+    });
+    expect(parseTextContent({ content: 'NaNSize', fontSize: Number.NaN, lineHeight: 0 })).toMatchObject({
+      fontSize: 48,
+      lineHeight: 1.25,
+    });
   });
 });
 

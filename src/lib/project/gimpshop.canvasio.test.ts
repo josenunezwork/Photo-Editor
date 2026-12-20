@@ -58,10 +58,7 @@ describe('.gimpshop and .gimpshoproj round-trip edge cases', () => {
     }
   });
 
-  it.fails('parseGimpshopProject rejects a raster layer whose manifest omits rasterAsset (null)', async () => {
-    // Defect: src/lib/project/gimpshop.ts:1141-1155 checks `layer.hasMask && !layer.maskAsset`
-    // but never checks `layer.type === 'raster' && !layer.rasterAsset`, letting a damaged raster
-    // layer pass manifest validation with no pixel asset.
+  it('parseGimpshopProject rejects a raster layer whose manifest omits rasterAsset (null)', async () => {
     const layer = createRasterLayer({ id: 'layer-1', name: 'Photo', width: 4, height: 4 });
     const doc = createDocument({ id: 'doc-1', name: 'Damaged', width: 4, height: 4, layers: [layer] });
     const archive = await createGimpshopArchive({
@@ -76,7 +73,7 @@ describe('.gimpshop and .gimpshoproj round-trip edge cases', () => {
       layers: parsed.manifest.layers.map((entry) => ({ ...entry, rasterAsset: null })),
     };
     const damagedZip = zipSync({ 'manifest.json': strToU8(JSON.stringify(damagedManifest)) });
-    await expect(parseGimpshopProject(archiveFile(damagedZip))).rejects.toThrow();
+    await expect(parseGimpshopProject(archiveFile(damagedZip))).rejects.toThrow(/missing its raster asset/i);
   });
 
   it('round-trips a zero-layer empty document and re-saves identically', async () => {
