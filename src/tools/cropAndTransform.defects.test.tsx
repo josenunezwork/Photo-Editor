@@ -294,7 +294,7 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: Free Transform body drag moves an unlinked mask with the layer instead of compensating maskProperties.offset (useCanvasInteraction.ts:5930-5940)',
     () => {
       const { canvas, layer } = mountCanvas({

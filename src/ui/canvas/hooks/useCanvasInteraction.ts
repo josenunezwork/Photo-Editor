@@ -6131,7 +6131,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const start = draft.startCorners!;
         const delta = Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x)
           - Math.atan2(start[1].y - start[0].y, start[1].x - start[0].x);
-        return { ...layer, quad: { corners }, rotation: draft.mode === 'rotate' ? draft.startRotation + delta : layer.rotation };
+        const maskProperties = draft.mode === 'quad-move' && layer.hasMask && layer.maskLinked === false
+          ? {
+              ...layer.maskProperties,
+              offset: {
+                x: (layer.maskProperties?.offset?.x ?? 0) - (corners[0].x - start[0].x),
+                y: (layer.maskProperties?.offset?.y ?? 0) - (corners[0].y - start[0].y),
+              },
+            }
+          : layer.maskProperties;
+        return {
+          ...layer,
+          quad: { corners },
+          rotation: draft.mode === 'rotate' ? draft.startRotation + delta : layer.rotation,
+          ...(maskProperties !== layer.maskProperties ? { maskProperties } : {}),
+        };
       },
     ),
     [],
