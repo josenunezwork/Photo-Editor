@@ -69,8 +69,7 @@ describe('typed commands on large sets (100+ photos)', () => {
     });
   });
 
-  // Defect: setFollowUpResolver.ts:175,188,197 cap clarification replies and first/last counts at \d{1,2} (1..99).
-  it.fails('resolves clarification replies and range counts above 99 on a 120-photo set', () => {
+  it('resolves clarification replies and range counts above 99 on a 120-photo set', () => {
     const clarifying: SetFollowUpConversationState = {
       lastFocusedOrdinals: [],
       pendingClarification: {

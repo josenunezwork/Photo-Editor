@@ -174,8 +174,8 @@ function parsePureOrdinalReply(text: string, maxOrdinal: number): {
     const n = WORD_ORDINALS[trimmed]!;
     return n > maxOrdinal ? { ordinals: [], outOfRange: n } : { ordinals: [n] };
   }
-  if (/^(?:#?\d{1,2}(?:st|nd|rd|th)?)(?:\s*(?:,|and|&)\s*#?\d{1,2}(?:st|nd|rd|th)?)*$/iu.test(trimmed)) {
-    const matches = [...trimmed.matchAll(/#?(\d{1,2})(?:st|nd|rd|th)?/giu)].map(m => Number(m[1]));
+  if (/^(?:#?\d{1,4}(?:st|nd|rd|th)?)(?:\s*(?:,|and|&)\s*#?\d{1,4}(?:st|nd|rd|th)?)*$/iu.test(trimmed)) {
+    const matches = [...trimmed.matchAll(/#?(\d{1,4})(?:st|nd|rd|th)?/giu)].map(m => Number(m[1]));
     if (matches.length === 0) return null;
     const bad = matches.find(n => n < 1 || n > maxOrdinal);
     if (bad !== undefined) return { ordinals: [], outOfRange: bad };
@@ -190,7 +190,7 @@ function extractExplicitOrdinals(targetPhrase: string, maxOrdinal: number): {
 } | null {
   const lower = targetPhrase.toLowerCase().trim();
 
-  const firstCount = /^(?:the\s+)?first\s+(two|three|four|five|\d{1,2})(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.exec(lower);
+  const firstCount = /^(?:the\s+)?first\s+(two|three|four|five|\d{1,4})(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.exec(lower);
   if (firstCount) {
     const count = CARDINAL_COUNTS[firstCount[1]!] ?? Number(firstCount[1]);
     if (Number.isInteger(count) && count >= 1) {
@@ -199,7 +199,7 @@ function extractExplicitOrdinals(targetPhrase: string, maxOrdinal: number): {
     }
   }
 
-  const lastCount = /^(?:the\s+)?last\s+(two|three|four|five|\d{1,2})(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.exec(lower);
+  const lastCount = /^(?:the\s+)?last\s+(two|three|four|five|\d{1,4})(?:\s+(?:ones?|photos?|tiles?|images?))?$/iu.exec(lower);
   if (lastCount) {
     const count = CARDINAL_COUNTS[lastCount[1]!] ?? Number(lastCount[1]);
     if (Number.isInteger(count) && count >= 1) {
