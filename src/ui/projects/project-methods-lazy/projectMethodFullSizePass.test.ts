@@ -11,6 +11,7 @@ vi.mock('@/lib/automation/project/jobs/projectMethodCandidate', () => ({
 }));
 
 const { FULL_SIZE_PASS_WAIT_MS, createFullSizePassPorts, fullSizePassConcurrency, fullSizePassState, startFullSizePass, subscribeFullSizePass } = await import('./projectMethodFullSizePass');
+const { projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } = await import('./projectMethodKeepPool');
 type Ports = import('./projectMethodFullSizePass').FullSizePassPorts;
 
 let nextJob = 0;
@@ -370,13 +371,65 @@ describe('createFullSizePassPorts', () => {
 });
 
 describe('memory-bounded concurrency for the full-size pass', () => {
-  it('sizes up to 3 workers for <=12 MP photos and caps to 1 for >12 MP photos', () => {
-    const smallTargets = Array.from({ length: 10 }, () => ({ sourceJson: JSON.stringify({ width: 2000, height: 2000 }) }));
-    const largeTargets = Array.from({ length: 10 }, () => ({ sourceJson: JSON.stringify({ width: 6000, height: 4000 }) }));
+  it('sizes up to 3 workers for <=12 MP photos and allows 2 workers for 12-24 MP when the memory budget fits', () => {
+    const GiB = 1024 ** 3;
+    const MiB = 1024 ** 2;
+    const targetsOf = (width: number, height: number, length = 10) =>
+      Array.from({ length }, () => ({ sourceJson: JSON.stringify({ width, height }) }));
+    const smallTargets = targetsOf(2000, 2000);
+    const exact12MpTargets = targetsOf(4000, 3000);
+    const phone12MpTargets = targetsOf(4032, 3024); // 12.19 MP
+    const large24MpTargets = targetsOf(6000, 4000); // 24.00 MP
+    const phone24MpTargets = targetsOf(5712, 4284); // 24.47 MP
+    const huge30MpTargets = targetsOf(6720, 4480); // 30.11 MP
+    const chromeHeadroom = { hardwareConcurrency: 16, deviceMemory: 16, heapLimit: 4 * GiB, heapUsed: 512 * MiB };
+
+    // <= 12 MP stays identical to the existing 3-worker memory-bounded behavior.
     expect(fullSizePassConcurrency(smallTargets, 10, { hardwareConcurrency: 8, deviceMemory: 8 })).toBe(3);
     expect(fullSizePassConcurrency(smallTargets, 10, { hardwareConcurrency: 4, deviceMemory: 8 })).toBe(2);
     expect(fullSizePassConcurrency(smallTargets, 1, { hardwareConcurrency: 8, deviceMemory: 8 })).toBe(1);
-    expect(fullSizePassConcurrency(largeTargets, 10, { hardwareConcurrency: 16, deviceMemory: 16 })).toBe(1);
+    expect(fullSizePassConcurrency(exact12MpTargets, 10, chromeHeadroom)).toBe(3);
+    expect(fullSizePassConcurrency(exact12MpTargets, 10, { hardwareConcurrency: 8, deviceMemory: 8 })).toBe(2);
+
+    // 12-24 MP uses the memory cap up to 2 workers when budget and cores allow.
+    expect(fullSizePassConcurrency(phone12MpTargets, 10, { hardwareConcurrency: 8, deviceMemory: 8 })).toBe(2);
+    expect(fullSizePassConcurrency(phone12MpTargets, 10, chromeHeadroom)).toBe(2);
+    expect(fullSizePassConcurrency(large24MpTargets, 10, chromeHeadroom)).toBe(2);
+    expect(fullSizePassConcurrency(phone24MpTargets, 10, chromeHeadroom)).toBe(2);
+
+    // Tight memory, missing heap headroom at 24 MP, low core count, or >25.4 MP still serializes to 1.
+    expect(fullSizePassConcurrency(large24MpTargets, 10, { hardwareConcurrency: 16, deviceMemory: 16 })).toBe(1);
+    expect(fullSizePassConcurrency(large24MpTargets, 10, { ...chromeHeadroom, heapUsed: 2.5 * GiB })).toBe(1);
+    expect(fullSizePassConcurrency(phone12MpTargets, 10, { hardwareConcurrency: 8 })).toBe(1);
+    expect(fullSizePassConcurrency(phone12MpTargets, 10, { hardwareConcurrency: 8, deviceMemory: 2 })).toBe(1);
+    expect(fullSizePassConcurrency(phone12MpTargets, 10, { hardwareConcurrency: 2, deviceMemory: 8 })).toBe(1);
+    expect(fullSizePassConcurrency(huge30MpTargets, 10, chromeHeadroom)).toBe(1);
+
+    // Mixed batches size from the largest target: one 12.19 MP photo allows 2 workers; one 30 MP photo serializes to 1.
+    expect(fullSizePassConcurrency([...targetsOf(2000, 2000, 9), ...targetsOf(4032, 3024, 1)], 10, { hardwareConcurrency: 8, deviceMemory: 8 })).toBe(2);
+    expect(fullSizePassConcurrency([...targetsOf(2000, 2000, 9), ...targetsOf(6720, 4480, 1)], 10, chromeHeadroom)).toBe(1);
+  });
+
+  it('never admits more than one worker unless every worker fits the pool budget at the largest photo', () => {
+    const GiB = 1024 ** 3;
+    const MiB = 1024 ** 2;
+    const capacities = [
+      { hardwareConcurrency: 16, deviceMemory: 16, heapLimit: 4 * GiB, heapUsed: 512 * MiB },
+      { hardwareConcurrency: 8, deviceMemory: 8, heapLimit: 4 * GiB, heapUsed: 1 * GiB },
+      { hardwareConcurrency: 8, deviceMemory: 8 },
+      { hardwareConcurrency: 8, deviceMemory: 4 },
+      { hardwareConcurrency: 8 },
+    ];
+    for (const capacity of capacities) {
+      const { budget } = projectMethodKeepPoolLimits(10, capacity);
+      for (let megapixels = 1; megapixels <= 40; megapixels += 0.25) {
+        const side = Math.round(Math.sqrt(megapixels * 1_000_000));
+        const targets = Array.from({ length: 10 }, () => ({ sourceJson: JSON.stringify({ width: side, height: side }) }));
+        const workers = fullSizePassConcurrency(targets, 10, capacity);
+        if (workers > 1) expect(workers * projectMethodKeepWorkingBytes(side * side)).toBeLessThanOrEqual(budget);
+        if (side * side > 12_000_000) expect(workers).toBeLessThanOrEqual(2);
+      }
+    }
   });
 
   it('materializes up to concurrency drafts in parallel while committing recordPassed in strict ordinal order', async () => {
