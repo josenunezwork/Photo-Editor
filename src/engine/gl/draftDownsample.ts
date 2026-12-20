@@ -2,6 +2,7 @@ import { Framebuffer } from './framebuffer';
 import { Program } from './program';
 import type { FullscreenQuad } from './quad';
 import type { Texture } from './texture';
+import { fullscreenVertexShader } from '../shaders/common';
 
 /** The part of a texture to read, in texels counted from the top row, as the draft window gives it. */
 export interface DraftSourceRect {
@@ -101,10 +102,11 @@ export class DraftDownsampler {
     this.program = new Program(gl, VERTEX, FRAGMENT, 'draft-downsample');
   }
 
-  draw(source: Texture, target: Texture, coverage: boolean, rect: DraftSourceRect = { x: 0, y: 0, width: source.width, height: source.height }): void {
+  /** `narrow: false` keeps a plain area mean near 1:1 too, for destructive resamples that are not a screen view. */
+  draw(source: Texture, target: Texture, coverage: boolean, rect: DraftSourceRect = { x: 0, y: 0, width: source.width, height: source.height }, narrow = true): void {
     const [footX, footY] = draftFootprint(rect, target);
     if (Math.max(footX, footY) <= MAX_SINGLE_PASS_FOOTPRINT) {
-      this.pass(source, target, coverage, rect, true);
+      this.pass(source, target, coverage, rect, narrow);
       return;
     }
     // Far zoomed out: average 4:1 first (no narrowing, so it is an exact area mean) and finish from that.
@@ -119,7 +121,7 @@ export class DraftDownsampler {
     });
     try {
       this.pass(source, step.texture, coverage, rect, false);
-      this.draw(step.texture, target, coverage);
+      this.draw(step.texture, target, coverage, undefined, narrow);
     } finally {
       step.destroy();
     }
@@ -136,6 +138,89 @@ export class DraftDownsampler {
       this.program.setUniform('u_target', [target.width, target.height]);
       this.program.setUniform('u_coverage', { kind: 'int', value: coverage ? 1 : 0 });
       this.program.setUniform('u_narrow', { kind: 'int', value: narrow ? 1 : 0 });
+      this.quad.drawFullscreen(this.program);
+    } finally {
+      framebuffer.destroy();
+    }
+  }
+
+  destroy(): void {
+    this.program.destroy();
+  }
+}
+
+/**
+ * One bilinear sample per pixel, as the old copy took, except where a neighbour is not opaque: there the four texels
+ * are weighted by their coverage, so a clear neighbour's hidden colour adds no dark rim. Where all four are opaque
+ * the hardware sample is returned untouched, so an opaque image gives exactly the old bytes. `u_whole` reads the
+ * whole texture by `vUv` (the readback grid); otherwise `u_rect` is the source rectangle in texels from the top
+ * row, and pixels whose centre falls outside the texture are clear (the resample grid). The source must be bound
+ * with LINEAR filtering by the caller.
+ */
+const COVERAGE_TAP_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D u_source;
+uniform vec4 u_rect;
+uniform int u_whole;
+out vec4 outColor;
+vec4 texelAt(ivec2 at, ivec2 last) {
+  vec4 texel = texelFetch(u_source, clamp(at, ivec2(0), last), 0);
+  float alpha = clamp(texel.a, 0.0, 1.0);
+  return vec4(texel.rgb * alpha, alpha);
+}
+void main() {
+  vec2 size = vec2(textureSize(u_source, 0));
+  vec2 uv;
+  if (u_whole == 1) {
+    uv = vec2(vUv.x, 1.0 - vUv.y);
+  } else {
+    vec2 targetPx = vec2(vUv.x * u_rect.z, (1.0 - vUv.y) * u_rect.w);
+    vec2 sourcePx = u_rect.xy + targetPx;
+    if (sourcePx.x < 0.0 || sourcePx.y < 0.0 || sourcePx.x >= size.x || sourcePx.y >= size.y) {
+      outColor = vec4(0.0);
+      return;
+    }
+    uv = vec2(sourcePx.x / size.x, 1.0 - sourcePx.y / size.y);
+  }
+  vec4 hardware = texture(u_source, uv);
+  vec2 corner = uv * size - 0.5;
+  ivec2 low = ivec2(floor(corner));
+  vec2 f = corner - floor(corner);
+  ivec2 last = ivec2(size) - 1;
+  vec4 t00 = texelAt(low, last);
+  vec4 t10 = texelAt(low + ivec2(1, 0), last);
+  vec4 t01 = texelAt(low + ivec2(0, 1), last);
+  vec4 t11 = texelAt(low + ivec2(1, 1), last);
+  if (min(min(t00.a, t10.a), min(t01.a, t11.a)) >= 1.0) {
+    outColor = hardware;
+    return;
+  }
+  vec4 sum = mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+  // A fully clear spot keeps the colour beneath it, as the one-sample copy did, for tools that bring it back.
+  outColor = sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a) : vec4(hardware.rgb, 0.0);
+}`;
+
+/** Draws {@link COVERAGE_TAP_FRAGMENT} into `target`; the caller owns filter, scissor and blend state. */
+export class CoverageTap {
+  private readonly program: Program;
+
+  constructor(private readonly gl: WebGL2RenderingContext, private readonly quad: FullscreenQuad) {
+    this.program = new Program(gl, fullscreenVertexShader, COVERAGE_TAP_FRAGMENT, 'coverage-tap');
+  }
+
+  /** `rect` null reads the whole texture on the readback grid. */
+  draw(source: Texture, target: Texture, rect: DraftSourceRect | null): void {
+    const framebuffer = new Framebuffer(this.gl, target, false);
+    try {
+      framebuffer.bind();
+      this.program.use();
+      source.bind(0);
+      this.program.setUniform('u_source', { kind: 'sampler2D', value: 0 });
+      this.program.setUniform('u_rect', rect ? [rect.x, rect.y, rect.width, rect.height] : [0, 0, source.width, source.height]);
+      this.program.setUniform('u_whole', { kind: 'int', value: rect ? 0 : 1 });
       this.quad.drawFullscreen(this.program);
     } finally {
       framebuffer.destroy();

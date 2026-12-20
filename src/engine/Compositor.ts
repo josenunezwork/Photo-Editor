@@ -68,7 +68,7 @@ import {
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
-import { DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
+import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
   DISPLAY_PYRAMID_MIN_EDGE,
@@ -326,6 +326,7 @@ export class Compositor {
   private readonly replaceImageProgram: Program;
   private readonly resampleProgram: Program;
   private draftDownsampler: DraftDownsampler | null = null;
+  private coverageTap: CoverageTap | null = null;
   private displayPyramid: DisplayPyramid | null = null;
   private readonly ops: OpExecutor;
   private static readonly PREFIX_COMPOSITE_MAX_PIXELS = 24_000_000;
@@ -3255,6 +3256,8 @@ export class Compositor {
     this.resampleProgram.destroy();
     this.draftDownsampler?.destroy();
     this.draftDownsampler = null;
+    this.coverageTap?.destroy();
+    this.coverageTap = null;
     this.displayPyramid?.dispose();
     this.displayPyramid = null;
     this.ops.dispose();
@@ -6397,20 +6400,30 @@ export class Compositor {
       filter: this.gl.LINEAR,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    rendered.bind();
-    this.resampleProgram.use();
-    source.setFilter(this.gl.LINEAR);
-    source.bind(0);
-    this.resampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.resampleProgram.setUniform('uSourceSize', [source.width, source.height]);
-    this.resampleProgram.setUniform('uSourceRect', [sourceRect.x, sourceRect.y, sourceRect.w, sourceRect.h]);
-    this.quad.drawFullscreen(this.resampleProgram);
-    source.setFilter(this.gl.NEAREST);
-    const destination = kind === 'mask'
-      ? this.resources.createMaskTexture(layerId, nextWidth, nextHeight)
-      : this.resources.createLayerTexture(layerId, nextWidth, nextHeight);
-    this.copyTexture(rendered.texture, destination);
-    rendered.destroy();
+    try {
+      // A real shrink averages the area under each pixel; a layer off the texel grid takes the coverage-weighted
+      // tap so a clear neighbour adds no dark rim. A whole-pixel copy, and a mask kept or enlarged, are unchanged.
+      const rect = { x: sourceRect.x, y: sourceRect.y, width: sourceRect.w, height: sourceRect.h };
+      const onGrid = Number.isInteger(rect.x) && Number.isInteger(rect.y) && rect.width === nextWidth && rect.height === nextHeight;
+      if (Math.max(rect.width / nextWidth, rect.height / nextHeight) > 1.5) {
+        (this.draftDownsampler ??= new DraftDownsampler(this.gl, this.quad)).draw(source, rendered.texture, kind !== 'mask', rect, false);
+      } else if (kind === 'layer' && !onGrid) {
+        source.setFilter(this.gl.LINEAR);
+        try {
+          (this.coverageTap ??= new CoverageTap(this.gl, this.quad)).draw(source, rendered.texture, rect);
+        } finally {
+          source.setFilter(this.gl.NEAREST);
+        }
+      } else {
+        this.resampleDraftTexture(source, rendered.texture, rect);
+      }
+      const destination = kind === 'mask'
+        ? this.resources.createMaskTexture(layerId, nextWidth, nextHeight)
+        : this.resources.createLayerTexture(layerId, nextWidth, nextHeight);
+      this.copyTexture(rendered.texture, destination);
+    } finally {
+      rendered.destroy();
+    }
     this.maskMoved(layerId);
     this.bumpLayerSourceRevision(layerId);
   }
