@@ -85,9 +85,17 @@ describe('desktop native segmentation routing', () => {
 describe('automation and saved Methods never reach the native models', () => {
   it('no automation, Method, project or script file names models.segment, models.status or this module', () => {
     // Kept rule 3 (ADR 0263): `models.*` answers a person's editor action only.
-    let hits = '';
+    // Gate guard registries name this test file by path so scoped runs execute it; they still may never name
+    // `models.segment`, `models.status`, or the production module itself.
+    const gateGuardRegistries = new Set([
+      'scripts/gate.mjs',
+      'scripts/gate.test.ts',
+      'scripts/gate/contractLinks.json',
+      'scripts/gate/contractLinks.test.ts',
+    ]);
+    let raw = '';
     try {
-      hits = execFileSync('git', ['grep', '-l', '-E', String.raw`models\.(segment|status)\b|desktopNativeSegmentation`, '--',
+      raw = execFileSync('git', ['grep', '-n', '-E', String.raw`models\.(segment|status)\b|desktopNativeSegmentation`, '--',
         'src/lib/automation', 'src/automationRuntime', 'src/ui/projects', 'src/ui/automation', 'scripts', 'src/lib/segmentation',
         // Generated pin and size manifests list every source file by path; they are data, not callers.
         ':(exclude)scripts/featureProjects/workingSet/editor-source.json', ':(exclude)scripts/bundle-baseline.json'], { encoding: 'utf8' }).trim();
@@ -95,6 +103,21 @@ describe('automation and saved Methods never reach the native models', () => {
       // git grep exits 1 when nothing matches.
       if ((error as { status?: number }).status !== 1) throw error;
     }
+    const hits = [...new Set(
+      raw.split('\n').filter(Boolean).flatMap((entry) => {
+        const match = /^([^:]+):\d+:(.*)$/.exec(entry);
+        if (!match) return [entry];
+        const [, file, text] = match;
+        if (
+          gateGuardRegistries.has(file!)
+          && !/models\.(?:segment|status)\b/.test(text!)
+          && !text!.replaceAll('desktopNativeSegmentation.test.ts', '').includes('desktopNativeSegmentation')
+        ) {
+          return [];
+        }
+        return [file!];
+      }),
+    )].join('\n');
     expect(hits).toBe('');
   });
 });

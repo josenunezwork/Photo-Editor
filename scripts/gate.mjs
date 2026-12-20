@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, totalmem, cpus, loadavg } from 'node:os';
 import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
+import { matchingContractTests } from './gate/contractLinks.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -471,6 +472,14 @@ export const UNIT_GUARDS = [
   ['src/lib/automation/recipe/recipes.surfacePin.test.ts', 'Protect published recipes wire schemas, markdown and playbook surface.'],
   ['src/state/editorStore.publicSurface.test.ts', 'Protect editor store public action and state surface.'],
   ['src/ui/displayNumber.contract.test.ts', 'Protect display number formatting and irregular countNoun plurals across UI and shell source.'],
+  ['src/ui/dialogs/dialogTitles.contract.test.ts', 'Protect Title Case on Dialog and ConfirmDialog titles across every src/ .tsx file.'],
+  ['src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts', 'Keep new Ask set tests mounted under React StrictMode across src/ tests.'],
+  ['src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts', 'Keep desktop native segmentation models unreachable from automation, project and script paths.'],
+  ['src/ui/automation/agentRun/creative/partner/askSetEffects.test.ts', 'Keep Ask set cancelling cleanups behind useRealUnmount across partner hooks.'],
+  ['src/engine/canvas2dBoundary.contract.test.ts', 'Keep 2D canvas contexts and round trips inside the engine and export allowlist.'],
+  ['src/lib/platform/host/platformSeam.contract.test.ts', 'Protect the platform host seam across tracked src/ and desktop/ files.'],
+  ['src/ui/projects/projectDocumentCommitRoutes.test.ts', 'Keep every direct project head writer classified and publishing receipts.'],
+  ['src/lib/automation/generalImage/methodLocalCatalogClosure.test.ts', 'Keep Method and catalogue saved-Look closures covered by LOCAL_METHOD_IMPLEMENTATION_FILES.'],
 ];
 
 // Broad patches use the complete corpus before paying dependency-discovery cost.
@@ -495,11 +504,12 @@ export function unitFallback(options, changed, manifest) {
 /** @param {number} selected @param {number} total */
 export const relatedCoversCorpus = (selected, total) => selected >= total * 0.9;
 
-/** @param {string[]} related @param {string[]} all */
-export function selectUnitFiles(related, all) {
+/** @param {string[]} related @param {string[]} all @param {readonly string[]} [changed] */
+export function selectUnitFiles(related, all, changed = []) {
   const available = new Set(all);
   for (const [file] of UNIT_GUARDS) if (!available.has(file)) throw new Error(`Missing required unit guard: ${file}`);
-  return [...new Set([...related, ...UNIT_GUARDS.map(([file]) => file)])].sort();
+  const linked = matchingContractTests(changed, { scope: 'gate' }).filter(file => available.has(file));
+  return [...new Set([...related, ...linked, ...UNIT_GUARDS.map(([file]) => file)])].sort();
 }
 
 /**
@@ -1086,7 +1096,7 @@ export async function main(argv = process.argv.slice(2)) {
         }
         // Script groups follow their own reference graph instead of running every engine-worker and pipeline test.
         const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit' && scriptPlan.selected.has(file));
-        selectedUnits = selectUnitFiles([...relatedEditor, ...nonEditor], allUnits);
+        selectedUnits = selectUnitFiles([...relatedEditor, ...nonEditor], allUnits, changed ?? []);
       }
     } catch (error) {
       related = false;

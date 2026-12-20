@@ -8,6 +8,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isInfrastructure } from '../gate.mjs';
+import { matchingContractTests } from './contractLinks.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
@@ -308,7 +309,8 @@ export function selectFastTests(options) {
   const totalLimit = options.totalLimit ?? TOTAL_TEST_LIMIT;
 
   const changed = [...new Set(options.changed.map(normalizePath).filter(file => Boolean(file) && !isForbiddenPath(file)))].sort();
-  if (changed.length === 0 || !changed.some(file => TEST_RELEVANT_CHANGE.test(file))) {
+  const contractCandidates = matchingContractTests(changed, { scope: all ? 'all' : 'fast' });
+  if (changed.length === 0 || (!changed.some(file => TEST_RELEVANT_CHANGE.test(file)) && contractCandidates.length === 0)) {
     return { selected: [], skippedPhotoTests: [], hubDamped: [], cappedFrom: null, changed };
   }
 
@@ -363,6 +365,8 @@ export function selectFastTests(options) {
   /** @type {Set<string>} */
   const directTestsBucket = new Set();
   /** @type {Set<string>} */
+  const contractTestsBucket = new Set();
+  /** @type {Set<string>} */
   const hop2TestsBucket = new Set();
   /** @type {{ file: string, total: number, kept: number }[]} */
   const hubDamped = [];
@@ -375,6 +379,10 @@ export function selectFastTests(options) {
     }
     return true;
   };
+
+  for (const testFile of contractCandidates) {
+    if (admit(testFile)) contractTestsBucket.add(testFile);
+  }
 
   for (const file of changed) {
     if (isVitestTestFile(file)) {
@@ -416,8 +424,11 @@ export function selectFastTests(options) {
 
     const isHub = importers.size > hubDirectLimit || directCandidates.size > hubDirectLimit;
     if (!all && directCandidates.size > hubDirectLimit) {
+      const contractOnlyCount = matchingContractTests([file], { scope: 'fast' })
+        .filter(testFile => contractTestsBucket.has(testFile) && !directCandidates.has(testFile)).length;
+      const directCap = Math.max(exactColocated.size, hubDirectLimit - contractOnlyCount);
       const ranked = sortCheapest(directCandidates, exactColocated, dottedColocated, testSizes);
-      const kept = ranked.slice(0, hubDirectLimit);
+      const kept = ranked.slice(0, directCap);
       hubDamped.push({ file, total: directCandidates.size, kept: kept.length });
       for (const t of kept) directTestsBucket.add(t);
     } else {
@@ -466,6 +477,7 @@ export function selectFastTests(options) {
   };
 
   pushAll([...changedTests].sort());
+  pushAll([...contractTestsBucket].sort());
   pushAll(sortCheapest(directTestsBucket, exactColocatedAll, dottedColocatedAll, testSizes));
   pushAll(sortCheapest(hop2TestsBucket, exactColocatedAll, dottedColocatedAll, testSizes));
 
@@ -473,9 +485,9 @@ export function selectFastTests(options) {
   let finalList = ordered;
   if (!all && ordered.length > totalLimit) {
     cappedFrom = ordered.length;
-    // The cap never drops a changed test or a test named after a changed file; only the wider reach is trimmed.
-    const protectedTests = ordered.filter(file => changedTests.has(file) || exactColocatedAll.has(file));
-    const rest = ordered.filter(file => !changedTests.has(file) && !exactColocatedAll.has(file));
+    // The cap never drops a changed test, a contract scanner, or a test named after a changed file; only the wider reach is trimmed.
+    const protectedTests = ordered.filter(file => changedTests.has(file) || contractTestsBucket.has(file) || exactColocatedAll.has(file));
+    const rest = ordered.filter(file => !changedTests.has(file) && !contractTestsBucket.has(file) && !exactColocatedAll.has(file));
     finalList = [...protectedTests, ...rest.slice(0, Math.max(0, totalLimit - protectedTests.length))];
   }
 
