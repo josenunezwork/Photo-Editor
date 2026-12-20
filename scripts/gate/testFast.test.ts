@@ -293,11 +293,12 @@ describe('testFast bounded selection', () => {
     });
 
     expect(testFast.selectFastTests({ root, changed: ['src/lib/raw.ts'] }).selected)
-      .toEqual(['src/lib/usesOuter.test.ts', 'src/lib/usesPublic.test.ts']);
+      // The barrel stays an ordinary parent too, so a test naming another export of it is still selected: never fewer than before.
+      .toEqual(['src/lib/usesOuter.test.ts', 'src/lib/usesPublic.test.ts', 'src/lib/usesRawName.test.ts']);
     expect(testFast.selectFastTests({ root, changed: ['src/star/alpha.ts'] }).selected)
-      .toEqual(['src/star/usesAlpha.test.ts']);
+      .toEqual(['src/star/usesAlpha.test.ts', 'src/star/usesBeta.test.ts']);
     expect(testFast.selectFastTests({ root, changed: ['src/star/typesOnly.ts'] }).selected)
-      .toEqual([]);
+      .toEqual(['src/star/usesAlpha.test.ts', 'src/star/usesBeta.test.ts']);
     expect(testFast.selectFastTests({ root, changed: ['src/cycle/leaf.ts'] }).selected)
       .toEqual(['src/cycle/useCyc.test.ts']);
     expect(testFast.selectFastTests({ root, changed: ['src/mixed/dep.ts'] }).selected)

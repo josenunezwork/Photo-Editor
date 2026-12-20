@@ -14,7 +14,7 @@ const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 
 export const HUB_DIRECT_LIMIT = 40;
 export const NON_HUB_IMPORTER_LIMIT = 20;
-export const HOP2_PER_PARENT_LIMIT = 12;
+export const HOP2_PER_PARENT_LIMIT = 20;
 export const TOTAL_TEST_LIMIT = 60;
 
 const SCAN_ROOTS = ['src', 'scripts', 'tests/unit'];
@@ -542,8 +542,6 @@ export function selectFastTests(options) {
   const testSizes = new Map();
   /** @type {Map<string, Set<string>>} */
   const reverse = new Map();
-  /** @type {Map<string, Set<string>>} */
-  const reverseDirectImports = new Map();
   /** @type {Map<string, Map<string, { wildcard: boolean, names: Set<string> }>>} */
   const reverseImportBindings = new Map();
   /** @type {Map<string, Map<string, { wildcard: boolean, entries: { local: string, exported: string }[] }>>} */
@@ -587,15 +585,10 @@ export function selectFastTests(options) {
         callers.add(file);
       }
     }
-    const { targets, directImports, importBindings, reexportBindings } = extractDetailedEdges(file, source, root, { isTest });
+    const { targets, importBindings, reexportBindings } = extractDetailedEdges(file, source, root, { isTest });
     for (const target of targets) {
       let callers = reverse.get(target);
       if (!callers) { callers = new Set(); reverse.set(target, callers); }
-      callers.add(file);
-    }
-    for (const target of directImports) {
-      let callers = reverseDirectImports.get(target);
-      if (!callers) { callers = new Set(); reverseDirectImports.set(target, callers); }
       callers.add(file);
     }
     for (const [target, binding] of importBindings) {
@@ -653,7 +646,6 @@ export function selectFastTests(options) {
     }
 
     const importers = reverse.get(file) ?? new Set();
-    const directImporters = reverseDirectImports.get(file);
     const reexporters = reverseReexportBindings.get(file);
     /** @type {Set<string>} */
     const directCandidates = new Set();
@@ -700,7 +692,6 @@ export function selectFastTests(options) {
         continue;
       }
       const reexport = reexporters?.get(importer);
-      const hasDirectImport = directImporters?.has(importer) ?? false;
       if (reexport) {
         /** @type {Set<string>} */
         const exportedNames = new Set();
@@ -717,9 +708,8 @@ export function selectFastTests(options) {
           }
         }
         enqueueBarrel(importer, exportedNames, allSymbols);
-        // If this file ONLY re-exports `file` (does not import it for its own logic),
-        // walk only importers whose clause names the re-exported symbols instead of treating the barrel as an opaque parent.
-        if (!hasDirectImport) continue;
+        // The barrel also stays an ordinary parent, so this walk only ever adds tests: a test that reaches the barrel by
+        // a dynamic import or a mock still runs, as it did before barrels were followed by symbol.
       }
       hop1NonTests.add(importer);
     }
@@ -768,8 +758,7 @@ export function selectFastTests(options) {
     for (const t of exactColocated) exactColocatedAll.add(t);
     for (const t of dottedColocated) dottedColocatedAll.add(t);
 
-    const effectiveImporters = directCandidates.size + hop1NonTests.size;
-    const isHub = importers.size > hubDirectLimit || effectiveImporters > hubDirectLimit;
+    const isHub = importers.size > hubDirectLimit || directCandidates.size > hubDirectLimit;
     if (!all && directCandidates.size > hubDirectLimit) {
       const ranked = sortCheapest(directCandidates, exactColocated, dottedColocated, testSizes);
       const kept = ranked.slice(0, hubDirectLimit);
