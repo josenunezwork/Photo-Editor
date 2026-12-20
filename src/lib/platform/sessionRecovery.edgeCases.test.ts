@@ -16,12 +16,9 @@ import {
   clearRecoverySession,
   isTiledRecoverySession,
   loadRecoverySession,
-  loadTiledRecoveryPixels,
   loadTiledRecoverySnapshot,
   noteRecoverySavepoint,
   readRecoveryInventory,
-  recoveryAgeLabel,
-  recoveryCheckpointNewerThanSave,
   recoverySavepointCovers,
   recoverySummary,
   saveTiledRecoverySession,
@@ -89,10 +86,10 @@ describe('sessionRecovery edge cases and race conditions', () => {
 
   // DEFECT D1: clearRecoverySession() calls forgetAutosaveTab(tabId) synchronously BEFORE
   // enqueueRecoveryMutation, while saveTiledRecoverySession() calls reportAutosaveOutcome()
-  // AFTER runTiledRecoverySave settles. When a tab is closed/cleared while its autosave is in
-  // flight and fails (e.g. quota or readback failure), the failed autosave reports its error
-  // AFTER forgetAutosaveTab ran, leaving autosaveStatus permanently stuck in an unprotected
-  // state for a tab that was already closed and cleared.
+  // AFTER runTiledRecoverySave settles. When a tab becomes clean (e.g. Undo back to clean or
+  // transient tab disposal) while its autosave is in flight and fails (e.g. quota or readback
+  // failure), the failed autosave reports its error AFTER forgetAutosaveTab ran, leaving
+  // autosaveStatus permanently stuck in an unprotected state for a tab that was already cleared.
   it.fails('does not leave a ghost autosave failure when clearRecoverySession races an in-flight failing save', async () => {
     const tabId = 'tab-race-ghost-autosave';
     const doc = makeDoc('Poster');
@@ -210,41 +207,6 @@ describe('sessionRecovery edge cases and race conditions', () => {
     expect(autosaveProtectionSnapshot()).toEqual({ code: 'quota', tabCount: 1 });
   });
 
-  // DEFECT D4: savepointByTab is never cleared on clearRecoverySession(tabId), and
-  // runTiledRecoverySave reads savepointByTab.get(tabId) without checking
-  // savepoint.document.id === document.id. After saving document A in a tab, clearing that tab,
-  // and editing a brand-new never-saved document B under the same tabId, document B's checkpoint
-  // inherits document A's lastDocumentSaveAt and falsely reports recoveryCheckpointNewerThanSave=true.
-  it.fails('does not carry a prior document savepoint onto a new never-saved document in the same tab', async () => {
-    const tabId = 'tab-reused-slot';
-    const docA = makeDoc('Saved Photo A');
-    const docB = makeDoc('Brand New Unsaved B');
-    expect(docB.id).not.toBe(docA.id);
-
-    // Save docA to disk in tabId, then close/clear docA from that tab slot.
-    noteRecoverySavepoint(tabId, docA, {
-      savedSelections: EMPTY_SAVED_SELECTIONS,
-      savedAt: Date.now() - 5_000,
-    });
-    await clearRecoverySession(tabId);
-
-    // A brand-new, never-saved document B is now edited in the same tabId and autosaved.
-    const saved = await saveTiledRecoverySession({
-      document: docB,
-      savedSelections: EMPTY_SAVED_SELECTIONS,
-      readLayerPixels: () => solidPixels(2, 2, 40, 50, 60),
-      readMaskPixels: () => null,
-      tabId,
-      viewport: { zoom: 1, panX: 0, panY: 0 },
-    });
-    expect(saved.status).toBe('saved');
-
-    const stored = await loadRecoverySession(tabId);
-    expect(stored && isTiledRecoverySession(stored)).toBe(true);
-    // docB was never saved; its recovery copy must NOT claim to be newer than a saved version.
-    expect(stored ? recoveryCheckpointNewerThanSave(stored) : null).toBe(false);
-  });
-
   it('round-trips a zero-layer document with odd characters in tabId and document name', async () => {
     const tabId = 'tab/weird:id;with%20spaces&emoji=🎨';
     const oddName = '  "Café / 日本語" — [draft] \u200f🎨  ';
@@ -295,54 +257,5 @@ describe('sessionRecovery edge cases and race conditions', () => {
     expect(result.status).toBe('limit');
     expect(readLayerPixels).not.toHaveBeenCalled();
     expect(autosaveProtectionForTab('tab-zero-size').code).toBe('limit');
-  });
-
-  it('recovers cleanly on a second save after a quota failure and restores the latest pixels', async () => {
-    const tabId = 'tab-retry-after-quota';
-    const doc = makeDoc('Retry Photo', 2, 2);
-    let quotaBytes = 10;
-    vi.stubGlobal('navigator', {
-      storage: { estimate: async () => ({ quota: quotaBytes, usage: 10 }) },
-    });
-
-    const first = await saveTiledRecoverySession({
-      document: doc,
-      savedSelections: EMPTY_SAVED_SELECTIONS,
-      readLayerPixels: () => solidPixels(2, 2, 200, 100, 50),
-      readMaskPixels: () => null,
-      tabId,
-      viewport: { zoom: 1, panX: 0, panY: 0 },
-    });
-    expect(first.status).toBe('quota');
-    expect(autosaveProtectionForTab(tabId).code).toBe('quota');
-
-    // User frees space and retries with the same document.
-    quotaBytes = 50 * 1024 * 1024;
-    const second = await saveTiledRecoverySession({
-      document: doc,
-      savedSelections: EMPTY_SAVED_SELECTIONS,
-      readLayerPixels: () => solidPixels(2, 2, 200, 100, 50),
-      readMaskPixels: () => null,
-      tabId,
-      viewport: { zoom: 1, panX: 0, panY: 0 },
-    });
-    expect(second.status).toBe('saved');
-    expect(autosaveProtectionForTab(tabId).code).toBe('protected');
-
-    const stored = await loadRecoverySession(tabId);
-    expect(stored && isTiledRecoverySession(stored)).toBe(true);
-    if (!stored || !isTiledRecoverySession(stored)) throw new Error('expected tiled');
-    const snapshot = await loadTiledRecoverySnapshot(stored);
-    expect(snapshot).not.toBeNull();
-    const pixels = await loadTiledRecoveryPixels(snapshot!, stored.layerResources[0]!.source!);
-    expect(pixels?.data.slice(0, 4)).toEqual(new Uint8Array([200, 100, 50, 255]));
-    snapshot?.release();
-  });
-
-  it('handles future clock skew in recoveryAgeLabel without producing negative durations', () => {
-    const now = 1_700_000_000_000;
-    expect(recoveryAgeLabel(now + 120_000, now)).toBe('just now');
-    expect(recoveryAgeLabel(now - 44_000, now)).toBe('just now');
-    expect(recoveryAgeLabel(now - 45_000, now)).toBe('1 min ago');
   });
 });

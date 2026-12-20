@@ -14,12 +14,24 @@ import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 const mocks = vi.hoisted(() => ({
   loadProjectStrict: vi.fn(),
+  readLinkedFile: vi.fn(),
 }));
 
 vi.mock('@/lib/library/libraryDb', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/library/libraryDb')>()),
   loadProjectStrict: mocks.loadProjectStrict,
 }));
+
+vi.mock('@/lib/library/linkedSource', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/library/linkedSource')>();
+  return {
+    ...actual,
+    readLinkedFile: (...args: Parameters<typeof actual.readLinkedFile>) => {
+      mocks.readLinkedFile(...args);
+      return actual.readLinkedFile(...args);
+    },
+  };
+});
 
 const snapshotPhoto: LibraryDocumentRef = {
   id: 'photo-1',
@@ -147,6 +159,7 @@ describe('ProjectPhotoConflictNotice reloadLatest edge cases (two tabs on one do
     const actions = { openLibrarySnapshotInTab: vi.fn(), closeDocumentTab: vi.fn() } as unknown as CanvasActions;
     await expect(reloadLatest(actions, project, snapshotPhoto.id, staleDoc, 'stale-tab')).rejects.toThrow(COPY.reloadFailed);
     expect(actions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
+    expect(mocks.readLinkedFile).not.toHaveBeenCalled();
     expect(actions.closeDocumentTab).not.toHaveBeenCalled();
   });
 

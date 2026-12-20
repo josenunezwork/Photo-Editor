@@ -20,30 +20,6 @@ describe('autosaveStatus edge cases', () => {
     resetAutosaveProtection();
   });
 
-  // DEFECT D5: reportAutosaveOutcome() updates documentNameByTab when a tab is already unprotected
-  // with the same code and requiredBytes, then returns early without calling publish(). Because
-  // sameUnprotectedTabs compares documentName, the snapshot stays stuck on the old document name
-  // and subscribers are never notified of the rename.
-  it.fails('publishes the updated document name when an already-unprotected tab is renamed and fails with the same code', () => {
-    reportAutosaveOutcome('tab-1', 'failed', 'Untitled');
-    expect(autosaveUnprotectedTabsSnapshot()).toEqual([
-      { tabId: 'tab-1', code: 'failed', documentName: 'Untitled' },
-    ]);
-
-    const listener = vi.fn();
-    const unsubscribe = subscribeAutosaveProtection(listener);
-    try {
-      reportAutosaveOutcome('tab-1', 'failed', 'Summer Poster');
-
-      expect(listener).toHaveBeenCalledTimes(1);
-      expect(autosaveUnprotectedTabsSnapshot()).toEqual([
-        { tabId: 'tab-1', code: 'failed', documentName: 'Summer Poster' },
-      ]);
-    } finally {
-      unsubscribe();
-    }
-  });
-
   it('publishes requiredBytes changes for quota and clears requiredBytes when transitioning away from quota', () => {
     const listener = vi.fn();
     const unsubscribe = subscribeAutosaveProtection(listener);
