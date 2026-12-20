@@ -116,7 +116,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel rea
     await waitFor(() => expect(captureCurveInput).toHaveBeenCalledTimes(2));
   });
 
-  it.fails('Defect: nudging the Curves black endpoint right then back left should not spawn a phantom 3rd control point', () => {
+  it('Defect: nudging the Curves black endpoint right then back left should not spawn a phantom 3rd control point', () => {
     // src/ui/panels/properties/useCurvePointEditing.ts:163-168 allows moving an endpoint's X away
     // from 0/1, which causes normalizedPoints (src/engine/ops/curveMath.ts:216-222) to synthesize
     // a new point at x=0. Moving back left leaves 3 points stacked at x=0 instead of 2, and at
@@ -142,9 +142,25 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and PropertiesPanel rea
     fireEvent.keyDown(lowPoint, { key: 'ArrowRight', shiftKey: true });
     fireEvent.keyUp(lowPoint, { key: 'ArrowRight', shiftKey: true });
     expect(curves().value).toHaveLength(2);
+    expect(curves().value[0]!.x).toBe(0);
     fireEvent.keyDown(lowPoint, { key: 'ArrowLeft', shiftKey: true });
     fireEvent.keyUp(lowPoint, { key: 'ArrowLeft', shiftKey: true });
     expect(curves().value).toHaveLength(2);
+
+    // Endpoints still move vertically (output), and the high endpoint stays locked at x=1.
+    fireEvent.keyDown(lowPoint, { key: 'ArrowUp', shiftKey: true });
+    fireEvent.keyUp(lowPoint, { key: 'ArrowUp', shiftKey: true });
+    expect(curves().value).toHaveLength(2);
+    expect(curves().value[0]!.x).toBe(0);
+    expect(curves().value[0]!.y).toBeCloseTo(10 / 255, 5);
+
+    const highPoint = screen.getByLabelText(/Curve point 2,/);
+    highPoint.focus();
+    fireEvent.focus(highPoint);
+    fireEvent.keyDown(highPoint, { key: 'ArrowLeft', shiftKey: true });
+    fireEvent.keyUp(highPoint, { key: 'ArrowLeft', shiftKey: true });
+    expect(curves().value).toHaveLength(2);
+    expect(curves().value[1]!.x).toBe(1);
   });
 
   it.fails('Defect: dragging a newly placed Curves point straight off the graph commits 0 History', () => {
