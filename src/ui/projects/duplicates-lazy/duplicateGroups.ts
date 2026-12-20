@@ -29,6 +29,8 @@ export function duplicateExtras(photo: DuplicatePhoto, keeper: DuplicatePhoto) {
 }
 
 interface DuplicateGroupEntry {
+  /** Creation order: a photo joins the earliest group it matches, as in a plain first-fit scan. */
+  readonly index: number;
   readonly members: DuplicatePhoto[];
   /** Non-null while every member in `members` shares this exact digest. */
   pureExact: string | null;
@@ -59,13 +61,11 @@ export async function groupDuplicates(photos: readonly DuplicatePhoto[], pause: 
     let group: DuplicateGroupEntry | undefined;
     const exactCandidates = photo.exact ? exactBuckets.get(photo.exact) : undefined;
     // Bucket by exact digest first so identical files/snapshots join in O(1) without scanning unrelated groups.
-    if (exactCandidates) {
-      for (const entry of exactCandidates) {
-        if (photo.exact && entry.pureExact === photo.exact) {
-          group = entry;
-          break;
-        }
-        let matches = true;
+    for (const entry of exactCandidates ?? []) {
+      if (group && entry.index > group.index) continue;
+      let matches = photo.exact !== null && entry.pureExact === photo.exact;
+      if (!matches) {
+        matches = true;
         for (const other of entry.members) {
           if (performance.now() - sliceStart > 5) {
             await pause();
@@ -73,13 +73,15 @@ export async function groupDuplicates(photos: readonly DuplicatePhoto[], pause: 
           }
           if (!samePhoto(photo, other, matcher)) { matches = false; break; }
         }
-        if (matches) { group = entry; break; }
       }
+      if (matches) group = entry;
     }
     // Every member must match every other member because any of them can become keeper.
     // A photo without a visual signature cannot match a different exact digest, so skip visual scanning.
-    if (!group && photo.signature) {
+    // Groups are scanned in creation order and only until the exact-bucket choice, so the first fit wins.
+    if (photo.signature) {
       for (const entry of signatureGroups) {
+        if (group && entry.index >= group.index) break;
         if (!entry.allHaveSignature || exactCandidates?.includes(entry)) continue;
         let matches = true;
         for (const other of entry.members) {
@@ -99,6 +101,7 @@ export async function groupDuplicates(photos: readonly DuplicatePhoto[], pause: 
       if (photo.exact) addExactBucket(exactBuckets, photo.exact, group);
     } else {
       const created: DuplicateGroupEntry = {
+        index: groups.length,
         members: [photo],
         pureExact: photo.exact,
         allHaveSignature: photo.signature !== null,

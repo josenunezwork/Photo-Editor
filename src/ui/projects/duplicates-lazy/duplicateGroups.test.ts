@@ -51,7 +51,7 @@ describe('duplicate suggestions', () => {
       .toEqual({ otherDimensions: true, rating: true, flag: true, notes: true, looks: true, edits: true });
   });
 
-  it('buckets exact duplicates in O(1) without visually scanning unrelated groups, while keeping mixed exact+visual groups intact', async () => {
+  it('keeps first-fit grouping with exact buckets, skips visual scans for exact-only photos and keeps mixed exact+visual groups intact', async () => {
     const matchesSpy = vi.spyOn(DuplicateSignatureMatcher.prototype, 'matches');
     const makeVisual = (id: string, exact: string | null, signature: ReturnType<typeof sample> | null, addedAt: number): DuplicatePhoto => ({
       ref: {
@@ -93,13 +93,13 @@ describe('duplicate suggestions', () => {
         ['exact-only-19', 'exact-only-dup'],
       ]);
 
-      // Exact copy joined its exact bucket directly without running visual matching against unrelated groups.
+      // First-fit order is kept, so the exact copy still checks the 14 groups created before its twin (as on the base);
+      // it never scans later groups, and `near-visual` checks the copy once while joining the group.
       const callsInvolvingExactCopy = matchesSpy.mock.calls.filter(
         ([a, b]) => a === exactCopySig || b === exactCopySig,
       );
-      // Only `near-visual` checks `exactCopySig` when joining the group; `exactCopy` itself ran 0 visual matches.
-      expect(callsInvolvingExactCopy).toHaveLength(1);
-      expect(callsInvolvingExactCopy[0]).toEqual([nearVisual.signature, exactCopySig, 1]);
+      expect(callsInvolvingExactCopy).toHaveLength(15);
+      expect(callsInvolvingExactCopy[14]).toEqual([nearVisual.signature, exactCopySig, 1]);
     } finally {
       matchesSpy.mockRestore();
     }
@@ -132,5 +132,20 @@ describe('duplicate suggestions', () => {
       ['p0', 'p1'],
       ['p2', 'p3'],
     ]);
+  });
+
+  it('joins the earliest matching group even when a later group shares its exact digest', async () => {
+    const sig = (hash: string) => ({ hash, mean: 0, pixels: new Uint8Array(0), input: new Uint8Array(0) });
+    const make = (id: string, addedAt: number, exact: string | null): DuplicatePhoto => ({
+      ref: { id, title: id, width: 100, height: 100, addedAt, thumbnail: null, layerCount: 1,
+        source: { kind: 'snapshot', tileDocumentId: id } }, exact, signature: sig(id),
+      fileBytes: null, notes: [], looks: [], edits: false,
+    });
+    const matches = vi.spyOn(DuplicateSignatureMatcher.prototype, 'matches')
+      .mockImplementation((a, b) => [a.hash, b.hash].sort().join() === 'p0,p2');
+    try {
+      const groups = await groupDuplicates([make('p0', 1, null), make('p1', 2, 'e'), make('p2', 3, 'e')], async () => {});
+      expect(groups.map(group => group.map(photo => photo.ref.id))).toEqual([['p0', 'p2']]);
+    } finally { matches.mockRestore(); }
   });
 });
