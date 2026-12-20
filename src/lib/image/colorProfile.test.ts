@@ -4,9 +4,12 @@ import { describe, expect, it } from 'vitest';
 import {
   colorSettingsSummary,
   createDocumentColorSettings,
+  embeddedColorProfileRetainedBytes,
   extractColorProfileFromBytes,
   MAX_EMBEDDED_ICC_PROFILE_BYTES,
   normalizeDocumentColorSettings,
+  summarizeIccProfile,
+  TIFF_PROFILE_NOT_APPLIED,
 } from './colorProfile';
 
 function u32(value: number): number[] {
@@ -340,6 +343,81 @@ describe('extractColorProfileFromBytes', () => {
     expect(extracted.container).toBe('unknown');
     expect(extracted.data).toBeNull();
     expect(extracted.summary.source).toBe('unmanaged');
+  });
+
+  function isoBox(type: string, body: Uint8Array): Uint8Array {
+    const out = new Uint8Array(8 + body.byteLength);
+    new DataView(out.buffer).setUint32(0, out.byteLength, false);
+    out.set(text(type), 4);
+    out.set(body, 8);
+    return out;
+  }
+
+  function concatAll(...parts: Uint8Array[]): Uint8Array {
+    const out = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
+    let at = 0;
+    for (const part of parts) {
+      out.set(part, at);
+      at += part.byteLength;
+    }
+    return out;
+  }
+
+  function avifWithColr(colrBody: Uint8Array, brands: { major: string; compatible?: string[] } = { major: 'avif', compatible: ['mif1'] }): Uint8Array {
+    const ftypBody = new Uint8Array([
+      ...text(brands.major), 0, 0, 0, 0,
+      ...(brands.compatible ?? []).flatMap(brand => text(brand)),
+    ]);
+    const pitmBody = new Uint8Array([0, 0, 0, 0, 0, 1]);
+    const ipco = isoBox('ipco', isoBox('colr', colrBody));
+    const ipmaBody = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1]);
+    const iprp = isoBox('iprp', concatAll(ipco, isoBox('ipma', ipmaBody)));
+    const meta = isoBox('meta', concatAll(new Uint8Array(4), isoBox('pitm', pitmBody), iprp));
+    return concatAll(isoBox('ftyp', ftypBody), meta);
+  }
+
+  it('detects Display P3 and BT.2020 profiles from AVIF colr nclx and prof/rICC boxes', () => {
+    const nclxP3 = new Uint8Array([...text('nclx'), 0, 12, 0, 13, 0, 0, 0x80]);
+    const avifNclx = extractColorProfileFromBytes(avifWithColr(nclxP3));
+    expect(avifNclx.summary).toMatchObject({ name: 'Display P3', source: 'embedded', colorSpace: 'RGB' });
+    expect(avifNclx.data).not.toBeNull();
+    expect(embeddedColorProfileRetainedBytes(avifNclx.data)).toBe(avifNclx.data!.byteLength);
+
+    // Generic major brand mif1 with avif in compatible brands.
+    const mif1Avif = extractColorProfileFromBytes(avifWithColr(
+      new Uint8Array([...text('nclx'), 0, 9, 0, 1, 0, 0, 0x80]),
+      { major: 'mif1', compatible: ['mif1', 'avif'] },
+    ));
+    expect(mif1Avif.summary).toMatchObject({ name: 'BT.2020 (BT.709 curve)', source: 'embedded', colorSpace: 'RGB' });
+
+    // Embedded prof ICC profile.
+    const profile = iccProfileWithDescription('Display P3');
+    const avifProf = extractColorProfileFromBytes(avifWithColr(concatAll(new Uint8Array(text('prof')), profile)));
+    expect(avifProf.data).toEqual(profile);
+    expect(avifProf.summary).toMatchObject({ name: 'Display P3', source: 'embedded', colorSpace: 'RGB' });
+
+    // Malformed / truncated AVIF fails closed to unmanaged without throwing.
+    const truncated = avifWithColr(nclxP3).subarray(0, 32);
+    expect(extractColorProfileFromBytes(truncated)).toMatchObject({ data: null, summary: { source: 'unmanaged' } });
+
+    // Non-AVIF ISO-BMFF (e.g. heic brand) is not claimed as AVIF here.
+    const nonAvif = avifWithColr(nclxP3, { major: 'heic', compatible: ['mif1'] });
+    expect(extractColorProfileFromBytes(nonAvif)).toMatchObject({ data: null, summary: { source: 'unmanaged' } });
+  });
+
+  it('leaves a PNG described only by cICP unmanaged, so the CLI colour route and its records stay as they were', () => {
+    // The CLI (`iccConvert.ts`) synthesises its own cICP profile and names it in method records; a profile
+    // returned here would replace that name and override an `sRGB` chunk the CLI honours.
+    const p3Png = pngWithChunks(
+      pngChunk('cICP', new Uint8Array([12, 13, 0, 1])),
+      pngChunk('IEND', new Uint8Array()),
+    );
+    expect(extractColorProfileFromBytes(p3Png)).toMatchObject({ container: 'png', data: null, summary: { source: 'unmanaged' } });
+
+    // Exported helpers stay consistent with extractColorProfileFromBytes.
+    const profile = iccProfileWithDescription('Studio RGB');
+    expect(summarizeIccProfile(profile).name).toBe('Studio RGB');
+    expect(TIFF_PROFILE_NOT_APPLIED).toBe('Embedded profile not applied (treated as sRGB)');
   });
 });
 

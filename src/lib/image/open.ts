@@ -3,7 +3,7 @@ import { createRasterLayer, type Layer, type RasterSourceImportMode, type Raster
 import type { Point } from '@/model/types';
 
 import type { ResourceManager } from '@/engine/ResourceManager';
-import { createDocumentColorSettings, extractColorProfileFromBytes, type ColorProfileSummary } from './colorProfile';
+import { createDocumentColorSettings, extractColorProfileFromBytes, TIFF_PROFILE_NOT_APPLIED, type ColorProfileSummary } from './colorProfile';
 import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
@@ -756,6 +756,9 @@ async function loadWithImageElement(
  * (the status bar still names the profile). A wider-gamut source is worth one plain sentence.
  */
 export function imageColorProfileWarning(profile: Readonly<{ source: string; name: string }>): string | null {
+  if (profile.name === TIFF_PROFILE_NOT_APPLIED) {
+    return 'This photo’s embedded color profile could not be applied; its colors are shown as sRGB.';
+  }
   if (profile.source !== 'embedded' || /\bsRGB\b/i.test(profile.name)) return null;
   return `This photo’s colors (${profile.name}) were converted to sRGB for editing.`;
 }
