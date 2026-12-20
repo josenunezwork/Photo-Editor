@@ -139,4 +139,10 @@ describe('Ask send button name', () => {
     expect(line()).toBe(ASK_ROUTE_LINE_COPY.onDevice);
     expect(send()).toBe(ASK_COPY.submit);
   });
+  it('says Send to Engine while typing an engine-named request that names an on-device adjustment', async () => {
+    const composer = await renderAsk(true);
+    fireEvent.change(composer, { target: { value: 'Use the image engine to make the photo a little warmer.' } });
+    expect(line()).toContain(ASK_ROUTE_LINE_COPY.engine(null));
+    expect(send()).toBe(ASK_COPY.submitEngine);
+  });
 });

@@ -2616,12 +2616,28 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
   const hasMarkedAskArea = isAskMarkedArea(useActiveAskArea(currentDocumentRevision));
+  const hasProjectWorkspace = projectWorkspace !== null;
+  // Mirrors `askInput`'s explicit-engine branch so the route hint and send button agree with Send while typing.
+  const isExplicitEngineRoute = (text: string): boolean => {
+    if (!generalImageTasksAvailable || generalImageOpen || !currentDocumentId) return false;
+    if (!isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text)) return false;
+    if (parsePhotoTriageRequest(text) !== null || isHoldWhy(text)
+      || (hasProjectWorkspace && askProjectExportRequest(text) !== null)
+      || isNonPhotoRequest(text)
+      || askPhotoReuseRequest(text) !== null || isMatchPhotoToOthersRequest(text)) return false;
+    if (askSet.view.open) return false;
+    const effectiveSetCount = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
+    if (effectiveSetCount > 0 && readAskSetRequest(text, { hasOpenDocument: true, availableSetCount: effectiveSetCount }) !== null) return false;
+    return true;
+  };
   // Area changes can give removal requests a target even when the draft words stay the same.
   const engineWordsPending = useMemo(
-    () => generalImageTasksAvailable && draft.text.trim().length > 0
-      && !readMarkRemovalRequest(draft.text, { markedArea: hasMarkedAskArea }) && !onDeviceServes(draft.text),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
-    [currentDocumentId, draft.text, measuredStatistics, hasMarkedAskArea],
+    () => generalImageTasksAvailable && draft.text.trim().length > 0 && !isNonPhotoRequest(draft.text) && (
+      isExplicitEngineRoute(draft.text)
+      || (!readMarkRemovalRequest(draft.text, { markedArea: hasMarkedAskArea }) && !onDeviceServes(draft.text))
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `isExplicitEngineRoute` and `onDeviceServes` read current store/session refs for `draft.text`.
+    [askSet.view.open, availableSet.availableCount, currentDocumentId, draft.text, generalImageOpen, hasMarkedAskArea, hasProjectWorkspace, holdWhyLinked, measuredStatistics],
   );
   const engineNeedsReconnect = generalImageTasksAvailable && !generalImageOpen && connection.needsReconnect === true;
   // Where Send goes is read from the same two values Send reads: the engine words flag and the on-device check.
@@ -2918,7 +2934,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         } : undefined}
         photoPreviewUrl={photoPreviewUrl}
         onReply={retainReply}
-        onCheckEngine={generalImageTasksAvailable && !generalImageOpen ? text => { if (!onDeviceServes(text)) void generalImageConnection.discover(); } : undefined}
+        onCheckEngine={generalImageTasksAvailable && !generalImageOpen ? text => { if (isExplicitEngineRoute(text) || !onDeviceServes(text)) void generalImageConnection.discover(); } : undefined}
         onConnectEngine={generalImageTasksAvailable && engineSetupRequest === 0 && connection.phase !== 'connected' && connection.phase !== 'checking' && !generalImageOpen && !engineOffered && !engineNeedsReconnect ? text => {
           setConnectionGoal(text);
           setEngineSetupRequest(value => value + 1);
