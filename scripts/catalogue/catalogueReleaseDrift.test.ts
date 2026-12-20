@@ -9,7 +9,7 @@ import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import { auditCatalogueSet } from './auditSet';
 import { hash } from './identity';
 import { runCatalogueRelease } from './release';
-import { auditReleaseDrift, formatReleaseDriftTable, parseReleaseDriftArgs, RELEASE_DRIFT_FLOORS, runReleaseDriftCommand } from './catalogueReleaseDrift';
+import { auditReleaseDrift, formatReleaseDriftTable, hasReleaseDrift, parseReleaseDriftArgs, RELEASE_DRIFT_FLOORS, runReleaseDriftCommand } from './catalogueReleaseDrift';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -193,17 +193,86 @@ describe('release drift', () => {
     const result = await auditReleaseDrift({ release: out, out: receipts });
     expect(JSON.parse(await readFile(join(receipts, 'release-drift.json'), 'utf8'))).toEqual(JSON.parse(JSON.stringify(result)));
     const lines: { out: string[]; err: string[] } = { out: [], err: [] };
-    await runReleaseDriftCommand(['--', '--release', out], { out: line => lines.out.push(line), err: line => lines.err.push(line) });
+    const code = await runReleaseDriftCommand(['--', '--release', out], { out: line => lines.out.push(line), err: line => lines.err.push(line) });
+    expect(code).toBe(0);
     expect(JSON.parse(lines.out.join('\n'))).toMatchObject({ schema: 'catalogue-release-drift-v1', measured: 8 });
     expect(lines.err.join('\n')).toContain('Release drift: 8 of 8 image outputs measured');
     for (const flag of ['--help', '-h']) {
       const help: { out: string[]; err: string[] } = { out: [], err: [] };
-      await runReleaseDriftCommand([flag], { out: line => help.out.push(line), err: line => help.err.push(line) });
+      const helpCode = await runReleaseDriftCommand([flag], { out: line => help.out.push(line), err: line => help.err.push(line) });
+      expect(helpCode).toBe(0);
       expect(help.out.join('\n')).toContain('npm run catalogue:drift -- --release DIR [--out DIR]');
+      expect(help.out.join('\n')).toContain('--fail-on-drift');
       expect(help.err).toEqual([]);
     }
+    expect(parseReleaseDriftArgs(['--release', 'dir'])).toEqual({ release: 'dir' });
+    expect(parseReleaseDriftArgs(['--release', 'dir', '--fail-on-drift'])).toEqual({ release: 'dir', failOnDrift: true });
+    expect(parseReleaseDriftArgs(['--fail-on-drift', '--release', 'dir', '--out', 'r'])).toEqual({ release: 'dir', out: 'r', failOnDrift: true });
     expect(() => parseReleaseDriftArgs(['--release'])).toThrow();
     expect(() => parseReleaseDriftArgs(['--out', 'x'])).toThrow('--release is required');
+    expect(() => parseReleaseDriftArgs(['--release', 'dir', '--out', '--fail-on-drift'])).toThrow('--out needs a value');
+    expect(() => parseReleaseDriftArgs(['--release', 'dir', '--fail-on-drift', '--fail-on-drift'])).toThrow('--fail-on-drift given twice');
+  });
+
+  it('keeps exit 0 by default on drift and exits 2 only when --fail-on-drift is passed', async () => {
+    const capture = async (args: readonly string[]) => {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await runReleaseDriftCommand(args, { out: line => out.push(line), err: line => err.push(line) });
+      return { code, json: JSON.parse(out.join('\n')), err: err.join('\n') };
+    };
+
+    // Clean multi-route release: exit 0 with and without --fail-on-drift.
+    const clean = await release(eight(0.15, 0.15));
+    expect((await capture(['--release', clean.out])).code).toBe(0);
+    expect((await capture(['--release', clean.out, '--fail-on-drift'])).code).toBe(0);
+
+    // Clean single-route release (carries informational notes): exit 0 with --fail-on-drift.
+    const singlePlans: Record<string, Plan> = {};
+    for (let i = 0; i < 4; i++) singlePlans[`p${i}.jpg`] = { route: 'prepare', margin: 0.15 };
+    const single = await release(singlePlans);
+    const singleRun = await capture(['--release', single.out, '--fail-on-drift']);
+    expect(singleRun.code).toBe(0);
+    expect(singleRun.json.notes.length).toBeGreaterThan(0);
+
+    // Route split: exit 0 without flag, exit 2 with --fail-on-drift, same JSON shape.
+    const split = await release(eight(0.10, 0.20));
+    const splitDefault = await capture(['--release', split.out]);
+    const splitFail = await capture(['--release', split.out, '--fail-on-drift']);
+    expect(splitDefault.code).toBe(0);
+    expect(splitFail.code).toBe(2);
+    expect({ ...splitFail.json, seconds: 0 }).toEqual({ ...splitDefault.json, seconds: 0 });
+
+    // Backdrop drift against Look: exit 0 without flag, exit 2 with --fail-on-drift.
+    const warmPlans: Record<string, Plan> = {};
+    for (let i = 0; i < 4; i++) warmPlans[`m${i}.jpg`] = { route: 'method', margin: 0.15, bg: WARM };
+    const warm = await release(warmPlans);
+    expect((await capture(['--release', warm.out])).code).toBe(0);
+    expect((await capture(['--release', warm.out, '--fail-on-drift'])).code).toBe(2);
+
+    // Per-row outlier flag (single route, no route split, matching backdrop): exit 2 with --fail-on-drift.
+    const outlierPlans: Record<string, Plan> = {};
+    for (let i = 0; i < 5; i++) outlierPlans[`p${i}.jpg`] = { route: 'prepare', margin: 0.15 };
+    outlierPlans['p5.jpg'] = { route: 'prepare', margin: 0.30 };
+    const outlier = await release(outlierPlans);
+    const outlierRun = await capture(['--release', outlier.out, '--fail-on-drift']);
+    expect(outlierRun.json.routeSplit).toBeNull();
+    expect(outlierRun.json.look.backdrop.drift).toBe(false);
+    expect(outlierRun.code).toBe(2);
+
+    // Output-changed image on an otherwise clean release: exit 2 with --fail-on-drift.
+    const changedImg = await release(eight(0.15, 0.15));
+    await writeFile(join(changedImg.out, 'method/m0-result.png'), image('m0.jpg', { route: 'method', margin: 0.15, bg: WARM }));
+    expect((await capture(['--release', changedImg.out])).code).toBe(0);
+    expect((await capture(['--release', changedImg.out, '--fail-on-drift'])).code).toBe(2);
+
+    // Changed .gimpshop sidecar on an otherwise clean release: exit 2 with --fail-on-drift.
+    const changedSidecar = await release(eight(0.15, 0.15));
+    await writeFile(join(changedSidecar.out, 'method/m0-result.gimpshop'), 'edited');
+    expect((await capture(['--release', changedSidecar.out])).code).toBe(0);
+    expect((await capture(['--release', changedSidecar.out, '--fail-on-drift'])).code).toBe(2);
+    expect(hasReleaseDrift(await auditReleaseDrift({ release: clean.out }))).toBe(false);
+    expect(hasReleaseDrift(await auditReleaseDrift({ release: changedSidecar.out }))).toBe(true);
   });
 });
 
