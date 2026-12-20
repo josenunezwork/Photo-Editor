@@ -1489,3 +1489,193 @@ describe('real defects exposed by behaviour tests', () => {
     unmount();
   });
 });
+
+describe('Liquify: selection, Alt, dirty forwarding and scaled radius', () => {
+  type WarpCall = [string, string, number, number, Float32Array, unknown];
+  const warpCalls = (env: ReturnType<typeof createMemoryPaintEnvironment>) =>
+    (env.bridge.applyDisplacementWarp as ReturnType<typeof vi.fn>).mock.calls as unknown as WarpCall[];
+  const cellAt = (field: Float32Array, gridWidth: number, gx: number, gy: number) =>
+    [field[(gy * gridWidth + gx) * 2]!, field[(gy * gridWidth + gx) * 2 + 1]!] as const;
+
+  function setupLiquify(options: { selection?: ReturnType<typeof rasterizeRectangle>; layer?: Layer; liquify?: Record<string, unknown> } = {}) {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = options.layer ?? createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    env.fillLayer(layer.id, [90, 100, 110, 255]);
+    const doc = {
+      ...createDocument({ name: 'Liquify doc', width: 64, height: 64, layers: [layer], activeLayerId: layer.id }),
+      selection: options.selection ?? null,
+    };
+    resetStore(doc, 'liquify');
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      toolOptions: { ...useEditorStore.getState().toolOptions, liquifyMode: 'grow', liquifySize: 20, liquifyStrength: 100, ...options.liquify },
+    });
+    const targetEl = createElementTarget();
+    const hook = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+    return { env, targetEl, hook };
+  }
+
+  it('Liquify moves only selected cells and leaves the unselected side at zero', () => {
+    const selection = rasterizeRectangle({ x: 0, y: 0, w: 32, h: 64 }, { width: 64, height: 64, antialias: false });
+    const { env, targetEl, hook } = setupLiquify({ selection });
+    act(() => {
+      hook.result.current.interaction.onPointerDown(pointerEvent('pointerdown', 32, 32, { target: targetEl, pointerId: 7 }));
+      hook.result.current.interaction.onPointerMove(pointerEvent('pointermove', 33, 32, { target: targetEl, pointerId: 7 }));
+    });
+    const calls = warpCalls(env);
+    expect(calls.length).toBeGreaterThan(0);
+    const field = calls[calls.length - 1]![4];
+    let movedInside = 0;
+    for (let gy = 0; gy < 64; gy += 1) {
+      for (let gx = 0; gx < 64; gx += 1) {
+        const [dx, dy] = cellAt(field, 64, gx, gy);
+        if (gx >= 32) expect([gx, gy, dx, dy]).toEqual([gx, gy, 0, 0]);
+        else if (dx !== 0 || dy !== 0) movedInside += 1;
+      }
+    }
+    expect(movedInside).toBeGreaterThan(0);
+    act(() => hook.result.current.interaction.endPointer(pointerEvent('pointerup', 33, 32, { target: targetEl, pointerId: 7 })));
+    hook.unmount();
+  });
+
+  it('Liquify keeps unselected pixels still on a layer wider than its displacement grid', () => {
+    // 1100 px wide: the grid is 512 cells, so one cell spans ~2.15 pixels and its
+    // offset reaches pixels up to one cell away through the warp's bilinear read.
+    const env = createMemoryPaintEnvironment(1100, 40);
+    const layer = createRasterLayer({ id: 'wide', name: 'Wide', width: 1100, height: 40 });
+    const selection = rasterizeRectangle({ x: 0, y: 0, w: 550, h: 40 }, { width: 1100, height: 40, antialias: false });
+    const doc = { ...createDocument({ name: 'Wide doc', width: 1100, height: 40, layers: [layer], activeLayerId: layer.id }), selection };
+    resetStore(doc, 'liquify');
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      toolOptions: { ...useEditorStore.getState().toolOptions, liquifyMode: 'grow', liquifySize: 40, liquifyStrength: 100 },
+    });
+    const targetEl = createElementTarget(1100, 40);
+    const hook = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+    act(() => {
+      hook.result.current.interaction.onPointerDown(pointerEvent('pointerdown', 550, 20, { target: targetEl, pointerId: 15 }));
+    });
+    const [, , gridWidth, gridHeight, field] = warpCalls(env)[0]!;
+    expect(gridWidth).toBe(512);
+    const cellWidth = 1100 / gridWidth;
+    let moved = 0;
+    for (let gy = 0; gy < gridHeight; gy += 1) {
+      for (let gx = 0; gx < gridWidth; gx += 1) {
+        const [dx, dy] = cellAt(field, gridWidth, gx, gy);
+        if (dx === 0 && dy === 0) continue;
+        moved += 1;
+        // Cell gx reaches pixel 550 (centre 550.5) when (gx + 1.5) * cellWidth > 550.5.
+        expect((gx + 1.5) * cellWidth, `cell ${gx},${gy}`).toBeLessThanOrEqual(550.5);
+      }
+    }
+    expect(moved).toBeGreaterThan(0);
+    act(() => hook.result.current.interaction.endPointer(pointerEvent('pointerup', 550, 20, { target: targetEl, pointerId: 15 })));
+    hook.unmount();
+  });
+
+  it('Liquify forwards each move\'s dirty region to the warp and skips a move that changed nothing', () => {
+    const { env, targetEl, hook } = setupLiquify({ liquify: { liquifyMode: 'push' } });
+    act(() => {
+      hook.result.current.interaction.onPointerDown(pointerEvent('pointerdown', 20, 20, { target: targetEl, pointerId: 8 }));
+    });
+    // A push press with no drag changes no cell: the warp gets `null` (no-op), never `undefined` (full re-scan).
+    expect(warpCalls(env).map((call) => call.length === 6 ? call[5] : 'missing')).toEqual([null]);
+    act(() => {
+      hook.result.current.interaction.onPointerMove(pointerEvent('pointermove', 26, 20, { target: targetEl, pointerId: 8 }));
+    });
+    const afterMove = warpCalls(env);
+    expect(afterMove).toHaveLength(2);
+    const dirty = afterMove[1]![5] as { gridRect: { x: number; w: number }; pixelRect: unknown } | null;
+    expect(dirty?.gridRect.w).toBeGreaterThan(0);
+    expect(dirty?.gridRect.w).toBeLessThan(64);
+    act(() => {
+      hook.result.current.interaction.onPointerMove(pointerEvent('pointermove', 26, 20, { target: targetEl, pointerId: 8 }));
+    });
+    expect(warpCalls(env)).toHaveLength(2);
+    act(() => hook.result.current.interaction.endPointer(pointerEvent('pointerup', 26, 20, { target: targetEl, pointerId: 8 })));
+    hook.unmount();
+  });
+
+  it('Liquify warps the brush ring\'s area on a layer shown at half size', () => {
+    // 64x64 source pixels shown at 32x32 document pixels: a 20 px ring covers 20 source px of radius.
+    const layer = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 }), size: { w: 32, h: 32 }, sourceSize: { w: 64, h: 64 } };
+    const { env, targetEl, hook } = setupLiquify({ layer });
+    act(() => {
+      hook.result.current.interaction.onPointerDown(pointerEvent('pointerdown', 16, 16, { target: targetEl, pointerId: 9 }));
+    });
+    const field = warpCalls(env)[0]![4];
+    // Source centre (32, 32); a cell 15 source px out is inside the 20 px radius but outside the old 10 px one.
+    expect(cellAt(field, 64, 47, 32)[0]).not.toBe(0);
+    expect(cellAt(field, 64, 53, 32)[0]).toBe(0);
+    act(() => hook.result.current.interaction.endPointer(pointerEvent('pointerup', 16, 16, { target: targetEl, pointerId: 9 })));
+    hook.unmount();
+  });
+
+  it('Alt-dragging Liquify Grow shrinks for that stroke only', () => {
+    const { env, targetEl, hook } = setupLiquify();
+    act(() => {
+      hook.result.current.interaction.onPointerDown(pointerEvent('pointerdown', 32, 32, { target: targetEl, pointerId: 10, altKey: true }));
+    });
+    const field = warpCalls(env)[0]![4];
+    // Grow writes an offset toward the centre (negative dx right of it); the flipped stroke writes it outward.
+    expect(cellAt(field, 64, 36, 32)[0]).toBeGreaterThan(0);
+    act(() => hook.result.current.interaction.endPointer(pointerEvent('pointerup', 32, 32, { target: targetEl, pointerId: 10, altKey: true })));
+    expect(useEditorStore.getState().toolOptions.liquifyMode).toBe('grow');
+    hook.unmount();
+  });
+});
+
+describe('retouch effect brushes: Alt flips the mode for one stroke', () => {
+  function setupEffectTool(tool: ToolId, options: Record<string, unknown>) {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    env.fillLayer(layer.id, [90, 100, 110, 255]);
+    const doc = createDocument({ name: 'Effect doc', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, tool);
+    useEditorStore.setState({ resourceBridge: env.bridge, toolOptions: { ...useEditorStore.getState().toolOptions, ...options } });
+    const targetEl = createElementTarget();
+    const hook = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+    const stroke = (pointerId: number, altKey: boolean, y = 20) => act(() => {
+      hook.result.current.interaction.onPointerDown(pointerEvent('pointerdown', 20, y, { target: targetEl, pointerId, altKey }));
+      hook.result.current.interaction.onPointerMove(pointerEvent('pointermove', 30, y, { target: targetEl, pointerId, altKey }));
+      hook.result.current.interaction.endPointer(pointerEvent('pointerup', 30, y, { target: targetEl, pointerId, altKey }));
+    });
+    const effects = () => [
+      ...(env.bridge.applyCoverage as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[9]),
+      ...(env.bridge.applyCoverageRegion as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[11]),
+    ] as Array<{ type: string; exposure?: number; mode?: string } | undefined>;
+    return { env, hook, stroke, effects };
+  }
+
+  it('Alt-dragging Dodge burns for that stroke and leaves the saved mode on Dodge', () => {
+    const { hook, stroke, effects } = setupEffectTool('dodgeBurn', { dodgeBurnMode: 'dodge', dodgeBurnExposure: 50 });
+    stroke(11, true);
+    expect(effects().length).toBeGreaterThan(0);
+    expect(effects().every((effect) => effect?.type === 'dodge-burn' && effect.exposure === -0.5)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Burn stroke']);
+    expect(useEditorStore.getState().toolOptions.dodgeBurnMode).toBe('dodge');
+    stroke(12, false, 44);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Burn stroke', 'Dodge stroke']);
+    hook.unmount();
+  });
+
+  it('Alt-dragging Sponge desaturates for that stroke and leaves the saved mode on Saturate', () => {
+    const { hook, stroke, effects } = setupEffectTool('sponge', { spongeMode: 'saturate', spongeRate: 50 });
+    stroke(13, true);
+    expect(effects().length).toBeGreaterThan(0);
+    expect(effects().every((effect) => effect?.type === 'sponge' && effect.mode === 'desaturate')).toBe(true);
+    expect(useEditorStore.getState().toolOptions.spongeMode).toBe('saturate');
+    hook.unmount();
+  });
+
+  it('Alt-dragging Blur sharpens for that stroke and leaves the saved mode on Blur', () => {
+    const { env, hook, stroke } = setupEffectTool('blurSharpen', { blurSharpenMode: 'blur', blurSharpenRate: 50 });
+    // Stripes, so a blur or sharpen stroke changes pixels and commits.
+    const pixels = env.ensureLayer('photo');
+    for (let i = 0; i < 64 * 64; i += 1) pixels.fill(i % 2 ? 220 : 30, i * 4, i * 4 + 3);
+    stroke(14, true);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Sharpen stroke']);
+    expect(useEditorStore.getState().toolOptions.blurSharpenMode).toBe('blur');
+    hook.unmount();
+  });
+});

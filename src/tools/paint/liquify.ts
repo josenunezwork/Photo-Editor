@@ -30,6 +30,13 @@ export interface LiquifyDab {
   /** Effect strength, 0..1. */
   strength: number;
   mode: LiquifyMode;
+  /**
+   * Selection value 0..1 of grid cell (gx, gy); scales the cell's change so
+   * unselected cells never move and feathered cells move part way.
+   */
+  selectionWeight?: (gx: number, gy: number) => number;
+  /** Alt held: grow and shrink swap, twirl turns the other way, push is unchanged. */
+  reverse?: boolean;
 }
 
 export function createLiquifyField(width: number, height: number): LiquifyField {
@@ -84,6 +91,8 @@ export interface LiquifyPathParams {
   brushSize: number;
   strength: number;
   mode: LiquifyMode;
+  selectionWeight?: LiquifyDab['selectionWeight'];
+  reverse?: boolean;
 }
 
 /** Return the smallest grid rect covering both inputs, or null if both are null. */
@@ -286,6 +295,10 @@ export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): LiquifyGr
   const maxY = Math.min(height - 1, Math.ceil(dab.y + radius));
   // Bound accumulated displacement so repeated dabs can't sample wildly out of range.
   const maxOffset = Math.max(width, height);
+  const mode = dab.reverse && dab.mode !== 'push'
+    ? (dab.mode === 'grow' ? 'shrink' : dab.mode === 'shrink' ? 'grow' : dab.mode)
+    : dab.mode;
+  const turn = dab.reverse && dab.mode === 'twirl' ? -1 : 1;
 
   let dirtyMinX = width;
   let dirtyMinY = height;
@@ -303,7 +316,8 @@ export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): LiquifyGr
       }
 
       const t = distance / radius;
-      const weight = (1 - t * t) * dab.strength;
+      const selected = dab.selectionWeight ? Math.min(1, Math.max(0, dab.selectionWeight(gx, gy))) : 1;
+      const weight = (1 - t * t) * dab.strength * selected;
 
       if (weight <= 0) {
         continue;
@@ -312,19 +326,19 @@ export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): LiquifyGr
       let contribX: number;
       let contribY: number;
 
-      if (dab.mode === 'push') {
+      if (mode === 'push') {
         contribX = -dab.dx * weight;
         contribY = -dab.dy * weight;
-      } else if (dab.mode === 'grow') {
+      } else if (mode === 'grow') {
         contribX = -offsetX * weight * 0.5;
         contribY = -offsetY * weight * 0.5;
-      } else if (dab.mode === 'shrink') {
+      } else if (mode === 'shrink') {
         contribX = offsetX * weight * 0.5;
         contribY = offsetY * weight * 0.5;
       } else {
-        // twirl: counter-clockwise tangent of (offsetX, offsetY).
-        contribX = -offsetY * weight * 0.5;
-        contribY = offsetX * weight * 0.5;
+        // twirl: counter-clockwise tangent of (offsetX, offsetY); reversed, clockwise.
+        contribX = -offsetY * weight * 0.5 * turn;
+        contribY = offsetX * weight * 0.5 * turn;
       }
 
       const index = (gy * width + gx) * 2;
@@ -380,6 +394,8 @@ export function applyLiquifyPath(field: LiquifyField, params: LiquifyPathParams)
       radius: radiusLayer * params.gridScale,
       strength: params.strength,
       mode: params.mode,
+      selectionWeight: params.selectionWeight,
+      reverse: params.reverse,
     });
     gridRect = unionLiquifyGridRects(gridRect, dabRect);
   }

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+
+import { describe, expect, it, vi } from 'vitest';
 
 import { blobMatchesExportFormat, encodeDeepPixelsToBlob, encodePixelsToBlob, type DeepEncodeOptions, type PixelBuffer, type PixelBuffer16 } from './encode';
 import { exportMetadataXmp, normalizeExportMetadata, type ExportMetadata } from './metadata';
@@ -283,6 +285,20 @@ describe('flattenU16AlphaForOpaqueMatte', () => {
     const source = Uint16Array.from([65_535, 65_535, 65_535, 0]);
     expect(Array.from(flattenU16AlphaForOpaqueMatte(source, [0, 0, 0]))).toEqual([0, 0, 0, 65_535]);
   });
+
+  it('returns a fully opaque buffer as is, without a full-image copy', () => {
+    const opaque = Uint16Array.from([1, 2, 3, 65_535, 40_000, 50_000, 60_000, 65_535]);
+    expect(flattenU16AlphaForOpaqueMatte(opaque, [0, 0, 0])).toBe(opaque);
+  });
+
+  it('copies before flattening a translucent buffer and leaves the input untouched', () => {
+    const source = Uint16Array.from([65_535, 0, 0, 65_535, 0, 0, 0, 32_768]);
+    const before = Array.from(source);
+    const flattened = flattenU16AlphaForOpaqueMatte(source, [65_535, 65_535, 65_535]);
+    expect(flattened).not.toBe(source);
+    expect(Array.from(source)).toEqual(before);
+    expect(Array.from(flattened)).toEqual([65_535, 0, 0, 65_535, 48_191, 48_191, 48_191, 65_535]);
+  });
 });
 
 describe('encodeDeepTiffToBlob', () => {
@@ -327,6 +343,38 @@ describe('encodeDeepTiffToBlob', () => {
     for (const tagNumber of [270, 315, 700, 33_432]) {
       expect(parsed.tags.has(tagNumber)).toBe(false);
     }
+  });
+
+  it('hands the assembled TIFF to the Blob without a second full-file copy, bytes unchanged', async () => {
+    const width = 7;
+    const height = 5;
+    const data = new Uint16Array(width * height * 4);
+    for (let index = 0; index < data.length; index += 1) data[index] = (index * 2_654_435_761) % 65_536;
+    const parts: unknown[] = [];
+    const RealBlob = globalThis.Blob;
+    vi.stubGlobal('Blob', class extends RealBlob {
+      constructor(blobParts?: BlobPart[], options?: BlobPropertyBag) {
+        parts.push(...(blobParts ?? []));
+        super(blobParts, options);
+      }
+    });
+    try {
+      // Digests pinned from main before the copy was removed: identical file bytes.
+      const plain = await encodeDeepTiffToBlob({ width, height, data }, { resolution: 240 });
+      const tagged = await encodeDeepTiffToBlob({ width, height, data }, {
+        metadata: { author: 'A', copyright: 'C', description: 'D' },
+        resolution: 240,
+      });
+      expect(createHash('sha256').update(new Uint8Array(await plain.arrayBuffer())).digest('hex'))
+        .toBe('0a0c4967321ebdfd78a85250aeb1bec5e6c07954ff1987a104b579c1efce4b45');
+      expect(createHash('sha256').update(new Uint8Array(await tagged.arrayBuffer())).digest('hex'))
+        .toBe('c6cfdcd938f3865fb69b9dd7dd459fb4b7b9b50c74de1a556be9ad979e837d81');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // The part is the encoder's own Uint8Array, not a fresh ArrayBuffer copy of it.
+    expect(parts).toHaveLength(2);
+    for (const part of parts) expect(part).toBeInstanceOf(Uint8Array);
   });
 });
 

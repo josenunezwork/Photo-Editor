@@ -111,11 +111,13 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
       return;
     }
 
+    // Rotated rects carry trig fractions, so a repeat click compares within float noise.
+    const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
     if (
-      layer.offset.x === rect.offset.x &&
-      layer.offset.y === rect.offset.y &&
-      layer.size.w === rect.size.w &&
-      layer.size.h === rect.size.h
+      same(layer.offset.x, rect.offset.x) &&
+      same(layer.offset.y, rect.offset.y) &&
+      same(layer.size.w, rect.size.w) &&
+      same(layer.size.h, rect.size.h)
     ) {
       return;
     }

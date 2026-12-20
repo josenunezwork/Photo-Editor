@@ -18,7 +18,8 @@ import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } f
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { fitExportSize, type FittedExportSize } from '@/lib/export/exportSizeLimits';
-import { exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
+import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
+import { resolveExportOptions } from '@/lib/export/exportOptions';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { createId, findLayerById } from '@/model/Layer';
@@ -158,12 +159,21 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           }
           captureStarted = true;
           const pixels16 = scopedExportPixels16(compositor, currentDocument, scope);
+          // The 8-bit rules decide here too: the preset's metadata policy, and
+          // a resize or square size that would change the native scope size
+          // is refused in words rather than silently written at native size.
+          const resolved16 = resolveExportOptions(pixels16, { format, metadata, metadataPolicy, preset, resize, scale, squareSize });
+          const size16 = exportEncodedSize(pixels16.width, pixels16.height, resolved16);
+          if (size16.width !== pixels16.width || size16.height !== pixels16.height) {
+            throw new ExportRefusal(EXPORT_DELIVERY_COPY.deepNative);
+          }
           const flattenAlpha16 = background === 'white' || background === 'black';
           const matte16: [number, number, number] = background === 'black' ? [0, 0, 0] : [65_535, 65_535, 65_535];
+          const metadata16 = resolved16.metadata;
           const deepBlob = await encodeDeepPixelsToBlob(pixels16, {
             flattenAlpha: flattenAlpha16,
             matte16,
-            ...(metadata ? { metadata } : {}),
+            ...(metadata16 ? { metadata: metadata16 } : {}),
             resolution: currentDocument.dpi,
           }, signal);
           encodedBytes = deepBlob.size;

@@ -230,3 +230,23 @@ describe('invertible document geometry resource round-trips', () => {
     }
   });
 });
+
+describe('straighten and between-pixel crops leave photo pixels alone', () => {
+  // A turned crop re-poses a photo layer; only masks and the blank colour carrier of
+  // a group or adjustment layer are read between pixels, so a cut-out cannot pick up
+  // a dark or hidden-colour edge here. Resampling a photo layer here would need alpha weighting first.
+  const document = (hasMask: boolean) => createDocument({ id: 'doc', name: 'Geometry', width: 8, height: 8, layers: [
+    { ...createRasterLayer({ id: 'cut', name: 'Cut-out', width: 8, height: 8 }), hasMask },
+  ] });
+
+  it.each([false, true])('plans no pixel work for a photo layer under a straightened crop (mask %s)', hasMask => {
+    const plan = planDocumentGeometry(document(hasMask), { kind: 'crop', x: 1, y: 1, width: 6, height: 6, angle: 0.2 });
+    if (plan.kind !== 'planned') throw new Error('Expected geometry plan.');
+    expect(plan.after.layers[0]!.rotation).toBeCloseTo(0.2);
+    expect(planDocumentGeometryResources(plan).beforePlan).toEqual([]);
+  });
+
+  it('refuses a crop that starts between pixels', () => {
+    expect(planDocumentGeometry(document(false), { kind: 'crop', x: 0.5, y: 0, width: 6, height: 6 })).toEqual({ kind: 'refused', reason: 'invalid-operation' });
+  });
+});

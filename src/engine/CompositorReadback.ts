@@ -775,7 +775,7 @@ export class CompositorReadback {
 
   /**
    * Deep-color sibling of {@link readTextureSrgb} (ADR 0017). The same
-   * sRGB-encoding thumbnail shader renders into a float (RGBA16F) target, and
+   * sRGB-encoding thumbnail shader renders into a float (RGBA32F) target, and
    * the result is read back with `readPixels(RGBA, FLOAT)` a band at a time
    * into one reused scratch buffer, then quantized to Uint16
    * (`round(clamp01(v) × 65535)`, alpha treated identically — alpha is never
@@ -797,10 +797,7 @@ export class CompositorReadback {
       this.gl.disable(this.gl.SCISSOR_TEST);
       let target: Framebuffer;
       try {
-        target = Framebuffer.create(this.gl, {
-          width, height: useRegionSample ? targetHeight : height, internalFormat: this.gl.RGBA16F, format: this.gl.RGBA,
-          type: this.gl.HALF_FLOAT, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
-        });
+        target = this.createDeepReadbackTarget(width, useRegionSample ? targetHeight : height);
       } catch (error) {
         throw new Error(
           '16-bit readback needs a float-renderable framebuffer, which this WebGL2 context refused'
@@ -839,6 +836,29 @@ export class CompositorReadback {
     return { width, height, data };
   }
 
+  /**
+   * Float target for the 16-bit readbacks. The shader writes sRGB-encoded
+   * values, so a half-float (10-bit mantissa) target would snap every code in
+   * 32768..65535 to a step of 32; RGBA32F keeps all 65,536. RGBA16F remains
+   * the fallback for a context that refuses a 32-bit float attachment, and the
+   * refusal's GL error is drained so the readback's own error check stays true.
+   */
+  private createDeepReadbackTarget(width: number, height: number): Framebuffer {
+    const gl = this.gl;
+    try {
+      return Framebuffer.create(gl, {
+        width, height, internalFormat: gl.RGBA32F, format: gl.RGBA,
+        type: gl.FLOAT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
+      });
+    } catch {
+      for (let drained = 0; drained < 8 && gl.getError() !== gl.NO_ERROR; drained += 1) { /* clear the refusal */ }
+      return Framebuffer.create(gl, {
+        width, height, internalFormat: gl.RGBA16F, format: gl.RGBA,
+        type: gl.HALF_FLOAT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
+      });
+    }
+  }
+
   /** Deep-colour companion to {@link readTexturePixelSrgb}. */
   readTexturePixelSrgb16(texture: Texture, x: number, y: number): Uint16Array {
     this.assertPixelCoordinate(texture, x, y);
@@ -849,10 +869,7 @@ export class CompositorReadback {
       this.gl.disable(this.gl.SCISSOR_TEST);
       let target: Framebuffer;
       try {
-        target = Framebuffer.create(this.gl, {
-          width: 1, height: 1, internalFormat: this.gl.RGBA16F, format: this.gl.RGBA,
-          type: this.gl.HALF_FLOAT, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
-        });
+        target = this.createDeepReadbackTarget(1, 1);
       } catch (error) {
         throw new Error(
           '16-bit pixel readback needs a float-renderable framebuffer, which this WebGL2 context refused'
