@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "dee90cfaaaf3dacaf73b0d279d5833b8190c7b7c",
-  "editorRevision": "dee90cfaaaf3dacaf73b0d279d5833b8190c7b7c",
+  "qualifiedBase": "6973723600a9e98cdf540c96b3efaae9d2a39185",
+  "editorRevision": "6973723600a9e98cdf540c96b3efaae9d2a39185",
   "files": [
     {
       "path": "index.html",
@@ -12021,8 +12021,8 @@
     },
     {
       "path": "src/tools/paint/clone.ts",
-      "sha256": "33d36e6fab94cf46ee55c914e5d563c578d1fb65262d8c0412dd6da09ddde100",
-      "bytes": 1930
+      "sha256": "fc5af6a8d851fc47801dbc3ec47a025561bb4ca7354063bb73cf10a6a0de8319",
+      "bytes": 2583
     },
     {
       "path": "src/tools/paint/convolve.ts",
@@ -15061,8 +15061,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "1d517db8f05a27f28342a017927bf8dbcbf6767f0b1abc415f5b0b7fb4eadc73",
-      "bytes": 606915
+      "sha256": "670035aca879c7a52efa05cf7f3c94fa60ba552c1cceb006f830c7d5c4a787f4",
+      "bytes": 608712
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -16116,8 +16116,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/selectionFill.ts",
-      "sha256": "da587b873660f8c9d43a2454fd6c9e53b9089ef422563bc1bd2a868596e2d7bd",
-      "bytes": 6044
+      "sha256": "18caff35a810b061ff677cd0bb34768218faff5fd63be792c0a3390994ce5440",
+      "bytes": 7742
     },
     {
       "path": "src/ui/canvas/pixelOps/selectionFill.worker.ts",
