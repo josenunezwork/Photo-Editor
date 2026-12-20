@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createPerfAccumulator } from '@/lib/platform/perfStats';
 import { createDocument, type Document } from '@/model/Document';
-import { createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 
 import { Compositor } from './Compositor';
@@ -123,6 +123,15 @@ interface Harness {
   markLayerStale: ReturnType<typeof vi.fn>;
 }
 
+interface SelectionKeyProbe {
+  selectionCacheKey: (document: Document, layers: readonly Layer[]) => string;
+  subtreeLayers: (document: Document, roots: readonly Layer[], parentById: undefined) => Layer[];
+}
+
+function exposureNode(selection?: 'ignore') {
+  return { ...createAdjustmentNode('exposure'), id: 'exp', ...(selection ? { selection } : {}), params: { exposure: 0.5, blackLevel: 0 } };
+}
+
 function makeHarness(document: Document): Harness {
   const gl = trackingGl();
   const binds: string[] = [];
@@ -149,6 +158,7 @@ function makeHarness(document: Document): Harness {
   compositor.cachedDocumentId = document.id;
   compositor.cachedLayers = document.layers;
   compositor.cachedSelection = document.selection;
+  compositor.cachedSelectionKey = (compositor as unknown as SelectionKeyProbe).selectionCacheKey(document, document.layers);
   compositor.cachedRevision = document.revision;
   compositor.cachedVariant = 'full';
   compositor.cachedWidth = document.width;
@@ -289,19 +299,99 @@ describe('compositeVariant admission', () => {
     expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 1, incrementalComposites: 0 });
   });
 
-  it('rejects a same-id and same-revision hit when only the rendered selection changes', () => {
-    const document = paintDocument();
-    const { compositor } = makeHarness(document);
-    const selectedAtSameRevision = {
-      ...document,
-      selection: createFullSelection(document.width, document.height),
-    };
+  it('keeps the cache hit when only the selection changes and no layer samples it', () => {
+    const document = paintDocument([createRasterLayer({ id: 'M', name: 'M', width: 512, height: 512 })]);
+    const { compositor, fbA } = makeHarness(document);
+    const displayPyramid = { markFullDirty: vi.fn(), noteDirtyRegion: vi.fn() };
+    Reflect.set(compositor, 'displayPyramid', displayPyramid);
 
-    compositor.compositeVariant(selectedAtSameRevision, 'full');
+    const selected = { ...document, selection: createFullSelection(document.width, document.height) };
+    expect(compositor.compositeVariant(selected, 'full')).toBe(fbA);
+    const deselected = { ...selected, selection: null };
+    expect(compositor.compositeVariant(deselected, 'full')).toBe(fbA);
+
+    expect(compositor.renderLayerSequence).not.toHaveBeenCalled();
+    expect(displayPyramid.markFullDirty).not.toHaveBeenCalled();
+    expect(compositor.cachedSelection).toBeNull();
+    expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 0, incrementalComposites: 0 });
+  });
+
+  it('recomposites a selection-only change when an adjustment layer reads the selection', () => {
+    const reading = createAdjustmentLayer({ id: 'adj', name: 'adj', width: 512, height: 512, effects: [exposureNode()] });
+    const document = paintDocument([reading]);
+    const { compositor } = makeHarness(document);
+
+    const selected = { ...document, selection: createFullSelection(document.width, document.height) };
+    compositor.compositeVariant(selected, 'full');
 
     expect(compositor.renderLayerSequence).toHaveBeenCalledTimes(1);
-    expect(compositor.cachedSelection).toBe(selectedAtSameRevision.selection);
+    expect(compositor.cachedSelection).toBe(selected.selection);
     expect(compositor.getPerfStats()).toMatchObject({ fullComposites: 1, incrementalComposites: 0 });
+
+    // The same adjustment kept for the whole layer, or with every node kept, never samples it.
+    for (const ignoring of [
+      createAdjustmentLayer({ id: 'adj', name: 'adj', width: 512, height: 512, effects: [exposureNode()], adjustmentSelection: 'ignore' }),
+      createAdjustmentLayer({ id: 'adj', name: 'adj', width: 512, height: 512, effects: [exposureNode('ignore')] }),
+    ]) {
+      const ignoringDocument = paintDocument([ignoring]);
+      const harness = makeHarness(ignoringDocument);
+      harness.compositor.compositeVariant({ ...ignoringDocument, selection: createFullSelection(512, 512) }, 'full');
+      expect(harness.compositor.renderLayerSequence).not.toHaveBeenCalled();
+    }
+  });
+
+  it('recomposites a selection-only change when a group effect or a clipped layer reads the selection', () => {
+    const group = { ...createGroupLayer({ id: 'G', name: 'G', width: 512, height: 512 }), effects: [exposureNode()] };
+    const child = createRasterLayer({ id: 'C', name: 'C', width: 512, height: 512, parentId: 'G' });
+    const clipped = { ...createRasterLayer({ id: 'K', name: 'K', width: 512, height: 512 }), clipToBelow: true, effects: [exposureNode()] };
+
+    for (const document of [paintDocument([group, child]), paintDocument([clipped])]) {
+      const { compositor } = makeHarness(document);
+      compositor.compositeVariant({ ...document, selection: createFullSelection(512, 512) }, 'full');
+      expect(compositor.renderLayerSequence).toHaveBeenCalledTimes(1);
+    }
+
+    // Group and clip-run backdrop keys follow only their own subtree.
+    const plainGroup = createGroupLayer({ id: 'P', name: 'P', width: 512, height: 512 });
+    const plainChild = createRasterLayer({ id: 'PC', name: 'PC', width: 512, height: 512, parentId: 'P' });
+    const readingChild = { ...createRasterLayer({ id: 'RC', name: 'RC', width: 512, height: 512, parentId: 'P' }), effects: [exposureNode()] };
+    const selection = createFullSelection(512, 512);
+    const probe = makeHarness(paintDocument()).compositor as unknown as SelectionKeyProbe;
+    const keyFor = (document: Document, root: Layer) =>
+      probe.selectionCacheKey(document, probe.subtreeLayers(document, [root], undefined));
+
+    const siblingReads = { ...paintDocument([plainGroup, plainChild, group, child]), selection };
+    expect(keyFor(siblingReads, plainGroup)).toBe('sel-unread');
+    expect(keyFor(siblingReads, group)).toBe(`sel:${selection.id}`);
+    const nestedReads = { ...paintDocument([plainGroup, readingChild]), selection };
+    expect(keyFor(nestedReads, plainGroup)).toBe(`sel:${selection.id}`);
+  });
+
+  it('never serves a stale frame when the document switches between reading and ignoring the selection', () => {
+    const base = paintDocument([{ ...createRasterLayer({ id: 'E', name: 'E', width: 512, height: 512 }), effects: [exposureNode()] }]);
+    const readingLayers = base.layers;
+    const ignoringLayers = base.layers.map((layer) => (layer.id === 'E' ? { ...layer, effects: [exposureNode('ignore')] } : layer));
+    const { compositor } = makeHarness(base);
+    const renders = () => compositor.renderLayerSequence.mock.calls.length;
+    const select = () => createFullSelection(512, 512);
+
+    compositor.compositeVariant({ ...base, selection: select() }, 'full');
+    expect(renders()).toBe(1);
+    compositor.compositeVariant({ ...base, layers: ignoringLayers, selection: select() }, 'full');
+    expect(renders()).toBe(2);
+    compositor.compositeVariant({ ...base, layers: ignoringLayers, selection: select() }, 'full');
+    expect(renders()).toBe(2);
+    compositor.compositeVariant({ ...base, layers: ignoringLayers, selection: null }, 'full');
+    expect(renders()).toBe(2);
+    const backToReading = { ...base, layers: readingLayers, selection: select() };
+    compositor.compositeVariant(backToReading, 'full');
+    expect(renders()).toBe(3);
+    compositor.compositeVariant(backToReading, 'full');
+    expect(renders()).toBe(3);
+    compositor.compositeVariant({ ...backToReading, selection: select() }, 'full');
+    expect(renders()).toBe(4);
+    compositor.compositeVariant({ ...backToReading, selection: null }, 'full');
+    expect(renders()).toBe(5);
   });
 
   it('falls back to an unscissored full composite after invalidate()', () => {
