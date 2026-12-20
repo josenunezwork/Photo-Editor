@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe('shortcut modifier bleed and conflicts', () => {
-  it.fails(
+  it(
     'does not hijack Cmd+Shift+K or Cmd+Alt+K as the Command Palette shortcut (shortcutBoundaries.ts:174-178)',
     () => {
       // Defect: isCommandPaletteShortcut only checks (metaKey || ctrlKey) && key === 'k'
