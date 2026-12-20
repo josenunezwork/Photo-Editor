@@ -50,11 +50,11 @@ function makeMemoryDirectory(initial: readonly (readonly [string, string | null]
 }
 
 describe('file name handling — uncovered edge cases and defects', () => {
-  it.fails('photoshopDownloadName strips an existing .psd or .psb extension instead of doubling it', () => {
-    // Defect: src/lib/project/photoshop.ts:285-287 appends `.psd` without stripping `.psd`/`.psb`,
-    // unlike openRasterDownloadName, projectFileNamePreview, and exportFileNamePreview.
+  it('photoshopDownloadName strips an existing .psd or .psb extension instead of doubling it', () => {
     expect(photoshopDownloadName({ name: 'portrait.psd' })).toBe('portrait.psd');
     expect(photoshopDownloadName({ name: 'banner.PSB' })).toBe('banner.psd');
+    expect(photoshopDownloadName({ name: 'layered.psd.psb' })).toBe('layered.psd');
+    expect(photoshopDownloadName({ name: '.psd' })).toBe('Untitled.psd');
   });
 
   it.fails('exportTargetFileName agrees with exportFileNamePreview for double-extension names and preserves suffix text', () => {

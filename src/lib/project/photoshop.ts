@@ -299,7 +299,8 @@ export function photoshopCapabilityReport(): PhotoshopCapabilityReport {
 }
 
 export function photoshopDownloadName(document: Pick<Document, 'name'>): string {
-  return sanitizeBaseName(document.name || 'Untitled') + '.psd';
+  const withoutExtension = (document.name || '').trim().replace(/(?:\.(?:psd|psb))+$/i, '');
+  return sanitizeBaseName(withoutExtension || 'Untitled') + '.psd';
 }
 
 export function photoshopWarningSummary(warnings: readonly PhotoshopWarning[]): string | null {
