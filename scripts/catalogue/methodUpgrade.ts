@@ -1,6 +1,7 @@
 import { lstat, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
+import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
 import {
   GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
   GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
@@ -11,7 +12,7 @@ import {
   digestGeneralImageMethodDefinition,
   parseStoredGeneralImageMethodDefinition,
 } from '@/lib/automation/generalImage/methodProtocol';
-import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import {
   HAND_BUILT_DEFAULTS,
   HAND_BUILT_LOGOS_DEFAULT,
@@ -56,6 +57,35 @@ function rejectUnsupportedSchema(raw: unknown): void {
   if (schema === 'project-role-method-v1') {
     throw new Error('Role methods cannot be upgraded with method upgrade. Save a new role method from the editor.');
   }
+}
+
+/** The run-relevant parts of a v6 Look with step identities, catalog limits and runtime defaults normalised away. */
+function runSettings(definition: GeneralImageMethodDefinition): string {
+  if (definition.schema !== 'general-image-method-v6') return '';
+  const { capabilityRevision: _revision, limits: _limits, helpers, checks, ...artifact } = definition.artifact;
+  const step = <T extends { revision: string; digest: string }>({ revision: _r, digest: _d, ...rest }: T) => rest;
+  return JSON.stringify(sortKeys({
+    parameters: definition.parameters,
+    artifact: {
+      ...artifact,
+      logos: artifact.logos ?? HAND_BUILT_LOGOS_DEFAULT,
+      maxEnlargement: artifact.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+      ...(artifact.whenTooSmall === 'keep-size' ? { keepSizeMinFill: artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL } : {}),
+      recipe: { ...artifact.recipe, name: '', description: '' },
+      helpers: helpers.map(step),
+      checks: checks.map(step),
+    },
+  }));
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.keys(value).sort().map(key => [key, sortKeys((value as Record<string, unknown>)[key])]));
+}
+
+function sameRunSettings(before: GeneralImageMethodDefinition, after: GeneralImageMethodDefinition): boolean {
+  return runSettings(before) !== '' && runSettings(before) === runSettings(after);
 }
 
 /**
@@ -155,7 +185,8 @@ export async function upgradeMethodFile(options: UpgradeMethodFileOptions): Prom
         logos: settings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
         maxEnlargement: settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
       }).catch(() => null);
-      if (rebuilt) {
+      // Write a rebuild only when it keeps every setting the old file ran with, apart from step identities and limits.
+      if (rebuilt && sameRunSettings(definition, rebuilt.definition)) {
         upgraded = await resolveLocalMethodInvocation(rebuilt.definition).catch(() => null);
       }
     }

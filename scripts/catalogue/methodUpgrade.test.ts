@@ -200,3 +200,19 @@ it('rebuilds a hand-built look when a helper revision changes', async () => {
   expect(invocation.methodDigest).toBe(result.methodDigest);
   expect(invocation.method.artifact.logos).toEqual({ policy: 'remove' });
 });
+
+it('refuses a rebuild that would change a setting the hand-built form cannot carry', async () => {
+  const root = await makeRoot();
+  const original = join(root, 'original.look.json');
+  const stale = join(root, 'stale-tuned.look.json');
+  const out = join(root, 'tuned-out.look.json');
+  await createMethodFile({ file: original, name: 'Tuned', size: '1200x1200', removeLogo: false });
+  const parsed = JSON.parse(await readFile(original, 'utf8'));
+  parsed.artifact.helpers[0].revision = 'subject-evidence-v0';
+  const fill = parsed.artifact.checks.find((c: { metric: string }) => c.metric === 'subject-fill');
+  fill.tolerance = 0.06;
+  await writeFile(stale, JSON.stringify(parsed, null, 2) + '\n');
+
+  await expect(upgradeMethodFile({ input: stale, out })).rejects.toThrow(/cannot be upgraded automatically/i);
+  await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
+});

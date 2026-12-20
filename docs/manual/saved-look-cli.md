@@ -180,8 +180,8 @@ The command never overwrites `--out` and prints one JSON object with `file`,
 `previousDigest`, `methodDigest`, and `changed`. Looks with a reference tone are
 refused because the reference photo must be measured again (recreate them with
 `method create --reference-photo FILE` or in Make These Consistent). Older `v1`–`v5`
-looks, recorded automations, role methods, and looks with stale custom capabilities
-are also refused without writing `--out`.
+looks, recorded automations, role methods, looks with stale custom capabilities, and
+looks whose settings a rebuild would not keep exactly are also refused without writing `--out`.
 
 ## Leave out reviewed margin marks
 
