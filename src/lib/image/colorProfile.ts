@@ -2,7 +2,6 @@ import { concatenateBytes as concatBytes } from '@/lib/bytes';
 import { unzlibSync } from 'fflate';
 import { MAX_EMBEDDED_ICC_PROFILE_BYTES, SRGB_PROFILE, UNMANAGED_PROFILE, type ColorProfileSummary, type ExtractedColorProfile, type ImageContainer } from './documentColorSettings';
 import { extractIsobmffColorProfile, isAvifContainer } from './isobmffColorProfile';
-import { iccProfileForNclx } from './nclxColorProfile';
 import { resolveTiffProfile, tiffProfileChannels } from './tiffIcc';
 export * from './documentColorSettings';
 
@@ -114,7 +113,6 @@ function detectContainer(bytes: Uint8Array): ImageContainer {
 function extractPngProfile(bytes: Uint8Array): { data: Uint8Array | null; declaredSrgb: boolean; name?: string } | null {
   let offset = 8;
   let declaredSrgb = false;
-  let cicpProfile = null as Uint8Array | null;
 
   while (offset + 12 <= bytes.length) {
     const length = readU32(bytes, offset);
@@ -128,21 +126,6 @@ function extractPngProfile(bytes: Uint8Array): { data: Uint8Array | null; declar
 
     if (type === 'sRGB') {
       declaredSrgb = true;
-    }
-
-    if (type === 'cICP' && length === 4) {
-      const colorPrimaries = bytes[dataStart]!;
-      const transferCharacteristics = bytes[dataStart + 1]!;
-      const matrixCoefficients = bytes[dataStart + 2]!;
-      const fullRange = bytes[dataStart + 3]!;
-      if (matrixCoefficients === 0 && fullRange === 1) {
-        const wide = iccProfileForNclx({ colorPrimaries, transferCharacteristics });
-        if (wide) {
-          cicpProfile = wide;
-        } else if (colorPrimaries === 1 && transferCharacteristics === 13) {
-          declaredSrgb = true;
-        }
-      }
     }
 
     if (type === 'iCCP') {
@@ -180,10 +163,6 @@ function extractPngProfile(bytes: Uint8Array): { data: Uint8Array | null; declar
     }
 
     offset = dataEnd + 4;
-  }
-
-  if (cicpProfile) {
-    return { data: cicpProfile.slice(), declaredSrgb };
   }
 
   return declaredSrgb ? { data: null, declaredSrgb } : null;

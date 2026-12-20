@@ -405,47 +405,17 @@ describe('extractColorProfileFromBytes', () => {
     expect(extractColorProfileFromBytes(nonAvif)).toMatchObject({ data: null, summary: { source: 'unmanaged' } });
   });
 
-  it('detects Display P3, BT.2020, and sRGB from PNG cICP chunks, with iCCP taking precedence', () => {
+  it('leaves a PNG described only by cICP unmanaged, so the CLI colour route and its records stay as they were', () => {
+    // The CLI (`iccConvert.ts`) synthesises its own cICP profile and names it in method records; a profile
+    // returned here would replace that name and override an `sRGB` chunk the CLI honours.
     const p3Png = pngWithChunks(
       pngChunk('cICP', new Uint8Array([12, 13, 0, 1])),
       pngChunk('IEND', new Uint8Array()),
     );
-    const extractedP3 = extractColorProfileFromBytes(p3Png);
-    expect(extractedP3.container).toBe('png');
-    expect(extractedP3.data).not.toBeNull();
-    expect(embeddedColorProfileRetainedBytes(extractedP3.data)).toBe(extractedP3.data!.byteLength);
-    expect(extractedP3.summary).toMatchObject({ name: 'Display P3', source: 'embedded', colorSpace: 'RGB' });
-
-    const srgbPng = pngWithChunks(
-      pngChunk('cICP', new Uint8Array([1, 13, 0, 1])),
-      pngChunk('IEND', new Uint8Array()),
-    );
-    expect(extractColorProfileFromBytes(srgbPng)).toMatchObject({
-      container: 'png',
-      data: null,
-      summary: { name: 'sRGB IEC61966-2.1', source: 'declared-srgb' },
-    });
-
-    // Malformed / non-RGB / HDR cICP fails closed to unmanaged.
-    for (const bad of [
-      new Uint8Array([12, 13, 0]),       // truncated
-      new Uint8Array([12, 13, 1, 1]),    // non-RGB matrix
-      new Uint8Array([12, 13, 0, 0]),    // narrow range
-      new Uint8Array([12, 16, 0, 1]),    // HDR PQ
-    ]) {
-      const png = pngWithChunks(pngChunk('cICP', bad), pngChunk('IEND', new Uint8Array()));
-      expect(extractColorProfileFromBytes(png)).toMatchObject({ data: null, summary: { source: 'unmanaged' } });
-    }
-
-    // iCCP takes precedence over cICP when both appear.
-    const profile = iccProfileWithDescription('Studio RGB');
-    const both = pngWithChunks(
-      pngChunk('cICP', new Uint8Array([12, 13, 0, 1])),
-      pngWithCompressedIcc(profile, 'Studio RGB').subarray(8),
-    );
-    expect(extractColorProfileFromBytes(both).summary.name).toBe('Studio RGB');
+    expect(extractColorProfileFromBytes(p3Png)).toMatchObject({ container: 'png', data: null, summary: { source: 'unmanaged' } });
 
     // Exported helpers stay consistent with extractColorProfileFromBytes.
+    const profile = iccProfileWithDescription('Studio RGB');
     expect(summarizeIccProfile(profile).name).toBe('Studio RGB');
     expect(TIFF_PROFILE_NOT_APPLIED).toBe('Embedded profile not applied (treated as sRGB)');
   });
