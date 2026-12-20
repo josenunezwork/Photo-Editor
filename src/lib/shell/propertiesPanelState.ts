@@ -1,4 +1,5 @@
 import { FIRST_RUN_EMPTY_COPY as COPY } from './firstRunEmptyCopy';
+import { pathEnclosesArea } from '@/lib/vector/vector';
 import type { Layer } from '@/model/Layer';
 
 export type PropertiesPanelEmptyStateKind = 'open-document' | 'create-selection-target';
@@ -126,6 +127,16 @@ export function rasterizeVectorLayerDisabledReason(layer: VectorLayerGateTarget 
   return null;
 }
 
+/**
+ * Vector Path to Selection fills only closed subpaths that enclose area, so an
+ * open Pen path or a Line shape would select nothing; refuse it up front.
+ */
 export function vectorPathToSelectionDisabledReason(layer: VectorLayerGateTarget | null): string | null {
-  return layer?.vector ? null : 'Select a shape or path layer first';
+  if (!layer?.vector) {
+    return 'Select a shape or path layer first';
+  }
+
+  return layer.vector.shapes.some((shape) => pathEnclosesArea(shape.path))
+    ? null
+    : 'Close the path first. Open paths and lines have no inside to select';
 }
