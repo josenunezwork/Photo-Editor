@@ -491,4 +491,110 @@ describe('WholeLayerFilterWorkerHost idle retirement and worker-side coverage', 
     });
     expect(FakeWorker.instances).toHaveLength(1);
   });
+
+  it('fails cleanly on measure-noise error, worker error, or truncated buffer without spawning extra workers', async () => {
+    const cases: readonly {
+      readonly name: string;
+      readonly trigger: (worker0: FakeWorker, id: WholeLayerFilterJobIdentity) => void;
+      readonly expectedReason: string;
+    }[] = [
+      {
+        name: 'kernel-threw reply',
+        trigger: (w, id) => { w.deliver({ kind: 'failed', identity: id, reason: 'kernel-threw' }); },
+        expectedReason: 'Could not apply the whole-layer operation.',
+      },
+      {
+        name: 'worker error event',
+        trigger: (w) => { w.raise(); },
+        expectedReason: 'Could not apply the whole-layer operation.',
+      },
+      {
+        name: 'truncated noise-ok buffer',
+        trigger: (w, id) => { w.deliver({ kind: 'noise-ok', identity: id, noise: '0', pixels: new ArrayBuffer(8) }); },
+        expectedReason: 'Could not verify the whole-layer operation output.',
+      },
+    ];
+
+    for (const c of cases) {
+      FakeWorker.instances = [];
+      const host = new WholeLayerFilterWorkerHost(() => new FakeWorker() as unknown as Worker, {
+        hardwareConcurrency: 8,
+        minBandPixels: 100,
+      });
+      const genBefore = host.generation;
+      const id = host.nextIdentity('doc-a', 'layer-1', 1);
+      const settled = host.run({
+        identity: id,
+        method: 'denoiseImage',
+        params: { patchRadius: 1, searchRadius: 2, h: 32 },
+        width: 40,
+        height: 40,
+        pixels: new Uint8ClampedArray(40 * 40 * 4),
+      });
+
+      expect(FakeWorker.instances, c.name).toHaveLength(1);
+      const worker0 = FakeWorker.instances[0]!;
+      c.trigger(worker0, id);
+      await expect(settled, c.name).resolves.toEqual({ kind: 'failed', reason: c.expectedReason });
+      expect(worker0.terminated, c.name).toBe(1);
+      expect(host.busy, c.name).toBe(false);
+      expect(host.liveWorkerCount, c.name).toBe(0);
+      expect(host.generation, c.name).not.toBe(genBefore);
+      expect(FakeWorker.instances, c.name).toHaveLength(1);
+    }
+  });
+
+  it('falls back to single-worker execution on Worker 0 when extra band workers fail after measure-noise', async () => {
+    FakeWorker.instances = [];
+    let calls = 0;
+    const host = new WholeLayerFilterWorkerHost(() => {
+      calls += 1;
+      if (calls > 1) throw new Error('worker quota exceeded');
+      return new FakeWorker() as unknown as Worker;
+    }, {
+      hardwareConcurrency: 8,
+      minBandPixels: 100,
+    });
+
+    const id = host.nextIdentity('doc-a', 'layer-1', 1);
+    const pixels = new Uint8ClampedArray(40 * 40 * 4);
+    const mask = Uint8Array.from({ length: 10 * 10 }, () => 128);
+    const settled = host.run({
+      identity: id,
+      method: 'denoiseImage',
+      params: { patchRadius: 1, searchRadius: 2, h: 32 },
+      width: 40,
+      height: 40,
+      pixels,
+      coverage: { rect: { x: 5, y: 5, w: 10, h: 10 }, bytes: mask },
+    });
+
+    expect(FakeWorker.instances).toHaveLength(1);
+    const worker0 = FakeWorker.instances[0]!;
+    expect((worker0.posted[0]!.message as { kind: string }).kind).toBe('measure-noise');
+
+    const returnedBuffer = new ArrayBuffer(40 * 40 * 4);
+    worker0.deliver({
+      kind: 'noise-ok',
+      identity: id,
+      noise: '1.250',
+      pixels: returnedBuffer,
+    });
+
+    // Fallback posts a single `run` message on Worker 0 carrying the measured noise and coverage.
+    expect(worker0.posted).toHaveLength(2);
+    const fallbackMsg = worker0.posted[1]!.message as {
+      kind: string;
+      params: Record<string, unknown>;
+      coverage?: { rect: unknown; bytes: ArrayBuffer };
+    };
+    expect(fallbackMsg.kind).toBe('run');
+    expect(fallbackMsg.params.noise).toBe('1.250');
+    expect(fallbackMsg.coverage?.rect).toEqual({ x: 5, y: 5, w: 10, h: 10 });
+
+    worker0.deliver(okReply(id, 40, 40));
+    await expect(settled).resolves.toMatchObject({ kind: 'ok', width: 40, height: 40 });
+    expect(host.liveWorkerCount).toBe(1);
+    host.dispose();
+  });
 });
