@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5385e93cb54242df05c62efdcb447db0b023d1d2",
-  "editorRevision": "5385e93cb54242df05c62efdcb447db0b023d1d2",
+  "qualifiedBase": "97e69e85514a8c65ec9d8008de9b219d83db1155",
+  "editorRevision": "97e69e85514a8c65ec9d8008de9b219d83db1155",
   "files": [
     {
       "path": "index.html",
@@ -11471,8 +11471,8 @@
     },
     {
       "path": "src/lib/shell/toolHints.ts",
-      "sha256": "a2ba5c7a3b89c63a43e9df0bac6c1fa6be4924cd44cb54a97b3f1b0fa796d053",
-      "bytes": 14491
+      "sha256": "c7aae32e0ed03afda0aadae9b06b658d9084a52dab210c13d8c715b7cf966643",
+      "bytes": 14485
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
@@ -12001,8 +12001,8 @@
     },
     {
       "path": "src/tools/cropGeometry.ts",
-      "sha256": "665de11966da6992555015865da2e614634b575e8674160c084115a1c9509ebb",
-      "bytes": 4118
+      "sha256": "d9f05f5258fc08d7f39706df00a8db1ccbb3e65930cb6b8bb6f79a9333d74a7a",
+      "bytes": 4909
     },
     {
       "path": "src/tools/cropPresets.ts",
@@ -12016,8 +12016,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "4fc598e64f744b6babc280163fce17c126392c38a1a750e34a2acc56afe943e6",
-      "bytes": 64150
+      "sha256": "68afc5ef85b2d38efa332b8bddbd40ae42cbe965f92d0746ae6b683d831c1868",
+      "bytes": 64424
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -15561,13 +15561,13 @@
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
-      "sha256": "770c2419ea5d7e09dd298c47c0f5b484d1f9c9f0cbf39cb70f5bb72f5800209b",
-      "bytes": 14663
+      "sha256": "5d5a64847f3d138063bc8705809c610ed1e0471e706272e3b5310ef2d0f1422f",
+      "bytes": 15224
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "d8f5ff7b5e615f525a395f1c3d16ad6b8e0d1859a22bda87e8a0f99cdcd4a5f6",
-      "bytes": 15801
+      "sha256": "155082b73417f60ef0d16284870c7951825e2ad54b94f33fed9039047b7fae38",
+      "bytes": 15905
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "92baac11146373e9713769ddfd36f65cf0a06406d091ad101f54634d987c2377",
-      "bytes": 378000
+      "sha256": "88322a79b3f3f06fc0ef513f56070a215ff2997bda39a6d54a209778b3de934b",
+      "bytes": 379620
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
