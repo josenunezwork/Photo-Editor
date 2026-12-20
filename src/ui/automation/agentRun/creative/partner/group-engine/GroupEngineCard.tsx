@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
-import type { GroupEngineCardView, GroupEngineMemberView } from '@/lib/automation/project/groupEngine';
+import type { GroupEngineCardView, GroupEngineMemberView, GroupEngineQuestionMemberView } from '@/lib/automation/project/groupEngine';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { energyView } from '@/ui/primitives/energy';
@@ -18,6 +18,8 @@ export interface GroupEngineCardProps {
   readonly onNotNow: () => void;
   readonly onOpenFirst: () => void;
   readonly onOpenEngine: () => void;
+  /** Optional override for jumping to a tile waiting on an answer; by default scrolls and focuses it in the set review. */
+  readonly onJumpToTile?: (tileId: string, ordinal: number) => void;
   /** True while the set's own spend line is shown directly below, so this card does not print a second spent figure with a different meaning. */
   readonly hideSpent?: boolean;
   /** True while the connected engine is the replay stand-in; the card then says nothing is made or charged. */
@@ -160,21 +162,61 @@ function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirs
   </>;
 }
 
+function focusTileQuestion(article: HTMLElement): void {
+  article.scrollIntoView?.({ block: 'nearest' });
+  const target = article.querySelector<HTMLElement>('input[name="answer"]:not(:disabled)')
+    ?? article.querySelector<HTMLElement>('button:not([data-ask-set-inspect]):not(:disabled)')
+    ?? article.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)');
+  target?.focus();
+}
+
+function jumpToTileInReview(cardRoot: HTMLElement | null, ordinal: number, fallbackTotal: number): void {
+  const review = cardRoot?.closest<HTMLElement>('[data-ask-set-review]') ?? cardRoot?.ownerDocument;
+  if (!review) return;
+  const selector = `[data-ask-set-tile="${ordinal.toString()}"]`;
+  const existing = review.querySelector<HTMLElement>(selector);
+  if (existing) {
+    focusTileQuestion(existing);
+    return;
+  }
+  const pane = review.querySelector<HTMLElement>('[data-ask-set-grid]');
+  if (!pane || pane.scrollHeight <= pane.clientHeight) return;
+  const setSize = Number(pane.querySelector('[data-ask-set-tile]')?.getAttribute('aria-setsize')) || fallbackTotal;
+  if (setSize <= 0) return;
+  pane.scrollTop = Math.max(0, Math.round(((ordinal - 1) / setSize) * pane.scrollHeight));
+  const win = cardRoot?.ownerDocument.defaultView;
+  if (!win) return;
+  // Wait for the windowed grid scroll handler to mount the row at the new scrollTop, then align and focus the question.
+  win.requestAnimationFrame(() => {
+    const mounted = review.querySelector<HTMLElement>(selector);
+    if (mounted) focusTileQuestion(mounted);
+  });
+}
+
 /**
  * The approval for sending a group of photos to the image engine, and what happened after. Props in, callbacks out:
  * it sends nothing and decides nothing. The button that sends the rest exists only in `first-shown`, and there only
  * once the first result's picture has loaded, so nothing on the card can release them before the person saw it.
- * A mark turns only while the image engine is working (`first-sending`, `rest-sending`), and it fills only by results
- * that came back; a finished or stopped card shows none.
+ * A mark turns only while the image engine is working (`first-sending`, `rest-sending` with active work), and it
+ * fills only by results that came back; a card waiting solely on the person's answer, finished or stopped shows none.
  */
-export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onStop, onNotNow, onOpenFirst, onOpenEngine, hideSpent = false, standIn = false }: GroupEngineCardProps): ReactElement | null {
+export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onStop, onNotNow, onOpenFirst, onOpenEngine, onJumpToTile, hideSpent = false, standIn = false }: GroupEngineCardProps): ReactElement | null {
   const baseId = useId();
   const nameId = `${baseId}-name`;
   const count = view.members.length;
   const spent = hideSpent || view.spentMicros === null ? null : generalImageMoney(view.spentMicros);
+  const needsAnswer = view.needsAnswer ?? [];
+  const needsAnswerKey = needsAnswer.map(target => target.tileId).join(',');
   const focus = useHeldFocus();
   const handFocus = focus.hand;
-  useEffect(handFocus, [handFocus, view.phase]);
+  useEffect(handFocus, [handFocus, view.phase, needsAnswerKey]);
+  const jumpToTile = (target: GroupEngineQuestionMemberView) => {
+    if (onJumpToTile) {
+      onJumpToTile(target.tileId, target.ordinal);
+      return;
+    }
+    jumpToTileInReview(focus.props.ref.current, target.ordinal, count);
+  };
   // The card stays one element; only the phase's content is keyed, so each phase arrives once and the card does not.
   const card = (children: ReactNode) => <div role="group" aria-labelledby={nameId} data-group-engine-card={view.phase} className={CARD} {...focus.props}>
     <div key={view.phase} data-group-engine-phase={view.phase} className={PHASE} style={NO_STAGGER}>{children}{standIn ? <p data-group-engine-stand-in="true" className="text-secondary">{COPY.standIn}</p> : null}</div>
@@ -205,25 +247,48 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
         </div>
       </>);
     }
-    case 'first-sending':
+    case 'first-sending': {
+      const waitingTarget = needsAnswer[0] ?? null;
       return card(<>
         <div className={WAIT}>
-          <EnergyMark view={energyView('working')} />
-          <p id={nameId} role="status" className="min-w-0 flex-1">{COPY.workingOnFirst(view.first?.name ?? null)}</p>
+          {waitingTarget === null ? <EnergyMark view={energyView('working')} /> : null}
+          <p id={nameId} role="status" className={`min-w-0 flex-1${waitingTarget ? ' numeric' : ''}`}>
+            {waitingTarget ? COPY.waitingOnFirstAnswer(waitingTarget.ordinal, waitingTarget.name) : COPY.workingOnFirst(view.first?.name ?? null)}
+          </p>
         </div>
-        <div className={ROW}><button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('person')}>{COPY.stop}</button></div>
+        <div className={ROW}>
+          {needsAnswer.map(target => (
+            <button key={target.tileId} type="button" data-group-engine-jump={target.ordinal} title={target.name}
+              className={ASK_CONTROL_CLASS} onClick={() => jumpToTile(target)}>{COPY.goToPhoto(target.ordinal)}</button>
+          ))}
+          <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('person')}>{COPY.stop}</button>
+        </div>
       </>);
+    }
     case 'first-shown':
       return card(<FirstResult view={view} nameId={nameId} onRelease={onRelease} onFirstShown={onFirstShown} onStop={onStop} onOpenFirst={onOpenFirst} onButtonLeft={handFocus} />);
-    case 'rest-sending':
+    case 'rest-sending': {
+      const inFlight = Math.max(0, count - view.cameBack - view.failed - view.notSent);
+      const stillWorking = needsAnswer.length === 0 || inFlight > needsAnswer.length;
       return card(<>
         <div className={WAIT}>
-          {/* The ring fills by results that came back, the only progress the card can vouch for. */}
-          <EnergyMark view={energyView('working', view.cameBack / count)} />
-          <p id={nameId} role="status" className="numeric min-w-0 flex-1">{[COPY.backSoFar(view.cameBack, count), ...(spent === null ? [] : [COPY.spentSoFar(spent)])].join(' ')}</p>
+          {/* The ring fills by results that came back, the only progress the card can vouch for; paused when every in-flight photo is waiting on your answer. */}
+          {stillWorking ? <EnergyMark view={energyView('working', view.cameBack / count)} /> : null}
+          <p id={nameId} role="status" className="numeric min-w-0 flex-1">{[
+            COPY.backSoFar(view.cameBack, count),
+            ...(needsAnswer.length > 0 ? [COPY.waitingOnAnswer(needsAnswer.length)] : []),
+            ...(spent === null ? [] : [COPY.spentSoFar(spent)]),
+          ].join(' ')}</p>
         </div>
-        <div className={ROW}><button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopRest}</button></div>
+        <div className={ROW}>
+          {needsAnswer.map(target => (
+            <button key={target.tileId} type="button" data-group-engine-jump={target.ordinal} title={target.name}
+              className={ASK_CONTROL_CLASS} onClick={() => jumpToTile(target)}>{COPY.goToPhoto(target.ordinal)}</button>
+          ))}
+          <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopRest}</button>
+        </div>
       </>);
+    }
     case 'done':
       return card(<>
         <p id={nameId} role="status" className="numeric">{[

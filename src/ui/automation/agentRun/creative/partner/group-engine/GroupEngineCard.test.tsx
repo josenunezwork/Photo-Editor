@@ -328,6 +328,93 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     expect(screen.queryByText(/spent/)).toBeNull();
   });
 
+  it('in first-sending, pauses the working mark and offers a jump when the first photo is waiting on your answer', () => {
+    const onJumpToTile = vi.fn();
+    const target = { refId: 'ref-2', tileId: 'tile-2', ordinal: 3, name: 'Red mug' };
+    const { handlers } = mount(makeView({ phase: 'first-sending', notSent: 11, needsAnswer: [target] }), { onJumpToTile });
+    expect(screen.getByRole('group', { name: '1 waiting on your answer: #3 Red mug.' })).toBeTruthy();
+    expect(document.querySelectorAll('[data-energy-mark]')).toHaveLength(0);
+    expect(screen.getByRole('status').className.split(' ')).toContain('numeric');
+    const jump = screen.getByRole('button', { name: 'Go to #3' });
+    expect(jump.hasAttribute('data-group-engine-hold')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Stop' }).hasAttribute('data-group-engine-hold')).toBe(true);
+    fireEvent.click(jump);
+    expect(onJumpToTile.mock.calls).toEqual([['tile-2', 3]]);
+    expect(handlers.onApprove).not.toHaveBeenCalled();
+    expect(handlers.onRelease).not.toHaveBeenCalled();
+    expect(handlers.onStop).not.toHaveBeenCalled();
+  });
+
+  it('in rest-sending, names photos waiting on your answer, keeps the mark only while another photo is still working, and jumps to each tile', () => {
+    const onJumpToTile = vi.fn();
+    const firstQ = { refId: 'ref-1', tileId: 'tile-1', ordinal: 2, name: 'Blue mug' };
+    const secondQ = { refId: 'ref-4', tileId: 'tile-4', ordinal: 5, name: 'Small vase' };
+    // 1 back, 2 in flight (9 not sent): 1 waiting on answer and 1 still working -> mark stays turning.
+    mount(makeView({ phase: 'rest-sending', cameBack: 1, notSent: 9, needsAnswer: [firstQ] }), { onJumpToTile });
+    expect(screen.getByRole('group', { name: '1 of 12 is back. 1 waiting on your answer.' })).toBeTruthy();
+    expect(document.querySelectorAll('[data-energy-mark]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Go to #2' }));
+    expect(onJumpToTile.mock.calls).toEqual([['tile-1', 2]]);
+    cleanup();
+    // 1 back, 2 in flight (9 not sent): both waiting on your answer -> mark stops turning.
+    onJumpToTile.mockClear();
+    mount(makeView({ phase: 'rest-sending', cameBack: 1, notSent: 9, spentMicros: 140_000, needsAnswer: [firstQ, secondQ] }), { onJumpToTile });
+    expect(screen.getByRole('group', { name: '1 of 12 is back. 2 waiting on your answer. $0.14 spent so far.' })).toBeTruthy();
+    expect(document.querySelectorAll('[data-energy-mark]')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Go to #5' }));
+    expect(onJumpToTile.mock.calls).toEqual([['tile-4', 5]]);
+  });
+
+  it('default jump scrolls the matching tile into view and focuses its answer input or whole-photo button', () => {
+    const scrollIntoView = vi.fn();
+    const target = { refId: 'ref-2', tileId: 'tile-2', ordinal: 3, name: 'Red mug' };
+    const handlers = { onApprove: vi.fn(), onRelease: vi.fn(), onFirstShown: vi.fn(), onStop: vi.fn(), onNotNow: vi.fn(), onOpenFirst: vi.fn(), onOpenEngine: vi.fn() };
+    const { container, rerender } = render(
+      <section data-ask-set-review="true">
+        <GroupEngineCard view={makeView({ phase: 'first-sending', notSent: 11, needsAnswer: [target] })} {...handlers} />
+        <div data-ask-set-grid="true">
+          <article data-ask-set-tile="3">
+            <form><input name="answer" aria-label="Answer for this photo" /><button type="submit">Send Answer</button></form>
+          </article>
+        </div>
+      </section>,
+    );
+    const article = container.querySelector<HTMLElement>('[data-ask-set-tile="3"]')!;
+    article.scrollIntoView = scrollIntoView;
+    fireEvent.click(screen.getByRole('button', { name: 'Go to #3' }));
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(document.activeElement).toBe(article.querySelector('input[name="answer"]'));
+
+    // For a whole-photo question with no text input, jump skips any inspect button and focuses the authorization button.
+    scrollIntoView.mockClear();
+    rerender(
+      <section data-ask-set-review="true">
+        <GroupEngineCard view={makeView({ phase: 'first-sending', notSent: 11, needsAnswer: [target] })} {...handlers} />
+        <div data-ask-set-grid="true">
+          <article data-ask-set-tile="3">
+            <button type="button" data-ask-set-inspect="3">100%</button>
+            <button type="button">Allow Editing This Whole Photo</button>
+          </article>
+        </div>
+      </section>,
+    );
+    const updatedArticle = container.querySelector<HTMLElement>('[data-ask-set-tile="3"]')!;
+    updatedArticle.scrollIntoView = scrollIntoView;
+    fireEvent.click(screen.getByRole('button', { name: 'Go to #3' }));
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Allow Editing This Whole Photo' }));
+  });
+
+  it('hands focus to Stop if a focused jump button leaves when the question clears', () => {
+    const target = { refId: 'ref-2', tileId: 'tile-2', ordinal: 3, name: 'Red mug' };
+    const { handlers, rerender } = mount(makeView({ phase: 'first-sending', notSent: 11, needsAnswer: [target] }));
+    const jump = screen.getByRole('button', { name: 'Go to #3' });
+    jump.focus();
+    expect(document.activeElement).toBe(jump);
+    rerender(<GroupEngineCard view={makeView({ phase: 'first-sending', notSent: 11, needsAnswer: [] })} {...handlers} />);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop' }));
+  });
+
   it('ends by saying how many were made, what was spent, and opens the first', () => {
     const { handlers } = mount(makeView({ phase: 'done', cameBack: 12, notSent: 0, spentMicros: 840_000 }));
     expect(screen.getByRole('group', { name: 'Made by the image engine · 12. Open each to keep it. $0.84 spent.' })).toBeTruthy();
