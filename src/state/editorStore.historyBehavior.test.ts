@@ -108,7 +108,7 @@ describe('memory ceiling eviction vs GPU topology commands', () => {
   // its GPU mask backup) while retaining earlier cheap metadata commands (such as
   // Rename layer). Undoing back through the rename restores a document model with
   // hasMask=true even though the GPU mask was deleted and its backup was disposed.
-  it.fails('does not let Undo restore hasMask=true after memory eviction drops deleteLayerMask and disposes its backup', () => {
+  it('does not let Undo restore hasMask=true after memory eviction drops deleteLayerMask and disposes its backup', () => {
     const doc = createBlankDocument(10, 10, 'Mask eviction');
     const layerId = doc.layers[0]!.id;
     const { bridge, masks, maskBackups } = createStatefulBridge(doc.layers);

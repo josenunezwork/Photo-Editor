@@ -3520,6 +3520,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       structuralSnapshot: (memoryBytes ?? 0) > 0
         && (
           retainReplayWitness
+          || Boolean(resourceDo || resourceUndo)
           || before.width !== after.width
           || before.height !== after.height
           || before.layers.length !== after.layers.length
