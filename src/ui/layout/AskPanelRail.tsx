@@ -32,7 +32,8 @@ function AskLaunch() {
       onFocus={() => setEngaged(true)} onBlur={() => setEngaged(false)}
       onClick={() => {
         const direction = document.querySelector<HTMLInputElement>('#general-image-direction:not(:disabled)');
-        if (direction && !direction.closest('[inert], [hidden]')) { direction.focus(); return; }
+        // The same live test as Ask's `/`: a mounted but undrawn field (a collapsed panel) never takes the focus.
+        if (direction && !direction.closest('[inert], [hidden]') && direction.getClientRects().length > 0) { direction.focus(); return; }
         document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus();
       }}>
       <AskMark size={16} live={{ engaged, working, waiting }} />
