@@ -183,7 +183,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: fitLayerToBounds on a quad layer moves offset without compensating an unlinked mask (layerQuad.ts:261)',
     () => {
       const quad: LayerQuad = {
