@@ -123,3 +123,26 @@ it('refuses a proposal that exceeds the reviewable mark count', async () => {
   await expect(writeMethodMarginMarks(options)).rejects.toThrow(/too many.*smaller/i);
   await expect(access(options.out)).rejects.toMatchObject({ code: 'ENOENT' });
 });
+
+it('skips dotfiles, admits jpe/heic/heif/dng extensions, and logs [i/N] progress to stderr', async () => {
+  const options = await setup();
+  await mkdir(join(options.input, '.hidden-dir'));
+  await writeFile(join(options.input, '.DS_Store'), 'junk');
+  await writeFile(join(options.input, '._caption.png'), 'appledouble');
+  await writeFile(join(options.input, '.hidden-dir', 'ignored.png'), 'nested-hidden');
+  for (const name of ['extra.jpe', 'extra.heic', 'extra.heif', 'extra.dng']) {
+    await writeFile(join(options.input, name), 'not-a-valid-image');
+  }
+  const errLines: string[] = [];
+  vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => { errLines.push(parts.join(' ')); });
+
+  const result = await writeMethodMarginMarks(options);
+  expect(result.photos).toBe(5);
+  const json = JSON.parse(await readFile(options.out, 'utf8'));
+  expect(json.photos.map((row: { source: string }) => row.source)).toEqual([
+    'caption.png', 'extra.dng', 'extra.heic', 'extra.heif', 'extra.jpe',
+  ]);
+  expect(errLines).toHaveLength(5);
+  expect(errLines[0]).toMatch(/^\[1\/5\] margin-marks "caption\.png" \(1 mark\(s\)\)$/u);
+  expect(errLines[4]).toMatch(/^\[5\/5\] margin-marks "extra\.jpe" \(/u);
+});

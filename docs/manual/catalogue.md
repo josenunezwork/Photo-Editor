@@ -227,14 +227,19 @@ to learn shared marks.
 `audit-set` reads a flat folder of PNG, JPEG, WebP or HEIC originals (`--recursive`: subfolders too, as
 one set, photos named by relative path), derives the Look target a run would use,
 and lists the photos that drift from the set. It is local, makes no provider request and writes
-nothing unless `--out` is given.
+nothing unless `--out` or `--write-look` is given.
 
 ```sh
 npm run catalogue:prepare -- audit-set --in /absolute/path/to/product-photos --out /private/work/audit
+# Optionally also write a runnable .look.json from the derived target:
+npm --silent run method -- audit-set --in /absolute/path/to/product-photos --write-look /private/work/derived.look.json
 ```
 
 The same command also runs as `npm --silent run method -- audit-set ...`. `audit-set --help` prints
-its usage and exits 0.
+its usage and exits 0. `--write-look FILE.look.json` writes a new on-device Look built from the derived
+target (size, margin, background, shadow, maximum enlargement, and `whenTooSmall`) when at least three
+photos are measured, refuses to overwrite an existing file, and records `look: { file, methodDigest }`
+in the JSON output; any derived `baselineFraction` stays in the audit JSON for runtime `--baseline`.
 
 `--limit N` (3 to 500, default 48) caps how many photos are decoded and measured, spread evenly across
 the folder; every header is still read for size drift. The table goes to stderr, the JSON to stdout, and

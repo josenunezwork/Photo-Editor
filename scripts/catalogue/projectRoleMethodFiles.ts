@@ -37,7 +37,7 @@ export async function roleMethodDevelopmentPath(path: string): Promise<string> {
 export async function listRoleMethodImages(directory: string): Promise<{ root: string; names: string[] }> {
   const root = await roleMethodDevelopmentPath(directory);
   const names = (await readdir(root, { withFileTypes: true }))
-    .filter(entry => entry.isFile() && photoExtensions.includes(extname(entry.name).toLowerCase()))
+    .filter(entry => !entry.name.startsWith('.') && entry.isFile() && photoExtensions.includes(extname(entry.name).toLowerCase()))
     .map(entry => entry.name).sort();
   return { root, names };
 }

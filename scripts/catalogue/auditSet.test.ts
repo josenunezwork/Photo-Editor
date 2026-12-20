@@ -1,6 +1,7 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import {
   AUDIT_SET_USAGE, auditCatalogueSet, downscaleForSetMeasure, evenlySpaced, folderCanvasEdge, formatAuditTable, parseAuditSetArgs,
@@ -181,5 +182,46 @@ describe('audit-set', () => {
     const block = /```text\nSet audit:[^\n]*\n(?:[^`]*?)(Photo \| Why \| \$0 unlock\n[^`]*?)```/u.exec(manual);
     expect(block, 'the worked example block is missing from the manual').not.toBeNull();
     expect(block![1]!.trimEnd().split('\n')).toEqual(printedTable);
+  });
+
+  it('--write-look writes a runnable Look matching the derived target and refuses bad paths or too few samples', async () => {
+    const files: Record<string, Uint8Array> = {};
+    FG.forEach((fg, i) => { files[`a${i}.png`] = photo(1000, WARM, fg); });
+    files['tiny.png'] = photo(320, WARM, FG[1]!);
+    const { root, input } = await folder(files);
+    const lookPath = join(root, 'derived-shop.look.json');
+    const outDir = join(root, 'out');
+    const audit = await auditCatalogueSet({ input, out: outDir, writeLook: lookPath });
+
+    expect(audit.look).toEqual({ file: lookPath, methodDigest: expect.stringMatching(/^[a-f0-9]{64}$/u) });
+    expect(formatAuditTable(audit)).toContain(`Look written: ${lookPath}`);
+    const savedLook = JSON.parse(await readFile(lookPath, 'utf8'));
+    const invocation = await resolveLocalMethodInvocation(savedLook);
+    expect(invocation.methodDigest).toBe(audit.look!.methodDigest);
+    expect(invocation.method.artifact.targetProfile).toMatchObject({
+      width: audit.target!.target.width,
+      height: audit.target!.target.height,
+      background: audit.target!.target.background,
+      shadow: audit.target!.target.shadow,
+    });
+    expect(invocation.parameters).toEqual({ margin: audit.target!.target.margin });
+    expect(invocation.method.artifact).toMatchObject({
+      maxEnlargement: audit.target!.target.maxEnlargement,
+      whenTooSmall: audit.target!.target.whenTooSmall,
+    });
+    expect(JSON.parse(await readFile(join(outDir, 'set-audit.json'), 'utf8')).look).toEqual(audit.look);
+
+    // Refuses overwriting an existing Look, non-.look.json names, paths inside --in, and held-out paths.
+    await expect(auditCatalogueSet({ input, writeLook: lookPath })).rejects.toThrow(/existing files are not overwritten/i);
+    await expect(auditCatalogueSet({ input, writeLook: join(root, 'bad.json') })).rejects.toThrow(/\.look\.json/);
+    await expect(auditCatalogueSet({ input, writeLook: join(input, 'inside.look.json') })).rejects.toThrow(/separate/i);
+    await expect(auditCatalogueSet({ input, writeLook: join(root, 'heldout.look.json') })).rejects.toThrow(/held-out/i);
+    expect(parseAuditSetArgs(['--in', input, '--write-look', lookPath])).toEqual({ input, writeLook: lookPath });
+
+    // Refuses when fewer than 3 photos are measurable and leaves no Look file behind.
+    const small = await folder({ 'a.png': photo(800, WARM, FG[0]!), 'b.png': photo(800, WARM, FG[1]!) });
+    const missingLook = join(small.root, 'none.look.json');
+    await expect(auditCatalogueSet({ input: small.input, writeLook: missingLook })).rejects.toThrow(/at least 3 measurable photos/i);
+    await expect(access(missingLook)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
