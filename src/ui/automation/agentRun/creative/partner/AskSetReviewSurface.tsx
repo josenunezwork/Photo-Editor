@@ -423,7 +423,7 @@ function InspectionOverlay({
       ) : null}
       <div
         ref={scrollRef}
-        className={`focus-ring min-h-0 flex-1 touch-none select-none overflow-auto bg-canvas p-4 ${pointable ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+        className={`focus-ring grid min-h-0 flex-1 touch-none select-none overflow-auto bg-canvas p-4 [scrollbar-gutter:stable_both-edges] ${pointable ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
         tabIndex={0}
         role="group"
         aria-label={COPY.inspectViewport}
@@ -457,7 +457,7 @@ function InspectionOverlay({
             width={imageWidth}
             height={imageHeight}
             style={{ width: `${imageWidth}px`, height: `${imageHeight}px` }}
-            className="max-w-none rounded bg-white shadow"
+            className="m-auto max-w-none rounded bg-white shadow"
           />
         ) : null}
       </div>
