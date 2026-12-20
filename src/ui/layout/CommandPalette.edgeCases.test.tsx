@@ -337,4 +337,30 @@ describe('CommandPalette keys that open it and page it', () => {
     fireEvent.keyDown(input, { key: 'k', metaKey: true, isComposing: true });
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
+
+  it('returns focus to the search field after Next and Previous so arrows and Enter keep working', () => {
+    const commands = Array.from({ length: 70 }, (_, index) => makeCommand({
+      id: `editor.layer.item-${index.toString()}`,
+      group: 'Layer',
+      title: `Layer Item ${index.toString()}`,
+    }));
+    renderPalette(commands);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'layer item' } });
+
+    const next = screen.getByRole('button', { name: 'Next command result page' });
+    next.focus();
+    fireEvent.click(next);
+    expect(document.activeElement).toBe(input);
+    expect((next as HTMLButtonElement).disabled).toBe(true);
+
+    const activeBefore = input.getAttribute('aria-activedescendant');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(input.getAttribute('aria-activedescendant')).not.toBe(activeBefore);
+
+    const previous = screen.getByRole('button', { name: 'Previous command result page' });
+    previous.focus();
+    fireEvent.click(previous);
+    expect(document.activeElement).toBe(input);
+  });
 });

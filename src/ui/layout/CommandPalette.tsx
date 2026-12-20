@@ -462,6 +462,9 @@ export function CommandPalette({
     searchIntentRef.current = true;
     const first = scopedMatches[page * MATCH_PAGE_SIZE];
     setNavigation(inspectedCommandPaletteNavigation(first?.command.id ?? agentOfferMatch?.command.id ?? null, page));
+    // Back to the search field: arrows and Enter are ignored on a button, and a
+    // Next/Previous that disables on the last/first page drops focus to the page.
+    inputRef.current?.focus({ preventScroll: true });
   };
 
   const resetSearchNavigation = () => {
