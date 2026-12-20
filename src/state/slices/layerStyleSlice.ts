@@ -1,11 +1,17 @@
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import { updateLayer, type Document } from '@/model/Document';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
-import { activeLayerOf, createLayerStyle, findLayerById, type LayerStyleType } from '@/model/Layer';
+import { activeLayerOf, createLayerStyle, findLayerById, type Layer, type LayerStyleType } from '@/model/Layer';
 import { reorderLayerStyle, resetLayerStyleParamsValue, setLayerStylesEnabledValue } from '@/state/effectStateHelpers';
 
 export interface LayerStyleSliceState {
   document: Document | null;
+}
+
+/** Why a layer cannot show layer styles (the compositor draws them on pixel and text layers only), or null. */
+export function layerStyleTargetRefusal(layer: Pick<Layer, 'type'>): string | null {
+  if (layer.type === 'raster') return null;
+  return (layer.type === 'group' ? 'Groups' : 'Adjustment layers') + " can't show layer styles. Select a pixel or text layer.";
 }
 
 export interface LayerStyleSlice {
@@ -43,6 +49,8 @@ export interface LayerStyleCommitOptions {
 
 export interface LayerStyleSlicePorts<State extends LayerStyleSliceState> {
   get: () => State;
+  /** Tells the person why an action did nothing (the store's refused-edit toast). */
+  refuse: (message: string) => void;
   /**
    * The store's history-commit core. Every layer-style action commits through it, and
    * `setLayerStyleParam` reaches the coalescing tail, so the port forwards each of
@@ -73,7 +81,7 @@ export function layerStyleParamLabel(param: string): string {
 }
 
 export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports: LayerStyleSlicePorts<State>): LayerStyleSlice {
-  const { get, commitDocumentChange } = ports;
+  const { get, refuse, commitDocumentChange } = ports;
   /** The active layer's style with this id, read before the commit so its History row can name it. */
   const activeStyle = (styleId: string) => {
     const document = get().document;
@@ -83,11 +91,17 @@ export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports:
 
   return {
     addLayerStyle: (type) => {
+      const target = activeLayerOf(get().document);
+      const refusal = target ? layerStyleTargetRefusal(target) : null;
+      if (refusal) {
+        refuse(refusal);
+        return;
+      }
       const style = createLayerStyle(type);
       commitDocumentChange('Add ' + LAYER_STYLE_LABELS[type], (document) => {
         const layer = activeLayerOf(document);
 
-        if (!layer || layer.type === 'group') {
+        if (!layer || layer.type !== 'raster') {
           return document;
         }
 
