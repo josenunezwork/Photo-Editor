@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
-import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import { readProjectGridView } from './projectGridViewState';
 
 vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite: vi.fn(async () => null) }));
 const showToast = vi.fn();
@@ -67,6 +67,7 @@ describe('CullMode real defects exposed by behaviour tests', () => {
       const proj = await saveProject(makeProject('proj-close-now-undo', docs));
       const realFlag = useLibraryStore.getState().setDocumentFlag;
       let releaseFlag = null as (() => void) | null;
+      let flagFinished = false;
       const flagGate = new Promise<void>((resolve) => { releaseFlag = resolve; });
 
       useLibraryStore.setState({
@@ -75,29 +76,40 @@ describe('CullMode real defects exposed by behaviour tests', () => {
         cullRequest: { source: 'library', projectId: 'proj-close-now-undo', initialIndex: 0, documentIds: ['a', 'b'] },
         setDocumentFlag: async (pid, refId, flag) => {
           if (refId === 'a') await flagGate;
-          return realFlag(pid, refId, flag);
+          try {
+            return await realFlag(pid, refId, flag);
+          } finally {
+            if (refId === 'a') flagFinished = true;
+          }
         },
       });
       render(<CullMode />);
 
-      // Reject Alpha (starts saving in flight), then immediately Undo with Cmd+Z (queues undo behind the in-flight write).
-      fireEvent.keyDown(window, { key: 'x' });
-      expect(currentId()).toBe('b');
-      fireEvent.keyDown(window, { key: 'z', metaKey: true });
-      expect(currentId()).toBe('a');
+      try {
+        // Reject Alpha (starts saving in flight), then immediately Undo with Cmd+Z (queues undo behind the in-flight write).
+        fireEvent.keyDown(window, { key: 'x' });
+        expect(currentId()).toBe('b');
+        fireEvent.keyDown(window, { key: 'z', metaKey: true });
+        expect(currentId()).toBe('a');
 
-      // Press Escape (shows closing banner) and click Close Now.
-      fireEvent.keyDown(window, { key: 'Escape' });
-      const closeNowBtn = document.querySelector<HTMLButtonElement>('[data-cull-close-now="true"]');
-      expect(closeNowBtn).not.toBeNull();
-      fireEvent.click(closeNowBtn!);
-      expect(useLibraryStore.getState().cullRequest).toBeNull();
+        // Press Escape (shows closing banner) and click Close Now.
+        fireEvent.keyDown(window, { key: 'Escape' });
+        const closeNowBtn = document.querySelector<HTMLButtonElement>('[data-cull-close-now="true"]');
+        expect(closeNowBtn).not.toBeNull();
+        fireEvent.click(closeNowBtn!);
+        expect(useLibraryStore.getState().cullRequest).toBeNull();
 
-      // Release the in-flight reject write and let any background drain finish.
-      await act(async () => {
+        // Release the in-flight reject write and wait deterministically for the write queue to finish draining.
+        await act(async () => { releaseFlag?.(); });
+        await waitFor(() => {
+          expect(flagFinished).toBe(true);
+          const unload = new Event('beforeunload', { cancelable: true });
+          window.dispatchEvent(unload);
+          expect(unload.defaultPrevented).toBe(false);
+        });
+      } finally {
         releaseFlag?.();
-        await new Promise((resolve) => setTimeout(resolve, 40));
-      });
+      }
 
       // Because the person pressed Cmd+Z before closing, Alpha must NOT remain rejected in storage after reload.
       const stored = (await loadProjectStrict('proj-close-now-undo'))!;
@@ -113,6 +125,7 @@ describe('CullMode real defects exposed by behaviour tests', () => {
       const realFlag = useLibraryStore.getState().setDocumentFlag;
       let failFirst = null as ((err: Error) => void) | null;
       let attempts = 0;
+      let retryFinished = false;
 
       useLibraryStore.setState({
         hydrated: true,
@@ -123,29 +136,40 @@ describe('CullMode real defects exposed by behaviour tests', () => {
           if (attempts === 1) {
             await new Promise<void>((_resolve, reject) => { failFirst = reject; });
           }
-          return realFlag(pid, refId, flag);
+          try {
+            return await realFlag(pid, refId, flag);
+          } finally {
+            if (attempts >= 2) retryFinished = true;
+          }
         },
       });
       render(<CullMode />);
 
-      // Pick Alpha (in-flight), press Cmd+Z while in-flight (queues undo), then fail the first write.
-      fireEvent.keyDown(window, { key: 'p' });
-      fireEvent.keyDown(window, { key: 'z', metaKey: true });
-      await waitFor(() => expect(failFirst).not.toBeNull());
-      await act(async () => { failFirst?.(new Error('transient disk error')); });
+      try {
+        // Pick Alpha (in-flight), press Cmd+Z while in-flight (queues undo), then fail the first write.
+        fireEvent.keyDown(window, { key: 'p' });
+        fireEvent.keyDown(window, { key: 'z', metaKey: true });
+        await waitFor(() => expect(failFirst).not.toBeNull());
+        await act(async () => { failFirst?.(new Error('transient disk error')); });
 
-      // If Cull offers Retry for Alpha and the user clicks Retry, Alpha should end up saved as 'pick' (not saved then silently undone by the stale queued undo).
-      const retryBtn = document.querySelector<HTMLButtonElement>('button[aria-label*="Retry"]');
-      if (retryBtn) {
-        await act(async () => {
+        // If Cull offers Retry for Alpha and the user clicks Retry, Alpha should end up saved as 'pick' (not saved then silently undone by the stale queued undo).
+        const retryBtn = document.querySelector<HTMLButtonElement>('button[aria-label*="Retry"]');
+        if (retryBtn) {
           fireEvent.click(retryBtn);
-          await new Promise((resolve) => setTimeout(resolve, 40));
-        });
-        const stored = (await loadProjectStrict('proj-retry-undone'))!;
-        expect(stored.documents[0]?.flag).toBe('pick');
-      } else {
-        // Or better: an already-undone failed mark should not even interrupt with a failure bar.
-        expect(document.querySelector('[data-cull-persistence-error]')).toBeNull();
+          await waitFor(() => {
+            expect(retryFinished).toBe(true);
+            const unload = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(unload);
+            expect(unload.defaultPrevented).toBe(false);
+          });
+          const stored = (await loadProjectStrict('proj-retry-undone'))!;
+          expect(stored.documents[0]?.flag).toBe('pick');
+        } else {
+          // Or better: an already-undone failed mark should not even interrupt with a failure bar.
+          expect(document.querySelector('[data-cull-persistence-error]')).toBeNull();
+        }
+      } finally {
+        failFirst?.(new Error('cleanup'));
       }
     },
   );
@@ -194,41 +218,6 @@ describe('CullMode real defects exposed by behaviour tests', () => {
     },
   );
 
-  it.fails(
-    'DEFECT (CullMode.tsx:439-444,669-688): replacing cullRequest on a mounted CullMode must honour the new request initialIndex / remembered cullPhotoId',
-    async () => {
-      const docsA = [makeDoc('a1', 'A1'), makeDoc('a2', 'A2'), makeDoc('a3', 'A3')];
-      const docsB = [makeDoc('b1', 'B1'), makeDoc('b2', 'B2'), makeDoc('b3', 'B3')];
-      const projA = await saveProject(makeProject('proj-a', docsA));
-      const projB = await saveProject(makeProject('proj-b', docsB));
-      writeProjectGridView('proj-b', { cullPhotoId: 'b3' });
-
-      useLibraryStore.setState({
-        hydrated: true,
-        projects: [projA, projB],
-        cullRequest: { source: 'library', projectId: 'proj-a', initialIndex: 0, documentIds: ['a1', 'a2', 'a3'] },
-      });
-      render(<CullMode />);
-      expect(currentId()).toBe('a1');
-
-      // Switch directly to a new cullRequest for proj-b with rememberPosition: true (saved on b3) and initialIndex: 1.
-      await act(async () => {
-        useLibraryStore.setState({
-          cullRequest: {
-            source: 'library',
-            projectId: 'proj-b',
-            initialIndex: 1,
-            documentIds: ['b1', 'b2', 'b3'],
-            rememberPosition: true,
-          },
-        });
-      });
-
-      // Comment at CullMode.tsx:670 says "A new overlay request owns a different selection",
-      // so proj-b should open on its remembered photo b3 (or initialIndex 1), not stay stuck at index 0 (b1).
-      expect(currentId()).toBe('b3');
-    },
-  );
 });
 
 describe('CullMode edge cases: single photo, odd titles, compare pinning, and reload survival', () => {

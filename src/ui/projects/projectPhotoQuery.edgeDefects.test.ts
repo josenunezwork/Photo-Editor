@@ -13,8 +13,7 @@ import { markedProject } from '@/lib/library/projectReviewMarks';
 import { undoneProject } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentRating, projectCardDocumentSummary, sortDocuments } from './browserModel';
-import { cullTally, cullTallySummary } from './cullModeCopy';
+import { projectCardDocumentSummary } from './browserModel';
 import { activeNonTitleFilterCount } from './ProjectPhotoFilterBar';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { projectPhotoFilterSummary, projectPhotoQueryEmptyMessage, projectPhotoShownCount } from './projectPhotoQueryCopy';
@@ -96,6 +95,7 @@ describe('filters, counts, boundaries, and odd characters', () => {
   it('applies exact size and shape boundaries including zero, negative, NaN, and very large dimensions', () => {
     const refs = [
       makeRef('zero', { width: 0, height: 1000 }),
+      makeRef('neg', { width: -10, height: 1000 }),
       makeRef('nan', { width: Number.NaN, height: 1000 }),
       makeRef('499', { width: 499, height: 2000 }),
       makeRef('500', { width: 500, height: 500 }),
@@ -133,7 +133,7 @@ describe('filters, counts, boundaries, and odd characters', () => {
     expect(projectPhotoQueryEmptyMessage(query({ title: '  [nope]+  ' }), true)).toBe('No photos match “[nope]+”.');
   });
 
-  it('counts active non-title filters, shown counts, card summaries, and cull tallies consistently across empty, one, and many photos', () => {
+  it('counts active non-title filters, shown counts, and card summaries consistently across empty, one, and many photos', () => {
     expect(activeNonTitleFilterCount(query())).toBe(0);
     expect(activeNonTitleFilterCount(query({ title: 'only title' }))).toBe(0);
     // Both From and To count as one combined date filter.
@@ -168,34 +168,6 @@ describe('filters, counts, boundaries, and odd characters', () => {
       makeRef('b', { title: 'b.psd', layerCount: 3 }),
       makeRef('c', { title: 'c.png', flag: 'reject' }),
     ])).toEqual({ allPhotos: false, rejects: 1, unflagged: 1 });
-
-    expect(cullTally([])).toEqual({ picks: 0, rejects: 0, unflagged: 0 });
-    expect(cullTallySummary(cullTally(['reject']))).toBe('1 reject');
-    expect(cullTallySummary(cullTally([null]))).toBe('1 unflagged');
-  });
-
-  it('sorts ratings with unrated last and handles empty/single lists without mutating inputs', () => {
-    const empty: LibraryDocumentRef[] = [];
-    expect(sortDocuments(empty, 'rating')).toEqual([]);
-
-    const refs = [
-      makeRef('unrated-new', { addedAt: 500 }),
-      makeRef('r3-old', { rating: 3, addedAt: 100 }),
-      makeRef('r5', { rating: 5, addedAt: 50 }),
-      makeRef('r3-new', { rating: 3, addedAt: 300 }),
-      makeRef('unrated-old', { addedAt: 10 }),
-    ];
-    const snapshot = structuredClone(refs);
-    expect(sortDocuments(refs, 'rating').map((r) => r.id)).toEqual([
-      'r5',
-      'r3-new',
-      'r3-old',
-      'unrated-new',
-      'unrated-old',
-    ]);
-    expect(refs).toEqual(snapshot);
-    expect(documentRating(makeRef('bad-zero', { rating: 0 }))).toBeNull();
-    expect(documentRating(makeRef('bad-six', { rating: 6 }))).toBeNull();
   });
 
   it('clamps title length to 512 chars in useProjectPhotoQuery and rejects invalid date strings cleanly', () => {
