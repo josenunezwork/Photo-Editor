@@ -251,11 +251,7 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
     resetStores();
   });
 
-  it.fails('placing or pasting an image while a grouped layer or clipping base is active keeps group membership and does not split a clipping run', async () => {
-    // Defect: src/ui/canvas/hooks/useDocumentIO.ts:836-847 splices the placed layer at
-    // `activeIndex + 1` with `parentId: null`, bypassing `parentForNewLayer` and
-    // `insertionIndexAboveActive` (used by layerStackSlice.ts:111-120). That interleaves a root
-    // layer between a group's children and splits a clipping base from its clipped layer.
+  it('placing or pasting an image while a grouped layer or clipping base is active keeps group membership and does not split a clipping run', async () => {
     const restoreImage = installPngImageProbeStub(4, 4);
     try {
       const group = createGroupLayer({ id: 'g-1', name: 'Group 1', width: 20, height: 20 });

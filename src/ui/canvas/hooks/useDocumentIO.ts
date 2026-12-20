@@ -124,6 +124,7 @@ import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectH
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type {
   DocumentIsolationToken,
@@ -833,11 +834,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         compositor.disposeLayerResource(layer.id);
         throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
       }
-      const activeIndex = currentDocument.layers.findIndex((candidate) => candidate.id === currentDocument.activeLayerId);
-      const insertIndex = activeIndex >= 0 ? activeIndex + 1 : currentDocument.layers.length;
+      const parentId = parentForNewLayer(currentDocument);
+      const insertIndex = insertionIndexAboveActive(currentDocument, parentId);
       const layers = [...currentDocument.layers];
       layers.splice(insertIndex, 0, {
         ...layer,
+        parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
         offset: {
           x: Math.round((currentDocument.width - layer.size.w) * 0.5),
