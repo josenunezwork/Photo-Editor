@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4017dbf8e300c1513224d380acab056dfe371a87",
-  "editorRevision": "4017dbf8e300c1513224d380acab056dfe371a87",
+  "qualifiedBase": "91a15a18489f8c1da3d6a269c945dfd8c6a93964",
+  "editorRevision": "91a15a18489f8c1da3d6a269c945dfd8c6a93964",
   "files": [
     {
       "path": "index.html",
@@ -9571,8 +9571,8 @@
     },
     {
       "path": "src/lib/layer/layerTransform.ts",
-      "sha256": "e553827626e5661f3b176c9929a1aa1777b7e89ad9100771d63fbea4cc20dd82",
-      "bytes": 27839
+      "sha256": "9e19832790b2104086c983eb8a553a5af84cfbf35290ec69b2eeb9e3ba9a0a1a",
+      "bytes": 29529
     },
     {
       "path": "src/lib/layer/layerUngroup.ts",
@@ -15561,8 +15561,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
-      "sha256": "e11487557ffd7fdeae46572ba57868ae93559cbb62977b7dd0747b0c20135591",
-      "bytes": 18164
+      "sha256": "a4e257751d7ce1f04ec7f006c35c245c7fa1f5abc0875e971235d2c1ea0fe8ef",
+      "bytes": 19358
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
@@ -15626,8 +15626,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/toolPressBlock.ts",
-      "sha256": "dbaff35ae8f9ee38c852ac560b408dea8c67205f9c30ad548a73a0a6ea07ceed",
-      "bytes": 7313
+      "sha256": "d7d7848b1e1b3591c44664e832bea0cf98c2a8eb7634176991f99cbf1a0580bd",
+      "bytes": 7664
     },
     {
       "path": "src/ui/canvas/hooks/toolPressBlockCopy.ts",
@@ -15696,8 +15696,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDrawableTarget.ts",
-      "sha256": "5de8e78842967802384af7b4906cfcf6813debffbbc22af7962b7f1a6a70da27",
-      "bytes": 2850
+      "sha256": "a07f2255def2e6e6c67b380be729711cd50dd92dae521da91f7105cf9f8a0270",
+      "bytes": 3023
     },
     {
       "path": "src/ui/canvas/hooks/useHealWasmPreload.ts",
