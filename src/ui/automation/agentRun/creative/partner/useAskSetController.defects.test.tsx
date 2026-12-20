@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -25,6 +25,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
+import { renderHookStrict } from './testing/renderStrict';
 
 const engineClient = vi.hoisted(() => ({ worker: null as GeneralImageWorkerPort | null }));
 vi.mock('@/lib/automation/generalImage/client', async actual => {
@@ -148,7 +149,7 @@ afterEach(() => {
 describe('closing with drafts: stale controller state left behind by close()', () => {
   it('clears intent, storageNotice, preparedCount, and prevents changeScope from resurrecting a closed set', async () => {
     storage.available = 0;
-    const { result } = renderHook(() => useAskSetController({ actions: null }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer')));
     await act(() => result.current.keepAll());
     expect(result.current.view.storageNotice).toBe(COPY.storageBeforeKeep(0, 3));
@@ -244,7 +245,7 @@ describe('closing with drafts: stale controller state left behind by close()', (
       },
     } as unknown as CanvasActions;
 
-    const { result } = renderHook(() => useAskSetController({ actions }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions }));
     await act(() => result.current.startSetDraft(compile('replace the background with a beach', 1), 'tabs'));
     await act(() => result.current.startEngine(askSetEngineConsentKey(setup, status)));
     await waitFor(() => expect(result.current.view.engineStarted).toBe(true));
@@ -264,7 +265,7 @@ describe('set scope: remembered selection scope after clearing selection', () =>
     useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
     rememberProjectPhotoSelection(project.id, ['photo-1']);
 
-    const { result } = renderHook(() => useAskSetController({ actions: null }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('make selected photos warmer')));
     expect(result.current.view.scope).toBe('selection');
     expect(result.current.view.tiles).toHaveLength(1);
@@ -282,7 +283,7 @@ describe('per-photo include and skip defects', () => {
   // Defect: useAskSetSession.ts:69-70 commitTiles forces checked=false while internal.personChecked===false, and useAskSetFollowUps.ts:107-111 never clears personChecked on "include #N", yet replies "Included #2 in Keep All."
   it.fails('typed "include #2" re-ticks a photo the person previously unticked so Keep All actually keeps it', async () => {
     const reply = vi.fn();
-    const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null, onReply: reply }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer')));
     expect(result.current.view.tiles[1]?.checked).toBe(true);
 
@@ -297,7 +298,7 @@ describe('per-photo include and skip defects', () => {
   // Intended (round 17 consent contract in askSetTypes.ts:166-169): once the person unticks a photo's Keep All box,
   // Skip -> Include brings the draft back into the set while respecting their explicit untick until they click the box.
   it('keeps an explicitly unticked photo unticked for Keep All after Skip -> Include', async () => {
-    const { result } = renderHook(() => useAskSetController({ actions: null }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer')));
 
     act(() => result.current.toggleChecked('photo-2', false));
@@ -310,7 +311,7 @@ describe('per-photo include and skip defects', () => {
   });
 
   it('does not allow typed "skip #1" to mutate an unchanged reference source photo', async () => {
-    const { result } = renderHook(() => useAskSetController({ actions: null }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('match these to the first photo')));
     expect(result.current.view.tiles[0]?.isReferenceSource).toBe(true);
     expect(result.current.view.tiles[0]?.skipped).toBe(false);
@@ -357,7 +358,7 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
       sampleAskSetDocument: vi.fn(async () => ({ width: 20, height: 20, data: new Uint8Array(20 * 20 * 4).fill(140) })),
     } as unknown as CanvasActions;
 
-    const { result } = renderHook(() => useAskSetController({ actions, onReply: reply }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions, onReply: reply }));
     await act(() => result.current.startSetDraft(compile('make all open photos warmer', 2)));
 
     // Fire keepTile(tab-1) and keepAll() back-to-back before the microtask gate yields.
@@ -402,7 +403,7 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
       }),
     } as unknown as CanvasActions;
 
-    const { result } = renderHook(() => useAskSetController({ actions }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer', 2)));
 
     // First Keep fails with texture limit -> sets smallerVersionAvailable: true.
@@ -468,7 +469,7 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
       }),
     } as unknown as CanvasActions;
 
-    const { result } = renderHook(() => useAskSetController({ actions }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions }));
     await act(() => result.current.startSetDraft(compile('make all open photos warmer', 1)));
 
     // Start first inspection (slow), wait until it is in flight, close it, then open second inspection on the same tile (fast: 200x200).
@@ -491,7 +492,7 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
     const bigProject = makeProject(105);
     useLibraryStore.setState({ projects: [bigProject], hubProjectId: bigProject.id });
     const reply = vi.fn();
-    const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null, onReply: reply }));
 
     await act(() => result.current.startSetDraft(compile('give all of these the same warm look as this one', 105)));
     expect(reply).toHaveBeenCalledWith(COPY.replyClarifyOnce('this one', [], 105), false, expect.any(String));
@@ -505,7 +506,7 @@ describe('controller edge cases that hold up: empty/1-photo set, odd names, seco
   it('prepares a 0-photo project and a 1-photo project with odd characters in the filename cleanly', async () => {
     const empty = makeProject(0);
     useLibraryStore.setState({ projects: [empty], hubProjectId: empty.id });
-    const { result } = renderHook(() => useAskSetController({ actions: null }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer', 0)));
     expect(result.current.view.open).toBe(true);
     expect(result.current.view.preparing).toBe(false);
@@ -520,7 +521,7 @@ describe('controller edge cases that hold up: empty/1-photo set, odd names, seco
   });
 
   it('starts a second set cleanly after a first set with follow-up edits, discarding the first set follow-up log', async () => {
-    const { result } = renderHook(() => useAskSetController({ actions: null }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer')));
     await act(() => result.current.handleFollowUp('make #1 brighter'));
     const firstBrightness = result.current.view.tiles[0]!.brightnessScore;
