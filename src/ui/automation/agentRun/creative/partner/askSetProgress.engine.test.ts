@@ -55,4 +55,51 @@ describe('set progress with photos still at the image engine', () => {
     const kept = [tile('kept', { engineDraft: true }), tile('kept', { engineDraft: true })];
     expect(askSetProgress({ ...idle, tiles: kept })).toBe(COPY.replyKeptSet(2, 2));
   });
+  it('names photos waiting on your answer instead of an indefinite working or needs-engine line', () => {
+    const question = { text: 'Which color?', intentRevision: 1 };
+    const wholePhoto = { taskId: 'task-1', intentRevision: 1 };
+    // First photo in an all-engine set asked a question; others are queued and engineRunning is false.
+    const firstAsking = [
+      tile('needs-engine', { engineTaskOpen: true, engineQuestion: question }),
+      tile('needs-engine'),
+      tile('needs-engine'),
+    ];
+    expect(countAskSetOutcomes(firstAsking)).toMatchObject({ waitingOnAnswer: 1, withEngine: 2 });
+    expect(askSetProgress({ ...idle, tiles: firstAsking, engineRunning: false, engineStarted: true })).toBe('1 waiting on your answer');
+    // Whole-photo authorization questions count the same way, and skipped tiles do not.
+    const wholeAsking = [
+      tile('needs-engine', { engineTaskOpen: true, engineWholePhotoQuestion: wholePhoto }),
+      tile('needs-engine', { engineTaskOpen: true, engineQuestion: question }),
+      tile('needs-engine', { skipped: true, engineQuestion: question }),
+    ];
+    expect(countAskSetOutcomes(wholeAsking)).toMatchObject({ waitingOnAnswer: 2, withEngine: 0, skipped: 1 });
+    expect(askSetProgress({ ...idle, tiles: wholeAsking, engineRunning: false, engineStarted: true })).toBe('2 waiting on your answer');
+    // One photo asking while another in the batch is still running, with a third queued waiting its turn.
+    const mixedNoDrafts = [
+      tile('needs-engine', { engineTaskOpen: true, engineQuestion: question }),
+      tile('needs-engine', { engineTaskOpen: true }),
+      tile('needs-engine'),
+    ];
+    expect(askSetProgress({ ...idle, tiles: mixedNoDrafts, engineRunning: true, engineStarted: true }))
+      .toBe('1 waiting on your answer · 1 still with the image engine');
+    // Kept photos alongside a question still surface the question instead of saying only Kept.
+    const keptAndAsking = [
+      tile('kept', { engineDraft: true }),
+      tile('needs-engine', { engineTaskOpen: true, engineQuestion: question }),
+    ];
+    expect(askSetProgress({ ...idle, tiles: keptAndAsking, engineRunning: false, engineStarted: true }))
+      .toBe('1 waiting on your answer · 1 kept');
+    // With drafts ready: an open question does not make the remaining queued tiles read "still with the image engine".
+    const draftsAndAsking = [
+      tile('ready'),
+      tile('ready'),
+      tile('needs-engine', { engineTaskOpen: true, engineQuestion: question }),
+      tile('needs-engine'),
+      tile('needs-engine'),
+    ];
+    expect(askSetProgress({ ...idle, tiles: draftsAndAsking, engineRunning: false, engineStarted: true }))
+      .toBe('2 drafts · 2 in Keep All · 1 waiting on your answer · 2 waiting for the image engine');
+    expect(askSetProgress({ ...idle, tiles: draftsAndAsking, engineRunning: true, engineStarted: true }))
+      .toBe('2 drafts · 2 in Keep All · 1 waiting on your answer · 2 still with the image engine');
+  });
 });

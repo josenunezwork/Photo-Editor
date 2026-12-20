@@ -21,6 +21,7 @@ import {
   type GroupEngineBoardView,
   type GroupEngineCardView,
   type GroupEngineMemberView,
+  type GroupEngineQuestionMemberView,
   type GroupRunEvent,
   type GroupRunState,
 } from '@/lib/automation/project/groupEngine';
@@ -523,6 +524,15 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const failed = outcomes.filter(outcome => outcome === 'failed').length + stoppedPartition.lateFailedIds.size;
   const stoppedWithEngine = stoppedPartition.stoppedWithEngine;
   const firstTile = run.first ? tileOf(tiles, cardProject, run.first) : undefined;
+  const needsAnswer: readonly GroupEngineQuestionMemberView[] =
+    approval && (run.phase === 'first-sending' || run.phase === 'rest-sending')
+      ? run.inFlight.flatMap(refId => {
+          const tile = tileOf(tiles, cardProject, refId);
+          if (!tile || tile.skipped || tile.status === 'kept' || tile.status === 'error') return [];
+          if (!tile.engineQuestion && !tile.engineWholePhotoQuestion) return [];
+          return [{ refId, tileId: tile.id, ordinal: tile.ordinal, name: tile.name }];
+        }).sort((a, b) => a.ordinal - b.ordinal)
+      : [];
   const spend = set.view.engineSpend;
   const limit = approval ? approval.facts.limitMicros : engineCost?.spendingLimitMicros ?? null;
   const card: GroupEngineCardView | null = !governing || !plan || box.closed ? null : {
@@ -544,6 +554,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     notSent: approval ? (run.phase === 'stopped' ? stoppedPartition.notSentCount : run.order.filter(refId => !isDispatched(refId)).length) : members.length,
     spentMicros: groupSpentShown(spend, spendBase),
     stop: run.stop,
+    needsAnswer,
   };
   // One object per change of what the line says, so publishing it does not churn the page on every Ask render.
   const boardProject = governing && plan ? plan.projectId : null;

@@ -121,6 +121,8 @@ interface Log {
   turns: number;
   /** While set, planning turns wait here; the first photo is let through before it is set. */
   gate: Promise<void> | null;
+  /** When true, the next planning turn asks one question instead of planning, then clears itself. */
+  askOnce?: boolean;
   /** Photos the set kept into the document: a Keep publishes through the canvas or applies at full size. */
   readonly applied: string[];
 }
@@ -136,6 +138,10 @@ function madeWorker(log: Log): GeneralImageWorkerPort {
       log.outstanding += 1;
       try {
         if (log.gate) await log.gate;
+        if (log.askOnce) {
+          log.askOnce = false;
+          return generalImageTestTurn(request, { kind: 'question', question: 'Which sticker?', options: ['Top left', 'Bottom right'] });
+        }
         return generalImageTestTurn(request, {
           kind: 'layer-program-plan', intent: [{ id: 'int-1', say: 'Adjust.', layerId: 'l-1' }], queries: [],
           pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } }],
@@ -188,8 +194,8 @@ let log: Log;
 let actions: CanvasActions;
 let documentId = '';
 
-function AskNote() {
-  const { askSet, surface } = useDeferredAskSet({ actions, visible: true, onReply: () => undefined, engineCost });
+function AskNote({ cost = engineCost }: { readonly cost?: AskSetEngineCostSummary }) {
+  const { askSet, surface } = useDeferredAskSet({ actions, visible: true, onReply: () => undefined, engineCost: cost });
   return <>
     <AskProjectNextStep documentId={documentId} kept undone={false} onLeave={() => undefined} sources={sources}
       keptRequest={{ words: WORDS, madeBy: 'engine' }} onRepeat={askSet.repeatKeptFix} perPhotoCostMicros={40_000} />
@@ -326,4 +332,52 @@ it('offer, approve, first photo alone, release, Stop, Keep All: sends only what 
   expect(log.applied).toEqual([]);
   expect(document.querySelector('[data-ask-set-engine-keep]')).not.toBeNull();
   expect(sent()).toEqual(atStop);
+});
+
+it('first photo asking an engine question: card and header report waiting on your answer, jump focuses the tile input, and answering finishes the first photo alone', { timeout: 60_000 }, async () => {
+  const questionSetup = { ...setup, pace: 'until-accepted' as const };
+  generalImageSessionSetup.set(questionSetup);
+  const questionCost: AskSetEngineCostSummary = {
+    ...engineCost,
+    consentKey: askSetEngineConsentKey(questionSetup, workerStatus),
+  };
+  log.askOnce = true;
+  render(<StrictMode><AskNote cost={questionCost} /></StrictMode>);
+  const user = userEvent.setup();
+
+  await user.click(await screen.findByRole('button', { name: OFFER }));
+  await waitFor(() => expect(phase()).toBe('offered'), { timeout: 8_000 });
+  await user.click(screen.getByRole('button', { name: GROUP_ENGINE_COPY.approve(5) }));
+
+  // The first photo asks a question: the card and header pause on "1 waiting on your answer" with a jump to that tile.
+  const jump = await waitFor(() => {
+    const button = card()?.querySelector<HTMLButtonElement>('[data-group-engine-jump]');
+    expect(button).not.toBeNull();
+    return button!;
+  }, { timeout: 15_000 });
+  expect(phase()).toBe('first-sending');
+  expect(card()!.querySelectorAll('[data-energy-mark]')).toHaveLength(0);
+  expect(within(card()!).getByRole('status').textContent).toMatch(/^1 waiting on your answer: #\d+ Jar \d\.$/);
+  expect(document.querySelector('[data-ask-set-review] header [role="status"]')?.textContent).toBe('1 waiting on your answer');
+  const ordinal = jump.getAttribute('data-group-engine-jump')!;
+  const tile = document.querySelector<HTMLElement>(`[data-ask-set-tile="${ordinal}"]`)!;
+  const scrollIntoView = vi.fn();
+  tile.scrollIntoView = scrollIntoView;
+  const first = sent();
+  expect(first).toHaveLength(1);
+
+  // Clicking Go to #N scrolls the tile into view and focuses its answer input without sending any other photo.
+  await user.click(jump);
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  const input = tile.querySelector<HTMLInputElement>('input[name="answer"]')!;
+  expect(document.activeElement).toBe(input);
+  expect(sent()).toEqual(first);
+
+  // Answering resumes only that first photo and moves to first-shown; the rest remain unsent.
+  await user.type(input, 'Top left');
+  await user.click(within(tile).getByRole('button', { name: 'Send Answer' }));
+  await waitFor(() => expect(phase()).toBe('first-shown'), { timeout: 15_000 });
+  expect(card()!.querySelector('[data-group-engine-jump]')).toBeNull();
+  await settled();
+  expect(sent()).toEqual(first);
 });

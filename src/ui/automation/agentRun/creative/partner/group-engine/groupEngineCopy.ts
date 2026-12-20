@@ -61,6 +61,11 @@ export const GROUP_ENGINE_COPY = Object.freeze({
   tooMany: `More than ${countNoun(MAX_GROUP_MEMBERS, 'photo')}. Leave some out first.`,
   cannotSend: 'These photos can’t be sent together as they are. Nothing was sent.',
   workingOnFirst: (name: string | null) => name ? `Working on the first one: ${name}.` : 'Working on the first one.',
+  waitingOnAnswer: (count: number) => `${count.toString()} waiting on your answer.`,
+  waitingOnFirstAnswer: (ordinal: number, name: string | null) => name
+    ? `1 waiting on your answer: #${ordinal.toString()} ${name}.`
+    : `1 waiting on your answer: #${ordinal.toString()}.`,
+  goToPhoto: (ordinal: number) => `Go to #${ordinal.toString()}`,
   stop: 'Stop',
   firstShown: (name: string | null) => name ? `Here is the first one: ${name}.` : 'Here is the first one.',
   firstLoading: (name: string | null) => name ? `The first one is back: ${name}. Showing it…` : 'The first one is back. Showing it…',
