@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e24b536fa763fb68a1fee8eeeaf8acc503f31f33",
-  "editorRevision": "e24b536fa763fb68a1fee8eeeaf8acc503f31f33",
+  "qualifiedBase": "71d59c64335b90700d377acf4c6b7c6414acc646",
+  "editorRevision": "71d59c64335b90700d377acf4c6b7c6414acc646",
   "files": [
     {
       "path": "index.html",
@@ -15066,8 +15066,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "670035aca879c7a52efa05cf7f3c94fa60ba552c1cceb006f830c7d5c4a787f4",
-      "bytes": 608712
+      "sha256": "7195da392cd2a34e5001819d9a03eff9a34012e40cf8b19704ed6c64ba865c4a",
+      "bytes": 609099
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -17511,8 +17511,8 @@
     },
     {
       "path": "src/ui/layout/DocumentTabStrip.tsx",
-      "sha256": "1fc04ed4b91d659f1097cd22adc86dd0647d4f68328555c58c28f93399bb73ff",
-      "bytes": 28199
+      "sha256": "c1f88bf236044b7e17ee42fa736d111bbb4f06596d26b4d5a84081e37e80127d",
+      "bytes": 28703
     },
     {
       "path": "src/ui/layout/EditorChrome.tsx",
@@ -17566,8 +17566,8 @@
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
-      "sha256": "61411d3f8aede424d33463f807cef0fb807b312e9d4995e2ef9fe3042c2971d3",
-      "bytes": 54052
+      "sha256": "b615737fb5d09395df186f96dd2d5c6d408aefbd978b5e2223516f4d7e239f53",
+      "bytes": 54435
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
