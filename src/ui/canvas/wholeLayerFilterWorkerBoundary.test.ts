@@ -173,7 +173,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     const body = runWholeLayerPixelOpBody(await canvasSource());
     const defer = body.indexOf('await deferHeavyWork(');
     const identityFence = body.indexOf("noOpReason = 'The active document changed before the operation could begin.';", defer);
-    const coverageCheck = body.indexOf('if (wholeLayerFilterCoverage(', defer);
+    const coverageCheck = body.indexOf('const coverage = wholeLayerFilterCoverage(', defer);
     const readback = body.indexOf('compositor.readLayerPixelsSrgbAsync(liveLayer', defer);
 
     expect(identityFence, 'the identity fence must precede the coverage check').toBeGreaterThan(defer);

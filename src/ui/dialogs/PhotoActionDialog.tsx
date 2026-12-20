@@ -325,18 +325,11 @@ export function PhotoActionDialog({
     () => ({ enabled: true, id: `photo-action:${method}`, params: values as Record<string, AdjustmentParamValue>, type: method }) as unknown as AdjustmentNode,
     [method, values],
   );
-  if (!table || table.params.length === 0) return null;
-
-  const setValue = (name: string, value: boolean | number | string) => {
-    onValuesChange({ ...values, [name]: value });
-  };
-
-  // A locked seed is kept through Reset, as the lock says.
-  const keepsSeed = (name: string) => name === 'seed' && isSeedLocked(node.id);
-  const atDefaults = table.params.every((spec) => keepsSeed(spec.name) || values[spec.name] === table.defaults[spec.name]);
   const activeLayer = activeLayerOf(liveDocument);
-  const selectionMissesLayer = Boolean(
-    table.clipsToSelection
+  // Memoised on document/layer/selection identity so slider drags on a 24 MP selection never
+  // re-scan 24 M pixels on every render tick.
+  const selectionMissesLayer = useMemo(() => Boolean(
+    table?.clipsToSelection
     && liveDocument?.selection
     && activeLayer
     && activeLayer.type === 'raster'
@@ -347,7 +340,16 @@ export function PhotoActionDialog({
       { width: layerSourceSize(activeLayer).w, height: layerSourceSize(activeLayer).h },
       liveDocument.selection,
     ) === 'none',
-  );
+  ), [activeLayer, liveDocument?.selection, method, table?.clipsToSelection]);
+  if (!table || table.params.length === 0) return null;
+
+  const setValue = (name: string, value: boolean | number | string) => {
+    onValuesChange({ ...values, [name]: value });
+  };
+
+  // A locked seed is kept through Reset, as the lock says.
+  const keepsSeed = (name: string) => name === 'seed' && isSeedLocked(node.id);
+  const atDefaults = table.params.every((spec) => keepsSeed(spec.name) || values[spec.name] === table.defaults[spec.name]);
   const historyLabel = photoActionHistoryLabel(method, label, values);
   const subtitle = liveDocument
     ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height, '')} · Active layer`

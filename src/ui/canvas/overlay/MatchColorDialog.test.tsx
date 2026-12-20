@@ -174,10 +174,13 @@ describe('MatchColorDialog header, preselection, swatches, and disabled Keep rea
     await user.keyboard('{PageDown}{PageDown}{PageDown}');
     // 70% -> 50%
     await user.keyboard('{PageDown}{PageDown}');
-    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    await waitFor(() => {
+      expect(slider.getAttribute('aria-valuenow')).toBe('50');
+      expect(keepBtn.disabled).toBe(false);
+      expect(requests.length).toBeGreaterThanOrEqual(3);
+    });
 
     // No intermediate clear between 100% -> 70% -> 50%, every show uses previewAtViewport and one stable node id.
-    expect(requests.length).toBeGreaterThanOrEqual(3);
     expect(requests.every(req => req.kind === 'show')).toBe(true);
     const showRequests = requests.filter((req): req is Extract<TransientDocumentPreviewRequest, { kind: 'show' }> => req.kind === 'show');
     expect(showRequests.every(req => req.presentation.previewAtViewport === true)).toBe(true);
@@ -189,6 +192,52 @@ describe('MatchColorDialog header, preselection, swatches, and disabled Keep rea
     // Unmounting clears the latest active lease once.
     unmount();
     expect(requests.at(-1)).toEqual(expect.objectContaining({ kind: 'clear', leaseToken: `lease-${leaseSeq}` }));
+  });
+
+  it('still surfaces source-changed revocations and clears a prior lease when a later show becomes occupied', async () => {
+    const requests: TransientDocumentPreviewRequest[] = [];
+    let occupied = false;
+    let leaseSeq = 0;
+    let activeOnCleared: ((reason: 'owner-cleared' | 'source-changed' | 'replaced' | 'renderer-unavailable') => void) | undefined;
+    const sample = vi.fn(async () => samplePixels);
+    const preview = vi.fn((request: TransientDocumentPreviewRequest) => {
+      requests.push(request);
+      if (request.kind === 'clear') {
+        activeOnCleared = undefined;
+        return { code: 'cleared' as const };
+      }
+      if (occupied) return { code: 'occupied' as const };
+      const prevCleared = activeOnCleared;
+      activeOnCleared = request.onCleared;
+      prevCleared?.('replaced');
+      leaseSeq += 1;
+      return { code: 'shown' as const, leaseToken: `lease-${leaseSeq}` };
+    });
+
+    render(
+      <MatchColorDialog review={singleRefReview} sample={sample} preview={preview} keep={vi.fn(() => true)} close={vi.fn()} />,
+    );
+    const keepBtn = screen.getByRole('button', { name: COPY.keep }) as HTMLButtonElement;
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+
+    // When a later tick hits occupied, the previously active lease must be cleared so no stale frame lingers.
+    occupied = true;
+    const slider = screen.getByRole('slider');
+    slider.focus();
+    const user = userEvent.setup();
+    await user.keyboard('{PageDown}');
+    expect(await screen.findByText(COPY.occupied)).toBeTruthy();
+    expect(keepBtn.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: COPY.turnOffCompare })).toBeNull();
+    expect(requests.at(-1)).toEqual(expect.objectContaining({ kind: 'clear', leaseToken: 'lease-1' }));
+
+    // Recover preview, then fire an external source-changed revocation on the active lease.
+    occupied = false;
+    await user.keyboard('{PageDown}');
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    activeOnCleared?.('source-changed');
+    expect(await screen.findByText(COPY.changed)).toBeTruthy();
+    expect(keepBtn.disabled).toBe(true);
   });
 
   it('offers Turn Off Compare when preview is occupied and retries immediately when clicked', async () => {

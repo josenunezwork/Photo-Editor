@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const canvasActionsMock = vi.hoisted(() => ({
@@ -495,6 +495,10 @@ describe('PhotoActionPreviewHost', () => {
   });
 
   describe('preview errors and checkerboard backing', () => {
+    beforeEach(() => {
+      vi.useRealTimers();
+    });
+
     it('renders the shared checkerboard class behind the preview canvas', () => {
       canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(640, 426) };
       render(
@@ -520,12 +524,7 @@ describe('PhotoActionPreviewHost', () => {
         />,
       );
 
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-
-      const status = screen.getByRole('status');
+      const status = await screen.findByRole('status');
       expect(status.textContent).toBe('Live preview unavailable — applying the filter still works.');
     });
 
@@ -563,12 +562,8 @@ describe('PhotoActionPreviewHost', () => {
         />,
       );
 
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-
-      expect(screen.getByRole('status').textContent).toBe('The selection does not overlap the active layer.');
+      const status = await screen.findByRole('status');
+      expect(status.textContent).toBe('The selection does not overlap the active layer.');
 
       shouldFail = false;
       rerender(
@@ -580,13 +575,10 @@ describe('PhotoActionPreviewHost', () => {
         />,
       );
 
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
+      await waitFor(() => {
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByLabelText('Surface Blur live preview').getAttribute('data-photo-action-preview-ready')).toBe('true');
       });
-
-      expect(screen.queryByRole('status')).toBeNull();
-      expect(screen.getByLabelText('Surface Blur live preview').getAttribute('data-photo-action-preview-ready')).toBe('true');
     });
   });
 });

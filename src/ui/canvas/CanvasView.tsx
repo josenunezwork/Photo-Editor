@@ -279,7 +279,11 @@ import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
 import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
-import { wholeLayerFilterCoverage, type WholeLayerFilterSelectionScope } from './pixelOps/wholeLayerFilterSelection';
+import {
+  wholeLayerFilterCoverage,
+  type WholeLayerFilterCoverage,
+  type WholeLayerFilterSelectionScope,
+} from './pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -8417,7 +8421,10 @@ export function CanvasView() {
 
       let noOpReason: string | null = null;
       let cancelledBeforeAdmission = false;
-      const staged: { original: StagedWholeLayerReadback | null } = { original: null };
+      const staged: {
+        original: StagedWholeLayerReadback | null;
+        coverage: { width: number; height: number; value: WholeLayerFilterCoverage } | null;
+      } = { original: null, coverage: null };
 
       const readbackAbort = new AbortController();
       const abortReadback = () => { readbackAbort.abort(); };
@@ -8481,18 +8488,21 @@ export function CanvasView() {
             return;
           }
 
-          // Fail fast before paying for a full-layer GPU→CPU readback when the selection misses this layer.
+          // Fail fast before paying for a full-layer GPU→CPU readback when the selection misses this layer,
+          // and keep the computed mask so the worker call below does not scan 24 MP a second time.
           const liveSourceSize = layerSourceSize(liveLayer);
-          if (wholeLayerFilterCoverage(
+          const coverage = wholeLayerFilterCoverage(
             method,
             selectionScope,
             liveLayer,
             { width: liveSourceSize.w, height: liveSourceSize.h },
             liveDocument.selection,
-          ) === 'none') {
+          );
+          if (coverage === 'none') {
             noOpReason = 'The selection does not overlap the active layer.';
             return;
           }
+          staged.coverage = { width: liveSourceSize.w, height: liveSourceSize.h, value: coverage };
 
           // Re-check immediately before the first expensive GPU→CPU readback.
           assertCanvasMutationActive(options);
@@ -8530,7 +8540,11 @@ export function CanvasView() {
         }
 
         const outcome = await workerHost.run({
-          coverage: wholeLayerFilterCoverage(method, selectionScope, layer, sourcePixels, currentDocument.selection),
+          coverage: staged.coverage
+            && staged.coverage.width === sourcePixels.width
+            && staged.coverage.height === sourcePixels.height
+            ? staged.coverage.value
+            : wholeLayerFilterCoverage(method, selectionScope, layer, sourcePixels, currentDocument.selection),
           height: sourcePixels.height,
           identity,
           method,

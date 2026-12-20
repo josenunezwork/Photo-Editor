@@ -141,11 +141,21 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
   }, [ownerToken, preview]);
 
   useEffect(() => {
+    const clearActiveLease = () => {
+      const staleLease = leaseTokenRef.current;
+      leaseTokenRef.current = null;
+      if (staleLease) {
+        try {
+          preview({ kind: 'clear', ownerToken, leaseToken: staleLease });
+        } catch {
+          // Best-effort clear; the UI already reports the preview error below.
+        }
+      }
+    };
+
     if (!asset || strength === 0) {
       previewGenRef.current += 1;
-      const leaseToken = leaseTokenRef.current;
-      leaseTokenRef.current = null;
-      if (leaseToken) preview({ kind: 'clear', ownerToken, leaseToken });
+      clearActiveLease();
       return;
     }
 
@@ -180,12 +190,16 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
       if (result.code === 'shown') {
         leaseTokenRef.current = result.leaseToken;
         setShown({ asset, strength });
-      } else if (result.code === 'occupied') {
-        setFeedback(COPY.occupied);
       } else {
-        setFeedback(result.code === 'stale' ? COPY.changed : COPY.unavailable);
+        clearActiveLease();
+        if (result.code === 'occupied') {
+          setFeedback(COPY.occupied);
+        } else {
+          setFeedback(result.code === 'stale' ? COPY.changed : COPY.unavailable);
+        }
       }
     } catch {
+      clearActiveLease();
       setFeedback(COPY.unavailable);
     }
   }, [asset, ownerToken, preview, previewRetry, review, strength]);
@@ -335,7 +349,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
             <p id={feedback ? undefined : KEEP_REASON_ID} role="status">
               {statusText}
             </p>
-            {feedback === COPY.occupied && (
+            {feedback === COPY.occupied && turnOffCompare && (
               <button
                 className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
                 onClick={handleTurnOffCompare}
