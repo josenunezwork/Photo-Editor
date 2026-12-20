@@ -434,8 +434,7 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
     expect(result.current.view.tiles[0]?.checked).toBe(false);
   });
 
-  // Defect: useAskSetInspection.ts:150,174,192 match only current?.tileId === tile.id with no request generation token, so a slow stale inspectTile100 response for the same tile overwrites a newer settled inspection.
-  it.fails('ignores a stale inspectTile100 response for the same tile when a newer inspection already settled', async () => {
+  it('ignores a stale inspectTile100 response for the same tile when a newer inspection already settled', async () => {
     useLibraryStore.setState({ projects: [], hubProjectId: null });
     const doc = createBlankDocument(20, 20, 'Photo 1');
     useEditorStore.setState({ document: doc });

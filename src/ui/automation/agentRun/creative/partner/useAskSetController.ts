@@ -591,6 +591,7 @@ export function useAskSetController(options: {
 
   const {
     inspectTile100,
+    closeInspection,
     fixTileAtPoint,
   } = useAskSetInspection({
     transientLeaseDepthRef,
@@ -948,7 +949,7 @@ export function useAskSetController(options: {
     sendTileToEngine,
     inspectTile100,
     fixTileAtPoint,
-    closeInspection: () => setInspection(null),
+    closeInspection,
     changeScope,
     repeatKeptFix,
     setFidelity,
