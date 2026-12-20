@@ -58,10 +58,7 @@ function patternedMask(width: number, height: number): ReadbackPixels {
 }
 
 describe('PSD round-trip edge cases and defects', () => {
-  it.fails('PSD export warns as lossy when a masked layer carries non-default maskProperties (inverted, feather, density, offset)', () => {
-    // Defect: src/lib/project/photoshop.ts:2586-2603 writes raw mask pixels at (left, top) without
-    // reading layer.maskProperties (inverted, feather, density, offset) and emits no warning,
-    // returning fidelity: "full" even though an inverted/shifted/feathered mask opens visually wrong.
+  it('PSD export warns as lossy when a masked layer carries non-default maskProperties (inverted, feather, density, offset)', () => {
     const layer: Layer = {
       ...createRasterLayer({ id: 'l-mask', name: 'Masked', width: 8, height: 8, hasMask: true, maskEnabled: true }),
       maskProperties: { inverted: true, feather: 12, density: 0.5, offset: { x: 4, y: 2 } },
@@ -75,7 +72,26 @@ describe('PSD round-trip edge cases and defects', () => {
     });
 
     expect(exported.fidelity).toBe('lossy');
-    expect(exported.warnings.some((warning) => warning.severity === 'lossy' && warning.layerId === layer.id)).toBe(true);
+    expect(exported.warnings.some((warning) => (
+      warning.code === 'mask-properties-not-exported'
+      && warning.severity === 'lossy'
+      && warning.layerId === layer.id
+    ))).toBe(true);
+
+    // Explicit default maskProperties stays full fidelity without warning.
+    const defaultLayer: Layer = {
+      ...createRasterLayer({ id: 'l-mask-default', name: 'Default Mask', width: 8, height: 8, hasMask: true, maskEnabled: true }),
+      maskProperties: { inverted: false, feather: 0, density: 1, offset: { x: 0, y: 0 } },
+    };
+    const defaultDoc = createDocument({ id: 'doc-mask-default', name: 'Default Mask', width: 8, height: 8, layers: [defaultLayer] });
+    const defaultExported = createPhotoshopDocument({
+      document: defaultDoc,
+      readLayerPixels: () => solidPixels(8, 8, [120, 80, 40, 255]),
+      readMaskPixels: () => patternedMask(8, 8),
+      readMergedPixels: () => solidPixels(8, 8, [120, 80, 40, 255]),
+    });
+    expect(defaultExported.fidelity).toBe('full');
+    expect(defaultExported.warnings).toEqual([]);
   });
 
   it('PSD round-trips empty groups, nested groups, zero opacity, and negative offsets with masks', () => {
