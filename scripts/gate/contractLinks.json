@@ -415,6 +415,12 @@
       "scopes": ["gate"]
     },
     {
+      "test": "scripts/engine-eval/runtimeGate.cassetteBank.test.ts",
+      "reason": "Verifies scripts/engine-eval/fixtures/paidCarrierCassettes contains only its synthetic manifest.",
+      "include": ["^scripts/engine-eval/fixtures/paidCarrierCassettes/"],
+      "scopes": ["gate"]
+    },
+    {
       "test": "scripts/gemini-model-literal.test.ts",
       "reason": "Walks shipping src/ and scripts/ files so the Gemini agent-run model literal stays inside providerDefaults.",
       "include": ["^(?:src|scripts)/.*\\.tsx?$"],
@@ -441,6 +447,10 @@
     }
   ],
   "nonScanners": [
+    {
+      "test": "scripts/catalogue/cataloguePackage.test.ts",
+      "reason": "Reads temporary catalogue package output directories created inside each test."
+    },
     {
       "test": "scripts/ai-treatment-run.test.ts",
       "reason": "Reads temporary CLI output directories created inside each test."
