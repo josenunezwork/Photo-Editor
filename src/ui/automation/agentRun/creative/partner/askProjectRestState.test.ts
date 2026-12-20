@@ -260,6 +260,19 @@ describe('askProjectRestState', () => {
     expect(state.lookChanges).toEqual([]);
   });
 
+  it('uses the held-group scope sentence for a 1-photo selection from a multi-photo group, and keeps "1 selected photo" for a group of one or plain selection', () => {
+    const multi = askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 6, reasonLabel: 'Too small' } });
+    expect(multi.sentence).toBe('1 of 6 held for too small · fix this one, then Ask offers the rest.');
+    expect(multi.showThumbnailStrip).toBe(true);
+    expect(multi.steps).toEqual([]);
+
+    expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 1, reasonLabel: 'Too small' } }).sentence).toBe('1 selected photo');
+    expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: null }).sentence).toBe('1 selected photo');
+    expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: Number.NaN, reasonLabel: 'Too small' } }).sentence).toBe('1 selected photo');
+    expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 6, reasonLabel: '   ' } }).sentence).toBe('1 selected photo');
+    expect(askProjectRestState({ band: baseBand, selectedCount: 2, heldGroup: { count: 6, reasonLabel: 'Too small' } }).sentence).toBe('2 selected photos');
+  });
+
   describe('Keep counts the band\'s Keep, from the same stage', () => {
     // The 42-photo board after Keep Own Size: 29 ready on the page, of which 27 may join Keep N; a spot check was changed.
     const waiting: ProjectWaiting = { label: '29 ready to keep', readyCount: 29, destination: { kind: 'review', jobId: 'run-9', section: 'ready' } };

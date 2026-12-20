@@ -124,14 +124,22 @@ function useAskSetPhotos(): {
   }, [projectId, projects, revision]);
 }
 
-/** Why the one targeted photo was handed to Ask from a held result, if it was; null for a set or a plain open. */
-function useHeldPhotoAnswer(projectId: string | null, targets: readonly LibraryDocumentRef[]): AskHeldPhotoAnswer | null {
+/** Why the one targeted photo was handed to Ask from a held result, and its group size/reason when opened from a multi-photo need-you row. */
+function useHeldPhotoContext(projectId: string | null, targets: readonly LibraryDocumentRef[]): {
+  readonly answer: AskHeldPhotoAnswer | null;
+  readonly heldGroup: AskProjectRestStateInput['heldGroup'];
+} {
   const revision = useSyncExternalStore(subscribeProjectAskFixNote, projectAskFixNoteRevision, projectAskFixNoteRevision);
   return useMemo(() => {
     void revision;
-    if (!projectId || targets.length !== 1) return null;
+    if (!projectId || targets.length !== 1) return { answer: null, heldGroup: null };
     const note = projectAskFixNoteFor(projectId, targets[0]!);
-    return note ? askHeldPhotoAnswer(note.kind as ProjectMethodNeedCheckGroupKind) : null;
+    if (!note) return { answer: null, heldGroup: null };
+    const answer = askHeldPhotoAnswer(note.kind as ProjectMethodNeedCheckGroupKind);
+    const heldGroup = note.groupCount !== undefined && Number.isInteger(note.groupCount) && note.groupCount > 1 && note.groupReasonLabel
+      ? { count: note.groupCount, reasonLabel: note.groupReasonLabel }
+      : null;
+    return { answer, heldGroup };
   }, [projectId, targets, revision]);
 }
 
@@ -179,7 +187,7 @@ export function AskSetStartingPoints({
 }: Readonly<AskSetStartingPointsProps>) {
   const { projectId, projectPhotoCount, selectedCount: storeSelectedCount, targets } = useAskSetPhotos();
   const selectedCount = selectedCountProp ?? storeSelectedCount;
-  const held = useHeldPhotoAnswer(projectId, targets);
+  const { answer: held, heldGroup } = useHeldPhotoContext(projectId, targets);
   const arrival = useAskProjectArrival(projectId, targets);
   // What the caller does not pass comes from the project's own page (askProjectStanding): its band, the band's
   // actions and the look on it. With neither, the line can only count photos.
@@ -208,7 +216,8 @@ export function AskSetStartingPoints({
     runCounts,
     lookOnPage,
     selectedCount,
-  }), [effectiveBand, runCounts, lookOnPage, selectedCount]);
+    heldGroup,
+  }), [effectiveBand, runCounts, lookOnPage, selectedCount, heldGroup]);
 
   const photos = targets.filter(photo => hasLibraryThumbnail(photo.thumbnail));
   const strip = rest.showThumbnailStrip ? photos.slice(0, STRIP_LIMIT) : [];

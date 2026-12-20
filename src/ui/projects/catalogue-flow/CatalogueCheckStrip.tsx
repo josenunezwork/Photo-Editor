@@ -24,7 +24,7 @@ import { CATALOGUE_BAND_COPY } from './catalogueBandCopy';
 import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyAction, type CatalogueCheckGroupAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './catalogueCheckStripCopy';
 import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
-import { NEED_YOU_COPY, type NeedYouReasonKind } from './needYouCopy';
+import { NEED_YOU_COPY, NEED_YOU_REASON_COPY, type NeedYouReasonKind } from './needYouCopy';
 import { NeedYouRow, type NeedYouRowProps } from './NeedYouRow';
 import { resolveNeedYouReason, type NeedYouGroup } from './needYouGroups';
 import { pageChoiceOrdinals, resolveGroupOnPage, type PageChoice } from '@/ui/projects/remember/catalogueResolveGroup';
@@ -542,7 +542,15 @@ export function CatalogueNeedYou({
     if (!onOpenInAsk) { setMessage({ text: COPY.needYouAskUnavailable, alert: true }); return; }
     const entry = byRef.get(photo.id);
     if (entry) queue.beginAsk(entry);
-    rememberProjectAskFixNote({ projectId: project.id, documentRefId: photo.id, kind: reason, head: projectAskFixHeadKey(photo), jobId });
+    const groupCount = photos.filter(item => resolveNeedYouReason(item.reason) === reason).length;
+    rememberProjectAskFixNote({
+      projectId: project.id,
+      documentRefId: photo.id,
+      kind: reason,
+      head: projectAskFixHeadKey(photo),
+      jobId,
+      ...(groupCount > 1 ? { groupCount, groupReasonLabel: NEED_YOU_REASON_COPY[reason].label } : {}),
+    });
     if (!onOpenInAsk(photo.id)) clearProjectAskFixNote(project.id);
   };
   // No fix note: a set-aside result has no reason for Ask to open with.

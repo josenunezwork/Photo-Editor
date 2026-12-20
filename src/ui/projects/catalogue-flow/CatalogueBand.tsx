@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
-import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_MS, motionStill, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import {
@@ -461,11 +461,84 @@ export interface CatalogueShowChanged {
   readonly onToggle: () => void;
 }
 
+/** How long an inline status notice stays visible before fading out (or removing under reduced motion). */
+export const CATALOGUE_NOTICE_HOLD_MS = 4000;
+/** Fade-out duration matching the design system's `--motion-fast` exit token. */
+export const CATALOGUE_NOTICE_FADE_MS = MOTION_MS.exit;
+
+/**
+ * Short polite notice (e.g. after Undo) inside the status line's own row, right-aligned before the controls.
+ * Fades out after ~4 s (or removes immediately at 4 s under `prefers-reduced-motion: reduce`), truncates with an
+ * ellipsis on narrow rows without wrapping, and renders nothing when empty so no gap is reserved.
+ */
+export function CatalogueInlineNotice({
+  notice,
+  noticeKey = 0,
+  onDone,
+  srOnly = false,
+}: Readonly<{
+  notice?: string | null;
+  noticeKey?: number;
+  onDone?: () => void;
+  /** Screen-reader-only fallback when the status band itself is unmounted (e.g. Look proposal showing). */
+  srOnly?: boolean;
+}>) {
+  const token = notice ? `${String(noticeKey)}:${notice}` : null;
+  const [phase, setPhase] = useState<{ readonly token: string; readonly state: 'shown' | 'fading' | 'gone' } | null>(null);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+
+  useEffect(() => {
+    if (!token) return undefined;
+    let fadeTimer: number | undefined;
+    const holdTimer = window.setTimeout(() => {
+      if (srOnly || motionStill()) {
+        setPhase({ token, state: 'gone' });
+        onDoneRef.current?.();
+        return;
+      }
+      setPhase({ token, state: 'fading' });
+      fadeTimer = window.setTimeout(() => {
+        setPhase({ token, state: 'gone' });
+        onDoneRef.current?.();
+      }, CATALOGUE_NOTICE_FADE_MS);
+    }, CATALOGUE_NOTICE_HOLD_MS);
+    return () => {
+      window.clearTimeout(holdTimer);
+      if (fadeTimer !== undefined) window.clearTimeout(fadeTimer);
+    };
+  }, [token, srOnly]);
+
+  // Synchronous derivation: early clear (`notice` -> null) unmounts on the same render, and a new `noticeKey` resets immediately.
+  const current = !token ? 'gone' : phase?.token === token ? phase.state : 'shown';
+  if (!notice || current === 'gone') return null;
+
+  if (srOnly) {
+    return (
+      <span aria-atomic="true" aria-live="polite" className="sr-only" data-catalogue-band-notice="sr-only">
+        {notice}
+      </span>
+    );
+  }
+
+  return (
+    <span
+      aria-atomic="true"
+      aria-live="polite"
+      className={`min-w-0 max-w-[45%] shrink truncate text-right text-[12px] text-secondary transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-in)] motion-reduce:transition-none ${current === 'fading' ? 'opacity-0' : 'opacity-100'}`}
+      data-catalogue-band-notice={current}
+      title={notice}
+    >
+      {notice}
+    </span>
+  );
+}
+
 /**
  * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
  * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
  */
-export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, exportFiles = null, showChanged = null, handlers }: {
+export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, exportFiles = null, showChanged = null, notice = null, noticeKey = 0, onNoticeDone, handlers }: {
   readonly model: CatalogueStage;
   /** The content for each Details section the model names; a section without content is left out. */
   readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
@@ -486,6 +559,12 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   readonly exportFiles?: CatalogueExportFiles | null;
   /** Quiet "Show Changed" / "Show All" toggle beside the changed-since-export line. */
   readonly showChanged?: CatalogueShowChanged | null;
+  /** Short polite notice (e.g. after Undo), right-aligned before the controls; fades out after ~4 s. */
+  readonly notice?: string | null;
+  /** Monotonic key so repeated notices with identical text restart the 4 s timer. */
+  readonly noticeKey?: number;
+  /** Called once the notice finishes fading out (or at 4 s under reduced motion). */
+  readonly onNoticeDone?: () => void;
   readonly handlers: CatalogueBandHandlers;
 }) {
   const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps -- the count comes from these two fields only
@@ -625,6 +704,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       {/* Outside the announced line: a pace that changes every photo would be read out every photo. */}
       {paceLine ? <span className="hidden min-w-0 shrink truncate text-[12px] tabular-nums text-secondary min-[900px]:inline" data-catalogue-band-pace="true"
         title={paceLine}>{paceLine}</span> : null}
+      <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} />
       <span className="flex shrink-0 items-center gap-1" onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}>
         {isNewPhotos && waitingDestination.kind === 'new-photos' ? <button type="button"
           aria-label={waitingDestination.arrivals ? PROJECT_CARD_COPY.dismissNewPhotos : PROJECT_CARD_COPY.dismissPhotosToTry}

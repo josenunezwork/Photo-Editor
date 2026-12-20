@@ -40,6 +40,8 @@ export interface AskProjectRestStateInput {
   readonly lookOnPage?: AskProjectLookOnPage | null;
   /** Number of selected photos when a selection narrows the scope; 0 or omitted means the whole project. */
   readonly selectedCount?: number;
+  /** Group count and need-you reason label when a 1-photo selection came from "Fix with Ask" on a group of >1. */
+  readonly heldGroup?: { readonly count: number; readonly reasonLabel: string } | null;
 }
 
 export type AskProjectRestStep =
@@ -167,13 +169,16 @@ function stageGroup(bandStage: CatalogueStage, band: CatalogueStageInputs): AskP
  * are withheld and the thumbnail strip is shown for the selection instead.
  */
 export function askProjectRestState(input: AskProjectRestStateInput): AskProjectRestState {
-  const { band, runCounts, lookOnPage = null, selectedCount = 0 } = input;
+  const { band, runCounts, lookOnPage = null, selectedCount = 0, heldGroup = null } = input;
   const bandStage = catalogueStage(band);
   const group = stageGroup(bandStage, band);
 
   // A selection narrows Ask's scope to those photos: show the selection strip and never offer whole-project band steps.
   if (selectedCount > 0) {
-    const label = COPY.selectionScope(selectedCount);
+    const reason = heldGroup?.reasonLabel.trim() ?? '';
+    const label = selectedCount === 1 && heldGroup && Number.isInteger(heldGroup.count) && heldGroup.count > 1 && reason.length > 0
+      ? COPY.heldGroupScope(heldGroup.count, reason)
+      : COPY.selectionScope(selectedCount);
     return {
       bandStage,
       group,

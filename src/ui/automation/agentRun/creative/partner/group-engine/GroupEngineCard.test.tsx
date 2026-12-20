@@ -415,19 +415,52 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop' }));
   });
 
-  it('ends by saying how many were made, what was spent, and opens the first', () => {
+  it('ends by saying how many were made, what was spent, and opens the next', () => {
     const { handlers } = mount(makeView({ phase: 'done', cameBack: 12, notSent: 0, spentMicros: 840_000 }));
-    expect(screen.getByRole('group', { name: 'Made by the image engine · 12. Open each to keep it. $0.84 spent.' })).toBeTruthy();
-    const open = screen.getByRole('button', { name: 'Open the First' });
+    expect(screen.getByRole('group', { name: 'Made by the image engine · 12 of 12 left to keep. $0.84 spent.' })).toBeTruthy();
+    const open = screen.getByRole('button', { name: 'Open the Next' });
     expect(primaries()).toEqual([open]);
     fireEvent.click(open);
     expect(handlers.onOpenFirst).toHaveBeenCalledTimes(1);
     cleanup();
     mount(makeView({ phase: 'done', cameBack: 10, failed: 2, notSent: 0, spentMicros: null }));
-    expect(screen.getByRole('group', { name: 'Made by the image engine · 10. Open each to keep it. 2 did not come back.' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Made by the image engine · 10 of 12 left to keep. 2 did not come back.' })).toBeTruthy();
     cleanup();
     mount(makeView({ phase: 'done', members: members(1), cameBack: 1, notSent: 0, spentMicros: 70_000 }));
-    expect(screen.getByRole('group', { name: 'Made by the image engine · 1. Open it to keep it. $0.07 spent.' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Made by the image engine · 1 left to keep. $0.07 spent.' })).toBeTruthy();
+  });
+
+  it('counts down drafts left to keep, ends cleanly when all are kept, and reports skipped or failed drafts quietly', () => {
+    const { handlers, rerender } = mount(makeView({ phase: 'done', members: members(5), cameBack: 5, kept: 2, leftToKeep: 3, notKept: 0, notSent: 0, spentMicros: null }));
+    expect(screen.getByRole('group', { name: 'Made by the image engine · 3 of 5 left to keep.' })).toBeTruthy();
+    const open = screen.getByRole('button', { name: 'Open the Next' });
+    expect(primaries()).toEqual([open]);
+    fireEvent.click(open);
+    expect(handlers.onOpenFirst).toHaveBeenCalledTimes(1);
+
+    rerender(<GroupEngineCard view={makeView({ phase: 'done', members: members(5), cameBack: 5, kept: 5, leftToKeep: 0, notKept: 0, notSent: 0, spentMicros: null })} {...handlers} />);
+    expect(screen.getByRole('group', { name: 'Made by the image engine · all 5 kept.' })).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+
+    rerender(<GroupEngineCard view={makeView({ phase: 'done', members: members(5), cameBack: 5, kept: 2, leftToKeep: 0, notKept: 3, notSent: 0, spentMicros: null })} {...handlers} />);
+    expect(screen.getByRole('group', { name: 'Made by the image engine · 2 kept · 3 not kept.' })).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    const status = screen.getByRole('status');
+    expect(status.className).toContain('numeric');
+    expect(status.className).not.toMatch(/warn|danger|error/i);
+    expect(document.querySelectorAll('[data-energy-mark]')).toHaveLength(0);
+
+    rerender(<GroupEngineCard view={makeView({ phase: 'done', members: members(5), cameBack: 2, failed: 3, kept: 2, leftToKeep: 0, notKept: 3, notSent: 0, spentMicros: null })} {...handlers} />);
+    expect(screen.getByRole('group', { name: 'Made by the image engine · 2 kept · 3 not kept.' })).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+
+    rerender(<GroupEngineCard view={makeView({ phase: 'done', members: members(1), cameBack: 1, kept: 1, leftToKeep: 0, notKept: 0, notSent: 0, spentMicros: null })} {...handlers} />);
+    expect(screen.getByRole('group', { name: 'Made by the image engine · 1 kept.' })).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+
+    rerender(<GroupEngineCard view={makeView({ phase: 'done', members: members(1), cameBack: 1, kept: 0, leftToKeep: 0, notKept: 1, notSent: 0, spentMicros: null })} {...handlers} />);
+    expect(screen.getByRole('group', { name: 'Made by the image engine · 0 kept · 1 not kept.' })).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });
 
@@ -477,7 +510,7 @@ describe('GroupEngineCard: stopped', () => {
     expect(screen.queryByText(/spent/)).toBeNull();
     cleanup();
     mount(makeView({ phase: 'done', cameBack: 12, notSent: 0, spentMicros: 840_000 }), { hideSpent: true });
-    expect(screen.getByRole('group', { name: 'Made by the image engine · 12. Open each to keep it.' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Made by the image engine · 12 of 12 left to keep.' })).toBeTruthy();
     expect(screen.queryByText(/spent/)).toBeNull();
     cleanup();
     mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 3, notSent: 9, spentMicros: 210_000 }), { hideSpent: true });
@@ -704,7 +737,7 @@ describe('GroupEngineCard: the keyboard keeps its place', () => {
     show(makeView({ phase: 'rest-sending', cameBack: 1, notSent: 0 }));
     expect(focused()).toBe('Stop the Rest');
     show(makeView({ phase: 'done', cameBack: 12, notSent: 0 }));
-    expect(focused()).toBe('Open the First');
+    expect(focused()).toBe('Open the Next');
     expect(handlers.onStop).not.toHaveBeenCalled();
     expect(handlers.onRelease).not.toHaveBeenCalled();
     expect(handlers.onOpenFirst).not.toHaveBeenCalled();
@@ -753,11 +786,11 @@ describe('GroupEngineCard: the keyboard keeps its place', () => {
     ['rest-sending', makeView({ phase: 'rest-sending', cameBack: 3, notSent: 0 })],
     ['done', makeView({ phase: 'done', cameBack: 12, notSent: 0 })],
     ['stopped', makeView({ phase: 'stopped', stop: { cause: 'person' }, cameBack: 2, notSent: 10 })],
-  ])('only a stop or Open the First can be handed focus, never a button that approves or sends: %s', (_, view) => {
+  ])('only a stop, Open the First or Open the Next can be handed focus, never a button that approves or sends: %s', (_, view) => {
     mount(view);
     const holds = [...document.querySelectorAll('[data-group-engine-hold]')].map(button => button.textContent);
     expect(holds.length).toBeLessThanOrEqual(1);
-    for (const label of holds) expect(['Stop', 'Stop Here', 'Stop the Rest', 'Open the First']).toContain(label);
+    for (const label of holds) expect(['Stop', 'Stop Here', 'Stop the Rest', 'Open the First', 'Open the Next']).toContain(label);
     for (const button of screen.getAllByRole('button')) {
       if (/^(Try It|Send the Other)/.test(button.textContent)) expect(button.hasAttribute('data-group-engine-hold')).toBe(false);
     }

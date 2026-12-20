@@ -1,3 +1,4 @@
+import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
@@ -111,6 +112,16 @@ export interface CatalogueStageInputs {
   readonly cullWaiting: ProjectWaiting | null;
   /** Photos kept with a look. */
   readonly withLook: number;
+  /**
+   * Total photos kept in this project from the same source the tiles use (Look-kept, or fixed by hand or with Ask).
+   * Absent: falls back to `withLook`.
+   */
+  readonly keptCount?: number;
+  /**
+   * Photos settled without changing them (Use Originals / Leave Out), from the same Fix ledger the tiles use.
+   * Absent: 0.
+   */
+  readonly leftAsTheyWere?: number;
   /** How many photos the band's Export sends (kept ones and ones left alone); Ask's Export names the same. Absent: `withLook`. */
   readonly exportCount?: number;
   /** The newest export receipt on this device; `changed` is null while the ledger is unread. */
@@ -169,6 +180,43 @@ export interface CatalogueStageInputs {
   readonly keepLabel?: (count: number) => string;
 }
 
+export interface CatalogueStatusCounts {
+  readonly kept: number;
+  readonly leftAsTheyWere: number;
+}
+
+/**
+ * Counts kept photos and photos left as they were from the resolved states and Fix ledger kinds the grid tiles render
+ * ("Kept", "Fixed") and the need-you row is drawn from, so the status line, tiles and need-you row never disagree. A
+ * saved version alone (V2) is not a Keep and is never counted; ready, needs-check, held and left-alone photos are not
+ * counted either.
+ */
+export function catalogueStatusCounts({
+  photoIds,
+  resolvedStates,
+  fixKinds,
+  leftAloneIds,
+}: {
+  readonly photoIds: readonly string[];
+  readonly resolvedStates: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
+  readonly fixKinds: ReadonlyMap<string, ProjectMethodFixKind>;
+  readonly leftAloneIds?: ReadonlySet<string>;
+}): CatalogueStatusCounts {
+  let kept = 0;
+  let leftAsTheyWere = 0;
+  for (const id of photoIds) {
+    if (leftAloneIds?.has(id)) continue;
+    const state = resolvedStates.get(id);
+    if (state === 'kept') kept += 1;
+    else if (state === 'fixed') {
+      const kind = fixKinds.get(id);
+      if (kind === 'by-hand' || kind === 'ask') kept += 1;
+      else if (kind === 'original' || kind === 'left-out') leftAsTheyWere += 1;
+    }
+  }
+  return { kept, leftAsTheyWere };
+}
+
 function waitingStage(waiting: ProjectWaiting): CatalogueStageName {
   const { destination } = waiting;
   switch (destination.kind) {
@@ -222,6 +270,8 @@ function deliveryNote(delivery: CatalogueStageInputs['delivery']): string | unde
 
 export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   const { photoCount, importing, importResult, exportRun, waiting, secondaryWaiting, cullWaiting, withLook, delivery, leftAlone = 0 } = inputs;
+  const keptTotal = inputs.keptCount ?? withLook;
+  const leftAsTheyWere = inputs.leftAsTheyWere ?? 0;
   const details: CatalogueDetail[] = [];
   // A live run's tally, tab advice and finish notice sit behind Details; the band itself is the running screen.
   if (waiting?.destination.kind === 'review' && waiting.destination.section === 'progress') details.push('run');
@@ -230,7 +280,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   if (waiting && secondaryWaiting) details.push('secondary-waiting');
   // An import's plain receipt ("6 photos added…") is news until a look has run; after that it is a leftover beside
   // Full Review. One with something to look at, or an import still landing (its Stop lives here), always stays.
-  const lookHasRun = waiting?.destination.kind === 'review' || withLook > 0;
+  const lookHasRun = waiting?.destination.kind === 'review' || withLook > 0 || keptTotal > 0 || leftAsTheyWere > 0;
   if (importResult && (importResult.needsLook || importing !== null || !lookHasRun)) details.push('import');
   if (exportRun && !exportRun.pending) details.push('export-run');
   if (delivery) details.push('delivery');
@@ -318,8 +368,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       return result('ready', inputs.resultsHeadline
         ? inputs.resultsHeadline({ line, ready: measuring ? measuring.drafts : ready, measured: measuring ? measuring.measured : null, setAside, needYou })
         : line, waitingTone(waiting), keepReady ?? undefined,
-      // "Nothing changed yet" only while no photo of the project is kept: after a Keep it would be untrue.
-      [withLook > 0 ? null : COPY.nothingChangedYet, run?.checkedWhenKept ? COPY.checkedWhenKept : null,
+      // Never say "nothing in the project has changed yet" once anything was kept; show the real kept count instead.
+      [keptTotal > 0 ? COPY.keptSoFar(keptTotal) : COPY.nothingChangedYet, run?.checkedWhenKept ? COPY.checkedWhenKept : null,
         run?.spotCheck ? KEEP_JOIN_COPY.spotCheck(run.spotCheck) : null].filter(Boolean).join(' · '));
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
@@ -338,7 +388,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       // results set aside and the photos kept, which a person with checks left must still see.
       const setAside = inputs.setAside ?? 0;
       const note = [(checks ? undefined : secondaryWaiting?.label) ?? left ?? importNote, setAside > 0 ? COPY.setAside(setAside) : null,
-        withLook > 0 ? COPY.settled(withLook) : deliveryNote(delivery)].filter(Boolean).join(' · ');
+        keptTotal > 0 ? COPY.settled(keptTotal) : deliveryNote(delivery)].filter(Boolean).join(' · ');
       return result(pinnedChecks > 0 ? 'checking' : waitingStage(waiting), RESULT_GRID_COPY.needYou(pinnedChecks > 0 ? pinnedChecks : inputs.needYou ?? run!.held),
         waitingTone(waiting), primary, note || undefined);
     }
@@ -353,7 +403,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       exportRun.label);
   }
   // A cull does not take the place of a suggested look: the look keeps the band and the cull follow-up sits beside it.
-  const suggesting = photoCount > 0 && withLook === 0 && !delivery && inputs.canChooseLook
+  const suggesting = photoCount > 0 && withLook === 0 && keptTotal === 0 && leftAsTheyWere === 0 && !delivery && inputs.canChooseLook
     && (inputs.proposal === 'showing' || inputs.proposal === 'dismissed');
   if (cullWaiting && suggesting) {
     return inputs.proposal === 'showing'
@@ -376,8 +426,15 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     return result('delivered', last, 'quiet', { kind: 'export', label: COPY.exportAgain },
       importNote ?? (delivery.changed === 0 ? COPY.upToDate : undefined));
   }
-  if (photoCount > 0 && withLook > 0) {
-    return result('settled', COPY.settled(withLook), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
+  const settledTotal = keptTotal + leftAsTheyWere;
+  const allSettled = photoCount > 0 && (inputs.setAside ?? 0) === 0 && leftAlone === 0 && settledTotal >= photoCount;
+  if (allSettled) {
+    const breakdown = COPY.allSettledBreakdown(keptTotal, leftAsTheyWere);
+    return result('settled', COPY.allSettled(photoCount), 'quiet', { kind: 'export', label: COPY.exportPhotos },
+      [breakdown, importNote].filter(Boolean).join(' · ') || undefined);
+  }
+  if (photoCount > 0 && keptTotal > 0) {
+    return result('settled', COPY.settled(keptTotal), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
   }
   if (photoCount > 0) {
     // The header's Looks… is the one way in, so the band points at it instead of repeating it. The suggested look

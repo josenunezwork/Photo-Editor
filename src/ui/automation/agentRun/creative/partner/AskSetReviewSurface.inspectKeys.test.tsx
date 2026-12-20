@@ -317,3 +317,64 @@ it('takes focus back from <body> when the 100% view opens, loads, changes photo 
   mounted.rerender(<AskSetReviewSurface {...props(inspection('t-3', 3, true), vi.fn(), vi.fn(), TILES, { onKeepTile })} />);
   expect(document.activeElement).toBe(named(COPY.inspectNext));
 });
+
+it('centres small photos on the dark field without shifting on Before/After or scrollbars, and keeps large photos anchored for scrolling', () => {
+  const scrollToSpy = HTMLElement.prototype.scrollTo as ReturnType<typeof vi.fn>;
+  const current = inspection('t-2', 2, false, {
+    width: 600,
+    height: 400,
+    beforeWidth: 600,
+    beforeHeight: 1200,
+    draftUrl: 'blob:after',
+  });
+  const mounted = render(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn())} />);
+  const viewport = document.querySelector<HTMLElement>('[data-ask-set-inspection-viewport="true"]')!;
+  const image = () => viewport.querySelector<HTMLImageElement>('img')!;
+  const afterViewportClass = viewport.className;
+
+  // Grid + auto margins centre positive free space both ways and resolve to 0 on overflow (no negative clipping).
+  expect(viewport.classList.contains('grid')).toBe(true);
+  expect(viewport.classList.contains('overflow-auto')).toBe(true);
+  expect(viewport.classList.contains('[scrollbar-gutter:stable_both-edges]')).toBe(true);
+  for (const unsafe of ['place-items-center', 'items-center', 'justify-center']) {
+    expect(viewport.classList.contains(unsafe)).toBe(false);
+  }
+  expect(image().classList.contains('m-auto')).toBe(true);
+  expect(image().classList.contains('max-w-none')).toBe(true);
+  expect(image().classList.contains('rounded')).toBe(true);
+  expect(image().style.width).toBe('600px');
+  expect(image().style.height).toBe('400px');
+
+  // Holding H and toggling Before/After keep the exact centring and scrollbar-gutter classes at 100% scale.
+  fireEvent.keyDown(viewport, { key: 'h' });
+  expect(viewport.className).toBe(afterViewportClass);
+  expect(image().classList.contains('m-auto')).toBe(true);
+  expect(image().style.width).toBe('600px');
+  expect(image().style.height).toBe('1200px');
+  fireEvent.keyUp(window, { key: 'h' });
+  expect(viewport.className).toBe(afterViewportClass);
+  expect(image().style.height).toBe('400px');
+
+  fireEvent.click(named(COPY.afterTag));
+  expect(viewport.className).toBe(afterViewportClass);
+  expect(image().classList.contains('m-auto')).toBe(true);
+  expect(image().style.height).toBe('1200px');
+  fireEvent.click(named(COPY.beforeTag));
+
+  // Larger-than-view photos stay at 100% scale with top-left scroll origin for Top / Center / Bottom jumps.
+  scrollToSpy.mockClear();
+  mounted.rerender(<AskSetReviewSurface {...props(inspection('t-1', 1, false, { width: 4000, height: 3000 }), vi.fn(), vi.fn())} />);
+  expect(viewport.classList.contains('grid')).toBe(true);
+  expect(image().classList.contains('m-auto')).toBe(true);
+  expect(image().classList.contains('max-w-none')).toBe(true);
+  expect(image().style.width).toBe('4000px');
+  expect(image().style.height).toBe('3000px');
+  Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 1200 });
+  Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 700 });
+  fireEvent.click(named(COPY.inspectTop));
+  expect(scrollToSpy).toHaveBeenLastCalledWith({ left: 1400, top: 0 });
+  fireEvent.click(named(COPY.inspectCenter));
+  expect(scrollToSpy).toHaveBeenLastCalledWith({ left: 1400, top: 1150 });
+  fireEvent.click(named(COPY.inspectBottom));
+  expect(scrollToSpy).toHaveBeenLastCalledWith({ left: 1400, top: 2500 });
+});

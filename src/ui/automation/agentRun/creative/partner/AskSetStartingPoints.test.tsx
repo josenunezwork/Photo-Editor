@@ -305,4 +305,32 @@ describe('AskSetStartingPoints', () => {
     expect(view.container.querySelector('[data-ask-clean-up-text]')?.textContent).toBe(ASK_CLEAN_UP_TEXT_STARTER.label);
     expect(seen[0]).toMatchObject({ id: 'clean-up-text', paid: true });
   });
+
+  it('shows the held-group scope line in place of "1 selected photo" for a multi-photo need-you group, and reverts when selection changes or group size is 1', () => {
+    const p = project(8);
+    useLibraryStore.setState({ projects: [p] });
+    rememberProjectAskFixNote({
+      projectId: p.id,
+      documentRefId: 'p0',
+      kind: 'would-enlarge',
+      head: projectAskFixHeadKey(p.documents[0]!),
+      jobId: 'job-1',
+      groupCount: 6,
+      groupReasonLabel: 'Too small',
+    });
+    rememberProjectPhotoSelection(p.id, ['p0']);
+    const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
+    const status = view.container.querySelector('[data-ask-project-rest-status]')!;
+    expect(status.textContent).toBe('1 of 6 held for too small · fix this one, then Ask offers the rest.');
+    expect(status.className).toBe('text-[12px] leading-4 text-primary');
+
+    act(() => rememberProjectPhotoSelection(p.id, ['p0', 'p1']));
+    expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('2 selected photos');
+
+    act(() => {
+      holdNote(p, 'would-enlarge', 'p1');
+      rememberProjectPhotoSelection(p.id, ['p1']);
+    });
+    expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('1 selected photo');
+  });
 });

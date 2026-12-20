@@ -4,7 +4,7 @@ import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedge
 import { resolveProjectWaitingPair, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import {
-  catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueStage, catalogueStageHidesCleanImport, nextRunPace, runPaceLine, type CatalogueStageInputs,
+  catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueStage, catalogueStageHidesCleanImport, catalogueStatusCounts, nextRunPace, runPaceLine, type CatalogueStageInputs,
 } from './catalogueStage';
 import { PROJECT_METHOD_RUNNING_COPY as RUN_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunningCopy';
 
@@ -326,5 +326,71 @@ describe('runPaceLine: nothing until there is a number', () => {
     expect(runPaceLine(null, 0, 40, false)).toBe(RUN_COPY.starting);
     expect(runPaceLine(null, 38, 40, false)).toBe(RUN_COPY.almostDone);
     expect(runPaceLine(null, 2, 40, true)).toBe(RUN_COPY.stillOnNext);
+  });
+});
+
+describe('catalogueStage and catalogueStatusCounts: kept so far and all settled', () => {
+  it('keeps "nothing in the project has changed yet" when nothing was kept (with or without held or left-as-they-were)', () => {
+    expect(catalogueStage({ ...base, photoCount: 9, waiting: { ...ready, readyCount: 9 }, needYou: 0, keptCount: 0 }))
+      .toMatchObject({ stage: 'ready', headline: '9 ready', secondary: COPY.nothingChangedYet });
+    expect(catalogueStage({ ...base, photoCount: 9, waiting: { ...ready, readyCount: 3 }, needYou: 6, keptCount: 0 }))
+      .toMatchObject({ stage: 'ready', headline: '3 ready · 6 need you', secondary: COPY.nothingChangedYet });
+    expect(catalogueStage({ ...base, photoCount: 9, waiting: { ...ready, readyCount: 3 }, needYou: 3, keptCount: 0, leftAsTheyWere: 3 }))
+      .toMatchObject({ stage: 'ready', headline: '3 ready · 3 need you', secondary: COPY.nothingChangedYet });
+  });
+
+  it('shows "kept so far" instead of "nothing in the project has changed yet" once any photo is kept', () => {
+    expect(catalogueStage({ ...base, photoCount: 9, withLook: 0, waiting: { ...ready, readyCount: 3 }, needYou: 3, keptCount: 3 }))
+      .toMatchObject({ stage: 'ready', headline: '3 ready · 3 need you', secondary: '3 kept so far' });
+    expect(catalogueStage({ ...base, photoCount: 6, waiting: { ...ready, readyCount: 3 }, needYou: 0, keptCount: 3 }))
+      .toMatchObject({ stage: 'ready', headline: '3 ready', secondary: '3 kept so far' });
+    expect(catalogueStage({ ...base, photoCount: 7, waiting: { ...ready, readyCount: 3 }, needYou: 1, keptCount: 3 }))
+      .toMatchObject({ stage: 'ready', headline: '3 ready · 1 needs you', secondary: '3 kept so far' });
+    expect(catalogueStage({ ...base, photoCount: 9, waiting: checks, needYou: 3, keptCount: 6 }))
+      .toMatchObject({ stage: 'checking', headline: '3 need you', secondary: '6 photos kept, not exported yet' });
+    expect(catalogueStage({ ...base, photoCount: 13, waiting: ready, run: { ready: 8, held: 3, stopping: false, measured: 5 }, needYou: 3, keptCount: 2 }))
+      .toMatchObject({ stage: 'ready', headline: '8 drafts · 5 measured at full size · 3 need you', secondary: '2 kept so far' });
+  });
+
+  it('shows "All N settled" with non-zero breakdown clauses, even when withLook is 0', () => {
+    expect(catalogueStage({ ...base, photoCount: 9, withLook: 6, keptCount: 6, leftAsTheyWere: 3 }))
+      .toMatchObject({ stage: 'settled', headline: 'All 9 settled', secondary: '6 kept, 3 left as they were' });
+    expect(catalogueStage({ ...base, photoCount: 9, withLook: 9, keptCount: 9, leftAsTheyWere: 0 }))
+      .toMatchObject({ stage: 'settled', headline: 'All 9 settled', secondary: '9 kept' });
+    expect(catalogueStage({ ...base, photoCount: 9, withLook: 0, keptCount: 0, leftAsTheyWere: 9 }))
+      .toMatchObject({ stage: 'settled', headline: 'All 9 settled', secondary: '9 left as they were' });
+    expect(catalogueStage({ ...base, photoCount: 9, withLook: 0, keptCount: 6, leftAsTheyWere: 3 }))
+      .toMatchObject({ stage: 'settled', headline: 'All 9 settled', secondary: '6 kept, 3 left as they were' });
+    // Suppresses a pending proposal once all photos are settled without a Look keep.
+    expect(catalogueStage({ ...base, photoCount: 9, withLook: 0, keptCount: 0, leftAsTheyWere: 9, proposal: 'showing' }))
+      .toMatchObject({ stage: 'settled', headline: 'All 9 settled', secondary: '9 left as they were' });
+    // Does not claim all settled when photos are left alone or set aside.
+    expect(catalogueStage({ ...base, photoCount: 6, withLook: 5, keptCount: 5, leftAlone: 1 }))
+      .toMatchObject({ stage: 'settled', headline: '5 photos kept, not exported yet', secondary: '1 left alone' });
+    expect(catalogueStage({ ...base, photoCount: 4, withLook: 3, keptCount: 3, setAside: 1 }))
+      .toMatchObject({ stage: 'settled', headline: '3 photos kept, not exported yet' });
+  });
+
+  it('derives kept and leftAsTheyWere from resolved states, Fix kinds and leftAloneIds, never from a saved version alone', () => {
+    const resolvedStates = new Map([
+      ['k', 'kept' as const],
+      ['fa', 'fixed' as const],
+      ['fh', 'fixed' as const],
+      ['fo', 'fixed' as const],
+      ['fl', 'fixed' as const],
+      ['r', 'ready' as const],
+      ['c', 'needs-check' as const],
+      ['h', 'held' as const],
+      ['v', 'none' as const],
+      ['la', 'kept' as const],
+    ]);
+    const fixKinds = new Map([
+      ['fa', 'ask' as const],
+      ['fh', 'by-hand' as const],
+      ['fo', 'original' as const],
+      ['fl', 'left-out' as const],
+    ]);
+    expect(catalogueStatusCounts({ photoIds: [...resolvedStates.keys()], resolvedStates, fixKinds, leftAloneIds: new Set(['la']) }))
+      .toEqual({ kept: 3, leftAsTheyWere: 2 });
   });
 });

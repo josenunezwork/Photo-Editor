@@ -68,3 +68,13 @@ describe('catalogue band copy: the need-you strip is named in the page’s own w
     expect(COPY.notLookedAfterSection).toBe('Not looked after by the app');
   });
 });
+
+describe('catalogue band copy: kept so far and all settled', () => {
+  it('formats kept so far and drops any zero clause from the all-settled breakdown', () => {
+    expect(COPY.keptSoFar(3)).toBe('3 kept so far');
+    expect(COPY.allSettled(9)).toBe('All 9 settled');
+    expect(COPY.allSettledBreakdown(6, 3)).toBe('6 kept, 3 left as they were');
+    expect(COPY.allSettledBreakdown(9, 0)).toBe('9 kept');
+    expect(COPY.allSettledBreakdown(0, 9)).toBe('9 left as they were');
+  });
+});

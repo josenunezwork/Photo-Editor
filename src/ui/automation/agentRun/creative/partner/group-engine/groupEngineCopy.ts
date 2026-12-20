@@ -81,10 +81,22 @@ export const GROUP_ENGINE_COPY = Object.freeze({
   backSoFar: (back: number, count: number) => `${back.toString()} of ${count.toString()} ${back === 1 ? 'is' : 'are'} back.`,
   spentSoFar: (money: string) => `${money} spent so far.`,
   stopRest: 'Stop the Rest',
-  made: (count: number) => `Made by the image engine · ${count.toString()}. ${openToKeep(count)}`,
+  made: (leftToKeep: number, kept: number, notKept: number) => {
+    const total = kept + leftToKeep + notKept;
+    if (leftToKeep > 0) {
+      return total > 1
+        ? `Made by the image engine · ${leftToKeep.toString()} of ${total.toString()} left to keep.`
+        : `Made by the image engine · ${leftToKeep.toString()} left to keep.`;
+    }
+    if (notKept > 0) return `Made by the image engine · ${kept.toString()} kept · ${notKept.toString()} not kept.`;
+    return kept > 1
+      ? `Made by the image engine · all ${kept.toString()} kept.`
+      : `Made by the image engine · ${kept.toString()} kept.`;
+  },
   didNotComeBack: (count: number) => `${count.toString()} did not come back.`,
   spent: (money: string) => `${money} spent.`,
   openFirst: 'Open the First',
+  openNext: 'Open the Next',
   stopped: (cause: GroupStopCause, why: GroupApprovalVoid | undefined, notSent: number, stoppedWithEngine = 0): string => {
     switch (cause) {
       case 'two-failures': return `Stopped: two in a row did not come back.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;

@@ -96,6 +96,15 @@ export const CATALOGUE_BAND_COPY = {
     asOriginals ? countNoun(other, 'original') : `${other.toString()} without the look`}`,
   /** Muted beside the results line: the results are drafts until Keep. */
   nothingChangedYet: 'nothing in the project has changed yet',
+  /** Muted beside ready / need-you counts once at least one photo has been kept. */
+  keptSoFar: (count: number) => `${count.toString()} kept so far`,
+  /** Headline when every photo in the project is settled (kept or left as it was). */
+  allSettled: (total: number) => `All ${total.toString()} settled`,
+  /** Breakdown after "All N settled · ": drops any clause whose count is 0. */
+  allSettledBreakdown: (kept: number, leftAsTheyWere: number) => [
+    kept > 0 ? `${kept.toString()} kept` : null,
+    leftAsTheyWere > 0 ? `${leftAsTheyWere.toString()} left as they were` : null,
+  ].filter(Boolean).join(', '),
   /** Beside it when the full-size pass could not load on this page: Keep measures each draft itself. */
   checkedWhenKept: 'Keep measures each one at full size',
   /** Review stays reachable from Details, no longer from the band itself. */

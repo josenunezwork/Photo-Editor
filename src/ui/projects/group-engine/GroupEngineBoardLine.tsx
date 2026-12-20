@@ -16,13 +16,13 @@ export interface GroupEngineBoardLineProps {
   readonly lastSend?: { readonly count: number; readonly at: number; readonly spentMicros: number | null } | null;
 }
 
-function liveSentence(live: GroupEngineBoardPublication): string {
+function liveSentence(live: GroupEngineBoardPublication, leftToKeep: number, kept: number, notKept: number): string {
   switch (live.phase) {
     case 'offered': return COPY.waiting(live.count);
     case 'first-sending': return COPY.firstWorking(live.count, live.sent);
     case 'rest-sending': return COPY.restWorking(live.sent, live.count, live.cameBack);
     case 'first-shown': return COPY.firstBack(live.count);
-    case 'done': return COPY.made(live.cameBack);
+    case 'done': return COPY.made(leftToKeep, kept, notKept);
     case 'stopped': return COPY.stopped(live.cameBack, live.count);
   }
 }
@@ -49,18 +49,22 @@ export function GroupEngineBoardLine({ projectId, jobId, onOpenAsk, lastSend }: 
   const live = useGroupEngineBoard(projectId, jobId);
   if (live === null && !lastSend) return null;
   const openAsk = onOpenAsk ?? (() => openAskForProject(projectId));
-  const openFirst = live?.phase === 'done' ? live.onOpenFirst : undefined;
+  const kept = live?.kept ?? 0;
+  const leftToKeep = live ? (live.leftToKeep ?? Math.max(0, live.cameBack - kept)) : 0;
+  const notKept = live ? (live.notKept ?? Math.max(0, live.cameBack - kept - leftToKeep)) : 0;
+  const doneFinished = live?.phase === 'done' && leftToKeep === 0;
+  const openNext = live?.phase === 'done' && leftToKeep > 0 ? live.onOpenFirst : undefined;
   // The mark breathes only in the two phases where photos are with the image engine; waiting on the person, done,
   // stopped and the record of an earlier send keep the still mark.
   const working = live?.phase === 'first-sending' || live?.phase === 'rest-sending';
   return <div className="mo-reveal mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px] leading-4" data-group-engine-board={live?.phase ?? 'last-send'}>
     <p role="status" className="numeric inline-flex min-w-0 items-center gap-1.5 text-secondary">
       {working ? <AskMark size={14} live={{ working: true }} /> : <AskMark size={14} />}
-      <span className="min-w-0">{live ? liveSentence(live) : lastSend ? COPY.lastSend(lastSend.count, groupEngineSendDate(lastSend.at), lastSend.spentMicros) : null}</span>
+      <span className="min-w-0">{live ? liveSentence(live, leftToKeep, kept, notKept) : lastSend ? COPY.lastSend(lastSend.count, groupEngineSendDate(lastSend.at), lastSend.spentMicros) : null}</span>
     </p>
-    {live === null ? null : openFirst
+    {live === null || doneFinished ? null : openNext
       // The result opens in Ask, so Ask is opened first: it may be closed while its group is still published.
-      ? <button type="button" className={GHOST} onClick={() => { openAsk(); openFirst(); }}>{COPY.openFirst}</button>
+      ? <button type="button" className={GHOST} onClick={() => { openAsk(); openNext(); }}>{COPY.openNext}</button>
       : <button type="button" className={GHOST} onClick={() => { openAsk(); }}>{COPY.openAsk}</button>}
     {/* While photos are with the image engine the run is stopped from here too, so a Stop is in reach on this page. */}
     {working && live.onStop ? <button type="button" className={GHOST} onClick={() => {

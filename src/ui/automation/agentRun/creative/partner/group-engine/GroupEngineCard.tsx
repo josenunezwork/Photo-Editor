@@ -48,9 +48,9 @@ const stagger = (index: number) => ({ '--mo-i': index }) as CSSProperties;
 /** Holds a label's button at the width of `data-reserve`, so Show Names and Hide Names do not move what is beside them. */
 const RESERVE = 'inline-grid after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]';
 /**
- * Marks the one control of a phase that takes focus when the focused button leaves the card. Only a stop or Open the
- * First may carry it, never a button that approves or sends: a key press meant for the button that just left would
- * land on whatever holds focus next.
+ * Marks the one control of a phase that takes focus when the focused button leaves the card. Only a stop, Open the
+ * First or Open the Next may carry it, never a button that approves or sends: a key press meant for the button that
+ * just left would land on whatever holds focus next.
  */
 const HOLD = { 'data-group-engine-hold': 'true' } as const;
 
@@ -221,8 +221,14 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
   const card = (children: ReactNode) => <div role="group" aria-labelledby={nameId} data-group-engine-card={view.phase} className={CARD} {...focus.props}>
     <div key={view.phase} data-group-engine-phase={view.phase} className={PHASE} style={NO_STAGGER}>{children}{standIn ? <p data-group-engine-stand-in="true" className="text-secondary">{COPY.standIn}</p> : null}</div>
   </div>;
+  const kept = view.kept ?? 0;
+  const leftToKeep = view.leftToKeep ?? Math.max(0, view.cameBack - kept);
+  const notKept = view.notKept ?? Math.max(0, (view.phase === 'done' ? view.cameBack + view.failed : view.cameBack) - kept - leftToKeep);
   const openFirst = view.cameBack > 0
     ? <div className={ROW}><button type="button" {...HOLD} className={ASK_PRIMARY_CLASS} onClick={onOpenFirst}>{COPY.openFirst}</button></div>
+    : null;
+  const openNext = leftToKeep > 0
+    ? <div className={ROW}><button type="button" {...HOLD} className={ASK_PRIMARY_CLASS} onClick={onOpenFirst}>{COPY.openNext}</button></div>
     : null;
 
   switch (view.phase) {
@@ -292,11 +298,11 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
     case 'done':
       return card(<>
         <p id={nameId} role="status" className="numeric">{[
-          COPY.made(view.cameBack),
-          ...(view.failed > 0 ? [COPY.didNotComeBack(view.failed)] : []),
+          COPY.made(leftToKeep, kept, notKept),
+          ...(leftToKeep > 0 && view.failed > 0 ? [COPY.didNotComeBack(view.failed)] : []),
           ...(spent === null ? [] : [COPY.spent(spent)]),
         ].join(' ')}</p>
-        {openFirst}
+        {openNext}
       </>);
     case 'stopped':
       return card(<>

@@ -1,0 +1,212 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
+import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { renderStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
+import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+
+const effects = vi.hoisted(() => ({
+  createSession: vi.fn(),
+  connection: null as null | { phase: 'absent' | 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; needsReconnect: boolean },
+}));
+
+const status: GeneralImageWorkerStatus = {
+  version: GENERAL_IMAGE_PROTOCOL, workerId: 'explicit-engine-send', runtime: 'ready',
+  provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true,
+  modelRouting: GENERAL_IMAGE_TEST_POLICY,
+  imageService: { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 250_000, executionRevision: 'gemini-image-v1' },
+};
+
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
+  const real = actual.generalImageConnection;
+  return {
+    ...actual,
+    probeEngineOnAskOpen: async () => {},
+    generalImageConnection: { ...real, discover: async () => {}, get: () => effects.connection ?? real.get() },
+  };
+});
+vi.mock('@/lib/automation/generalImage/client', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/generalImage/client')>();
+  return {
+    ...actual,
+    createGeneralImageWorkerClient: (): GeneralImageWorkerPort => ({
+      status: async () => status,
+      deliveryGateStatus: async () => ({
+        version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, ready: false, segmentation: null, gateVersion: 1,
+      }),
+      propose: vi.fn(),
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => {}),
+    }),
+  };
+});
+vi.mock('@/ui/canvas/CanvasActionsContext', () => {
+  const actions = {
+    createCreativePartnerSession: effects.createSession,
+    sampleMergedPixels: () => null,
+    generalImage: { capture: vi.fn(async () => null) },
+  };
+  return { useCanvasActions: () => actions };
+});
+vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
+
+function idleSession() {
+  const fixture = creativeAssignmentViewFixtureV1({ brief: null });
+  const view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: false } } } as typeof fixture;
+  const listeners = new Set<() => void>();
+  const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+  const client = {
+    getView: () => view,
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    getReviewedRegions: () => null,
+    dispatch,
+  };
+  const recovery = { retirement: null, busy: false, failure: null, notice: null };
+  const provider = { route: 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
+  const protection = { held: null, pending: null, canProtect: false, canUpdate: false, unavailable: 'no-area', failure: null, working: false } as const;
+  const session: CreativePartnerCanvasSessionV1 = {
+    client,
+    getTasteReview: () => null,
+    reviewedAreas: { getSnapshot: () => null, isCurrent: () => false, inspect: () => ({ code: 'unavailable' }), releasePreview: vi.fn() },
+    context: {
+      admission: { begin: () => null },
+      recovery: { getView: () => recovery, subscribe: () => () => undefined, startFresh: async () => false },
+      getConsumed: () => null, install: () => false, invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null,
+    },
+    demonstration: createCreativePartnerDemonstrationAdapterV1({
+      native: () => null, readEnvironment: () => null, subscribeInvalidation: () => () => undefined, reconciled: () => false,
+      assignment: { client, host: { notify: vi.fn(), dispose: vi.fn() } },
+    }),
+    provider: {
+      getView: () => provider,
+      subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: () => false, cancel: vi.fn(),
+    },
+    protection: {
+      getView: () => protection,
+      subscribe: () => () => undefined, protect: async () => false, proposeUpdate: async () => false,
+      acceptUpdate: async () => false, cancelUpdate: vi.fn(), release: () => false,
+    },
+    admitSource: async () => ({ code: 'admitted' }),
+    keep: async review => ({ code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' }),
+    createRegionReview: () => null, markRegion: async () => false, cancelRegionReview: vi.fn(), cancelRegionMark: () => false,
+    dispose: vi.fn(),
+  };
+  return { session, dispatch };
+}
+
+const token = 'a'.repeat(64);
+const setup = (paid: boolean) => ({
+  pairingAddress: `http://127.0.0.1:48732/#${token}`, sharePreviews: true, maxModelCostMicros: 900_000,
+  pace: 'until-accepted', allowImageServices: paid, maxImageCostMicros: paid ? 250_000 : 0, imageServiceName: paid ? 'gemini / image-model' : null,
+} as const);
+
+async function renderAskHost() {
+  const { session, dispatch } = idleSession();
+  effects.createSession.mockResolvedValue(session);
+  useEditorStore.setState({ document: createBlankDocument(100, 100, 'Product') });
+  renderStrict(
+    <EditorCommandRegistryProvider>
+      <TooltipProvider>
+        <CreativePartnerWorkspaceHost active presentation="column" />
+      </TooltipProvider>
+    </EditorCommandRegistryProvider>,
+  );
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  return { composer, dispatch };
+}
+
+beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
+afterEach(() => {
+  cleanup();
+  effects.connection = null;
+  generalImageSessionSetup.clear();
+  resetAskAreaState();
+  useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
+  useEditorStore.setState({ document: null, hubOpen: false });
+  vi.restoreAllMocks();
+});
+
+describe('Ask explicit image-engine send', () => {
+  const request = 'Use the image engine to make the photo a little warmer.';
+
+  it('shows the engine route while typing and opens the Send card on the first click of Send', async () => {
+    effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+    generalImageSessionSetup.set(setup(true));
+    const { composer, dispatch } = await renderAskHost();
+
+    fireEvent.change(composer, { target: { value: request } });
+    expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000)}`);
+    const sendButton = screen.getByTestId('drive-ask-send') as HTMLButtonElement;
+    expect(sendButton.getAttribute('aria-label')).toBe(ASK_COPY.submitEngine);
+    expect(sendButton.getAttribute('data-ask-send-kind')).toBe('engine');
+    expect(sendButton.disabled).toBe(false);
+
+    fireEvent.click(sendButton);
+    await waitFor(() => expect(document.querySelector('[data-general-image-send-card="true"]')).not.toBeNull(), { timeout: 10_000 });
+    await waitFor(() => expect(document.querySelector('[data-general-image-send-primary]')).not.toBeNull(), { timeout: 10_000 });
+    expect(document.querySelector('[data-general-image-send-card="true"]')?.textContent).toContain(request);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('opens the Send card on a single Enter press in the composer, matching the button', async () => {
+    effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+    generalImageSessionSetup.set(setup(true));
+    const { composer, dispatch } = await renderAskHost();
+
+    fireEvent.change(composer, { target: { value: request } });
+    expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000)}`);
+
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(document.querySelector('[data-general-image-send-card="true"]')).not.toBeNull(), { timeout: 10_000 });
+    await waitFor(() => expect(document.querySelector('[data-general-image-send-primary]')).not.toBeNull(), { timeout: 10_000 });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('opens the Send card on one click when the engine is paired by offer without a remembered setup', async () => {
+    effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+    generalImageSessionSetup.offer(token);
+    const { composer, dispatch } = await renderAskHost();
+
+    fireEvent.change(composer, { target: { value: request } });
+    expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe(ASK_ROUTE_LINE_COPY.engine(null));
+    const sendButton = screen.getByTestId('drive-ask-send') as HTMLButtonElement;
+    expect(sendButton.getAttribute('aria-label')).toBe(ASK_COPY.submitEngine);
+
+    fireEvent.click(sendButton);
+    await waitFor(() => expect(document.querySelector('[data-general-image-send-card="true"]')).not.toBeNull(), { timeout: 10_000 });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('keeps plain on-device words on this device and omits the on-device hint for an engine-named request when the engine is not connected', async () => {
+    effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+    generalImageSessionSetup.set(setup(true));
+    const { composer } = await renderAskHost();
+
+    fireEvent.change(composer, { target: { value: 'Make the photo a little warmer.' } });
+    expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe(ASK_ROUTE_LINE_COPY.onDevice);
+    expect((screen.getByTestId('drive-ask-send') as HTMLButtonElement).getAttribute('aria-label')).toBe(ASK_COPY.submit);
+
+    cleanup();
+    effects.connection = { phase: 'absent', worker: null, needsReconnect: false };
+    const { composer: disconnectedComposer } = await renderAskHost();
+    fireEvent.change(disconnectedComposer, { target: { value: request } });
+    expect(document.querySelector('[data-ask-route-line]')).toBeNull();
+  });
+});

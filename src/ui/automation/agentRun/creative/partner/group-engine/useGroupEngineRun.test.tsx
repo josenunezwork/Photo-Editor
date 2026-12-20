@@ -644,7 +644,7 @@ describe('useGroupEngineRun', () => {
     expect(made.log.some(entry => entry.startsWith('inspect:'))).toBe(false);
   });
 
-  it('Open the First opens the first result still waiting for Keep once the first is kept', async () => {
+  it('Open the Next opens the first result still waiting for Keep once the first is kept', async () => {
     const made = new MadeSet(refs(4));
     made.auto = () => 'ok';
     const hook = mount(made, consentPlan(refs(4)));
@@ -655,6 +655,85 @@ describe('useGroupEngineRun', () => {
     act(() => { hook.result.current.openFirst(); });
     const next = refs(4).find(refId => refId !== first)!;
     expect(made.log.filter(entry => entry.startsWith('inspect:'))).toEqual([`inspect:tile-${next}`]);
+  });
+
+  it('counts down kept, leftToKeep and notKept on card and board as drafts are kept, skipped, undone or failed, and Open the Next skips skipped and undone tiles', async () => {
+    const made = new MadeSet(refs(5));
+    made.auto = () => 'ok';
+    const hook = mount(made, consentPlan(refs(5)));
+    const first = await approveAndShowFirst(made, hook);
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(hook.result.current.board?.phase).toBe('done'));
+
+    const rest = refs(5).filter(refId => refId !== first);
+    const second = rest[0]!;
+    const third = rest[1]!;
+    const fourth = rest[2]!;
+    const fifth = rest[3]!;
+
+    expect(hook.result.current.card).toMatchObject({ cameBack: 5, kept: 0, leftToKeep: 5, notKept: 0 });
+    expect(hook.result.current.board).toMatchObject({ cameBack: 5, kept: 0, leftToKeep: 5, notKept: 0 });
+
+    act(() => {
+      made.patch(first, { status: 'kept' });
+      made.patch(second, { status: 'kept' });
+      made.emit();
+    });
+    expect(hook.result.current.card).toMatchObject({ kept: 2, leftToKeep: 3, notKept: 0 });
+    expect(hook.result.current.board).toMatchObject({ kept: 2, leftToKeep: 3, notKept: 0 });
+
+    act(() => { made.patch(third, { skipped: true }); made.emit(); });
+    expect(hook.result.current.card).toMatchObject({ kept: 2, leftToKeep: 2, notKept: 1 });
+    expect(hook.result.current.board).toMatchObject({ kept: 2, leftToKeep: 2, notKept: 1 });
+    act(() => { hook.result.current.openFirst(); });
+    expect(made.log.filter(entry => entry.startsWith('inspect:'))).toEqual([`inspect:tile-${fourth}`]);
+
+    // Keeping then undoing a draft marks it notKept and excludes it from Open the Next.
+    act(() => {
+      made.patch(fourth, { status: 'undone', engineDraft: true });
+      made.patch(fifth, { skipped: true });
+      made.emit();
+    });
+    expect(hook.result.current.card).toMatchObject({ kept: 2, leftToKeep: 0, notKept: 3 });
+    expect(hook.result.current.board).toMatchObject({ kept: 2, leftToKeep: 0, notKept: 3 });
+
+    // Un-skipping restores leftToKeep and keeping all five ends cleanly at 5 kept / 0 left / 0 notKept.
+    act(() => {
+      made.patch(third, { skipped: false });
+      made.emit();
+    });
+    expect(hook.result.current.card).toMatchObject({ kept: 2, leftToKeep: 1, notKept: 2 });
+    expect(hook.result.current.board).toMatchObject({ kept: 2, leftToKeep: 1, notKept: 2 });
+
+    act(() => {
+      made.patch(third, { status: 'kept' });
+      made.patch(fourth, { status: 'kept' });
+      made.patch(fifth, { skipped: false, status: 'kept' });
+      made.emit();
+    });
+    expect(hook.result.current.card).toMatchObject({ kept: 5, leftToKeep: 0, notKept: 0 });
+    expect(hook.result.current.board).toMatchObject({ kept: 5, leftToKeep: 0, notKept: 0 });
+
+    // A 5-photo run where 2 fail (non-consecutive) and 3 come back and are kept reports 3 kept, 0 left, 2 notKept.
+    cleanup();
+    const failing = new MadeSet(refs(5));
+    const failSet = new Set<string>();
+    failing.auto = refId => failSet.has(refId) ? 'fail' : 'ok';
+    const failHook = mount(failing, consentPlan(refs(5)));
+    const failFirst = await approveAndShowFirst(failing, failHook);
+    const failRest = refs(5).filter(refId => refId !== failFirst);
+    failSet.add(failRest[0]!);
+    failSet.add(failRest[2]!);
+    act(() => { failHook.result.current.release(); });
+    await waitFor(() => expect(failHook.result.current.board?.phase).toBe('done'));
+    expect(failHook.result.current.card).toMatchObject({ cameBack: 3, failed: 2, kept: 0, leftToKeep: 3, notKept: 2 });
+    expect(failHook.result.current.board).toMatchObject({ cameBack: 3, kept: 0, leftToKeep: 3, notKept: 2 });
+    act(() => {
+      for (const refId of [failFirst, failRest[1]!, failRest[3]!]) failing.patch(refId, { status: 'kept' });
+      failing.emit();
+    });
+    expect(failHook.result.current.card).toMatchObject({ cameBack: 3, kept: 3, leftToKeep: 0, notKept: 2 });
+    expect(failHook.result.current.board).toMatchObject({ cameBack: 3, kept: 3, leftToKeep: 0, notKept: 2 });
   });
 
   it('publishes no board line for a group with no photo left', () => {

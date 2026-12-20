@@ -235,13 +235,23 @@ function factsNow(
 }
 
 /**
- * The result "Open the First" opens: the first member's while it is still a result waiting for Keep, else the next
- * member in run order that is. Opening a kept photo (or a photo the set no longer holds) would show nothing to keep.
+ * A member's result still waiting for the person to open and keep it. Skipped photos and undone engine drafts count as
+ * not kept: undoing an engine Keep disposes the engine draft, so there is nothing left to keep.
+ */
+function waitingToKeepTile(tile: AskSetTileView | undefined): tile is AskSetTileView {
+  if (!tile || tile.skipped || tile.status === 'kept' || tile.status === 'error' || tile.status === 'undone') return false;
+  return tile.status === 'ready' || tile.engineDraft === true;
+}
+
+/**
+ * The result "Open the Next" opens: the first member's while it is still a result waiting for Keep, else the next
+ * member in run order that is. Opening a kept, skipped or undone photo (or one the set no longer holds) would show
+ * nothing to keep.
  */
 function firstUnkeptResult(tiles: readonly AskSetTileView[], projectId: string, first: string, order: readonly string[]): AskSetTileView | undefined {
   for (const refId of [first, ...order.filter(other => other !== first)]) {
     const tile = tileOf(tiles, projectId, refId);
-    if (tile && tile.status !== 'kept' && tile.status !== 'error' && (tile.status === 'ready' || tile.engineDraft === true) && tile.afterUrl) return tile;
+    if (waitingToKeepTile(tile) && tile.afterUrl) return tile;
   }
   return undefined;
 }
@@ -536,6 +546,20 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const cameBack = outcomes.filter(outcome => outcome === 'came-back').length + stoppedPartition.lateBackIds.size;
   const failed = outcomes.filter(outcome => outcome === 'failed').length + stoppedPartition.lateFailedIds.size;
   const stoppedWithEngine = stoppedPartition.stoppedWithEngine;
+  let kept = 0;
+  let leftToKeep = 0;
+  if (approval) {
+    for (const refId of run.order) {
+      const tile = tileOf(tiles, cardProject, refId);
+      if (tile?.status === 'kept') kept += 1;
+      else if (waitingToKeepTile(tile)) leftToKeep += 1;
+    }
+  }
+  const notKept = approval
+    ? run.phase === 'done'
+      ? Math.max(0, run.order.length - kept - leftToKeep)
+      : Math.max(0, cameBack - kept - leftToKeep)
+    : 0;
   const firstTile = run.first ? tileOf(tiles, cardProject, run.first) : undefined;
   const needsAnswer: readonly GroupEngineQuestionMemberView[] =
     approval && (run.phase === 'first-sending' || run.phase === 'rest-sending')
@@ -561,6 +585,9 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null,
       shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl } : null,
     cameBack,
+    kept,
+    leftToKeep,
+    notKept,
     failed,
     stoppedWithEngine,
     // Not dispatched by the set, whether never sent or refused: what the person still has unsent.
@@ -578,7 +605,8 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   // in the set, the project page's line would point at results that are gone, so it is not published.
   const inSet = !approval || run.order.some(refId => tileOf(tiles, cardProject, refId) !== undefined);
   const board = useMemo<GroupEngineBoardView | null>(() => boardProject === null || boardJob === null || count === 0 || !inSet ? null
-    : { projectId: boardProject, jobId: boardJob, phase: run.phase, count, sent, cameBack }, [boardProject, boardJob, run.phase, count, sent, cameBack, inSet]);
+    : { projectId: boardProject, jobId: boardJob, phase: run.phase, count, sent, cameBack, kept, leftToKeep, notKept },
+  [boardProject, boardJob, run.phase, count, sent, cameBack, kept, leftToKeep, notKept, inSet]);
   const locked = governing && (run.phase === 'first-sending' || run.phase === 'first-shown' || run.phase === 'rest-sending');
   const waitingTileIds = useMemo<ReadonlySet<string>>(() => {
     if (!locked || !approval) return EMPTY_WAITING_TILE_IDS;
