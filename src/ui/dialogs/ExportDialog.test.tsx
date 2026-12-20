@@ -2980,3 +2980,189 @@ describe('Export Image on a photo larger than 2048 px', () => {
     expect(screen.getByText(/2,048 px/u)).toBeTruthy();
   });
 });
+
+describe('Export preview cost on a large photo', () => {
+  type PreviewRequest = { id: number; options: EncodeOptions; pixels?: PixelBuffer; sample?: unknown; keepResampled?: boolean };
+  const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+  let requests: PreviewRequest[] = [];
+  let workersCreated = 0;
+  const fileSize = (options: EncodeOptions) => 1_000 + Math.round((options.quality ?? 1) * 1_000) + (options.format === 'tiff' ? 50_000 : options.format === 'png' ? 20_000 : 0);
+  beforeEach(() => {
+    requests = []; workersCreated = 0;
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() });
+    class PreviewWorker {
+      onmessage: ((event: { data: object }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      constructor() { workersCreated += 1; }
+      postMessage(request: PreviewRequest) {
+        requests.push(request);
+        // A worker asked to keep its resample sends the export-size pixels back with the file.
+        const resampled = request.keepResampled && request.pixels ? { resampled: { width: 2048, height: 1365, data: new Uint8Array(4) } } : {};
+        queueMicrotask(() => this.onmessage?.({ data: { id: request.id, blob: new Blob([new Uint8Array(fileSize(request.options))], { type: 'image/' + request.options.format }),
+          ...resampled, ...(request.sample ? { estimate: 800_000 } : {}) } }));
+      }
+    }
+    vi.stubGlobal('Worker', PreviewWorker);
+  });
+  afterEach(() => {
+    cleanup(); vi.unstubAllGlobals();
+    Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
+    localStorage.removeItem('gimpshop:export-last-used:v1');
+  });
+
+  it('reads the full photo once, resamples once per size, and only re-encodes for Quality and format', async () => {
+    const user = userEvent.setup({ delay: null });
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'long-edge', pixels: 2048 } });
+    const actions = createCanvasActions();
+    actions.readExportPreviewPixels = vi.fn(async (): Promise<PixelBuffer> => ({ width: 6000, height: 4000, data: new Uint8Array(4) }));
+    renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
+    const encodes = () => requests.filter((request) => request.pixels && !request.sample);
+    // Each full-size post makes the worker resample the photo to the export size.
+    const resamples = () => encodes().filter((request) => request.pixels!.width === 6000).length;
+    const fullReads = () => vi.mocked(actions.readExportPreviewPixels!).mock.calls.length
+      + vi.mocked(actions.snapshotComposite).mock.calls.filter(([request]) => (request?.maxEdge ?? Infinity) > 2048).length;
+    const sizeReadout = () => document.querySelector('[data-export-encoded-bytes] .numeric')!;
+
+    await waitFor(() => expect(sizeReadout().textContent).toBe(formatExportBytes(fileSize({ format: 'jpeg', quality: 0.82 }))));
+    expect({ fullReads: fullReads(), resamples: resamples(), encodes: encodes().length }).toEqual({ fullReads: 1, resamples: 1, encodes: 1 });
+
+    // Dragging Quality across 20 ticks keeps the last picture and size, marked as updating, never a blank or a dash.
+    const slider = screen.getByRole('slider', { name: 'Export quality' });
+    for (let tick = 0; tick < 20; tick += 1) {
+      fireEvent.keyDown(slider, { key: 'ArrowLeft' });
+      expect(screen.getByRole('img').getAttribute('src')).toBe('blob:preview');
+      expect(sizeReadout().textContent).toBe(formatExportBytes(fileSize({ format: 'jpeg', quality: 0.82 })));
+      expect(sizeReadout().getAttribute('data-export-size-updating')).toBe('true');
+    }
+    // The newest setting wins.
+    await waitFor(() => expect(sizeReadout().textContent).toBe(formatExportBytes(fileSize({ format: 'jpeg', quality: 0.62 }))));
+    expect(encodes().at(-1)!.options.quality).toBe(0.62);
+    expect({ fullReads: fullReads(), resamples: resamples(), encodes: encodes().length }).toEqual({ fullReads: 1, resamples: 1, encodes: 2 });
+    // One worker for the dialog: the warmed one, reused by every preview.
+    expect(workersCreated).toBeLessThanOrEqual(1);
+
+    // A format change re-encodes the kept export-size pixels, TIFF included.
+    await selectValue(user, 'Export format', 'png');
+    await waitFor(() => expect(encodes()).toHaveLength(3));
+    await selectValue(user, 'Export format', 'tiff');
+    await waitFor(() => expect(encodes().at(-1)!.options.format).toBe('tiff'));
+    await waitFor(() => expect(sizeReadout().textContent).toBe(formatExportBytes(fileSize(encodes().at(-1)!.options))));
+    expect(encodes().at(-1)!.options.format).toBe('tiff');
+    expect({ fullReads: fullReads(), resamples: resamples(), encodes: encodes().length }).toEqual({ fullReads: 1, resamples: 1, encodes: 4 });
+    expect(vi.mocked(actions.snapshotComposite).mock.calls.every(([request]) => (request?.maxEdge ?? Infinity) <= 2048)).toBe(true);
+
+    // A new size resamples once more, from the pixels already read.
+    const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
+    await user.click(edge);
+    fireEvent.change(edge, { target: { value: '1600' } });
+    await user.tab();
+    await waitFor(() => expect(encodes()).toHaveLength(5));
+    expect(encodes().at(-1)!.options.resize ?? encodes().at(-1)!.options.scale).toBeTruthy();
+    expect({ fullReads: fullReads(), resamples: resamples() }).toEqual({ fullReads: 1, resamples: 2 });
+    expect(workersCreated).toBeLessThanOrEqual(1);
+  });
+
+  it('still measures a large JPEG output whole when the canvas cannot read pixels, instead of reporting a failed preview', async () => {
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
+    encodeMocks.decodeBlobToImageData.mockResolvedValue({ width: 256, height: 256, data: new Uint8ClampedArray(256 * 256 * 4) });
+    renderExportDialog({ actions: createCanvasActions(), documentWidth: 6000, documentHeight: 4000 });
+    await waitFor(() => expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-encoded-bytes')).not.toBe('unavailable'));
+    expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBeNull();
+    expect(requests.some((request) => !request.sample && !request.pixels)).toBe(true);
+  });
+
+  it('never shows a retired photo\'s estimated size on the refreshed photo while it loads', async () => {
+    const user = userEvent.setup({ delay: null });
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
+    encodeMocks.decodeBlobToImageData.mockResolvedValue({ width: 256, height: 256, data: new Uint8ClampedArray(256 * 256 * 4) });
+    const actions = createCanvasActions();
+    actions.readExportPreviewPixels = vi.fn(() => new Promise<PixelBuffer | null>(() => undefined));
+    renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
+    await waitFor(() => expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-estimated-bytes')).toBe('800000'));
+    vi.mocked(actions.snapshotComposite).mockImplementation(() => new Promise(() => undefined));
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(400, 300, 'Campaign', 300)));
+    await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
+    expect(document.querySelector('[data-export-encoded-bytes] .numeric')!.textContent).toBe('—');
+  });
+
+  it('estimates a large TIFF output from a region and pictures it small, without reading or encoding the whole photo', async () => {
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
+    encodeMocks.decodeBlobToImageData.mockResolvedValue({ width: 256, height: 256, data: new Uint8ClampedArray(256 * 256 * 4) });
+    const actions = createCanvasActions();
+    actions.readExportPreviewPixels = vi.fn(async (): Promise<PixelBuffer> => ({ width: 6000, height: 4000, data: new Uint8Array(4) }));
+    const posted = () => requests.filter((request) => request.sample);
+    renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    await waitFor(() => expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-estimated-bytes')).toBe('800000'));
+    expect(vi.mocked(actions.snapshotComposite).mock.calls.map(([request]) => request?.maxEdge)).toEqual(expect.arrayContaining([256, 960]));
+    expect(vi.mocked(actions.snapshotComposite).mock.calls.every(([request]) => (request?.maxEdge ?? Infinity) <= 960)).toBe(true);
+    expect(actions.readExportPreviewPixels).not.toHaveBeenCalled();
+    expect(requests.filter((request) => !request.sample)).toHaveLength(0);
+  });
+});
+
+describe('Export preview of an output over 2048 px, whose overview arrives after its size', () => {
+  type Held = { worker: { onmessage: ((event: { data: object }) => void) | null }; request: { id: number; options: EncodeOptions; previewMaxEdge?: number } };
+  const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+  let held: Held[] = [];
+  let urls = 0;
+  beforeEach(() => {
+    held = []; urls = 0;
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:picture-' + (urls += 1)), revokeObjectURL: vi.fn() });
+    class PreviewWorker {
+      onmessage: ((event: { data: object }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage(request: Held['request']) { held.push({ worker: this, request }); }
+    }
+    vi.stubGlobal('Worker', PreviewWorker);
+  });
+  afterEach(() => {
+    cleanup(); vi.unstubAllGlobals();
+    Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
+    localStorage.removeItem('gimpshop:export-last-used:v1');
+  });
+  const answer = (index: number, data: object) => act(async () => {
+    const { worker, request } = held[index]!;
+    worker.onmessage?.({ data: { id: request.id, ...data } });
+  });
+  const file = (quality: number) => new Blob([new Uint8Array(1_000 + Math.round(quality * 1_000))], { type: 'image/jpeg' });
+
+  it('marks the earlier picture as updating until the new overview is shown, and drops it when the overview fails', async () => {
+    const user = userEvent.setup({ delay: null });
+    const actions = createCanvasActions();
+    actions.readExportPreviewPixels = vi.fn(async (): Promise<PixelBuffer> => ({ width: 3000, height: 2000, data: new Uint8Array(4) }));
+    renderExportDialog({ actions, documentWidth: 3000, documentHeight: 2000, hasSelection: true, initialFormat: 'jpeg' });
+    await user.click(screen.getByRole('radio', { name: 'Selection' }));
+    const overviewRequests = () => held.flatMap((entry, index) => entry.request.previewMaxEdge ? [index] : []);
+    await waitFor(() => expect(overviewRequests()).toHaveLength(1));
+    const first = overviewRequests()[0]!;
+    await answer(first, { blob: file(0.82), thumbnailPending: true });
+    await answer(first, { blob: new Blob(['overview']), thumbnail: true });
+    const picture = await screen.findByRole('img', { name: 'Campaign preview' });
+    const shown = picture.getAttribute('src');
+    expect(picture.getAttribute('data-export-preview-updating')).toBeNull();
+
+    // Size settled, overview not yet here: the earlier picture is still marked as updating, never current.
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Export quality' }), { key: 'ArrowLeft' });
+    await waitFor(() => expect(overviewRequests()).toHaveLength(2));
+    const second = overviewRequests()[1]!;
+    expect(held[second]!.request.options.quality).toBe(0.81);
+    await answer(second, { blob: file(0.81), thumbnailPending: true });
+    await waitFor(() => expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-encoded-bytes')).toBe(String(file(0.81).size)));
+    expect(screen.getByRole('img').getAttribute('src')).toBe(shown);
+    expect(screen.getByRole('img').getAttribute('data-export-preview-updating')).toBe('true');
+    expect(screen.queryByRole('img', { name: 'Campaign preview' })).toBeNull();
+
+    // The overview fails: the earlier picture goes, the measured size stays.
+    await answer(second, { error: 'The overview could not be made.' });
+    await waitFor(() => expect(screen.queryByRole('img')).toBeNull());
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(shown);
+    expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-encoded-bytes')).toBe(String(file(0.81).size));
+  });
+});

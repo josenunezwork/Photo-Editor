@@ -378,7 +378,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     expect(request.targets).toEqual([expect.objectContaining({ fileName: 'campaign.tif', width: 320, height: 240, scale: 1, bitDepth: 16, metadata: { author: 'Artist' } })]);
   });
 
-  it('discards a late encoding and revokes the previous preview when settings change', async () => {
+  it('never shows an older picture as current: it stays marked as updating, discards a late encoding, and is revoked once replaced', async () => {
     const user = userEvent.setup({ delay: null });
     const createUrl = vi.fn().mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:latest');
     const revokeUrl = vi.fn();
@@ -390,9 +390,14 @@ describe('Export delivery safety across changing settings and recovery', () => {
     encodeMocks.encodePixelsToBlob.mockReturnValueOnce(pending);
     await selectValue(user, 'Export format', 'jpeg');
     await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenCalledTimes(2));
-    expect(revokeUrl).toHaveBeenCalledWith('blob:first');
+    // The last preview stays on screen only marked as updating, never as the preview of the new settings.
+    expect(screen.getByRole('img').getAttribute('src')).toBe('blob:first');
+    expect(screen.getByRole('img').getAttribute('data-export-preview-updating')).toBe('true');
+    expect(screen.queryByRole('img', { name: 'Campaign preview' })).toBeNull();
+    expect(revokeUrl).not.toHaveBeenCalledWith('blob:first');
     await selectValue(user, 'Export format', 'png');
     await waitFor(() => expect(screen.getByRole('img', { name: 'Campaign preview' }).getAttribute('src')).toBe('blob:latest'));
+    expect(revokeUrl).toHaveBeenCalledWith('blob:first');
     await act(async () => { release(new Blob(['late'], { type: 'image/jpeg' })); await pending; });
     expect(createUrl).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('img', { name: 'Campaign preview' }).getAttribute('src')).toBe('blob:latest');

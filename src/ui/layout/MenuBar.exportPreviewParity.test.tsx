@@ -149,13 +149,15 @@ describe.each([['in the worker', true], ['without a worker', false]])('export pr
       await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Example Author');
       await user.tab();
     }
-    // The preview settles on its last encode: wait until its size is on screen.
+    // The preview settles on its last encode: wait until its size is on screen as measured, not the
+    // previous size kept (dimmed) while the new setting encodes.
     let preview!: { options: EncodeOptions; bytes: Blob };
     await waitFor(async () => {
       const last = seam.encodes.at(-1)!;
       preview = { options: last.options, bytes: await last.blob };
       if (details) expect(preview.options.metadata).toEqual({ author: 'Example Author' });
       expect(document.body.textContent).toContain(formatExportBytes(preview.bytes.size));
+      expect(document.querySelector('[data-export-encoded-bytes]')?.getAttribute('data-export-encoded-bytes')).toBe(String(preview.bytes.size));
     }, { timeout: 10_000 });
 
     await user.click(screen.getByRole('button', { name: exportSelectedActionLabel(1) }));

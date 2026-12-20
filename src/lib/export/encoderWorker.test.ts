@@ -25,8 +25,11 @@ describe('export encoding worker boundary', () => {
     expect(worker.terminate).not.toHaveBeenCalled();
     if (finish === 'abort') controller.abort();
     else worker.onmessage?.({ data: { id: 1, blob: new Blob(['overview']), thumbnail: true } });
-    expect(worker.terminate).toHaveBeenCalledOnce();
+    // A canceled overview stops its CPU work; a finished one leaves the worker idle for the next preview.
+    expect(worker.terminate).toHaveBeenCalledTimes(finish === 'abort' ? 1 : 0);
     expect(thumbnail).toHaveBeenCalledTimes(finish === 'abort' ? 0 : 1);
+    void encodePreviewInWorker({ width: 2, height: 2, data: new Uint8Array(16) }, { format: 'png' }, new AbortController().signal);
+    expect(FakeWorker.instances).toHaveLength(finish === 'abort' ? 2 : 1);
   });
   it('transfers owned buffers and leaves borrowed buffers with the caller', async () => {
     vi.stubGlobal('Worker', FakeWorker);
@@ -149,6 +152,9 @@ describe('warmed export preview worker lifecycle', () => {
     expect(claimed.terminate).not.toHaveBeenCalled();
     claimed.onmessage?.({ data: { id: 1, blob: new Blob(['preview']) } });
     await expect(preview).resolves.toMatchObject({ blob: expect.any(Blob) });
+    // Finished, it is the idle worker again and retires on the same idle timer.
+    expect(claimed.terminate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(EXPORT_SAMPLE_WORKER_IDLE_MS);
     expect(claimed.terminate).toHaveBeenCalledOnce();
 
     // An unclaimed warmed worker terminates immediately on pagehide.
@@ -270,6 +276,135 @@ describe('exact straight-alpha PNG worker encoding', () => {
       onmessage({ data: { id: 2, options: { format: 'png' }, exactPng: true } } as MessageEvent);
       await vi.waitFor(() => { expect(posted).toHaveLength(2); });
       expect(posted[1]!.error).toBe('There are no pixels to export.');
+    } finally {
+      (globalThis as { onmessage?: unknown }).onmessage = originalOnMessage;
+      (globalThis as { postMessage?: unknown }).postMessage = originalPostMessage;
+    }
+  });
+});
+
+describe('preview worker reuse (Quality drag)', () => {
+  it('encodes 20 settled previews on one worker, terminates a canceled one, and ignores an older answer', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    const { encodePreviewInWorker, disposeWarmExportSampleEncoder } = await import('./encoderWorker');
+    const pixels = { width: 2, height: 2, data: new Uint8Array(16) };
+    for (let tick = 1; tick <= 20; tick += 1) {
+      await encodePreviewInWorker(pixels, { format: 'jpeg', quality: tick / 100 }, new AbortController().signal);
+    }
+    expect(FakeWorker.instances).toHaveLength(1);
+    expect(FakeWorker.instances[0]!.postMessage).toHaveBeenCalledTimes(20);
+    expect(FakeWorker.instances[0]!.terminate).not.toHaveBeenCalled();
+
+    class HeldWorker extends FakeWorker { postMessage = vi.fn(); }
+    disposeWarmExportSampleEncoder();
+    vi.stubGlobal('Worker', HeldWorker);
+    const controller = new AbortController();
+    const canceled = encodePreviewInWorker(pixels, { format: 'jpeg' }, controller.signal);
+    const held = FakeWorker.instances.at(-1)!;
+    controller.abort();
+    await expect(canceled).rejects.toThrow('Preview canceled');
+    expect(held.terminate).toHaveBeenCalledOnce();
+
+    const latest = encodePreviewInWorker(pixels, { format: 'jpeg' }, new AbortController().signal);
+    const worker = FakeWorker.instances.at(-1)!;
+    const id = (worker.postMessage.mock.calls[0]![0] as { id: number }).id;
+    worker.onmessage?.({ data: { id: id - 1, blob: new Blob(['older']) } });
+    worker.onmessage?.({ data: { id, blob: new Blob(['newest']) } });
+    expect(await (await latest).blob.text()).toBe('newest');
+  });
+
+  it('asks the worker to keep the resampled pixels and sizes the overview from the source', async () => {
+    class HeldWorker extends FakeWorker { postMessage = vi.fn(); }
+    vi.stubGlobal('Worker', HeldWorker);
+    const { encodePreviewInWorker } = await import('./encoderWorker');
+    const resampled = { width: 2048, height: 1365, data: new Uint8Array(4) };
+    void encodePreviewInWorker(resampled, { format: 'png' }, new AbortController().signal, vi.fn(), { sourceLongEdge: 6000 });
+    void encodePreviewInWorker({ width: 6000, height: 4000, data: new Uint8Array(4) }, { format: 'png' }, new AbortController().signal, undefined, { keepResampled: true });
+    expect(FakeWorker.instances[0]!.postMessage.mock.calls[0]![0]).toMatchObject({ previewMaxEdge: 960 });
+    expect(FakeWorker.instances[0]!.postMessage.mock.calls[0]![0]).not.toHaveProperty('keepResampled');
+    expect(FakeWorker.instances[1]!.postMessage.mock.calls[0]![0]).toMatchObject({ keepResampled: true });
+  });
+});
+
+describe('overview failing after the size was published', () => {
+  it.each(['error answer', 'worker crash'])('reports the %s to the caller instead of a lost rejection', async (how) => {
+    class HeldWorker extends FakeWorker { postMessage = vi.fn(); }
+    vi.stubGlobal('Worker', HeldWorker);
+    const { encodePreviewInWorker } = await import('./encoderWorker');
+    const failed = vi.fn(), thumbnail = vi.fn();
+    const result = encodePreviewInWorker({ width: 3000, height: 2000, data: new Uint8Array(4) }, { format: 'jpeg' },
+      new AbortController().signal, thumbnail, { onOverviewFailed: failed });
+    const worker = FakeWorker.instances[0]!;
+    worker.onmessage?.({ data: { id: 1, blob: new Blob(['file']), thumbnailPending: true } });
+    await result;
+    expect(failed).not.toHaveBeenCalled();
+    if (how === 'error answer') (worker.onmessage as unknown as (event: { data: object }) => void)({ data: { id: 1, error: 'decode failed' } });
+    else worker.onerror?.();
+    expect(failed).toHaveBeenCalledOnce();
+    expect(thumbnail).not.toHaveBeenCalled();
+    expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+});
+
+describe('preview resampling kept between encodes', () => {
+  function photo(width: number, height: number) {
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      const p = i / 4, x = p % width, y = Math.floor(p / width);
+      data[i] = (x * 37 + y * 11) & 255; data[i + 1] = (x * 5 + y * 29) & 255; data[i + 2] = (x * y) & 255;
+      data[i + 3] = (x * 13 + y * 7) & 255;
+    }
+    return { width, height, data };
+  }
+  // The web preset scales only photos over 2048 px, so that case uses a long, thin one.
+  const cases: Array<[string, import('./encode').EncodeOptions]> = [
+    ['long-edge resize, PNG', { format: 'png', resize: { mode: 'long-edge', value: 40 } }],
+    ['web preset scale, TIFF', { format: 'tiff', preset: 'web', metadataPolicy: 'strip-location' }],
+    ['percent resize, BMP with matte', { format: 'bmp', resize: { mode: 'percent', value: 55 }, flattenAlpha: true, matte: [255, 255, 255] }],
+    ['square fit, PNG with transparent bars', { format: 'png', squareSize: 50 }],
+    ['resize then square, TIFF with black bars', { format: 'tiff', scale: 0.75, squareSize: 30, flattenAlpha: true, matte: [0, 0, 0] }],
+    ['same-size resize then square, PDF', { format: 'pdf', resize: { mode: 'long-edge', value: 64 }, squareSize: 33 }],
+  ];
+
+  it.each(cases)('encodes the kept pixels to the bytes the source gives: %s', async (_name, options) => {
+    const { encodePixelsToBlob } = await import('./encoding');
+    const { exportResamplePlan, resampleExportPixels } = await import('./exportResample');
+    const source = options.preset === 'web' ? photo(2100, 9) : photo(64, 41);
+    const expected = new Uint8Array(await (await encodePixelsToBlob(source, options)).arrayBuffer());
+    const plan = exportResamplePlan(source.width, source.height, options);
+    expect(plan.resize !== null || plan.fit !== null).toBe(true);
+    const kept = await resampleExportPixels(source, plan);
+    for (const quality of [undefined, 0.5]) {
+      // A later Quality reuses the kept pixels; the source encode with that Quality is the reference.
+      const later = { ...options, ...(quality === undefined ? {} : { quality }) };
+      const reference = quality === undefined ? expected
+        : new Uint8Array(await (await encodePixelsToBlob(source, later)).arrayBuffer());
+      const again = new Uint8Array(await (await encodePixelsToBlob(kept, exportResamplePlan(source.width, source.height, later).options)).arrayBuffer());
+      expect(again).toEqual(reference);
+    }
+  });
+
+  it('runs the worker keepResampled branch: same file bytes, resampled pixels returned once', async () => {
+    const { encodePixelsToBlob } = await import('./encoding');
+    const posted: Array<{ id: number; blob?: Blob; error?: string; resampled?: { width: number; height: number; data: Uint8Array } }> = [];
+    const originalOnMessage = (globalThis as { onmessage?: unknown }).onmessage;
+    const originalPostMessage = (globalThis as { postMessage?: unknown }).postMessage;
+    vi.stubGlobal('self', { name: 'export' });
+    (globalThis as { postMessage?: (msg: (typeof posted)[number]) => void }).postMessage = (msg) => { posted.push(msg); };
+    try {
+      vi.resetModules();
+      await import('./exportEncode.worker');
+      const onmessage = (globalThis as { onmessage: (ev: MessageEvent) => void }).onmessage;
+      const source = photo(64, 41);
+      const options = { format: 'png' as const, resize: { mode: 'long-edge' as const, value: 40 } };
+      onmessage({ data: { id: 1, pixels: source, options, keepResampled: true } } as MessageEvent);
+      onmessage({ data: { id: 2, pixels: source, options: { format: 'png' } , keepResampled: true } } as MessageEvent);
+      await vi.waitFor(() => { expect(posted).toHaveLength(2); });
+      const first = posted.find((message) => message.id === 1)!, second = posted.find((message) => message.id === 2)!;
+      expect(new Uint8Array(await first.blob!.arrayBuffer())).toEqual(new Uint8Array(await (await encodePixelsToBlob(source, options)).arrayBuffer()));
+      expect(first.resampled).toMatchObject({ width: 40, height: 26 });
+      // Nothing to resample: no pixels come back.
+      expect(second.resampled).toBeUndefined();
     } finally {
       (globalThis as { onmessage?: unknown }).onmessage = originalOnMessage;
       (globalThis as { postMessage?: unknown }).postMessage = originalPostMessage;

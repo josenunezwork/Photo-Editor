@@ -1,5 +1,6 @@
 import { preloadExportResizeWasm, resizeExportPixels } from './resize';
 import { encodeExportSample } from './previewEstimate';
+import { exportResamplePlan, resampleExportPixels } from './exportResample';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './encoding';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
@@ -65,11 +66,19 @@ scope.onmessage = ({ data: request }) => {
         scope.postMessage({ id: request.id, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' }) });
         return;
       }
-      const pixels = request.pixels ?? (request.blob ? await decodeBlobPixels(request.blob) : undefined);
+      let pixels = request.pixels ?? (request.blob ? await decodeBlobPixels(request.blob) : undefined);
       if (!pixels) throw new Error('There are no pixels to export.');
+      let options = request.options;
+      let resampled: PixelBuffer | undefined;
+      if (request.keepResampled) {
+        // A preview keeps the resampled pixels, so the next Quality or format encodes them without resampling again.
+        const plan = exportResamplePlan(pixels.width, pixels.height, options);
+        const next = await resampleExportPixels(pixels, plan);
+        if (next !== pixels) { resampled = next; pixels = next; options = plan.options; }
+      }
       // High-compression JPEG (`request.options.jpegCompression`) uses the encoder registered lazily by ensureMozjpegRegistered.
-      const blob = await encodePixelsToBlob(pixels, request.options);
-      scope.postMessage({ id: request.id, blob, thumbnailPending: !!request.previewMaxEdge });
+      const blob = await encodePixelsToBlob(pixels, options);
+      scope.postMessage({ id: request.id, blob, thumbnailPending: !!request.previewMaxEdge, ...(resampled ? { resampled } : {}) });
       if (request.previewMaxEdge) {
         // Decode the encoded artifact here so the main thread never presents a 48 MP image element.
         const decoded = await decodeBlobPixels(blob);
