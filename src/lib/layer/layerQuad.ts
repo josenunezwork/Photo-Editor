@@ -167,8 +167,22 @@ export function layerMovedToOffset<T extends { offset: Point; quad?: LayerQuad; 
     : moved;
 }
 
-/** The position fields anchor a quad by its visible left and top edges. */
-export function layerTransformPosition(layer: QuadGeometry & { offset: Point }): Point {
+/** True when a layer without a quad is drawn rotated, so its visible box differs from its offset and size. */
+function turnedWithoutQuad(layer: QuadGeometry & { rotation?: number }): layer is QuadGeometry & { rotation: number } {
+  return !quadTransform(layer) && Number.isFinite(layer.rotation) && Math.abs(layer.rotation ?? 0) > 1e-12;
+}
+
+/** The position fields anchor a quad or a rotated layer by its visible left and top edges. */
+export function layerTransformPosition(layer: QuadGeometry & { offset: Point; rotation?: number }): Point {
+  if (turnedWithoutQuad(layer)) {
+    // Inline rotated-box math: layerTransform imports this module, so it cannot be imported here.
+    const cos = Math.abs(Math.cos(layer.rotation));
+    const sin = Math.abs(Math.sin(layer.rotation));
+    return {
+      x: layer.offset.x + (layer.size.w - (cos * layer.size.w + sin * layer.size.h)) / 2,
+      y: layer.offset.y + (layer.size.h - (sin * layer.size.w + cos * layer.size.h)) / 2,
+    };
+  }
   const corners = quadTransform(layer) ? layer.quad?.corners : undefined;
   if (!corners) return layer.offset;
   return {
@@ -179,6 +193,11 @@ export function layerTransformPosition(layer: QuadGeometry & { offset: Point }):
 
 export function layerMovedToPosition(layer: Layer, axis: keyof Point, value: number): Layer {
   const hasQuad = quadTransform(layer) !== null;
+  if (turnedWithoutQuad(layer)) {
+    // Exact delta so the visible edge lands on the typed value; trig noise below 1e-9 is no move.
+    const delta = value - layerTransformPosition(layer)[axis];
+    return Math.abs(delta) < 1e-9 ? layer : layerMovedToOffset(layer, { ...layer.offset, [axis]: layer.offset[axis] + delta });
+  }
   const offset = hasQuad
     ? { ...layer.offset, [axis]: layer.offset[axis] + (value - layerTransformPosition(layer)[axis]) }
     : { x: axis === 'x' ? Math.round(value) : layer.offset.x, y: axis === 'y' ? Math.round(value) : layer.offset.y };
