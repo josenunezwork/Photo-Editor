@@ -337,6 +337,9 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
       }
 
       accumulatorSet[accumulatorPixel] = 1;
+      // Only bytes that actually changed dirty the stroke: a click without a drag, or a
+      // drag over flat colour, uploads nothing and adds no History entry.
+      if (buffer[target] === c0 && buffer[target + 1] === c1 && buffer[target + 2] === c2 && buffer[target + 3] === c3) continue;
       if (rowWroteX0 === Infinity) rowWroteX0 = x;
       rowWroteX1 = x;
     }

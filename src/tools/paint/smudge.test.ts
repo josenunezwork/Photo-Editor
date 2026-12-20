@@ -161,4 +161,44 @@ describe('Smudge paint', () => {
     const stroke = beginSmudgeStroke(new Uint8Array(8 * 8 * 4).fill(9), 8, 8, geo, { x: 4, y: 4, pressure: 1 }, options, selection);
     expect(smudgeStrokeTouchedTileRects(stroke)).toBeNull();
   });
+
+  it('a click without dragging, or a drag over flat colour, dirties nothing', () => {
+    const geo = { offset: { x: 0, y: 0 }, rotation: 0, size: { w: 16, h: 16 }, sourceSize: { w: 16, h: 16 } };
+    const options = { size: 6, hardness: 50, spacing: 25, rate: 70 };
+    const varied = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < varied.length; i += 1) varied[i] = i % 4 === 3 ? (i % 8 === 3 ? 255 : 120) : (i * 37) & 255;
+    const click = beginSmudgeStroke(varied.slice(), 16, 16, geo, { x: 8, y: 8, pressure: 1 }, options, null);
+    expect(smudgeStrokeDirtyRect(click)).toBeNull();
+    expect(smudgeStrokeTouchedTileRects(click)).toBeNull();
+    expect(consumeSmudgePendingRegion(click)).toBeNull();
+    expect(click.pixels).toEqual(varied);
+
+    const flat = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < flat.length; i += 4) flat.set([90, 140, 200, 255], i);
+    const drag = beginSmudgeStroke(flat.slice(), 16, 16, geo, { x: 4, y: 8, pressure: 1 }, options, null);
+    extendSmudgeStroke(drag, { x: 12, y: 8, pressure: 1 }, options);
+    expect(smudgeStrokeDirtyRect(drag)).toBeNull();
+    expect(smudgeStrokeTouchedTileRects(drag)).toBeNull();
+    expect(consumeSmudgePendingRegion(drag)).toBeNull();
+  });
+
+  it('a drag across a colour boundary still reports every changed pixel', () => {
+    const geo = { offset: { x: 0, y: 0 }, rotation: 0, size: { w: 16, h: 16 }, sourceSize: { w: 16, h: 16 } };
+    const options = { size: 6, hardness: 50, spacing: 25, rate: 70 };
+    const base = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < 16 * 16; i += 1) base.set((i % 16) < 8 ? [250, 10, 10, 255] : [10, 10, 250, 255], i * 4);
+    const stroke = beginSmudgeStroke(base.slice(), 16, 16, geo, { x: 4, y: 8, pressure: 1 }, options, null);
+    extendSmudgeStroke(stroke, { x: 12, y: 8, pressure: 1 }, options);
+    const dirty = smudgeStrokeDirtyRect(stroke)!;
+    let changed = 0;
+    for (let y = 0; y < 16; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        const i = (y * 16 + x) * 4;
+        if (stroke.pixels.slice(i, i + 4).every((v, k) => v === base[i + k])) continue;
+        changed += 1;
+        expect(x >= dirty.x && x < dirty.x + dirty.w && y >= dirty.y && y < dirty.y + dirty.h).toBe(true);
+      }
+    }
+    expect(changed).toBeGreaterThan(0);
+  });
 });
