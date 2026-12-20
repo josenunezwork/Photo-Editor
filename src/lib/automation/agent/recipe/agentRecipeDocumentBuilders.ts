@@ -8,6 +8,7 @@ import { createRasterLayer, createTextContent, findLayerById, type Layer, type T
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '@/lib/automation/agent/agentDocumentGraph';
 import { reorientLayerMask } from '@/lib/document/documentReorientation';
+import { translateLayerQuad } from '@/lib/layer/layerQuad';
 
 import type { AgentAddTextLayerV1 } from './agentRecipeActions';
 import type { AgentDocumentGeometryOperationV1 } from './agentRecipeActions';
@@ -32,12 +33,21 @@ export function buildResizedCanvasDocumentV1(document: Document, width: number, 
     width,
     height,
     guides: shiftGuidesForCanvas(document.guides, offset, { width, height }),
+    annotations: document.annotations.flatMap((annotation) => {
+      const x = annotation.x + offset.x;
+      const y = annotation.y + offset.y;
+      return x < 0 || y < 0 || x > width || y > height ? [] : [{ ...annotation, x, y }];
+    }),
     layoutFrames: shiftLayoutFramesForCanvas(document.layoutFrames, offset, { w: width, h: height }),
     layers: document.layers.map((layer) => layer.type === 'group'
       ? { ...layer, sourceSize: { w: width, h: height }, size: { w: width, h: height } }
       : layer.type === 'adjustment'
-        ? { ...layer, offset: { x: 0, y: 0 }, sourceSize: { w: width, h: height }, size: { w: width, h: height } }
-        : { ...layer, offset: { x: layer.offset.x + offset.x, y: layer.offset.y + offset.y } }),
+        ? { ...layer, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, sourceSize: { w: width, h: height }, size: { w: width, h: height } }
+        : {
+          ...layer,
+          offset: { x: layer.offset.x + offset.x, y: layer.offset.y + offset.y },
+          ...(layer.quad ? { quad: translateLayerQuad(layer.quad, offset.x, offset.y) } : {}),
+        }),
     selection: document.selection && document.selection.width === width && document.selection.height === height ? document.selection : null,
   };
 }

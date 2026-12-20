@@ -250,7 +250,7 @@ describe('document geometry edge cases: empty, 1x1, odd names, zero/huge sizes, 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: buildResizedCanvasDocumentV1 leaves layer.quad untranslated and skips annotations on canvas resize (agentRecipeDocumentBuilders.ts:26-44)',
     () => {
       const quad: LayerQuad = {
@@ -259,6 +259,9 @@ describe('document geometry edge cases: empty, 1x1, odd names, zero/huge sizes, 
       const warped = {
         ...createRasterLayer({ id: 'warped', name: 'Warped', width: 50, height: 30, offset: { x: 10, y: 10 } }),
         quad,
+        hasMask: true,
+        maskLinked: false,
+        maskProperties: { offset: { x: 5, y: -3 } },
       };
       const before = createDocument({
         id: 'agent-resize',
@@ -266,14 +269,22 @@ describe('document geometry edge cases: empty, 1x1, odd names, zero/huge sizes, 
         width: 100,
         height: 50,
         layers: [warped],
-        annotations: [{ id: 'pin', x: 20, y: 15, text: 'Pin', createdAt: 1 }],
+        annotations: [
+          { id: 'pin', x: 20, y: 15, text: 'Pin', createdAt: 1 },
+          { id: 'edge', x: 95, y: 45, text: 'Edge', createdAt: 2 },
+        ],
       });
 
       const after = buildResizedCanvasDocumentV1(before, 140, 90, 'center');
       // Center anchor shifts content by (+20, +20).
       const afterCorners = layerDocumentCorners(after.layers[0]!);
       expect(afterCorners[0]).toEqual({ x: 30, y: 30 });
+      expect(after.layers[0]?.maskProperties?.offset).toEqual({ x: 5, y: -3 });
       expect(after.annotations[0]).toMatchObject({ x: 40, y: 35 });
+
+      // Shrinking clips annotations that land outside the new canvas.
+      const shrunk = buildResizedCanvasDocumentV1(before, 60, 40, 'top-left');
+      expect(shrunk.annotations.map((annotation) => annotation.id)).toEqual(['pin']);
     },
   );
 });
