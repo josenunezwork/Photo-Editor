@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d7829c4944b58ccfed4febc6870a03c9cc550b8b",
-  "editorRevision": "d7829c4944b58ccfed4febc6870a03c9cc550b8b",
+  "qualifiedBase": "db7f7d4458e6af985a812c08a4aa4e4ca15b84d9",
+  "editorRevision": "db7f7d4458e6af985a812c08a4aa4e4ca15b84d9",
   "files": [
     {
       "path": "index.html",
@@ -12056,8 +12056,8 @@
     },
     {
       "path": "src/tools/paint/liquify.ts",
-      "sha256": "3808a65c61c4b4f7cea38cb348945271f46fa299baa1aaed24f2e47d4e5e178b",
-      "bytes": 13445
+      "sha256": "309e482a9e97ca9740d6da069884692df2713533da6d20d79a561ec320614b73",
+      "bytes": 14264
     },
     {
       "path": "src/tools/paint/quickMaskStroke.ts",
@@ -15566,8 +15566,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "155082b73417f60ef0d16284870c7951825e2ad54b94f33fed9039047b7fae38",
-      "bytes": 15905
+      "sha256": "cc1bcf6e49b8eaedb4afbc128c1750cdeda6ada1b440c667a21a24885039a2db",
+      "bytes": 16355
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "38706361ac9a04b287a063ad4c1e91e525d0765c3a74150e92c196576a65104d",
-      "bytes": 383422
+      "sha256": "ae5bc8879ef2a7deafb03a5228a36106ad50eba2dd51418b1196f929a4fa4857",
+      "bytes": 386089
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -16161,8 +16161,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/strokeSamples.ts",
-      "sha256": "a3afc15dfb95e194a03f7664e53ea9e9b2084b08ad8b3958eb2950972070ccdb",
-      "bytes": 23737
+      "sha256": "9138d514f4da49b07f78340a4a29f3eadfdfabffd96ce6d9bcb26a7b54ca8788",
+      "bytes": 23968
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
