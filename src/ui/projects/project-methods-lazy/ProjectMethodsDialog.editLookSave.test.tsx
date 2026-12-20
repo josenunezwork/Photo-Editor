@@ -78,8 +78,13 @@ async function savedLook() {
   return { version, method };
 }
 
+async function openEditLook(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: EDIT_COPY.editLook }));
+}
+
 async function editLookToProof(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: EDIT_COPY.editLook }));
+  await openEditLook(user);
   await user.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
   await waitFor(() => expect(cards()).toHaveLength(3));
   return screen.getByRole('button', { name: COPY.saveVersion }) as HTMLButtonElement;
@@ -232,7 +237,7 @@ it('warns about the 12-version limit before trials and lets the person free a sl
 
   const user = userEvent.setup();
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
-  await user.click(await screen.findByRole('button', { name: EDIT_COPY.editLook }));
+  await openEditLook(user);
 
   // Before trials start, Settings warns that all 12 version slots are occupied.
   const preWarning = await screen.findByText(COPY.versionSlotWarning(GENERAL_IMAGE_METHOD_LIMITS.projectVersions));
@@ -292,7 +297,7 @@ it('does not warn about the version limit when saving can make room by dropping 
 
   const user = userEvent.setup();
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
-  await user.click(await screen.findByRole('button', { name: EDIT_COPY.editLook }));
+  await openEditLook(user);
   await screen.findByRole('button', { name: COPY.tryOnSamples });
   await waitFor(() => expect(mocks.readReferenced).toHaveBeenCalledWith(project.id, builtVersions[0]!.methodId, expect.anything()));
   await new Promise(resolve => setTimeout(resolve, 0));
