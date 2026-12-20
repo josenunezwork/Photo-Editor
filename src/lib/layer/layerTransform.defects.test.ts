@@ -305,7 +305,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
     },
   );
 
-  it.fails(
+  it(
     'DEFECT: cropLayerToBounds resamples a displaced mask at unshifted cropped.sourceRect and leaves stale maskProperties.offset behind (editorStore.ts:5878)',
     () => {
       const resamples: Array<{ layerId: string; kind: string; rect: { x: number; y: number; w: number; h: number } }> = [];
@@ -316,7 +316,7 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
         ...createRasterLayer({ id: 'm1', name: 'DisplacedMask', width: 100, height: 80, offset: { x: -20, y: 0 } }),
         hasMask: true,
         maskLinked: false,
-        maskProperties: { offset: { x: 15, y: 0 } },
+        maskProperties: { feather: 6, offset: { x: 15, y: 0 } },
       };
       const doc = createDocument({ id: 'crop-mask', name: 'CropMask', width: 100, height: 80, layers: [displacedMaskLayer], activeLayerId: 'm1' });
       useEditorStore.getState().setDocument(doc);
@@ -327,6 +327,10 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
       const maskResample = resamples.find((entry) => entry.layerId === 'm1' && entry.kind === 'mask');
       expect(maskResample?.rect.x).toBe(5);
       expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.offset).toBeUndefined();
+      expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.feather).toBe(6);
+
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.offset).toEqual({ x: 15, y: 0 });
     },
   );
 });

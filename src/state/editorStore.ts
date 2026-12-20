@@ -5965,13 +5965,34 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         bridge.copyMask(layer.id, maskBackup);
       }
 
+      const maskOffset = maskBackup ? layer.maskProperties?.offset : undefined;
+      const maskSourceRect = maskOffset && (maskOffset.x !== 0 || maskOffset.y !== 0)
+        ? {
+          ...cropped.sourceRect,
+          x: cropped.sourceRect.x - maskOffset.x * (layer.sourceSize.w / layer.size.w),
+          y: cropped.sourceRect.y - maskOffset.y * (layer.sourceSize.h / layer.size.h),
+        }
+        : cropped.sourceRect;
+
       const before = document;
-      const after = updateLayer(document, layer.id, (current) => ({
-        ...current,
-        offset: cropped.offset,
-        sourceSize: cropped.sourceSize,
-        size: cropped.size,
-      }));
+      const after = updateLayer(document, layer.id, (current) => {
+        if (!maskBackup || !current.maskProperties?.offset) {
+          return {
+            ...current,
+            offset: cropped.offset,
+            sourceSize: cropped.sourceSize,
+            size: cropped.size,
+          };
+        }
+        const { offset: _maskOffset, ...restMaskProperties } = current.maskProperties;
+        return {
+          ...current,
+          offset: cropped.offset,
+          sourceSize: cropped.sourceSize,
+          size: cropped.size,
+          maskProperties: Object.keys(restMaskProperties).length > 0 ? restMaskProperties : undefined,
+        };
+      });
       const redo = () => {
         const currentBridge = get().resourceBridge;
 
@@ -5984,7 +6005,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
         if (maskBackup) {
           currentBridge.replaceMask(maskBackup, layer.id);
-          currentBridge.resampleDrawable(layer.id, 'mask', cropped.sourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
+          currentBridge.resampleDrawable(layer.id, 'mask', maskSourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
         }
       };
       const undo = () => {
