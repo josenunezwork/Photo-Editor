@@ -639,6 +639,53 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     }, LOOK_PRESET_HOVER_DELAY_MS);
   }, [cancelPendingLookPreview, startLookPresetPreview]);
 
+  // A chip the layout moves out from under a still pointer gets no pointerleave, so a hover
+  // preview checks each frame that its chip is still under the pointer's last position.
+  const lookHoverWatchRef = useRef<{ frame: number; x: number; y: number; move: (event: { clientX: number; clientY: number }) => void } | null>(null);
+  const stopLookHoverWatch = useCallback(() => {
+    const watch = lookHoverWatchRef.current;
+    if (!watch) return;
+    window.cancelAnimationFrame(watch.frame);
+    window.removeEventListener('pointermove', watch.move, true);
+    lookHoverWatchRef.current = null;
+  }, []);
+  useEffect(() => stopLookHoverWatch, [stopLookHoverWatch]);
+  const endLookPresetHover = useCallback((presetId: string) => {
+    stopLookHoverWatch();
+    suppressLookFocusPreviewRef.current = false;
+
+    if (hoveredLookPresetIdRef.current === presetId) {
+      hoveredLookPresetIdRef.current = null;
+    }
+
+    if (focusedLookPresetIdRef.current !== presetId) {
+      const wasPreviewing = previewingLookPresetIdRef.current === presetId;
+      const focusedPreset = focusedLookPresetRef.current;
+      stopLookPresetPreview(presetId);
+
+      if (wasPreviewing && focusedPreset && focusedPreset.id !== presetId) {
+        startLookPresetPreview(focusedPreset);
+      }
+    } else if (pendingLookPresetIdRef.current === presetId) {
+      cancelPendingLookPreview();
+    }
+  }, [cancelPendingLookPreview, startLookPresetPreview, stopLookHoverWatch, stopLookPresetPreview]);
+  const watchLookPresetHover = useCallback((chip: HTMLElement, presetId: string, x: number, y: number) => {
+    stopLookHoverWatch();
+    const watch = { frame: 0, x, y, move: (event: { clientX: number; clientY: number }) => { watch.x = event.clientX; watch.y = event.clientY; } };
+    const check = () => {
+      const box = chip.getBoundingClientRect();
+      if (chip.isConnected && watch.x >= box.left && watch.x <= box.right && watch.y >= box.top && watch.y <= box.bottom) {
+        watch.frame = window.requestAnimationFrame(check);
+      } else {
+        endLookPresetHover(presetId);
+      }
+    };
+    watch.frame = window.requestAnimationFrame(check);
+    window.addEventListener('pointermove', watch.move, true);
+    lookHoverWatchRef.current = watch;
+  }, [endLookPresetHover, stopLookHoverWatch]);
+
   /*
     The look slot is shared: the contextual Next strip auditions through it too
     (MAGIC2 N2). These two lifecycle paths end only the audition THIS panel
@@ -905,30 +952,14 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
     hoveredLookPresetIdRef.current = preset.id;
     scheduleLookPresetPreview(preset);
+    watchLookPresetHover(event.currentTarget, preset.id, event.clientX, event.clientY);
   };
-  const handleLookPresetPointerLeave = (presetId: string) => {
-    suppressLookFocusPreviewRef.current = false;
-
-    if (hoveredLookPresetIdRef.current === presetId) {
-      hoveredLookPresetIdRef.current = null;
-    }
-
-    if (focusedLookPresetIdRef.current !== presetId) {
-      const wasPreviewing = previewingLookPresetIdRef.current === presetId;
-      const focusedPreset = focusedLookPresetRef.current;
-      stopLookPresetPreview(presetId);
-
-      if (wasPreviewing && focusedPreset && focusedPreset.id !== presetId) {
-        startLookPresetPreview(focusedPreset);
-      }
-    } else if (pendingLookPresetIdRef.current === presetId) {
-      cancelPendingLookPreview();
-    }
-  };
+  const handleLookPresetPointerLeave = endLookPresetHover;
   const handleLookPresetPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     suppressLookFocusPreviewRef.current = true;
 
     if (event.pointerType === 'touch') {
+      stopLookHoverWatch();
       hoveredLookPresetIdRef.current = null;
       stopLookPresetPreview();
     }
@@ -3309,8 +3340,10 @@ function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, va
           step={step}
           value={value}
         />
+        {/* The row above prints the label; a visible copy here overflowed the 68 px cell and pushed the Inspector sideways. */}
         <DraftNumberInput
-          label={accessibleLabel}
+          aria-label={accessibleLabel}
+          label=""
           max={max}
           min={min}
           onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, spec.suffix?.trim()))}
