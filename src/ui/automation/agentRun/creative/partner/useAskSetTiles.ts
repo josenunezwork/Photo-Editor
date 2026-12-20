@@ -265,7 +265,7 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
   const toggleSkipTile = useCallback((tileId: string) => {
     if (refuseWhileBusy()) return;
     const before = tilesRef.current.find(tile => tile.id === tileId);
-    if (!before || isTileFrozen(tileId)) return;
+    if (!before || isTileFrozen(tileId) || before.isReferenceSource) return;
     // A photo queued for the engine can leave or rejoin the queue before the run, not while a run or its task is open.
     if (before.status === 'needs-engine' && (engineRunActiveRef.current || internalMapRef.current.get(tileId)?.engineController)) return;
     // A click is newer than the typed message running now, if any: that message never overwrites it.

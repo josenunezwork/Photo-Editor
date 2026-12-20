@@ -36,8 +36,7 @@ const emptyState: SetFollowUpConversationState = {
 describe('typed commands on large sets (100+ photos)', () => {
   const tiles120 = makeTiles(120);
 
-  // Defect: setFollowUpResolver.ts:175,216,225,477,487,497 cap ordinals at \d{1,2} (1..99), returning null for #100+ in 100-500 photo sets.
-  it.fails('resolves skip, include, undo, and targeted adjustments for tile #100 and above', () => {
+  it('resolves skip, include, undo, and targeted adjustments for tile #100 and above', () => {
     expect(resolveSetFollowUp('skip #100', tiles120, emptyState)).toMatchObject({
       kind: 'resolved',
       ordinals: [100],
@@ -70,8 +69,7 @@ describe('typed commands on large sets (100+ photos)', () => {
     });
   });
 
-  // Defect: setFollowUpResolver.ts:175,188,197 cap clarification replies and first/last counts at \d{1,2} (1..99).
-  it.fails('resolves clarification replies and range counts above 99 on a 120-photo set', () => {
+  it('resolves clarification replies and range counts above 99 on a 120-photo set', () => {
     const clarifying: SetFollowUpConversationState = {
       lastFocusedOrdinals: [],
       pendingClarification: {
@@ -94,8 +92,7 @@ describe('typed commands on large sets (100+ photos)', () => {
     });
   });
 
-  // Defect: setFollowUpResolver.ts:216 caps ordinals at \d{1,2}, so "skip #100" on a 5-photo set returns null instead of out-of-range.
-  it.fails('reports out-of-range for #100 on a 5-photo set instead of silently returning null', () => {
+  it('reports out-of-range for #100 on a 5-photo set instead of silently returning null', () => {
     expect(resolveSetFollowUp('skip #100', makeTiles(5), emptyState)).toEqual({
       kind: 'out-of-range',
       requestedOrdinal: 100,
@@ -103,10 +100,13 @@ describe('typed commands on large sets (100+ photos)', () => {
     });
   });
 
-  // Defect: setRequestCompiler.ts:82-90,200,222 cap reference ordinals at \d{1,2}, silently truncating "#105" to ordinal 10.
-  it.fails('parses reference-look ordinals >= 100 in readAskSetRequest ("match these to #105")', () => {
+  it('parses reference-look ordinals >= 100 in readAskSetRequest ("match these to #105")', () => {
     const intent = readAskSetRequest('match these to #105', { hasOpenDocument: false, availableSetCount: 120 });
     expect(intent?.referenceLook).toEqual({ target: { ordinal: 105 }, extraWords: null });
+    const sameLook = readAskSetRequest('give all photos the same warm look as photo #105', { hasOpenDocument: false, availableSetCount: 120 });
+    expect(sameLook?.referenceLook).toEqual({ target: { ordinal: 105 }, extraWords: 'warm look' });
+    const fiveDigits = readAskSetRequest('match these to #10000', { hasOpenDocument: false, availableSetCount: 120 });
+    expect(fiveDigits?.referenceLook).toBeNull();
   });
   // Defect: setRequestCompiler.ts:242-250 stripSetFramingWords omits "resize"/"scale", so line 469's resize/scale matcher never fires for "resize all photos to 1000x1000" and routes it to engineStepWords.
   it.fails('compiles "resize all photos to 1000x1000" locally into frameSize instead of sending it to the image engine', () => {

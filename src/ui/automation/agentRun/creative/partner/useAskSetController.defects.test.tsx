@@ -312,14 +312,22 @@ describe('per-photo include and skip defects', () => {
     expect(result.current.view.tiles[1]?.checked).toBe(false);
   });
 
-  // Defect: useAskSetFollowUps.ts:73 canToggle omits !tile.isReferenceSource (and toggleSkipTile/undo omit it too), allowing typed "skip #1" to mark the unchanged reference photo skipped.
-  it.fails('does not allow typed "skip #1" to mutate an unchanged reference source photo', async () => {
+  it('does not allow typed "skip #1" to mutate an unchanged reference source photo', async () => {
     const { result } = renderHook(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('match these to the first photo')));
     expect(result.current.view.tiles[0]?.isReferenceSource).toBe(true);
     expect(result.current.view.tiles[0]?.skipped).toBe(false);
 
     await act(() => result.current.handleFollowUp('skip #1'));
+    expect(result.current.view.tiles[0]?.skipped).toBe(false);
+
+    act(() => result.current.toggleSkipTile('photo-1'));
+    expect(result.current.view.tiles[0]?.skipped).toBe(false);
+
+    await act(() => result.current.handleFollowUp('undo #1'));
+    expect(result.current.view.tiles[0]?.skipped).toBe(false);
+
+    await act(() => result.current.handleFollowUp('undo that'));
     expect(result.current.view.tiles[0]?.skipped).toBe(false);
   });
 });
@@ -485,8 +493,7 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
     expect(result.current.view.inspection?.width).toBe(200);
   });
 
-  // Defect: useAskSetFollowUps.ts:27 REFERENCE_ORDINAL_REPLY caps at \d{1,2} (1..99), so classifyFollowUp silently swallows "#100" on a 105-photo set.
-  it.fails('accepts a 3-digit reference-photo reply ("#100") on a 105-photo set instead of silently swallowing it', async () => {
+  it('accepts a 3-digit reference-photo reply ("#100") on a 105-photo set instead of silently swallowing it', async () => {
     const bigProject = makeProject(105);
     useLibraryStore.setState({ projects: [bigProject], hubProjectId: bigProject.id });
     const reply = vi.fn();
