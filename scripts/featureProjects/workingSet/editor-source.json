@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a4ac8d5fa25cf5afbbb6759efb4f44383429c93e",
-  "editorRevision": "a4ac8d5fa25cf5afbbb6759efb4f44383429c93e",
+  "qualifiedBase": "4b664c5dba3ad9673a61295c5ad2fd83f4f55315",
+  "editorRevision": "4b664c5dba3ad9673a61295c5ad2fd83f4f55315",
   "files": [
     {
       "path": "index.html",
@@ -17561,7 +17561,7 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "01095ace7d5706496e45c276739328f1b5ac92169cda3313f610e04760596e6c",
+      "sha256": "60bc24e32f394ea70d70325860d44343fa71b2b790d8beecf8c6bbdffdd01f4d",
       "bytes": 273139
     },
     {
