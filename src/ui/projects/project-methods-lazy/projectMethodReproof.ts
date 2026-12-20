@@ -6,7 +6,6 @@ import {
 } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import {
-  buildMethodCapabilityBinding,
   verifyMethodCapabilityBindingDigests,
 } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -30,24 +29,16 @@ async function rebindCapabilitiesForInstalledRuntime(
 ): Promise<readonly GeneralImageMethodCapabilityBinding[] | null | undefined> {
   if (!capabilities?.length) return undefined;
   const installedRuntimeDigest = await computeInstalledCapabilityRuntimeDigest();
-  const rebound: GeneralImageMethodCapabilityBinding[] = [];
   for (const binding of capabilities) {
+    // Rebinding a capability to a new runtime digest without re-verifying its proof would produce an unsavable Look.
     if (binding.runtime !== 'capability-js-v1'
       || !(SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS as readonly string[]).includes(binding.stdRevision)
+      || binding.runtimeDigest !== installedRuntimeDigest
       || !await verifyMethodCapabilityBindingDigests(binding)) {
       return null;
     }
-    if (binding.runtimeDigest === installedRuntimeDigest) {
-      rebound.push(binding);
-    } else {
-      const { contentDigest: _oldContentDigest, sourceDigest: _oldSourceDigest, ...rest } = binding;
-      rebound.push(await buildMethodCapabilityBinding({
-        ...rest,
-        runtimeDigest: installedRuntimeDigest,
-      }));
-    }
   }
-  return rebound;
+  return capabilities;
 }
 
 export async function prepareProjectLookReproof(
