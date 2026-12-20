@@ -130,7 +130,7 @@ import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, createNewAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
+import { createAdjustmentNode, createNewAdjustmentNode, getOpDefinition, stableParamHash } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -1118,6 +1118,39 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   alphaToSelection: (layerId?: string | null, mode?: SelectionCombineMode) => Promise<LayerSelectionResult>;
   groupActiveLayer: (includeSelection?: boolean, name?: string) => void;
   ungroupLayer: (layerId: string) => void;
+}
+
+function normalizeEffectParamForCompare(type: AdjustmentOpType, key: string, value: AdjustmentParamValue): unknown {
+  if (type === 'curves' && key === 'curves' && value && typeof value === 'object' && !Array.isArray(value)) {
+    const map = value as Record<string, unknown>;
+    const stripped: Record<string, unknown> = {};
+    for (const channel of Object.keys(map)) {
+      const points = map[channel];
+      stripped[channel] = Array.isArray(points)
+        ? points.map((point) => (
+          point && typeof point === 'object' && 'x' in point && 'y' in point
+            ? { x: (point as { x: unknown }).x, y: (point as { y: unknown }).y }
+            : point
+        ))
+        : points;
+    }
+    return stripped;
+  }
+  return value;
+}
+
+function effectNodesEqualByValue(before: AdjustmentNode | null, after: AdjustmentNode | null): boolean {
+  if (before === after) return true;
+  if (!before || !after) return false;
+  if (before.enabled !== after.enabled || (before.opacity ?? 1) !== (after.opacity ?? 1)) return false;
+  const beforeKeys = Object.keys(before.params);
+  const afterKeys = Object.keys(after.params);
+  if (beforeKeys.length !== afterKeys.length) return false;
+  return beforeKeys.every((key) =>
+    Object.prototype.hasOwnProperty.call(after.params, key)
+    && stableParamHash(normalizeEffectParamForCompare(before.type, key, before.params[key]!))
+      === stableParamHash(normalizeEffectParamForCompare(after.type, key, after.params[key]!)),
+  );
 }
 
 // ── 6. Publication identity registries ───────────────────────────────────────
@@ -7549,10 +7582,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const ownerAdmissionGeneration = effectAdmissionGeneration;
       const after = get().document!;
       const committed = committedRevisionAfterPreview(after, draft.before);
-      if (findLayerEffect(draft.before, draft.layerId, draft.nodeId) === findLayerEffect(after, draft.layerId, draft.nodeId)) {
+      const beforeNode = findLayerEffect(draft.before, draft.layerId, draft.nodeId);
+      const afterNode = findLayerEffect(after, draft.layerId, draft.nodeId);
+      if (effectNodesEqualByValue(beforeNode, afterNode)) {
         settleEffectState(draft, (state) => {
           if (!ownsEffectDraft(draft, state)) return state;
-          return { ...(committed === after ? {} : setDocumentForLayerMutation(committed, state)), effectDraft: null };
+          recordIsolationDocument(state, undefined, draft.before);
+          return {
+            ...(after === draft.before ? {} : setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds)),
+            effectDraft: null,
+            historyThumbnailCaptureTarget: null,
+          };
         });
         return effectDraftRefusal(token);
       }

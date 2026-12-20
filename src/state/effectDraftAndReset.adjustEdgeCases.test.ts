@@ -50,7 +50,7 @@ describe('Adjustment reset and draft settlement defects', () => {
     },
   );
 
-  it.fails('Defect: commitEffectParamChange commits 0 History when a preview draft returns to its exact start value', () => {
+  it('Defect: commitEffectParamChange commits 0 History when a preview draft returns to its exact start value', () => {
     // src/state/editorStore.ts:7433 compares `beforeNode === afterNode` by reference. Because
     // each previewEffectParam tick allocates a new AdjustmentNode, dragging a slider away and
     // back to its starting value pushes a spurious no-op History entry (unlike beginGroup in
@@ -70,7 +70,7 @@ describe('Adjustment reset and draft settlement defects', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it.fails('Defect: commitEffectParamChange on opacity draft returns to 0 History when dragged away and back to start', () => {
+  it('Defect: commitEffectParamChange on opacity draft returns to 0 History when dragged away and back to start', () => {
     // Same reference-equality bug in src/state/editorStore.ts:7433 for opacity drafts.
     const { layerId, nodeId } = setupWithEffect('exposure');
     const store = useEditorStore.getState();
