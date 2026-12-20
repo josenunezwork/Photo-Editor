@@ -92,8 +92,7 @@ describe('typed commands on large sets (100+ photos)', () => {
     });
   });
 
-  // Defect: setFollowUpResolver.ts:216 caps ordinals at \d{1,2}, so "skip #100" on a 5-photo set returns null instead of out-of-range.
-  it.fails('reports out-of-range for #100 on a 5-photo set instead of silently returning null', () => {
+  it('reports out-of-range for #100 on a 5-photo set instead of silently returning null', () => {
     expect(resolveSetFollowUp('skip #100', makeTiles(5), emptyState)).toEqual({
       kind: 'out-of-range',
       requestedOrdinal: 100,
