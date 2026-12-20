@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { saveTextFile } from '@/lib/export/encode';
 import {
   candidateToProductMetadata,
   clearProjectProductDetails,
@@ -8,14 +9,16 @@ import {
   saveProjectProductListMatches,
   type MatchedPhotoItem,
   type ProductListAssignment,
+  type ProductListCandidate,
   type ProductListMatchReport,
   type ProductListSaveReceipt,
 } from '@/lib/library/organization-lazy/productListMatch';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMutationResult } from '@/lib/library/libraryDb';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordedWrite } from '@/state/projectChangeOrder';
-import { FileSpreadsheet, Upload } from 'lucide-react';
+import { Copy, Download, FileSpreadsheet, Upload } from 'lucide-react';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
@@ -39,6 +42,45 @@ import {
 
 const VISIBLE_GROUP_CAP = 60;
 const ABSENT_LIST_CAP = 50;
+
+const EXCEPTION_COPY = {
+  selectUnmatched: 'Select Unmatched',
+  copyAbsent: 'Copy SKUs',
+  downloadAbsentCsv: 'Download CSV',
+  copiedAbsent: (count: number) => `Copied ${countNoun(count, 'missing SKU')}.`,
+  copyAbsentFailed: 'Couldn’t copy to the clipboard. Use Download CSV instead.',
+  savedAbsentCsv: (fileName: string) => `Saved ${fileName}.`,
+} as const;
+
+function escapeProductListCsvCell(value: string): string {
+  // Neutralize spreadsheet formula prefixes while preserving RFC 4180 quoting.
+  if (/^[\s]*[=+@\t\r-]/u.test(value)) {
+    return `"'${value.replaceAll('"', '""')}"`;
+  }
+  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+
+export function formatAbsentProductsText(candidates: readonly ProductListCandidate[]): string {
+  return candidates
+    .map((candidate) => candidate.sku ?? candidate.handle ?? candidate.title ?? '')
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function formatAbsentProductsCsv(candidates: readonly ProductListCandidate[]): string {
+  const header = 'sku,handle,title';
+  const rows = candidates.map((candidate) => [
+    escapeProductListCsvCell(candidate.sku ?? ''),
+    escapeProductListCsvCell(candidate.handle ?? ''),
+    escapeProductListCsvCell(candidate.title ?? ''),
+  ].join(','));
+  return `${[header, ...rows].join('\n')}\n`;
+}
+
+export function absentProductsCsvFileName(projectName: string): string {
+  const slug = projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'project';
+  return `${slug}-missing-skus.csv`;
+}
 
 /** Filled surface secondary button matching the dialog language (no border-control bg-input well). */
 const SURFACE_ACTION_CLASS =
@@ -64,6 +106,7 @@ export interface ProjectProductListDialogProps {
   readonly busy: boolean;
   readonly reserveWork: () => { current: () => boolean; finish: () => void } | null;
   readonly onSaved: (receipt: ProductListSaveReceipt) => void;
+  readonly onSelectUnmatched?: (photoIds: readonly string[]) => void;
   readonly onClose: () => void;
 }
 
@@ -85,6 +128,7 @@ export function ProjectProductListDialog({
   busy,
   reserveWork,
   onSaved,
+  onSelectUnmatched,
   onClose,
 }: ProjectProductListDialogProps) {
   const headingPrefix = useId();
@@ -104,6 +148,8 @@ export function ProjectProductListDialog({
   const [showAllContained, setShowAllContained] = useState(false);
   const [showAllAmbiguous, setShowAllAmbiguous] = useState(false);
   const [showAllUnmatched, setShowAllUnmatched] = useState(false);
+  const [showAllAbsent, setShowAllAbsent] = useState(false);
+  const [absentStatus, setAbsentStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
@@ -136,6 +182,8 @@ export function ProjectProductListDialog({
     setShowAllContained(false);
     setShowAllAmbiguous(false);
     setShowAllUnmatched(false);
+    setShowAllAbsent(false);
+    setAbsentStatus(null);
     setFileName(file.name);
     setPhase({ kind: 'reading', percent: 0 });
 
@@ -264,6 +312,28 @@ export function ProjectProductListDialog({
       ? report.unmatched
       : report.unmatched.slice(0, VISIBLE_GROUP_CAP)
     : [];
+  const shownAbsent = report
+    ? showAllAbsent
+      ? report.absentProducts
+      : report.absentProducts.slice(0, ABSENT_LIST_CAP)
+    : [];
+
+  const handleCopyAbsent = async () => {
+    if (!report || report.absentProducts.length === 0 || saving) return;
+    try {
+      await navigator.clipboard.writeText(formatAbsentProductsText(report.absentProducts));
+      if (mountedRef.current) setAbsentStatus(EXCEPTION_COPY.copiedAbsent(report.absentProducts.length));
+    } catch {
+      if (mountedRef.current) setAbsentStatus(EXCEPTION_COPY.copyAbsentFailed);
+    }
+  };
+
+  const handleDownloadAbsentCsv = () => {
+    if (!report || report.absentProducts.length === 0 || saving) return;
+    const csvFileName = absentProductsCsvFileName(project.name);
+    saveTextFile(csvFileName, formatAbsentProductsCsv(report.absentProducts), 'text/csv;charset=utf-8');
+    setAbsentStatus(EXCEPTION_COPY.savedAbsentCsv(csvFileName));
+  };
 
   const togglePhotoChecked = (photoId: string, checked: boolean) => {
     setCheckedPhotoIds((prev) => {
@@ -661,9 +731,26 @@ export function ProjectProductListDialog({
 
             {report.unmatched.length > 0 ? (
               <section aria-labelledby={`${headingPrefix}-unmatched`} data-product-list-group="unmatched">
-                <h3 className={`${DIALOG_SECTION_LABEL_CLASS} tabular-nums`} id={`${headingPrefix}-unmatched`}>
-                  {COPY.unmatchedHeading(report.unmatched.length)}
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className={`${DIALOG_SECTION_LABEL_CLASS} tabular-nums`} id={`${headingPrefix}-unmatched`}>
+                    {COPY.unmatchedHeading(report.unmatched.length)}
+                  </h3>
+                  {onSelectUnmatched ? (
+                    <button
+                      aria-disabled={saving || undefined}
+                      className={GROUP_TOGGLE_BUTTON_CLASS}
+                      data-product-list-select-unmatched="true"
+                      onClick={() => {
+                        if (saving) return;
+                        onSelectUnmatched(report.unmatched.map((photo) => photo.id));
+                        onClose();
+                      }}
+                      type="button"
+                    >
+                      {EXCEPTION_COPY.selectUnmatched}
+                    </button>
+                  ) : null}
+                </div>
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                   {shownUnmatched.map((photo) => (
                     <article
@@ -698,13 +785,50 @@ export function ProjectProductListDialog({
             {report.absentProducts.length > 0 ? (
               <div data-product-list-absent="true">
                 <DialogDetails summary={COPY.absentHeading(report.absentProducts.length)}>
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <button
+                      aria-disabled={saving || undefined}
+                      className={GROUP_TOGGLE_BUTTON_CLASS + ' inline-flex items-center gap-1'}
+                      data-product-list-copy-absent="true"
+                      onClick={() => void handleCopyAbsent()}
+                      type="button"
+                    >
+                      <Copy aria-hidden="true" className="h-3 w-3" />
+                      {EXCEPTION_COPY.copyAbsent}
+                    </button>
+                    <button
+                      aria-disabled={saving || undefined}
+                      className={GROUP_TOGGLE_BUTTON_CLASS + ' inline-flex items-center gap-1'}
+                      data-product-list-download-absent="true"
+                      onClick={handleDownloadAbsentCsv}
+                      type="button"
+                    >
+                      <Download aria-hidden="true" className="h-3 w-3" />
+                      {EXCEPTION_COPY.downloadAbsentCsv}
+                    </button>
+                    {absentStatus ? (
+                      <span className="text-[11px] text-secondary" data-product-list-absent-status="true" role="status">
+                        {absentStatus}
+                      </span>
+                    ) : null}
+                  </div>
                   <ul className="space-y-1 rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary">
-                    {report.absentProducts.slice(0, ABSENT_LIST_CAP).map((candidate) => (
+                    {shownAbsent.map((candidate) => (
                       <li className="truncate" key={candidate.key}>
                         {formatCandidateOptionLabel(candidate)}
                       </li>
                     ))}
                   </ul>
+                  {report.absentProducts.length > shownAbsent.length ? (
+                    <button
+                      className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
+                      data-product-list-show-all-absent="true"
+                      onClick={() => setShowAllAbsent(true)}
+                      type="button"
+                    >
+                      {COPY.showMore(shownAbsent.length, report.absentProducts.length)}
+                    </button>
+                  ) : null}
                 </DialogDetails>
               </div>
             ) : null}

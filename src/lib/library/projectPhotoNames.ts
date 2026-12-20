@@ -3,11 +3,38 @@ import type { LibraryProject } from './types';
 
 export interface PhotoNameChange { id: string; before: string; after: string }
 export interface PhotoRenameRequest { projectId: string; createdAt: number; changes: readonly PhotoNameChange[] }
+export interface PhotoNameSource {
+  readonly id: string;
+  readonly title: string;
+  readonly product?: {
+    readonly sku?: string;
+    readonly handle?: string;
+    readonly title?: string;
+  };
+}
 
-export function photoNameChanges(refs: readonly { id: string; title: string }[], pattern: string): PhotoNameChange[] {
+const PHOTO_NAME_TOKEN_RE = /\{(n+|title|sku|handle)\}/g;
+
+export function photoNameChanges(refs: readonly PhotoNameSource[], pattern: string): PhotoNameChange[] {
   const name = pattern.trim();
   if (!name || name.length > 256) return [];
-  return refs.map((ref, index) => ({ id: ref.id, before: ref.title, after: name.replaceAll('{n}', String(index + 1)).slice(0, 256) }));
+  const changes: PhotoNameChange[] = [];
+  for (let index = 0; index < refs.length; index += 1) {
+    const ref = refs[index]!;
+    const after = name
+      .replace(PHOTO_NAME_TOKEN_RE, (_match, token: string) => {
+        if (token === 'title') return ref.title;
+        if (token === 'sku') return ref.product?.sku ?? '';
+        if (token === 'handle') return ref.product?.handle ?? '';
+        return String(index + 1).padStart(token.length, '0');
+      })
+      .slice(0, 256)
+      .trim();
+    // Every target must produce a non-empty name so the atomic transaction cannot fail after preview.
+    if (!after) return [];
+    changes.push({ id: ref.id, before: ref.title, after });
+  }
+  return changes;
 }
 
 /** One native metadata transaction renames the entire selection or refuses it, including Undo. */

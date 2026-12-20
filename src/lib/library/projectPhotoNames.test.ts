@@ -33,4 +33,45 @@ describe('atomic photo display names', () => {
     const rated = { ...renamed, documents: renamed.documents.map(ref => ({ ...ref, rating: 5 })) };
     expect(renamedProject(rated, request, true)?.documents[0].rating).toBe(5);
   });
+  it('supports {title}, {sku}, {handle}, and zero-padded {nnnn} in one pass and undoes atomically', () => {
+    const catalogue: LibraryProject = {
+      ...project,
+      documents: [
+        {
+          ...project.documents[0]!,
+          id: 'p1',
+          title: 'IMG_{sku}_01',
+          product: { sku: '61362GY-A', handle: 'locker-gray', title: 'Gray Locker' },
+        },
+        {
+          ...project.documents[1]!,
+          id: 'p2',
+          title: 'IMG_02',
+          product: { sku: 'MB-3705D', handle: 'mailbox-3d', title: 'Mailbox' },
+        },
+      ],
+    };
+    const changes = photoNameChanges(catalogue.documents, '{sku}_{handle}_{title}_{nnnn}');
+    // Single-pass substitution does not expand literal "{sku}" inside the original title.
+    expect(changes.map(change => change.after)).toEqual([
+      '61362GY-A_locker-gray_IMG_{sku}_01_0001',
+      'MB-3705D_mailbox-3d_IMG_02_0002',
+    ]);
+    const request = { projectId: catalogue.id, createdAt: 1, changes };
+    const renamed = renamedProject(catalogue, request)!;
+    expect(renamed.documents.map(ref => ref.title)).toEqual([
+      '61362GY-A_locker-gray_IMG_{sku}_01_0001',
+      'MB-3705D_mailbox-3d_IMG_02_0002',
+    ]);
+    expect(renamedProject(renamed, request, true)?.documents).toEqual(catalogue.documents);
+  });
+  it('refuses patterns that would leave any photo empty and handles missing product fields cleanly', () => {
+    const mixed = [
+      { id: '1', title: 'One', product: { sku: 'SKU-1', handle: 'handle-1' } },
+      { id: '2', title: 'Two' },
+    ];
+    expect(photoNameChanges(mixed, '{sku}')).toEqual([]);
+    expect(photoNameChanges(mixed, '{handle}')).toEqual([]);
+    expect(photoNameChanges(mixed, '{sku} {nnnn}').map(c => c.after)).toEqual(['SKU-1 0001', '0002']);
+  });
 });

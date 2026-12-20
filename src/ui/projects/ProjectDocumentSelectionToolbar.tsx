@@ -1,7 +1,13 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
-import { useId, useRef, useState, type RefObject } from 'react';
+import { useId, useMemo, useRef, useState, type RefObject } from 'react';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { countNoun } from '@/lib/shell/copyFormat';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DialogDetails } from '@/ui/primitives/dialogParts';
+import { matchPhotosFromList } from './projectPhotoQueryModel';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
@@ -11,6 +17,26 @@ import { PROJECT_EDITOR_NOT_READY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 import { ASK, GHOST, ICON_GHOST, SECONDARY_LIFTED } from './projectButtonStyles';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
+
+const SELECT_LIST_UNMATCHED_CAP = 50;
+
+const SELECTION_TOOLS_COPY = {
+  invert: 'Invert Selection',
+  selectSample: 'Select Sample',
+  selectFromList: 'Select from List…',
+  listTitle: 'Select from List',
+  listDescription: 'Paste photo names, SKUs, or handles separated by lines, commas, or tabs.',
+  listFieldLabel: 'Photo names, SKUs, or handles',
+  listPlaceholder: 'One per line, or separated by commas',
+  listMatchSummary: (matched: number, unmatched: number) => {
+    const matchedPart = matched > 0 ? `Matches ${countNoun(matched, 'photo')}.` : 'No matching photos.';
+    return unmatched > 0 ? `${matchedPart} ${countNoun(unmatched, 'item')} not found.` : matchedPart;
+  },
+  listNotFoundHeading: (count: number) => `Not found (${count.toString()})`,
+  listNotFoundTruncated: (shown: number, total: number) => `Showing ${shown.toString()} of ${total.toString()}`,
+  listCancel: 'Cancel',
+  listConfirm: (count: number) => count > 0 ? `Select ${countNoun(count, 'Photo', 'Photos')}` : 'Select Photos',
+} as const;
 
 /** Sits in the grid toolbar, so it takes that row's ghost look; its pressed state is a tint, not a border. */
 const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
@@ -29,11 +55,15 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button">{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent }: {
   onRename: () => void;
   onClearProductDetails?: () => void;
   onAskSet?: () => void;
   onMakeConsistent?: () => void;
+  onInvertSelection?: () => void;
+  onSelectSample?: () => void;
+  onSelectIds?: (ids: readonly string[]) => void;
+  documents?: readonly LibraryDocumentRef[];
   inspecting: boolean; inspectionId: string; inspectionTriggerRef: RefObject<HTMLButtonElement>; onInspect: () => void;
   enabled: boolean; total: number; hidden: number; shown?: number; busy: boolean; canExport: boolean;
   triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
@@ -44,6 +74,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   onRating: (value: number | null) => void; onFlag: (value: 'pick' | 'reject' | null) => void;
 }) {
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const suppressCloseFocusRef = useRef(false);
   const methodsReasonId = useId();
@@ -61,7 +92,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   const refusedProps = (refusal: string | null) => busy ? { disabled: true, title: busyTitle }
     : { 'aria-disabled': refusal !== null || undefined, 'aria-describedby': describedBy(refusal), title: refusal ?? undefined };
   const needsMorePhotos = total > 0 && total < 3;
-  if (!enabled && total === 0 && !inspecting) return null;
+  if (!enabled && total === 0 && !inspecting && !listOpen) return null;
   const runInlineAction = (action: () => void) => {
     setActionsOpen(false);
     action();
@@ -122,6 +153,16 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               <DropdownMenu.Item className={MENU_ITEM} data-project-selection-select-shown="true" disabled={busy || shown === 0} onSelect={() => runInlineAction(onSelectShown)}>
                 {COPY.selectShown}
               </DropdownMenu.Item>
+              {onInvertSelection ? <DropdownMenu.Item className={MENU_ITEM} data-project-selection-invert="true" disabled={busy || shown === 0} onSelect={() => runInlineAction(onInvertSelection)}>
+                {SELECTION_TOOLS_COPY.invert}
+              </DropdownMenu.Item> : null}
+              {onSelectSample ? <DropdownMenu.Item className={MENU_ITEM} data-project-selection-sample="true" disabled={busy || shown === 0} onSelect={() => runInlineAction(onSelectSample)}>
+                {SELECTION_TOOLS_COPY.selectSample}
+              </DropdownMenu.Item> : null}
+              {onSelectIds && documents ? <DropdownMenu.Item className={MENU_ITEM} data-project-selection-from-list="true" disabled={busy || documents.length === 0}
+                onSelect={() => runOverlayAction(opener => { opener.focus({ preventScroll: true }); setListOpen(true); })}>
+                {SELECTION_TOOLS_COPY.selectFromList}
+              </DropdownMenu.Item> : null}
               {hidden > 0 ? <DropdownMenu.Item className={MENU_ITEM} disabled={busy} onSelect={() => runInlineAction(onReveal)}>
                 {COPY.reveal}
               </DropdownMenu.Item> : null}
@@ -214,5 +255,92 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
     {/* Descriptions for the refused buttons; kept outside the bar so its row holds only controls. */}
     <span hidden id={selectFirstId}>{COPY.selectFirst}</span>
     <span hidden id={notReadyId}>{PROJECT_EDITOR_NOT_READY_REFUSAL}</span>
+    {listOpen && documents && onSelectIds ? (
+      <SelectFromListDialog
+        busy={busy}
+        documents={documents}
+        onClose={() => setListOpen(false)}
+        onSelect={ids => {
+          onSelectIds(ids);
+          setListOpen(false);
+        }}
+      />
+    ) : null}
   </div>;
+}
+
+function SelectFromListDialog({ busy, documents, onClose, onSelect }: {
+  readonly busy: boolean;
+  readonly documents: readonly LibraryDocumentRef[];
+  readonly onClose: () => void;
+  readonly onSelect: (ids: readonly string[]) => void;
+}) {
+  const [text, setText] = useState('');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const match = useMemo(() => matchPhotosFromList(documents, text), [documents, text]);
+  const shownUnmatched = match.unmatched.slice(0, SELECT_LIST_UNMATCHED_CAP);
+
+  return (
+    <Dialog
+      description={SELECTION_TOOLS_COPY.listDescription}
+      descriptionClassName="text-[12px] leading-5 text-secondary"
+      footer={
+        <>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">
+            {SELECTION_TOOLS_COPY.listCancel}
+          </button>
+          <button
+            aria-disabled={busy || undefined}
+            className={DIALOG_SUBMIT_BUTTON_CLASS}
+            data-project-selection-list-confirm="true"
+            disabled={match.matchedIds.length === 0}
+            onClick={() => { if (!busy && match.matchedIds.length > 0) onSelect(match.matchedIds); }}
+            type="button"
+          >
+            {SELECTION_TOOLS_COPY.listConfirm(match.matchedIds.length)}
+          </button>
+        </>
+      }
+      initialFocusRef={textareaRef}
+      onOpenChange={open => { if (!open) onClose(); }}
+      open={true}
+      surfaceWidthClass="w-[min(480px,calc(100vw-2rem))]"
+      title={SELECTION_TOOLS_COPY.listTitle}
+      tone="tool"
+    >
+      <div className="mt-3 space-y-3 text-[12px] text-primary">
+        <label className="block">
+          <span className="text-[12px] text-primary">{SELECTION_TOOLS_COPY.listFieldLabel}</span>
+          <textarea
+            className="control-field focus-ring mt-1 min-h-32 w-full rounded bg-control-fill p-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover"
+            data-project-selection-list-input="true"
+            onChange={event => setText(event.currentTarget.value)}
+            placeholder={SELECTION_TOOLS_COPY.listPlaceholder}
+            ref={textareaRef}
+            rows={6}
+            value={text}
+          />
+        </label>
+        {match.entryCount > 0 ? (
+          <p className="numeric text-[12px] text-secondary" data-project-selection-list-summary="true" role="status">
+            {SELECTION_TOOLS_COPY.listMatchSummary(match.matchedIds.length, match.unmatched.length)}
+          </p>
+        ) : null}
+        {match.unmatched.length > 0 ? (
+          <div data-project-selection-list-unmatched="true">
+            <DialogDetails summary={SELECTION_TOOLS_COPY.listNotFoundHeading(match.unmatched.length)}>
+              <ul className="max-h-32 space-y-1 overflow-auto rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary">
+                {shownUnmatched.map(entry => <li className="truncate" key={entry}>{entry}</li>)}
+              </ul>
+              {match.unmatched.length > shownUnmatched.length ? (
+                <p className="mt-1 text-[11px] text-muted">
+                  {SELECTION_TOOLS_COPY.listNotFoundTruncated(shownUnmatched.length, match.unmatched.length)}
+                </p>
+              ) : null}
+            </DialogDetails>
+          </div>
+        ) : null}
+      </div>
+    </Dialog>
+  );
 }

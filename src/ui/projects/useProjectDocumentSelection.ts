@@ -23,6 +23,32 @@ import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, proje
 export type ProjectSelectionExport = (refs: readonly LibraryDocumentRef[], reservation: ProjectExportReservation,
   progress: (done: number) => void) => Promise<ControlledProjectExportResult | null>;
 
+const PROJECT_SELECTION_SAMPLE_MIN = 3;
+const PROJECT_SELECTION_SAMPLE_MAX = 25;
+
+/** Default representative sample size: ~10% of shown photos, clamped to [3, 25] (and at most `total`). */
+export function defaultProjectSampleCount(total: number): number {
+  if (total <= 0) return 0;
+  return Math.min(total, Math.min(PROJECT_SELECTION_SAMPLE_MAX, Math.max(PROJECT_SELECTION_SAMPLE_MIN, Math.ceil(total / 10))));
+}
+
+/** Deterministic, evenly spaced sample of photo ids across `shown` from first to last. */
+export function sampleProjectPhotoIds(
+  shown: readonly LibraryDocumentRef[],
+  count: number = defaultProjectSampleCount(shown.length),
+): string[] {
+  const target = Math.max(0, Math.min(shown.length, Math.floor(count)));
+  if (target === 0) return [];
+  if (target >= shown.length) return shown.map(ref => ref.id);
+  if (target === 1) return [shown[0]!.id];
+  const ids: string[] = [];
+  for (let i = 0; i < target; i += 1) {
+    const index = Math.floor((i * (shown.length - 1)) / (target - 1));
+    ids.push(shown[index]!.id);
+  }
+  return ids;
+}
+
 interface BatchOwner { projectId: string; active: boolean; }
 interface SelectionWorkPorts { claim: () => boolean; release: () => void; busy: () => boolean; families?: RefObject<ProductFamilyUndoPort>; }
 
@@ -488,6 +514,44 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         ...value,
         ids: new Set([...value.ids, ...shown.map(ref => ref.id)]),
         anchorId: value.anchorId ?? shown[0]?.id ?? null,
+        rangeIds: new Set<string>(),
+      };
+    }),
+    selectIds: (targetIds: readonly string[]) => setSelection(value => {
+      const available = new Set(shownDocuments.current.map(ref => ref.id));
+      const next = new Set<string>();
+      for (const id of targetIds) if (available.has(id)) next.add(id);
+      const last = [...next].at(-1) ?? null;
+      return {
+        ...value,
+        enabled: next.size > 0 ? true : value.enabled,
+        ids: next,
+        anchorId: last,
+        rangeIds: new Set<string>(),
+      };
+    }),
+    invertShown: (shown: readonly LibraryDocumentRef[]) => setSelection(value => {
+      if (shown.length === 0) return value;
+      const next = new Set(value.ids);
+      for (const ref of shown) {
+        if (next.has(ref.id)) next.delete(ref.id);
+        else next.add(ref.id);
+      }
+      return {
+        ...value,
+        ids: next,
+        anchorId: null,
+        rangeIds: new Set<string>(),
+      };
+    }),
+    selectSample: (shown: readonly LibraryDocumentRef[], count?: number) => setSelection(value => {
+      const picked = sampleProjectPhotoIds(shown, count);
+      if (picked.length === 0) return value;
+      return {
+        ...value,
+        enabled: true,
+        ids: new Set(picked),
+        anchorId: picked.at(-1) ?? null,
         rangeIds: new Set<string>(),
       };
     }),
