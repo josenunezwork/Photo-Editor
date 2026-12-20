@@ -10,15 +10,16 @@ const MO = { exit: 120 } as const;
 
 /**
  * Mounted as the last child of the thread's scroller: it fades the top edge while more lies above and offers a
- * "Latest" pill while the newest turn is out of sight. It takes no room (a zero-height sticky strip), never moves
+ * "Latest" pill while the newest turn is out of sight, except over controls marked `data-ask-pill-avoid`. It takes no room (a zero-height sticky strip), never moves
  * focus, and finds its scroller as its parent.
  */
 export function AskThreadScrollCues({ active }: { active: boolean }) {
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const ref = useCallback((node: HTMLElement | null) => { setScroller(node?.parentElement ?? null); }, []);
   const reduced = usePrefersReducedMotion();
-  const { above, below, unseen } = useAskThreadScroll(active ? scroller : null);
-  const visible = active && below;
+  const { above, below, unseen, covers } = useAskThreadScroll(active ? scroller : null);
+  // Over a marked action row (the Send card's buttons) the pill stands aside; scrolling on brings it back.
+  const visible = active && below && !covers;
   const [present, setPresent] = useState(false);
 
   useEffect(() => {

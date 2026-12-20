@@ -123,6 +123,12 @@ describe('project mode', () => {
     expect(askJobList({ text: 'noir', engine: 'off', jobs: 'set' })).toBeNull();
     expect(ASK_JOBS_SET).toHaveLength(4);
   });
+
+  it('drops Make these consistent for a set of one photo only', () => {
+    expect(names(askJobList({ text: '', engine: 'off', jobs: 'set', setSize: 1 }))).toEqual(['White background', 'Even out the lighting', 'Sharper']);
+    expect(names(askJobList({ text: '', engine: 'off', jobs: 'set', setSize: 2 }))?.[0]).toBe('Make these consistent');
+    expect(askJobList({ text: 'consistent', engine: 'off', jobs: 'set', setSize: 1 })).toBeNull();
+  });
 });
 
 describe('the catalogue', () => {

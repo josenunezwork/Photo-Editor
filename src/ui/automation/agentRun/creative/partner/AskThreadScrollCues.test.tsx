@@ -89,6 +89,22 @@ describe('AskThreadScrollCues', () => {
     expect(document.querySelector('[data-ask-latest-dot]')).toBeNull();
   });
 
+  it('stands aside while a marked action row (the Send card\'s buttons) crosses its place, and returns once it has passed', () => {
+    const { scroller } = mount({ top: 100, height: 1000, client: 400 });
+    const rect = (top: number, bottom: number) => ({ top, bottom, height: bottom - top, left: 0, right: 300, width: 300, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    scroller.getBoundingClientRect = () => rect(0, 400);
+    const actions = document.createElement('div');
+    actions.setAttribute('data-ask-pill-avoid', 'true');
+    // The Send card's buttons sit at the scroller's foot, where the pill would be drawn.
+    actions.getBoundingClientRect = () => rect(340, 400);
+    act(() => { scroller.appendChild(actions); scroller.dispatchEvent(new Event('scroll')); });
+    expect(pill()?.getAttribute('data-state')).not.toBe('open');
+    // Scrolled so the buttons are higher up the panel: the pill's place is clear again.
+    actions.getBoundingClientRect = () => rect(200, 260);
+    act(() => { scroller.dispatchEvent(new Event('scroll')); });
+    expect(pill()?.getAttribute('data-state')).toBe('open');
+  });
+
   it('scrolls to the bottom smoothly on click, and instantly under reduced motion', () => {
     const { scroller, unmount } = mount({ top: 100, height: 1000, client: 400 });
     const scrollTo = vi.fn();

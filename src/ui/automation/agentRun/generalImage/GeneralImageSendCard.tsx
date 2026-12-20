@@ -692,7 +692,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         {PROVIDER_REFUSAL_COPY.declined(worker.imageProviderRefusal)} {PROVIDER_REFUSAL_COPY.next(service?.provider)}
       </p> : null}
       {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
-      <div className="grid gap-1">
+      {/* Marked so the thread's Latest pill never sits between Send with Photo and the words-only choice. */}
+      <div data-ask-pill-avoid="true" className="grid gap-1">
         <button type="button" data-general-image-send-primary={flatSend ? 'waiting' : 'ready'} className={flatSend ? FLAT_WAITING_CLASS : `${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => onSend(true)}>
           {flatSend ? <>
             <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={true} /></span>

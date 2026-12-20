@@ -234,6 +234,18 @@ function factsNow(
   return groupEngineFactsAsShown({ plan: { projectId: was.projectId, jobId: was.jobId, words: was.words }, members, engineCost });
 }
 
+/**
+ * The result "Open the First" opens: the first member's while it is still a result waiting for Keep, else the next
+ * member in run order that is. Opening a kept photo (or a photo the set no longer holds) would show nothing to keep.
+ */
+function firstUnkeptResult(tiles: readonly AskSetTileView[], projectId: string, first: string, order: readonly string[]): AskSetTileView | undefined {
+  for (const refId of [first, ...order.filter(other => other !== first)]) {
+    const tile = tileOf(tiles, projectId, refId);
+    if (tile && tile.status !== 'kept' && tile.status !== 'error' && (tile.status === 'ready' || tile.engineDraft === true) && tile.afterUrl) return tile;
+  }
+  return undefined;
+}
+
 function memberView(tiles: readonly AskSetTileView[], projectId: string, refId: string): GroupEngineMemberView {
   const tile = tileOf(tiles, projectId, refId);
   return { refId, tileId: tile?.id ?? '', name: tile?.name ?? refId, thumbUrl: tile?.beforeUrl ?? null };
@@ -334,7 +346,8 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const openFirst = useCallback(() => {
     const { input: now, run: current } = latest.current;
     if (!current.first || !current.approval) return;
-    const tile = tileOf(now.set.view.tiles, current.approval.facts.projectId, current.first);
+    const tile = firstUnkeptResult(now.set.view.tiles, current.approval.facts.projectId, current.first, current.order)
+      ?? tileOf(now.set.view.tiles, current.approval.facts.projectId, current.first);
     if (tile) void now.set.inspectTile100(tile.id);
   }, []);
 
@@ -561,8 +574,11 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const boardJob = governing && plan ? plan.jobId : null;
   const count = members.length;
   const sent = dispatched.size;
-  const board = useMemo<GroupEngineBoardView | null>(() => boardProject === null || boardJob === null || count === 0 ? null
-    : { projectId: boardProject, jobId: boardJob, phase: run.phase, count, sent, cameBack }, [boardProject, boardJob, run.phase, count, sent, cameBack]);
+  // Close Review discards the set's tiles (unkept results with them) but not this run: with none of its photos left
+  // in the set, the project page's line would point at results that are gone, so it is not published.
+  const inSet = !approval || run.order.some(refId => tileOf(tiles, cardProject, refId) !== undefined);
+  const board = useMemo<GroupEngineBoardView | null>(() => boardProject === null || boardJob === null || count === 0 || !inSet ? null
+    : { projectId: boardProject, jobId: boardJob, phase: run.phase, count, sent, cameBack }, [boardProject, boardJob, run.phase, count, sent, cameBack, inSet]);
   const locked = governing && (run.phase === 'first-sending' || run.phase === 'first-shown' || run.phase === 'rest-sending');
   const waitingTileIds = useMemo<ReadonlySet<string>>(() => {
     if (!locked || !approval) return EMPTY_WAITING_TILE_IDS;
