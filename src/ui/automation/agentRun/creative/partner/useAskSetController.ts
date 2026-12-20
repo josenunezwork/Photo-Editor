@@ -783,15 +783,31 @@ export function useAskSetController(options: {
     reviewRevisionRef.current += 1;
     // The closed set leaves nothing behind, as retire does: no tile stays preparing, and Retry has nothing to run.
     prepContextRef.current = null;
+    setJudgementRef.current = null;
+    referenceProfileRef.current = null;
+    frozenToneSamplesRef.current = new Map();
     internalMapRef.current.clear();
     commitTiles([]);
+    pendingReferenceRef.current = null;
+    followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
+    followUpLogRef.current = emptySetFollowUpLog();
+    bindingRef.current = null;
+    const nextScope = askActiveScope(readAskScopeFacts(), null);
+    scopeRef.current = nextScope;
+    setScope(nextScope);
     revokeAllUrls();
     markPreparing(false);
+    setPreparedCount(0);
     setKeepingAll(false);
     setKeepProgress(null);
+    setStorageNotice(null);
+    setFirstPreviewMs(null);
+    setAllPreviewsMs(null);
     setOpen(false);
+    setIntent(null);
+    setProjectId(null);
     setInspection(null);
-  }, [abortPrepRetries, beginSetLifecycleEvent, commitTiles, markPreparing, revokeAllUrls, engineAbortsRef, engineControllersRef, enginePollFenceRef, engineValidityEpochRef, fixAbortRef, internalMapRef, keepAbortRef, keptRecordsRef, prepAbortRef, prepContextRef, reviewRevisionRef, setInspection, setKeepProgress, setKeepingAll, setOpen]);
+  }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, commitTiles, markPreparing, revokeAllUrls, engineAbortsRef, engineControllersRef, enginePollFenceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setScope, setStorageNotice]);
 
   // The one scope watcher (useAskSetScope): retires a set that no longer belongs where the person is.
   const { outOfScope } = useAskSetScopeWatcher(askSetScope, {

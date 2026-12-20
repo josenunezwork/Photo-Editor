@@ -146,8 +146,7 @@ afterEach(() => {
 });
 
 describe('closing with drafts: stale controller state left behind by close()', () => {
-  // Defect: useAskSetController.ts:768-796 close() omits setIntent(null), bindingRef reset, setStorageNotice(null), setPreparedCount(0), etc. (unlike retire() at lines 387-446), leaving stale state and allowing changeScope() to resurrect a closed set.
-  it.fails('clears intent, storageNotice, preparedCount, and prevents changeScope from resurrecting a closed set', async () => {
+  it('clears intent, storageNotice, preparedCount, and prevents changeScope from resurrecting a closed set', async () => {
     storage.available = 0;
     const { result } = renderHook(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer')));
