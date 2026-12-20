@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   drawLassoDragOverlay,
+  drawMagneticLassoDragOverlay,
   drawMarqueeDragOverlay,
   pointerSizeReadoutPlacement,
   snapScreenCoordToDeviceHalfPixel,
@@ -133,5 +134,35 @@ describe('selectionDragOverlay', () => {
       cursorScreen: { x: 90, y: 150 },
     });
     expect(ringAssist.calls.find(([name]) => name === 'fillText')).toBeUndefined();
+  });
+
+  it('highlights the first lasso vertex within 8 screen px at 25 % zoom, in both lasso modes', () => {
+    const toScreen = (p: { x: number; y: number }) => ({ x: p.x * 0.25, y: p.y * 0.25 });
+    const points = [{ x: 40, y: 40 }, { x: 200, y: 40 }, { x: 200, y: 200 }];
+    const firstFill = (draw: (context: CanvasRenderingContext2D) => void) => {
+      const { context } = createMockContext();
+      const fills: unknown[] = [];
+      const fillRect = context.fillRect.bind(context);
+      context.fillRect = (x: number, y: number, w: number, h: number) => { fills.push(context.fillStyle); fillRect(x, y, w, h); };
+      draw(context);
+      return fills[0];
+    };
+    const polygon = (preview: { x: number; y: number }) => firstFill((context) => drawLassoDragOverlay(context, {
+      mode: 'polygon', points, preview, toScreen, canvasSize: { width: 800, height: 600 }, cursorScreen: null,
+    }));
+    const magnetic = (cursor: { x: number; y: number }) => firstFill((context) => drawMagneticLassoDragOverlay(context, {
+      type: 'magneticLasso', anchors: points, cursor, segments: [], livePath: [], livePathFallback: false,
+    }, { toScreen, canvasSize: { width: 800, height: 600 }, cursorScreen: null }));
+
+    // 24 document px = 6 screen px: on target. 40 document px = 10 screen px: off.
+    expect(polygon({ x: 64, y: 40 })).toBe('#3b82f6');
+    expect(polygon({ x: 80, y: 40 })).toBe('#1f1f22');
+    expect(magnetic({ x: 64, y: 40 })).toBe('#3b82f6');
+    expect(magnetic({ x: 80, y: 40 })).toBe('#1f1f22');
+    // Two polygon points cannot close.
+    expect(firstFill((context) => drawLassoDragOverlay(context, {
+      mode: 'polygon', points: points.slice(0, 2), preview: { x: 41, y: 40 }, toScreen,
+      canvasSize: { width: 800, height: 600 }, cursorScreen: null,
+    }))).toBe('#1f1f22');
   });
 });

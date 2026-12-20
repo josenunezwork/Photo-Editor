@@ -326,4 +326,46 @@ describe('anchored lasso completion', () => {
     expect(canvas.dataset.vertices).toBe('3');
   });
 
+  describe('first-vertex close target at fit zoom (8 screen px)', () => {
+    beforeEach(() => {
+      useEditorStore.getState().setDocument(createBlankDocument(400, 400, 'Large lasso photo'));
+      useEditorStore.setState({ viewport: { zoom: 0.25, panX: 0, panY: 0 } });
+    });
+
+    it('closes Polygon Lasso by clicking near the first vertex and does not start a new trace', () => {
+      const { canvas } = openEditor();
+      const before = useEditorStore.getState();
+      corners.slice(0, 3).forEach((point) => click(canvas, point));
+      // 6 screen px from vertex 0 is 24 document px at 25 %.
+      click(canvas, [16, 10]);
+      click(canvas, [16, 10], 2);
+      const expected = rasterizePolygon(corners.slice(0, 3).map(([x, y]) => ({ x: x * 4, y: y * 4 })), { width: 400, height: 400 });
+      expect(useEditorStore.getState().document?.selection?.data).toEqual(expected.data);
+      expectOneSelectionAndUndo(canvas, before, 'Polygon lasso select');
+    });
+
+    it('does not close a two-point Polygon Lasso on its first vertex', () => {
+      const { canvas } = openEditor();
+      const before = useEditorStore.getState();
+      corners.slice(0, 2).forEach((point) => click(canvas, point));
+      click(canvas, [12, 10]);
+      expect(canvas.dataset.vertices).toBe('3');
+      expect(useEditorStore.getState().history).toBe(before.history);
+    });
+
+    it('closes Magnetic Lasso by clicking 6 screen px from the first anchor', () => {
+      const { canvas } = openEditor('magneticLasso');
+      const before = useEditorStore.getState();
+      corners.slice(0, 3).forEach((point) => click(canvas, point));
+      click(canvas, [16, 10]);
+      expectOneSelectionAndUndo(canvas, before, 'Magnetic lasso select');
+    });
+
+    it('adds a vertex, not a close, just outside the screen radius', () => {
+      const { canvas } = openEditor();
+      corners.slice(0, 3).forEach((point) => click(canvas, point));
+      click(canvas, [19, 10]);
+      expect(canvas.dataset.vertices).toBe('4');
+    });
+  });
 });

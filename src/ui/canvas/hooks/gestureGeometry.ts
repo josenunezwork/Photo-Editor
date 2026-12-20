@@ -33,6 +33,14 @@ const MAGNETIC_CLOSE_RADIUS = 4;
 export function magneticSegmentEndsClose(a: PointShape | undefined, b: PointShape | undefined): boolean {
   return Boolean(a && b && Math.hypot(a.x - b.x, a.y - b.y) <= MAGNETIC_CLOSE_RADIUS);
 }
+/**
+ * Close target on a Polygon or Magnetic Lasso's first vertex: 8 screen px at
+ * any zoom, never under 4 document px. The overlay highlight uses the same rule.
+ */
+export function lassoStartVertexClose(first: PointShape | undefined, point: PointShape | undefined, zoom: number): boolean {
+  return Boolean(first && point
+    && Math.hypot(point.x - first.x, point.y - first.y) <= Math.max(MAGNETIC_CLOSE_RADIUS, 8 / Math.max(0.01, zoom)));
+}
 /** Drops the duplicate joint vertices where consecutive traced segments meet. */
 export function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
   const joined: PointShape[] = [];

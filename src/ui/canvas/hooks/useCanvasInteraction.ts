@@ -253,6 +253,7 @@ import {
   joinMagneticSegments,
   layersAtDocumentPoint,
   lockedTextLayerAtDocumentPoint,
+  lassoStartVertexClose,
   magneticSegmentEndsClose,
   moveTargetLayer,
   moveTargetOffsets,
@@ -5516,6 +5517,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const point = press.point;
     if (polygon) {
+      if (polygonDraft && polygonDraft.points.length >= 3 && lassoStartVertexClose(polygonDraft.points[0], point, viewport.zoom)) {
+        commitPolygonLasso(polygonDraft.points);
+        // A second click on the closing vertex must not start another trace.
+        lassoTraceClickRef.current = { document: useEditorStore.getState().document, mode: press.mode, vertices: null };
+        return;
+      }
       const points = [...(polygonDraft?.points ?? []), point];
       setInteraction({ type: 'lasso', mode: 'polygon', points, preview: point });
       lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: points };
@@ -5526,7 +5533,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       x: Math.min(press.document.width - 1, Math.max(0, point.x)),
       y: Math.min(press.document.height - 1, Math.max(0, point.y)),
     };
-    if (magneticDraft && magneticDraft.anchors.length >= 2 && magneticSegmentEndsClose(magneticDraft.anchors[0], anchor)) {
+    if (magneticDraft && magneticDraft.anchors.length >= 2 && lassoStartVertexClose(magneticDraft.anchors[0], anchor, viewport.zoom)) {
       commitMagneticLasso(magneticDraft);
       // A second click on the closing anchor must not start another trace.
       lassoTraceClickRef.current = { document: useEditorStore.getState().document, mode: press.mode, vertices: null };
