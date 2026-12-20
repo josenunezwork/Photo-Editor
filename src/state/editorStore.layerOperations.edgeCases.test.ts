@@ -345,7 +345,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/state/slices/layerStackSlice.ts:265-285 — when a later backup copy throws during
   // multi-layer deleteActiveLayer, already-captured backup textures are never released via disposeBackup.
-  it.fails('disposes already-captured backup textures when deleteActiveLayer fails mid-backup', () => {
+  it('disposes already-captured backup textures when deleteActiveLayer fails mid-backup', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });
     const b = createRasterLayer({ id: 'b', name: 'B', width: 10, height: 10 });
     const liveBackups = new Set<string>();
