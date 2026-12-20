@@ -150,7 +150,7 @@ describe('filters, counts, boundaries, and odd characters', () => {
       source: 'snapshot',
       structure: 'editable',
       versions: 'recorded',
-    }))).toBe(11);
+    }))).toBe(8); // size under-1000, flag pick and rating 4 are quick-filter defaults and no longer count (88c8293a7d)
 
     expect(projectPhotoShownCount(0, 0)).toBe('');
     expect(projectPhotoShownCount(5, 5)).toBe('');
