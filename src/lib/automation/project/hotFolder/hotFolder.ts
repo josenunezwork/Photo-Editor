@@ -209,6 +209,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let ledgerLoaded = false;
   let dirty = false;
   let running = false;
+  let startEpoch = 0;
   let pauseReason: HotFolderPauseReason | null = null;
   let started = false;
   let cancelTimer = null as (() => void) | null;
@@ -491,12 +492,18 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     config,
     async start() {
       if (running) return;
+      const epoch = ++startEpoch;
       started = true;
       running = true;
       pauseReason = null;
       if (!await loadLedger()) return;
+      if (!running || epoch !== startEpoch) return;
       const watched = await folders.watch({ grantId });
-      if (!running) return;
+      if (!running) {
+        if (watched.ok) await folders.unwatch({ grantId }).catch(() => undefined);
+        return;
+      }
+      if (epoch !== startEpoch) return;
       if (!watched.ok) { await pauseFor(reasonFor(watched.code)); return; }
       offChanged = folders.onChanged((change) => {
         if (change.grantId !== grantId || !running) return;
