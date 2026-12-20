@@ -195,6 +195,33 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
     expect(onConnected).not.toHaveBeenCalled();
   });
 
+  it('closing the only engine door during start settles cleanly and allows Start again on reopen', async () => {
+    const fake = fakeEngine('stopped');
+    const onConnected = vi.fn();
+    const first = await mountDesktop(fake, onConnected);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.start })); });
+    expect(fake.engine.start).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(DESK.starting)).toBeTruthy();
+
+    // Unmount the only door while starting; engine fails while closed.
+    first.unmount();
+    await fake.emit('failed');
+    expect(onConnected).not.toHaveBeenCalled();
+
+    // Reopen the door: not stuck in pending, Try Again starts and pairs cleanly.
+    fake.engine.status.mockResolvedValue({ ok: true, value: { state: 'failed' } });
+    await mountDesktop(fake, onConnected);
+    expect(screen.getByText(DESK.failed)).toBeTruthy();
+    const retry = screen.getByRole('button', { name: DESK.tryAgain });
+    expect(retry.getAttribute('aria-disabled')).toBeNull();
+    await act(async () => { fireEvent.click(retry); });
+    expect(fake.engine.start).toHaveBeenCalledTimes(2);
+    await fake.emit('running');
+    expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
+    expect(generalImageSessionSetup.getOffer()).toBe(TOKEN);
+    expect(generalImageConnection.connect).not.toHaveBeenCalled();
+  });
+
   it('a pairing that fails leaves the door where it was, says so, and never advances', async () => {
     const fake = fakeEngine('stopped');
     fake.engine.pairing.mockImplementation(async () => ({ ok: false as const, code: 'failed' as const, message: 'no' }) as never);

@@ -73,12 +73,30 @@ export function createDesktopEngineStart(deps: DesktopEngineStartDeps) {
   let pairing = false;
   const listeners = new Set<() => void>();
   let detach = null as (() => void) | null;
+  let attachedEngine = null as PlatformEngineSection | null;
+  let startEpoch = 0;
+  let launching = false;
   // Set while a restart waits for the stopped state; `settle` resolves it from a change event.
   let onStopped = null as ((state: DesktopEngineState) => void) | null;
 
   const publish = (next: Partial<DesktopEngineView>) => {
     view = Object.freeze({ ...view, ...next });
     for (const listener of listeners) listener();
+  };
+
+  // Keep the shell's change listener attached while a start or restart is in flight even if the last door closes,
+  // so `pending` and `stopping` always settle instead of stranding the store and blocking the next Start click.
+  const ensureAttached = (engine: PlatformEngineSection) => {
+    if (detach !== null && attachedEngine === engine) return;
+    if (detach !== null) { try { detach(); } catch { /* Already gone. */ } detach = null; attachedEngine = null; }
+    try { detach = engine.onChanged(status => settle(status.state)); attachedEngine = engine; } catch { detach = null; attachedEngine = null; }
+  };
+
+  const detachIfIdle = () => {
+    if (listeners.size > 0 || view.pending || view.stopping || pairing) return;
+    try { detach?.(); } catch { /* Already gone. */ }
+    detach = null;
+    attachedEngine = null;
   };
 
   const pair = async (engine: PlatformEngineSection) => {
@@ -94,7 +112,10 @@ export function createDesktopEngineStart(deps: DesktopEngineStartDeps) {
     } catch {
       onPaired = null;
       publish({ pending: false, pairingFailed: true });
-    } finally { pairing = false; }
+    } finally {
+      pairing = false;
+      detachIfIdle();
+    }
   };
 
   // Read-only: what the engine is set up with. A failed or missing `engine.setup` keeps the last answer.
@@ -108,23 +129,32 @@ export function createDesktopEngineStart(deps: DesktopEngineStartDeps) {
   };
 
   // Pairing follows a click only: `pending` is set by `start` and nowhere else.
-  const settle = (state: DesktopEngineState) => {
+  const settle = (state: DesktopEngineState, readSetupOnChange = true) => {
     const changed = state !== view.state;
     publish({ state });
-    if (changed) void readSetup();
+    if (changed && readSetupOnChange) void readSetup();
     onStopped?.(state);
-    if (!view.pending) return;
+    if (!view.pending) { detachIfIdle(); return; }
     const engine = deps.engine();
     if (state === 'running' && engine) { void pair(engine); return; }
-    if (state !== 'starting' && state !== 'draining') { onPaired = null; publish({ pending: false }); }
+    if (state !== 'starting' && state !== 'draining') {
+      onPaired = null;
+      publish({ pending: false });
+      detachIfIdle();
+    }
   };
 
   const refresh = async () => {
     const engine = deps.engine();
     if (!engine) return;
+    const epoch = startEpoch;
     try {
       const reply = await engine.status({});
-      if (reply.ok) publish({ state: reply.value.state });
+      if (reply.ok) {
+        // Ignore a pre-click status snapshot if Start or Restart began while `status()` was in flight.
+        if (epoch === startEpoch && !launching) settle(reply.value.state, false);
+        else if (!view.pending && !view.stopping) publish({ state: reply.value.state });
+      }
     } catch { /* The next change event or click brings the state. */ }
     await readSetup();
   };
@@ -138,13 +168,13 @@ export function createDesktopEngineStart(deps: DesktopEngineStartDeps) {
       if (listeners.size === 1) {
         const engine = deps.engine();
         if (engine) {
-          try { detach = engine.onChanged(status => settle(status.state)); } catch { detach = null; }
+          ensureAttached(engine);
           void refresh();
         }
       }
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0) { try { detach?.(); } catch { /* Already gone. */ } detach = null; }
+        detachIfIdle();
       };
     },
     /** Starts the engine for a person's click, then pairs this window once it runs and calls `paired`. */
@@ -159,23 +189,34 @@ export function createDesktopEngineStart(deps: DesktopEngineStartDeps) {
       if (click?.type !== 'click') return;
       const engine = deps.engine();
       if (!engine || view.pending || view.stopping) return;
+      ensureAttached(engine);
+      startEpoch += 1;
       publish({ stopping: true, stopFailed: false, pairingFailed: false });
       const stopped = await stop(engine);
       publish({ stopping: false, stopFailed: !stopped });
       if (stopped) await launch(engine, paired);
+      else detachIfIdle();
     },
   };
 
   async function launch(engine: PlatformEngineSection, paired: () => void) {
+    ensureAttached(engine);
+    startEpoch += 1;
+    launching = true;
     onPaired = paired;
     publish({ pending: true, pairingFailed: false });
     try {
       const reply = await engine.start({});
+      launching = false;
       if (reply.ok) settle(reply.value.state);
       else { onPaired = null; publish({ state: reply.code === 'not-configured' || reply.code === 'port-busy' ? reply.code : 'failed', pending: false }); }
     } catch {
+      launching = false;
       onPaired = null;
       publish({ state: 'failed', pending: false });
+    } finally {
+      launching = false;
+      detachIfIdle();
     }
   }
 

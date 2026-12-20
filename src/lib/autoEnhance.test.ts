@@ -1,6 +1,83 @@
 import { describe, expect, it } from 'vitest';
+import { defaultLevelsMap } from '@/engine/ops/registry';
+import type { LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from './autoEnhance';
+
+function applyLevelsChannel(x: number, ch: LevelsChannelState): number {
+  const scaled = (x - ch.lowInput) / Math.max(1e-6, ch.highInput - ch.lowInput);
+  const clamped = ch.clampInput ? Math.min(1, Math.max(0, scaled)) : scaled;
+  const gammaOut = clamped <= 0 ? 0 : Math.pow(clamped, 1 / ch.gamma);
+  const mapped = ch.lowOutput + gammaOut * (ch.highOutput - ch.lowOutput);
+  return ch.clampOutput ? Math.min(1, Math.max(0, mapped)) : mapped;
+}
+
+/** Previous stretch formula before degenerate single-value histograms returned identity. */
+function legacyChannelStretch(bins: Uint32Array, total: number, clip: number, neutralizeMid: boolean): LevelsChannelState {
+  const n = bins.length;
+  const threshold = total * clip;
+  let lowIdx = 0;
+  let acc = 0;
+  for (let i = 0; i < n; i += 1) {
+    acc += bins[i] ?? 0;
+    if (acc > threshold) { lowIdx = i; break; }
+  }
+  let highIdx = n - 1;
+  acc = 0;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    acc += bins[i] ?? 0;
+    if (acc > threshold) { highIdx = i; break; }
+  }
+  const clipLow = lowIdx / (n - 1);
+  const clipHigh = highIdx / (n - 1);
+  const rawHigh = Math.max(clipLow + 0.01, clipHigh);
+  const highInput = Math.min(1, rawHigh);
+  const lowInput = rawHigh > 1 ? Math.max(0, highInput - 0.01) : clipLow;
+  let gamma = 1;
+  if (neutralizeMid && total > 0) {
+    let sum = 0;
+    for (let i = 0; i < n; i += 1) sum += (bins[i] ?? 0) * (i / (n - 1));
+    const mean = sum / total;
+    const norm = Math.min(0.95, Math.max(0.05, (mean - lowInput) / Math.max(1e-4, highInput - lowInput)));
+    gamma = Math.min(4, Math.max(0.25, Math.log(0.5) / Math.log(norm)));
+  }
+  return { lowInput, highInput, gamma, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true };
+}
+
+function legacyAutoMaps(h: HistogramData, clip = 0.004): { levels: LevelsMap; color: LevelsMap; contrast: LevelsMap } {
+  const levels = defaultLevelsMap();
+  levels.red = legacyChannelStretch(h.red, h.sampleCount, clip, false);
+  levels.green = legacyChannelStretch(h.green, h.sampleCount, clip, false);
+  levels.blue = legacyChannelStretch(h.blue, h.sampleCount, clip, false);
+  const color = defaultLevelsMap();
+  color.red = legacyChannelStretch(h.red, h.sampleCount, clip, true);
+  color.green = legacyChannelStretch(h.green, h.sampleCount, clip, true);
+  color.blue = legacyChannelStretch(h.blue, h.sampleCount, clip, true);
+  const contrast = defaultLevelsMap();
+  contrast.value = legacyChannelStretch(h.luminance, h.sampleCount, clip, false);
+  return { levels, color, contrast };
+}
+
+function noiseHistogram(seed: number, pixels = 4096): HistogramData {
+  const h = emptyHistogramData(256);
+  let state = seed >>> 0;
+  const next = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state & 255;
+  };
+  for (let i = 0; i < pixels; i += 1) {
+    const r = Math.min(255, Math.max(0, 30 + ((next() * 190) >> 8)));
+    const g = Math.min(255, Math.max(0, 20 + ((next() * 210) >> 8)));
+    const b = Math.min(255, Math.max(0, 40 + ((next() * 175) >> 8)));
+    const lum = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    h.red[r] = (h.red[r] ?? 0) + 1;
+    h.green[g] = (h.green[g] ?? 0) + 1;
+    h.blue[b] = (h.blue[b] ?? 0) + 1;
+    h.luminance[lum] = (h.luminance[lum] ?? 0) + 1;
+  }
+  h.sampleCount = pixels;
+  return h;
+}
 
 /** Build a histogram where each channel is uniformly filled across [lo, hi] bins. */
 function rangeHistogram(ranges: {
@@ -68,6 +145,68 @@ describe('autoContrastMap', () => {
     const map = autoContrastMap(h, 0.001);
     expect(map.value.lowInput).toBeGreaterThan(0.1);
     expect(map.value.highInput).toBeLessThan(0.9);
+  });
+});
+
+function rampHistogram(
+  red: [number, number],
+  green: [number, number],
+  blue: [number, number],
+  pixels = 2048,
+): HistogramData {
+  const h = emptyHistogramData(256);
+  for (let i = 0; i < pixels; i += 1) {
+    const t = pixels > 1 ? i / (pixels - 1) : 0;
+    const r = Math.round(red[0] + t * (red[1] - red[0]));
+    const g = Math.round(green[0] + t * (green[1] - green[0]));
+    const b = Math.round(blue[0] + t * (blue[1] - blue[0]));
+    const lum = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    h.red[r] = (h.red[r] ?? 0) + 1;
+    h.green[g] = (h.green[g] ?? 0) + 1;
+    h.blue[b] = (h.blue[b] ?? 0) + 1;
+    h.luminance[lum] = (h.luminance[lum] ?? 0) + 1;
+  }
+  h.sampleCount = pixels;
+  return h;
+}
+
+describe('flat histograms vs ordinary ramps and noise', () => {
+  it.each([0, 128, 250, 255])('leaves a solid flat photo (every pixel %i) unchanged across Auto Levels, Color, and Contrast', (value) => {
+    const h = emptyHistogramData(256);
+    h.red[value] = 500;
+    h.green[value] = 500;
+    h.blue[value] = 500;
+    h.luminance[value] = 500;
+    h.sampleCount = 500;
+    const x = value / 255;
+
+    const levels = autoLevelsMap(h);
+    const color = autoColorMap(h);
+    const contrast = autoContrastMap(h);
+
+    for (const ch of [levels.red, levels.green, levels.blue, color.red, color.green, color.blue, contrast.value]) {
+      expect(ch).toEqual({ lowInput: 0, highInput: 1, gamma: 1, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true });
+      expect(applyLevelsChannel(x, ch)).toBeCloseTo(x, 6);
+    }
+  });
+
+  it('produces identical results to the previous stretch math on ordinary ramps and noise', () => {
+    const cases: HistogramData[] = [
+      rampHistogram([0, 255], [0, 255], [0, 255]),
+      rampHistogram([24, 210], [40, 230], [12, 190]),
+      rampHistogram([0, 48], [10, 80], [5, 64]),
+      rampHistogram([240, 255], [245, 255], [235, 254]),
+      rampHistogram([253, 255], [253, 255], [253, 255]),
+      noiseHistogram(42),
+      noiseHistogram(1337),
+    ];
+
+    for (const h of cases) {
+      const legacy = legacyAutoMaps(h);
+      expect(autoLevelsMap(h)).toEqual(legacy.levels);
+      expect(autoColorMap(h)).toEqual(legacy.color);
+      expect(autoContrastMap(h)).toEqual(legacy.contrast);
+    }
   });
 });
 
