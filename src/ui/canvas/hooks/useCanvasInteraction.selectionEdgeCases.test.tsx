@@ -187,7 +187,7 @@ describe('Canvas selection interaction defects', () => {
     },
   );
 
-  it.fails(
+  it(
     'freehand lasso with collinear zero-area path inside the canvas should not push a History entry or install a bounds-less selection husk',
     () => {
       const { canvas } = mountEditor('lasso');
