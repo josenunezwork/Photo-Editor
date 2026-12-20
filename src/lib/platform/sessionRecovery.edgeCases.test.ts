@@ -176,7 +176,7 @@ describe('sessionRecovery edge cases and race conditions', () => {
   // (leaving no IDB record), a save triggers cleanupRecoveryCheckpoint(..., admit), and the user
   // makes a new edit before cleanup runs (so admit() returns false), the late cleanup silently
   // wipes the tab's live quota/limit error from autosaveStatus!
-  it.fails('does not erase a live autosave failure when cleanupRecoveryCheckpoint is refused by admit() with no stored checkpoint', async () => {
+  it('does not erase a live autosave failure when cleanupRecoveryCheckpoint is refused by admit() with no stored checkpoint', async () => {
     const tabId = 'tab-cleanup-erases-quota';
     const doc1 = makeDoc('Saved Version');
     const doc2 = { ...doc1, name: 'Unsaved Edit After Save', revision: doc1.revision + 1 };

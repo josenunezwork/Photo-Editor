@@ -2081,6 +2081,7 @@ export async function cleanupRecoveryCheckpoint(
       if (!witness && initialSession?.checkpointId) {
         witness = { checkpointId: initialSession.checkpointId, tabId, tileDocumentId };
       }
+      if (admit && !admit()) return { outcome: 'superseded', witness };
       let cleared = false;
       try {
         if (witness) {
@@ -2102,12 +2103,14 @@ export async function cleanupRecoveryCheckpoint(
         return { outcome: 'failed', witness: null };
       }
       if (tiledRemains) return { outcome: witness && !cleared ? 'superseded' : 'failed', witness: witness && !cleared ? witness : null };
-      // The tiled checkpoint is gone, so its live protection state must not
-      // linger merely because a separately retained compatibility archive needs
-      // an explicit recovery-dialog decision.
-      lastSavedDocumentByTab.delete(tabId);
-      forgetAutosaveTab(tabId);
-      releaseRecoverySessionOwnerLock(tabId);
+      if (!admit || admit()) {
+        // The tiled checkpoint is gone, so its live protection state must not
+        // linger merely because a separately retained compatibility archive needs
+        // an explicit recovery-dialog decision.
+        lastSavedDocumentByTab.delete(tabId);
+        forgetAutosaveTab(tabId);
+        releaseRecoverySessionOwnerLock(tabId);
+      }
       if (legacyRetained || (!cleared && initialSession)) return { outcome: 'failed', witness: null };
       if (!cleared && !initialSession) return { outcome: 'superseded', witness: null };
       return { outcome: 'cleared', witness: null };
