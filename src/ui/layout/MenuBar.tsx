@@ -717,7 +717,21 @@ const MenuBarMenu = memo(function MenuBarMenu({
  * The bar's right-hand launchers, on plain props and stable handlers so a
  * document or colour change re-renders none of their tooltips.
  */
-const MenuBarLaunchers = memo(function MenuBarLaunchers({
+/**
+ * Hands focus back to the Search Commands launcher after the palette closes. The focus is for the
+ * keyboard, not a request to explain the button: its tooltip stays shut until the person moves the
+ * pointer onto it or focus leaves it, so it is not left hanging over the bar after a command runs.
+ */
+export function focusPaletteLauncherQuietly(launcher: HTMLElement): void {
+  launcher.dataset.tooltipQuiet = 'true';
+  launcher.focus();
+}
+
+function wakePaletteLauncherTooltip(event: { currentTarget: HTMLElement }): void {
+  delete event.currentTarget.dataset.tooltipQuiet;
+}
+
+export const MenuBarLaunchers = memo(function MenuBarLaunchers({
   commandCount, experienceMode, hubOpen, launch, paletteLauncherRef,
 }: {
   commandCount: number;
@@ -728,6 +742,7 @@ const MenuBarLaunchers = memo(function MenuBarLaunchers({
 }) {
   const paletteLauncher = commandPaletteLauncherMeta(commandCount, SHORTCUTS.commandPalette, experienceMode);
   const workspaceItems = EXPERIENCE_MODE_OPTIONS.map((option) => ({ label: option.label, value: option.value }));
+  const [paletteTooltipOpen, setPaletteTooltipOpen] = useState(false);
   return (
     <>
     {hubOpen ? null : (
@@ -744,9 +759,16 @@ const MenuBarLaunchers = memo(function MenuBarLaunchers({
         </div>
       </Tooltip>
     )}
-    <Tooltip content={paletteLauncher.tooltip} side="bottom">
+    <Tooltip
+      content={paletteLauncher.tooltip}
+      onOpenChange={(next) => setPaletteTooltipOpen(next && paletteLauncherRef.current?.dataset.tooltipQuiet !== 'true')}
+      open={paletteTooltipOpen}
+      side="bottom"
+    >
       <button
         aria-label={paletteLauncher.ariaLabel}
+        onBlur={wakePaletteLauncherTooltip}
+        onPointerMove={wakePaletteLauncherTooltip}
         className="btn btn-quiet focus-ring mo-press mr-2 flex h-7 shrink-0 items-center justify-center gap-2 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover lg:min-w-[188px] lg:justify-between"
         onClick={launch.openCommandPalette}
         ref={paletteLauncherRef}
@@ -1194,7 +1216,11 @@ export function MenuBar() {
     const launcher = commandPaletteLauncherRef.current;
     const canvasWorkspace = globalThis.document.getElementById('canvas-workspace');
 
-    (launcher && launcher.getClientRects().length > 0 ? launcher : canvasWorkspace ?? launcher)?.focus();
+    if (launcher && launcher.getClientRects().length > 0) {
+      focusPaletteLauncherQuietly(launcher);
+      return;
+    }
+    (canvasWorkspace ?? launcher)?.focus();
   }, []);
 
   const hasDocument = document !== null;
