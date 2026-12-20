@@ -396,17 +396,31 @@ class CleanupAggregateError extends Error {
 }
 
 const historyBaselineTokens = new WeakMap<HistoryState, string>();
+// The oldest retained command also carries the token, so a store-side copy of a
+// timeline (`{ ...history, redoStack }`) that keeps its oldest step keeps its baseline.
+const baselineTokensByOldestCommand = new WeakMap<Command, string>();
 let historyBaselineTokenSequence = 0;
 
-function mintHistoryBaselineToken(history: HistoryState): string {
-  historyBaselineTokenSequence += 1;
-  const token = 'history-baseline-' + historyBaselineTokenSequence.toString(36);
+function oldestTimelineCommand(history: HistoryState): Command | undefined {
+  return history.undoStack[0] ?? history.redoStack.at(-1);
+}
+
+function setHistoryBaselineToken(history: HistoryState, token: string): string {
   historyBaselineTokens.set(history, token);
+  const oldest = oldestTimelineCommand(history);
+  if (oldest) {
+    baselineTokensByOldestCommand.set(oldest, token);
+  }
   return token;
 }
 
+function mintHistoryBaselineToken(history: HistoryState): string {
+  historyBaselineTokenSequence += 1;
+  return setHistoryBaselineToken(history, 'history-baseline-' + historyBaselineTokenSequence.toString(36));
+}
+
 function carryHistoryBaselineToken(previous: HistoryState, next: HistoryState): void {
-  historyBaselineTokens.set(next, historyBaselineToken(previous));
+  setHistoryBaselineToken(next, historyBaselineToken(previous));
 }
 
 /** Stable identity for the earliest retained state (-1); regenerated only on create, clear, or front trim. */
@@ -415,7 +429,9 @@ export function historyBaselineToken(history: HistoryState): string {
   if (existing) {
     return existing;
   }
-  return mintHistoryBaselineToken(history);
+  const oldest = oldestTimelineCommand(history);
+  const inherited = oldest ? baselineTokensByOldestCommand.get(oldest) : undefined;
+  return inherited ? setHistoryBaselineToken(history, inherited) : mintHistoryBaselineToken(history);
 }
 
 export function createHistoryState(
@@ -983,22 +999,16 @@ function isCheapMetadataCommand(
   maxMemoryBytes: number,
   plannedSpills?: ReadonlySet<Command>,
 ): boolean {
-  if ((command.retainedSelectionBuffers?.length ?? 0) > 0 || (command.retainedSavedSelectionBuffers?.length ?? 0) > 0) {
+  if (command.structuralSnapshot) {
     return false;
   }
-  const residentBytes = commandMemoryBytes(command, plannedSpills);
-  // A 0-byte resident command (including an already-spilled or planned-spill structural snapshot)
-  // frees no RAM if evicted, so memory pressure must skip it rather than dropping it and earlier edits.
-  if (residentBytes === 0) {
-    return true;
-  }
-  if (command.structuralSnapshot) {
+  if ((command.retainedSelectionBuffers?.length ?? 0) > 0 || (command.retainedSavedSelectionBuffers?.length ?? 0) > 0) {
     return false;
   }
   const threshold = maxMemoryBytes > 0
     ? Math.min(CHEAP_METADATA_MAX_BYTES, Math.floor(maxMemoryBytes / 32))
     : 0;
-  return residentBytes <= threshold;
+  return commandMemoryBytes(command, plannedSpills) <= threshold;
 }
 
 function estimateSpillableResidentBytes(
@@ -1080,10 +1090,18 @@ function trimUndoStack(
   while (trimmed.length > 1 && memory > maxMemoryBytes) {
     let victimIndex = -1;
     for (let index = 0; index < trimmed.length - 1; index += 1) {
-      if (!isCheapMetadataCommand(trimmed[index]!, maxMemoryBytes, plannedSpills)) {
-        victimIndex = index;
-        break;
+      const candidate = trimmed[index]!;
+      if (isCheapMetadataCommand(candidate, maxMemoryBytes, plannedSpills)) {
+        continue;
       }
+      // A structural snapshot drops itself and every older step. When that frees no
+      // memory (a spilled Crop behind 0-byte edits), skip it instead of losing them.
+      if (candidate.structuralSnapshot
+        && estimateRetainedMemory(trimmed.slice(index + 1), redoStack, plannedSpills) >= memory) {
+        continue;
+      }
+      victimIndex = index;
+      break;
     }
 
     if (victimIndex === -1) {

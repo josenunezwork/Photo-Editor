@@ -342,3 +342,35 @@ describe('history baseline bookmarks across branching, coalescing, and clear', (
     expect(resolveHistoryBookmarkTarget(target!, history)).toBeNull();
   });
 });
+
+describe('history review follow-ups', () => {
+  it('still drops a spilled structural snapshot with the older step whose memory that frees, instead of a newer one', () => {
+    const disposeResize = vi.fn();
+    const { spill: cropSpill } = spilledController(200, true);
+    let history = createHistoryState(100, 320);
+    history = pushCommand(history, cmd('Exposure', { memoryBytes: 10 }));
+    history = pushCommand(history, cmd('Crop', { structuralSnapshot: true, spill: cropSpill }));
+    history = pushCommand(history, cmd('Resize', { memoryBytes: 200, structuralSnapshot: true, dispose: disposeResize }));
+
+    const plan = planPushCommand(history, cmd('Brush', { memoryBytes: 120 }));
+
+    expect(plan.retiredCommands.map((entry) => entry.label)).toEqual(['Exposure', 'Crop']);
+    expect(plan.history.undoStack.map((entry) => entry.label)).toEqual(['Resize', 'Brush']);
+    expect(disposeResize).not.toHaveBeenCalled();
+  });
+
+  it('keeps an Opening state bookmark across a store-side copy of the timeline that keeps its oldest step', () => {
+    let history = pushCommand(createHistoryState(), cmd('Edit'));
+    history = undoCommand(history).history;
+    const bookmark = createHistoryBookmark([], history, 'Start', { id: 'copy', now: 1, sessionId: 'sess' }).bookmark!;
+    history = redoCommand(history).history;
+    history = pushCommand(history, cmd('Add text'));
+    const undone = undoCommand(history).history;
+    // editorStore.cancelTextLayerCreation drops the undone step with a plain spread copy.
+    const copied = { ...undone, redoStack: undone.redoStack.slice(0, -1) };
+
+    const reconciled = reconcileHistoryBookmarks([bookmark], copied, 'sess');
+    expect(reconciled.prunedCount).toBe(0);
+    expect(reconciled.resolved[0]?.entryIndex).toBe(-1);
+  });
+});
