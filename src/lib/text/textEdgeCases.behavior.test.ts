@@ -14,7 +14,7 @@ describe('text layout, input splices, and SVG handoff defects', () => {
   // Per-paragraph alignment places <tspan x="${line.anchorX}"> at the right edge (text.x + boxWidth)
   // or box center, but never emits text-anchor on <tspan>, so <tspan> inherits the layer's
   // text-anchor="start" and renders right-aligned paragraphs outside the text box.
-  it.fails('textLayerSvg emits per-paragraph text-anchor on tspans when paragraph alignment overrides layer alignment', () => {
+  it('textLayerSvg emits per-paragraph text-anchor on tspans when paragraph alignment overrides layer alignment', () => {
     const text: TextContent = {
       ...createTextContent(400, 200),
       align: 'left',
@@ -30,8 +30,28 @@ describe('text layout, input splices, and SVG handoff defects', () => {
 
     const svg = textLayerSvg(text, 'Mixed', 400, 200);
     expect(svg).toContain('text-anchor="start"');
+    expect(svg).toMatch(/<tspan x="20" dy="0px">Left paragraph<\/tspan>/);
     expect(svg).toMatch(/<tspan[^>]*x="320"[^>]*text-anchor="end"[^>]*>Right paragraph<\/tspan>/);
     expect(svg).toMatch(/<tspan[^>]*x="170"[^>]*text-anchor="middle"[^>]*>Centered paragraph<\/tspan>/);
+
+    // Reverse case: right-aligned layer with a left-aligned or justified paragraph emits text-anchor="start".
+    const rightBase: TextContent = {
+      ...createTextContent(400, 200),
+      align: 'right',
+      boxWidth: 300,
+      content: 'Right base\nLeft override\nJustified override',
+      x: 20,
+      y: 20,
+      paragraphs: [
+        { index: 1, style: { align: 'left' } },
+        { index: 2, style: { align: 'justify' } },
+      ],
+    };
+    const rightSvg = textLayerSvg(rightBase, 'RightMixed', 400, 200);
+    expect(rightSvg).toContain('text-anchor="end"');
+    expect(rightSvg).toMatch(/<tspan x="320" dy="0px">Right base<\/tspan>/);
+    expect(rightSvg).toMatch(/<tspan[^>]*x="20"[^>]*text-anchor="start"[^>]*>Left override<\/tspan>/);
+    expect(rightSvg).toMatch(/<tspan[^>]*x="20"[^>]*text-anchor="start"[^>]*>Justified override<\/tspan>/);
   });
 
   // Defect: src/lib/text/textInputSplice.ts:65, 142-151 (deriveTextInputSplice)
