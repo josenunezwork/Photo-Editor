@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ea4d217736164cf6dca7e9d40ee3ce5fbaff8a3d",
-  "editorRevision": "ea4d217736164cf6dca7e9d40ee3ce5fbaff8a3d",
+  "qualifiedBase": "e24b536fa763fb68a1fee8eeeaf8acc503f31f33",
+  "editorRevision": "e24b536fa763fb68a1fee8eeeaf8acc503f31f33",
   "files": [
     {
       "path": "index.html",
@@ -16626,8 +16626,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportByteLimitPanel.tsx",
-      "sha256": "9351f37438ac2bd7c7aad62a3c4a73bde752ebf6aa6e6abd360b73cd82d1fbc4",
-      "bytes": 5015
+      "sha256": "80910d0b24ffe9b66b274afb7dd90433f0962a563bc691b28d25747881de974f",
+      "bytes": 6121
     },
     {
       "path": "src/ui/dialogs/ExportDeliveryReceiptOwner.tsx",
@@ -16636,8 +16636,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "928be50dbf37703aa2cfe5e9d0a176084fe707e9cf72ad75b30b0dc9bb151de9",
-      "bytes": 149159
+      "sha256": "6413243dd94951a27fec5b6f9d3ced690b96dac99709a6698a2d381b55ba2653",
+      "bytes": 149412
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -17561,8 +17561,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "27fe45596a79d3ddf202d00f03ef614238ec7c5c3c0b0d8d161e4b359af40049",
-      "bytes": 271787
+      "sha256": "933103964e0418e0bbf03f5d4d72412c13b1e2a89a093bacaf3d08c11e306c16",
+      "bytes": 272778
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -17586,8 +17586,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "8fb6af164a167ca62587dbc25b0de5bf2750821c881aae0f705b4f3b73deffd0",
-      "bytes": 119689
+      "sha256": "58c52080250a52291c7fdef67388dc9465956261448194037f527cef230b7bf2",
+      "bytes": 121134
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
