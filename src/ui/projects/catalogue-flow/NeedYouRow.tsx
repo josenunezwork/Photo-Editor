@@ -214,15 +214,16 @@ export function NeedYouThumb({ photo }: { readonly photo: Pick<LibraryDocumentRe
 }
 
 /** One decision button. While refused it keeps focus, refuses the click and says why. */
-function Act({ kind, label, className, busy, reason, onClick, children }: {
-  kind: string; label: string; className: string; busy: boolean; reason?: string | null; onClick: () => void; children?: ReactNode;
+function Act({ kind, label, className, busy, reason, title, onClick, children }: {
+  kind: string; label: string; className: string; busy: boolean; reason?: string | null; title?: string; onClick: () => void; children?: ReactNode;
 }) {
   const refused = busy || Boolean(reason);
   const refusalReason = busy ? COPY.busyRefusal : reason ?? null;
   return (
     <button type="button" className={className} data-need-you-action={kind}
       aria-label={refusalReason === null ? undefined : refusedProjectControlName(label, refusalReason)}
-      {...busyRefusal(refused, onClick, refusalReason ?? undefined)}>
+      {...busyRefusal(refused, onClick, refusalReason ?? undefined)}
+      title={refusalReason ?? title}>
       {children}{label}
     </button>
   );
@@ -315,7 +316,9 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   // Another surface's buttons for this reason come first: they settle the reason outright, Fix with Ask opens work.
   const reasonActions = (group: NeedYouGroup<T>, extra: ReactNode) => <>
     {extra}
-    <Act kind="fix-with-ask" label={COPY.fixWithAsk} className={ASK} busy={applying} onClick={() => onFixWithAsk(group.refs[0]!, group.reason)}>
+    <Act kind="fix-with-ask" label={COPY.fixWithAsk} className={ASK} busy={applying}
+      title={group.refs.length > 1 ? COPY.fixWithAskTitle(group.refs.length) : undefined}
+      onClick={() => onFixWithAsk(group.refs[0]!, group.reason)}>
       <AskMark size={14} tone="current" className="text-ask" />
     </Act>
     <Act kind="use-originals" label={COPY.originals(group.refs.length)} className={SECONDARY_LIFTED} busy={applying} reason={decisionsDisabledReason} onClick={() => onUseOriginals(group.refs)} />
@@ -383,7 +386,9 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
               actions={<>
                 {onPutBack ? <Act kind="put-back" label={COPY.putBack} className={SECONDARY_LIFTED} busy={applying} onClick={() => onPutBack(setAside)} /> : null}
                 {onFixSetAsideWithAsk ? (
-                  <Act kind="fix-set-aside-with-ask" label={COPY.fixWithAsk} className={ASK} busy={applying} onClick={() => onFixSetAsideWithAsk(setAside[0]!)}>
+                  <Act kind="fix-set-aside-with-ask" label={COPY.fixWithAsk} className={ASK} busy={applying}
+                    title={setAside.length > 1 ? COPY.fixWithAskTitle(setAside.length) : undefined}
+                    onClick={() => onFixSetAsideWithAsk(setAside[0]!)}>
                     <AskMark size={14} tone="current" className="text-ask" />
                   </Act>
                 ) : null}
