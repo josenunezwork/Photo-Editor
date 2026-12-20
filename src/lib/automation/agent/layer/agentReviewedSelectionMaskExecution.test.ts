@@ -292,6 +292,32 @@ describe('executeAgentReviewedSelectionMaskV1', () => {
     expect(calls).toEqual([]);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
+
+  it('clears stale maskProperties on both the installed mask layer and committed document', async () => {
+    const staleProps = { inverted: true, feather: 10, density: 0.35, offset: { x: 4, y: -2 } };
+    const document = fixture();
+    document.layers[1] = { ...document.layers[1]!, hasMask: false, maskProperties: staleProps };
+    const { stub } = bridge();
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.setState({ resourceBridge: stub });
+
+    await expect(executeAgentReviewedSelectionMaskV1(input(), { expectedDocument: document, gate: gate() }))
+      .resolves.toMatchObject({ code: 'committed' });
+
+    const createLayerArg = (stub.createMask as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Layer;
+    const readbackLayerArg = (stub.readMaskPixels as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Layer;
+    expect(createLayerArg.maskProperties).toBeUndefined();
+    expect(readbackLayerArg.maskProperties).toBeUndefined();
+
+    const committed = useEditorStore.getState().document!.layers[1]!;
+    expect(committed.hasMask).toBe(true);
+    expect(committed.maskEnabled).toBe(true);
+    expect(committed.maskLinked).toBe(true);
+    expect(committed.maskProperties).toBeUndefined();
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+  });
 });
 
 /**
