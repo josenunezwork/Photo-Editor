@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
 } from 'react';
 
 import * as Dialog from '@radix-ui/react-dialog';
@@ -60,6 +61,7 @@ import {
   AUTOMATION_JOBS_RESUME_SAVED_COPY,
   AUTOMATION_JOBS_PIN_HELP_COPY,
   ACTIVITY_COPY,
+  activityLookRunSummary,
   automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
@@ -916,6 +918,8 @@ function JobRow({
   runner,
   scopeProjects,
   scopeRevalidationStatus,
+  compactLook = false,
+  primaryReview = false,
 }: {
   controlPending: AutomationJobControlKind | null;
   controlOutcome: AutomationJobControlOutcomeRecord | null;
@@ -952,6 +956,8 @@ function JobRow({
   runner?: AutomationJobRunnerState;
   scopeProjects: readonly LibraryProject[] | null;
   scopeRevalidationStatus: MissionScopeRevalidationStatus;
+  compactLook?: boolean;
+  primaryReview?: boolean;
 }) {
   const projects = useLibraryStore((state) => state.projects);
   const [seriesReviewOpen, setSeriesReviewOpen] = useState(false);
@@ -1073,11 +1079,14 @@ function JobRow({
   ];
   const notices = noticeRows.filter((notice): notice is DialogFact => notice !== null);
   const displayedProgress = batchProgress ?? (isLook ? job.batchSummary : undefined) ?? progress;
-  const progressLabel = isLook
-    ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
-    : batchProgress
-      ? automationJobBatchProgressLabel(batchProgress)
-      : `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'step')} settled`;
+  const isRunningLook = compactLook && job.status === 'running';
+  const progressLabel = isRunningLook
+    ? `${displayedProgress.completed} of ${displayedProgress.total}`
+    : isLook
+      ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
+      : batchProgress
+        ? automationJobBatchProgressLabel(batchProgress)
+        : `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'step')} settled`;
   const progressMaximum = Math.max(displayedProgress.total, 1);
   const liveStatus = automationJobLiveStatus(job);
   const displayName = automationJobDisplayName(job);
@@ -1137,7 +1146,55 @@ function JobRow({
     finally { setPending(null); }
   };
 
-  return (
+  const moreDetailsProps: JobRowMoreDetailsProps = {
+    job,
+    project,
+    queuePosition,
+    plannerLine,
+    interactiveRun,
+    batchProgress,
+    batchElapsedMs,
+    throughput,
+    seriesProjectId,
+    seriesReviewOpen,
+    onToggleSeriesReview: () => setSeriesReviewOpen((open) => !open),
+    loadSeriesItems,
+    readSeriesProject,
+    decideSeries,
+    loadRemainingSeries,
+    missionScope,
+    scopeRevalidationStatus,
+    artifactPage,
+    onArtifactPageChange,
+    onArtifactPagerFocus,
+    pending,
+    controlPending,
+    clipboardBusy,
+    onOpenStartReview,
+    onRetireRowGesturePresentation,
+    onOpenBatchHistory,
+    runJobControl,
+    onOpenCheckpointReview,
+    isLook,
+    onOpenProject,
+    markReviewed,
+    report,
+    copyReport,
+    downloadReport,
+    onOpenTargetResults,
+    setFeedback,
+    onDownloadTargetResults,
+    onCheckSavedState,
+    displayName,
+    technicalCorrelation,
+    plannerDetails,
+    selectedTargetCount,
+    modelActivity,
+    copyModelActivity,
+  };
+  const compactSummary = activityLookRunSummary(job.status, statCounts);
+
+  return !compactLook ? (
     <article
       className="rounded-floating bg-control-fill p-3 ring-1 ring-inset ring-hairline sm:p-4"
       aria-labelledby={'automation-job-' + job.id}
@@ -1293,6 +1350,241 @@ function JobRow({
         <summary className="focus-ring min-h-7 w-fit cursor-pointer rounded py-1 text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11">
           {ACTIVITY_COPY.more}
         </summary>
+        <JobRowMoreDetails {...moreDetailsProps} />
+      </details>
+      {job.control.kind !== 'none' ? (
+        <p className="mt-2 text-[11px] text-secondary">
+          {job.control.kind === 'cancel'
+            ? // The stored control remains independent of the historical request outcome.
+              (automationJobLateCancelNotice(job) ??
+              'Cancel request pending at the next safe checkpoint.')
+            : 'Pausing after the current target reaches a safe checkpoint.'}
+        </p>
+      ) : null}
+      {controlOutcome ? <AutomationJobControlOutcome outcome={controlOutcome} /> : null}
+      {feedback ? (
+        <p className="mt-2 text-[11px] text-secondary" role="status">
+          {feedback}
+        </p>
+      ) : null}
+    </article>
+  ) : (
+    <article
+      className="rounded-floating bg-control-fill px-3 py-1.5 ring-1 ring-inset ring-hairline"
+      aria-labelledby={'automation-job-' + job.id}
+      data-automation-job={job.id}
+      data-automation-job-compact="true"
+      data-automation-job-status={job.status}
+      tabIndex={-1}
+    >
+      <AutomationJobLiveRegion
+        completed={displayedProgress.completed}
+        criticSummary={criticSummary}
+        jobName={displayName}
+        message={liveStatus}
+        narrationState={narrationState}
+        onNarrationStateChange={onNarrationStateChange}
+        status={job.status}
+        total={displayedProgress.total}
+      />
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="min-w-0 truncate text-[13px] font-medium leading-5" id={'automation-job-' + job.id}>
+          {title}
+        </h3>
+        <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums">
+          {formatTime(job.updatedAt)}
+        </span>
+      </div>
+      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="min-w-0 flex-1 truncate text-[12px] leading-4 text-secondary tabular-nums">
+          {isRunningLook ? progressLabel : compactSummary}
+        </p>
+        <details
+          className="group/more flex-none text-[11px] text-secondary open:order-last open:mt-1 open:basis-full open:border-t open:border-hairline open:pt-2"
+          data-automation-job-more
+        >
+          <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              aria-hidden="true"
+              className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/more:rotate-90"
+            />
+            {ACTIVITY_COPY.more}
+          </summary>
+          <JobRowMoreDetails {...moreDetailsProps} />
+        </details>
+        <div className="flex shrink-0 items-center gap-1.5" aria-label="Activity actions" role="group">
+          {project?.available && onOpenProject ? (
+            <button
+              className={
+                isRunningLook || primaryReview
+                  ? 'btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
+                  : 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11'
+              }
+              onClick={() => onOpenProject(project.id, job.id)}
+              type="button"
+            >
+              {isRunningLook ? JOB_OUTCOME_COPY.reviewMethodResults : ACTIVITY_COPY.review}
+            </button>
+          ) : null}
+          {isRunningLook && interactiveRun.showGenericRunnerControls ? (
+            <button
+              aria-busy={controlPending === 'pause'}
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+              disabled={pending !== null || job.control.kind !== 'none'}
+              onClick={() => runJobControl({ kind: 'pause', requested: 'pause' })}
+              type="button"
+            >
+              <Pause className="h-3.5 w-3.5" />
+              {job.control.kind === 'pause' ? ACTIVITY_COPY.pausingLook : ACTIVITY_COPY.pauseLook}
+            </button>
+          ) : null}
+          {isRunningLook && interactiveRun.showGenericRunnerControls && cancelCopy ? (
+            <button
+              className="focus-ring inline-flex min-h-7 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-11"
+              disabled={
+                rowPending !== null || copyPending !== null ||
+                job.control.kind === 'cancel'
+              }
+              onClick={() => onRequestCancel(job.id, displayName, cancelCopy)}
+              type="button"
+            >
+              <Square className="h-3.5 w-3.5" />
+              {job.control.kind === 'cancel' ? 'Cancel Requested' : 'Cancel'}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {isRunningLook ? (
+        <div
+          aria-label={progressLabel}
+          aria-valuemax={progressMaximum}
+          aria-valuemin={0}
+          aria-valuenow={displayedProgress.completed}
+          className="mt-1.5 h-1 overflow-hidden rounded-full bg-control-track"
+          role="progressbar"
+        >
+          <div
+            className="h-full bg-accent transition-[width] duration-150"
+            style={{
+              width: `${displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100}%`,
+            }}
+          />
+        </div>
+      ) : null}
+      {notices.length > 0 ? <div className="mt-2"><DialogChecklist facts={notices} label="Notices" /></div> : null}
+      {job.control.kind !== 'none' ? (
+        <p className="mt-1.5 text-[11px] text-secondary">
+          {job.control.kind === 'cancel'
+            ? (automationJobLateCancelNotice(job) ??
+              'Cancel request pending at the next safe checkpoint.')
+            : 'Pausing after the current target reaches a safe checkpoint.'}
+        </p>
+      ) : null}
+      {controlOutcome ? <AutomationJobControlOutcome outcome={controlOutcome} /> : null}
+      {feedback ? (
+        <p className="mt-1.5 text-[11px] text-secondary" role="status">
+          {feedback}
+        </p>
+      ) : null}
+    </article>
+  );
+}
+
+interface JobRowMoreDetailsProps {
+  job: AutomationJobRecord;
+  project: ReturnType<typeof automationJobProjectIdentity>;
+  queuePosition?: number;
+  plannerLine: ReturnType<typeof automationJobPlannerLine>;
+  interactiveRun: ReturnType<typeof interactiveAgentRunJobPresentation>;
+  batchProgress: ReturnType<typeof automationJobBatchProgress>;
+  batchElapsedMs: number | null;
+  throughput: ReturnType<typeof automationJobThroughput>;
+  seriesProjectId?: string;
+  seriesReviewOpen: boolean;
+  onToggleSeriesReview: () => void;
+  loadSeriesItems: () => Promise<Awaited<ReturnType<typeof automationJobsDatabase.listItems>>>;
+  readSeriesProject: () => LibraryProject | null;
+  decideSeries: ComponentProps<typeof ProjectSeriesReview>['onDecision'];
+  loadRemainingSeries: ComponentProps<typeof ProjectSeriesContinuationPanel>['loadRemaining'];
+  missionScope: ReturnType<typeof automationJobMissionScopePresentation>;
+  scopeRevalidationStatus: MissionScopeRevalidationStatus;
+  artifactPage: number;
+  onArtifactPageChange: (page: number) => void;
+  onArtifactPagerFocus: (element: HTMLElement, action: 'next' | 'previous') => void;
+  pending: string | null;
+  controlPending: AutomationJobControlKind | null;
+  clipboardBusy: boolean;
+  onOpenStartReview: (jobId: string, trigger: HTMLElement) => void;
+  onRetireRowGesturePresentation: () => void;
+  onOpenBatchHistory: (jobId: string, trigger: HTMLElement) => void;
+  runJobControl: (command: AutomationJobControlCommand) => void;
+  onOpenCheckpointReview: (jobId: string, trigger: HTMLElement) => void;
+  isLook: boolean;
+  onOpenProject?: (projectId: string, reviewJobId?: string) => void;
+  markReviewed: (trigger: HTMLElement) => Promise<void>;
+  report: Extract<AutomationJobArtifact, { kind: 'report' }> | null;
+  copyReport: () => Promise<void>;
+  downloadReport: () => void;
+  onOpenTargetResults: (jobId: string, trigger: HTMLElement) => void;
+  setFeedback: (text: string | null) => void;
+  onDownloadTargetResults: (jobId: string, trigger: HTMLElement) => Promise<void>;
+  onCheckSavedState: (jobId: string, jobName: string) => Promise<void>;
+  displayName: string;
+  technicalCorrelation: ReturnType<typeof automationJobTechnicalCorrelation>;
+  plannerDetails: ReturnType<typeof automationJobPlannerTechnicalDetails>;
+  selectedTargetCount: ReturnType<typeof automationJobSelectedTargetCount>;
+  modelActivity: ReturnType<typeof automationJobModelActivity>;
+  copyModelActivity: () => Promise<void>;
+}
+
+function JobRowMoreDetails({
+  job,
+  project,
+  queuePosition,
+  plannerLine,
+  interactiveRun,
+  batchProgress,
+  batchElapsedMs,
+  throughput,
+  seriesProjectId,
+  seriesReviewOpen,
+  onToggleSeriesReview,
+  loadSeriesItems,
+  readSeriesProject,
+  decideSeries,
+  loadRemainingSeries,
+  missionScope,
+  scopeRevalidationStatus,
+  artifactPage,
+  onArtifactPageChange,
+  onArtifactPagerFocus,
+  pending,
+  controlPending,
+  clipboardBusy,
+  onOpenStartReview,
+  onRetireRowGesturePresentation,
+  onOpenBatchHistory,
+  runJobControl,
+  onOpenCheckpointReview,
+  isLook,
+  onOpenProject,
+  markReviewed,
+  report,
+  copyReport,
+  downloadReport,
+  onOpenTargetResults,
+  setFeedback,
+  onDownloadTargetResults,
+  onCheckSavedState,
+  displayName,
+  technicalCorrelation,
+  plannerDetails,
+  selectedTargetCount,
+  modelActivity,
+  copyModelActivity,
+}: JobRowMoreDetailsProps) {
+  return (
+    <>
         <p className="mt-0.5 text-[11px] text-muted">
           Updated {formatTime(job.updatedAt)}
         </p>
@@ -1352,7 +1644,7 @@ function JobRow({
         {seriesProjectId && automationJobAllowsSeriesReviewV1(job) ? (
           <div className="mt-3">
             <button type="button" className="btn btn-quiet focus-ring mo-press min-h-7 rounded px-3 py-1.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              aria-expanded={seriesReviewOpen} onClick={() => setSeriesReviewOpen((open) => !open)}>
+              aria-expanded={seriesReviewOpen} onClick={onToggleSeriesReview}>
               {AUTOMATION_JOB_SERIES_COPY.review}
             </button>
             {seriesReviewOpen ? <Suspense fallback={<p role="status" className="mt-2 text-[12px] text-secondary">{AUTOMATION_JOB_SERIES_COPY.loading}</p>}>
@@ -1629,23 +1921,7 @@ function JobRow({
             </button>
           </details>
         ) : null}
-      </details>
-      {job.control.kind !== 'none' ? (
-        <p className="mt-2 text-[11px] text-secondary">
-          {job.control.kind === 'cancel'
-            ? // The stored control remains independent of the historical request outcome.
-              (automationJobLateCancelNotice(job) ??
-              'Cancel request pending at the next safe checkpoint.')
-            : 'Pausing after the current target reaches a safe checkpoint.'}
-        </p>
-      ) : null}
-      {controlOutcome ? <AutomationJobControlOutcome outcome={controlOutcome} /> : null}
-      {feedback ? (
-        <p className="mt-2 text-[11px] text-secondary" role="status">
-          {feedback}
-        </p>
-      ) : null}
-    </article>
+    </>
   );
 }
 
@@ -1708,6 +1984,12 @@ export function AutomationJobsDialog({
   const [historyQuery, setHistoryQuery] = useState('');
   const exactTargetRequestToken = exactTarget?.requestToken ?? null;
   const historyJobs = sections.find((section) => section.id === 'history')?.jobs ?? [];
+  const primaryReviewJobId = historyJobs.find((candidate) => {
+    if (candidate.plan.kind !== 'project-method-v1') return false;
+    if ((automationJobStatCounts(candidate)?.needsCheck ?? 0) <= 0) return false;
+    const candidateProject = automationJobProjectIdentity(candidate, projects);
+    return Boolean(candidateProject?.available && onOpenProject);
+  })?.id ?? null;
   const visibleHistoryJobs = filterAutomationJobsHistory(
     historyJobs,
     exactTargetRequestToken === null ? historyQuery : '',
@@ -3128,6 +3410,7 @@ export function AutomationJobsDialog({
                                 scopeRevalidationStatus={
                                   scopeRevalidationStatus
                                 }
+                                compactLook={section.id === 'running' && job.plan.kind === 'project-method-v1'}
                               />
                             ))}
                           </div>
@@ -3171,7 +3454,7 @@ export function AutomationJobsDialog({
                             total={section.jobs.length}
                             visible={visibleHistoryJobs.length}
                           />
-                          <div className="space-y-3" id="automation-jobs-history-results">
+                          <div className="space-y-2" id="automation-jobs-history-results">
                             {visibleHistoryJobs.length === 0 ? (
                               <p className="rounded-floating bg-control-fill p-3 text-center text-[12px] text-secondary">
                                 {AUTOMATION_JOBS_HISTORY_SEARCH_COPY.noResults}
@@ -3214,6 +3497,8 @@ export function AutomationJobsDialog({
                                 scopeRevalidationStatus={
                                   scopeRevalidationStatus
                                 }
+                                compactLook={job.plan.kind === 'project-method-v1'}
+                                primaryReview={job.id === primaryReviewJobId}
                               />
                             ))}
                           </div>
