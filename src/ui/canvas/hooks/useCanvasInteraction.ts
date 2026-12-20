@@ -247,6 +247,7 @@ import {
   pressMovesSelection,
   selectionMoveDelta,
   translateSelectionMask,
+  normalizeWheelDeltaPx,
   wheelSidewaysPan,
   guideCoordinate,
   joinMagneticSegments,
@@ -8859,7 +8860,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     event.preventDefault();
     if (!zoomsPhoto || (event.ctrlKey && event.deltaY === 0)) return;
     zoomRegionGesture?.cancel();
-    const sidewaysPan = wheelSidewaysPan(event);
+    // Line- and page-mode wheels (Firefox) report notches, not pixels.
+    const { deltaX, deltaY } = normalizeWheelDeltaPx(event, { width: workspace.clientWidth, height: workspace.clientHeight });
+    const sidewaysPan = wheelSidewaysPan({ deltaX, deltaY, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey });
     if (sidewaysPan !== null) {
       // Shift+wheel and a sideways wheel or trackpad swipe slide the view;
       // a plain up/down wheel and a pinch keep zooming at the pointer below.
@@ -8867,7 +8870,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     const point = getLocalPoint(event.clientX, event.clientY);
-    const factor = event.ctrlKey ? pinchWheelFactor(event.deltaY) : Math.exp(-event.deltaY * 0.0015);
+    const factor = event.ctrlKey ? pinchWheelFactor(deltaY) : Math.exp(-deltaY * 0.0015);
     // More wheel events can arrive before React commits the new viewport.
     const nextZoom = useEditorStore.getState().viewport.zoom * factor;
     zoomAtPoint(point.x, point.y, nextZoom);

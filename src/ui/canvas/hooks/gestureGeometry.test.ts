@@ -14,7 +14,7 @@ import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { layersAtDocumentPoint, moveTargetOffsets, nearestGuideAtPoint } from './gestureGeometry';
+import { layersAtDocumentPoint, moveTargetOffsets, nearestGuideAtPoint, normalizeWheelDeltaPx } from './gestureGeometry';
 
 function guide(id: string, orientation: Guide['orientation'], position: number): Guide {
   return { id, orientation, position };
@@ -156,5 +156,27 @@ describe('moveTargetOffsets', () => {
     captured.one!.x = 999;
 
     expect(layer.offset).toEqual({ x: 3, y: 4 });
+  });
+});
+
+describe('normalizeWheelDeltaPx', () => {
+  const page = { width: 1200, height: 700 };
+
+  it('returns pixel-mode deltas exactly as the browser sent them', () => {
+    for (const [deltaX, deltaY] of [[0, 0], [3.25, -17.5], [-0.1, 100], [1e-7, -1e7]]) {
+      const out = normalizeWheelDeltaPx({ deltaX, deltaY, deltaMode: 0 }, page);
+      expect(Object.is(out.deltaX, deltaX) && Object.is(out.deltaY, deltaY)).toBe(true);
+    }
+    expect(normalizeWheelDeltaPx({ deltaX: 4, deltaY: -9 })).toEqual({ deltaX: 4, deltaY: -9 });
+  });
+
+  it('turns a three-line notch into about the 100 px a pixel-mode notch moves', () => {
+    expect(normalizeWheelDeltaPx({ deltaX: -1, deltaY: 3, deltaMode: 1 }, page)).toEqual({ deltaX: -32, deltaY: 96 });
+  });
+
+  it('turns a page notch into one page of the given size, or 800 px when the size is unknown', () => {
+    expect(normalizeWheelDeltaPx({ deltaX: 1, deltaY: -1, deltaMode: 2 }, page)).toEqual({ deltaX: 1200, deltaY: -700 });
+    expect(normalizeWheelDeltaPx({ deltaX: 1, deltaY: 1, deltaMode: 2 }, { width: 0, height: 0 })).toEqual({ deltaX: 800, deltaY: 800 });
+    expect(normalizeWheelDeltaPx({ deltaX: 0, deltaY: 1, deltaMode: 2 })).toEqual({ deltaX: 0, deltaY: 800 });
   });
 });

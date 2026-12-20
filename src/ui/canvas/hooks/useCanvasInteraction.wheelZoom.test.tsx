@@ -125,6 +125,24 @@ describe('canvas wheel zoom', () => {
     expect(viewport().zoom).toBeCloseTo(afterPinch * Math.exp(0.15), 9);
   });
 
+  it('zooms a line-mode wheel notch (Firefox) by the same step as a pixel-mode notch', () => {
+    act(() => { wheel(screen.getByTestId('photo'), { deltaMode: WheelEvent.DOM_DELTA_LINE, deltaY: -3 }); });
+    // 3 lines = 96 px, so about the exp(0.15) a 100 px notch gives, not exp(0.0045).
+    expect(viewport().zoom).toBeCloseTo(START_ZOOM * Math.exp(96 * 0.0015), 9);
+    expect(viewport().zoom / START_ZOOM).toBeGreaterThan(1.1);
+  });
+
+  it('pans a line-mode Shift+wheel notch by about 96 px, not 3', () => {
+    act(() => { wheel(screen.getByTestId('photo'), { deltaMode: WheelEvent.DOM_DELTA_LINE, shiftKey: true, deltaY: 3 }); });
+    expect(viewport()).toEqual({ zoom: START_ZOOM, panX: 20 - 96, panY: 10 });
+  });
+
+  it('zooms a page-mode wheel notch by one page of movement', () => {
+    // jsdom lays nothing out, so the workspace has no size and a page is 800 px.
+    act(() => { wheel(screen.getByTestId('photo'), { deltaMode: WheelEvent.DOM_DELTA_PAGE, deltaY: 1 }); });
+    expect(viewport().zoom).toBeCloseTo(START_ZOOM * Math.exp(-800 * 0.0015), 9);
+  });
+
   it('reports the applied scale when a pinch reaches the zoom limit', () => {
     act(() => { useEditorStore.getState().zoomAtPoint(0, 0, 64); });
     act(() => {
