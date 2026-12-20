@@ -146,8 +146,7 @@ afterEach(() => {
 });
 
 describe('closing with drafts: stale controller state left behind by close()', () => {
-  // Defect: useAskSetController.ts:768-796 close() omits setIntent(null), bindingRef reset, setStorageNotice(null), setPreparedCount(0), etc. (unlike retire() at lines 387-446), leaving stale state and allowing changeScope() to resurrect a closed set.
-  it.fails('clears intent, storageNotice, preparedCount, and prevents changeScope from resurrecting a closed set', async () => {
+  it('clears intent, storageNotice, preparedCount, and prevents changeScope from resurrecting a closed set', async () => {
     storage.available = 0;
     const { result } = renderHook(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer')));
@@ -171,8 +170,7 @@ describe('closing with drafts: stale controller state left behind by close()', (
     expect(result.current.view.tiles).toHaveLength(0);
   });
 
-  // Defect: useAskSetController.ts:768-796 close() never resets engineStarted, engineSpend, engineSpendUnavailable, engineAssignmentRef, or engineSpendSourceRef.
-  it.fails('resets engineStarted and engineSpend when closing a set after an engine run', async () => {
+  it('resets engineStarted and engineSpend when closing a set after an engine run', async () => {
     const doc = createBlankDocument(16, 16, 'Tab 1');
     useLibraryStore.setState({ projects: [], hubProjectId: null });
     useEditorStore.setState({ document: doc });
@@ -261,8 +259,7 @@ describe('closing with drafts: stale controller state left behind by close()', (
 });
 
 describe('set scope: remembered selection scope after clearing selection', () => {
-  // Defect: useAskSetPreparation.ts:837 reuses previousChoice.scope ('selection') without checking selectedIds.size > 0, opening an empty 0-tile set instead of falling back to 'project'.
-  it.fails('falls back to project scope instead of an empty 0-tile set when selection was cleared after a previous selection-scoped set', async () => {
+  it('falls back to project scope instead of an empty 0-tile set when selection was cleared after a previous selection-scoped set', async () => {
     const project = makeProject(3);
     useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
     rememberProjectPhotoSelection(project.id, ['photo-1']);
@@ -333,8 +330,7 @@ describe('per-photo include and skip defects', () => {
 });
 
 describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', () => {
-  // Defect: useAskSetKeepUndo.ts:747-755 keepTile awaits withEngineSourceGate before keepSingleTileInternal sets busyAction='keeping', creating a microtask window where keepAll() passes refuseWhileBusy() and races with keepTile.
-  it.fails('refuses keepAll when called synchronously in the same tick as keepTile (no microtask race gap)', async () => {
+  it('refuses keepAll when called synchronously in the same tick as keepTile (no microtask race gap)', async () => {
     useLibraryStore.setState({ projects: [], hubProjectId: null });
     const doc1 = createBlankDocument(20, 20, 'Photo 1');
     const doc2 = createBlankDocument(20, 20, 'Photo 2');
@@ -376,8 +372,7 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
     expect(result.current.view.tiles[1]?.status).toBe('ready');
   });
 
-  // Defect: useAskSetKeepUndo.ts:650 sets checked = matteConfidence !== 'low' && !skipped after Undo without excluding smallerVersionAvailable (or engineDraft/undone), ticking a photo Keep All ignores.
-  it.fails('leaves checked=false after undoing a kept smallerVersionAvailable photo (Keep All excludes smaller-version tiles)', async () => {
+  it('leaves checked=false after undoing a kept smallerVersionAvailable photo (Keep All excludes smaller-version tiles)', async () => {
     const libraryDb = await import('@/lib/library/libraryDb');
     vi.spyOn(libraryDb, 'mutateProjectTileReferences').mockImplementation(async (projectId, mutate, _reason, _now, _a, _b, onCommitted) => {
       const current = useLibraryStore.getState().projects.find(p => p.id === projectId);
@@ -447,8 +442,7 @@ describe('Keep, Keep All, Undo, and 100% inspection races / post-Undo state', ()
     expect(result.current.view.tiles[0]?.checked).toBe(false);
   });
 
-  // Defect: useAskSetInspection.ts:150,174,192 match only current?.tileId === tile.id with no request generation token, so a slow stale inspectTile100 response for the same tile overwrites a newer settled inspection.
-  it.fails('ignores a stale inspectTile100 response for the same tile when a newer inspection already settled', async () => {
+  it('ignores a stale inspectTile100 response for the same tile when a newer inspection already settled', async () => {
     useLibraryStore.setState({ projects: [], hubProjectId: null });
     const doc = createBlankDocument(20, 20, 'Photo 1');
     useEditorStore.setState({ document: doc });
