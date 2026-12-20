@@ -173,6 +173,14 @@ describe('text layer create, transform, style, and rasterise defects', () => {
     expect(flipCalls).toHaveLength(0);
     expect(flipped.text).toBeDefined();
     expect(flipped.quad).toBeDefined();
+    // The 200x80 layer at (40, 30) mirrors about its own centre x = 140.
+    expect(flipped.quad!.corners.map(({ x, y }) => [x, y])).toEqual([[240, 30], [40, 30], [40, 110], [240, 110]]);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers[0]!.quad).toBeUndefined();
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers[0]!.quad).toEqual(flipped.quad);
+    expect(flipCalls).toHaveLength(0);
   });
 
   // Defect: src/state/editorStore.ts:6583-6598 (centerTextLayer fallback path)
