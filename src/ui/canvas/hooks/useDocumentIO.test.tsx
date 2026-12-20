@@ -521,6 +521,75 @@ describe('useDocumentIO', () => {
     expect(openImage).toHaveBeenNthCalledWith(2, second, 'open', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
   });
 
+  it('opens several photos chosen in the native picker into tabs in picked order, each with its own handle', async () => {
+    const png = (name: string) => new File(['x'], name, { type: 'image/png' });
+    const files = [png('a.png'), new File(['x'], 'notes.txt', { type: 'text/plain' }), png('b.png'), png('c.png')];
+    const handles = files.map((file) => ({ kind: 'file', name: file.name, getFile: () => Promise.resolve(file) }));
+    const showOpenFilePicker = vi.fn().mockResolvedValue(handles);
+    const pendingHandlesRef = { current: new Map<object, { readonly file: File; readonly handle: FileSystemFileHandle }>() };
+    const handleSeen = new Map<string, unknown>();
+    const openImage = vi.fn(async (file: File, _mode: unknown, options?: { recentCaptureToken?: object }) => {
+      handleSeen.set(file.name, options?.recentCaptureToken ? pendingHandlesRef.current.get(options.recentCaptureToken)?.handle : undefined);
+      if (file.name === 'b.png') throw new Error('decode failed');
+    });
+    const showToast = vi.fn();
+    Object.assign(window, { showOpenFilePicker });
+    try {
+      const { result } = renderHook(() => useDocumentIO({
+        activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+        documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+        isOpenable: (file) => file.type === 'image/png', isOpenableName: (name) => name.endsWith('.png'), isPhotoshop: () => false, isProjectArchive: () => false,
+        librarySnapshotIdentityMatches: () => true, openImage, openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef,
+        latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+        remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+        snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+      }));
+
+      await result.current.openFilePicker();
+
+      expect(showOpenFilePicker).toHaveBeenCalledWith(expect.objectContaining({ multiple: true }));
+      expect(openImage.mock.calls.map(([file, mode]) => [file.name, mode])).toEqual([['a.png', 'open'], ['b.png', 'open'], ['c.png', 'open']]);
+      expect(handleSeen).toEqual(new Map([['a.png', handles[0]], ['b.png', handles[2]], ['c.png', handles[3]]]));
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(showToast.mock.lastCall?.[0]).toContain('notes.txt');
+      expect(showToast.mock.lastCall?.[0]).toContain('b.png');
+      expect(showToast.mock.lastCall?.[1]).toBe('error');
+    } finally {
+      Reflect.deleteProperty(window, 'showOpenFilePicker');
+    }
+  });
+
+  it('keeps a single native-picker photo on the single-file open with its handle', async () => {
+    const picked = new File(['x'], 'only.png', { type: 'image/png' });
+    const handle = { kind: 'file', name: picked.name, getFile: () => Promise.resolve(picked) };
+    Object.assign(window, { showOpenFilePicker: vi.fn().mockResolvedValue([handle]) });
+    const pendingHandlesRef = { current: new Map<object, { readonly file: File; readonly handle: FileSystemFileHandle }>() };
+    let seen: unknown;
+    const openImage = vi.fn(async (_file: File, _mode: unknown, options?: { recentCaptureToken?: object }) => {
+      seen = options?.recentCaptureToken ? pendingHandlesRef.current.get(options.recentCaptureToken)?.handle : undefined;
+    });
+    const showToast = vi.fn();
+    try {
+      const { result } = renderHook(() => useDocumentIO({
+        activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+        documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+        isOpenable: (file) => file.type === 'image/png', isOpenableName: (name) => name.endsWith('.png'), isPhotoshop: () => false, isProjectArchive: () => false,
+        librarySnapshotIdentityMatches: () => true, openImage, openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef,
+        latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+        remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+        snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+      }));
+
+      await result.current.openFilePicker();
+
+      expect(openImage).toHaveBeenCalledTimes(1);
+      expect(seen).toBe(handle);
+      expect(showToast).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(window, 'showOpenFilePicker');
+    }
+  });
+
   it('passes each same-basename project its exact handle instead of looking it up by name', async () => {
     const openProject = vi.fn().mockResolvedValue(undefined);
     const pendingHandlesRef = { current: new Map<object, { readonly file: File; readonly handle: FileSystemFileHandle }>() };
