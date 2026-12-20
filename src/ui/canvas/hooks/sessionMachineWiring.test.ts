@@ -382,14 +382,14 @@ describe('raster session-machine behavior wiring', () => {
       'strokePendingDirtyRect(session.stroke)',
       'clearPendingStrokeBounds([session.stroke])',
       'const scoped = cloneFramePixels(session, rect)',
-      'ports.applyImageRegion(target, session.backupId, rect, scoped, opacity)',
+      'ports.applyImageRegion(target, session.backupId, rect, scoped, opacity, false, 'srgb')',
       'session.outputPixels = scoped',
       'session.hasVisiblePaint =',
       'return;',
       'healPixelsFromStroke(',
       'clonePixelsFromStroke(',
       'ports.restoreTarget(target, session.backupId)',
-      'ports.applyImage(target, session.outputPixels, opacity)',
+      'ports.applyImage(target, session.outputPixels, opacity, false, 'srgb')',
     ]);
 
     // The reused buffer is grown and never shrunk, is handed over as a view of
