@@ -413,8 +413,9 @@ describe('brush changed-since-flush uploads', () => {
 it.each([false, true])('full-layer smudge records history only when native pixels change (changed: %s)', (changed) => {
   const bridge = bridgeRecorder();
   const source = createBlankDocument(96, 96, 'Smudge');
-  const pixels = new Uint8Array(96 * 96 * 4).fill(128);
-  for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+  // A horizontal ramp, so the drag really moves colour (smudging flat colour writes nothing).
+  const pixels = new Uint8Array(96 * 96 * 4);
+  for (let i = 0; i < pixels.length; i += 4) pixels.fill((i / 4) % 96 * 2, i, i + 3).fill(255, i + 3, i + 4);
   const captureDrawableTiles = vi.fn((_layerId: string, _kind: string, id: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] => rects.map(rect => ({
     ...rect, glY: 96 - rect.y - rect.height, role: 'resource-color', storage: 'rgba16f-float32',
     data: new Float32Array(rect.width * rect.height * 4).fill(changed && id === source.layers[0]!.id ? 0.3 : 0.25),
