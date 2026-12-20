@@ -159,7 +159,9 @@ export function mergeHeroSpec(derived: PresentationSpec, explicit: unknown): Pre
 export async function readHeroSpec(path: string) {
   const source = await batchInput(path);
   const bytes = await batchRead(source, 128 * 1024 ** 2);
-  const decoded = await decodeSourceSrgbOrRaw(bytes);
+  // A decoder that fails to start is reported like a refused photo, so the usage-error exit stays the same.
+  const decoded = await decodeSourceSrgbOrRaw(bytes)
+    .catch((error: unknown) => ({ ok: false as const, reason: error instanceof Error ? error.message : String(error) }));
   if (!decoded.ok) throw new CatalogueUsageError('Hero photo: ' + decoded.reason);
   return { ...measureHeroSpec(decoded.source), source, sourceSha256: hash(bytes) };
 }
