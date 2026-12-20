@@ -2,6 +2,8 @@ import { lstat, readdir } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
+import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
+import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { fileHeaderLongEdge, folderCanvasEdge, headerLongEdge, skippedEntries } from './auditSet';
@@ -9,7 +11,9 @@ import { folderOf, isCatalogueSourceFileName, NO_ORIGINALS, scanCatalogueFolder,
 import { canonical, hash } from './identity';
 import type { Options } from './args';
 import type { ImageRow } from './report';
+import { assertNewBrandMarkSavePath, readBrandMarkFile } from './methodBrandMarkFile';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
+import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
@@ -29,6 +33,12 @@ export interface ReleaseOptions {
   recursive?: boolean;
   /** `--no-smaller`: hold a photo too small for the frame instead of releasing it on a smaller frame. */
   noSmaller?: boolean;
+  /** `--brand-marks`: a saved brand-mark set file for folders too small to learn shared marks on their own. */
+  brandMarks?: string;
+  /** `--save-brand-marks`: save marks learned by Method from this flat folder to a new file. */
+  saveBrandMarks?: string;
+  /** `--baseline`: align product ground lines at this fraction of output height (0 < fraction <= 1). */
+  baseline?: number;
 }
 
 /**
@@ -155,11 +165,17 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
       continue;
     }
     const value = args[++i];
-    if (!['--in', '--out', '--look', '--concurrency', '--jobs', '--spend-cap', '--paid-outline-max'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
+    if (!['--in', '--out', '--look', '--concurrency', '--jobs', '--spend-cap', '--paid-outline-max', '--brand-marks', '--save-brand-marks', '--baseline'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
       throw new Error('Unknown, repeated or missing argument: ' + key);
     }
     if (key === '--concurrency' || key === '--jobs' || key === '--paid-outline-max') {
       if (!/^[1-9]\d{0,2}$/u.test(value)) throw new Error(key + ' must be a positive integer.');
+      values.set(key, value);
+    } else if (key === '--baseline') {
+      const parsed = Number(value);
+      if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/u.test(value) || !validBaselineFraction(parsed)) {
+        throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
+      }
       values.set(key, value);
     } else values.set(key, key === '--spend-cap' ? value : refuseHeldOutPath(resolve(value)));
   }
@@ -167,12 +183,17 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
   if ((values.has('--spend-cap') || values.has('--paid-outline-max')) && !values.has('--paid-outline')) throw new Error('--spend-cap and --paid-outline-max are only for --paid-outline.');
   // Each folder keeps its own spend ledger, so one cap could not bound a recursive run.
   if (values.has('--paid-outline') && values.has('--recursive')) throw new Error('--paid-outline cannot be combined with --recursive; release each folder on its own.');
+  if (values.has('--brand-marks') && values.has('--save-brand-marks')) throw new Error('--save-brand-marks saves marks learned from this run and cannot be combined with --brand-marks.');
+  if (values.has('--save-brand-marks') && values.has('--recursive')) throw new Error('--save-brand-marks cannot be combined with --recursive; save marks from one flat folder, then pass --brand-marks FILE with --recursive.');
   return { input: values.get('--in')!, out: values.get('--out')!, ...(values.has('--look') ? { look: values.get('--look')! } : {}),
     ...(values.has('--concurrency') ? { concurrency: Number(values.get('--concurrency')) } : {}),
     ...(values.has('--jobs') ? { jobs: Number(values.get('--jobs')) } : {}), ...(values.has('--dry-run') ? { dryRun: true } : {}),
     ...(values.has('--paid-outline') ? { paidOutlineCapMicros: paidOutlineSpendCap(values.get('--spend-cap')) } : {}),
     ...(values.has('--paid-outline-max') ? { paidOutlineMaxPhotos: Number(values.get('--paid-outline-max')) } : {}),
-    ...(values.has('--recursive') ? { recursive: true } : {}), ...(values.has('--no-smaller') ? { noSmaller: true } : {}) };
+    ...(values.has('--recursive') ? { recursive: true } : {}), ...(values.has('--no-smaller') ? { noSmaller: true } : {}),
+    ...(values.has('--brand-marks') ? { brandMarks: values.get('--brand-marks')! } : {}),
+    ...(values.has('--save-brand-marks') ? { saveBrandMarks: values.get('--save-brand-marks')! } : {}),
+    ...(values.has('--baseline') ? { baseline: Number(values.get('--baseline')) } : {}) };
 }
 
 function sourceName(source: string): string {
@@ -411,6 +432,16 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   const input = await batchInput(requestedInput);
   const out = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.out))));
   if (inside(input, out) || inside(out, input)) throw new Error('Input and output must be separate.');
+  if (options.brandMarks !== undefined && options.saveBrandMarks !== undefined) {
+    throw new Error('--save-brand-marks saves marks learned from this run and cannot be combined with --brand-marks.');
+  }
+  if (options.baseline !== undefined && !validBaselineFraction(options.baseline)) {
+    throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
+  }
+  const brandMarksPath = options.brandMarks !== undefined ? refuseHeldOutPath(resolve(options.brandMarks)) : undefined;
+  const importedMarks = brandMarksPath !== undefined ? await readBrandMarkFile(brandMarksPath) : undefined;
+  const saveBrandMarksPath = options.saveBrandMarks !== undefined
+    ? await assertNewBrandMarkSavePath(refuseHeldOutPath(resolve(options.saveBrandMarks)), [input, out]) : undefined;
   const edges: (number | null)[] = [];
   const sources = await inventory(input, edges);
   const skipped = tree ? [...tree.skipped] : await skippedEntries(input);
@@ -418,7 +449,13 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   const raw: unknown = options.look ? JSON.parse((await batchRead(options.look, 4 * 1024 ** 2)).toString('utf8'))
     : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: edge, height: edge },
       background: '#ffffff', margin: 0.075, shadow: 'keep', maxEnlargement: RELEASE_MAX_ENLARGEMENT, logos: { policy: 'remove' } })).definition;
-  const invocation = await resolveLocalMethodInvocation(raw);
+  const invocation = await resolveLocalMethodInvocation(raw).catch(error => {
+    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
+    throw error;
+  });
+  if (invocation.method.artifact.logos?.policy === 'replace') {
+    throw new Error('The release Look must use logos: remove (Prepare cannot stamp a replacement logo). To run a replace-logo Look, use `npm run method -- run --method LOOK --in DIR --out DIR`.');
+  }
   if (invocation.method.artifact.logos?.policy !== 'remove') throw new Error('The release Look must use logos: remove.');
   const target = invocation.method.artifact.targetProfile;
   const frame = invocation.method.artifact.helpers.find(helper => helper.op === 'frame-subject');
@@ -426,18 +463,25 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   const margin = typeof frame.margin === 'number' ? frame.margin : invocation.parameters[frame.margin.parameter];
   const spec = parseSpec({ version: 1, background: target.background, shadow: target.shadow === 'add' ? 'rebuild' : target.shadow === 'remove' ? 'none' : 'keep',
     sizes: [{ name: 'square', width: target.width, height: target.height }], format: 'jpeg', quality: 95,
-    framing: { rule: 'centre', margin }, mark: null, filename: '{listingId}-{n}.{ext}',
+    framing: { rule: 'centre', margin,
+      ...(options.baseline !== undefined ? { baseline: { fraction: options.baseline, role: 'product', view: 'catalogue' } } : {}) },
+    mark: null, filename: '{listingId}-{n}.{ext}',
     blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' } });
-  const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path: source }] })) };
+  const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`,
+    images: [{ path: source, ...(options.baseline !== undefined ? { role: 'product', view: 'catalogue' } : {}) }] })) };
   // Worker numbers are deliberately not part of the binding: a resumed run may use different ones.
   const binding = { schema: 'catalogue-release-run-v1', input, sources, method: invocation.method, spec, listings,
-    ...(options.noSmaller ? {} : { allowSmaller: true as const }) };
+    ...(options.noSmaller ? {} : { allowSmaller: true as const }),
+    ...(importedMarks ? { brandMarksDigest: importedMarks.digest } : {}),
+    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}) };
   const existed = await lstat(out).catch(error => { if (!missing(error)) throw error; });
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
   const ownEntry = (name: string) => name !== '.batch-locks' && !tree?.nested.includes(name);
   return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed), ownEntry,
+    brandMarksPath, importedMarks, saveBrandMarksPath,
     frame: { width: target.width, height: target.height },
-    look: { background: target.background, margin, shadow: target.shadow, allowSmaller: !options.noSmaller } };
+    look: { background: target.background, margin, shadow: target.shadow, allowSmaller: !options.noSmaller,
+      ...(options.baseline !== undefined ? { baseline: options.baseline } : {}) } };
 }
 
 function formatChangedSources(label: string, names: readonly string[]): string {
@@ -454,6 +498,8 @@ function assertSameRelease(
     readonly method: unknown;
     readonly spec: unknown;
     readonly allowSmaller?: boolean;
+    readonly brandMarksDigest?: string;
+    readonly baseline?: number;
   },
 ): void {
   if (canonical(saved) === canonical(binding)) return;
@@ -486,9 +532,18 @@ function assertSameRelease(
   } else {
     reasons.push('sources changed');
   }
-  if (canonical(savedRecord.method) !== canonical(binding.method) || canonical(savedRecord.spec) !== canonical(binding.spec)) {
+  const specWithoutBaseline = (value: unknown) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const record = value as Record<string, unknown>;
+    if (!record.framing || typeof record.framing !== 'object' || Array.isArray(record.framing)) return value;
+    const { baseline: _baseline, ...framing } = record.framing as Record<string, unknown>;
+    return { ...record, framing };
+  };
+  if (canonical(savedRecord.method) !== canonical(binding.method) || canonical(specWithoutBaseline(savedRecord.spec)) !== canonical(specWithoutBaseline(binding.spec))) {
     reasons.push('Look or settings changed');
   }
+  if (savedRecord.brandMarksDigest !== binding.brandMarksDigest) reasons.push('--brand-marks changed');
+  if (savedRecord.baseline !== binding.baseline) reasons.push('--baseline changed');
   if (savedSmaller !== (binding.allowSmaller === true)) reasons.push('smaller-frame setting changed');
   throw new Error(reasons.length
     ? `Release sources or Look changed (${reasons.join('; ')}); use a fresh --out.`
@@ -520,6 +575,7 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
     frame: run.frame, look: run.look, sourceBytes: bytes, resumesExistingRun: resumes,
     stages: paid ? ['prepare', 'method', 'paid-outline', 'method'] : ['prepare', 'method'],
     ...(await folderWorkers(options, run.input, run.sources)), report: join(run.out, 'report.json'),
+    ...(run.importedMarks ? { brandMarks: { source: run.importedMarks.source, digest: run.importedMarks.digest, templates: run.importedMarks.markSet.templates.length } } : {}),
     ...(paid ? { paidOutline: { spendCapMicros: options.paidOutlineCapMicros, sends: 'held photos with no on-device outline, one 1K copy each' } } : {}) };
 }
 
@@ -531,8 +587,10 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
 }
 
 async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
-  const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry, frame } = await resolveRelease(options, tree);
+  const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry, frame, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
   const smaller = options.noSmaller ? {} : { allowSmaller: true };
+  const brandMarksOption = brandMarksPath ? { brandMarks: brandMarksPath } : {};
+  const baselineOption = options.baseline !== undefined ? { baseline: options.baseline } : {};
   const workers = await folderWorkers(options, input, sources, ports.machine);
   if (!existed) await directory(out);
   const unlock = await batchLock(out);
@@ -564,7 +622,11 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       prepared = candidate;
       await atomic(out, 'prepare-held-sources.json', held);
       if (held.length) method = await ports.method({ method: invocation.method, input, out: join(out, 'method'),
-        sources: held, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller });
+        sources: held, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs,
+        ...smaller, ...brandMarksOption, ...baselineOption, ...(saveBrandMarksPath ? { saveBrandMarks: saveBrandMarksPath } : {}) });
+      else if (saveBrandMarksPath) {
+        console.error('--save-brand-marks: Prepare released every photo, so Method did not run and no brand-mark file was written.');
+      }
       if (options.paidOutlineCapMicros !== undefined) {
         if (!ports.outline) throw new Error('Paid outline is not available.');
         const paid = await ports.outline({ input, out, rows: method, capMicros: options.paidOutlineCapMicros,
@@ -574,7 +636,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
         // journal (and every output it already wrote) is left exactly as it was.
         if (paid.admittedSources.length) outline = { summary: paid.summary, rows: await ports.method({ method: invocation.method, input,
           out: join(out, 'outline', 'method'), sources: [...paid.admittedSources], witnessSources: sources.map(({ source }) => source),
-          catalogueRelease: true, resume: true, jobs: workers.jobs, mattes: paid.mattes, ...smaller }) };
+          catalogueRelease: true, resume: true, jobs: workers.jobs, mattes: paid.mattes, ...smaller, ...brandMarksOption, ...baselineOption }) };
       }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
@@ -608,6 +670,9 @@ export type ReleaseTreeReport = ReturnType<typeof combineReleaseTree>;
  * are listed once, by path relative to `in`, including those in folders with no readable originals.
  */
 async function releaseTree(options: ReleaseOptions) {
+  if (options.saveBrandMarks !== undefined) {
+    throw new Error('--save-brand-marks cannot be combined with --recursive; save marks from one flat folder, then pass --brand-marks FILE with --recursive.');
+  }
   const requested = refuseHeldOutPath(resolve(options.input));
   if (/(^|\/)fixtures(\/|$)/u.test(requested)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
   const input = await batchInput(requested);
@@ -659,6 +724,7 @@ async function planReleaseTree(options: ReleaseOptions) {
     // Each folder is sized on its own originals; the tree's numbers are the most any one folder runs.
     concurrency: Math.max(...plans.map(({ plan }) => plan.concurrency)), jobs: Math.max(...plans.map(({ plan }) => plan.jobs)),
     report: join(tree.out, RELEASE_TREE_REPORT),
+    ...(firstPlan.brandMarks ? { brandMarks: firstPlan.brandMarks } : {}),
     folders: plans.map(({ folder, plan }) => ({ folder: folder.folder || '.', count: plan.count, resumesExistingRun: plan.resumesExistingRun, report: plan.report,
       concurrency: plan.concurrency, jobs: plan.jobs })) };
 }

@@ -1,9 +1,11 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { join, resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { writeSyntheticDng } from '@/lib/image/rawDng.testFixture';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import * as decodeModule from '../marketplaceBatch/decode';
 import type { MethodRunRow } from './methodRun';
 import { methodContactSheet, writeMethodProofSheet } from './proofSheet';
 import { methodExceptionReport } from './report';
@@ -124,6 +126,110 @@ describe('writeMethodProofSheet', () => {
       });
       const jpgBytes = await readFile(jpgOut);
       expect(Array.from(jpgBytes.subarray(0, 2))).toEqual([0xff, 0xd8]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('decodes WebP and DNG before-sources into proof-sheet pixels and closes fallback browser decoder once', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'proof-sheet-decode-parity-'));
+    try {
+      const input = join(root, 'in');
+      const missingInput = join(root, 'missing-in');
+      const out = join(root, 'out');
+      await mkdir(input);
+      await mkdir(missingInput);
+      await mkdir(out);
+
+      const webpBytes = await readFile(resolve('native/colour-wasm/testdata/webp-lossy.webp'));
+      const dngBytes = writeSyntheticDng({
+        patches: [[200, 60, 40], [60, 160, 80], [50, 80, 190], [128, 128, 128]],
+        columns: 2,
+        patchSize: 16,
+      }).bytes;
+      await writeFile(join(input, 'shot.webp'), webpBytes);
+      await writeFile(join(input, 'raw.dng'), dngBytes);
+      await writeFile(join(out, '0001-shot.webp-result.png'), makePng(100, 100, [255, 255, 255]));
+      await writeFile(join(out, '0002-raw.dng-result.png'), makePng(100, 100, [255, 255, 255]));
+
+      const rows: MethodRunRow[] = [
+        {
+          source: 'shot.webp',
+          sourceSha256: '0'.repeat(64),
+          originalUnchanged: true,
+          status: 'written',
+          failures: [],
+          outputs: [{ path: '0001-shot.webp-result.png', sha256: '1'.repeat(64), verified: true }],
+        },
+        {
+          source: 'raw.dng',
+          sourceSha256: '0'.repeat(64),
+          originalUnchanged: true,
+          status: 'written',
+          failures: [],
+          outputs: [{ path: '0002-raw.dng-result.png', sha256: '1'.repeat(64), verified: true }],
+        },
+      ];
+      const version = await handBuiltMethodVersion({
+        ...HAND_BUILT_DEFAULTS,
+        name: 'Shop Look',
+        request: 'White square',
+        size: { width: 600, height: 600 },
+      });
+      const fixedDate = new Date('2026-11-18T12:00:00Z');
+      const withDecoded = join(out, 'decoded.png');
+      const withoutDecoded = join(out, 'blank.png');
+
+      await writeMethodProofSheet({
+        method: version,
+        input,
+        out,
+        file: withDecoded,
+        projectName: 'parity',
+        rows,
+        date: fixedDate,
+      });
+      await writeMethodProofSheet({
+        method: version,
+        input: missingInput,
+        out,
+        file: withoutDecoded,
+        projectName: 'parity',
+        rows,
+        date: fixedDate,
+      });
+
+      const decodedSheet = await readFile(withDecoded);
+      const blankSheet = await readFile(withoutDecoded);
+      // Rendered WebP and DNG before thumbnails must differ from the missing-source blank frame.
+      expect(decodedSheet.equals(blankSheet)).toBe(false);
+
+      const close = vi.fn(async () => {});
+      const decodeToSrgb = vi.fn(async (): Promise<decodeModule.DecodeResult> => ({
+        ok: true,
+        source: { format: 'webp', width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(180), orientation: 1, alphaInput: false },
+      }));
+      const startSpy = vi.spyOn(decodeModule, 'startBrowserColorDecoder').mockResolvedValue({ decodeToSrgb, close });
+      const previous = process.env.GIMPSHOP_COLOUR_DECODER;
+      process.env.GIMPSHOP_COLOUR_DECODER = 'legacy';
+      try {
+        await writeMethodProofSheet({
+          method: version,
+          input,
+          out,
+          file: join(out, 'legacy.png'),
+          projectName: 'parity',
+          rows: [rows[0]!],
+          date: fixedDate,
+        });
+        expect(startSpy).toHaveBeenCalledTimes(1);
+        expect(decodeToSrgb).toHaveBeenCalledTimes(1);
+        expect(close).toHaveBeenCalledTimes(1);
+      } finally {
+        if (previous === undefined) delete process.env.GIMPSHOP_COLOUR_DECODER;
+        else process.env.GIMPSHOP_COLOUR_DECODER = previous;
+        startSpy.mockRestore();
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -7,6 +7,7 @@ import { isRecord } from '@/lib/guards';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { distinctToneCaptures, mixedToneGroups, subjectToneGroup, TONE_KEPT_FOLDER_UNVERIFIED, toneReferenceCounts } from '@/lib/marketplace/toneMatch';
 import { decodeSource, startBrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
+import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { CONSISTENCY_MARK_POLICY, detectConsistencyMarks, isConsistencyMarkReason, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMarkEvidence } from './consistencyMarks';
 import { CONSISTENCY_CLEAN_SOURCE_SUFFIX, CONSISTENCY_ENLARGEMENT_MAX, consistencyBackdropTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
@@ -36,8 +37,23 @@ const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('h
 const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)); };
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 const escapeHtml = (value: unknown) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+export type ConsistencyInputFormats = 'png-jpeg' | 'webp' | 'all';
+export interface ConsistencySkippedFile {
+  readonly path: string;
+  readonly reason: 'unsupported-format' | 'not-an-image';
+}
+export interface ConsistencyScan {
+  readonly files: { path: string; product: string }[];
+  readonly skipped: ConsistencySkippedFile[];
+}
+const CONSISTENCY_PHOTO_LIKE = /\.(png|jpe?g|jpe|webp|gif|bmp|avif|tiff?|heic|heif|hif|jxl|dng|raw|cr2|cr3|crw|nef|nrw|arw|srf|sr2|orf|rw2|raf|pef|srw|3fr|iiq|erf|kdc|mrw|x3f|psd)$/iu;
+function matchesInputFormats(name: string, formats: ConsistencyInputFormats): boolean {
+  if (formats === 'all') return isCatalogueSourceFileName(name);
+  if (formats === 'webp') return /\.(png|jpe?g|webp)$/iu.test(extname(name));
+  return /\.(png|jpe?g)$/iu.test(extname(name));
+}
 interface SourceRow { path: string; product: string; comparableView?: string | null; comparableViewApproval?: ComparableViewApproval; sha256: string; captureIdentity?: string; measurement: Measurement | null; error: string | null; preview: string | null; anchorEvidence?: ToneAnchorEvidence; anchorAdjustment?: AnchorToneAdjustment }
-interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; hero?: HeroSpecReport; spec?: PresentationSpec; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; comparableViewsSchema?: typeof COMPARABLE_VIEW_SCHEMA; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
+interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; inputFormats?: 'webp' | 'all'; hero?: HeroSpecReport; spec?: PresentationSpec; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; comparableViewsSchema?: typeof COMPARABLE_VIEW_SCHEMA; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
 interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 interface Work { markSet?: BrandMarkSet; markLearning?: { policy: string; decoded: number; identity: string | null }; source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; spec?: PresentationSpec; measureCapture?: true; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
 type Correction = ReturnType<typeof correct>;
@@ -106,8 +122,13 @@ export async function worker(work: Work): Promise<WorkerResult> {
   }
   return { files, result: { ...(marks ? { marks } : {}), sha256, ...(work.measureCapture ? { captureIdentity: decodedToneCaptureIdentity(source) } : {}), measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 } };
 }
-async function sources(root: string, scope?: ToneScope): Promise<{ path: string; product: string }[]> {
-  const result: { path: string; product: string }[] = [];
+export async function scanConsistencySources(
+  root: string,
+  scope?: ToneScope,
+  inputFormats: ConsistencyInputFormats = 'png-jpeg',
+): Promise<ConsistencyScan> {
+  const files: { path: string; product: string }[] = [];
+  const skipped: ConsistencySkippedFile[] = [];
   async function walk(directory: string) {
     const entries = (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const entry of entries) {
@@ -115,18 +136,39 @@ async function sources(root: string, scope?: ToneScope): Promise<{ path: string;
       if (entry.isSymbolicLink()) throw new Error('Input symlinks are refused: ' + entry.name);
       const path = refuseHeldOutPath(join(directory, entry.name));
       if (entry.isDirectory()) await walk(path);
-      else if (entry.isFile() && /\.(png|jpe?g)$/iu.test(extname(path))) {
-        const rel = relative(root, path), parent = relative(root, dirname(path));
-        const product = scope === 'product-groups'
-          ? productToneGroup(rel.split(sep).join('/')) ?? 'photo:' + rel
-          : scope === 'whole-set' ? 'whole-set' : parent || 'root';
-        result.push({ path: rel, product });
+      else if (entry.isFile()) {
+        const rel = relative(root, path);
+        if (matchesInputFormats(entry.name, inputFormats)) {
+          const parent = relative(root, dirname(path));
+          const product = scope === 'product-groups'
+            ? productToneGroup(rel.split(sep).join('/')) ?? 'photo:' + rel
+            : scope === 'whole-set' ? 'whole-set' : parent || 'root';
+          files.push({ path: rel, product });
+        } else {
+          skipped.push({ path: rel, reason: CONSISTENCY_PHOTO_LIKE.test(entry.name) ? 'unsupported-format' : 'not-an-image' });
+        }
       }
     }
   }
   await walk(root);
-  if (!result.length) throw new Error('No PNG/JPEG files found; group images in one directory per product');
-  return result;
+  return { files, skipped };
+}
+
+async function sources(
+  root: string,
+  scope?: ToneScope,
+  inputFormats: ConsistencyInputFormats = 'png-jpeg',
+): Promise<{ path: string; product: string }[]> {
+  const { files } = await scanConsistencySources(root, scope, inputFormats);
+  if (!files.length) {
+    const message = inputFormats === 'all'
+      ? 'No supported image files found (PNG, JPEG, WebP, HEIC, or DNG); group images in one directory per product'
+      : inputFormats === 'webp'
+        ? 'No PNG/JPEG/WebP files found; group images in one directory per product'
+        : 'No PNG/JPEG files found; group images in one directory per product';
+    throw new Error(message);
+  }
+  return files;
 }
 async function journalWork(journal: BatchJournal<WorkResult>, worker: PersistentPhotoWorker<Work, WorkerResult>, key: string, stage: string, work: Work) {
   const config = batchDigest({
@@ -295,12 +337,52 @@ function targetOptionsForProduct(product: string, scope?: ToneScope) {
     : undefined;
 }
 
-export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups', hardware = false, resume = false, comparableViewsPath?: string,
-  presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport }, concurrency = defaultConcurrency) {
+export async function dryRunReportCatalogue(
+  inputPath: string,
+  outPath: string,
+  policy: ConsistencyPolicy,
+  toneScope: ToneScope = 'product-groups',
+  hardware = false,
+  comparableViewsPath?: string,
+  presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport },
+  inputFormats: ConsistencyInputFormats = 'png-jpeg',
+) {
   validatePolicy(policy, !!presentation);
   if (hardware && toneScope === 'whole-set') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   if (comparableViewsPath && toneScope === 'whole-set') throw new Error('Comparable views cannot be combined with whole-set tone');
-  const input = await batchInput(inputPath), files = await sources(input, toneScope);
+  const input = await batchInput(inputPath);
+  const { files, skipped } = await scanConsistencySources(input, toneScope, inputFormats);
+  if (comparableViewsPath && files.length) {
+    await readComparableViews(comparableViewsPath,
+      files.map(file => ({ path: file.path.split(sep).join('/'), productGroup: file.product })));
+  }
+  const out = await batchOutputRoot(outPath, input);
+  if (presentation && inside(out, presentation.source)) throw new Error('Output must be separate from the hero');
+  return {
+    dryRun: true as const,
+    mode: 'report' as const,
+    input,
+    out,
+    formats: inputFormats,
+    images: files.length,
+    sets: new Set(files.map(file => file.product)).size,
+    files,
+    skippedCount: skipped.length,
+    skippedByReason: {
+      'unsupported-format': skipped.filter(item => item.reason === 'unsupported-format').length,
+      'not-an-image': skipped.filter(item => item.reason === 'not-an-image').length,
+    },
+    skipped,
+  };
+}
+
+export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups', hardware = false, resume = false, comparableViewsPath?: string,
+  presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport }, concurrency = defaultConcurrency,
+  inputFormats: ConsistencyInputFormats = 'png-jpeg') {
+  validatePolicy(policy, !!presentation);
+  if (hardware && toneScope === 'whole-set') throw new Error('Hardware anchors cannot be combined with whole-set tone');
+  if (comparableViewsPath && toneScope === 'whole-set') throw new Error('Comparable views cannot be combined with whole-set tone');
+  const input = await batchInput(inputPath), files = await sources(input, toneScope, inputFormats);
   const viewFile = comparableViewsPath ? await readComparableViews(comparableViewsPath,
     files.map(file => ({ path: file.path.split(sep).join('/'), productGroup: file.product }))) : null;
   const views = viewFile?.labels;
@@ -358,6 +440,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       const toneReferences = anchors?.toneReferences ?? toneReferenceCounts(captures, comparable);
       const bindCaptures = (hardware || views) && toneReferences.captureCount < toneReferences.rowCount;
       const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget,
+        ...(inputFormats !== 'png-jpeg' ? { inputFormats } : {}),
         ...(presentation ? { spec: presentation.spec, hero: presentation.evidence } : {}),
         ...(viewFile?.schema ? { comparableViewsSchema: viewFile.schema } : {}),
         localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {},
@@ -401,6 +484,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
 function parseReport(value: unknown): Report {
   if (!isRecord(value) || value.schema !== SCHEMA || typeof value.input !== 'string' || !isRecord(value.policy) || !Array.isArray(value.rows) || !isRecord(value.sets)) throw new Error('Invalid consistency report');
   if (value.toneScope !== undefined && value.toneScope !== 'product-groups' && value.toneScope !== 'whole-set') throw new Error('Invalid tone scope');
+  if (value.inputFormats !== undefined && value.inputFormats !== 'webp' && value.inputFormats !== 'all') throw new Error('Invalid input formats');
   if (value.comparableViewsSchema !== undefined && (value.comparableViewsSchema !== COMPARABLE_VIEW_SCHEMA || value.toneScope !== 'product-groups')) {
     throw new Error('Invalid comparable views schema');
   }
@@ -471,10 +555,50 @@ export async function learnConsistencyMarks(rows: readonly Pick<SourceRow, 'path
   }
 }
 
+export async function dryRunFixCatalogue(reportPath: string, outPath: string) {
+  const resolvedReport = await batchInput(reportPath);
+  const reportBytes = await batchRead(reportPath);
+  const report = parseReport(JSON.parse(reportBytes.toString('utf8')));
+  const input = await batchInput(report.input);
+  const inputFormats: ConsistencyInputFormats = report.inputFormats ?? 'png-jpeg';
+  const { files, skipped } = await scanConsistencySources(input, report.toneScope, inputFormats);
+  const available = new Map(files.map(file => [file.path, file.product]));
+  if (new Set(report.rows.map(row => row.path)).size !== report.rows.length) throw new Error('Duplicate report source');
+  const stale = new Set<string>();
+  for (const row of report.rows) {
+    const path = join(input, row.path);
+    const resolved = await batchInput(path).catch(error => { if (!row.comparableViewApproval) throw error; return null; });
+    if (resolved && !inside(input, resolved)) throw new Error('Source changed or escaped input: ' + row.path);
+    const current = available.get(row.path) === row.product && resolved ? await batchRead(path).then(hash, () => null) : null;
+    if (current === row.sha256) continue;
+    if (!row.comparableViewApproval) throw new Error('Source changed or escaped input: ' + row.path);
+    stale.add(row.path);
+  }
+  const out = await batchOutputRoot(outPath, input);
+  if (inside(out, resolvedReport)) throw new Error('Output must be separate from the report');
+  return {
+    dryRun: true as const,
+    mode: 'fix' as const,
+    report: resolvedReport,
+    input,
+    out,
+    formats: inputFormats,
+    images: report.rows.length,
+    staleCount: stale.size,
+    files: report.rows.map(row => ({ path: row.path, product: row.product, stale: stale.has(row.path) })),
+    skippedCount: skipped.length,
+    skippedByReason: {
+      'unsupported-format': skipped.filter(item => item.reason === 'unsupported-format').length,
+      'not-an-image': skipped.filter(item => item.reason === 'not-an-image').length,
+    },
+    skipped,
+  };
+}
+
 export async function fixCatalogue(reportPath: string, outPath: string, resume = false, concurrency = defaultConcurrency) {
   const reportBytes = await batchRead(reportPath);
   const report = parseReport(JSON.parse(reportBytes.toString('utf8'))), input = await batchInput(report.input);
-  const available = new Map((await sources(input, report.toneScope)).map(file => [file.path, file.product]));
+  const available = new Map((await sources(input, report.toneScope, report.inputFormats ?? 'png-jpeg')).map(file => [file.path, file.product]));
   if (new Set(report.rows.map(row => row.path)).size !== report.rows.length) throw new Error('Duplicate report source');
   const stale = new Set<string>();
   // Keep the report bound to its measured bytes, dropping stale approvals before deriving new cohort targets.

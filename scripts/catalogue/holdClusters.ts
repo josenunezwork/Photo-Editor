@@ -87,6 +87,41 @@ export function holdClusters(input: unknown): HoldClusters {
     clusters: [...clusters.values()].sort((a, b) => b.count - a.count || byKey(a.groups, b.groups)) };
 }
 
+/**
+ * Aggregates hold clusters across the folder reports of a recursive release (`catalogue-release-tree-v1`), prefixing
+ * each photo with its folder (`.` stays unprefixed, matching `combineReleaseTree`).
+ */
+export function holdClustersForTree(
+  entries: readonly { folder: string; report: unknown }[],
+  treeComplete = true,
+): HoldClusters {
+  const clusters = new Map<string, HoldCluster>();
+  let complete = treeComplete;
+  let count = 0;
+  let held = 0;
+  for (const entry of entries) {
+    const prefix = entry.folder && entry.folder !== '.' ? entry.folder.replace(/\/+$/u, '') + '/' : '';
+    const sub = holdClusters(entry.report);
+    if (!sub.complete) complete = false;
+    count += sub.count;
+    held += sub.held;
+    for (const item of sub.clusters) {
+      const key = JSON.stringify(item.groups);
+      const cluster = clusters.get(key) ?? { groups: [...item.groups], count: 0, photos: [] };
+      cluster.count += item.count;
+      for (const photo of item.photos) cluster.photos.push(prefix + photo);
+      clusters.set(key, cluster);
+    }
+  }
+  return {
+    schema: 'catalogue-hold-clusters-v1',
+    complete,
+    count,
+    held,
+    clusters: [...clusters.values()].sort((a, b) => b.count - a.count || byKey(a.groups, b.groups)),
+  };
+}
+
 /** The terminal lines: one per cluster, largest first. */
 export function holdClustersText(result: HoldClusters): string {
   const head = `held ${result.held} of ${result.count} photos` + (result.held ? ', each counted once by the last stage that held it:' : '.');

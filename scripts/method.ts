@@ -11,11 +11,12 @@ import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 
 const usage = [
   'npm --silent run method -- create --file FILE.look.json --name NAME --size WIDTHxHEIGHT [options]',
+  'npm --silent run method -- upgrade --in OLD.look.json --out NEW.look.json',
   'npm --silent run method -- margin-marks --in DIR --out FILE.json --contact-sheet FILE.html [--approve-ids ID,ID] [--brand-marks FILE]',
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
   'npm --silent run method -- package --in DIR (--out RUN_DIR | --runs FILE) --file CATALOGUE.zip --sku-map FILE [--require-target-size WIDTHxHEIGHT]',
   'npm --silent run method -- review-project --in DIR (--out RUN_DIR | --runs FILE) --file PROJECT.gimpshoproj --name NAME',
-  'npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive]',
+  'npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive] [--write-look FILE.look.json]',
   'npm --silent run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]',
   '',
   'Apply a saved .look.json locally to PNG, JPEG, WebP, HEIC/HEIF and DNG files in nested folders. No photos are uploaded.',
@@ -28,6 +29,7 @@ const usage = [
   '  --max-enlargement N   Maximum product scale (1–1.5, default 1.25).',
   '  --when-too-small needs-check|keep-size  Hold or keep native product scale if the Look would enlarge it too much.',
   '  --keep-size-min-fill FRACTION  Minimum share of the margin-allotted span (0.1–1, 0.9 for a new keep-size Look).',
+  '  --anchor-clipped      Anchor a product cut off by the photo edge flush against that edge (transparent background).',
   '  --leave-out-margin-marks FILE  Use only marks approved with method margin-marks.',
   '  --replace-logo PNG    Replace learned marks with a still sRGB PNG (at most 1024 px per edge).',
   '  --remove-logo         Remove learned marks without adding a replacement.',
@@ -204,7 +206,7 @@ async function main() {
       '--file', '--name', '--size', '--margin', '--background', '--shadow', '--max-enlargement',
       '--reference-photo', '--when-too-small', '--keep-size-min-fill', '--leave-out-margin-marks',
       '--replace-logo', '--logo-corner', '--logo-width', '--logo-inset', '--logo-placement',
-    ], ['--remove-logo']);
+    ], ['--remove-logo', '--anchor-clipped']);
     const { createMethodFile } = await import('./catalogue/methodCreate');
     const result = await createMethodFile({
       file: requiredFlag(flags, '--file'),
@@ -218,6 +220,7 @@ async function main() {
       maxEnlargement: flags.get('--max-enlargement'),
       whenTooSmall: flags.get('--when-too-small'),
       keepSizeMinFill: flags.get('--keep-size-min-fill'),
+      ...(flags.has('--anchor-clipped') ? { anchorClipped: true } : {}),
       replacement: flags.get('--replace-logo'),
       removeLogo: flags.has('--remove-logo'),
       logoCorner: flags.get('--logo-corner'),
@@ -234,6 +237,16 @@ async function main() {
       console.error(`Warning: --reference-photo equalises product brightness toward the reference (up to ${PROJECT_REFERENCE_MAX_EV} EV). Use it only on photos of the same product or colourway.`);
     }
     console.log(JSON.stringify({ type: 'created-look', ...created }));
+    return;
+  }
+  if (subcommand === 'upgrade') {
+    const flags = parseFlags(args, ['--in', '--out']);
+    const { upgradeMethodFile } = await import('./catalogue/methodUpgrade');
+    const result = await upgradeMethodFile({
+      input: requiredFlag(flags, '--in'),
+      out: requiredFlag(flags, '--out'),
+    });
+    console.log(JSON.stringify({ type: 'upgraded-look', ...result }));
     return;
   }
   if (subcommand === 'margin-marks') {
@@ -298,7 +311,7 @@ async function main() {
     return;
   }
 
-  if (subcommand !== 'run') throw usageError('Choose create, margin-marks, run, proof-sheet, package, review-project or audit-set.');
+  if (subcommand !== 'run') throw usageError('Choose create, upgrade, margin-marks, run, proof-sheet, package, review-project or audit-set.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
     '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources', '--witness-sources',

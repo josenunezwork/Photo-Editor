@@ -31,14 +31,17 @@ Use `--when-too-small keep-size` to retain native product scale when the Look wo
 enlarge it past its limit. `--keep-size-min-fill` sets the minimum share of the span
 inside the requested margins, from 0.1 to 1 with a default of 0.9 for new `keep-size`
 Looks (older saved Looks without this field default to 0.5). The default policy
-is `needs-check`.
+is `needs-check`. Pass `--anchor-clipped` when products cut off by the photo edge on a
+transparent background should stay anchored flush against that edge.
 
 Use a folder containing only the source photos.
 Nested product folders are supported. Choose a new output directory outside the input tree
-and put the redirected logs beside it.
+and put the redirected logs beside it. Pass `-- --pipelines` to `automation:agent-preflight` to
+also check local Python (`python3 -I` with NumPy/SciPy), Chromium, `engine.json` model paths, and
+the cached IS-Net weights file.
 
 ```sh
-npm run automation:agent-preflight
+npm run automation:agent-preflight -- --pipelines
 npm --silent run method -- run --help
 
 npm --silent run method -- run --method /shop/studio.look.json \
@@ -85,8 +88,9 @@ from the receipt, and a `then` entry with `command: "method run"` and an exact
 `sources` list. The queue records a plan locally. When you have a cleaned photo,
 put it under the same relative path in a separate input folder and run the Look
 with the listed sources and a fresh output folder. If the full set shares corner
-marks, save those first with `--save-brand-marks` and reuse the file with
-`--brand-marks` on the smaller follow-up.
+marks or captions, pass `--witness-sources` with the full set, or save corner marks
+first with `--save-brand-marks` and reuse the file with `--brand-marks` on the
+smaller follow-up.
 
 Use `--sources lockers/front.jpg,lockers/side.jpg` to select exact input paths
 in that order. For paths containing commas or larger lists, write a JSON array
@@ -164,9 +168,28 @@ three different photos. Every photo is still matched against the set: a photo
 whose mark is not in it needs a check and nothing is written for it. The receipt
 records `{"mode":"file"}` with the file name and the set's SHA-256.
 
+## Upgrade a stale look file
+
+When the editor updates its on-device method helpers or checks, an older
+`general-image-method-v6` file can fail validation as stale. For a CLI-authored look
+without a reference tone, refresh it against the installed catalog into a new file:
+
+```sh
+npm --silent run method -- upgrade --in /shop/old.look.json --out /shop/new.look.json
+```
+
+The command never overwrites `--out` and prints one JSON object with `file`,
+`previousDigest`, `methodDigest`, and `changed`. Looks with a reference tone are
+refused because the reference photo must be measured again (recreate them with
+`method create --reference-photo FILE` or in Make These Consistent). Older `v1`–`v5`
+looks, recorded automations, role methods, looks with stale custom capabilities, and
+looks whose settings a rebuild would not keep exactly are also refused without writing `--out`.
+
 ## Leave out reviewed margin marks
 
-Use a folder of photos with repeated detached captions or graphics. If you
+Use a folder of photos with repeated detached captions or graphics. The command reads
+PNG, JPEG (`.jpg`, `.jpeg`, `.jpe`), WebP, HEIC/HEIF (`.heic`, `.heif`, `.hif`) and
+DNG files, skips dotfiles, and writes `[i/N]` progress lines to stderr. If you
 saved a shared corner-mark set for these photos, add `--brand-marks FILE` to
 both proposal and approval commands so the review follows the same cleaning
 order as the Look.

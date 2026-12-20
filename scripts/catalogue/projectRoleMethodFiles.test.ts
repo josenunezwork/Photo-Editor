@@ -6,7 +6,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { prepareProjectRoleSample, synthesizeProjectRoleMethod } from '@/lib/automation/generalImage/projectMethodSynthesis';
 import { readMethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
-import { roleMethodDevelopmentPath, runProjectRoleMethodFiles } from './projectRoleMethodFiles';
+import { listRoleMethodImages, roleMethodDevelopmentPath, runProjectRoleMethodFiles } from './projectRoleMethodFiles';
 
 vi.mock('./projectRoleMethodFilesPeople', () => ({
   openRoleMethodPeopleCheck: () => ({ check: async () => 'clear', close: async () => undefined }),
@@ -75,4 +75,16 @@ it('refuses held-out lexical paths and aliases before any image read', async () 
   await expect(roleMethodDevelopmentPath(join(root, 'holdout-fixtures', 'never-open.jpg')))
     .rejects.toThrow('development paths only');
   await expect(roleMethodDevelopmentPath(join(root, 'alias'))).rejects.toThrow('development paths only');
+});
+
+it('skips dotfiles such as AppleDouble sidecars when listing role-method images', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'project-role-dotfiles-')); roots.push(root);
+  const input = join(root, 'in');
+  await mkdir(input);
+  await writeFile(join(input, 'normal.png'), encodeRgba8Png(raster(94)));
+  await writeFile(join(input, '._normal.png'), 'appledouble');
+  await writeFile(join(input, '.hidden.jpg'), 'hidden');
+  await writeFile(join(input, '.DS_Store'), 'junk');
+  const listed = await listRoleMethodImages(input);
+  expect(listed.names).toEqual(['normal.png']);
 });
