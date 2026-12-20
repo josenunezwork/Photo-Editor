@@ -1,4 +1,5 @@
 import { maskGeometry } from '@/lib/layer/maskProperties';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useCallback } from 'react';
 
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
@@ -17,7 +18,8 @@ export interface DrawableTargetPorts {
 export function useDrawableTarget(ports: DrawableTargetPorts): () => DrawableTarget | null {
   return useCallback((): DrawableTarget | null => {
     const layer = activeLayerOf(ports.document);
-    if (!ports.document || !layer || layer.locked) return null;
+    // A layer inside a locked group is protected like a locked layer.
+    if (!ports.document || !layer || layerHasLockedAncestry(ports.document, layer)) return null;
     const kind = ports.activeEditTarget?.layerId === layer.id
       && ports.activeEditTarget.kind === 'mask'
       && layer.hasMask

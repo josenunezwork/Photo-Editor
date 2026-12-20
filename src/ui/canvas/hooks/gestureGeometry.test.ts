@@ -15,7 +15,7 @@ import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { layersAtDocumentPoint, moveHistoryLabel, moveSelectionLocked, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, updateMovedLayerOffsets, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
+import { layersAtDocumentPoint, moveHistoryLabel, moveSelectionLocked, moveTargetLayer, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, updateMovedLayerOffsets, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
 
 function guide(id: string, orientation: Guide['orientation'], position: number): Guide {
   return { id, orientation, position };
@@ -225,6 +225,47 @@ describe('updateMovedLayerOffsets on a group', () => {
     const document = createDocument({ name: 'move', width: 32, height: 32, layers: [group] });
 
     expect(updateMovedLayerOffsets(document, moveTargetOffsets(document, group), 4, 4)).toBe(document);
+  });
+});
+
+describe('Move and a locked group', () => {
+  function lockDocument(options: { groupLocked?: boolean; childLocked?: boolean } = {}) {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 32, height: 32, locked: options.groupLocked ?? false });
+    const child = createRasterLayer({ id: 'child', name: 'Child', width: 32, height: 32, parentId: 'group', locked: options.childLocked ?? false });
+    const sibling = createRasterLayer({ id: 'sibling', name: 'Sibling', width: 32, height: 32, offset: { x: 0, y: 0 }, parentId: 'group' });
+    const loose = createRasterLayer({ id: 'loose', name: 'Loose', width: 8, height: 8, offset: { x: 20, y: 20 } });
+    return createDocument({ name: 'lock', width: 32, height: 32, layers: [group, child, sibling, loose], activeLayerId: 'child' });
+  }
+  const byId = (document: ReturnType<typeof lockDocument>, id: string) => document.layers.find((layer) => layer.id === id)!;
+
+  it('auto-select skips the layers inside a locked group', () => {
+    const document = lockDocument({ groupLocked: true });
+    expect(moveTargetLayer(document, { x: 5, y: 5 }, 'layer')).toBeNull();
+    expect(moveTargetLayer(document, { x: 5, y: 5 }, 'group')).toBeNull();
+    expect(moveTargetLayer(document, { x: 22, y: 22 }, 'layer')?.id).toBe('loose');
+  });
+
+  it('refuses a selection holding a child of a locked group, or a group holding a locked layer', () => {
+    expect(moveSelectionLocked(lockDocument({ groupLocked: true }), ['child', 'loose'])).toBe(true);
+    expect(moveSelectionLocked(lockDocument({ childLocked: true }), ['group', 'loose'])).toBe(true);
+    expect(moveSelectionLocked(lockDocument(), ['group', 'loose'])).toBe(false);
+  });
+
+  it('carries nothing for a child of a locked group or a group holding a locked layer, so nothing moves', () => {
+    const lockedGroup = lockDocument({ groupLocked: true });
+    expect(moveTargetOffsets(lockedGroup, byId(lockedGroup, 'child'))).toEqual({});
+    // Nor its unlinked mask on its own.
+    const masked = { ...byId(lockedGroup, 'child'), hasMask: true, maskLinked: false };
+    expect(moveTargetOffsets(lockedGroup, masked, 'child')).toEqual({});
+    const lockedChild = lockDocument({ childLocked: true });
+    const offsets = moveTargetOffsets(lockedChild, byId(lockedChild, 'group'));
+    expect(offsets).toEqual({});
+    expect(updateMovedLayerOffsets(lockedChild, offsets, 5, 5)).toBe(lockedChild);
+    // A selection that includes such a group is refused whole, never partly moved.
+    expect(moveTargetOffsets(lockedChild, byId(lockedChild, 'loose'), undefined, ['group', 'loose'])).toEqual({});
+    // Nothing locked: the group's layers are carried as before.
+    const free = lockDocument();
+    expect(Object.keys(moveTargetOffsets(free, byId(free, 'group')))).toEqual(['group', 'child', 'sibling']);
   });
 });
 

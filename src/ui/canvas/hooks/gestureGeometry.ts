@@ -15,7 +15,9 @@ import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
   layerDocumentBounds,
+  layerHasLockedAncestry,
   layerHasVisibleAncestry,
+  layerMoveCarriesLock,
   nearestLayerGroup,
   sourceSelectionToDocument,
 } from '@/lib/layer/layerTransform';
@@ -127,7 +129,8 @@ export function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: 
 }
 export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
   if (mode === 'off') return activeLayerOf(document);
-  const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
+  // A layer inside a locked group is as locked as the group: auto-select passes it by.
+  const hit = layersAtDocumentPoint(document, point).find((layer) => !layerHasLockedAncestry(document, layer)) ?? null;
   return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
 }
 /**
@@ -139,9 +142,12 @@ export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mod
 export function moveSelectionIds(target: Layer, selectedLayerIds: readonly string[] | undefined): readonly string[] | undefined {
   return selectedLayerIds && selectedLayerIds.length > 1 && selectedLayerIds.includes(target.id) ? selectedLayerIds : undefined;
 }
-/** True when any selected layer is locked: the whole multi-layer move is refused. */
+/**
+ * True when the selection would carry a locked layer: one is locked, sits in a
+ * locked group, or is a group holding a locked layer. The whole move is refused.
+ */
 export function moveSelectionLocked(document: EditorDocument, selectedLayerIds: readonly string[]): boolean {
-  return document.layers.some((layer) => layer.locked && selectedLayerIds.includes(layer.id));
+  return document.layers.some((layer) => selectedLayerIds.includes(layer.id) && layerMoveCarriesLock(document, layer));
 }
 export function moveTargetOffsets(
   document: EditorDocument,
@@ -149,8 +155,16 @@ export function moveTargetOffsets(
   maskTargetId?: string,
   selectedLayerIds?: readonly string[],
 ): Record<string, LocalPoint> {
-  if (target.id === maskTargetId && target.hasMask && !target.maskLinked) return { [target.id]: { ...target.offset } };
+  if (target.id === maskTargetId && target.hasMask && !target.maskLinked) {
+    return layerHasLockedAncestry(document, target) ? {} : { [target.id]: { ...target.offset } };
+  }
   const roots = moveSelectionIds(target, selectedLayerIds) ?? [target.id];
+  // A move that would carry a locked layer carries nothing, so it is refused
+  // whole: never a partial move, and never a locked layer dragged along.
+  if (roots.some((rootId) => {
+    const root = rootId === target.id ? target : document.layers.find((layer) => layer.id === rootId);
+    return root ? layerMoveCarriesLock(document, root) : false;
+  })) return {};
   // One set, so a layer inside a selected group is shifted once, not twice.
   const ids = new Set<string>();
   for (const rootId of roots) {
