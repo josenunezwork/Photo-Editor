@@ -6,7 +6,8 @@ import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { productBackground, separatePlainProduct, type ProductRaster } from '@/lib/marketplace/productSeparation';
 import type { Rect } from '@/lib/marketplace/types';
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
-import { decodeSource, type DecodedSource } from '../marketplaceBatch/decode';
+import type { DecodedSource } from '../marketplaceBatch/decode';
+import { decodeSourceSrgbOrRaw } from './rawSource';
 import { batchInput, batchRead } from './batchJournal';
 import { analyzePlainSweep } from './consistency';
 import { hash } from './identity';
@@ -158,7 +159,7 @@ export function mergeHeroSpec(derived: PresentationSpec, explicit: unknown): Pre
 export async function readHeroSpec(path: string) {
   const source = await batchInput(path);
   const bytes = await batchRead(source, 128 * 1024 ** 2);
-  const decoded = decodeSource(bytes);
+  const decoded = await decodeSourceSrgbOrRaw(bytes);
   if (!decoded.ok) throw new CatalogueUsageError('Hero photo: ' + decoded.reason);
   return { ...measureHeroSpec(decoded.source), source, sourceSha256: hash(bytes) };
 }
