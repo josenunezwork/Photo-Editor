@@ -39,6 +39,36 @@ function pointer(editor: HTMLElement, type: 'pointercancel' | 'pointerdown' | 'p
   fireEvent(editor, event);
 }
 
+/**
+ * What Chromium actually sends for one press: pointerdown with detail 0, then
+ * the compatibility mousedown carrying the click count, then the ups and click.
+ * `browserCount` is the count a real browser would put on mousedown and click.
+ */
+function realPress(editor: HTMLElement, x: number, time: number, browserCount: number, init: MouseEventInit = {}) {
+  const send = (type: string, detail: number, pointerEvent: boolean) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: 5, detail, ...init });
+    Object.defineProperty(event, 'timeStamp', { value: time });
+    if (pointerEvent) Object.defineProperties(event, { isPrimary: { value: true }, pointerId: { value: 1 }, pointerType: { value: 'mouse' } });
+    fireEvent(editor, event);
+  };
+  send('pointerdown', 0, true);
+  send('mousedown', browserCount, false);
+  return {
+    move: (toX: number) => {
+      const event = new MouseEvent('pointermove', { bubbles: true, button: 0, clientX: toX, clientY: 5 });
+      Object.defineProperties(event, { isPrimary: { value: true }, pointerId: { value: 1 }, pointerType: { value: 'mouse' } });
+      fireEvent(editor, event);
+      x = toX;
+    },
+    up: () => {
+      send('pointerup', 0, true);
+      send('mouseup', browserCount, false);
+      send('click', browserCount, false);
+      if (browserCount === 2) send('dblclick', 2, false);
+    },
+  };
+}
+
 describe('InlineTextEditor deferred mount', () => {
   it.each(['', 'Existing title'])('accepts the first native character before the presentation loads with starting value %j', async (startingValue) => {
     let loadPresentation!: () => void;
@@ -206,13 +236,13 @@ describe('InlineTextEditor deferred mount', () => {
     } finally { getContext.mockRestore(); }
   });
 
-  function renderKeyboardEditor(content: string, align: 'left' | 'center' | 'right' = 'left') {
+  function renderKeyboardEditor(content: string, align: 'left' | 'center' | 'right' = 'left', box: { readonly boxWidth?: number } = {}) {
     const inputRef = createRef<HTMLTextAreaElement>();
     // Fallback measurer: 12 px per glyph at 20 px.
     render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef}
       onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
       text={{ align, bold: false, color: '#fff', content, fontFamily: 'Arial', fontSize: 20,
-        italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value={content} zoom={1} />);
+        italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0, ...box }} value={content} zoom={1} />);
     const input = inputRef.current!;
     const place = (offset: number) => { input.setSelectionRange(offset, offset); fireEvent.select(input); };
     const range = () => [input.selectionStart, input.selectionEnd];
@@ -273,24 +303,129 @@ describe('InlineTextEditor deferred mount', () => {
     } finally { getContext.mockRestore(); }
   });
 
-  it('selects the word on double-click, the line on triple-click and extends on Shift+click', () => {
+  it.each(['left', 'center', 'right'] as const)('selects the word on double-click, the line on triple-click and extends on Shift+click with real browser events (%s)', align => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      // One line, so every alignment maps the same client x to the same offset (12 px per glyph).
+      const { input, range } = renderKeyboardEditor('hello world test', align);
+      const editor = document.querySelector<HTMLElement>('[data-inline-text-editor="true"]')!;
+      realPress(editor, 96, 1000, 1).up();
+      expect(range()).toEqual([8, 8]);
+      realPress(editor, 96, 1150, 2).up();
+      expect(range()).toEqual([6, 11]);
+      realPress(editor, 98, 1300, 3).up();
+      expect(range()).toEqual([0, 16]);
+      // A fourth quick press stays a line selection.
+      realPress(editor, 98, 1400, 4).up();
+      expect(range()).toEqual([0, 16]);
+      realPress(editor, 24, 1500, 1).up();
+      expect(range()).toEqual([2, 2]);
+      realPress(editor, 96, 1600, 1, { shiftKey: true }).up();
+      expect(range()).toEqual([2, 8]);
+      expect(input.selectionDirection).toBe('forward');
+      // Too slow, or too far apart: two single clicks, not a double-click.
+      realPress(editor, 96, 3000, 1).up();
+      realPress(editor, 96, 3600, 1).up();
+      expect(range()).toEqual([8, 8]);
+      realPress(editor, 96, 5000, 1).up();
+      realPress(editor, 110, 5100, 1).up();
+      expect(range()).toEqual([9, 9]);
+      // Shift+double-click keeps extending instead of selecting a word.
+      realPress(editor, 24, 7000, 1).up();
+      realPress(editor, 180, 7100, 1, { shiftKey: true }).up();
+      realPress(editor, 180, 7200, 2, { shiftKey: true }).up();
+      expect(range()).toEqual([2, 15]);
+    } finally { getContext.mockRestore(); }
+  });
+
+  it('extends by whole words when dragging after a double-click and by lines after a triple-click', () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     try {
       const { input, range } = renderKeyboardEditor('hello world test');
       const editor = document.querySelector<HTMLElement>('[data-inline-text-editor="true"]')!;
-      pointer(editor, 'pointerdown', 96, 7, true, { detail: 2 });
-      pointer(editor, 'pointerup', 96, 7, true, { detail: 2 });
+      realPress(editor, 96, 1000, 1).up();
+      const drag = realPress(editor, 96, 1100, 2);
       expect(range()).toEqual([6, 11]);
-      pointer(editor, 'pointerdown', 96, 7, true, { detail: 3 });
-      pointer(editor, 'pointerup', 96, 7, true, { detail: 3 });
-      expect(range()).toEqual([0, 16]);
-      pointer(editor, 'pointerdown', 24, 7, true, { detail: 1 });
-      pointer(editor, 'pointerup', 24, 7, true, { detail: 1 });
-      expect(range()).toEqual([2, 2]);
-      pointer(editor, 'pointerdown', 96, 7, true, { detail: 1, shiftKey: true });
-      pointer(editor, 'pointerup', 96, 7, true, { detail: 1, shiftKey: true });
-      expect(range()).toEqual([2, 8]);
+      drag.move(186);
+      expect(range()).toEqual([6, 16]);
       expect(input.selectionDirection).toBe('forward');
+      drag.move(30);
+      expect(range()).toEqual([0, 11]);
+      expect(input.selectionDirection).toBe('backward');
+      drag.move(100);
+      expect(range()).toEqual([6, 11]);
+      drag.move(150);
+      drag.up();
+      expect(range()).toEqual([6, 16]);
+      // The drag ended: moving the pointer no longer changes the selection.
+      pointer(editor, 'pointermove', 20, 1);
+      expect(range()).toEqual([6, 16]);
+    } finally { getContext.mockRestore(); }
+  });
+
+  it('moves to line start and end with Home/End and to text start and end with Cmd or Ctrl+Home/End', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      const { input, place, range } = renderKeyboardEditor('Wide headline\nHi');
+      place(5);
+      fireEvent.keyDown(input, { key: 'End' });
+      expect(range()).toEqual([13, 13]);
+      fireEvent.keyDown(input, { key: 'Home' });
+      expect(range()).toEqual([0, 0]);
+      fireEvent.keyDown(input, { key: 'End', shiftKey: true });
+      expect(range()).toEqual([0, 13]);
+      place(15);
+      fireEvent.keyDown(input, { key: 'Home', shiftKey: true });
+      expect(range()).toEqual([14, 15]);
+      expect(input.selectionDirection).toBe('backward');
+      fireEvent.keyDown(input, { key: 'Home', metaKey: true });
+      expect(range()).toEqual([0, 0]);
+      fireEvent.keyDown(input, { key: 'End', ctrlKey: true, shiftKey: true });
+      expect(range()).toEqual([0, 16]);
+      fireEvent.keyDown(input, { key: 'End', metaKey: true });
+      expect(range()).toEqual([16, 16]);
+      fireEvent.keyDown(input, { key: 'Home', ctrlKey: true, shiftKey: true });
+      expect(range()).toEqual([0, 16]);
+      expect(input.selectionDirection).toBe('backward');
+    } finally { getContext.mockRestore(); }
+  });
+
+  it('keeps Home/End on the visual line of wrapped box text', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      // 12 px per glyph in a 100 px box: "hello world test" wraps after each word.
+      const { input, place, range } = renderKeyboardEditor('hello world test', 'left', { boxWidth: 100 });
+      place(8);
+      fireEvent.keyDown(input, { key: 'Home' });
+      expect(range()).toEqual([6, 6]);
+      fireEvent.keyDown(input, { key: 'End' });
+      expect(range()).toEqual([11, 11]);
+    } finally { getContext.mockRestore(); }
+  });
+
+  it('jumps by paragraph with Option+Up/Down and extends with Shift', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      const { input, place, range } = renderKeyboardEditor('One two\nThree four\nFive');
+      place(12);
+      fireEvent.keyDown(input, { key: 'ArrowUp', altKey: true });
+      expect(range()).toEqual([8, 8]);
+      fireEvent.keyDown(input, { key: 'ArrowUp', altKey: true });
+      expect(range()).toEqual([0, 0]);
+      fireEvent.keyDown(input, { key: 'ArrowUp', altKey: true });
+      expect(range()).toEqual([0, 0]);
+      fireEvent.keyDown(input, { key: 'ArrowDown', altKey: true });
+      expect(range()).toEqual([7, 7]);
+      fireEvent.keyDown(input, { key: 'ArrowDown', altKey: true });
+      expect(range()).toEqual([18, 18]);
+      fireEvent.keyDown(input, { key: 'ArrowDown', altKey: true, shiftKey: true });
+      expect(range()).toEqual([18, 23]);
+      fireEvent.keyDown(input, { key: 'ArrowDown', altKey: true, shiftKey: true });
+      expect(range()).toEqual([18, 23]);
+      place(12);
+      fireEvent.keyDown(input, { key: 'ArrowUp', altKey: true, shiftKey: true });
+      expect(range()).toEqual([8, 12]);
+      expect(input.selectionDirection).toBe('backward');
     } finally { getContext.mockRestore(); }
   });
 
