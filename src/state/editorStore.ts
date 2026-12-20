@@ -6132,6 +6132,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               return rest;
             }
 
+            const current = layer.blendIf;
+            if (
+              current
+              && current.channel === next.channel
+              && current.thisLayer.blackFull === next.thisLayer.blackFull
+              && current.thisLayer.blackFade === next.thisLayer.blackFade
+              && current.thisLayer.whiteFade === next.thisLayer.whiteFade
+              && current.thisLayer.whiteFull === next.thisLayer.whiteFull
+              && current.underlying.blackFull === next.underlying.blackFull
+              && current.underlying.blackFade === next.underlying.blackFade
+              && current.underlying.whiteFade === next.underlying.whiteFade
+              && current.underlying.whiteFull === next.underlying.whiteFull
+            ) {
+              return layer;
+            }
+
             return { ...layer, blendIf: next };
           });
         },

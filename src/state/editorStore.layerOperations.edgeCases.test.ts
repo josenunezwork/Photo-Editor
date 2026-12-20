@@ -251,7 +251,7 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
   // Defect: src/state/editorStore.ts:6101 — setLayerBlendIf always clones the layer for non-default
   // Blend If without comparing equality, so repeating the exact same Blend If pushes a duplicate command.
-  it.fails('is a no-op when setLayerBlendIf is called a second time with the same non-default Blend If', () => {
+  it('is a no-op when setLayerBlendIf is called a second time with the same non-default Blend If', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });
     state().setDocument(createDocument({ name: 'BlendIf repeat', width: 10, height: 10, layers: [a], activeLayerId: a.id }));
     const custom: BlendIf = {
