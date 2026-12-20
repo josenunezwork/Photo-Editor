@@ -1,6 +1,7 @@
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { reserveProjectName } from '@/lib/library/projectNames';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
@@ -74,6 +75,7 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
     if (!thumbnail || !current()) throw new Error(COPY.firstSaveChanged);
     const saved = await actions.captureLibrarySnapshot('editable', { ...request, ownedFresh: true });
     let committed = false;
+    let quota: StorageFullError | null = null;
     try {
       if (!current()) throw new Error(COPY.firstSaveChanged);
       const ref: LibraryDocumentRef = {
@@ -99,8 +101,15 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
       } finally {
         useEditorStore.getState().releaseDocumentTransition(token);
       }
+    } catch (error) {
+      quota = error instanceof StorageFullError
+        ? error
+        : storageFullErrorFor(error, STORAGE_FULL_OPERATION.savePhoto, saved.estimatedBytes);
+      throw quota ?? error;
     } finally {
-      if (!committed) await discardFreshProjectDocumentSnapshotV1(saved);
+      if (!committed) await discardFreshProjectDocumentSnapshotV1(saved).catch((cleanupError: unknown) => {
+        if (!quota) throw cleanupError;
+      });
     }
   } catch (error) {
     actions.showToast(projectLinkedFailureMessage(error, COPY.firstSaveFailed), 'error');

@@ -51,9 +51,11 @@ export function ExportDepartureConfirm({ running, delivery, onStop }: ExportDepa
       return;
     }
     const unregisterGuard = registerExportDepartureGuard((proceed, onCancel) => {
+      const displaced = pendingRef.current;
       const next = { proceed, onCancel };
       pendingRef.current = next;
       setPending(next);
+      displaced?.onCancel?.();
     });
     // The desktop app's own "still working" quit sheet already asked; refusing again would add an unsaved-edits sheet.
     let quitAnswered = false;
@@ -73,6 +75,9 @@ export function ExportDepartureConfirm({ running, delivery, onStop }: ExportDepa
       window.removeEventListener(DESKTOP_QUIT_ANSWERED_EVENT, onQuitAnswered);
       window.removeEventListener(DESKTOP_QUIT_WITHDRAWN_EVENT, onQuitWithdrawn);
       window.removeEventListener('beforeunload', onBeforeUnload);
+      const target = pendingRef.current;
+      pendingRef.current = null;
+      target?.onCancel?.();
     };
   }, [running]);
 
