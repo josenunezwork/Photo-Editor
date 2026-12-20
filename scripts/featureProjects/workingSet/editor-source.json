@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "10db3a2820b1b61115d454d5a70bbcf4fb366267",
-  "editorRevision": "10db3a2820b1b61115d454d5a70bbcf4fb366267",
+  "qualifiedBase": "33f2d5426c63dc9e2282dd00a41c39d7efdac142",
+  "editorRevision": "33f2d5426c63dc9e2282dd00a41c39d7efdac142",
   "files": [
     {
       "path": "index.html",
@@ -11426,8 +11426,8 @@
     },
     {
       "path": "src/lib/shell/scopes.ts",
-      "sha256": "958cc11dc31c7fb1999951fc9019968f081155c4dead202480dfff531a4b47d6",
-      "bytes": 13768
+      "sha256": "60181623fb73dcae5535cb046d13483939f2ab40f04225bc33abee40a05d6cac",
+      "bytes": 14905
     },
     {
       "path": "src/lib/shell/scrub.ts",
@@ -17901,8 +17901,8 @@
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
-      "sha256": "feff0cb3b2e3938f223233fd831391a647f3647c39caeb5e22bce06d3e60ec44",
-      "bytes": 8885
+      "sha256": "da133195d499f035fe6757df9398781c21ad38a141dc45185590c383e28d681c",
+      "bytes": 9245
     },
     {
       "path": "src/ui/panels/automationPanelCopy.ts",
