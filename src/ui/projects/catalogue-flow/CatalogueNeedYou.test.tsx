@@ -223,11 +223,15 @@ it('shows real hold reasons while a run is live and disables Use Originals and L
   }] as unknown as AutomationJobRecord[] });
 
   const onOpenInAsk = vi.fn(() => true);
+  const secondLineApplying: boolean[] = [];
   const view = render(<CatalogueNeedYou project={liveProject} jobId={JOB} held={liveDocs.slice(0, 2)} runOrdinal={id => Number(id.slice(1))}
-    renderTile={ref => <span data-testid={`tile-${ref.id}`}>{ref.title}</span>} onOpenInAsk={onOpenInAsk} />);
+    renderTile={ref => <span data-testid={`tile-${ref.id}`}>{ref.title}</span>} onOpenInAsk={onOpenInAsk}
+    secondLine={(_reason, row) => { secondLineApplying.push(row.applying); return null; }} />);
 
   const smallGroup = await group('would-enlarge');
   const busyGroup = await group('busy-background');
+  expect(secondLineApplying.length).toBeGreaterThan(0);
+  expect(secondLineApplying.every(Boolean)).toBe(true);
   expect(document.querySelector('[data-need-you-group="other-check"]')).toBeNull();
   // Live runs do not offer Keep Own Size / Smaller Result draft resolution yet.
   expect(within(smallGroup).queryByRole('button', { name: /Keep Own Size|Smaller Result/ })).toBeNull();

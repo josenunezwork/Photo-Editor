@@ -172,6 +172,22 @@ describe('Check Other Photos: Cancel and partial rows', () => {
     expect(dispatchUnload()).toBe(false);
   });
 
+  it('offers Check Other Photos instead of Continue when selection switches to untouched photos', async () => {
+    const five = {
+      id: 'p5-switch', createdAt: '2026-12-01T00:00:00.000Z',
+      documents: ['a', 'b', 'c', 'd', 'e'].map(id => ({ id, title: `${id}.png`, source: { kind: 'file' } })),
+    } as unknown as LibraryProject;
+    const view = render(<ProjectRoleMethods project={five} selectedIds={['a', 'b']} readSource={() => Promise.reject(new Error('unused'))} />);
+    chooseSelectOption(await screen.findByRole('combobox'), method.program.name);
+    fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+    await screen.findByText(COPY.summary(2, 0));
+
+    // Switching selection to untouched photos must not claim Continue (2 left).
+    view.rerender(<ProjectRoleMethods project={five} selectedIds={['c', 'd']} readSource={() => Promise.reject(new Error('unused'))} />);
+    expect(screen.getByRole('button', { name: COPY.run })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.continueRun(2) })).toBeNull();
+  });
+
   it('keeps the rows already checked when one photo throws', async () => {
     state.failOn = 'b';
     await start();

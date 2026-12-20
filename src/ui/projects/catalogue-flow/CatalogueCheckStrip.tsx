@@ -524,7 +524,7 @@ export function CatalogueNeedYou({
         onClick={event => onOpenFullReview(firstPhoto.id, event.currentTarget)}>{CATALOGUE_BAND_COPY.openInFullReview}</button>
       : null;
     const second = secondLine?.(group.reason, {
-      photos: group.refs.length, applying: choosing !== null, holds: holdReason => resolveNeedYouReason(holdReason) === group.reason,
+      photos: group.refs.length, applying: choosing !== null || decisionsDisabledReason !== null, holds: holdReason => resolveNeedYouReason(holdReason) === group.reason,
       again: outcome => decide(group.refs, outcome === 'original' ? 'original' : 'left-out'),
     }) ?? null;
     if (!page && choices === null && fullReviewButton === null && second === null) return null;

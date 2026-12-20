@@ -749,7 +749,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     </section>;
   }
 
-  const roleResume = Boolean(method && !program) && roleRun === null && rows.length > 0 && roleLeft > 0;
+  const roleResume = Boolean(method && !program) && roleRun === null && rows.length > 0 && roleLeft > 0 && roleLeft < targets.length;
   const runRole = (fresh: boolean) => {
     if (!method) return;
     return perform(async signal => {
@@ -993,7 +993,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     <details className="text-[12px]">
       <summary className="focus-ring w-fit cursor-pointer text-secondary">{COPY.more}</summary>
       <div className="flex flex-wrap gap-2">
-      {roleResume ? <button className={`${BUTTON} mt-1`} type="button" disabled={busy}
+      {roleResume ? <button className={`${BUTTON} mt-1`} type="button" disabled={busy || targets.length === 0 || targets.length > MAX_ROLE_METHOD_PHOTOS}
         onClick={() => void runRole(true)}>{COPY.startOver}</button> : null}
       {method && !program && held.length ? <button className={`${BUTTON} mt-1`} type="button" disabled={busy || !stored} onClick={() => void perform(async signal => {
           const next = projectRoleReviewQueue(method!.contentDigest, held);
