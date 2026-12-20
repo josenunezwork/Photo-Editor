@@ -66,9 +66,7 @@ describe('multi-layer merge/flatten GPU layer cleanup on Undo and History retire
     expect(uploadedIds.has(flattenedLayerId)).toBe(false);
   });
 
-  // DEFECT (src/ui/canvas/hooks/useLayerMergeActions.ts:494-504):
-  // Same GPU resource leak for Stamp visible when undone and discarded from history.
-  it.fails('disposes the stamped layer GPU resource when Stamp visible is undone and retired from Redo', () => {
+  it('disposes the stamped layer GPU resource when Stamp visible is undone and retired from Redo', () => {
     const store = useEditorStore.getState();
     store.setDocument(createBlankDocument(16, 16, 'Stamp leak'));
     store.addLayer({ name: 'Top' });

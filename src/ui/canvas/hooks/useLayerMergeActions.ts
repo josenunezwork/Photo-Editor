@@ -605,7 +605,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           currentDocument,
           after,
           () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-          () => compositorRef.current?.invalidate(),
+          () => undoUploadedLayerResource(compositorRef.current, layer.id),
           undefined,
           pixels.data.byteLength,
         );
