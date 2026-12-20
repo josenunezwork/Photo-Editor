@@ -14,7 +14,7 @@ import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { layersAtDocumentPoint, moveTargetOffsets, nearestGuideAtPoint, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
+import { layersAtDocumentPoint, moveHistoryLabel, moveSelectionLocked, moveTargetOffsets, nearestGuideAtPoint, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
 
 function guide(id: string, orientation: Guide['orientation'], position: number): Guide {
   return { id, orientation, position };
@@ -156,6 +156,36 @@ describe('moveTargetOffsets', () => {
     captured.one!.x = 999;
 
     expect(layer.offset).toEqual({ x: 3, y: 4 });
+  });
+});
+
+describe('moveTargetOffsets with several layers selected', () => {
+  const group = createGroupLayer({ id: 'group', name: 'Group', width: 32, height: 32 });
+  const child = createRasterLayer({ id: 'child', name: 'Child', width: 8, height: 8, offset: { x: 1, y: 2 }, parentId: 'group' });
+  const one = createRasterLayer({ id: 'one', name: 'One', width: 8, height: 8, offset: { x: 3, y: 4 } });
+  const two = createRasterLayer({ id: 'two', name: 'Two', width: 8, height: 8, offset: { x: 9, y: 9 }, locked: true });
+  const three = createRasterLayer({ id: 'three', name: 'Three', width: 8, height: 8, offset: { x: 5, y: 5 } });
+  const document = createDocument({ name: 'move', width: 32, height: 32, layers: [group, child, one, two, three] });
+
+  it('captures every selected layer when the target is one of them', () => {
+    expect(moveTargetOffsets(document, one, undefined, ['one', 'three'])).toEqual({ one: { x: 3, y: 4 }, three: { x: 5, y: 5 } });
+    expect(moveHistoryLabel(document, one, moveTargetOffsets(document, one, undefined, ['one', 'three']), 'Move')).toBe('Move layers');
+  });
+
+  it('captures a layer inside a selected group once', () => {
+    const offsets = moveTargetOffsets(document, one, undefined, ['group', 'child', 'one']);
+    expect(Object.keys(offsets)).toEqual(['group', 'child', 'one']);
+  });
+
+  it('moves only the target when it is outside the selection or the selection is one layer', () => {
+    expect(moveTargetOffsets(document, three, undefined, ['one', 'group'])).toEqual({ three: { x: 5, y: 5 } });
+    expect(moveTargetOffsets(document, one, undefined, ['one'])).toEqual({ one: { x: 3, y: 4 } });
+    expect(moveHistoryLabel(document, group, moveTargetOffsets(document, group, undefined, ['group']), 'Nudge')).toBe('Nudge group');
+  });
+
+  it('reports a locked layer anywhere in the selection', () => {
+    expect(moveSelectionLocked(document, ['one', 'two'])).toBe(true);
+    expect(moveSelectionLocked(document, ['one', 'three'])).toBe(false);
   });
 });
 

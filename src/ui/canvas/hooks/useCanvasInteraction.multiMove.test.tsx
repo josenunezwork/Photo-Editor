@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useRef } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createDocument, type Document as EditorDocument } from '@/model/Document';
+import { activeLayerOf, createRasterLayer, type Layer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { toolPressBlockCopy } from './toolPressBlockCopy';
+import {
+  useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
+} from './useCanvasInteraction';
+
+const viewport = { zoom: 1, panX: 0, panY: 0 };
+const showToast = vi.fn();
+
+function Canvas({ guides }: { guides: boolean }) {
+  const state = useCanvasInteractionState();
+  const editor = useEditorStore();
+  const containerRef = useRef<HTMLElement | null>(null);
+  const ports: CanvasInteractionPorts = {
+    state, containerRef,
+    compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
+    document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
+    activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
+    foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
+    showRulers: false, showGuides: guides, snapToGuides: guides,
+    openImageInDocumentTab: async () => undefined, showToast, setCursor: editor.setCursor,
+    beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
+    inlineTextEdit: null, showZoomReadout: vi.fn(), setViewport: editor.setViewport,
+    zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide,
+    deleteGuide: editor.deleteGuide, applySelection: editor.applySelection,
+    previewDocument: editor.previewDocument, commitDocumentChange: editor.commitDocumentChange,
+    executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+    setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor,
+    recordPickedColor: editor.recordPickedColor,
+    activeRasterLayer: (source) => {
+      const layer = activeLayerOf(source);
+      return layer?.type === 'raster' && !layer.locked ? layer : null;
+    },
+  };
+  const gestures = useCanvasInteraction(ports);
+  return (
+    <section
+      aria-label="Canvas"
+      onPointerDown={gestures.onPointerDown}
+      onPointerMove={gestures.onPointerMove}
+      onPointerUp={(event) => gestures.endPointer(event)}
+      onPointerCancel={(event) => gestures.endPointer(event)}
+      ref={containerRef}
+      tabIndex={-1}
+    />
+  );
+}
+
+function open(layers: Layer[], selected: string[], active: string, options: { guides?: EditorDocument['guides'] } = {}) {
+  const document = createDocument({ name: 'multi', width: 300, height: 300, layers });
+  useEditorStore.getState().setDocument({ ...document, guides: options.guides ?? [] });
+  useEditorStore.getState().setLayerSelection(selected, active);
+  useEditorStore.getState().updateToolOptions({ moveAutoSelect: 'layer' });
+  useEditorStore.setState({ activeTool: 'move', viewport, hubOpen: false });
+  render(<Canvas guides={Boolean(options.guides)} />);
+  const canvas = screen.getByRole('region', { name: 'Canvas' });
+  canvas.setPointerCapture = vi.fn();
+  canvas.hasPointerCapture = () => true;
+  canvas.releasePointerCapture = vi.fn();
+  return { canvas, before: useEditorStore.getState().document! };
+}
+
+function pointer(canvas: HTMLElement, type: 'pointerdown' | 'pointermove' | 'pointerup', point: LocalPoint, init: MouseEventInit = {}) {
+  fireEvent(canvas, Object.assign(new MouseEvent(type, {
+    ...init,
+    bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+    clientX: point.x * viewport.zoom + viewport.panX,
+    clientY: point.y * viewport.zoom + viewport.panY,
+  }), { pointerId: 1, pointerType: 'mouse' }));
+}
+
+function drag(canvas: HTMLElement, from: LocalPoint, to: LocalPoint, init: MouseEventInit = {}) {
+  pointer(canvas, 'pointerdown', from, init);
+  pointer(canvas, 'pointermove', to, init);
+  pointer(canvas, 'pointerup', to, init);
+}
+
+const offsetOf = (id: string) => useEditorStore.getState().document?.layers.find((layer) => layer.id === id)?.offset;
+const undoLabels = () => useEditorStore.getState().history.undoStack.map(({ label }) => label);
+const raster = (id: string, x: number, y: number, extra: Partial<Layer> = {}): Layer => ({
+  ...createRasterLayer({ id, name: id, width: 40, height: 40, offset: { x, y } }), ...extra,
+});
+
+afterEach(() => {
+  cleanup();
+  showToast.mockReset();
+  useEditorStore.getState().setDocument(null);
+});
+
+describe('Move tool with several layers selected', () => {
+  it('drags every selected layer together as one History entry and keeps the selection', () => {
+    const { canvas, before } = open([raster('a', 10, 10), raster('b', 100, 100), raster('c', 200, 200)], ['a', 'b'], 'a');
+
+    // The press lands on b, which is selected but not active.
+    drag(canvas, { x: 110, y: 110 }, { x: 130, y: 115 });
+
+    expect(offsetOf('a')).toEqual({ x: 30, y: 15 });
+    expect(offsetOf('b')).toEqual({ x: 120, y: 105 });
+    expect(offsetOf('c')).toEqual({ x: 200, y: 200 });
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(['a', 'b']);
+    expect(undoLabels()).toEqual(['Move layers']);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layers.map((layer) => layer.offset)).toEqual(before.layers.map((layer) => layer.offset));
+  });
+
+  it('nudges every selected layer with the Arrow keys as one History run', () => {
+    open([raster('a', 10, 10), raster('b', 100, 100), raster('c', 200, 200)], ['a', 'b'], 'a');
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowDown', shiftKey: true });
+
+    expect(offsetOf('a')).toEqual({ x: 11, y: 20 });
+    expect(offsetOf('b')).toEqual({ x: 101, y: 110 });
+    expect(offsetOf('c')).toEqual({ x: 200, y: 200 });
+    expect(undoLabels()).toEqual(['Nudge layers']);
+  });
+
+  it('refuses the whole drag and nudge when a selected layer is locked', () => {
+    const { canvas, before } = open([raster('a', 10, 10), raster('b', 100, 100, { locked: true })], ['a', 'b'], 'a');
+
+    drag(canvas, { x: 20, y: 20 }, { x: 40, y: 30 });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+
+    expect(useEditorStore.getState().document?.layers).toEqual(before.layers);
+    expect(undoLabels()).toEqual([]);
+    expect(showToast).toHaveBeenCalledWith(toolPressBlockCopy['move-locked'], 'info');
+    expect(showToast).toHaveBeenCalledTimes(2);
+  });
+
+  it('still moves only the pressed layer when it is outside the selection', () => {
+    open([raster('a', 10, 10), raster('b', 100, 100), raster('c', 200, 200)], ['a', 'b'], 'a');
+
+    drag(canvas(), { x: 210, y: 210 }, { x: 215, y: 210 });
+
+    expect(offsetOf('a')).toEqual({ x: 10, y: 10 });
+    expect(offsetOf('c')).toEqual({ x: 205, y: 200 });
+    expect(undoLabels()).toEqual(['Move layer']);
+  });
+});
+
+function canvas() {
+  return screen.getByRole('region', { name: 'Canvas' });
+}
