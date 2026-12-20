@@ -169,7 +169,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
           </ProjectUndoButton>
         ) : null}
         <details className="min-w-0 flex-1">
-          <summary className="focus-ring cursor-pointer rounded text-[11px] text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
+          <summary className="focus-ring cursor-pointer rounded text-[11px] text-secondary hover:text-primary">{COPY.resultDetails}</summary>
           <div className="mt-2">
             <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
             <TargetPages items={projection.targets} render={renderOutcome} />

@@ -206,6 +206,49 @@ describe('compact photo filters', () => {
     // The user can still manually collapse More Filters after auto-open.
     fireEvent.click(screen.getByRole('button', { name: COPY.moreFilters }));
     expect(screen.queryByRole('group', { name: COPY.group })).toBeNull();
+    withCamera.unmount();
+
+    // Programmatic expansion (e.g. waiting destination jumping to Flag: Unflagged) also auto-opens More Filters.
+    const programmatic = render(
+      <ProjectPhotoFilterBar
+        active={false}
+        cameraOptions={[]}
+        dateError={null}
+        expanded={false}
+        onChange={() => undefined}
+        onClear={() => undefined}
+        onExpandedChange={() => undefined}
+        photosOnly
+        query={{ ...EMPTY_PROJECT_PHOTO_QUERY }}
+        resetVersion={0}
+        shown={2}
+        sourceInventory={projectSourceInventory([])}
+        titleInputRef={createRef<HTMLInputElement>()}
+        total={2}
+      />,
+    );
+    programmatic.rerender(
+      <ProjectPhotoFilterBar
+        active
+        cameraOptions={[]}
+        dateError={null}
+        expanded
+        onChange={() => undefined}
+        onClear={() => undefined}
+        onExpandedChange={() => undefined}
+        photosOnly
+        query={{ ...EMPTY_PROJECT_PHOTO_QUERY, flag: 'unflagged' }}
+        resetVersion={0}
+        shown={1}
+        sourceInventory={projectSourceInventory([])}
+        titleInputRef={createRef<HTMLInputElement>()}
+        total={2}
+      />,
+    );
+    expect(screen.getByRole('group', { name: COPY.group })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: COPY.flag }).textContent).toContain(COPY.unflagged);
+    fireEvent.click(screen.getByRole('button', { name: COPY.moreFilters }));
+    expect(screen.queryByRole('group', { name: COPY.group })).toBeNull();
   });
 });
 

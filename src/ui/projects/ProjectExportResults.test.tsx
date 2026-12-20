@@ -200,6 +200,7 @@ it('shows a compact bar for a clean rating batch with Undo, Dismiss, and collaps
   expect(screen.queryByText(SELECTION_COPY.retryNotice)).toBeNull();
   const details = region.querySelector('details');
   expect(details?.open).toBe(false);
+  expect(details?.querySelector('summary')?.textContent).toBe('Details');
   expect(details?.contains(region.querySelector(`ul[aria-label="${SELECTION_COPY.targets}"]`))).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.undoMarks }));
   expect(onUndo).toHaveBeenCalledOnce();

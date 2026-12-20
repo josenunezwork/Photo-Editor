@@ -80,7 +80,8 @@ it('collapses clean rating, flag, and clear-product batches into a one-line bar 
   fireEvent.click(screen.getByRole('button', { name: COPY.dismiss }));
   expect(base.onDismiss).toHaveBeenCalledOnce();
 
-  fireEvent.click(screen.getByText(PROJECT_BATCH_EXPORT_COPY.details));
+  expect(screen.queryByText(PROJECT_BATCH_EXPORT_COPY.details)).toBeNull();
+  fireEvent.click(screen.getByText(COPY.resultDetails));
   expect(details?.open).toBe(true);
   expect(screen.getByText('“Photo 0”')).toBeTruthy();
 

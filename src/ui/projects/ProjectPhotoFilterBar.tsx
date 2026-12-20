@@ -99,6 +99,11 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const disclosureRef = useRef<HTMLButtonElement>(null);
   const advancedId = useId();
   const [advanced, setAdvanced] = useState(() => expanded && hasActiveMoreFilters(query));
+  const [prevExpanded, setPrevExpanded] = useState(expanded);
+  if (expanded !== prevExpanded) {
+    setPrevExpanded(expanded);
+    if (expanded && hasActiveMoreFilters(query)) setAdvanced(true);
+  }
   const dateHelpId = useId();
   const dateErrorId = useId();
   const summary = projectPhotoFilterSummary(query);
@@ -143,13 +148,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         </label>
         <div className="flex shrink-0 items-center gap-1">
           <button aria-controls={disclosureId} aria-expanded={expanded} className={PROJECT_TOOLBAR_GHOST}
-            data-project-photo-disclosure="true"
-            onClick={() => {
-              const nextExpanded = !expanded;
-              if (nextExpanded && hasActiveMoreFilters(query)) setAdvanced(true);
-              onExpandedChange(nextExpanded);
-            }}
-            ref={disclosureRef} type="button">
+            data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} ref={disclosureRef} type="button">
             <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
             {!expanded && activeFilterCount > 0 ? (
               <span
