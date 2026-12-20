@@ -32,6 +32,8 @@ export interface CanvasKeyboardInteractionPorts {
   /** A pasted image has no file to reopen, so paste always asks for `recordRecent: false`. */
   readonly openImage: (file: File, mode: 'open' | 'place', options: { recordRecent: false }) => Promise<void>;
   readonly showError: (error: unknown) => void;
+  /** Cmd/Ctrl+V reached the canvas but the clipboard holds no image. */
+  readonly showNoImage?: () => void;
 }
 
 /** Lossless first: when the clipboard offers several image types, PNG wins. */
@@ -191,7 +193,10 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       const itemType = preferredClipboardImageType(items.map((item) => item.type));
       const file = files.find((candidate) => fileType !== undefined && candidate.type === fileType)
         ?? (itemType === undefined ? undefined : items.find((item) => item.type === itemType)?.getAsFile() ?? undefined);
-      if (!file) return;
+      if (!file) {
+        ports.showNoImage?.();
+        return;
+      }
       event.preventDefault();
       const pastedFile = new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'), { type: file.type, lastModified: file.lastModified });
       ports.openImage(pastedFile, imageImportIntent(ports.getViewState()), { recordRecent: false }).catch(ports.showError);

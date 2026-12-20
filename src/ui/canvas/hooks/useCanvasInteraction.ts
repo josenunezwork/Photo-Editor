@@ -1,7 +1,7 @@
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Command } from '@/state/history';
-import { paintForegroundColor } from '@/state/slices/workspaceSlice';
+import { paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import {
   useCallback,
   useEffect,
@@ -2462,6 +2462,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag)),
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: () => showToast(EDITOR_ERROR.paste, 'error'),
+    showNoImage: () => showToast('Clipboard does not contain an image.', 'info'),
   }), [containerRef, interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
 
@@ -6764,6 +6765,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // The rulers and their corner box are opaque chrome: a press there that
+      // pulls no guide reaches no tool underneath.
+      if (showRulers && !shouldPan
+        && ((point.y >= 0 && point.y < RULER_TOP_HEIGHT) || (point.x >= 0 && point.x < RULER_LEFT_WIDTH))) {
+        event.preventDefault();
+        return;
+      }
+
       const pointerTarget = event.target instanceof Element
         ? event.target.closest<HTMLElement>('[data-canvas-guide-id]')
         : null;
@@ -7083,7 +7092,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       pickerDragRef.current = {
         pointerId: event.pointerId,
         background: pickBackground,
-        original: pickBackground ? swatches.backgroundColor : swatches.foregroundColor,
+        // On a mask the swatch shows black or white, not the plain colour, so
+        // a cancel puts back the one shown.
+        original: pickBackground ? paintBackgroundColor(swatches) : paintForegroundColor(swatches),
         lastDocPoint: color ? docPoint : null,
         preview: (hex) => setColor(hex, false),
       };
