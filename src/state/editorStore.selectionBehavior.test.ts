@@ -110,7 +110,7 @@ afterEach(() => {
 });
 
 describe('real selection defects', () => {
-  it.fails(
+  it(
     'cropping the document completely away from the active selection should clear document.selection to null instead of leaving a bounds-less husk',
     () => {
       const base = makeDoc(32, 24);
