@@ -254,7 +254,7 @@ describe('AskSetReviewSurface windowed grid and keyboard stepping defects', () =
 
 describe('AskSetReviewSurface closing with unpresented engine drafts / open engine tasks', () => {
   // Defect: AskSetReviewSurface.tsx:1244-1248 close guard checks only status==='ready' && engineDraft and omits engineTaskOpen / unpresented engineDraft tiles, closing immediately without confirmation.
-  it.fails('guards Close Review when an off-screen engine draft has not yet finished presenting (engineDraft + engineTaskOpen, engineRunning false)', () => {
+  it('guards Close Review when an off-screen engine draft has not yet finished presenting (engineDraft + engineTaskOpen, engineRunning false)', () => {
     const props = makeProps(makeView([
       makeTile(0, {
         status: 'needs-engine',

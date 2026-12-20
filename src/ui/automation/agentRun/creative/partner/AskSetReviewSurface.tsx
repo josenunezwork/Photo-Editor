@@ -1334,7 +1334,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     && totalEngineMicros > engineCost.spendingLimitMicros;
   const engineStatus = engineState ? ENGINE_CONNECTION_STATES[engineState] : null;
   const groupLocked = Boolean(groupLockedProp || (waitingTurnTileIds && waitingTurnTileIds.size > 0));
-  const unkeptEngineDraftCount = view.tiles.filter(tile => tile.engineDraft && tile.status === 'ready').length;
+  const unkeptEngineDraftCount = view.tiles.filter(
+    tile => tile.engineDraft && (tile.status === 'ready' || tile.status === 'needs-engine'),
+  ).length;
   const engineSending = Boolean(
     view.engineRunning || groupLocked || view.tiles.some(tile => tile.engineQuestion || tile.engineWholePhotoQuestion),
   );
