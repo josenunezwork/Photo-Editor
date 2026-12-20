@@ -100,10 +100,13 @@ describe('typed commands on large sets (100+ photos)', () => {
     });
   });
 
-  // Defect: setRequestCompiler.ts:82-90,200,222 cap reference ordinals at \d{1,2}, silently truncating "#105" to ordinal 10.
-  it.fails('parses reference-look ordinals >= 100 in readAskSetRequest ("match these to #105")', () => {
+  it('parses reference-look ordinals >= 100 in readAskSetRequest ("match these to #105")', () => {
     const intent = readAskSetRequest('match these to #105', { hasOpenDocument: false, availableSetCount: 120 });
     expect(intent?.referenceLook).toEqual({ target: { ordinal: 105 }, extraWords: null });
+    const sameLook = readAskSetRequest('give all photos the same warm look as photo #105', { hasOpenDocument: false, availableSetCount: 120 });
+    expect(sameLook?.referenceLook).toEqual({ target: { ordinal: 105 }, extraWords: 'warm look' });
+    const fiveDigits = readAskSetRequest('match these to #10000', { hasOpenDocument: false, availableSetCount: 120 });
+    expect(fiveDigits?.referenceLook).toBeNull();
   });
   // Defect: setRequestCompiler.ts:242-250 stripSetFramingWords omits "resize"/"scale", so line 469's resize/scale matcher never fires for "resize all photos to 1000x1000" and routes it to engineStepWords.
   it.fails('compiles "resize all photos to 1000x1000" locally into frameSize instead of sending it to the image engine', () => {
