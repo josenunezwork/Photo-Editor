@@ -32,9 +32,9 @@ function tile(id: string, ordinal: number): AskSetTileView {
 
 const TILES = [tile('t-1', 1), tile('t-2', 2), tile('t-3', 3)];
 
-function inspection(tileId: string, ordinal: number, loading: boolean): AskSetInspectionView {
+function inspection(tileId: string, ordinal: number, loading: boolean, extra: Partial<AskSetInspectionView> = {}): AskSetInspectionView {
   return { tileId, ordinal, name: `Photo ${ordinal}`, loading, width: 4000, height: 3000,
-    beforeUrl: 'blob:before', afterUrl: 'blob:after', error: null } as AskSetInspectionView;
+    beforeUrl: 'blob:before', afterUrl: 'blob:after', error: null, ...extra } as AskSetInspectionView;
 }
 
 function view(current: AskSetInspectionView | null, tiles: readonly AskSetTileView[] = TILES): AskSetSessionView {
@@ -53,10 +53,11 @@ function props(
   onInspectTile100: AskSetReviewSurfaceProps['onInspectTile100'],
   onCloseInspection: () => void,
   tiles: readonly AskSetTileView[] = TILES,
+  extra: Partial<AskSetReviewSurfaceProps> = {},
 ): AskSetReviewSurfaceProps {
   return { view: view(current, tiles), inline: true, onToggleChecked: vi.fn(), onKeepTile: vi.fn(), onKeepAll: vi.fn(),
     onToggleSkipTile: vi.fn(), onUndoTile: vi.fn(), onInspectTile100, onCloseInspection, onChangeScope: vi.fn(),
-    onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn() };
+    onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn(), ...extra };
 }
 
 const named = (name: string) => screen.getByRole('button', { name });
@@ -150,4 +151,115 @@ it('restores focus to the triggering tile Inspect button on close, falling back 
   mounted.rerender(<AskSetReviewSurface {...props(inspection('t-2', 2, false), onInspect, onClose)} />);
   mounted.rerender(<AskSetReviewSurface {...props(null, onInspect, onClose, [TILES[0]!, TILES[2]!])} />);
   expect(document.activeElement).toBe(document.querySelector('[data-ask-set-review="true"]'));
+});
+
+it('supports K to keep and held H to preview Before in the 100% view, refusing K while Before is showing', () => {
+  const onKeepTile = vi.fn();
+  const current = inspection('t-2', 2, false, { draftUrl: 'blob:after' });
+  const mounted = render(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn(), TILES, { onKeepTile })} />);
+  const viewport = document.querySelector<HTMLElement>('[data-ask-set-inspection-viewport="true"]')!;
+  const keepButton = document.querySelector<HTMLButtonElement>('[data-ask-set-inspection-keep="true"]')!;
+  const beforeButton = named(COPY.afterTag);
+  const image = () => viewport.querySelector<HTMLImageElement>('img')!;
+
+  expect(keepButton.getAttribute('aria-keyshortcuts')).toBe('K');
+  expect(beforeButton.getAttribute('aria-keyshortcuts')).toBe('H');
+  expect(image().getAttribute('src')).toBe('blob:after');
+
+  // Holding H switches to Before and refuses K until H is released.
+  fireEvent.keyDown(viewport, { key: 'h' });
+  expect(image().getAttribute('src')).toBe('blob:before');
+  expect(named(COPY.beforeTag).getAttribute('aria-pressed')).toBe('true');
+  expect(keepButton.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.keyDown(viewport, { key: 'k' });
+  expect(onKeepTile).not.toHaveBeenCalled();
+
+  fireEvent.keyUp(window, { key: 'h' });
+  expect(image().getAttribute('src')).toBe('blob:after');
+  expect(named(COPY.afterTag).getAttribute('aria-pressed')).toBe('false');
+  expect(keepButton.getAttribute('aria-disabled')).toBeNull();
+
+  // Window blur also releases a held H so Before never sticks.
+  fireEvent.keyDown(viewport, { key: 'H' });
+  expect(image().getAttribute('src')).toBe('blob:before');
+  fireEvent.blur(window);
+  expect(image().getAttribute('src')).toBe('blob:after');
+
+  // Click-toggled Before also refuses K, and pressing/releasing H does not turn off the toggle.
+  fireEvent.click(named(COPY.afterTag));
+  expect(image().getAttribute('src')).toBe('blob:before');
+  fireEvent.keyDown(viewport, { key: 'k' });
+  expect(onKeepTile).not.toHaveBeenCalled();
+  fireEvent.keyDown(viewport, { key: 'h' });
+  fireEvent.keyUp(window, { key: 'h' });
+  expect(image().getAttribute('src')).toBe('blob:before');
+  fireEvent.click(named(COPY.beforeTag));
+  expect(image().getAttribute('src')).toBe('blob:after');
+
+  // Modifiers and auto-repeat never trigger Keep; plain K keeps the inspected tile once.
+  fireEvent.keyDown(viewport, { key: 'k', metaKey: true });
+  fireEvent.keyDown(viewport, { key: 'k', ctrlKey: true });
+  fireEvent.keyDown(viewport, { key: 'k', altKey: true });
+  fireEvent.keyDown(viewport, { key: 'k', repeat: true });
+  expect(onKeepTile).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(viewport, { key: 'k' });
+  expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('t-2');
+
+  // K is refused when the draft moved under the open view or while Keep is already running.
+  mounted.rerender(<AskSetReviewSurface {...props(
+    inspection('t-2', 2, false, { draftUrl: 'blob:older-after' }),
+    vi.fn(), vi.fn(), TILES, { onKeepTile },
+  )} />);
+  fireEvent.keyDown(viewport, { key: 'k' });
+  expect(onKeepTile).toHaveBeenCalledTimes(1);
+
+  mounted.rerender(<AskSetReviewSurface {...props(
+    current,
+    vi.fn(),
+    vi.fn(),
+    TILES.map(item => item.id === 't-2' ? { ...item, busyAction: 'keeping' } : item),
+    { onKeepTile },
+  )} />);
+  fireEvent.keyDown(viewport, { key: 'k' });
+  expect(onKeepTile).toHaveBeenCalledTimes(1);
+
+  mounted.rerender(<AskSetReviewSurface {...props(
+    current,
+    vi.fn(),
+    vi.fn(),
+    TILES,
+    { onKeepTile, view: { ...view(current, TILES), keepingAll: true } },
+  )} />);
+  fireEvent.keyDown(viewport, { key: 'k' });
+  expect(onKeepTile).toHaveBeenCalledTimes(1);
+});
+
+it('leaves K and H to a text field or a dialog inside the 100% view, and to modifier chords', () => {
+  const onKeepTile = vi.fn();
+  const current = inspection('t-2', 2, false, { draftUrl: 'blob:after' });
+  render(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn(), TILES, { onKeepTile })} />);
+  const viewport = document.querySelector<HTMLElement>('[data-ask-set-inspection-viewport="true"]')!;
+  const image = () => viewport.querySelector<HTMLImageElement>('img')!;
+  const field = document.createElement('input');
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  const inDialog = document.createElement('button');
+  dialog.append(inDialog);
+  viewport.append(field, dialog);
+
+  for (const target of [field, inDialog]) {
+    fireEvent.keyDown(target, { key: 'k' });
+    fireEvent.keyDown(target, { key: 'h' });
+  }
+  fireEvent.keyDown(viewport, { key: 'h', metaKey: true });
+  fireEvent.keyDown(viewport, { key: 'h', ctrlKey: true });
+  fireEvent.keyDown(viewport, { key: 'h', altKey: true });
+  expect(onKeepTile).not.toHaveBeenCalled();
+  expect(image().getAttribute('src')).toBe('blob:after');
+
+  // K presses the same Keep as the button: the inspected photo only.
+  fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-set-inspection-keep="true"]')!);
+  fireEvent.keyDown(viewport, { key: 'K' });
+  expect(onKeepTile.mock.calls).toEqual([['t-2'], ['t-2']]);
 });
