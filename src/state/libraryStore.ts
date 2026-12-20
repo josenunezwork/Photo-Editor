@@ -1122,7 +1122,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   archiveProject: async (id, archived) => {
     const result = await mutateProject(id, project => {
-      if (project.deletedAt !== undefined || (archived && project.archivedAt !== undefined)) return null;
+      if (project.deletedAt !== undefined || (archived ? project.archivedAt !== undefined : project.archivedAt === undefined)) return null;
       const next = { ...project };
       if (archived) next.archivedAt = Date.now();
       else delete next.archivedAt;
@@ -1130,8 +1130,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     });
     projectDeletionRevision += 1;
     const changed = result.status === 'changed';
+    const clearOpen = changed || result.status === 'missing';
     set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
-      hubProjectId: state.hubProjectId === id ? null : state.hubProjectId,
+      hubProjectId: clearOpen && state.hubProjectId === id ? null : state.hubProjectId,
       // An archive this call made offers Undo (and replaces any delete Undo); Unarchive withdraws it.
       ...(changed && archived ? { lastArchivedProjectId: id, lastDeletedProjectId: null } : {}),
       ...(!archived && state.lastArchivedProjectId === id ? { lastArchivedProjectId: null } : {}) }));

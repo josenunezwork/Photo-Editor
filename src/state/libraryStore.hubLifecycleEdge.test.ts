@@ -84,7 +84,7 @@ describe('project lifecycle races and leftovers', () => {
 
   // Defect: src/state/libraryStore.ts:1124-1134 does not short-circuit when archiving=false on an already-active
   // project and unconditionally clears hubProjectId when state.hubProjectId === id.
-  it.fails('unarchiving an already-active project is a no-op and leaves hubProjectId intact', async () => {
+  it('unarchiving an already-active project is a no-op and leaves hubProjectId intact', async () => {
     const store = useLibraryStore.getState();
     const project = await store.createProject('Already active');
     useLibraryStore.setState({ hubProjectId: project.id });
