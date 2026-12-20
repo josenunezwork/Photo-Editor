@@ -127,7 +127,7 @@ describe('shortcut modifier bleed and conflicts', () => {
     },
   );
 
-  it.fails(
+  it(
     'ignores global shortcuts while an IME composition is active (keymap.ts:122-670)',
     () => {
       // Defect: useGlobalKeymap only checks event.isComposing / keyCode === 229 inside the

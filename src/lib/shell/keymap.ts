@@ -125,7 +125,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      if (event.defaultPrevented) {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
         return;
       }
 
