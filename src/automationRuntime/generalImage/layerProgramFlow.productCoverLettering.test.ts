@@ -149,6 +149,42 @@ describe('the lettering a product-cover edit reads is the layer\'s own', () => {
     }
   });
 
+  it('on the caption\'s own rows a same-colour line between letters is taken, as main\'s own removal takes it (review 5 residual)', () => {
+    for (const [colour, line] of [[[30, 30, 32], [34, 34, 36]], [COLOURS.red!, [190, 55, 50]]] as const) {
+      const scene = makeScene(colour, 12, 212, false);
+      const roi = roiOf(scene.extent, 30);
+      // A 3 px seam down the box in the gap between the first line's first two letters on the product.
+      const row = scene.extent.y0 + 30;
+      let column = -1;
+      for (let x = PRODUCT.x0 + 20, seen = false; x < scene.extent.x1 && column < 0; x++) {
+        const ink = scene.ink[row * W + x];
+        if (ink) seen = true;
+        else if (seen && [0, 1, 2, 3, 4].every(d => !scene.ink[row * W + x + d])) column = x + 1;
+      }
+      const marked = scene.marked.slice(), seam = new Uint8Array(W * H);
+      for (let y = roi.y; y < roi.y + roi.height; y++) for (let x = column; x < column + 3; x++) {
+        const i = y * W + x;
+        seam[i] = 255;
+        if (!scene.ink[i]) marked.set([...line, 255], i * 4);
+      }
+      const photo = raster(marked), strokes = extractOverlayStrokes(photo, roi);
+      if (strokes.status !== 'found') throw new Error('no strokes');
+      const own = letteringStrokes(strokes, photo, roi, onRoi(scene.ink, roi));
+      // Pinned: between the letters, on their rows, the seam joins the lettering (it cannot be told from a letter the
+      // grounding missed there). Every pixel so taken is one the overlay strokes found, which main's own local removal
+      // of the strokes writes too: no worse than main.
+      let taken = 0, outsideMain = 0;
+      for (let y = row - 10; y <= row + 10; y++) for (let x = column; x < column + 3; x++) {
+        const at = (y - roi.y) * roi.width + x - roi.x;
+        if (scene.ink[y * W + x] || !own.core[at]) continue;
+        taken++;
+        if (!strokes.mask[y * W + x]) outsideMain++;
+      }
+      expect(taken, `seam ${line.join(',')}`).toBeGreaterThan(0);
+      expect(outsideMain, `seam ${line.join(',')}`).toBe(0);
+    }
+  });
+
   it('an answer that redraws part of the caption in grey or another colour still shows that part (review 5, M1)', () => {
     const scene = makeScene(COLOURS.red!, 12, 212, false);
     const roi = roiOf(scene.extent, 8), photo = raster(scene.marked), lettering = onRoi(scene.ink, roi);
