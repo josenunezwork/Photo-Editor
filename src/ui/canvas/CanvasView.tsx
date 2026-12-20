@@ -1,6 +1,6 @@
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
-import { commitInlineTextPlacement, useInlineTextBox } from './hooks/useInlineTextBox';
+import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './hooks/useInlineTextBox';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { MaskViewNotice } from './overlay/MaskViewNotice';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
@@ -5895,6 +5895,7 @@ export function CanvasView() {
       inlineTextAreaRef.current?.setSelectionRange(selection.start, selection.end, selection.direction);
     });
   }, [setInlineTextEdit]);
+  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: handleInlineTextHistoryIntent });
 
   const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {
     showToast(textInputRefusalMessage(rejection.reason), 'error');
@@ -10772,6 +10773,7 @@ export function CanvasView() {
       editActiveTextOnCanvas,
       hasInlineTextDraft,
       updateInlineTextStyle: inlineTextBox.changeLayout,
+      focusInlineText,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
       openNewDocumentSetup,

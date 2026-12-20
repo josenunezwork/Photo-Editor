@@ -1,7 +1,10 @@
-import { useCallback, useEffect, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import { createRasterLayer, createTextContent, startingTextFontSize, type TextContent } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
+import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
+import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { createTextDraftSession, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
 import { useEditorStore, type TextSpliceCommitStatus } from '@/state/editorStore';
 
@@ -67,6 +70,67 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
   }, [sessionRef, setEdit]);
 
   return { beginPlacement, changeLayout };
+}
+
+/**
+ * While a draft is open, typing belongs to the draft. A key pressed while focus sits on a
+ * non-text control (a Bold button, a closed font trigger) goes to the draft instead of the
+ * tool shortcuts, and Cmd/Ctrl+Z undoes draft typing, never the document underneath.
+ * `focusInlineText` hands focus back after an options-bar choice, and once more if a closing
+ * popover returns focus to its trigger. Text fields, dialogs, menus and lists keep their keys.
+ */
+export function useInlineTextFocus({ active, inputRef, onHistoryIntent }: {
+  active: boolean;
+  inputRef: MutableRefObject<HTMLTextAreaElement | null>;
+  onHistoryIntent: (intent: 'undo' | 'redo') => void;
+}) {
+  const returnPending = useRef(false);
+  const focusInlineText = useCallback(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    returnPending.current = true;
+    input.focus({ preventScroll: true });
+  }, [inputRef]);
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const outsideTextEntry = (target: EventTarget | null) => target instanceof Element
+      && !isEditableTarget(target) && !target.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR);
+    const onKeyDown = (event: KeyboardEvent) => {
+      returnPending.current = false;
+      const input = inputRef.current;
+      if (!input || event.defaultPrevented || event.isComposing || event.keyCode === 229
+        || editorSurfaceKeysSuspended() || !outsideTextEntry(event.target)) return;
+      const history = documentHistoryShortcut(event);
+      if (history) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        input.focus({ preventScroll: true });
+        onHistoryIntent(history);
+      } else if (event.key.length === 1 && event.key !== ' ' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        // Focus moves before the browser inserts the character, so it lands in the draft.
+        event.stopImmediatePropagation();
+        input.focus({ preventScroll: true });
+      }
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (!returnPending.current || event.target === inputRef.current || !outsideTextEntry(event.target)) return;
+      returnPending.current = false;
+      inputRef.current?.focus({ preventScroll: true });
+    };
+    const onPointerDown = () => { returnPending.current = false; };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('focusin', onFocusIn);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      returnPending.current = false;
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [active, inputRef, onHistoryIntent]);
+
+  return focusInlineText;
 }
 
 /** A new layer is published only by Commit, so Cancel and typing have no History. */
