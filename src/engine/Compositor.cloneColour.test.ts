@@ -152,13 +152,86 @@ describe('CPU Clone sRGB paint encoding (Finding 1)', () => {
     expect(buggyLinear).toBeGreaterThanOrEqual(186);
   });
 
-  it('wires CanvasView resourceBridge so CPU Clone uses srgb while Gradient stays linear', () => {
+  it('forwards paintEncoding through the CanvasView bridge without guessing from the active tool', () => {
     const source = readFileSync(new URL('../ui/canvas/CanvasView.tsx', import.meta.url), 'utf8');
-    const bridgeStart = source.indexOf('applyImage: (layerId, kind, width, height, pixels, opacity, replace, paintEncoding)');
-    expect(bridgeStart).toBeGreaterThan(-1);
-    const bridgeSnippet = source.slice(bridgeStart, bridgeStart + 1500);
-    expect(bridgeSnippet).toContain("activeTool === 'clone' || useEditorStore.getState().activeTool === 'heal'");
-    expect(bridgeSnippet).toContain('compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, resolvedEncoding)');
-    expect(bridgeSnippet).toContain("paintEncoding ?? (!replace && kind === 'layer' ? 'srgb' : 'linear')");
+    expect(source).toContain('compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, paintEncoding)');
+    expect(source).toContain('compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding)');
+  });
+});
+
+type Rgba = readonly [number, number, number, number];
+
+/** JS model of the `srcOver` both paint shaders share (asserted textually identical below). */
+function srcOver(dst: Rgba, src: Rgba, opacity: number): Rgba {
+  const srcA = Math.min(1, Math.max(0, src[3] * opacity));
+  const outA = srcA + dst[3] * (1 - srcA);
+  const channel = (i: 0 | 1 | 2) => (outA > 1e-6 ? (src[i] * srcA + dst[i] * dst[3] * (1 - srcA)) / outA : 0);
+  return [channel(0), channel(1), channel(2), outA];
+}
+
+const toSrgbByte = (linear: number) => Math.round(linearToSrgbChannel(linear) * 255);
+
+/** GPU Clone (`paintCloneCoverageFragmentShader`): linear storage sample, alpha scaled by coverage. */
+function gpuClone(dst: Rgba, sampleLinear: Rgba, cov: number, opacity: number): Rgba {
+  return srcOver(dst, [sampleLinear[0], sampleLinear[1], sampleLinear[2], sampleLinear[3] * cov], opacity);
+}
+
+/**
+ * CPU Clone: the source is read back as sRGB bytes (`readLayerPixelsSrgb`), `cloneWalk` scales the
+ * alpha byte by coverage, and `paintImageFragmentShader` composites in `uMode` 1 (decode) or 0 (before).
+ */
+function cpuClone(dst: Rgba, sampleLinear: Rgba, cov: number, opacity: number, mode: 0 | 1): Rgba {
+  const bytes = [toSrgbByte(sampleLinear[0]), toSrgbByte(sampleLinear[1]), toSrgbByte(sampleLinear[2])];
+  const alphaByte = Math.round(Math.round(sampleLinear[3] * 255) * cov);
+  const decode = (byte: number) => (mode === 1 ? srgbToLinearChannel(byte / 255) : byte / 255);
+  return srcOver(dst, [decode(bytes[0]!), decode(bytes[1]!), decode(bytes[2]!), alphaByte / 255], opacity);
+}
+
+function maxSrgbCodeDifference(a: Rgba, b: Rgba): number {
+  return Math.max(...[0, 1, 2].map((i) => Math.abs(toSrgbByte(a[i]!) - toSrgbByte(b[i]!))));
+}
+
+describe('CPU Clone matches GPU Clone numerically', () => {
+  it('shares one srcOver between the GPU clone shader and the paint-image shader, and the GPU clone composite is untouched', () => {
+    const gpuSource = readFileSync(new URL('./gpuPaint.ts', import.meta.url), 'utf8');
+    const srcOverLines = (text: string) => {
+      const start = text.indexOf("'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',");
+      return text.slice(start, text.indexOf("'}',", start));
+    };
+    const paintSource = readFileSync(new URL('./Compositor.shaders.ts', import.meta.url), 'utf8');
+    expect(srcOverLines(gpuSource).length).toBeGreaterThan(50);
+    expect(srcOverLines(gpuSource)).toBe(srcOverLines(paintSource.slice(paintSource.indexOf('export const paintImageFragmentShader'))));
+    expect(gpuSource).toContain("'  outColor = srcOver(dst, vec4(cloneSample.rgb, cloneAlpha), opacity);',");
+  });
+
+  const cases: Array<{ dst: Rgba; cov: number; opacity: number }> = [
+    { dst: [0, 0, 0, 1], cov: 1, opacity: 1 },
+    { dst: [0.8, 0.2, 0.05, 1], cov: 0.5, opacity: 0.7 },
+    { dst: [0.3, 0.6, 0.9, 0.4], cov: 0.25, opacity: 1 },
+    { dst: [0, 0, 0, 0], cov: 1, opacity: 0.5 },
+  ];
+
+  it('agrees within one sRGB code on mid-grey, where the old linear mode brightened it', () => {
+    const midGrey = srgbToLinearChannel(128 / 255);
+    const sample: Rgba = [midGrey, midGrey, midGrey, 1];
+    for (const { dst, cov, opacity } of cases) {
+      expect(maxSrgbCodeDifference(cpuClone(dst, sample, cov, opacity, 1), gpuClone(dst, sample, cov, opacity))).toBeLessThanOrEqual(1);
+    }
+    const before = cpuClone([0, 0, 0, 1], sample, 1, 1, 0);
+    expect(toSrgbByte(before[0])).toBeGreaterThanOrEqual(186);
+    expect(toSrgbByte(gpuClone([0, 0, 0, 1], sample, 1, 1)[0])).toBe(128);
+  });
+
+  it('agrees within one sRGB code across a full 0..255 gradient with partial source alpha', () => {
+    let worstBefore = 0;
+    for (let code = 0; code <= 255; code += 1) {
+      const value = srgbToLinearChannel(code / 255);
+      const sample: Rgba = [value, srgbToLinearChannel((255 - code) / 255), value, 0.5 + (code % 2) * 0.5];
+      for (const { dst, cov, opacity } of cases) {
+        expect(maxSrgbCodeDifference(cpuClone(dst, sample, cov, opacity, 1), gpuClone(dst, sample, cov, opacity))).toBeLessThanOrEqual(1);
+        worstBefore = Math.max(worstBefore, maxSrgbCodeDifference(cpuClone(dst, sample, cov, opacity, 0), gpuClone(dst, sample, cov, opacity)));
+      }
+    }
+    expect(worstBefore).toBeGreaterThan(40);
   });
 });

@@ -3462,31 +3462,12 @@ export function CanvasView() {
         get applyGpuCloneDabs() {
           return compositor.gpuPaintReady ? applyGpuCloneDabs : undefined;
         },
-        applyImage: (layerId, kind, width, height, pixels, opacity, replace, paintEncoding) => {
-          // Clone/heal CPU fallback passes sRGB bytes; Gradient's CPU fallback passes linear-light bytes.
-          const resolvedEncoding = paintEncoding ?? (
-            !replace && kind === 'layer' && (useEditorStore.getState().activeTool === 'clone' || useEditorStore.getState().activeTool === 'heal')
-              ? 'srgb'
-              : 'linear'
-          );
-          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, resolvedEncoding);
-        },
+        applyImage: (layerId, kind, width, height, pixels, opacity, replace, paintEncoding) =>
+          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, paintEncoding),
         applyGradient: (layerId, kind, width, height, spec, opacity, selection) =>
           compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
         applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding) =>
-          // Non-replace region composites come from CPU Clone (sRGB bytes); explicit encoding always wins.
-          compositor.applyImageRegionToDrawable(
-            layerId,
-            kind,
-            sourceId,
-            width,
-            height,
-            rect,
-            pixels,
-            opacity,
-            replace,
-            paintEncoding ?? (!replace && kind === 'layer' ? 'srgb' : 'linear'),
-          ),
+          compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding),
         applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
           compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>

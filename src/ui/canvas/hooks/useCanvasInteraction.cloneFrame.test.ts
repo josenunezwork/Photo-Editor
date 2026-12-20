@@ -359,6 +359,18 @@ describe('applyCloneFrame inside a selection', () => {
     expect(session.hasVisiblePaint).toBe(true);
   });
 
+  it('marks both CPU Clone uploads as sRGB bytes so the shader decodes them like GPU Clone', () => {
+    const { session, ports, target } = harness('everything');
+
+    applyCloneFrame(ports, session, target);
+    expect(ports.applyImageRegion).toHaveBeenCalledWith(target, 'backup', expect.anything(), expect.any(Uint8Array), 1, false, 'srgb');
+
+    session.wholeDrawableRewrite = true;
+    session.needsCumulativeFlush = true;
+    applyCloneFrame(ports, session, target);
+    expect(ports.applyImage).toHaveBeenCalledWith(target, expect.any(Uint8Array), 1, false, 'srgb');
+  });
+
   it('flushes only strokePendingDirtyRect per move and stays byte-identical on overlapping dabs', () => {
     const original = makePatternPixels(WIDTH, HEIGHT);
     const fullMask = new Float32Array(WIDTH * HEIGHT).fill(1);
