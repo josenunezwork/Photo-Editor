@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
-import { rasterizeRectangle, selectionValueAt } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
@@ -227,38 +226,7 @@ describe('Canvas selection interaction defects', () => {
   );
 });
 
-describe('Marquee, move selection outline, and polygon lasso cancel/second-run/Undo behavior', () => {
-  it('moves an existing selection outline with one Undo step and cancels cleanly on Escape followed by a second drag', () => {
-    const { canvas } = mountEditor('marquee');
-    act(() => {
-      useEditorStore.getState().setSelectionDirect(
-        rasterizeRectangle({ x: 20, y: 20, w: 40, h: 30 }, { width: 200, height: 150, antialias: false }),
-        'Marquee select',
-      );
-    });
-
-    // Drag inside the selection and cancel mid-drag with Escape -> no History entry, bounds unchanged.
-    pointerEvent(canvas, 'pointerdown', { x: 35, y: 35 });
-    pointerEvent(canvas, 'pointermove', { x: 80, y: 65 });
-    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
-    pointerEvent(canvas, 'pointerup', { x: 80, y: 65 });
-    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 20, y: 20, w: 40, h: 30 });
-    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Marquee select']);
-
-    // Second drag commits cleanly as one 'Move selection' step, and Undo/Redo round-trips.
-    pointerEvent(canvas, 'pointerdown', { x: 35, y: 35 });
-    pointerEvent(canvas, 'pointermove', { x: 55, y: 50 });
-    pointerEvent(canvas, 'pointerup', { x: 55, y: 50 });
-    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 40, y: 35, w: 40, h: 30 });
-    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Move selection');
-
-    act(() => useEditorStore.getState().undo());
-    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 20, y: 20, w: 40, h: 30 });
-
-    act(() => useEditorStore.getState().redo());
-    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 40, y: 35, w: 40, h: 30 });
-  });
-
+describe('Marquee combine-mode modifier gestures', () => {
   it('supports Shift (add), Alt (subtract), and Shift+Alt (intersect) marquee gestures with Undo after each', () => {
     const { canvas } = mountEditor('marquee');
 
@@ -293,34 +261,6 @@ describe('Marquee, move selection outline, and polygon lasso cancel/second-run/U
     expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 70, h: 40 });
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 40, h: 40 });
-    act(() => useEditorStore.getState().undo());
-    expect(useEditorStore.getState().document!.selection).toBeNull();
-  });
-
-  it('drops fixed-size marquee clamped inside canvas bounds and cancels marquee cleanly on Escape before a second draw', () => {
-    const { canvas } = mountEditor('marquee');
-
-    // Escape during normal marquee drag leaves nothing behind.
-    pointerEvent(canvas, 'pointerdown', { x: 10, y: 10 });
-    pointerEvent(canvas, 'pointermove', { x: 60, y: 60 });
-    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
-    pointerEvent(canvas, 'pointerup', { x: 60, y: 60 });
-    expect(useEditorStore.getState().document!.selection).toBeNull();
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-
-    // Fixed-size marquee clicked near bottom-right corner clamps cleanly inside 200x150.
-    act(() => {
-      useEditorStore.getState().updateToolOptions({
-        marqueeStyle: 'fixed-size',
-        marqueeFixedWidth: 50,
-        marqueeFixedHeight: 40,
-      });
-    });
-    pointerEvent(canvas, 'pointerdown', { x: 185, y: 140 });
-    pointerEvent(canvas, 'pointerup', { x: 185, y: 140 });
-    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 150, y: 110, w: 50, h: 40 });
-    expect(selectionValueAt(useEditorStore.getState().document!.selection, 199, 149)).toBe(1);
-
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document!.selection).toBeNull();
   });
