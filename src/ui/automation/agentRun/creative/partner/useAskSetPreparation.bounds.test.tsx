@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -13,6 +13,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { takeProjectMethodsRequest } from '@/ui/projects/projectMethodsRequest';
 import { AskSetRuntime } from './AskSetRuntime';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { renderHookStrict, renderStrict } from './testing/renderStrict';
 import { useAskSetController } from './useAskSetController';
 import { MAX_ASK_SET_PHOTOS } from './useAskSetPreparation';
 
@@ -120,7 +121,7 @@ describe('Ask Set preparation cap and Project Look offer', () => {
     const showToast = vi.fn();
     const reply = vi.fn();
     const analyzeSpy = vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile');
-    const { result } = renderHook(() => useAskSetController({
+    const { result } = renderHookStrict(() => useAskSetController({
       actions: { showToast } as unknown as CanvasActions,
       onReply: reply,
     }));
@@ -160,7 +161,7 @@ describe('Ask Set preparation cap and Project Look offer', () => {
     rememberProjectPhotoSelection(project.id, selected);
     const showToast = vi.fn();
     const reply = vi.fn();
-    const { result } = renderHook(() => useAskSetController({
+    const { result } = renderHookStrict(() => useAskSetController({
       actions: { showToast } as unknown as CanvasActions,
       onReply: reply,
     }));
@@ -183,7 +184,7 @@ describe('Ask Set preparation cap and Project Look offer', () => {
     useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
     rememberProjectPhotoSelection(project.id, []);
     const reply = vi.fn();
-    const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null, onReply: reply }));
     // Stop as soon as thumbnail reading starts so the test proves admission at 300 without rendering 300 tiles.
     thumbs.onRead = () => { result.current.stop(); };
 
@@ -202,7 +203,7 @@ describe('Ask Set preparation cap and Project Look offer', () => {
     useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
     rememberProjectPhotoSelection(project.id, ['photo-1', 'photo-2', 'photo-3']);
     const reply = vi.fn();
-    const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null, onReply: reply }));
 
     await act(() => result.current.startSetDraft(compile('make selected photos brighter', 3)));
     expect(result.current.view.open).toBe(true);
@@ -249,7 +250,7 @@ describe('Ask Set preparation cap and Project Look offer', () => {
       />
     );
 
-    const mounted = render(runtime(makeRequest(1)));
+    const mounted = renderStrict(runtime(makeRequest(1)));
     await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1));
     onOpenChange.mockClear();
 
