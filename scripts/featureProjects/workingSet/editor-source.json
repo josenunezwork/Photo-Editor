@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d039b08dac93ee985d5d6994b3f28d8e31075da3",
-  "editorRevision": "d039b08dac93ee985d5d6994b3f28d8e31075da3",
+  "qualifiedBase": "a4ac8d5fa25cf5afbbb6759efb4f44383429c93e",
+  "editorRevision": "a4ac8d5fa25cf5afbbb6759efb4f44383429c93e",
   "files": [
     {
       "path": "index.html",
@@ -11441,8 +11441,8 @@
     },
     {
       "path": "src/lib/shell/shortcutBoundaries.ts",
-      "sha256": "2fea938e9d528ab945fa9d33e0adf44d6a1d80159dbdcfc5e9dcb2aac218ed9d",
-      "bytes": 13810
+      "sha256": "ea55f29e5b819ad220d32d356b249228166d854f6428fdf3491fc1d79f266358",
+      "bytes": 15366
     },
     {
       "path": "src/lib/shell/shortcutContexts.ts",
@@ -16566,8 +16566,8 @@
     },
     {
       "path": "src/ui/canvas/useAdjustmentBeforePeek.ts",
-      "sha256": "476f5ae765b234c896e06232bd76776523e5b96823fa3a9668dd8f773bb2e6b2",
-      "bytes": 3243
+      "sha256": "769f756c0c808d5e628bee8c5eab86280f35a11695185a1f0c71449e9e142e7e",
+      "bytes": 3306
     },
     {
       "path": "src/ui/creativeStudio/CreativeStudioRoot.tsx",
