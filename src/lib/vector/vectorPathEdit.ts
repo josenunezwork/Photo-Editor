@@ -207,6 +207,9 @@ export function convertVectorAnchor(content: VectorContent, ref: VectorAnchorRef
   });
 }
 
+/** Why {@link deleteVectorAnchor} refused: shared by the Properties button and the canvas Delete key. */
+export const DELETE_VECTOR_ANCHOR_BLOCKED = 'A path needs at least 2 points (3 if closed)';
+
 /**
  * Removes an anchor.
  *

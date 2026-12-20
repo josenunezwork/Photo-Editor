@@ -114,7 +114,7 @@ describe('Direct Selection Delete key and hover cursor (hx-vectoredit)', () => {
     expect(deleteBranch).toMatch(/activeTool === 'directSelect'/);
     expect(deleteBranch).toMatch(/deleteVectorAnchor\(layer\.vector, ref\)/);
     expect(deleteBranch).toMatch(/store\.updateVectorContent\(layer\.id, next, 'Delete anchor'\)/);
-    expect(deleteBranch).toMatch(/showToast\(VECTOR_STYLE_COPY\.deleteAnchorBlocked, 'info'\)/);
+    expect(deleteBranch).toMatch(/showToast\(DELETE_VECTOR_ANCHOR_BLOCKED, 'info'\)/);
     // A locked layer refuses before any edit is built.
     expect(deleteBranch.indexOf('layer.locked')).toBeGreaterThan(-1);
     expect(deleteBranch.indexOf('layer.locked')).toBeLessThan(deleteBranch.indexOf('deleteVectorAnchor('));

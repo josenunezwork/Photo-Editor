@@ -71,8 +71,7 @@ import {
   reconcileAnchorRef,
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
-import { deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
-import { VECTOR_STYLE_COPY } from '@/ui/panels/properties/vectorSectionCopy';
+import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
@@ -8876,7 +8875,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           if (!layer?.vector || !ref || layer.locked) return;
           const next = deleteVectorAnchor(layer.vector, ref);
           if (next) store.updateVectorContent(layer.id, next, 'Delete anchor');
-          else showToast(VECTOR_STYLE_COPY.deleteAnchorBlocked, 'info');
+          else showToast(DELETE_VECTOR_ANCHOR_BLOCKED, 'info');
           return;
         }
       }
