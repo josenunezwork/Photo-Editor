@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startModuleBrowser } from '@/test/moduleBrowser';
 
 // Real WebGL2 (headless Chromium): the style shaders only fail at runtime, so these read composited pixels.
-describe('Layer Style Stroke geometry', () => {
+describe('Layer Style Stroke and Gradient Overlay geometry', () => {
   let host: Awaited<ReturnType<typeof startModuleBrowser>>;
 
   beforeAll(async () => {
@@ -14,7 +14,7 @@ describe('Layer Style Stroke geometry', () => {
     await host?.close();
   }, 60_000);
 
-  it.each(['rgba16f-float32', 'rgba8'] as const)('draws solid bands of the asked width in %s', async storage => {
+  it.each(['rgba16f-float32', 'rgba8'] as const)('draws solid bands of the asked width and layer-sized gradients in %s', async storage => {
     const page = await host.browser.newPage();
     try {
       await page.goto(host.url);
@@ -88,11 +88,24 @@ describe('Layer Style Stroke geometry', () => {
           // Rounded outer corner: distance from the square's top-left corner pixel decides coverage.
           const corner = read(square, stroke('outside', 24));
           const cornerAlpha = (dx: number, dy: number) => corner(80 - dx, 40 - dy)[3];
+          // Gradient Overlay on a 16 x 16 badge at (40, 30) of a 200 x 120 document.
+          const badge = shape(40, 30, 16, 16);
+          const gradient = (angle: number) => {
+            const style = createLayerStyle('gradient-overlay');
+            style.params = { ...style.params, color1: '#ff0000', color2: '#0000ff', angle, opacity: 1 };
+            return read(badge, style);
+          };
+          const horizontal = gradient(0);
+          const vertical = gradient(90);
           return {
             outside,
             inside,
             center,
             corner: { near: cornerAlpha(10, 10), onRadius: cornerAlpha(16, 16), beyond: cornerAlpha(18, 18), axis: cornerAlpha(0, 24), axisBeyond: cornerAlpha(0, 25) },
+            gradient: {
+              left: horizontal(40, 38), right: horizontal(55, 38),
+              top: vertical(48, 30), bottom: vertical(48, 45),
+            },
             glError: gl.getError(),
             styleRenders,
           };
@@ -104,7 +117,7 @@ describe('Layer Style Stroke geometry', () => {
 
       console.info(`${storage}: ${result.styleRenders} LayerStyleRenderer.render calls`);
       expect(result.glError).toBe(0);
-      expect(result.styleRenders).toBe(6 + 3 + 3 + 1);
+      expect(result.styleRenders).toBe(6 + 3 + 3 + 1 + 2);
       for (const { strokeWidth, right } of result.outside) {
         expect(right, `Outside ${strokeWidth} px`).toBe(`${'S'.repeat(strokeWidth)}..`);
       }
@@ -121,6 +134,15 @@ describe('Layer Style Stroke geometry', () => {
       expect(result.corner.beyond).toBeLessThan(0.02);
       expect(result.corner.axis).toBeGreaterThan(0.98);
       expect(result.corner.axisBeyond).toBeLessThan(0.02);
+      // The whole gradient lands on the badge: red at one edge, blue at the other.
+      const { left, right, top, bottom } = result.gradient;
+      expect(left[0], 'left edge red').toBeGreaterThan(0.85);
+      expect(left[2], 'left edge blue').toBeLessThan(0.15);
+      expect(right[2], 'right edge blue').toBeGreaterThan(0.85);
+      expect(right[0], 'right edge red').toBeLessThan(0.15);
+      // 90 degrees runs color1 at the bottom to color2 at the top (the angle's direction is unchanged).
+      expect(bottom[0], 'bottom edge red').toBeGreaterThan(0.85);
+      expect(top[2], 'top edge blue').toBeGreaterThan(0.85);
     } finally {
       await page.close();
     }

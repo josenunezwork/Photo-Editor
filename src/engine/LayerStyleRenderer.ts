@@ -1,3 +1,4 @@
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
@@ -245,6 +246,7 @@ void main() {
 `;
 
 // Gradient overlay: fill the layer alpha with a linear gradient (linear-RGB colors), composited src-over.
+// uBoundsUv = (min u, min v, span u, span v) of the layer's visible box, so the gradient spans the layer.
 const styleGradientOverFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -258,6 +260,7 @@ uniform float uAngle;
 uniform float uOpacity;
 uniform int uHasClipBase;
 uniform int uStyleRedChannel;
+uniform vec4 uBoundsUv;
 out vec4 outColor;
 void main() {
   vec4 base = texture(uBase, vUv);
@@ -267,7 +270,8 @@ void main() {
   float a = clamp(styleCov * uOpacity * clipBase, 0.0, 1.0);
   float rad = radians(uAngle);
   vec2 dir = vec2(cos(rad), sin(rad));
-  float t = clamp(dot(vUv - 0.5, dir) + 0.5, 0.0, 1.0);
+  vec2 localUv = (vUv - uBoundsUv.xy) / uBoundsUv.zw;
+  float t = clamp(dot(localUv - 0.5, dir) + 0.5, 0.0, 1.0);
   vec3 col = mix(uColor1, uColor2, t);
   float outA = a + base.a * (1.0 - a);
   vec3 outRgb = (outA > 1e-6) ? (col * a + base.rgb * base.a * (1.0 - a)) / outA : vec3(0.0);
@@ -560,6 +564,7 @@ export class LayerStyleRenderer {
     opacity: number,
     clipBase: Texture | null,
     useRedChannel = false,
+    boundsUv: [number, number, number, number] = [0, 0, 1, 1],
   ): void {
     target.bind();
     this.styleGradientOverProgram.use();
@@ -572,6 +577,7 @@ export class LayerStyleRenderer {
     this.styleGradientOverProgram.setUniform('uAngle', angle);
     this.styleGradientOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
     this.styleGradientOverProgram.setUniform('uStyleRedChannel', { kind: 'int', value: useRedChannel ? 1 : 0 });
+    this.styleGradientOverProgram.setUniform('uBoundsUv', boundsUv);
 
     if (clipBase) {
       clipBase.bind(2);
@@ -583,6 +589,17 @@ export class LayerStyleRenderer {
     }
 
     this.quad.drawFullscreen(this.styleGradientOverProgram);
+  }
+
+  /** The layer's box clipped to the document, in GL UV (v = 0 at the document's bottom edge); whole document when empty. */
+  private gradientBoundsUv(layer: Layer, width: number, height: number): [number, number, number, number] {
+    const bounds = layerDocumentBounds(layer);
+    const left = Math.max(0, bounds.x);
+    const top = Math.max(0, bounds.y);
+    const right = Math.min(width, bounds.x + bounds.w);
+    const bottom = Math.min(height, bounds.y + bounds.h);
+    if (!(right - left >= 1 && bottom - top >= 1)) return [0, 0, 1, 1];
+    return [left / width, 1 - bottom / height, (right - left) / width, (bottom - top) / height];
   }
 
   private compositeBevelOver(
@@ -1088,6 +1105,7 @@ export class LayerStyleRenderer {
               Number(style.params.opacity ?? 0.85),
               clipBase,
               coverage.useRedChannel,
+              this.gradientBoundsUv(layer, width, height),
             );
           } else if (style.type === 'bevel-emboss') {
             this.compositeBevelOver(

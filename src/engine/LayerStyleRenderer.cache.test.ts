@@ -357,7 +357,10 @@ function createCountingMockWebGL2(opts: { simulatePixels?: boolean; rgba8Only?: 
           const opacity = Number(u.get('uOpacity') ?? 1);
           const sa = clamp01(styleCov * opacity * clipBase);
           const rad = (angle * Math.PI) / 180;
-          const t = clamp01((vUvX - 0.5) * Math.cos(rad) + (vUvY - 0.5) * Math.sin(rad) + 0.5);
+          const bounds = (u.get('uBoundsUv') as number[] | undefined) ?? [0, 0, 1, 1];
+          const localX = (vUvX - bounds[0]!) / bounds[2]!;
+          const localY = (vUvY - bounds[1]!) / bounds[3]!;
+          const t = clamp01((localX - 0.5) * Math.cos(rad) + (localY - 0.5) * Math.sin(rad) + 0.5);
           const cr = c1[0]! + (c2[0]! - c1[0]!) * t;
           const cg = c1[1]! + (c2[1]! - c1[1]!) * t;
           const cb = c1[2]! + (c2[2]! - c1[2]!) * t;
