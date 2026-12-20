@@ -1,4 +1,5 @@
 import { layerSourceSize, type Layer } from '@/model/Layer';
+import type { SelectionBounds } from '@/model/Selection';
 
 import type { GLTextureFormats } from './gl/context';
 import {
@@ -297,6 +298,12 @@ export class ResourceManager {
   // ── 2. Layer Textures and Masks ────────────────────────────────────────────
 
   private selection: Texture | null = null;
+  /**
+   * What the selection texture holds outside zero: the bounds of the last upload into `texture`,
+   * valid while the texture's storage generation is still the one that upload left. Anything else
+   * (a new, restored or resized texture, another writer, unknown bounds) makes the next upload full.
+   */
+  private selectionUpload: { texture: Texture; generation: number; bounds: SelectionBounds } | null = null;
   private nextMaskGeneration = 0;
   /**
    * Per-layer stamp taken from the global nextMaskGeneration counter by every
@@ -614,10 +621,16 @@ export class ResourceManager {
     return resource.mask;
   }
 
-  updateSelectionTexture(width: number, height: number, data: Float32Array | null): void {
+  /**
+   * `bounds` is the selection's non-zero window (zero outside by contract, `Selection.bounds`).
+   * With it, a same-texture update converts and uploads only the union of the previous and the
+   * new bounds; without it (null or omitted) the whole mask is uploaded.
+   */
+  updateSelectionTexture(width: number, height: number, data: Float32Array | null, bounds?: SelectionBounds | null): void {
     if (!data) {
       this.selection?.destroy();
       this.selection = null;
+      this.selectionUpload = null;
       return;
     }
 
@@ -635,9 +648,10 @@ export class ResourceManager {
       });
       this.selection?.destroy();
       this.selection = next;
+      this.selectionUpload = null;
     }
 
-    this.uploadSelection(this.selection, data);
+    this.uploadSelection(this.selection, data, bounds);
   }
 
   getSelectionTexture(): Texture | null {
@@ -1087,6 +1101,7 @@ export class ResourceManager {
     }
 
     this.selection = nextSelection;
+    this.selectionUpload = null;
   }
 
   // ── 5. Release and Restore Helpers ─────────────────────────────────────────
@@ -1147,6 +1162,7 @@ export class ResourceManager {
 
     this.selection?.destroy();
     this.selection = null;
+    this.selectionUpload = null;
   }
 
   /**
@@ -1316,16 +1332,33 @@ export class ResourceManager {
     });
   }
 
-  private uploadSelection(texture: Texture, data: Float32Array): void {
+  private uploadSelection(texture: Texture, data: Float32Array, bounds: SelectionBounds | null | undefined): void {
+    const { width, height } = texture;
+    const next = bounds && data.length === width * height && isRasterWindow(bounds, width, height) ? bounds : null;
+    const previous = this.selectionUpload;
+    this.selectionUpload = null;
+    const window = next && previous && previous.texture === texture
+      && previous.generation === texture.storageMutationGeneration && !this.gl.isContextLost()
+      ? unionWindow(previous.bounds, next)
+      : null;
+    const partial = window !== null && window.w * window.h < width * height;
     const float = texture.internalFormat === this.gl.R16F;
     const previousUnpackAlignment = this.gl.getParameter(this.gl.UNPACK_ALIGNMENT) as number;
     try {
       // Single-channel rows of odd width are not four-byte aligned.
       this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1);
-      if (float) texture.uploadPixels(float32ToHalf(data), this.gl.RED, this.gl.HALF_FLOAT);
+      if (partial) {
+        // Texels outside both windows are zero before and after, so only the union changes.
+        const { x, y, w, h } = window;
+        if (float) texture.uploadSubPixels(x, y, w, h, float32ToHalfWindow(data, width, window), this.gl.RED, this.gl.HALF_FLOAT);
+        else texture.uploadSubPixels(x, y, w, h, maskToR8Window(data, width, window), this.gl.RED, this.gl.UNSIGNED_BYTE);
+      } else if (float) texture.uploadPixels(float32ToHalf(data), this.gl.RED, this.gl.HALF_FLOAT);
       else texture.uploadPixels(maskToR8(data), this.gl.RED, this.gl.UNSIGNED_BYTE);
     } finally {
       this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, previousUnpackAlignment);
+    }
+    if (next && !this.gl.isContextLost()) {
+      this.selectionUpload = { texture, generation: texture.storageMutationGeneration, bounds: { ...next } };
     }
   }
 }
@@ -1478,13 +1511,46 @@ export function assertValidResourceManagerSnapshot(
 
 function maskToR8(data: Float32Array): Uint8Array {
   const pixels = new Uint8Array(data.length);
-
-  for (let index = 0; index < data.length; index += 1) {
-    const value = Math.round(Math.min(1, Math.max(0, data[index] ?? 0)) * 255);
-    pixels[index] = value;
-  }
-
+  maskToR8Into(data, 0, data.length, pixels, 0);
   return pixels;
+}
+
+function maskToR8Into(data: Float32Array, start: number, count: number, out: Uint8Array, outOffset: number): void {
+  for (let index = 0; index < count; index += 1) {
+    // NaN survives min/max and stores as 0.
+    out[outOffset + index] = Math.round(Math.min(1, Math.max(0, data[start + index] ?? 0)) * 255);
+  }
+}
+
+/** `window` of a `rasterWidth`-wide mask as tightly packed R8 rows, converted like {@link maskToR8}. */
+function maskToR8Window(data: Float32Array, rasterWidth: number, window: SelectionBounds): Uint8Array {
+  const out = new Uint8Array(window.w * window.h);
+  for (let row = 0; row < window.h; row += 1) {
+    maskToR8Into(data, (window.y + row) * rasterWidth + window.x, window.w, out, row * window.w);
+  }
+  return out;
+}
+
+/** `window` of a `rasterWidth`-wide mask as tightly packed binary16 rows, converted like {@link float32ToHalf}. */
+function float32ToHalfWindow(data: Float32Array, rasterWidth: number, window: SelectionBounds): Uint16Array {
+  const out = new Uint16Array(window.w * window.h);
+  for (let row = 0; row < window.h; row += 1) {
+    float32ToHalfInto(data, (window.y + row) * rasterWidth + window.x, window.w, out, row * window.w);
+  }
+  return out;
+}
+
+/** True for an integer window wholly inside a `width` x `height` raster, with area. */
+function isRasterWindow(window: SelectionBounds, width: number, height: number): boolean {
+  const { x, y, w, h } = window;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(w) || !Number.isInteger(h)) return false;
+  return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height;
+}
+
+function unionWindow(a: SelectionBounds, b: SelectionBounds): SelectionBounds {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }
 
 const LITTLE_ENDIAN_PACK = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
@@ -1555,14 +1621,21 @@ const halfConversionBits = new Uint32Array(halfConversionScratch.buffer);
 
 export function float32ToHalf(data: Float32Array): Uint16Array {
   const result = new Uint16Array(data.length);
-  const bitsView = new Uint32Array(data.buffer, data.byteOffset, data.length);
-  for (let index = 0; index < data.length; index += 1) {
-    const bits = bitsView[index] ?? 0;
+  float32ToHalfInto(data, 0, data.length, result, 0);
+  return result;
+}
+
+/** Converts `count` values of `data` from `start` into `out` from `outOffset`; zero-initialised `out` assumed. */
+function float32ToHalfInto(data: Float32Array, start: number, count: number, out: Uint16Array, outOffset: number): void {
+  const bitsView = new Uint32Array(data.buffer, data.byteOffset + start * 4, count);
+  for (let offset = 0; offset < count; offset += 1) {
+    const index = outOffset + offset;
+    const bits = bitsView[offset] ?? 0;
     if (bits === 0) {
       continue;
     }
     if (bits === 0x3f800000) {
-      result[index] = 0x3c00;
+      out[index] = 0x3c00;
       continue;
     }
     const sign = (bits >>> 16) & 0x8000;
@@ -1571,16 +1644,16 @@ export function float32ToHalf(data: Float32Array): Uint16Array {
     const halfExponent = exponent - 127 + 15;
     if (exponent === 0xff) {
       if (mantissa === 0) {
-        result[index] = sign | 0x7c00;
+        out[index] = sign | 0x7c00;
       } else {
-        halfConversionScratch[0] = data[index] ?? 0;
-        result[index] = ((halfConversionBits[0]! >>> 16) & 0x8000) | 0x7e00;
+        halfConversionScratch[0] = data[start + offset] ?? 0;
+        out[index] = ((halfConversionBits[0]! >>> 16) & 0x8000) | 0x7e00;
       }
     } else if (halfExponent >= 31) {
-      result[index] = sign | 0x7c00;
+      out[index] = sign | 0x7c00;
     } else if (halfExponent <= 0) {
       if (halfExponent < -10) {
-        result[index] = sign;
+        out[index] = sign;
       } else {
         const shifted = mantissa | 0x800000;
         const shift = 14 - halfExponent;
@@ -1590,7 +1663,7 @@ export function float32ToHalf(data: Float32Array): Uint16Array {
         if (remainder > halfway || (remainder === halfway && (halfMantissa & 1) === 1)) {
           halfMantissa += 1;
         }
-        result[index] = sign | halfMantissa;
+        out[index] = sign | halfMantissa;
       }
     } else {
       let halfMantissa = mantissa >>> 13;
@@ -1603,10 +1676,9 @@ export function float32ToHalf(data: Float32Array): Uint16Array {
         halfMantissa = 0;
         roundedExponent += 1;
       }
-      result[index] = roundedExponent >= 31
+      out[index] = roundedExponent >= 31
         ? sign | 0x7c00
         : sign | (roundedExponent << 10) | halfMantissa;
     }
   }
-  return result;
 }

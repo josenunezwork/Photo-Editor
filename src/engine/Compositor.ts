@@ -7769,7 +7769,7 @@ export class Compositor {
       return;
     }
     if (selection.id !== this.syncedSelectionId) {
-      this.resources.updateSelectionTexture(selection.width, selection.height, selection.data);
+      this.resources.updateSelectionTexture(selection.width, selection.height, selection.data, selection.bounds);
       this.syncedSelectionId = selection.id;
     }
   }
@@ -7780,7 +7780,7 @@ export class Compositor {
    */
   private selectionTextureFor(selection: NonNullable<Document['selection']>): Texture | null {
     if (selection.id !== this.syncedSelectionId) {
-      this.resources.updateSelectionTexture(selection.width, selection.height, selection.data);
+      this.resources.updateSelectionTexture(selection.width, selection.height, selection.data, selection.bounds);
       this.syncedSelectionId = selection.id;
     }
     if (this.pendingSelectionSync?.selection?.id === selection.id) {
@@ -7817,7 +7817,7 @@ export class Compositor {
     }
 
     this.pendingSelectionSync = null;
-    this.resources.updateSelectionTexture(selection.width, selection.height, selection.data);
+    this.resources.updateSelectionTexture(selection.width, selection.height, selection.data, selection.bounds);
     this.syncedSelectionId = selection.id;
   }
 

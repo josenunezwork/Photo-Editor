@@ -902,6 +902,30 @@ describe('ResourceManager raw recovery snapshots', () => {
     restored.updateSelectionTexture(2, 1, new Float32Array([0.5, 1]));
     expect(restored.captureSnapshot(1024).selection?.storage).toBe('r16f-half');
   });
+
+  it('uploads the whole selection mask after a snapshot restore, then windows again', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const texSubImage2D = harness.gl.texSubImage2D as unknown as ReturnType<typeof vi.fn>;
+    const texImage2D = harness.gl.texImage2D as unknown as ReturnType<typeof vi.fn>;
+    const at = (index: number, value: number) => { const data = new Float32Array(16); data[index] = value; return data; };
+    manager.updateSelectionTexture(4, 4, at(5, 1), { x: 1, y: 1, w: 1, h: 1 });
+    const snapshot = manager.captureSnapshot(4096);
+    manager.updateSelectionTexture(4, 4, at(6, 0.5), { x: 2, y: 1, w: 1, h: 1 });
+    expect(texSubImage2D).toHaveBeenCalledTimes(1);
+
+    manager.restoreSnapshot(snapshot, 4096);
+    const fullUploads = texImage2D.mock.calls.filter((call) => call[8] instanceof Uint16Array && call[2] === harness.gl.R16F).length;
+    manager.updateSelectionTexture(4, 4, at(10, 0.25), { x: 2, y: 2, w: 1, h: 1 });
+    expect(texSubImage2D).toHaveBeenCalledTimes(1);
+    expect(texImage2D.mock.calls.filter((call) => call[8] instanceof Uint16Array && call[2] === harness.gl.R16F).length).toBe(fullUploads + 1);
+    expect(manager.captureSnapshot(4096).selection?.data).toEqual(
+      (() => { const other = new ResourceManager(fakeGlHarness().gl, floatFormats(harness.gl)); other.updateSelectionTexture(4, 4, at(10, 0.25)); return other.captureSnapshot(4096).selection?.data; })(),
+    );
+
+    manager.updateSelectionTexture(4, 4, at(11, 1), { x: 3, y: 2, w: 1, h: 1 });
+    expect(texSubImage2D).toHaveBeenCalledTimes(2);
+  });
 });
 
 
