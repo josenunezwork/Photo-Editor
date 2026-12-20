@@ -746,7 +746,7 @@ export function reconcileProjectMethodUndo(jobId: string, item: AutomationJobIte
     const refs = project?.documents.filter(ref => ref.id === item.documentRefId) ?? [];
     if (project?.createdAt !== scope.projectCreatedAt || refs.length !== 1) return 'uncertain';
     const state = matchesKeptHead(refs[0], target, intent.publication) ? 'kept'
-      : projectMethodTargetCurrent(project, scope, target) ? 'undone' : null;
+      : projectMethodTargetCurrent(project, scope, target) || restoredArchivedOriginal(project, target, intent.publication) ? 'undone' : null;
     if (!state) return 'uncertain';
     return (await ports.database.writeMethodKeepJournal(jobId, item.ordinal, intent, { ...intent, state })).status === 'updated' ? state : 'uncertain';
   }, 'uncertain');

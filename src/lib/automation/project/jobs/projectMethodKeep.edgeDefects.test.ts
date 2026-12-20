@@ -72,12 +72,7 @@ describe('Keep stale-look check on unavailable saved-looks storage', () => {
 });
 
 describe('reconcileProjectMethodUndo for linked photos restored onto archived original', () => {
-  // DEFECT: projectMethodKeep.ts:748-749 (`reconcileProjectMethodUndo`) only checks
-  // `matchesKeptHead` and `projectMethodTargetCurrent`, omitting `restoredArchivedOriginal`
-  // (unlike `undoOne` at projectMethodKeep.ts:708). When a linked photo's file disappeared or
-  // changed after Keep and Undo restored its archived original snapshot, an interrupted journal
-  // settlement (`undo-intent`) is stranded in `'uncertain'` forever instead of settling to `'undone'`.
-  it.fails('reconcileProjectMethodUndo settles undo-intent to undone when a linked photo restored its archived original snapshot', async () => {
+  it('reconcileProjectMethodUndo settles undo-intent to undone when a linked photo restored its archived original snapshot', async () => {
     const s = await methodJobTestSetup(undefined, 'folder');
     await s.coordinator.runNext();
     const sample = s.sources[0]!;
