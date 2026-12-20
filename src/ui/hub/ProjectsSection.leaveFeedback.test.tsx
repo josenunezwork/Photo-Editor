@@ -344,12 +344,11 @@ describe('ProjectsSection leave and storage feedback', () => {
       expect(container.textContent).toContain(LIBRARY_STORAGE_COPY.bestEffort);
 
       // A save grants persistence while ProjectsSection's initial persisted() check is still pending.
-      await act(async () => {
+      act(() => {
         askToKeepProjectsAfterSave();
-        await new Promise((resolve) => setTimeout(resolve, 0));
       });
       // Confirm the grant listener took effect before the stale check resolves.
-      expect(container.textContent).toContain(LIBRARY_STORAGE_COPY.persisted);
+      await waitFor(() => expect(container.textContent).toContain(LIBRARY_STORAGE_COPY.persisted));
 
       // The slower initial persisted() check settles with its pre-grant `false`.
       await act(async () => staleCheck.resolve(false));

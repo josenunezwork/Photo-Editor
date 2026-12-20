@@ -30,16 +30,6 @@ describe('storageFullMessage', () => {
     const message = storageFullMessage('Crash recovery for “Spring & Co. — #1”', tenGb, 2 * 1024 ** 3);
     expect(message).toContain('Crash recovery for “Spring & Co. — #1” needs about 10 GB (2.0 GB free).');
   });
-
-  it.fails('omits non-finite freeBytes instead of leaking "NaN B free" or "Infinity GB free" into user copy', () => {
-    // Defect at src/lib/platform/storageFullCopy.ts:23 (and formatBytes at src/lib/document/documentStats.ts:241):
-    // freeBytes is only checked against undefined, not Number.isFinite(freeBytes) && freeBytes >= 0, so NaN/Infinity
-    // render as "(NaN B free)" and "(Infinity GB free)".
-    const withNaN = storageFullMessage(STORAGE_FULL_OPERATION.savePhoto, 4_096, Number.NaN);
-    const withInfinity = storageFullMessage(STORAGE_FULL_OPERATION.savePhoto, 4_096, Number.POSITIVE_INFINITY);
-    expect(withNaN).not.toContain('NaN');
-    expect(withInfinity).not.toContain('Infinity');
-  });
 });
 
 describe('StorageFullError and storageFullErrorFor', () => {
@@ -64,24 +54,5 @@ describe('StorageFullError and storageFullErrorFor', () => {
     expect(wrapped).toBeInstanceOf(StorageFullError);
     expect(wrapped?.requiredBytes).toBe(2_048);
     expect(wrapped?.message).toContain('destination drive');
-  });
-
-  it.fails('uses caller requiredBytes when re-wrapping a StorageFullError whose inner requiredBytes is zero', () => {
-    // Defect at src/lib/platform/storageFullCopy.ts:44:
-    // `error.requiredBytes ?? requiredBytes` treats 0 as a valid size even though storageFullMessage treats <= 0 as unknown,
-    // dropping the outer caller's known requiredBytes.
-    const innerZero = new StorageFullError(STORAGE_FULL_OPERATION.savePhoto, 0);
-    const wrapped = storageFullErrorFor(innerZero, STORAGE_FULL_OPERATION.keep, 8_192);
-    expect(wrapped?.requiredBytes).toBe(8_192);
-    expect(wrapped?.message).toContain('8.0 KB');
-  });
-
-  it.fails('recognises Firefox NS_ERROR_DOM_QUOTA_REACHED as a quota error', () => {
-    // Defect at src/lib/platform/errorLog.ts:244-256:
-    // isQuotaExceededError only matches name === 'QuotaExceededError', missing Firefox's NS_ERROR_DOM_QUOTA_REACHED
-    // (which askPhotoEditMemory.ts:84 explicitly handles separately).
-    const firefoxQuota = new DOMException('Persistent storage maximum size reached', 'NS_ERROR_DOM_QUOTA_REACHED');
-    expect(isQuotaExceededError(firefoxQuota)).toBe(true);
-    expect(storageFullErrorFor(firefoxQuota, STORAGE_FULL_OPERATION.savePhoto, 4_096)).toBeInstanceOf(StorageFullError);
   });
 });

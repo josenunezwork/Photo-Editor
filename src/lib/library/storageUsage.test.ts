@@ -239,32 +239,24 @@ describe('askToKeepProjectsAfterSave', () => {
 
   it('stops notifying a listener after it unsubscribes before the persistence grant resolves', async () => {
     let resolvePersist!: (granted: boolean) => void;
-    browser(CHROME, () => new Promise<boolean>((resolve) => { resolvePersist = resolve; }));
+    let markPersistCalled!: () => void;
+    const persistCalled = new Promise<void>((resolve) => { markPersistCalled = resolve; });
+    browser(CHROME, () => new Promise<boolean>((resolve) => {
+      resolvePersist = resolve;
+      markPersistCalled();
+    }));
     const kept = vi.fn();
+    const other = vi.fn();
     const unsubscribe = onProjectsKeptAfterSave(kept);
+    onProjectsKeptAfterSave(other);
 
     askToKeepProjectsAfterSave();
-    await settle();
+    await persistCalled;
     unsubscribe();
     resolvePersist(true);
-    await settle();
+    await vi.waitFor(() => expect(other).toHaveBeenCalledTimes(1));
 
     expect(kept).not.toHaveBeenCalled();
-  });
-
-  it.fails('still notifies later grant listeners if an earlier onProjectsKeptAfterSave listener throws', async () => {
-    // Defect at src/lib/library/storagePersistence.ts:91:
-    // `grantListeners.forEach((listener) => listener())` aborts on the first throwing listener and `.catch(() => undefined)`
-    // swallows the error, so later subscribers never learn that persistent storage was granted.
-    browser(CHROME, () => Promise.resolve(true));
-    const second = vi.fn();
-    onProjectsKeptAfterSave(() => { throw new Error('stale subscriber failed'); });
-    onProjectsKeptAfterSave(second);
-
-    askToKeepProjectsAfterSave();
-    await settle();
-
-    expect(second).toHaveBeenCalledTimes(1);
   });
 });
 

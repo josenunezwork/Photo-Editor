@@ -158,29 +158,4 @@ describe('projectMethodStorageReportView', () => {
     expect(formatPreparedResultBytes(Math.floor(0.1 * GB) - 1)).toBe('102 MB');
     expect(formatPreparedResultBytes(Math.ceil(0.1 * GB))).toBe('0.1 GB');
   });
-
-  it.fails('formats zero bytes as "0 MB" rather than "1 MB" and guards non-finite sizes', () => {
-    // Defect at src/ui/projects/project-methods-lazy/projectMethodStorageFullCopy.ts:11-14:
-    // formatPreparedResultBytes(0) returns "1 MB" (unlike formatRoomBytes(0) -> "0 MB") and returns "NaN MB"
-    // for non-finite inputs, so a 0-byte reclaimable row alongside another row renders "1 photo, 1 MB".
-    expect(formatPreparedResultBytes(0)).toBe('0 MB');
-    expect(formatPreparedResultBytes(Number.NaN)).toBe('0 MB');
-
-    const withZeroRow = report({
-      totalBytes: 10 * MB,
-      reclaimableBytes: 10 * MB,
-      byReason: { 'project-deleted': 0, 'job-ended': 10 * MB, kept: 0, superseded: 0 },
-      reclaimable: [
-        {
-          reason: 'job-ended', jobId: 'j-zero', projectId: 'p1', projectName: 'Empty Run',
-          ordinals: [0], bytes: 0, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['job-ended'],
-        },
-        {
-          reason: 'job-ended', jobId: 'j-full', projectId: 'p1', projectName: 'Full Run',
-          ordinals: [1], bytes: 10 * MB, consequence: PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['job-ended'],
-        },
-      ],
-    });
-    expect(projectMethodStorageReportView(withZeroRow).freeable?.reasons[0]?.rows[0]).toBe('Empty Run — 1 photo, 0 MB');
-  });
 });

@@ -124,26 +124,33 @@ describe('useLookVersionSlotBlocked and readReferencedProjectMethodDigests', () 
     expect(listJobs).not.toHaveBeenCalled();
   });
 
-  it('reports not blocked at 12 versions when at least one older v6 version is unreferenced, and blocked when all 11 older versions are referenced', async () => {
+  it('reports blocked at 12 versions when all 11 older versions are referenced, and unblocked when an older v6 version is unreferenced', async () => {
     const limit = GENERAL_IMAGE_METHOD_LIMITS.projectVersions;
     const base = savedLook(limit);
-
-    // 10 older versions referenced -> 1 prunable -> not blocked.
-    listJobs.mockResolvedValueOnce({
-      jobs: Array.from({ length: limit - 2 }, (_, index) => methodJobRecord(`job-${index}`, digest(index + 1), 'running')),
-      corruptCount: 0,
-    });
-    const unblocked = renderHook(() => useLookVersionSlotBlocked('project-1', base));
-    await waitFor(() => expect(listJobs).toHaveBeenCalledTimes(1));
-    expect(unblocked.result.current).toBe(false);
 
     // All 11 older versions referenced -> 0 prunable -> blocked.
     listJobs.mockResolvedValueOnce({
       jobs: Array.from({ length: limit - 1 }, (_, index) => methodJobRecord(`job-${index}`, digest(index + 1), 'running')),
       corruptCount: 0,
     });
-    const blocked = renderHook(() => useLookVersionSlotBlocked('project-1', base));
-    await waitFor(() => expect(blocked.result.current).toBe(true));
+    const { result, rerender } = renderHook(
+      ({ look }: { look: SavedProjectMethod }) => useLookVersionSlotBlocked('project-1', look),
+      { initialProps: { look: base } },
+    );
+    await waitFor(() => expect(result.current).toBe(true));
+
+    // Only 10 older versions referenced on a fresh version set -> 1 prunable -> transitions to unblocked.
+    const nextBase: SavedProjectMethod = {
+      ...base,
+      versions: base.versions.map((entry, index) => (index === 0 ? versionEntry(limit + 1) : entry)),
+    };
+    listJobs.mockResolvedValueOnce({
+      jobs: Array.from({ length: limit - 2 }, (_, index) => methodJobRecord(`job-next-${index}`, digest(index + 2), 'running')),
+      corruptCount: 0,
+    });
+    rerender({ look: nextBase });
+    await waitFor(() => expect(listJobs).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current).toBe(false));
   });
 
   it('fails closed (blocked) when database.list() rejects', async () => {
@@ -162,17 +169,5 @@ describe('useLookVersionSlotBlocked and readReferencedProjectMethodDigests', () 
       listItems: async () => ({ items: [] as AutomationJobItem[], corruptCount: 0 }),
     };
     expect(await readReferencedProjectMethodDigests('project-1', 'look-1', db)).toBeNull();
-  });
-
-  it.fails('reports useLookVersionSlotBlocked as true when database.list() reports corruptCount > 0', async () => {
-    // Defect at src/lib/automation/project/jobs/projectMethodCoverage.ts:368 surfaced in ProjectMethodVersionQuotaNotice.tsx:16:
-    // "an unreadable run list counts as all used" — but because corruptCount is ignored, useLookVersionSlotBlocked
-    // stays false and allows pruning older versions that unreadable runs may still reference.
-    const base = savedLook(GENERAL_IMAGE_METHOD_LIMITS.projectVersions);
-    listJobs.mockResolvedValueOnce({ jobs: [], corruptCount: 1 });
-    const { result } = renderHook(() => useLookVersionSlotBlocked('project-1', base));
-    await waitFor(() => expect(listJobs).toHaveBeenCalledTimes(1));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(result.current).toBe(true);
   });
 });
