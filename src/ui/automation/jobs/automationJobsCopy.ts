@@ -1,4 +1,5 @@
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 import { PROJECT_RUN_STATUS_COPY } from '@/ui/projects/projectRunStatusCopy';
 
@@ -8,6 +9,7 @@ export const ACTIVITY_COPY = {
   close: 'Close activity',
   description: 'Progress and results saved on this device.',
   openProject: 'Open Project',
+  review: 'Review',
   applyingLook: (look: string, project: string) => `Applying ${look} to ${project}`,
   lookInProject: (look: string, project: string) => `${look} in ${project}`,
   more: 'More',
@@ -126,4 +128,32 @@ export function automationJobsBatchOutcomeSummary(
 ): string {
   const { processed, skipped, exported } = metrics;
   return `${statusLabel}: ${countNoun(processed + skipped, 'target')} settled: ${countNoun(processed, 'target')} processed · ${countNoun(skipped, 'target')} skipped · ${countNoun(exported, 'browser download request')} initiated.`;
+}
+
+/**
+ * Compact one-line summary for a finished Look row in Activity History.
+ * Includes only non-zero counts in the form "3 done · 6 need you".
+ */
+export function activityLookRunSummary(
+  status: AutomationJobRecord['status'],
+  counts: { readonly processed: number; readonly skipped: number; readonly needsCheck: number } | null,
+): string {
+  const parts: string[] = [];
+  if (counts) {
+    if (counts.processed > 0) parts.push(`${counts.processed} done`);
+    if (counts.skipped > 0) parts.push(`${counts.skipped} skipped`);
+    if (counts.needsCheck > 0) parts.push(`${counts.needsCheck} ${counts.needsCheck === 1 ? 'needs' : 'need'} you`);
+  }
+  if (status === 'succeeded') {
+    if (parts.length > 0) return parts.join(' · ');
+    return counts ? 'No photos' : JOB_OUTCOME_COPY.legacyDone;
+  }
+  const head = status === 'cancelled'
+    ? 'Cancelled'
+    : status === 'failed'
+      ? 'Failed'
+      : status === 'interrupted'
+        ? 'Interrupted'
+        : PROJECT_RUN_STATUS_COPY.paused;
+  return parts.length > 0 ? `${head} · ${parts.join(' · ')}` : head;
 }

@@ -24,3 +24,30 @@ it.each(['running', 'paused', 'interrupted'] as const)('leads the %s Activity li
   expect(line.startsWith(status === 'running' ? 'Preparing 110 of 300' : `${status === 'paused' ? 'Paused' : 'Stopped'} · 110 of 300`)).toBe(true);
   expect(line.endsWith(longName)).toBe(true);
 });
+
+it('formats compact finished Look counts without zeros', async () => {
+  const { activityLookRunSummary } = await import('./automationJobsCopy');
+  const { JOB_OUTCOME_COPY } = await import('@/lib/automation/project/jobs/jobOutcomeCopy');
+
+  expect(activityLookRunSummary('succeeded', { processed: 3, skipped: 0, needsCheck: 6 }))
+    .toBe('3 done · 6 need you');
+  expect(activityLookRunSummary('succeeded', { processed: 9, skipped: 0, needsCheck: 0 }))
+    .toBe('9 done');
+  expect(activityLookRunSummary('succeeded', { processed: 0, skipped: 0, needsCheck: 1 }))
+    .toBe('1 needs you');
+  expect(activityLookRunSummary('succeeded', { processed: 0, skipped: 2, needsCheck: 0 }))
+    .toBe('2 skipped');
+  expect(activityLookRunSummary('succeeded', { processed: 1, skipped: 1, needsCheck: 1 }))
+    .toBe('1 done · 1 skipped · 1 needs you');
+  expect(activityLookRunSummary('succeeded', { processed: 0, skipped: 0, needsCheck: 0 }))
+    .toBe('No photos');
+  expect(activityLookRunSummary('succeeded', null)).toBe(JOB_OUTCOME_COPY.legacyDone);
+  expect(activityLookRunSummary('cancelled', { processed: 0, skipped: 0, needsCheck: 0 }))
+    .toBe('Cancelled');
+  expect(activityLookRunSummary('cancelled', { processed: 3, skipped: 0, needsCheck: 2 }))
+    .toBe('Cancelled · 3 done · 2 need you');
+  expect(activityLookRunSummary('failed', { processed: 0, skipped: 0, needsCheck: 0 }))
+    .toBe('Failed');
+  expect(activityLookRunSummary('failed', { processed: 1, skipped: 0, needsCheck: 0 }))
+    .toBe('Failed · 1 done');
+});
