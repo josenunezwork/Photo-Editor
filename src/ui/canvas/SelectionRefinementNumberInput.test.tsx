@@ -14,11 +14,12 @@ function setup() {
     constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
   });
   const onCommit = vi.fn();
+  const onSubmit = vi.fn();
   // The refinement visit closes on an Escape nobody handled (SelectionRefinementMount).
   const visitEscape = vi.fn((event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) event.preventDefault(); });
-  const view = render(<div onKeyDown={(event) => visitEscape(event.nativeEvent)}><SelectionRefinementNumberInput onCommit={onCommit} value={8} /></div>);
+  const view = render(<div onKeyDown={(event) => visitEscape(event.nativeEvent)}><SelectionRefinementNumberInput onCommit={onCommit} onSubmit={onSubmit} value={8} /></div>);
   const input = view.container.querySelector('input') as HTMLInputElement;
-  return { grip: screen.getByText(COPY.radius), input, onCommit, visitEscape };
+  return { grip: screen.getByText(COPY.radius), input, onCommit, onSubmit, visitEscape };
 }
 
 it('drags the radius label to re-preview the radius and leaves it where the drag ends', () => {
@@ -78,4 +79,32 @@ it('still steps the radius with the arrow keys now that the field types as text'
   expect(onCommit).toHaveBeenLastCalledWith(9);
   fireEvent.keyDown(input, { key: 'ArrowDown', shiftKey: true });
   expect(onCommit).toHaveBeenLastCalledWith(0);
+});
+
+it('Alt+Arrow steps the whole-pixel radius by one pixel instead of rounding back to where it was', () => {
+  const { input, onCommit } = setup();
+  input.focus();
+  fireEvent.keyDown(input, { key: 'ArrowUp', altKey: true });
+  expect(onCommit).toHaveBeenLastCalledWith(9);
+  fireEvent.keyDown(input, { key: 'ArrowDown', altKey: true });
+  expect(onCommit).toHaveBeenLastCalledWith(8);
+});
+
+it('Enter with nothing new to commit asks to apply, once', () => {
+  const { input, onCommit, onSubmit } = setup();
+  input.focus();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onSubmit).toHaveBeenCalledOnce();
+  expect(onCommit).not.toHaveBeenCalled();
+});
+
+it('Enter commits a new radius without applying, and never applies a rejected expression', () => {
+  const { input, onCommit, onSubmit } = setup();
+  input.focus();
+  fireEvent.change(input, { target: { value: '100+20' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onCommit).toHaveBeenLastCalledWith(120);
+  fireEvent.change(input, { target: { value: '8+' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onSubmit).not.toHaveBeenCalled();
 });
