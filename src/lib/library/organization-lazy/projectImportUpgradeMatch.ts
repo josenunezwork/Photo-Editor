@@ -262,7 +262,8 @@ export async function findImportUpgradeMatches(
       await pause();
       sliceStart = performance.now();
     }
-    if (ref.source.kind === 'placeholder' || idCounts.get(ref.id) !== 1) continue;
+    // Folder-linked photos are refused by replaceProjectImportUpgrades until their Keep/Undo twin lands.
+    if (ref.source.kind === 'placeholder' || ref.source.kind === 'folder' || idCounts.get(ref.id) !== 1) continue;
     if (priorDocumentIds.has(ref.id)) {
       const rawName = ref.title || (linkedSourceName(ref) ?? '');
       const exactStem = extractExactUpgradeStem(rawName);

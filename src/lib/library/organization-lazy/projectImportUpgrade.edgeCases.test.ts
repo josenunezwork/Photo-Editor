@@ -79,7 +79,7 @@ describe('project import upgrade — real defects exposed by edge cases', () => 
   // the user clicks Replace, `replaceProjectImportUpgrades` unconditionally refuses every folder-
   // linked pair with `COPY.refusal.changed` ("Photo changed before replacing"), even though nothing
   // changed. Either the matcher must not offer folder-linked pairs or the action must replace them.
-  it.fails('never offers a default-selected folder-linked upgrade pair that replaceProjectImportUpgrades refuses as "changed"', async () => {
+  it('never offers a default-selected folder-linked upgrade pair that replaceProjectImportUpgrades refuses as "changed"', async () => {
     const existing = makeFolderRef('ex-1', 'SKU-4001', 'shoot/SKU-4001.jpg', 400, 400);
     const incoming = makeSnapshotRef('in-1', 'SKU-4001', 1600, 1600, 'tile-in-1');
     const project: LibraryProject = {
