@@ -3,7 +3,10 @@ import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { reportAutosaveOutcome } from '@/lib/platform/autosaveStatus';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
-import { clearRecoverySession, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions } from '@/lib/platform/sessionRecovery';
+import {
+  clearRecoverySession, confirmUnchangedRecoveryCheckpoint, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
+  type TiledRecoverySaveStatus,
+} from '@/lib/platform/sessionRecovery';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
@@ -75,16 +78,23 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
       && latest?.dirty === true && latest.document === document && selections() === savedSelections
       && getProjectDocumentLink(document.id) === link;
   };
+  const projectLink = recoveryProjectLinkCopy(link);
+  const settled = (status: TiledRecoverySaveStatus) => {
+    if (status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);
+    return { tab, saved: status === 'saved' || status === 'unchanged', current };
+  };
+  // A background tab whose stored copy already holds this document is not paged back in just to learn that.
+  const held = await confirmUnchangedRecoveryCheckpoint({ document, savedSelections, isCurrent: current, tabId: tab.id, projectLink });
+  if (held) return settled(held.status);
   try {
     await pixels.prepareDocument?.(document);
     const stored = await settleMissingMasks({ document, tabId: tab.id, masks, isCurrent: current });
     if (current()) onLostMasks(stored);
     const result = await saveTiledRecoverySession({
       document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport,
-      projectLink: recoveryProjectLinkCopy(link), ...pixels,
+      projectLink, ...pixels,
     });
-    if (result.status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);
-    return { tab, saved: result.status === 'saved' || result.status === 'unchanged', current };
+    return settled(result.status);
   } catch (error) {
     // CanvasView throws TAB_TRANSITION_WAIT_MESSAGE when a photo switch is mid-flight; that transient wait
     // retries after the switch and must not mark the tab unprotected.
