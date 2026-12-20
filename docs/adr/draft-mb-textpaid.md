@@ -88,11 +88,15 @@ lettering the device removes cleanly never reaches either entry.
   differs from the one under the found letters by 48 levels or more is lettering when the photo is the found letters'
   colour over that surface (one show-through share, 0.1-0.9, on all three channels, within the found letters' own
   colour spread, capped at 32 levels); a neutral caption is not read. A piece is tied to the caption, since the colour
-  test leaves lightness free and a maroon or brown product part on the caption's rows fits it: it sits on a found
-  letter's rows within one glyph height (the found pieces' median height) of a found letter, is no thicker than 1.5
-  times the found strokes' depth and no taller than 1.5 glyphs, and has 24 pixels or more; when the pieces add up to more
-  than a quarter of the found letters, none is lifted. Those letters are written,
-  grown as the found letters are, and left out of the detail check. A product edge or mark the answer erased does not
+  test leaves lightness free and a maroon or brown product part on the caption's rows fits it: a piece is no wider and
+  no taller than 1.5 glyph heights (the found pieces' median height) and no thicker than 1.5 times the found strokes'
+  depth, and only its pixels on a found letter's rows within one glyph height of a found letter along the row are
+  lifted, 24 or more of them; when the pieces add up to more than a quarter of the found letters, none is lifted. A thin
+  caption-coloured line that starts beside the letters and runs along their rows is therefore not lifted at all
+  (review 7). Those letters are written, grown as the found letters are, and left out of the detail check. Residual,
+  accepted: a letter-sized thin shape in the caption's colour right beside the caption (a short stroke, a small ring)
+  looks like a missed letter by colour, depth and size and can still be lifted, so a bad answer that erased it would
+  be written there; it is bounded to one glyph from the caption and to the caption's rows. A product edge or mark the answer erased does not
   carry the caption's cast over the new surface and is not written as lettering (live photo, 2026-12-19: one letter
   over an open door read 75% of its tile's edges lost and the answer was refused).
 - A planner's wording "text overlaid (overlayed, superimposed, stamped) on the unit" reads as lettering
