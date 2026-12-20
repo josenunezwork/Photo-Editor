@@ -15,6 +15,10 @@ export interface ProjectAskFixNote {
   readonly head: string | null;
   /** The run whose Review card sent the photo, so Ask's Back to Review returns to that run. */
   readonly jobId?: string;
+  /** Total photos in the need-you group when opened from "Fix with Ask" on a group of more than one photo. */
+  readonly groupCount?: number;
+  /** The need-you row's own reason heading (for example "Too small") for that group. */
+  readonly groupReasonLabel?: string;
 }
 
 const notes = new Map<string, ProjectAskFixNote>();

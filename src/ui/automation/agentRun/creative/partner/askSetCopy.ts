@@ -114,6 +114,9 @@ export const ASK_SET_START_COPY = {
 export const ASK_PROJECT_REST_COPY = {
   empty: 'No photos in this project yet.',
   selectionScope: (count: number) => countNoun(count, 'selected photo'),
+  /** Scope line in Ask when "Fix with Ask" opened the first photo of a multi-photo need-you group. */
+  heldGroupScope: (count: number, reason: string) =>
+    `1 of ${count} held for ${reason.trim().toLowerCase()} · fix this one, then Ask offers the rest.`,
   noLookStatus: (count: number) => `${countNoun(count, 'photo')} · no look yet`,
   noLookSuggested: (count: number) => `Suggested look for ${countNoun(count, 'photo')}`,
   running: (done: number, total: number, held: number) => held > 0

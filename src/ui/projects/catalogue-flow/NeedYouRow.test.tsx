@@ -216,4 +216,27 @@ describe('NeedYouRow', () => {
     fireEvent.click(screen.getByRole('button', { name: `Show photos: ${NEED_YOU_REASON_COPY['cropped-at-edge'].label}` }));
     expect(screen.getAllByTestId(/^tile-/)).toHaveLength(2);
   });
+
+  it('sets the "Opens the first of N in Ask" title on Fix with Ask for multi-photo groups, omits it for groups of one, and lets busyRefusal win while applying', () => {
+    const handlers = makeHandlers();
+    const { container, rerender } = render(<NeedYouRow held={EIGHT_HELD} {...handlers} />);
+
+    const croppedBtn = container.querySelector<HTMLButtonElement>('[data-need-you-group="cropped-at-edge"] [data-need-you-action="fix-with-ask"]')!;
+    const busyBtn = container.querySelector<HTMLButtonElement>('[data-need-you-group="busy-background"] [data-need-you-action="fix-with-ask"]')!;
+    const overlayBtn = container.querySelector<HTMLButtonElement>('[data-need-you-group="overlay-text"] [data-need-you-action="fix-with-ask"]')!;
+
+    expect(croppedBtn.textContent).toBe('Fix with Ask');
+    expect(croppedBtn.title).toBe('Opens the first of 4 in Ask');
+    expect(busyBtn.title).toBe('Opens the first of 3 in Ask');
+    expect(overlayBtn.hasAttribute('title')).toBe(false);
+
+    rerender(<NeedYouRow held={EIGHT_HELD} applying {...handlers} />);
+    expect(container.querySelector<HTMLButtonElement>('[data-need-you-group="cropped-at-edge"] [data-need-you-action="fix-with-ask"]')!.title).toBe(NEED_YOU_COPY.busyRefusal);
+
+    rerender(<NeedYouRow held={[]} setAside={[photo('s1'), photo('s2'), photo('s3')]} onFixSetAsideWithAsk={vi.fn()} {...handlers} />);
+    expect(container.querySelector<HTMLButtonElement>('[data-need-you-action="fix-set-aside-with-ask"]')!.title).toBe('Opens the first of 3 in Ask');
+
+    rerender(<NeedYouRow held={[]} setAside={[photo('s1')]} onFixSetAsideWithAsk={vi.fn()} {...handlers} />);
+    expect(container.querySelector<HTMLButtonElement>('[data-need-you-action="fix-set-aside-with-ask"]')!.hasAttribute('title')).toBe(false);
+  });
 });

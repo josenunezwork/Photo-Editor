@@ -105,6 +105,23 @@ it('Fix with Ask opens the group\'s first photo in Ask with the group\'s reason 
   expect(stored()).toEqual([]);
 });
 
+it('Fix with Ask records the group count and reason label for multi-photo groups, and omits them for a group of one', async () => {
+  mount();
+  await userEvent.click(within(await group('cropped-at-edge')).getByRole('button', { name: 'Fix with Ask' }));
+  expect(projectAskFixNoteFor(project.id, project.documents[0]!)).toMatchObject({
+    documentRefId: 'p0',
+    kind: 'cropped-at-edge',
+    jobId: JOB,
+    groupCount: 2,
+    groupReasonLabel: 'Touches the edge',
+  });
+
+  await userEvent.click(within(await group('overlay-text')).getByRole('button', { name: 'Fix with Ask' }));
+  const single = projectAskFixNoteFor(project.id, project.documents[1]!);
+  expect(single?.groupCount).toBeUndefined();
+  expect(single?.groupReasonLabel).toBeUndefined();
+});
+
 it('takes a set-aside result out of the reasons and draws it on its own line; Put Back hands it to the page and says nothing', async () => {
   const onPutBack = vi.fn();
   mount(undefined, { held: [...project.documents, ASIDE], setAside: [ASIDE], onPutBack, readyCount: 5 });
