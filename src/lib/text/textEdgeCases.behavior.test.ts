@@ -58,7 +58,7 @@ describe('text layout, input splices, and SVG handoff defects', () => {
   // 'deleteEntireSoftLine' is explicitly whitelisted in DELETE_TYPES, yet on a collapsed caret
   // without targetRange (standard for <textarea>), the delete branch only handles inputTypes
   // ending in 'Backward' or 'Forward', rejecting deleteEntireSoftLine as 'unrepresentable-input'.
-  it.fails('deriveTextInputSplice derives a collapsed deleteEntireSoftLine mutation instead of rejecting it', () => {
+  it('deriveTextInputSplice derives a collapsed deleteEntireSoftLine mutation instead of rejecting it', () => {
     const derived = deriveTextInputSplice(
       {
         inputType: 'deleteEntireSoftLine',
@@ -73,6 +73,42 @@ describe('text layout, input splices, and SVG handoff defects', () => {
     expect(derived.ok).toBe(true);
     if (!derived.ok) return;
     expect(derived.mutation.splice).toEqual({ start: 0, end: 10, insert: '' });
+
+    // Middle soft line deletion around the caret.
+    const middle = deriveTextInputSplice(
+      {
+        inputType: 'deleteEntireSoftLine',
+        isComposing: false,
+        selection: { start: 5, end: 5, direction: 'none' },
+        value: 'aaa\nbbb\nccc',
+      },
+      'aaa\n\nccc',
+      { start: 4, end: 4, direction: 'none' },
+    );
+    expect(middle).toMatchObject({ ok: true, mutation: { splice: { start: 4, end: 7, insert: '' } } });
+
+    // Rejects mismatched or disjoint deletions that do not contain the caret or insert text.
+    expect(deriveTextInputSplice(
+      {
+        inputType: 'deleteEntireSoftLine',
+        isComposing: false,
+        selection: { start: 3, end: 3, direction: 'none' },
+        value: 'aaaa',
+      },
+      'aaa',
+      { start: 0, end: 0, direction: 'none' },
+    )).toMatchObject({ ok: false, reason: 'unrepresentable-input' });
+
+    expect(deriveTextInputSplice(
+      {
+        inputType: 'deleteEntireSoftLine',
+        isComposing: false,
+        selection: { start: 2, end: 2, direction: 'none' },
+        value: 'aaaa',
+      },
+      'aXaa',
+      { start: 2, end: 2, direction: 'none' },
+    )).toMatchObject({ ok: false, reason: 'unrepresentable-input' });
   });
 });
 
