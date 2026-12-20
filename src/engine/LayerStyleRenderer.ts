@@ -48,35 +48,69 @@ void main() {
 }
 `;
 
-// Stroke: coverage = how close this pixel is to the alpha edge of uSource (ring-sampled), used with styleOver.
+// Stroke pass 1 (exact Euclidean distance, separable): per pixel, the vertical distance in whole pixels to the
+// nearest shape pixel (alpha >= 0.5) in .r and to the nearest non-shape pixel in .g, as n / 255; 255 = none
+// within uRadius. Pixels beyond the document count as neither.
+const styleStrokeColumnFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform int uRadius;
+out vec4 outColor;
+void main() {
+  float nearIn = 255.0;
+  float nearOut = 255.0;
+  for (int k = 0; k <= 250; k++) {
+    if (k > uRadius || (nearIn < 255.0 && nearOut < 255.0)) break;
+    float fk = float(k);
+    vec2 upUv = vUv + vec2(0.0, fk * uTexel.y);
+    vec2 downUv = vUv - vec2(0.0, fk * uTexel.y);
+    float aUp = upUv.y < 1.0 ? texture(uSource, upUv).a : -1.0;
+    float aDown = downUv.y > 0.0 ? texture(uSource, downUv).a : -1.0;
+    if (nearIn == 255.0 && (aUp >= 0.5 || aDown >= 0.5)) nearIn = fk;
+    if (nearOut == 255.0 && ((aUp >= 0.0 && aUp < 0.5) || (aDown >= 0.0 && aDown < 0.5))) nearOut = fk;
+  }
+  outColor = vec4(nearIn / 255.0, nearOut / 255.0, 0.0, 1.0);
+}
+`;
+
+// Stroke pass 2: combine the column distances horizontally into the Euclidean distance to the shape edge, then
+// cover a band of uWidth px (Center: uWidth / 2 on each side), anti-aliased by the fractional distance.
 // Writes coverage to both .r (for R8 cache targets) and .a (for RGBA pool fallback targets).
 const styleStrokeFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
-const float TAU = 6.283185307179586;
 in vec2 vUv;
 uniform sampler2D uSource;
+uniform sampler2D uColumns;
 uniform vec2 uTexel;
 uniform float uWidth;
 uniform int uPlacement;
+uniform int uRadius;
 out vec4 outColor;
 void main() {
   float here = texture(uSource, vUv).a;
-  float maxOut = 0.0;
-  float minIn = 1.0;
-  for (int i = 0; i < 16; i++) {
-    float ang = float(i) / 16.0 * TAU;
-    vec2 dir = vec2(cos(ang), sin(ang)) * uTexel * uWidth;
-    float s = texture(uSource, vUv + dir).a;
-    maxOut = max(maxOut, s);
-    minIn = min(minIn, s);
+  float bestIn = 1e9;
+  float bestOut = 1e9;
+  for (int k = -250; k <= 250; k++) {
+    if (k < -uRadius) continue;
+    if (k > uRadius) break;
+    float fk = float(k);
+    vec2 sampleUv = vUv + vec2(fk * uTexel.x, 0.0);
+    if (sampleUv.x < 0.0 || sampleUv.x > 1.0) continue;
+    vec2 column = floor(texture(uColumns, sampleUv).rg * 255.0 + 0.5);
+    if (column.r < 255.0) bestIn = min(bestIn, fk * fk + column.r * column.r);
+    if (column.g < 255.0) bestOut = min(bestOut, fk * fk + column.g * column.g);
   }
-  float inside = here;
-  float outside = 1.0 - here;
+  float reach = (uPlacement == 2) ? uWidth * 0.5 : uWidth;
+  float outsideCov = (1.0 - here) * clamp(reach + 1.0 - sqrt(bestIn), 0.0, 1.0);
+  float insideCov = here * clamp(reach + 1.0 - sqrt(bestOut), 0.0, 1.0);
   float cov = 0.0;
-  if (uPlacement == 0) cov = inside * (1.0 - minIn);
-  else if (uPlacement == 1) cov = outside * maxOut;
-  else cov = max(inside * (1.0 - minIn), outside * maxOut);
+  if (uPlacement == 0) cov = insideCov;
+  else if (uPlacement == 1) cov = outsideCov;
+  else cov = insideCov + outsideCov;
   float c = clamp(cov, 0.0, 1.0);
   outColor = vec4(c, 0.0, 0.0, c);
 }
@@ -303,6 +337,7 @@ export class LayerStyleRenderer {
   private readonly styleAlphaProgram: Program;
   private readonly styleOverProgram: Program;
   private readonly styleStrokeProgram: Program;
+  private readonly styleStrokeColumnProgram: Program;
   private readonly styleOverlayAlphaProgram: Program;
   private readonly styleGradientOverProgram: Program;
   private readonly styleInnerShadowProgram: Program;
@@ -337,6 +372,7 @@ export class LayerStyleRenderer {
     this.styleAlphaProgram = new Program(gl, fullscreenVertexShader, styleAlphaFragmentShader);
     this.styleOverProgram = new Program(gl, fullscreenVertexShader, styleOverFragmentShader);
     this.styleStrokeProgram = new Program(gl, fullscreenVertexShader, styleStrokeFragmentShader);
+    this.styleStrokeColumnProgram = new Program(gl, fullscreenVertexShader, styleStrokeColumnFragmentShader);
     this.styleOverlayAlphaProgram = new Program(gl, fullscreenVertexShader, styleOverlayAlphaFragmentShader);
     this.styleGradientOverProgram = new Program(gl, fullscreenVertexShader, styleGradientOverFragmentShader);
     this.styleInnerShadowProgram = new Program(gl, fullscreenVertexShader, styleInnerShadowFragmentShader);
@@ -383,6 +419,7 @@ export class LayerStyleRenderer {
     this.styleAlphaProgram.destroy();
     this.styleOverProgram.destroy();
     this.styleStrokeProgram.destroy();
+    this.styleStrokeColumnProgram.destroy();
     this.styleOverlayAlphaProgram.destroy();
     this.styleGradientOverProgram.destroy();
     this.styleInnerShadowProgram.destroy();
@@ -433,13 +470,32 @@ export class LayerStyleRenderer {
 
     if (style.type === 'stroke') {
       const placement = String(style.params.placement ?? 'outside');
-      this.styleStrokeProgram.use();
-      effected.bind(0);
-      this.styleStrokeProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-      this.styleStrokeProgram.setUniform('uTexel', [1 / width, 1 / height]);
-      this.styleStrokeProgram.setUniform('uWidth', Math.max(1, Number(style.params.width ?? 3)));
-      this.styleStrokeProgram.setUniform('uPlacement', { kind: 'int', value: placement === 'inside' ? 0 : placement === 'center' ? 2 : 1 });
-      this.quad.drawFullscreen(this.styleStrokeProgram);
+      const strokeWidth = Math.max(1, Number(style.params.width ?? 3));
+      // Search reach in whole pixels; 250 keeps every distance storable as n / 255 in 8-bit targets.
+      const radius = Math.min(250, Math.ceil(placement === 'center' ? strokeWidth / 2 : strokeWidth));
+      const columns = this.pool.acquire(width, height);
+      try {
+        columns.bind();
+        this.styleStrokeColumnProgram.use();
+        effected.bind(0);
+        this.styleStrokeColumnProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.styleStrokeColumnProgram.setUniform('uTexel', [1 / width, 1 / height]);
+        this.styleStrokeColumnProgram.setUniform('uRadius', { kind: 'int', value: radius });
+        this.quad.drawFullscreen(this.styleStrokeColumnProgram);
+        target.bind();
+        this.styleStrokeProgram.use();
+        effected.bind(0);
+        columns.texture.bind(1);
+        this.styleStrokeProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.styleStrokeProgram.setUniform('uColumns', { kind: 'sampler2D', value: 1 });
+        this.styleStrokeProgram.setUniform('uTexel', [1 / width, 1 / height]);
+        this.styleStrokeProgram.setUniform('uWidth', strokeWidth);
+        this.styleStrokeProgram.setUniform('uPlacement', { kind: 'int', value: placement === 'inside' ? 0 : placement === 'center' ? 2 : 1 });
+        this.styleStrokeProgram.setUniform('uRadius', { kind: 'int', value: radius });
+        this.quad.drawFullscreen(this.styleStrokeProgram);
+      } finally {
+        this.pool.release(columns);
+      }
     } else if (style.type === 'inner-shadow') {
       const rad = (Number(style.params.angle ?? 135) * Math.PI) / 180;
       const distance = Number(style.params.distance ?? 8);
