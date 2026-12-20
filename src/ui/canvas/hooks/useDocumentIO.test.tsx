@@ -1341,6 +1341,33 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(ports.showToast).not.toHaveBeenCalledWith(expect.any(String), 'error');
   });
 
+  it('places a pasted image without adding it to Open Recent', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = lifecyclePorts(source);
+    const layer = createRasterLayer({ name: 'Pasted image', width: 4, height: 4 });
+    ports.compositorRef.current = {
+      caps: { maxTextureSize: 4096 },
+      resources: {},
+      disposeLayerResource: vi.fn(),
+    } as never;
+    const file = new File(['pasted'], 'Pasted image.png', { type: 'image/png' });
+    vi.mocked(probePlacedImageSourceSize).mockResolvedValueOnce({
+      file, width: 4, height: 4, source: { width: 4, height: 4 },
+    } as never);
+    vi.mocked(decodeToLayer).mockResolvedValueOnce({ layer, warning: null } as never);
+    const rememberRecentFile = vi.spyOn(useEditorStore.getState(), 'rememberRecentFile');
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.openImageInDocumentTab(file, 'place', { recordRecent: false })).resolves.toBe(true);
+
+    expect(useEditorStore.getState().document!.layers.some((candidate) => candidate.id === layer.id)).toBe(true);
+    expect(rememberRecentFile).not.toHaveBeenCalled();
+    expect(ports.captureRecentAssetRef.current).not.toHaveBeenCalled();
+    rememberRecentFile.mockRestore();
+  });
+
   it('reports one Place refusal when no compositor can publish a mutation', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     useEditorStore.getState().setDocument(source, { dirty: false });

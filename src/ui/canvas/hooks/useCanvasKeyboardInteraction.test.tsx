@@ -4,7 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
-import { useCanvasKeyboardInteraction, type CanvasKeyboardInteractionPorts } from './useCanvasKeyboardInteraction';
+import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
+import { EDITOR_ACTION_ERROR_COPY } from '@/ui/canvas/editorActionErrorCopy';
+import {
+  clipboardPasteErrorMessage,
+  preferredClipboardImageType,
+  useCanvasKeyboardInteraction,
+  type CanvasKeyboardInteractionPorts,
+} from './useCanvasKeyboardInteraction';
 
 afterEach(() => {
   cleanup();
@@ -447,8 +454,8 @@ describe('canvas image paste ownership', () => {
       automationDocumentIsolationActive: false,
     }) });
     expect(pasteImage(document.body).defaultPrevented).toBe(true);
-    expect(ports.openImage).toHaveBeenCalledWith(expect.any(File), 'open');
-    expect(ports.openImage).not.toHaveBeenCalledWith(expect.any(File), 'place');
+    expect(ports.openImage).toHaveBeenCalledWith(expect.any(File), 'open', { recordRecent: false });
+    expect(ports.openImage).not.toHaveBeenCalledWith(expect.any(File), 'place', expect.anything());
   });
 
   it('does not steal an already-handled, editable, or automation-workspace paste', () => {
@@ -480,9 +487,43 @@ describe('canvas image paste ownership', () => {
     document.body.append(canvas);
 
     expect(pasteImage(canvas).defaultPrevented).toBe(true);
-    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ name: PASTED_IMAGE_NAME + '.png', type: 'image/png' }), 'place');
+    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ name: PASTED_IMAGE_NAME + '.png', type: 'image/png' }), 'place', { recordRecent: false });
     hasDocument = false;
     expect(pasteImage(canvas).defaultPrevented).toBe(true);
-    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ name: PASTED_IMAGE_NAME + '.png', type: 'image/png' }), 'open');
+    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ name: PASTED_IMAGE_NAME + '.png', type: 'image/png' }), 'open', { recordRecent: false });
+  });
+
+  it('asks for the lossless PNG when the clipboard offers several image types', () => {
+    const ports = mountKeyboard();
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    const tiff = new File(['tiff'], 'image.tiff', { type: 'image/tiff' });
+    const png = new File(['png'], 'image.png', { type: 'image/png' });
+    const fromFiles = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(fromFiles, 'clipboardData', { value: { files: [tiff, png], items: [] } });
+    canvas.dispatchEvent(fromFiles);
+    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'image/png' }), 'place', { recordRecent: false });
+
+    const fromItems = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    const item = (file: File) => ({ kind: 'file', type: file.type, getAsFile: () => file });
+    Object.defineProperty(fromItems, 'clipboardData', { value: { files: [], items: [item(tiff), item(png)] } });
+    canvas.dispatchEvent(fromItems);
+    expect(ports.openImage).toHaveBeenCalledTimes(2);
+    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'image/png' }), 'place', { recordRecent: false });
+  });
+});
+
+describe('clipboard image choice and paste notices', () => {
+  it('prefers PNG, then WebP and JPEG, and otherwise takes the first image type', () => {
+    expect(preferredClipboardImageType(['image/tiff', 'image/jpeg', 'image/png'])).toBe('image/png');
+    expect(preferredClipboardImageType(['image/svg+xml', 'image/jpeg', 'image/webp'])).toBe('image/webp');
+    expect(preferredClipboardImageType(['text/plain', 'image/tiff'])).toBe('image/tiff');
+    expect(preferredClipboardImageType(['text/plain', 'text/html'])).toBeUndefined();
+  });
+
+  it('says why Paste Photo could not read the clipboard', () => {
+    expect(clipboardPasteErrorMessage(new Error('no read'), false)).toBe(CLIPBOARD_COPY.readUnavailable);
+    expect(clipboardPasteErrorMessage(new DOMException('denied', 'NotAllowedError'), true)).toBe(CLIPBOARD_COPY.permission);
+    expect(clipboardPasteErrorMessage(new Error('decode failed'), true)).toBe(EDITOR_ACTION_ERROR_COPY.paste);
   });
 });
