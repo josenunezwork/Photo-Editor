@@ -322,6 +322,8 @@ export interface BrushStroke {
   };
   rotation: number;
   displaySize: { w: number; h: number };
+  /** Perspective corners: the selection clip maps texels through them. */
+  quad?: RasterLayerGeometry['quad'];
   coverage: Float32Array;
   last: BrushSample;
   distanceSinceLastDab: number;
@@ -359,6 +361,7 @@ export function beginBrushStroke(
     documentOffset,
     rotation: geometry.rotation,
     displaySize: { ...geometry.size },
+    ...(geometry.quad ? { quad: geometry.quad } : {}),
     coverage: backing.flat ?? new Float32Array(0),
     last: sample,
     distanceSinceLastDab: 0,
@@ -390,6 +393,7 @@ export function forkBrushStroke(
     documentOffset: source.documentOffset,
     rotation: source.rotation,
     displaySize: source.displaySize,
+    ...(source.quad ? { quad: source.quad } : {}),
     coverage: sourceBacking ? (sourceBacking.flat ?? new Float32Array(0)) : source.coverage,
     last: sample,
     distanceSinceLastDab: 0,
@@ -1439,6 +1443,7 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
         rotation: stroke.rotation,
         size: stroke.displaySize,
         sourceSize: { w: stroke.width, h: stroke.height },
+        ...(stroke.quad ? { quad: stroke.quad } : {}),
       })
     : null;
   const scratchPoint = { x: 0, y: 0 };

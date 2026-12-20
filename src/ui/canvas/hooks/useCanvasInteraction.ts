@@ -1691,6 +1691,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       rotation: target.layer.rotation,
       size: { ...target.layer.size },
       sourceSize: { ...target.layer.sourceSize },
+      ...(target.layer.quad ? { quad: target.layer.quad } : {}),
     };
     const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     const session: CloneSession = {
