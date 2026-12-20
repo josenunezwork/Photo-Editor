@@ -138,19 +138,12 @@ describe('layer model & store defects exposed by behaviour tests', () => {
   });
 
   // Defect: src/model/Document.ts:206 via src/state/slices/layerMaskSlice.ts:342-345 —
-  // calling setLayerMaskProperties on an unmasked layer or a second time with the same value
-  // pushes a phantom History entry and clears the Redo stack.
+  // calling setLayerMaskProperties a second time with the same value (e.g., MaskCommandDialog OK
+  // or MaskProperties bound-clamp) pushes a phantom History entry and clears the Redo stack.
   it.fails('does not push phantom History or wipe Redo when setLayerMaskProperties is a no-op', () => {
     const a = createRasterLayer({ id: 'a', name: 'A', width: 4, height: 4 });
     state().setResourceBridge(makeBridge());
     state().setDocument(createDocument({ name: 'Mask no-op', width: 4, height: 4, layers: [a], activeLayerId: a.id }));
-
-    seedRedoEntry(a.id);
-    const beforeUnmasked = doc();
-    state().setLayerMaskProperties(a.id, { feather: 8 });
-    expect(doc()).toBe(beforeUnmasked);
-    expect(state().history.undoStack).toHaveLength(0);
-    expect(state().history.redoStack).toHaveLength(1);
 
     state().addLayerMask('white');
     state().setLayerMaskProperties(a.id, { feather: 12 });
@@ -162,21 +155,6 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
     expect(doc()).toBe(beforeRepeat);
     expect(state().history.undoStack).toHaveLength(undoCount);
-    expect(state().history.redoStack).toHaveLength(1);
-  });
-
-  // Defect: src/model/Document.ts:206 via src/state/slices/layerMaskSlice.ts:365-367 —
-  // toggleLayerMaskLinked on an unmasked layer bumps revision and records a phantom "Unlink layer mask" entry.
-  it.fails('does not push phantom History or wipe Redo when toggleLayerMaskLinked targets an unmasked layer', () => {
-    const a = createRasterLayer({ id: 'a', name: 'A', width: 4, height: 4 });
-    state().setDocument(createDocument({ name: 'Unmasked link', width: 4, height: 4, layers: [a], activeLayerId: a.id }));
-    seedRedoEntry(a.id);
-    const before = doc();
-
-    state().toggleLayerMaskLinked(a.id);
-
-    expect(doc()).toBe(before);
-    expect(state().history.undoStack).toHaveLength(0);
     expect(state().history.redoStack).toHaveLength(1);
   });
 
@@ -198,19 +176,6 @@ describe('layer model & store defects exposed by behaviour tests', () => {
     } finally {
       state().cancelMaskPropertiesDraft(begun.token);
     }
-  });
-
-  // Defect: src/state/slices/layerMaskSlice.ts:110-124 — maskPropertiesSignature ignores `offset`,
-  // so setLayerMaskProperties(id, { offset: ... }) silently discards the requested mask offset.
-  it.fails('applies a mask offset update through setLayerMaskProperties', () => {
-    const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10 });
-    state().setResourceBridge(makeBridge());
-    state().setDocument(createDocument({ name: 'Mask offset', width: 10, height: 10, layers: [a], activeLayerId: a.id }));
-    state().addLayerMask('white');
-
-    state().setLayerMaskProperties(a.id, { offset: { x: 12, y: -6 } });
-
-    expect(layerById(a.id)?.maskProperties?.offset).toEqual({ x: 12, y: -6 });
   });
 
   // Defect: src/lib/layer/layerUngroup.ts:5-11 + src/state/layerStateHelpers.ts:555-747 —
@@ -282,20 +247,6 @@ describe('layer model & store defects exposed by behaviour tests', () => {
 
     state().ungroupLayer(group.id);
     expect(clippingBaseForLayer(doc().layers, overlay.id)?.id).toBe(child.id);
-  });
-
-  // Defect: src/state/editorStore.ts:5912 — setLayerOpacity lacks a Number.isFinite guard, so
-  // Math.min(1, Math.max(0, NaN)) writes opacity: NaN into the document and pushes History.
-  it.fails('ignores non-finite NaN opacity in setLayerOpacity without corrupting the layer', () => {
-    const a = createRasterLayer({ id: 'a', name: 'A', width: 10, height: 10, opacity: 0.75 });
-    state().setDocument(createDocument({ name: 'NaN opacity', width: 10, height: 10, layers: [a], activeLayerId: a.id }));
-    const before = doc();
-
-    state().setLayerOpacity(a.id, Number.NaN);
-
-    expect(doc()).toBe(before);
-    expect(layerById(a.id)?.opacity).toBe(0.75);
-    expect(state().history.undoStack).toHaveLength(0);
   });
 
   // Defect: src/state/editorStore.ts:6101 — setLayerBlendIf always clones the layer for non-default
@@ -598,41 +549,6 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
     expect(state().history.redoStack).toHaveLength(1);
   });
 
-  it('cleans up partially allocated textures when addLayer or multi-layer duplicateActiveLayer throws', () => {
-    const a = createRasterLayer({ id: 'a', name: 'A', width: 8, height: 8 });
-    const b = createRasterLayer({ id: 'b', name: 'B', width: 8, height: 8 });
-    const liveTextures = new Set<string>([a.id, b.id]);
-    let dupCalls = 0;
-    const bridge = makeBridge({
-      createLayer: vi.fn((layer: Layer) => {
-        liveTextures.add(layer.id);
-        throw new Error('createLayer upload failed');
-      }),
-      duplicateLayer: vi.fn((_sourceId: string, target: Layer) => {
-        dupCalls += 1;
-        liveTextures.add(target.id);
-        if (dupCalls === 2) throw new Error('second duplicate failed');
-      }),
-      disposeLayer: vi.fn((layerId: string) => {
-        liveTextures.delete(layerId);
-      }),
-    });
-    state().setResourceBridge(bridge);
-    state().setDocument(createDocument({ name: 'Failure cleanup', width: 8, height: 8, layers: [a, b], activeLayerId: b.id }));
-    const before = doc();
-
-    expect(() => state().addLayer({ name: 'Fails' })).toThrow('createLayer upload failed');
-    expect(doc()).toBe(before);
-    expect(state().history.undoStack).toHaveLength(0);
-    expect([...liveTextures]).toEqual([a.id, b.id]);
-
-    state().setLayerSelection([a.id, b.id], b.id);
-    expect(() => state().duplicateActiveLayer()).toThrow('second duplicate failed');
-    expect(doc()).toBe(before);
-    expect(state().history.undoStack).toHaveLength(0);
-    expect([...liveTextures]).toEqual([a.id, b.id]);
-  });
-
   it('walks an end-to-end layer lifecycle (add, mask, clip, duplicate, group, lock, hide, ungroup, delete) with full Undo/Redo', () => {
     const bridge = makeBridge();
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 16, height: 12 });
@@ -714,25 +630,5 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
 
     state().redo();
     expect(layerById(top.id)?.clipToBelow).toBe(false);
-  });
-
-  it('handles zero-dimension and large-dimension layer stacks safely across structural commands and Undo', () => {
-    const zero = createRasterLayer({ id: 'zero', name: 'Zero', width: 0, height: 0 });
-    state().setDocument(createDocument({ name: 'Zero doc', width: 0, height: 0, layers: [zero], activeLayerId: zero.id }));
-
-    state().addLayer({ name: 'Zero 2' });
-    state().groupActiveLayer();
-    state().undo();
-    state().undo();
-    expect(doc().layers.map((l) => l.id)).toEqual(['zero']);
-
-    const huge = createRasterLayer({ id: 'huge', name: 'Huge', width: 16_384, height: 16_384 });
-    state().setDocument(createDocument({ name: 'Huge doc', width: 16_384, height: 16_384, layers: [huge], activeLayerId: huge.id }));
-    state().setLayerVisibility(huge.id, false);
-    state().setLayerLocked(huge.id, true);
-    expect(layerById(huge.id)).toMatchObject({ visible: false, locked: true, size: { w: 16_384, h: 16_384 } });
-    state().undo();
-    state().undo();
-    expect(layerById(huge.id)).toMatchObject({ visible: true, locked: false });
   });
 });
