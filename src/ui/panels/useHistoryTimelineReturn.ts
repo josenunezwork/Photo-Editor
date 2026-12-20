@@ -176,15 +176,17 @@ export function useHistoryTimelineReturn(
   const mountedRef = useRef(false);
   const repeatAnnouncementRef = useRef(false);
   const renderedRef = useRef<{
-    document: WeakRef<Document> | null; history: WeakRef<HistoryState>; epoch: number;
+    documentId: string | null; history: WeakRef<HistoryState>; epoch: number;
   } | null>(null);
   const [outcome, setOutcome] = useState<HistoryTimelineReturnOutcome | null>(null);
   const state = useEditorStore.getState();
-  // Cache weak render evidence by identity without retaining a document in a memo dependency array.
-  if (!renderedRef.current || (renderedRef.current.document?.deref() ?? null) !== state.document
+  // Render evidence is what the timeline renders from: document id, epoch and History. A layer
+  // switch rewraps the document object without changing them and must not refuse a jump.
+  const renderedDocumentId = state.document?.id ?? null;
+  if (!renderedRef.current || renderedRef.current.documentId !== renderedDocumentId
     || renderedRef.current.history.deref() !== history || renderedRef.current.epoch !== state.documentReplacementEpoch) {
     renderedRef.current = {
-      document: state.document ? new WeakRef(state.document) : null,
+      documentId: renderedDocumentId,
       history: new WeakRef(history), epoch: state.documentReplacementEpoch,
     };
   }
@@ -207,9 +209,8 @@ export function useHistoryTimelineReturn(
     const before = useEditorStore.getState();
     const timeline = timelineRef.current;
     const renderedHistory = rendered.history.deref();
-    const renderedDocument = rendered.document?.deref();
-    if (!mountedRef.current || !before.document || !renderedHistory || !renderedDocument
-      || before.document.id !== renderedDocument.id || before.documentReplacementEpoch !== rendered.epoch
+    if (!mountedRef.current || !before.document || !renderedHistory || rendered.documentId === null
+      || before.document.id !== rendered.documentId || before.documentReplacementEpoch !== rendered.epoch
       || !Number.isInteger(index) || index < -1 || !visible(timeline)
       || timeline.ownerDocument.visibilityState === 'hidden' || !timeline.ownerDocument.hasFocus()) return;
     const command = index === -1 ? null : commandAt(renderedHistory, index);
@@ -229,7 +230,7 @@ export function useHistoryTimelineReturn(
     observe(owner, () => { if (ownerRef.current === owner) retire(); });
     owner.drain();
     if (ownerRef.current !== owner) return;
-    let admitted = before.document === renderedDocument && before.history === renderedHistory;
+    let admitted = before.history === renderedHistory;
     if (command) {
       let matches = 0;
       for (const candidate of before.history.undoStack) if (candidate === command) matches += 1;
