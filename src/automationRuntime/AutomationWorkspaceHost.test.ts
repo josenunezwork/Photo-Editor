@@ -1,12 +1,24 @@
 // @vitest-environment jsdom
 import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
+
+const jobsDialogLoad = vi.hoisted(() => ({ failuresLeft: 0 }));
+
+vi.mock('@/ui/automation/jobs/AutomationJobsDialog', () => ({
+  get AutomationJobsDialog() {
+    if (jobsDialogLoad.failuresLeft > 0) {
+      jobsDialogLoad.failuresLeft -= 1;
+      throw new TypeError('Failed to fetch dynamically imported module: /assets/AutomationJobsDialog.js');
+    }
+    return () => createElement('div', { role: 'dialog', 'aria-label': 'Automation Jobs Loaded' });
+  },
+}));
 
 vi.mock('@/ui/automation/aiTreatment/AiTreatmentRunOverlay', async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
@@ -35,6 +47,7 @@ import { openJobProjectDestination } from '@/ui/automation/shared/automationWork
 import { automationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 import { ACTIVITY_COPY } from '@/ui/automation/jobs/automationJobsCopy';
 import { PROJECT_METHOD_RUN_CONTROL_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunControlCopy';
+import { LAZY_SURFACE_COPY } from '@/ui/layout/lazySurfaceCopy';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -321,5 +334,35 @@ describe('Hub Activity', () => {
     };
     expect(projectTargetDocumentIds(batch, [1, 2])).toEqual(['doc-1', 'doc-2']);
     expect(projectTargetDocumentIds(batch)).toEqual(['doc-0', 'doc-1', 'doc-2']);
+  });
+
+  it('contains a failed AutomationJobsDialog chunk load in its own dialog boundary and retries cleanly', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const priorHubOpen = useEditorStore.getState().hubOpen;
+    const priorJobs = useAutomationJobsStore.getState().jobs;
+    jobsDialogLoad.failuresLeft = 1;
+    try {
+      useEditorStore.setState({ hubOpen: false });
+      useAutomationJobsStore.setState({ jobs: [job('succeeded')] });
+      const { container } = render(createElement(AutomationWorkspaceHost));
+      const launcher = container.querySelector<HTMLButtonElement>('[data-automation-jobs-launcher]');
+      expect(launcher).not.toBeNull();
+
+      fireEvent.click(launcher!);
+      expect((await screen.findByRole('alert')).textContent).toBe(LAZY_SURFACE_COPY.message('Jobs'));
+      // The host stays mounted behind the contained dialog failure.
+      expect(container.querySelector('[data-automation-workspace-host="true"]')).not.toBeNull();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: LAZY_SURFACE_COPY.retry }));
+      });
+      expect(await screen.findByRole('dialog', { name: 'Automation Jobs Loaded' })).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      jobsDialogLoad.failuresLeft = 0;
+      useEditorStore.setState({ hubOpen: priorHubOpen });
+      useAutomationJobsStore.setState({ jobs: priorJobs });
+      vi.restoreAllMocks();
+    }
   });
 });

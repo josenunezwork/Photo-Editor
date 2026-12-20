@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument, updateLayer } from '@/model/Document';
-import { activeLayerOf, type Layer } from '@/model/Layer';
+import { activeLayerOf, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import {
   quadCentroid, rotateAround, transformCorners, transformRotateHandles, type LocalPoint,
@@ -275,5 +275,126 @@ describe('Free Transform pointer admission around the document edge', () => {
 
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  describe('text layer Free Transform corner scaling', () => {
+    let restoreGetContext: (() => void) | null = null;
+
+    afterEach(() => {
+      restoreGetContext?.();
+      restoreGetContext = null;
+    });
+
+    function openTextCanvas(fontSize = 36) {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = (() => ({
+        font: '',
+        textAlign: 'left',
+        textBaseline: 'top',
+        measureText(value: string) {
+          const parsedSize = Number(/([0-9.]+)px/.exec(this.font)?.[1] ?? fontSize);
+          const width = value.length * (parsedSize / 3);
+          return {
+            width,
+            actualBoundingBoxLeft: 0,
+            actualBoundingBoxRight: width,
+            actualBoundingBoxAscent: 0,
+            actualBoundingBoxDescent: (parsedSize * 5) / 24,
+          };
+        },
+        fillText() {},
+        fillRect() {},
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+      restoreGetContext = () => { HTMLCanvasElement.prototype.getContext = original; };
+
+      const text = { ...createTextContent(60, 20), content: '50% OFF', fontSize, x: 2, y: 2 };
+      return openCanvas({
+        offset: { x: 40, y: 50 },
+        size: { w: 60, h: 20 },
+        sourceSize: { w: 60, h: 20 },
+        text,
+      });
+    }
+
+    it('keeps text proportions by default, scales fontSize crisply with quad undefined and size === sourceSize, and undoes in one step', () => {
+      const { canvas, before, layer } = openTextCanvas(36);
+      const bottomRight = transformCorners(layer)[2]!;
+      // Drag diagonally with non-square delta (dx = +120 => 3x width, dy = +5 => would stretch without aspect lock).
+      const end = { x: bottomRight.x + 120, y: bottomRight.y + 5 };
+
+      pointer(canvas, 'pointerdown', bottomRight);
+      expect(canvas.dataset.transform).toBe('corner');
+      pointer(canvas, 'pointermove', end);
+      pointer(canvas, 'pointerup', end);
+
+      const after = activeLayerOf(useEditorStore.getState().document)!;
+      expect(after.quad).toBeUndefined();
+      expect(after.text?.fontSize).toBe(108);
+      expect(after.size).toEqual(after.sourceSize);
+      expect(after.sourceSize.w).toBeGreaterThan(layer.sourceSize.w);
+      expectOneCommandAndUndo(before);
+    });
+
+    it('falls back to the quad path when Shift unlocks aspect ratio for free stretch', () => {
+      const { canvas, before, layer } = openTextCanvas(36);
+      const bottomRight = transformCorners(layer)[2]!;
+      const end = { x: bottomRight.x + 120, y: bottomRight.y + 5 };
+
+      pointer(canvas, 'pointerdown', bottomRight);
+      pointer(canvas, 'pointermove', end, 0, { shiftKey: true });
+      pointer(canvas, 'pointerup', end, 0, { shiftKey: true });
+
+      const after = activeLayerOf(useEditorStore.getState().document)!;
+      expect(after.quad).toBeDefined();
+      expect(after.text?.fontSize).toBe(36);
+      expectOneCommandAndUndo(before);
+    });
+
+    it('falls back to the perspective quad path in Distort mode', () => {
+      const { canvas, before, layer } = openTextCanvas(36);
+      const previousTransformMode = useEditorStore.getState().toolOptions.transformMode;
+      act(() => {
+        useEditorStore.setState((state) => ({
+          toolOptions: { ...state.toolOptions, transformMode: 'distort' },
+        }));
+      });
+      try {
+        const bottomRight = transformCorners(layer)[2]!;
+        const end = { x: bottomRight.x + 40, y: bottomRight.y + 20 };
+
+        pointer(canvas, 'pointerdown', bottomRight);
+        pointer(canvas, 'pointermove', end);
+        pointer(canvas, 'pointerup', end);
+
+        const after = activeLayerOf(useEditorStore.getState().document)!;
+        expect(after.quad).toBeDefined();
+        expect(after.text?.fontSize).toBe(36);
+        expect(useEditorStore.getState().history.undoStack.map(({ label }) => label)).toEqual(['Perspective transform']);
+        act(() => useEditorStore.getState().undo());
+        expect(useEditorStore.getState().document).toEqual(before);
+      } finally {
+        act(() => {
+          useEditorStore.setState((state) => ({
+            toolOptions: { ...state.toolOptions, transformMode: previousTransformMode },
+          }));
+        });
+      }
+    });
+
+    it('falls back to the quad path when uniform scaling exceeds MAX_TEXT_FONT_SIZE', () => {
+      const { canvas, before, layer } = openTextCanvas(200);
+      const bottomRight = transformCorners(layer)[2]!;
+      // 3x scale would require 600px (> 400px cap), so it falls back to quad.
+      const end = { x: bottomRight.x + 120, y: bottomRight.y + 40 };
+
+      pointer(canvas, 'pointerdown', bottomRight);
+      pointer(canvas, 'pointermove', end);
+      pointer(canvas, 'pointerup', end);
+
+      const after = activeLayerOf(useEditorStore.getState().document)!;
+      expect(after.quad).toBeDefined();
+      expect(after.text?.fontSize).toBe(200);
+      expectOneCommandAndUndo(before);
+    });
   });
 });

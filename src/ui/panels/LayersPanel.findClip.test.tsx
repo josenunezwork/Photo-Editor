@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
 
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
@@ -13,15 +13,17 @@ import { LayersPanel } from './LayersPanel';
 
 const SCROLLS = /(^|\s)overflow(-y)?-(auto|scroll)(\s|$)/;
 
-function renderPanel() {
-  const layer = createRasterLayer({ height: 16, id: 'layer-a', name: 'Sky', width: 16 });
+function renderPanel(layers?: Layer[], activeId?: string, selectedIds?: string[]) {
+  const defaultLayer = createRasterLayer({ height: 16, id: 'layer-a', name: 'Sky', width: 16 });
+  const stack = layers ?? [defaultLayer];
+  const active = activeId ?? stack[0]!.id;
   useEditorStore.setState({
-    activeEditTarget: { kind: 'layer', layerId: layer.id },
-    activeLayerId: layer.id,
-    document: { ...createDocument({ height: 16, name: 'Clip', width: 16 }), activeLayerId: layer.id, layers: [layer] },
+    activeEditTarget: { kind: 'layer', layerId: active },
+    activeLayerId: active,
+    document: { ...createDocument({ height: 16, name: 'Clip', width: 16 }), activeLayerId: active, layers: stack },
     hubOpen: false,
     layerThumbnails: {},
-    selectedLayerIds: [layer.id],
+    selectedLayerIds: selectedIds ?? [active],
     showPanels: true,
     zenMode: false,
   });
@@ -32,25 +34,72 @@ function renderPanel() {
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
-describe('Find Layers popover and Layer Tools reach', () => {
-  it('has one scroll container for the Find area: the panel body, never the popover itself', () => {
+describe('Find Layers flow and Layer Tools reach', () => {
+  it('renders Find in flow without covering matching rows, keeps one scroll container, and moves Layer Tools out of Find', () => {
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Find' }));
     const panel = screen.getByTestId('drive-layers-panel');
     const surface = panel.querySelector<HTMLElement>('[data-layer-find-surface="true"]')!;
+    const tools = panel.querySelector<HTMLElement>('[data-layer-tools="true"]')!;
     expect(surface).not.toBeNull();
+    expect(tools).not.toBeNull();
     expect(panel.className).toMatch(SCROLLS);
     expect(surface.className).not.toMatch(SCROLLS);
     expect(surface.className).not.toMatch(/max-h-/);
-    expect(surface.querySelector('[data-layer-tools="true"]')).not.toBeNull();
+    expect(surface.className).not.toMatch(/(^|\s)absolute(\s|$)/);
+    expect(surface.className).toMatch(/(^|\s)shrink-0(\s|$)/);
+    expect(surface.querySelector('[data-layer-tools="true"]')).toBeNull();
+    const listScroll = panel.querySelector<HTMLElement>('[data-layer-list-scroll="true"]')!;
+    expect(Boolean(tools.compareDocumentPosition(listScroll) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     const nested = [surface, ...surface.querySelectorAll<HTMLElement>('*')].filter((el) => SCROLLS.test(el.getAttribute('class') ?? ''));
     expect(nested).toEqual([]);
   });
 
-  it('does not make the panel itself a scroller while Find is closed', () => {
+  it('does not make the panel itself a scroller while Find and Layer Tools are closed', () => {
     renderPanel();
-    expect(screen.getByTestId('drive-layers-panel').className).not.toMatch(SCROLLS);
+    const panel = screen.getByTestId('drive-layers-panel');
+    expect(panel.className).not.toMatch(SCROLLS);
+    expect(panel.querySelector<HTMLDetailsElement>('[data-layer-tools="true"]')?.open).toBe(false);
+  });
+
+  it('opens Layer Tools without opening Find and keeps one scroll container on the panel root', () => {
+    const base = createRasterLayer({ height: 16, id: 'layer-base', name: 'Base', width: 16 });
+    const top = createRasterLayer({ height: 16, id: 'layer-top', name: 'Top', width: 16 });
+    renderPanel([base, top], top.id, [top.id]);
+    const panel = screen.getByTestId('drive-layers-panel');
+    const tools = panel.querySelector<HTMLDetailsElement>('[data-layer-tools="true"]')!;
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
+    fireEvent(tools, new Event('toggle'));
+    expect(tools.open).toBe(true);
+    expect(panel.className).toMatch(SCROLLS);
+    expect(tools.className).not.toMatch(SCROLLS);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Create clipping mask' })).toBeTruthy();
+  });
+
+  it('shows Adjustment Scope in the top strip for a single adjustment layer without opening Find', () => {
+    const base = createRasterLayer({ height: 16, id: 'layer-base', name: 'Base', width: 16 });
+    const tone = createAdjustmentLayer({ effects: [], height: 16, id: 'layer-tone', name: 'Tone', width: 16 });
+    renderPanel([base, tone], tone.id, [tone.id]);
+    const strip = screen.getByTestId('drive-layers-panel').querySelector<HTMLElement>('[data-selected-layer-strip="true"]')!;
+    expect(strip.querySelector('[data-layer-adjustment-scope-control="true"]')).not.toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Adjustment scope for Tone' })).toBeTruthy();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  it('shows Mask Properties inline when the active layer has a mask without opening Find or Layer Tools', () => {
+    const masked = { ...createRasterLayer({ height: 16, id: 'layer-masked', name: 'Cutout', width: 16 }), hasMask: true, maskEnabled: true };
+    renderPanel([masked], masked.id, [masked.id]);
+    const panel = screen.getByTestId('drive-layers-panel');
+    const trigger = screen.getByRole('button', { name: /Mask Properties/ });
+    expect(trigger).toBeTruthy();
+    expect(trigger.closest('[data-layer-find-surface="true"]')).toBeNull();
+    expect(trigger.closest('[data-layer-tools="true"]')).toBeNull();
+    expect(panel.querySelector<HTMLDetailsElement>('[data-layer-tools="true"]')?.open).toBe(false);
   });
 });

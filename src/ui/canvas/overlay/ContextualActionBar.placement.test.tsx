@@ -168,9 +168,9 @@ describe('contextual action bar placement', () => {
     // The first suggestion leads in primary text; the rest are secondary.
     expect(chips[0]!.classList.contains('text-primary')).toBe(true);
     expect(chips[1]!.classList.contains('text-secondary')).toBe(true);
-    // Ask is the one coral item, and only its text is coral.
-    expect(ask.classList.contains('text-ask')).toBe(true);
-    expect(container.querySelectorAll('.text-ask')).toHaveLength(1);
+    // Ask is the one coral item, and only its text is coral (`text-ask-hover` clears 4.5:1 on floating glass).
+    expect(ask.classList.contains('text-ask-hover')).toBe(true);
+    expect(container.querySelectorAll('.text-ask, .text-ask-hover')).toHaveLength(1);
     expect([...ask.classList].some((name) => name.startsWith('bg-') || name.startsWith('border'))).toBe(false);
     // The close keeps its name and state; it is an icon now, not the word.
     expect(close.getAttribute('aria-label')).toBe('Hide contextual actions');

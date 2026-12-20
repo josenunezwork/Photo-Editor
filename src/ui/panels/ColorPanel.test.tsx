@@ -439,7 +439,7 @@ describe('ColorPanel spectrum interaction', () => {
     renderPanel();
 
     for (const control of [
-      screen.getByRole<HTMLButtonElement>('button', { name: /^Set saturation and value\./ }),
+      screen.getByRole<HTMLButtonElement>('slider', { name: /^Set saturation and value\./ }),
       screen.getByRole<HTMLButtonElement>('slider', { name: /^Set hue\./ }),
     ]) {
       const pointer = installPointerHarness(control);
@@ -454,7 +454,7 @@ describe('ColorPanel spectrum interaction', () => {
   it('maps saturation/value pointer capture, captured moves, and release into store colors', () => {
     useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: [] });
     renderPanel();
-    const control = screen.getByRole<HTMLButtonElement>('button', { name: /^Set saturation and value\./ });
+    const control = screen.getByRole<HTMLButtonElement>('slider', { name: /^Set saturation and value\./ });
     const pointer = installPointerHarness(control);
 
     firePointer(control, 'pointermove', { clientX: 0, clientY: 0, pointerId: 7 });
@@ -487,15 +487,33 @@ describe('ColorPanel spectrum interaction', () => {
     for (const { key, shiftKey = false } of cases) {
       const before = '#804020';
       act(() => useEditorStore.setState({ foregroundColor: before, recentColors: [] }));
-      const control = screen.getByRole('button', { name: /^Set saturation and value\./ });
+      const control = screen.getByRole('slider', { name: /^Set saturation and value\./ });
       expect(fireEvent.keyDown(control, { key, shiftKey })).toBe(false);
       expect(useEditorStore.getState().foregroundColor).toBe(expectedSaturationValueKeyColor(before, key, shiftKey));
     }
 
     const beforeUnhandled = useEditorStore.getState().foregroundColor;
-    const control = screen.getByRole('button', { name: /^Set saturation and value\./ });
+    const control = screen.getByRole('slider', { name: /^Set saturation and value\./ });
     expect(fireEvent.keyDown(control, { key: 'PageUp' })).toBe(true);
     expect(useEditorStore.getState().foregroundColor).toBe(beforeUnhandled);
+  });
+
+  it('exposes slider ARIA semantics and live valuetext on the saturation/value control', () => {
+    useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: [] });
+    renderPanel();
+    const control = screen.getByRole('slider', { name: /^Set saturation and value\./ });
+    expect(control.getAttribute('aria-valuemin')).toBe('0');
+    expect(control.getAttribute('aria-valuemax')).toBe('100');
+    expect(control.getAttribute('aria-valuenow')).toBe('100');
+    expect(control.getAttribute('aria-valuetext')).toBe('Saturation 100%, brightness 100%');
+
+    fireEvent.keyDown(control, { key: 'ArrowLeft', shiftKey: true });
+    expect(control.getAttribute('aria-valuenow')).toBe('90');
+    expect(control.getAttribute('aria-valuetext')).toBe('Saturation 90%, brightness 100%');
+
+    fireEvent.keyDown(control, { key: 'ArrowDown', shiftKey: true });
+    expect(control.getAttribute('aria-valuenow')).toBe('90');
+    expect(control.getAttribute('aria-valuetext')).toBe('Saturation 90%, brightness 90%');
   });
 
   it('maps hue pointer capture and captured movement into the store', () => {
@@ -554,7 +572,7 @@ describe('ColorPanel spectrum interaction', () => {
       recentColors: [],
     });
     renderPanel();
-    const control = screen.getByRole<HTMLButtonElement>('button', { name: /^Set saturation and value\./ });
+    const control = screen.getByRole<HTMLButtonElement>('slider', { name: /^Set saturation and value\./ });
     const pointer = installPointerHarness(control);
 
     firePointer(control, 'pointerdown', { clientX: 25, clientY: 25, pointerId: 7 });
@@ -589,7 +607,7 @@ describe('ColorPanel spectrum interaction', () => {
       recentColors: ['#112233'],
     });
     renderPanel();
-    const control = screen.getByRole<HTMLButtonElement>('button', { name: /^Set saturation and value\./ });
+    const control = screen.getByRole<HTMLButtonElement>('slider', { name: /^Set saturation and value\./ });
     const pointer = installPointerHarness(control);
 
     firePointer(control, 'pointerdown', { clientX: 25, clientY: 25, pointerId: 19 });

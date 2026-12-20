@@ -21,9 +21,13 @@ A verified retained logo must be native size with the original corner, inset and
 ink to release. Rerun the same command to verify and resume; keep originals and
 Look unchanged. Exit 0 means all released, 2 means completed with holds to review,
 and 1 means an invalid or incomplete run. Start with
-npm run catalogue:release -- --help. The default is a 2000 px square on white;
-a supplied on-device Look must use logos: remove. Advanced listing/spec jobs can
-still run Prepare and the held-source Method handoff separately.
+npm run catalogue:release -- --help. Without --look, the fallback square size on
+white is derived from the folder (the largest of 1000, 1200, 1600, or 2000 px no
+longer than the 25th-percentile long edge of the originals); a supplied on-device
+Look must use logos: remove. Use --dry-run to preview without writing, --recursive
+for nested folders, or audit-set to inspect a folder first. Saved-Look and recorded
+automation batches also run via npm run method and npm run automation:run. Advanced
+listing/spec jobs can still run Prepare and the held-source Method handoff separately.
 
 - Optional catalogue correction: one folder per product to measured report.json and an HTML
   contact sheet. Run npm run catalogue:consistency -- --input DIR --out NEW_DIR.

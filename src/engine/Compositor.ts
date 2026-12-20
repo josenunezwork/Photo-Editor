@@ -450,6 +450,8 @@ export class Compositor {
   private readonly lazyLayerBackups = new Map<string, LazyBackupEntry>();
   private readonly residentCheckpoint = new IncrementalResourceCheckpoint();
   private readonly recoveryRegionRuns = new Map<string, RecoveryRegionRun>();
+  /** Count of in-flight async GPU readbacks/refinements reading transient targets or staging FBOs. */
+  private activeTransientGpuOps = 0;
   /** What the last completed {@link captureResidentResourceSnapshotAsync} read back; null before the first. */
   lastResidentCheckpointStats: IncrementalCheckpointStats | null = null;
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
@@ -462,23 +464,28 @@ export class Compositor {
     this.caps = context.caps;
     this.formats = context.formats;
     this.pool = new FboPool(this.gl, this.formats);
-    // Piggyback on the pool's idle timer drive so detached checkpoints and settled
-    // draft-preview caches retire after 15 s of quiet without adding extra hooks
-    // in CanvasView.
+    // Piggyback on the pool's idle timer drive so detached checkpoints, settled
+    // draft-preview caches, and OpExecutor drag caches retire after 15 s of
+    // quiet without adding extra hooks in CanvasView.
     const poolRetireIdle = this.pool.retireIdle.bind(this.pool);
     this.pool.retireIdle = (nowMs: number): void => {
       poolRetireIdle(nowMs);
       this.retireIdlePrefixComposite(nowMs);
       this.retireIdleDraftResources(nowMs);
+      if (!this.disposed) {
+        this.ops?.retireIdleDragCaches(nowMs);
+      }
     };
-    // The idle timer asks this when it should fire next; a checkpoint or draft
-    // still waiting out its own 15 s must keep it armed as the pool would.
+    // The idle timer asks this when it should fire next; a checkpoint, draft, or
+    // OpExecutor drag cache still waiting out its 15 s must keep it armed as the
+    // pool would.
     const poolNextIdleDelay = this.pool.nextIdleRetirementDelayMs.bind(this.pool);
     this.pool.nextIdleRetirementDelayMs = (nowMs: number): number | null => {
       const delays = [
         poolNextIdleDelay(nowMs),
         this.nextIdlePrefixCompositeDelayMs(nowMs),
         this.nextIdleDraftResourcesDelayMs(nowMs),
+        this.disposed ? null : (this.ops?.nextIdleDragCacheDelayMs(nowMs) ?? null),
       ].filter((delay): delay is number => delay !== null);
       return delays.length > 0 ? Math.min(...delays) : null;
     };
@@ -705,9 +712,11 @@ export class Compositor {
       || width <= 0 || height <= 0 || pixels.byteLength !== width * height * 4) {
       return false;
     }
-    const upload = this.createRgba8Texture(width, height);
+    this.activeTransientGpuOps = (this.activeTransientGpuOps ?? 0) + 1;
+    let upload: Texture | null = null;
     let succeeded = false;
     try {
+      upload = this.createRgba8Texture(width, height);
       const bandRows = Math.max(1, Math.floor((8 * 1024 * 1024) / (width * 4)));
       let sliceStart = performance.now();
       for (let y = 0; y < height; y += bandRows) {
@@ -760,11 +769,12 @@ export class Compositor {
     } catch {
       return false;
     } finally {
-      upload.destroy();
+      upload?.destroy();
       if (!succeeded) {
         this.disposeLayerResource(finalId);
         this.disposeLayerResource(backupId);
       }
+      this.activeTransientGpuOps = Math.max(0, (this.activeTransientGpuOps ?? 1) - 1);
     }
   }
 
@@ -2950,6 +2960,54 @@ export class Compositor {
   }
 
   /**
+   * Releases every recomputable transient GPU allocation (composite accumulators,
+   * prefix composite, Ask draft caches, comparison snapshot, stroke staging,
+   * OpExecutor effect/LUT caches, layer-style caches, placed copies, processed
+   * masks, and idle pooled FBOs) while keeping resident source layer textures in
+   * {@link resources} and compiled shader programs intact.
+   */
+  releaseTransientGpuMemory(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.cancelStrokeBackupWarm();
+    this.releaseAskDraftResources();
+    this.releaseComparisonSnapshot();
+    this.releaseStrokeStagingTextures();
+    this.destroyCompositeTargets();
+    this.ops?.releaseDocumentResources();
+    this.layerStyles?.invalidateAll();
+    this.placedCopies?.clear();
+    if (this.processedMasks) {
+      for (const cached of this.processedMasks.values()) {
+        this.pool?.release(cached.result);
+      }
+      this.processedMasks.clear();
+    }
+    this.pool?.releaseIdle();
+    this.cachedWidth = 0;
+    this.cachedHeight = 0;
+    this.pendingDirty = null;
+    this.invalidate();
+  }
+
+  /** True while an async GPU readback, native capture, or cutout refiner still relies on transient targets. */
+  hasActiveTransientGpuOp(): boolean {
+    return (this.activeTransientGpuOps ?? 0) > 0
+      || Boolean(this.thumbnailSamplerInUse)
+      || (this.creativeCaptures?.snapshot().captures ?? 0) > 0;
+  }
+
+  private async trackTransientGpuOp<T>(run: () => Promise<T>): Promise<T> {
+    this.activeTransientGpuOps = (this.activeTransientGpuOps ?? 0) + 1;
+    try {
+      return await run();
+    } finally {
+      this.activeTransientGpuOps = Math.max(0, (this.activeTransientGpuOps ?? 1) - 1);
+    }
+  }
+
+  /**
    * Releases Compositor-owned recycled backups, stroke staging buffers, and
    * transient composite targets when a document pages out. Active-tab
    * transitions pass `releaseAllTransient = true` so the outgoing document's
@@ -2961,6 +3019,10 @@ export class Compositor {
     resourceIds?: readonly string[],
     releaseAllTransient = false,
   ): void {
+    if (releaseAllTransient) {
+      this.releaseTransientGpuMemory();
+      return;
+    }
     const owned = new Set(resourceIds ?? (this.resources.documentResourceIds?.(documentId) ?? []));
     if (owned.size > 0) {
       for (const id of owned) {
@@ -2972,19 +3034,6 @@ export class Compositor {
         this.layerStyles?.invalidateLayer(id);
         this.placedCopies?.invalidateLayer(id);
       }
-    }
-    if (releaseAllTransient) {
-      this.releaseAskDraftResources();
-      this.layerStyles?.invalidateAll();
-      this.placedCopies?.clear();
-      this.releaseStrokeStagingTextures();
-      this.destroyCompositeTargets();
-      this.cachedWidth = 0;
-      this.cachedHeight = 0;
-      this.pendingDirty = null;
-      this.pool?.releaseIdle();
-      this.invalidate();
-      return;
     }
     if (this.recycledBackupTexture && this.recycledBackupSourceId && owned.has(this.recycledBackupSourceId)) {
       this.recycledBackupTexture.destroy();
@@ -3036,16 +3085,7 @@ export class Compositor {
 
   clear(canvasSize: CanvasSize): void {
     const start = performance.now();
-    this.creativeCaptures?.revokeAll();
-    this.releaseComparisonSnapshot();
-    // There is no drawable to stage a stroke onto. The next paint takes the
-    // allocate branch and uploads its rect before the first sample, so the
-    // released buffer costs one texImage2D, not a frame of correctness.
-    this.releaseStrokeStagingTextures();
-    this.destroyPrefixComposite();
-    this.releaseAskDraftResources();
-    this.layerStyles?.invalidateAll();
-    this.placedCopies?.clear();
+    this.releaseTransientGpuMemory();
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -3250,16 +3290,18 @@ export class Compositor {
    * rewrites them in place, so drop an earlier result before calling again.
    */
   async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal): Promise<ResourceManagerSnapshot> {
-    this.materializeAllLazyBackups();
-    const { snapshot, stats } = await this.residentCheckpoint.capture(
-      this.gl,
-      () => this.resources.residentCheckpointTargets(maxBytes),
-      (id) => this.getSourceRevision(id),
-      maxBytes,
-      signal,
-    );
-    this.lastResidentCheckpointStats = stats;
-    return snapshot;
+    return this.trackTransientGpuOp(async () => {
+      this.materializeAllLazyBackups();
+      const { snapshot, stats } = await this.residentCheckpoint.capture(
+        this.gl,
+        () => this.resources.residentCheckpointTargets(maxBytes),
+        (id) => this.getSourceRevision(id),
+        maxBytes,
+        signal,
+      );
+      this.lastResidentCheckpointStats = stats;
+      return snapshot;
+    });
   }
 
   /** Restore a complete raw checkpoint after constructing a fresh context. */
@@ -3928,12 +3970,14 @@ export class Compositor {
     if (signal?.aborted || this.disposed || this.isContextLost() || document.width < 1 || document.height < 1) {
       return null;
     }
-    const { createSubjectCutoutGpuRefiner } = await import('./gl/subjectCutoutGpuRefine');
-    if (signal?.aborted || this.disposed || this.isContextLost()) return null;
-    this.subjectCutoutGpuRefiner ??= createSubjectCutoutGpuRefiner(this.gl);
-    const texture = this.directSingleLayerSampleTexture(document) ?? this.composite(document).texture;
-    if (texture.width !== document.width || texture.height !== document.height) return null;
-    return this.subjectCutoutGpuRefiner.refineAsync(texture, seed, grid, signal);
+    return this.trackTransientGpuOp(async () => {
+      const { createSubjectCutoutGpuRefiner } = await import('./gl/subjectCutoutGpuRefine');
+      if (signal?.aborted || this.disposed || this.isContextLost()) return null;
+      this.subjectCutoutGpuRefiner ??= createSubjectCutoutGpuRefiner(this.gl);
+      const texture = this.directSingleLayerSampleTexture(document) ?? this.composite(document).texture;
+      if (texture.width !== document.width || texture.height !== document.height) return null;
+      return this.subjectCutoutGpuRefiner.refineAsync(texture, seed, grid, signal);
+    });
   }
 
   /** Main native pixel allocations. Driver/shader overhead and incidental presentation owners are separate. */
@@ -3943,16 +3987,19 @@ export class Compositor {
     const pixelBytes = this.formats.type === this.gl.UNSIGNED_BYTE ? 4 : 8;
     let accumulatorBytes = 0;
     for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB, this.prefixComposite])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
-    const effectCacheBytes = this.ops.layerCacheRetainedBytes() + this.ops.prefixCacheRetainedBytes();
+    const effectCacheBytes = this.ops.layerCacheRetainedBytes()
+      + this.ops.prefixCacheRetainedBytes()
+      + (this.ops.intermediateBlurRetainedBytes?.() ?? 0);
     const styleCacheBytes = this.layerStyles?.retainedBytes() ?? 0;
     const placedCopyBytes = this.placedCopies?.retainedBytes() ?? 0;
     const draftCacheBytes = this.retainedAskDraftBytes();
+    const comparisonSnapshotBytes = this.comparisonSnapshot ? this.comparisonSnapshot.width * this.comparisonSnapshot.height * 4 : 0;
     // Per-gesture staging is a main pixel allocation like any other: the
     // coverage buffer is drawable-sized, so omitting it under-reported the
     // renderer by tens of MiB for the whole life of a stroke.
     const stagingBytes = this.strokeStagingBytes();
-    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, styleCacheBytes, placedCopyBytes, draftCacheBytes, stagingBytes,
-      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + styleCacheBytes + placedCopyBytes + draftCacheBytes + stagingBytes });
+    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, styleCacheBytes, placedCopyBytes, draftCacheBytes, comparisonSnapshotBytes, stagingBytes,
+      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + styleCacheBytes + placedCopyBytes + draftCacheBytes + comparisonSnapshotBytes + stagingBytes });
   }
 
   /** Captures identity only; the opaque proof cannot read or mutate the texture. */
@@ -4176,6 +4223,7 @@ export class Compositor {
 
     const stripRows = Math.max(64, Math.floor(options?.stripRows ?? 1024));
     let destination: Texture | null = null;
+    this.activeTransientGpuOps = (this.activeTransientGpuOps ?? 0) + 1;
     try {
       destination = this.resources.createLayerSourceTexture(layer);
       if (destination.width !== width || destination.height !== height || !glCallClean(this.gl)) {
@@ -4243,6 +4291,8 @@ export class Compositor {
       const current = this.resources.getTexture(layer.id);
       if (!destination || current === null || current === destination) this.disposeLayerResource(layer.id);
       return false;
+    } finally {
+      this.activeTransientGpuOps = Math.max(0, (this.activeTransientGpuOps ?? 1) - 1);
     }
   }
 
@@ -4317,6 +4367,7 @@ export class Compositor {
     const littleEndian = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
     let ownedSource: Texture | null = null;
     let ownedMask: Texture | null = null;
+    this.activeTransientGpuOps = (this.activeTransientGpuOps ?? 0) + 1;
     try {
       const source = ownedSource = this.resources.ensureLayerSourceTexture(layer);
       const destination = ownedMask = this.resources.createMaskTexture(layer.id, width, height);
@@ -4449,6 +4500,8 @@ export class Compositor {
         this.deleteMaskResource(layer.id);
       }
       return false;
+    } finally {
+      this.activeTransientGpuOps = Math.max(0, (this.activeTransientGpuOps ?? 1) - 1);
     }
   }
 
@@ -5576,16 +5629,16 @@ export class Compositor {
     }
 
     const sourceSize = layerSourceSize(layer);
-    return this.readback.readTextureSrgbAsync(texture, sourceSize.w, sourceSize.h, false, signal);
+    return this.trackTransientGpuOp(() => this.readback.readTextureSrgbAsync(texture, sourceSize.w, sourceSize.h, false, signal));
   }
 
   readLayerSelectionPixelsAsync(layer: Layer, alpha: boolean, signal: AbortSignal, canRead?: () => boolean) {
-    return this.readback.readLayerSelectionPixelsAsync(() => {
+    return this.trackTransientGpuOp(() => this.readback.readLayerSelectionPixelsAsync(() => {
       if (this.disposed || this.isContextLost() || layer.type !== 'raster' || canRead?.() === false) return null;
       const texture = this.resources.getTexture(layer.id);
       const size = layerSourceSize(layer);
       return texture?.width === size.w && texture.height === size.h ? texture : null;
-    }, alpha, signal);
+    }, alpha, signal));
   }
 
   async readLayerRegionPixelsSrgbAsync(
@@ -5595,7 +5648,7 @@ export class Compositor {
     if (this.disposed || this.isContextLost() || layer.type !== 'raster') return null;
     const texture = this.resources.getTexture(layer.id);
     const size = layerSourceSize(layer);
-    return texture ? this.readback.readTextureRegionSrgbAsync(texture, size.w, size.h, rect) : null;
+    return texture ? this.trackTransientGpuOp(() => this.readback.readTextureRegionSrgbAsync(texture, size.w, size.h, rect)) : null;
   }
 
   /**
@@ -5727,10 +5780,10 @@ export class Compositor {
   }
 
   readEffectiveMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal, canRead?: () => boolean): Promise<ReadbackPixels | null> {
-    return this.readback.readResolvedTextureSrgbAsync(() => {
+    return this.trackTransientGpuOp(() => this.readback.readResolvedTextureSrgbAsync(() => {
       if (this.isContextLost() || canRead?.() === false) return null;
       return this.withGlState(() => this.withScissorDisabled(() => this.effectiveMask(layer)));
-    }, true, signal);
+    }, true, signal));
   }
 
   captureEffectiveMaskSample(layer: Layer, maxEdge: number): ReadbackPixels | null {
@@ -5814,7 +5867,7 @@ export class Compositor {
       return null;
     }
 
-    return this.readback.readTextureSrgbAsync(texture, texture.width, texture.height, true, signal);
+    return this.trackTransientGpuOp(() => this.readback.readTextureSrgbAsync(texture, texture.width, texture.height, true, signal));
   }
 
   /**
@@ -5881,8 +5934,10 @@ export class Compositor {
       return null;
     }
 
-    const composite = this.composite(document);
-    return this.readback.readTextureSrgbAsync(composite.texture, document.width, document.height, false, signal);
+    return this.trackTransientGpuOp(() => {
+      const composite = this.composite(document);
+      return this.readback.readTextureSrgbAsync(composite.texture, document.width, document.height, false, signal);
+    });
   }
 
   /**
@@ -5993,25 +6048,27 @@ export class Compositor {
     regions?: readonly { x: number; y: number; w: number; h: number }[],
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost()) return null;
-    const direct = this.directSingleLayerSampleTexture(document);
-    const texture = direct?.width === document.width && direct.height === document.height
-      ? direct : this.composite(document).texture;
-    const pixels = await this.readback.readTextureRegionSrgbAsync(
-      texture,
-      document.width,
-      document.height,
-      rect,
-      false,
-      signal,
-      regions,
-    );
-    if (pixels && texture === direct) {
-      // Normal compositing over clear removes hidden RGB at zero alpha; direct reads must match it.
-      for (let index = 0; index < pixels.data.length; index += 4) {
-        if (pixels.data[index + 3] === 0) pixels.data.fill(0, index, index + 3);
+    return this.trackTransientGpuOp(async () => {
+      const direct = this.directSingleLayerSampleTexture(document);
+      const texture = direct?.width === document.width && direct.height === document.height
+        ? direct : this.composite(document).texture;
+      const pixels = await this.readback.readTextureRegionSrgbAsync(
+        texture,
+        document.width,
+        document.height,
+        rect,
+        false,
+        signal,
+        regions,
+      );
+      if (pixels && texture === direct) {
+        // Normal compositing over clear removes hidden RGB at zero alpha; direct reads must match it.
+        for (let index = 0; index < pixels.data.length; index += 4) {
+          if (pixels.data[index + 3] === 0) pixels.data.fill(0, index, index + 3);
+        }
       }
-    }
-    return pixels;
+      return pixels;
+    });
   }
 
   /**
@@ -6082,7 +6139,7 @@ export class Compositor {
     const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
     const width = Math.max(1, Math.round(document.width * scale));
     const height = Math.max(1, Math.round(document.height * scale));
-    return this.readback.readSampleTextureSrgbAsync(
+    return this.trackTransientGpuOp(() => this.readback.readSampleTextureSrgbAsync(
       () => this.withGlState(() => {
         if (signal?.aborted || this.disposed || this.isContextLost()) return null;
         if (beforeResolve && !beforeResolve()) return null;
@@ -6102,7 +6159,7 @@ export class Compositor {
       width,
       height,
       signal,
-    );
+    ));
   }
 
   private directSingleLayerSampleTexture(document: Document): Texture | null {
@@ -6262,7 +6319,7 @@ export class Compositor {
     signal?: AbortSignal,
   ): Promise<string | null> {
     const texture = maskOnly ? this.effectiveMask(layer) : this.resources.getTexture(layer.id);
-    return texture ? this.readback.captureThumbnailAsync(texture, maskOnly, width, height, signal) : Promise.resolve(null);
+    return texture ? this.trackTransientGpuOp(() => this.readback.captureThumbnailAsync(texture, maskOnly, width, height, signal)) : Promise.resolve(null);
   }
 
   /**
@@ -6440,17 +6497,92 @@ export class Compositor {
       return null;
     }
 
-    const source = this.resources.getTexture(layer.id);
-    if (!source) {
+    return this.trackTransientGpuOp(async () => {
+      const source = this.resources.getTexture(layer.id);
+      if (!source) {
+        return null;
+      }
+
+      const revision = this.sourceRevisions.get(layer.id) ?? 0;
+      const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
+      const width = Math.max(1, Math.round(source.width * scale));
+      const height = Math.max(1, Math.round(source.height * scale));
+      const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
+      const pending = this.withGlState(() => {
+        const target = Framebuffer.create(this.gl, {
+          width,
+          height,
+          internalFormat: this.gl.RGBA8,
+          format: this.gl.RGBA,
+          type: this.gl.UNSIGNED_BYTE,
+          filter: this.gl.LINEAR,
+          wrap: this.gl.CLAMP_TO_EDGE,
+        });
+        let smallSource: Framebuffer | null = null;
+        let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
+        try {
+          let sampleTexture: Texture;
+          if (cached !== null) {
+            sampleTexture = cached;
+          } else if (scale >= 0.999) {
+            sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
+          } else {
+            smallSource = this.pool.acquire(width, height);
+            this.withScissorDisabled(() => {
+              this.copyDraftTexture(source, smallSource!.texture);
+              const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
+              smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
+            });
+            sampleTexture = smallResult!.texture;
+          }
+
+          target.bind();
+          this.histogramProgram.use();
+          sampleTexture.bind(0);
+          this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          this.quad.drawFullscreen(this.histogramProgram);
+
+          return this.readback.submitBoundFramebufferPboRead(width, height);
+        } finally {
+          if (smallResult) this.ops.release(smallResult);
+          if (smallSource) this.pool.release(smallSource);
+          target.destroy();
+        }
+      });
+
+      if (!pending) {
+        return this.captureLayerEffectSample(layer, maxSampleEdge);
+      }
+
+      const pixels = await this.readback.finishPboReadRgba8Async(pending, signal);
+      if (!pixels || signal?.aborted || this.disposed || this.isContextLost()) {
+        return null;
+      }
+      return { width, height, data: this.flipRgbaRows(pixels, width, height) };
+    });
+  }
+
+  async captureLayerHistogramAsync(
+    layer: Layer,
+    bins = 256,
+    maxSampleEdge = 192,
+    signal?: AbortSignal,
+  ): Promise<HistogramData | null> {
+    if (signal?.aborted || this.disposed || this.isContextLost() || layer.type !== 'raster') {
       return null;
     }
 
-    const revision = this.sourceRevisions.get(layer.id) ?? 0;
-    const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
-    const width = Math.max(1, Math.round(source.width * scale));
-    const height = Math.max(1, Math.round(source.height * scale));
-    const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
-    const pending = this.withGlState(() => {
+    return this.trackTransientGpuOp(async () => {
+      const source = this.resources.getTexture(layer.id);
+      if (!source) {
+        return null;
+      }
+
+      const revision = this.sourceRevisions.get(layer.id) ?? 0;
+      const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
+      const width = Math.max(1, Math.round(source.width * scale));
+      const height = Math.max(1, Math.round(source.height * scale));
+      const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
       const target = Framebuffer.create(this.gl, {
         width,
         height,
@@ -6462,6 +6594,8 @@ export class Compositor {
       });
       let smallSource: Framebuffer | null = null;
       let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
+      let pending: ReturnType<CompositorReadback['submitBoundFramebufferPboRead']> = null;
+
       try {
         let sampleTexture: Texture;
         if (cached !== null) {
@@ -6484,93 +6618,20 @@ export class Compositor {
         this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         this.quad.drawFullscreen(this.histogramProgram);
 
-        return this.readback.submitBoundFramebufferPboRead(width, height);
+        pending = this.readback.submitBoundFramebufferPboRead(width, height);
       } finally {
         if (smallResult) this.ops.release(smallResult);
         if (smallSource) this.pool.release(smallSource);
         target.destroy();
       }
-    });
 
-    if (!pending) {
-      return this.captureLayerEffectSample(layer, maxSampleEdge);
-    }
-
-    const pixels = await this.readback.finishPboReadRgba8Async(pending, signal);
-    if (!pixels || signal?.aborted || this.disposed || this.isContextLost()) {
-      return null;
-    }
-    return { width, height, data: this.flipRgbaRows(pixels, width, height) };
-  }
-
-  async captureLayerHistogramAsync(
-    layer: Layer,
-    bins = 256,
-    maxSampleEdge = 192,
-    signal?: AbortSignal,
-  ): Promise<HistogramData | null> {
-    if (signal?.aborted || this.disposed || this.isContextLost() || layer.type !== 'raster') {
-      return null;
-    }
-
-    const source = this.resources.getTexture(layer.id);
-    if (!source) {
-      return null;
-    }
-
-    const revision = this.sourceRevisions.get(layer.id) ?? 0;
-    const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
-    const width = Math.max(1, Math.round(source.width * scale));
-    const height = Math.max(1, Math.round(source.height * scale));
-    const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
-    const target = Framebuffer.create(this.gl, {
-      width,
-      height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.LINEAR,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
-    let smallSource: Framebuffer | null = null;
-    let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
-    let pending: ReturnType<CompositorReadback['submitBoundFramebufferPboRead']> = null;
-
-    try {
-      let sampleTexture: Texture;
-      if (cached !== null) {
-        sampleTexture = cached;
-      } else if (scale >= 0.999) {
-        sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
-      } else {
-        smallSource = this.pool.acquire(width, height);
-        this.withScissorDisabled(() => {
-          this.copyDraftTexture(source, smallSource!.texture);
-          const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
-          smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
-        });
-        sampleTexture = smallResult!.texture;
+      if (!pending) {
+        return this.captureLayerHistogram(layer, bins, maxSampleEdge);
       }
 
-      target.bind();
-      this.histogramProgram.use();
-      sampleTexture.bind(0);
-      this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-      this.quad.drawFullscreen(this.histogramProgram);
-
-      pending = this.readback.submitBoundFramebufferPboRead(width, height);
-    } finally {
-      if (smallResult) this.ops.release(smallResult);
-      if (smallSource) this.pool.release(smallSource);
-      target.destroy();
-    }
-
-    if (!pending) {
-      return this.captureLayerHistogram(layer, bins, maxSampleEdge);
-    }
-
-    const pixels = await this.readback.finishPboReadRgba8Async(pending, signal);
-    return pixels ? histogramFromPixels(pixels, bins) : null;
+      const pixels = await this.readback.finishPboReadRgba8Async(pending, signal);
+      return pixels ? histogramFromPixels(pixels, bins) : null;
+    });
   }
 
   private buildParentById(document: Document): Map<string, string | null> {

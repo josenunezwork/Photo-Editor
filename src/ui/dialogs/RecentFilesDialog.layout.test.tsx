@@ -125,7 +125,7 @@ describe('RecentFilesDialog dialogParts redesign', () => {
     expect(openBtn.className).not.toContain('bg-accent-muted');
 
     const clearBtn = screen.getByRole('button', { name: 'Clear Recent' });
-    expect(clearBtn.className).toContain('text-danger');
+    expect(clearBtn.className).toContain('text-ai-error-raised');
     expect(clearBtn.className).not.toContain('bg-input');
   });
 

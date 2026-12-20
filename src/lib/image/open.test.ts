@@ -6,7 +6,7 @@ import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { imageResizeWarning } from './imageOpenCopy';
-import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, probePlacedImageSourceSize, warmImageOpen } from './open';
+import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, probePlacedImageSourceSize, releaseWarmedImageOpen, warmImageOpen } from './open';
 
 /** Real pixel payload: the production exact decoder now runs in the density test. */
 function minimalPng(): Uint8Array {
@@ -402,6 +402,30 @@ describe('hover warmup and progressive document open', () => {
     expect(opened.document.height).toBe(400);
     expect(createBitmap).toHaveBeenCalledTimes(1);
     expect(upload).toHaveBeenCalledWith(expect.any(String), bitmap);
+  });
+
+  it('closes an unconsumed warmed bitmap when released and decodes fresh if opened later', async () => {
+    class FakeBitmap {
+      readonly close = vi.fn();
+      constructor(readonly width: number, readonly height: number) {}
+    }
+    const first = new FakeBitmap(640, 400);
+    const second = new FakeBitmap(640, 400);
+    const createBitmap = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    vi.stubGlobal('ImageBitmap', FakeBitmap);
+    vi.stubGlobal('createImageBitmap', createBitmap);
+
+    const file = new File([uint8ArrayToArrayBuffer(jpegWithDimensions(640, 400))], 'sample.jpg', {
+      type: 'image/jpeg',
+    });
+    warmImageOpen(file);
+    releaseWarmedImageOpen(file);
+    await vi.waitFor(() => expect(first.close).toHaveBeenCalledOnce());
+
+    const upload = vi.fn();
+    await decodeToDocument(file, resourcesStub(), upload, { maxTextureSize: 16_384 });
+    expect(createBitmap).toHaveBeenCalledTimes(2);
+    expect(upload).toHaveBeenCalledWith(expect.any(String), second);
   });
 
   it('publishes a 2048px preview at full document geometry first and resolves full resolution afterwards', async () => {

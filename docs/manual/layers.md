@@ -28,10 +28,10 @@ layers, the badge is not drawn; the tooltip and the tab's accessible name keep t
 
 To reach the panel from the keyboard or the menus:
 
-- **Window ▸ Open Layers Panel** in Essentials, where it is disabled with "Layers is already open in the
-  Focus Dock" when Layers is the active tab. In Pro the same entry reads **Window ▸ Show Layers Panel** or
-  **Hide Layers Panel**. (The "… in Pro Workspace" wording belongs to the Pro-only panels — Scopes,
-  Navigator, and Project — never to Layers.)
+- **Window ▸ Panels ▸ Open Layers Panel** in Essentials, where it is disabled with "Layers is already open in the
+  Focus Dock" when Layers is the active tab. In Pro the same entry reads **Window ▸ Panels ▸ Layers Panel** (a checkable toggle).
+  (The "… in Pro" / "… in Pro Workspace" wording belongs to the Pro-only panels — Automation, Scopes,
+  Navigator, Channels, and Project — never to Layers.)
 - **Window ▸ Go to Panel ▸ Go to Layers Panel** selects Layers and moves keyboard focus to its Pro header or
   Essentials tab, including when Layers is already selected. On narrow screens it opens the drawer.
 - Command palette (**Cmd/Ctrl+K**): search `layers panel`.
@@ -227,10 +227,11 @@ From the **Layer** menu, with more options:
 - **Layer ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
   reads `… · Group layer · Empty, blends with layers below · 1600 × 1000 px`.
 - **Layer ▸ Add Text Layer…**
-- **Layer ▸ New Adjustment Layer ▸ New Curves Adjustment Layer** or **New Levels Adjustment Layer**.
-  Those two are the adjustment-layer kinds the menu creates.
-- **Layer ▸ Duplicate Layer…** opens a naming dialog. It carries no shortcut: **Cmd/Ctrl+J** duplicates
-  straight away with no dialog, and is set-aware. **Duplicate Selected Layers** duplicates a whole
+- **Layer ▸ Add Contact Shadow** adds a grounded contact shadow below the active raster layer.
+- **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels Adjustment Layer**,
+  **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**, and **New White Balance Adjustment Layer**.
+- **Layer ▸ Duplicate Layer** (**Cmd/Ctrl+J**) duplicates straight away with no dialog and is set-aware;
+  **Layer ▸ Duplicate Layer With Options…** opens a naming dialog. **Layer ▸ Selected Layers ▸ Duplicate Selected Layers** duplicates a whole
   selection in one step and is disabled with the reason "Select multiple layers first" when only one
   row is selected.
 
@@ -276,9 +277,10 @@ The footer's right-hand button group starts with the **Move Layer** icon (below)
 move the active layer only, and only within its own parent's list of siblings:
 
 - **Move layer down** / **Move layer up**.
-- The same actions are **Layer ▸ Move Layer Up**, **Move Layer Down**, and
-  **Layer ▸ Move to Boundary ▸ Move Layer to Top / Move Layer to Bottom**. The two boundary moves
-  are on that menu only; the footer carries the one-step moves.
+- The same actions are **Layer ▸ Arrange ▸ Move Layer Up** (**Cmd/Ctrl+]**), **Move Layer Down**
+  (**Cmd/Ctrl+[**), **Move Layer to Top** (**Shift+Cmd/Ctrl+]**), and **Move Layer to Bottom**
+  (**Shift+Cmd/Ctrl+[**). The two boundary moves are on that menu only; the footer carries the
+  one-step moves.
 
 For a keyboard route, choose the **Move Layer** icon (named **Move Selected Layers** when more than
 one layer is selected) at the start of the footer's right-hand group. Search
@@ -362,8 +364,8 @@ labelled `Clip`, or `Unclip` when it is already clipped). Its tooltip is one of:
 - "Move this layer above a raster or group in the same parent first" — shown when there is nothing
   eligible below, and the button is disabled.
 
-The same toggle is **Layer ▸ Clipping & Scope ▸ Create Clipping Mask / Release Clipping Mask**, and
-**Clipping & Scope** in a row's context menu.
+The same toggle is **Layer ▸ Clipping & Scope ▸ Create Clipping Mask** / **Release Clipping Mask**
+(**Cmd/Ctrl+Alt+G**), and **Clipping & Scope** in a row's context menu.
 
 Rules worth knowing:
 
@@ -518,9 +520,9 @@ Any layer that does not already have one can get a mask — raster, group, adjus
 
 ### Adding a mask
 
-The panel footer’s dashed-square button and **Layer ▸ Masks** offer four choices:
+The panel footer’s dashed-square button (and row context menu) and **Layer ▸ Masks** offer four choices:
 
-- **Reveal All** — starts with a white mask.
+- **Reveal All** (**Add Mask** in **Layer ▸ Masks**) — starts with a white mask.
 - **Hide All** — starts with a black mask.
 - **Reveal Selection** — reveals the current selection, including its soft edges.
 - **Hide Selection** — hides the current selection, including its soft edges.
@@ -599,9 +601,9 @@ it does not clear your filter, expand groups or select a different layer to fini
 
 ### Boundary
 
-Masks are stored as linked to their layer and there is **no unlink control in the interface**: a
-mask always travels with its layer's transform. If you need a mask that moves independently, use a
-separate layer.
+Masks start linked to their layer so they travel with the layer's transform. Use **Unlink Mask** in
+**Layer ▸ Masks** (or **Mask Properties**) when you want the Move tool to drag or nudge the mask
+independently of the pixels, and **Link Mask** to re-link them.
 
 ## Layer styles
 
@@ -736,7 +738,7 @@ Boundaries worth knowing:
 
 ## Smart Objects
 
-**Layer ▸ Smart Object ▸ Convert to Smart Object** protects a raster layer's pixels. Once marked,
+**Layer ▸ Specialist Tools ▸ Smart Object ▸ Convert to Smart Object** (Pro menu; Command Palette in Essentials) protects a raster layer's pixels. Once marked,
 Brush, Pencil, Eraser, Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn, Sponge,
 Blur / Sharpen, Smudge, and Liquify all refuse the layer and say why. **Rasterize Smart Object**
 removes the marker when you do want to paint. Both are single undo steps, and neither touches a
@@ -825,7 +827,7 @@ existing photographic code; if it cannot load, nothing changes.
 - **Eye icon** toggles visibility. **Option-click** (Alt-click) it to *solo* the layer — the same as
   **Show only this layer**. Solo shows any clipping base needed by the selected layer or its parent groups.
   **Show all layers** restores everything.
-- **Lock** is the padlock button on the **Layer Tools** row, **Layer ▸ Lock Layer / Unlock Layer**, or
+- **Lock** is the padlock button on the **Layer Tools** row, **Layer ▸ Visibility & Locking ▸ Lock Layer** / **Unlock Layer**, or
   **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
   fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
   things like "Select an unlocked raster layer to paint."
@@ -943,10 +945,10 @@ collapsed). When a search, label, type or state filter is active it copies
 the filtered rows and marks the scope in the text, for example
 `Stack scope: Filtered layers (6/17 rows)`.
 
-The same is **Layer ▸ Handoff ▸ Copy Layer Stack Summary**, or Cmd+K searches such as
+The same is **Layer ▸ Specialist Tools ▸ Handoff ▸ Copy Layer Stack Summary** (Pro menu; Command Palette in Essentials), or Cmd+K searches such as
 `layer stack handoff` or `copy layer hierarchy`.
 
-The **Handoff** submenu also copies the active layer's geometry as **Copy Layer Position CSS**,
+The **Specialist Tools ▸ Handoff** submenu also copies the active layer's geometry as **Copy Layer Position CSS**,
 **Copy Layer Position HTML**, or **Copy Layer Position HTML and CSS**, and — for text layers —
 **Copy Text Content**, **Copy Text CSS**, **Copy Text HTML**, **Copy Text HTML and CSS**, and
 **Copy Text SVG**. All are also in the row context menu under **Handoff**.
@@ -1060,8 +1062,13 @@ original layers, masks, and effects are not independently editable in it.
 | New Layer… | **Shift+Cmd/Ctrl+N** |
 | Duplicate layer or selection, with no dialog | **Cmd/Ctrl+J** |
 | Group Selected Layers | **Cmd/Ctrl+G** |
+| Ungroup Layer | **Shift+Cmd/Ctrl+G** |
+| Move Layer Down / Up | **Cmd/Ctrl+[** / **Cmd/Ctrl+]** |
+| Move Layer to Bottom / Top | **Shift+Cmd/Ctrl+[** / **Shift+Cmd/Ctrl+]** |
+| Select layer below / above | **Alt+[** / **Alt+]** |
+| Create or release clipping mask | **Cmd/Ctrl+Alt+G** |
 | Merge Down | **Cmd/Ctrl+E** |
-| Set layer opacity (applies to the current selection) | **1**–**9** (10%–90%), **0** (100%) |
+| Set layer opacity (applies to the current selection; or active paint tool opacity when a paint/fill tool is active) | **1**–**9** (10%–90%), **0** (100%) |
 | Rename, with the layer's name button focused | **F2** |
 | Move the active-layer highlight up / down the list (not a reorder) | **Arrow Up / Down** |
 | Extend layer selection | **Shift + Arrow Up / Down** |
@@ -1070,8 +1077,8 @@ original layers, masks, and effects are not independently editable in it.
 | Enable/disable a mask | **Shift-click** its mask thumbnail |
 | Inspect mask alone | **Alt/Option-click** its mask thumbnail |
 | Toggle rubylith (mask targeted) | `\` |
-| Mask to selection | **Cmd/Ctrl-click** its mask thumbnail |
-| Add / subtract / intersect mask selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
+| Mask or layer alpha to selection (without switching layer) | **Cmd/Ctrl-click** a mask or pixel thumbnail |
+| Add / subtract / intersect mask or alpha selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
 | Copy mask to another layer | **Alt/Option-drag** its mask thumbnail |
 | Command palette | **Cmd/Ctrl+K** |
 

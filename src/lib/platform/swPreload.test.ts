@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isModulePreloadError } from './errorLog';
 import { loadWithCachedPreload, requireCachedPreload } from './swPreload';
 
-beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => new Response('export {}'))); });
+const jsResponse = (body = 'export {}', contentType = 'text/javascript') =>
+  new Response(body, { headers: { 'Content-Type': contentType } });
+
+beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => jsResponse())); });
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -28,14 +31,14 @@ describe('offline preload admission', () => {
     const fetcher = vi.mocked(fetch);
     fetcher.mockImplementation(async (url) => {
       if (url === failedUrl) throw new TypeError('Network disconnected');
-      return new Response('export {}');
+      return jsResponse();
     });
     const load = vi.fn(async () => ({ store: {} }));
     const failure = vi.fn(unavailable);
     await expect(loadWithCachedPreload(load, urls, failure)).rejects.toThrow(failedUrl);
     expect(load).not.toHaveBeenCalled();
     expect(failure).toHaveBeenCalledOnce();
-    fetcher.mockImplementation(async () => new Response('export {}'));
+    fetcher.mockImplementation(async () => jsResponse());
     await expect(loadWithCachedPreload(load, urls, failure)).resolves.toEqual({ store: {} });
     expect(load).toHaveBeenCalledOnce();
     expect(fetcher.mock.calls.every(([url]) => urls.includes(String(url)))).toBe(true);
@@ -43,7 +46,7 @@ describe('offline preload admission', () => {
 
   it.each(['http', 'body'])('refuses a %s failure even when fetch resolves', async (failure) => {
     environment(true, false, false);
-    const response = failure === 'http' ? new Response('', { status: 503 }) : new Response('partial');
+    const response = failure === 'http' ? new Response('', { status: 503 }) : jsResponse('partial');
     if (failure === 'body') vi.spyOn(response, 'arrayBuffer').mockRejectedValue(new TypeError('Disconnected'));
     vi.mocked(fetch).mockResolvedValueOnce(response);
     const load = vi.fn(async () => 'module');
@@ -54,7 +57,7 @@ describe('offline preload admission', () => {
   it('waits for every response body before loading and preserves the fulfilled module identity without refetching', async () => {
     environment(true, false, false);
     let finish: (buffer: ArrayBuffer) => void = () => undefined;
-    const response = new Response('module');
+    const response = jsResponse('module');
     vi.spyOn(response, 'arrayBuffer').mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     vi.mocked(fetch).mockResolvedValueOnce(response);
     const identity = { store: {} };
@@ -165,5 +168,28 @@ describe('offline preload admission', () => {
     postMessage.mockImplementation(() => { throw new Error('worker detached'); });
     await expect(requireCachedPreload(['https://editor.test/run.js'])).rejects.toThrow('unavailable offline');
     expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['js html fallback', 'https://editor.test/assets/export-Abcdef12.js', 'text/html; charset=utf-8', 'application/javascript; charset=utf-8'],
+    ['mjs html fallback', 'https://editor.test/assets/export-Abcdef12.mjs?v=1', 'text/html', 'text/ecmascript'],
+    ['js missing content-type', 'https://editor.test/assets/export-Missing1.js', null, 'text/javascript'],
+    ['css html fallback', 'https://editor.test/assets/export-Abcdef12.css', 'text/html', 'text/css; charset=utf-8'],
+    ['css wrong mime', 'https://editor.test/assets/export-WrongCss1.css', 'text/plain', 'text/css'],
+  ])('rejects unexpected MIME (%s) before native loading and allows a clean retry', async (_label, url, badType, goodType) => {
+    environment(true, false, false);
+    const badHeaders = badType === null ? undefined : { 'Content-Type': badType };
+    const badResponse = new Response('<!doctype html><div id="root"></div>', badHeaders ? { status: 200, headers: badHeaders } : { status: 200 });
+    if (badType === null) badResponse.headers.delete('content-type');
+    const arrayBufferSpy = vi.spyOn(badResponse, 'arrayBuffer');
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(badResponse)
+      .mockResolvedValueOnce(new Response('/* ok */', { status: 200, headers: { 'Content-Type': goodType } }));
+    const load = vi.fn(async () => 'loaded-after-retry');
+    await expect(loadWithCachedPreload(load, [url], unavailable)).rejects.toThrow(`Failed to fetch dynamically imported module: ${url}`);
+    expect(load).not.toHaveBeenCalled();
+    expect(arrayBufferSpy).not.toHaveBeenCalled();
+    await expect(loadWithCachedPreload(load, [url], unavailable)).resolves.toBe('loaded-after-retry');
+    expect(load).toHaveBeenCalledOnce();
   });
 });

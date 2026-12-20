@@ -325,7 +325,7 @@ export function formatReleaseDriftTable(result: CatalogueReleaseDrift): string {
   return lines.join('\n');
 }
 
-export const RELEASE_DRIFT_USAGE = 'npx vite-node --script scripts/catalogue/catalogueReleaseDriftCli.ts -- --release DIR [--out DIR]\n'
+export const RELEASE_DRIFT_USAGE = 'npm run catalogue:drift -- --release DIR [--out DIR]\n'
   + 'Local and read-only unless --out is given: measures every image a catalogue release delivered as one set, per row and per route\n'
   + '(prepare, method, outline), and against the release Look. JSON to stdout, a short table to stderr; --out writes release-drift.json.';
 

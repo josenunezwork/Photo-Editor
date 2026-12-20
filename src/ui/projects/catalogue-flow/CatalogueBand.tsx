@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
 import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
@@ -21,6 +21,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
 
 import { Tooltip } from '@/ui/primitives';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useThrottledLiveAnnouncement, type ThrottledLiveAnnouncementOptions } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { energyView } from '@/ui/primitives/energy';
@@ -78,7 +79,11 @@ export function useCatalogueDelivery(
 }
 
 // In the export review's chunk: it loads when the person asks for the list, never with the band.
-const ExportRecordSheet = lazy(() => import('@/ui/projects/batch-export-review-lazy/export-record/ExportRecordSheet'));
+const ExportRecordSheet = retryableSurface(
+  () => import('@/ui/projects/batch-export-review-lazy/export-record/ExportRecordSheet'),
+  'Exported Files',
+  'dialog',
+);
 
 /** What "Show Files" needs: the recorded last export and the project's photos now, which name each file's photo. */
 export interface CatalogueExportFiles {

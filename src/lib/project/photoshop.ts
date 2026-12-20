@@ -37,6 +37,7 @@ import {
   createSmartObjectContent,
   isDefaultBlendIf,
   isOpenBlendIfRange,
+  escapeCssString,
   isSmartObjectLayer,
   layerSourceSize,
   normalizeBlendIf,
@@ -100,6 +101,7 @@ const PSD_VERSION = 1;
 /** Large Document Format: same layout with 64-bit section lengths; ag-psd reads it, so it is admitted under the PSD guards. */
 const PSB_VERSION = 2;
 const MAX_LAYER_COORDINATE = 1_000_000;
+const MAX_GROUP_NESTING_DEPTH = 64;
 const PHOTOSHOP_EXPORT_METADATA_RESERVE_BYTES = 16 * 1024 * 1024;
 const SUPPORTED_COLOR_MODES = new Set([0, 1, 3, 4]);
 
@@ -395,7 +397,7 @@ export async function readPhotoshopHandleSummary(
   }
 
   const header = readPhotoshopHeader(bytes);
-  const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header) : null;
+  const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header, maxDecodedBytes) : null;
   let psd: Psd;
 
   try {
@@ -459,7 +461,12 @@ function readPsdFailure(error: unknown): Error {
 function countSummaryLayers(
   siblings: readonly PsdLayer[],
   header: PhotoshopHeader,
+  depth = 0,
 ): { adjustment: number; groups: number; raster: number; total: number } {
+  if (depth > MAX_GROUP_NESTING_DEPTH) {
+    throw new Error(`PSD group nesting exceeds the maximum depth of ${MAX_GROUP_NESTING_DEPTH.toString()}.`);
+  }
+
   let groups = 0;
   let raster = 0;
   let adjustment = 0;
@@ -471,7 +478,7 @@ function countSummaryLayers(
 
     if (Array.isArray(source.children)) {
       groups += 1;
-      const nested = countSummaryLayers(source.children, header);
+      const nested = countSummaryLayers(source.children, header, depth + 1);
       groups += nested.groups;
       raster += nested.raster;
       adjustment += nested.adjustment;
@@ -512,7 +519,7 @@ export function parsePhotoshopBuffer(
   // ag-psd's reader refuses CMYK documents outright (its admitted-mode list omits CMYK and the list is
   // not reachable from the package index), so CMYK is imported composite-only: the flattened image is
   // decoded here and the layers are not read. A warning says so.
-  const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header) : null;
+  const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header, maxDecodedBytes) : null;
 
   try {
     psd = cmykComposite
@@ -920,7 +927,12 @@ function appendImportedSiblings(
   context: ImportContext,
   output: Layer[],
   path: string,
+  depth = 0,
 ): void {
+  if (depth > MAX_GROUP_NESTING_DEPTH) {
+    throw new Error(`PSD group nesting exceeds the maximum depth of ${MAX_GROUP_NESTING_DEPTH.toString()}.`);
+  }
+
   for (let sourceIndex = 0; sourceIndex < siblings.length; sourceIndex += 1) {
     const source = siblings[sourceIndex];
 
@@ -959,7 +971,7 @@ function appendImportedSiblings(
 
       noteUnsupportedLayerMetadata(source, context.warnings, group, true);
       output.push(group);
-      appendImportedSiblings(source.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`);
+      appendImportedSiblings(source.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`, depth + 1);
       continue;
     }
 
@@ -1097,7 +1109,7 @@ function appendImportedSiblings(
  * conversion R = (255 - C)(255 - K) / 255, rounded. PSD stores CMYK inverted (255 = no ink), so the stored
  * planes already are (255 - C) etc. and the product is taken directly.
  */
-function decodeCmykComposite(bytes: Uint8Array, header: PhotoshopHeader): PsdPixelData {
+function decodeCmykComposite(bytes: Uint8Array, header: PhotoshopHeader, maxDecodedBytes: number): PsdPixelData {
   const width = validateProjectDimension(header.width, 'PSD composite width');
   const height = validateProjectDimension(header.height, 'PSD composite height');
   const large = header.version === PSB_VERSION;
@@ -1118,26 +1130,61 @@ function decodeCmykComposite(bytes: Uint8Array, header: PhotoshopHeader): PsdPix
   if (compression !== 0 && compression !== 1) {
     throw new Error(`PSD CMYK composite compression ${compression.toString()} is not supported.`);
   }
+  // Planes are decoded straight into the RGBA output (C, M, Y into R, G, B; K multiplied in place; the fifth plane
+  // into alpha), so the only full-frame allocation is the output itself plus one row buffer.
+  const requiredBytes = 4 * plane + width;
+  if (!Number.isSafeInteger(requiredBytes) || requiredBytes > maxDecodedBytes) {
+    throw new PhotoshopLimitError(`PSD CMYK composite would exceed the ${formatMegabytes(maxDecodedBytes)} decoded-memory limit.`);
+  }
+  try {
+    checkedRgba8BufferByteLength(width, height, 'PSD CMYK composite');
+  } catch (error) {
+    throw new PhotoshopLimitError(errorMessage(error, 'PSD CMYK composite exceeds the decoded-memory limit.'));
+  }
 
-  const planes: Uint8Array[] = [];
+  const data = new Uint8ClampedArray(plane * 4);
+  const applyRow = (channel: number, row: number, source: Uint8Array): void => {
+    const base = row * width * 4;
+    if (channel < 3) {
+      for (let x = 0; x < width; x += 1) data[base + x * 4 + channel] = source[x]!;
+    } else if (channel === 3) {
+      for (let x = 0; x < width; x += 1) {
+        const k = source[x]!;
+        const at = base + x * 4;
+        data[at] = Math.round((data[at]! * k) / 255);
+        data[at + 1] = Math.round((data[at + 1]! * k) / 255);
+        data[at + 2] = Math.round((data[at + 2]! * k) / 255);
+      }
+    } else {
+      for (let x = 0; x < width; x += 1) data[base + x * 4 + 3] = source[x]!;
+    }
+  };
+
   if (compression === 0) {
     if (offset + plane * channels > bytes.byteLength) throw truncated();
-    for (let channel = 0; channel < channels; channel += 1) planes.push(bytes.subarray(offset + plane * channel, offset + plane * (channel + 1)));
+    for (let channel = 0; channel < channels; channel += 1) {
+      for (let row = 0; row < height; row += 1) {
+        const at = offset + plane * channel + row * width;
+        applyRow(channel, row, bytes.subarray(at, at + width));
+      }
+    }
   } else {
     const countSize = large ? 4 : 2;
     const tableBytes = header.channels * height * countSize;
     if (offset + tableBytes > bytes.byteLength) throw truncated();
     let rowStart = offset + tableBytes;
+    const out = new Uint8Array(width);
     for (let channel = 0; channel < channels; channel += 1) {
-      const out = new Uint8Array(plane);
       for (let row = 0; row < height; row += 1) {
         const at = offset + (channel * height + row) * countSize;
         const count = large ? view.getUint32(at, false) : view.getUint16(at, false);
         const end = rowStart + count;
         if (end > bytes.byteLength) throw truncated();
+        // Bytes a short row never writes stay 0, as a zero-filled plane would leave them.
+        out.fill(0);
         let src = rowStart;
-        let dst = row * width;
-        const rowEnd = dst + width;
+        let dst = 0;
+        const rowEnd = width;
         while (src < end && dst < rowEnd) {
           const control = (bytes[src] ?? 0) << 24 >> 24;
           src += 1;
@@ -1147,29 +1194,22 @@ function decodeCmykComposite(bytes: Uint8Array, header: PhotoshopHeader): PsdPix
             src += control + 1;
             dst += control + 1;
           } else if (control !== -128) {
+            if (src >= end) throw truncated();
             const run = Math.min(1 - control, rowEnd - dst);
-            out.fill(bytes[src] ?? 0, dst, dst + run);
+            out.fill(bytes[src]!, dst, dst + run);
             src += 1;
             dst += 1 - control;
           }
         }
         rowStart = end;
+        applyRow(channel, row, out);
       }
-      planes.push(out);
     }
     // Channels beyond the five read above are skipped; their row bytes are never visited.
   }
 
-  const [cyan, magenta, yellow, black, alpha] = planes;
-  const data = new Uint8ClampedArray(plane * 4);
-  for (let index = 0; index < plane; index += 1) {
-    const k = black![index]!;
-    data[index * 4] = Math.round((cyan![index]! * k) / 255);
-    data[index * 4 + 1] = Math.round((magenta![index]! * k) / 255);
-    data[index * 4 + 2] = Math.round((yellow![index]! * k) / 255);
-    // A fifth plane is straight alpha (not inverted); without it the composite is opaque.
-    data[index * 4 + 3] = alpha ? alpha[index]! : 255;
-  }
+  // Without a fifth plane the composite is opaque.
+  if (channels < 5) for (let index = 3; index < data.length; index += 4) data[index] = 255;
   return { width, height, data } as PsdPixelData;
 }
 
@@ -2931,14 +2971,11 @@ function safeFontName(value: string | undefined): string {
 }
 
 // A PSD states its family name verbatim, and the stored value is written
-// straight into copied CSS and into a `style=""` attribute by `textLayerCss`
-// and `textLayerHtml` in `@/lib/text/textCss`, whose attribute escape covers
-// only & < > " — so an unquoted name carrying `}` or `;` would close the rule
-// it lands in. Only a strict CSS custom-ident may stay unquoted; everything
-// else is quoted and escaped exactly as `escapeCssString` in
-// `@/lib/shell/fontCatalog` does, including the backslash that would otherwise
-// escape its own closing quote. fontCatalog is deliberately not imported here:
-// that would cross the lib/shell boundary and move bytes between chunks.
+// straight into copied CSS, `<style>` rawtext, and inline `style=""` attributes
+// by `textLayerCss`, `textLayerHtmlCss`, and `textLayerHtml` in `@/lib/text/textCss`.
+// Only a strict CSS custom-ident may stay unquoted; everything else is quoted and
+// escaped via `escapeCssString` (`\`, `"`, `<` -> `\3c `) so
+// neither the CSS string nor an enclosing `<style>` tag can be closed early.
 const CSS_CUSTOM_IDENT = /^[A-Za-z][A-Za-z0-9-]*$/;
 
 function quoteFontFamily(value: string): string {
@@ -2946,9 +2983,7 @@ function quoteFontFamily(value: string): string {
     return `${value}, sans-serif`;
   }
 
-  const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\n\r\f]/g, ' ');
-
-  return `"${escaped}", sans-serif`;
+  return `"${escapeCssString(value)}", sans-serif`;
 }
 
 function readPsdBitDepth(source: PsdPixelData): number {

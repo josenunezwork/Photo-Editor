@@ -1,7 +1,16 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Check, Copy } from 'lucide-react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { ASK_STEP_COPY } from './askStepCopy';
+
+/** How long a turn's Copy button shows "Copied" before returning to "Copy". */
+export const ASK_TURN_COPY_CONFIRM_MS = 1_500;
+
+/** True when the browser exposes the async Clipboard API for copying a request's words. */
+export function canCopyAskTurn(): boolean {
+  return typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function';
+}
 
 /**
  * "Ask Again": the shared again arc with the corner spark as its head, on the 16-unit family grid at 14 px.
@@ -42,5 +51,55 @@ export function AskTurnAgain({ messageId, onUseRequestAsDraft, disabledReason = 
     onClick={event => { if (!refused) onUseRequestAsDraft(messageId, event.currentTarget); }}
     className={`group/askagain ${ASK_QUIET_ACTION_CLASS} -ml-1.5 gap-1 aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:hover:bg-transparent`}>
     <AskAgainGlyph still={still} />{ASK_STEP_COPY.askAgain}
+  </button>;
+}
+
+export interface AskTurnCopyProps {
+  /** The person's exact request words to write to the clipboard. */
+  readonly text: string;
+}
+
+/**
+ * Copies a request's exact words to the clipboard and briefly confirms with "Copied".
+ * Omitted when the browser's Clipboard API is unavailable.
+ */
+export function AskTurnCopy({ text }: AskTurnCopyProps) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    };
+  }, []);
+  if (!canCopyAskTurn()) return null;
+  const Icon = copied ? Check : Copy;
+  const onCopy = () => {
+    const writeText = navigator.clipboard?.writeText;
+    if (typeof writeText !== 'function') return;
+    let pending: unknown;
+    try {
+      pending = writeText.call(navigator.clipboard, text);
+    } catch {
+      return;
+    }
+    void Promise.resolve(pending).then(() => {
+      if (!mounted.current) return;
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      setCopied(true);
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        if (mounted.current) setCopied(false);
+      }, ASK_TURN_COPY_CONFIRM_MS);
+    }, () => {
+      // Clipboard write refused: leave the button as Copy without an unhandled rejection.
+    });
+  };
+  return <button type="button" data-ask-turn-copy="true" data-ask-turn-copied={copied ? 'true' : undefined}
+    onClick={onCopy} className={`${ASK_QUIET_ACTION_CLASS} gap-1`}>
+    <Icon data-ask-turn-action="copy" aria-hidden="true" strokeWidth={1.5} absoluteStrokeWidth className="h-3.5 w-3.5 shrink-0" />
+    {copied ? ASK_STEP_COPY.copied : ASK_STEP_COPY.copy}
   </button>;
 }

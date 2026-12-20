@@ -178,6 +178,15 @@ describe('autosaveProtectionMeta', () => {
     expect(AUTOSAVE_SAVE_PROJECT_ACTION_LABEL).toBe('Save Project File');
   });
 
+  it('produces plain per-document rescue copy for unavailable, limit, and failed codes with Untitled fallback', () => {
+    expect(autosaveDocumentProtectionMessage('unavailable', 'Poster'))
+      .toBe('Crash recovery is unavailable in this browser for “Poster”. Save the project to keep your work.');
+    expect(autosaveDocumentProtectionMessage('limit', 'Huge Panorama'))
+      .toBe('Crash recovery reached a document limit for “Huge Panorama”. Save the project to keep your work.');
+    expect(autosaveDocumentProtectionMessage('failed', '   '))
+      .toBe('Crash recovery could not save “Untitled”. Save the project to keep your work.');
+  });
+
   it('tracks per-document out-of-space outcomes in memory without leaking document names to diagnostics', () => {
     reportAutosaveOutcome('tab-a', 'quota', 'Mountain Sunset');
     reportAutosaveOutcome('tab-b', 'quota', 'Studio Portrait');

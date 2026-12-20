@@ -2198,6 +2198,7 @@ function TextEditorSection({
   });
   const SelectedTextFormatEditor = selectedTextFormatting.review?.Editor;
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
+  const [textColorDraft, setTextColorDraft] = useState<{ layerId: string; color: string } | null>(null);
   const [textStyleSearch, setTextStyleSearch] = useState('');
   const textStyleSearchInputRef = useRef<HTMLInputElement | null>(null);
   const textSectionRef = useRef<HTMLDivElement>(null);
@@ -2249,6 +2250,7 @@ function TextEditorSection({
     }
     contentCancelledRef.current = false;
   }, [currentDocument, layer.id]);
+  useEffect(() => { setTextColorDraft(null); }, [currentDocument?.id, layer.id]);
   useEffect(() => { contentDraftRef.current = contentDraft; }, [contentDraft]);
   const text = layer.text;
 
@@ -2505,7 +2507,7 @@ function TextEditorSection({
       <p aria-atomic="true" aria-live="polite" className="min-h-4 text-[11px] text-secondary" id={metricEntry.statusId} role="status">{metricEntry.snapshot.message}</p>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
-        <FontBrowser onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
+        <FontBrowser disabled={locked} onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
       </div>
       <div className="border-t border-border pt-2">
         <p className="mb-1.5 text-[11px] uppercase tracking-normal text-muted">{textPlacementCopy.boxInLayer}</p>
@@ -2554,6 +2556,8 @@ function TextEditorSection({
         <div className="mt-2 grid grid-cols-[64px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Overflow</span>
           <Select
+            disabled={locked}
+            disabledTooltip={textPlacementCopy.unlockToStyle}
             label="Text box overflow"
             onChange={(value) => update({ overflow: value as NonNullable<Layer['text']>['overflow'], ...(text.boxWidth === undefined ? { boxWidth: textSourceSize.w } : {}), ...(text.boxHeight === undefined ? { boxHeight: textSourceSize.h } : {}) })}
             options={[
@@ -2565,7 +2569,7 @@ function TextEditorSection({
             value={text.overflow ?? 'visible'}
           />
         </div>
-        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
+        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField
@@ -2632,6 +2636,8 @@ function TextEditorSection({
           coarse="floor"
           items={textAlignToggleItems().map((item) => ({
             ...item,
+            disabled: locked,
+            ...(locked ? { disabledReason: textPlacementCopy.unlockToStyle } : {}),
             icon: textAlignIcon(item.value as NonNullable<Layer['text']>['align']),
           }))}
           label="Text alignment"
@@ -2690,6 +2696,8 @@ function TextEditorSection({
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Caps</span>
         <Select
+          disabled={locked}
+          disabledTooltip={textPlacementCopy.unlockToStyle}
           label="Letter case"
           onChange={(value) => update({ caps: value as NonNullable<NonNullable<Layer['text']>['caps']> })}
           options={[
@@ -2703,45 +2711,59 @@ function TextEditorSection({
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Color</span>
         <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2">
-          <PickerSwatch hideLabel label="Text color" onChange={(color) => update({ color })} value={text.color} />
-          <span className="font-mono text-[11px] uppercase text-secondary">{text.color}</span>
+          <PickerSwatch
+            disabled={locked}
+            disabledReason={textPlacementCopy.unlockToStyle}
+            hideLabel
+            label="Text color"
+            onChange={(color) => setTextColorDraft({ layerId: layer.id, color })}
+            onClose={(color) => { setTextColorDraft(null); update({ color }); }}
+            onOpenChange={(open) => { if (!open) setTextColorDraft(null); }}
+            value={textColorDraft?.layerId === layer.id ? textColorDraft.color : text.color}
+          />
+          <span className="font-mono text-[11px] uppercase text-secondary">{textColorDraft?.layerId === layer.id ? textColorDraft.color : text.color}</span>
         </div>
       </div>
       <div className="flex gap-1">
         <TextStyleToggleButton
           active={text.bold}
           ariaLabel={boldMeta.ariaLabel}
+          disabled={locked}
           icon={<Bold aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ bold: !text.bold })}
-          tooltip={boldMeta.tooltip}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : boldMeta.tooltip}
         />
         <TextStyleToggleButton
           active={text.italic}
           ariaLabel={italicMeta.ariaLabel}
+          disabled={locked}
           icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ italic: !text.italic })}
-          tooltip={italicMeta.tooltip}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : italicMeta.tooltip}
         />
         <TextStyleToggleButton
           active={text.underline ?? false}
           ariaLabel={underlineMeta.ariaLabel}
+          disabled={locked}
           icon={<Underline aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ underline: !(text.underline ?? false) })}
-          tooltip={underlineMeta.tooltip}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : underlineMeta.tooltip}
         />
         <TextStyleToggleButton
           active={text.strikethrough ?? false}
           ariaLabel={strikethroughMeta.ariaLabel}
+          disabled={locked}
           icon={<Strikethrough aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ strikethrough: !(text.strikethrough ?? false) })}
-          tooltip={strikethroughMeta.tooltip}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : strikethroughMeta.tooltip}
         />
         <TextStyleToggleButton
           active={(text.caps ?? 'none') === 'all'}
           ariaLabel={(text.caps ?? 'none') === 'all' ? 'Turn all caps off' : 'Turn all caps on'}
+          disabled={locked}
           icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
-          tooltip={(text.caps ?? 'none') === 'all' ? 'All caps is enabled; click to paint the characters as typed.' : 'Paint every character as a capital. The stored text keeps its own case.'}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'All caps is enabled; click to paint the characters as typed.' : 'Paint every character as a capital. The stored text keeps its own case.'}
         />
       </div>
       <InspectorInlineDisclosure
@@ -2793,10 +2815,11 @@ function TextEditorSection({
             return (
               <TooltipButton
                 className="focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                disabled={locked}
                 key={preset.id}
                 label={presetMeta.ariaLabel}
                 onClick={() => runInspectorEdit(() => applyTextStylePreset(preset.id))}
-                tooltip={presetMeta.tooltip}
+                tooltip={locked ? textPlacementCopy.unlockToStyle : presetMeta.tooltip}
               >
                 {preset.label}
               </TooltipButton>
@@ -2813,9 +2836,10 @@ function TextEditorSection({
             >
               <TooltipButton
                 className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
+                disabled={locked}
                 label={presetMeta.ariaLabel}
                 onClick={() => runInspectorEdit(() => applyTextStylePreset(preset.id))}
-                tooltip={presetMeta.tooltip}
+                tooltip={locked ? textPlacementCopy.unlockToStyle : presetMeta.tooltip}
               >
                 {preset.label}
               </TooltipButton>
@@ -3050,12 +3074,14 @@ function LookPresetButton({
 function TextStyleToggleButton({
   active,
   ariaLabel,
+  disabled = false,
   icon,
   onClick,
   tooltip,
 }: {
   active: boolean;
   ariaLabel: string;
+  disabled?: boolean;
   icon: ReactNode;
   onClick: () => void;
   tooltip: string;
@@ -3063,13 +3089,15 @@ function TextStyleToggleButton({
   return (
     <Tooltip content={tooltip} side="bottom">
       <button
+        aria-disabled={disabled ? 'true' : undefined}
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
           'focus-ring grid h-7 flex-1 place-items-center rounded text-[12px] transition-colors duration-150 ease-pro',
-          active ? 'bg-accent-muted text-primary' : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
+          active ? 'bg-accent-muted text-primary' : 'bg-control-fill text-secondary',
+          disabled ? 'cursor-not-allowed opacity-40' : !active && 'hover:bg-control-fill-hover hover:text-primary',
         )}
-        onClick={onClick}
+        onClick={disabled ? (event) => event.preventDefault() : onClick}
         type="button"
       >
         {icon}

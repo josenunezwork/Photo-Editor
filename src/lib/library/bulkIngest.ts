@@ -42,7 +42,7 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
-import { decodeForeignImageOffThread, hasForeignImageExtension, hasRawImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
+import { decodeForeignImageOffThread, FOREIGN_IMAGE_SNIFF_BYTES, hasRawImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
 import {
@@ -108,7 +108,7 @@ export interface IngestSource {
    * `file` then only names the photo (it may hold no bytes): the bytes are read through the
    * shell when this photo's turn comes and released after it, so a large folder never sits in memory.
    */
-  folder?: { readonly grantId: string; readonly path: string };
+  folder?: { readonly grantId: string; readonly path: string; readonly size?: number };
   /** Optional collection metadata preserved when materializing an archive entry. */
   title?: string;
   addedAt?: number;
@@ -495,6 +495,9 @@ async function ingestOne(
     : ingestAsSnapshot(source, kind, hashScope, sourceByteHash, decodeWorker);
 }
 
+/** The desktop bridge transfer cap (DESKTOP_MAX_TRANSFER_BYTES); pinned equal in bulkIngest.folder.test.ts. */
+export const FOLDER_IMPORT_MAX_TRANSFER_BYTES = 512 * 1024 * 1024;
+
 /**
  * Folder-grant path, the twin of {@link ingestAsHandle}: no tile-store writes. A photo of the same
  * grant and path already linked in the project is not imported again, and is not read. Otherwise its
@@ -503,7 +506,7 @@ async function ingestOne(
  */
 async function ingestAsFolder(
   source: IngestSource,
-  folder: { readonly grantId: string; readonly path: string },
+  folder: { readonly grantId: string; readonly path: string; readonly size?: number },
   existingFolderKeys: ReadonlySet<string> | null,
   existingIndex: ExistingPhotoCandidateIndex | null,
   readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
@@ -520,6 +523,9 @@ async function ingestAsFolder(
     if (buildExistingFolderFileKeys(current)?.has(key)) return { alreadyInProject: true };
   }
   if (!classifyFileName(source.file.name)) return unsupportedFileTypeReason(source.file.name);
+  if (folder.size !== undefined && folder.size > FOLDER_IMPORT_MAX_TRANSFER_BYTES) {
+    return INGEST_SKIP_REASONS.exceedsImportLimit;
+  }
   const read = await readLinkedFile(link, { prompt: false });
   if (!read.ok) {
     if (read.reason === 'missing') return 'no longer in the folder';
@@ -711,18 +717,21 @@ export async function localProjectFilePreview(file: File): Promise<File | null> 
  */
 export async function readLinkedLayeredFileComposite(file: File): Promise<PixelBuffer | null | undefined> {
   const kind = classifyFileName(file.name);
-  if (kind === 'raster' && isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
-    const { decodeTiff } = await import('@/lib/image/tiffDecoder');
-    const { width, height, data } = decodeTiff(new Uint8Array(await file.arrayBuffer()));
-    return { width, height, data };
+  if (kind === 'raster') {
+    const head = new Uint8Array(await file.slice(0, FOREIGN_IMAGE_SNIFF_BYTES).arrayBuffer());
+    if (isTiffSignature(head)) {
+      const { decodeTiff } = await import('@/lib/image/tiffDecoder');
+      const { width, height, data } = decodeTiff(new Uint8Array(await file.arrayBuffer()));
+      return { width, height, data };
+    }
+    if (sniffForeignImageFormat(head) === 'heic') {
+      // Converted to sRGB from the file's colour profile, as the editor open path does.
+      const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
+      return decodeForeignImageToSrgbPixels(file, decodeForeignImageOffThread);
+    }
+    return undefined;
   }
-  if (kind === 'raster' && hasForeignImageExtension(file.name)
-    && sniffForeignImageFormat(new Uint8Array(await file.slice(0, 16).arrayBuffer())) === 'heic') {
-    // Converted to sRGB from the file's colour profile, as the editor open path does.
-    const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
-    return decodeForeignImageToSrgbPixels(file, decodeForeignImageOffThread);
-  }
-  if (!kind || kind === 'raster') return undefined;
+  if (!kind) return undefined;
   return (await readHandleMeta(file, kind)).thumbnailSource;
 }
 

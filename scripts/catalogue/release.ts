@@ -379,6 +379,7 @@ async function inventory(input: string, edges?: (number | null)[]) {
   const entries = await readdir(input, { withFileTypes: true });
   const sources: { source: string; sha256: string }[] = [];
   for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+    if (entry.name.startsWith('.')) continue;
     refuseHeldOutPath(entry.name);
     if (!isCatalogueSourceFileName(entry.name)) continue;
     if (!entry.isFile()) throw new Error('Source images must be regular files.');
@@ -394,6 +395,8 @@ async function inventory(input: string, edges?: (number | null)[]) {
 interface ReleaseFolder {
   /** Relative to the tree's input, `''` for the input folder itself. */
   readonly folder: string;
+  /** Number of readable originals directly in this folder. */
+  readonly count: number;
   /** The fallback Look's edge for the whole tree, so every folder of one catalogue gets the same frame. */
   readonly edge?: number;
   /** This folder's own unreadable entries, relative to it. */
@@ -433,22 +436,63 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
   const ownEntry = (name: string) => name !== '.batch-locks' && !tree?.nested.includes(name);
   return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed), ownEntry,
-    frame: { width: target.width, height: target.height } };
+    frame: { width: target.width, height: target.height },
+    look: { background: target.background, margin, shadow: target.shadow, allowSmaller: !options.noSmaller } };
+}
+
+function formatChangedSources(label: string, names: readonly string[]): string {
+  const shown = names.slice(0, 3).join(', ');
+  return names.length > 3 ? `${label} ${shown} (+${names.length - 3} more)` : `${label} ${shown}`;
 }
 
 /** A resumed run must be the same release; a run saved before the smaller-frame default (or with --no-smaller) says so. */
-function assertSameRelease(saved: unknown, binding: { readonly allowSmaller?: boolean }): void {
+function assertSameRelease(
+  saved: unknown,
+  binding: {
+    readonly input: string;
+    readonly sources: readonly { readonly source: string; readonly sha256: string }[];
+    readonly method: unknown;
+    readonly spec: unknown;
+    readonly allowSmaller?: boolean;
+  },
+): void {
   if (canonical(saved) === canonical(binding)) return;
   const withoutSmaller = (value: unknown) => {
     const { allowSmaller: _allowSmaller, ...rest } = (value ?? {}) as Record<string, unknown>;
     return canonical(rest);
   };
-  const savedSmaller = (saved as { allowSmaller?: unknown } | null)?.allowSmaller === true;
+  const savedRecord = (saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}) as Record<string, unknown>;
+  const savedSmaller = savedRecord.allowSmaller === true;
   if (withoutSmaller(saved) === withoutSmaller(binding)) {
     throw new Error(`This --out was released ${savedSmaller ? 'with' : 'without'} smaller frames; `
       + `${savedSmaller ? 'drop --no-smaller' : 'pass --no-smaller'} to resume it, or use a fresh --out.`);
   }
-  throw new Error('Release sources or Look changed; use a fresh --out.');
+  const reasons: string[] = [];
+  if (savedRecord.input !== binding.input) reasons.push('--in changed');
+  if (Array.isArray(savedRecord.sources)) {
+    const savedSources = new Map<string, string>();
+    for (const item of savedRecord.sources) {
+      if (item && typeof item === 'object' && typeof (item as { source?: unknown }).source === 'string' && typeof (item as { sha256?: unknown }).sha256 === 'string') {
+        savedSources.set((item as { source: string }).source, (item as { sha256: string }).sha256);
+      }
+    }
+    const currentSources = new Map(binding.sources.map(item => [item.source, item.sha256]));
+    const added = [...currentSources.keys()].filter(name => !savedSources.has(name)).sort();
+    const removed = [...savedSources.keys()].filter(name => !currentSources.has(name)).sort();
+    const modified = [...currentSources.entries()].filter(([name, digest]) => savedSources.has(name) && savedSources.get(name) !== digest).map(([name]) => name).sort();
+    if (added.length) reasons.push(formatChangedSources('added', added));
+    if (removed.length) reasons.push(formatChangedSources('removed', removed));
+    if (modified.length) reasons.push(formatChangedSources('modified', modified));
+  } else {
+    reasons.push('sources changed');
+  }
+  if (canonical(savedRecord.method) !== canonical(binding.method) || canonical(savedRecord.spec) !== canonical(binding.spec)) {
+    reasons.push('Look or settings changed');
+  }
+  if (savedSmaller !== (binding.allowSmaller === true)) reasons.push('smaller-frame setting changed');
+  throw new Error(reasons.length
+    ? `Release sources or Look changed (${reasons.join('; ')}); use a fresh --out.`
+    : 'Release sources or Look changed; use a fresh --out.');
 }
 
 /** Validates everything a release would, writes nothing to the output folder, and returns the plan. */
@@ -469,9 +513,11 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
   }
   const bytes = (await Promise.all(run.sources.map(async ({ source }) => (await lstat(join(run.input, source))).size))).reduce((a, b) => a + b, 0);
   const paid = options.paidOutlineCapMicros !== undefined;
+  const skippedPhotos = run.skipped.filter(entry => entry.photo).length;
   // How many photos would be sent is known only after Method has run; the run prints it before the first call.
   return { schema: 'catalogue-release-plan-v1', dryRun: true, localOnly: !paid, providerRequests: 0, providerSpend: 0,
-    count: run.sources.length, skipped: run.skipped, sourceBytes: bytes, resumesExistingRun: resumes,
+    count: run.sources.length, skipped: run.skipped, skippedPhotos,
+    frame: run.frame, look: run.look, sourceBytes: bytes, resumesExistingRun: resumes,
     stages: paid ? ['prepare', 'method', 'paid-outline', 'method'] : ['prepare', 'method'],
     ...(await folderWorkers(options, run.input, run.sources)), report: join(run.out, 'report.json'),
     ...(paid ? { paidOutline: { spendCapMicros: options.paidOutlineCapMicros, sends: 'held photos with no on-device outline, one 1K copy each' } } : {}) };
@@ -580,11 +626,20 @@ async function releaseTree(options: ReleaseOptions) {
   const below = (folder: string, path: string) => folder ? path.slice(folder.length + 1) : path;
   const under = (folder: string, path: string) => folder === '' || path.startsWith(folder + '/');
   const folders: ReleaseFolder[] = names.map(folder => ({
-    folder, ...(edge !== undefined ? { edge } : {}),
+    folder, count: images.filter(image => folderOf(image) === folder).length,
+    ...(edge !== undefined ? { edge } : {}),
     skipped: skipped.filter(entry => folderOf(entry.source.replace(/\/$/u, '')) === folder).map(entry => ({ ...entry, source: below(folder, entry.source) })),
     nested: [...new Set(names.filter(other => other !== folder && under(folder, other)).map(other => below(folder, other).split('/')[0]!)),
       ...(folder === '' ? [RELEASE_TREE_REPORT] : [])],
   }));
+  const reservedStageDirs = new Set(['prepared', 'method', 'outline']);
+  for (const folder of folders) {
+    const conflict = folder.nested.find(child => reservedStageDirs.has(child));
+    if (conflict) {
+      const where = folder.folder ? `folder "${folder.folder}"` : 'the input root';
+      throw new Error(`Recursive release cannot combine photos in ${where} with a subfolder named "${conflict}" because it collides with the "${conflict}" stage directory.`);
+    }
+  }
   return { input, out, folders, skipped };
 }
 
@@ -595,8 +650,11 @@ async function planReleaseTree(options: ReleaseOptions) {
   const tree = await releaseTree(options);
   const plans = [];
   for (const folder of tree.folders) plans.push({ folder, plan: await planReleaseFolder(folderOptions(options, tree.input, tree.out, folder.folder), folder) });
+  const skippedPhotos = tree.skipped.filter(entry => entry.photo).length;
+  const firstPlan = plans[0]!.plan;
   return { schema: 'catalogue-release-plan-v1', dryRun: true, recursive: true, localOnly: true, providerRequests: 0, providerSpend: 0,
-    count: plans.reduce((sum, { plan }) => sum + plan.count, 0), skipped: tree.skipped,
+    count: plans.reduce((sum, { plan }) => sum + plan.count, 0), skipped: tree.skipped, skippedPhotos,
+    frame: firstPlan.frame, look: firstPlan.look,
     sourceBytes: plans.reduce((sum, { plan }) => sum + plan.sourceBytes, 0), stages: ['prepare', 'method'],
     // Each folder is sized on its own originals; the tree's numbers are the most any one folder runs.
     concurrency: Math.max(...plans.map(({ plan }) => plan.concurrency)), jobs: Math.max(...plans.map(({ plan }) => plan.jobs)),
@@ -609,7 +667,9 @@ async function runReleaseTree(options: ReleaseOptions, ports: ReleaseDependencie
   const tree = await releaseTree(options);
   await directory(tree.out);
   const results: { folder: string; report: ReturnType<typeof combineReleaseReport> }[] = [];
-  for (const folder of tree.folders) {
+  for (let index = 0; index < tree.folders.length; index++) {
+    const folder = tree.folders[index]!;
+    console.error(`Folder [${index + 1}/${tree.folders.length}]: ${folder.folder || '.'} (${folder.count} photos)`);
     let path = tree.out;
     for (const part of folder.folder ? folder.folder.split('/') : []) await directory(path = join(path, part));
     results.push({ folder: folder.folder, report: await runReleaseFolder(folderOptions(options, tree.input, tree.out, folder.folder), ports, folder) });

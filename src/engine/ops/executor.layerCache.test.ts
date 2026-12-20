@@ -417,4 +417,44 @@ describe('OpExecutor upstream prefix checkpoint keeps the pass result instead of
     expect(pool.release).not.toHaveBeenCalled();
     expect(destroyed).toEqual([]);
   });
+
+  it('keeps an unchanged effected layer cached while another layer drags on its prefix checkpoint', () => {
+    const destroyed: string[] = [];
+    let seq = 0;
+    const pool = { detach: vi.fn(), adopt: vi.fn(), release: vi.fn() };
+    const applyEffects = vi.fn((_source: unknown, effects: unknown[]) =>
+      leasedResult(4000, 3000, `pass-${String(++seq)}:${String(effects.length)}`, destroyed),
+    );
+    const executor = Object.assign(Object.create(OpExecutor.prototype) as object, {
+      gl: { UNSIGNED_BYTE: 0x1401 },
+      formats: { type: 0x140b },
+      pool,
+      layerCache: new Map(),
+      prefixCache: new Map(),
+      cachedIntermediateBlur: null,
+      activeEffectInputContext: null,
+      docCoordFrame: null,
+      exactSpatialOps: false,
+      applyEffects,
+      copyInto: vi.fn(),
+      createFramebuffer: vi.fn((w: number, h: number) => leasedResult(w, h, `owned-${String(++seq)}`, destroyed).framebuffer),
+    }) as unknown as OpExecutor;
+    const source = { width: 4000, height: 3000 } as unknown as Parameters<OpExecutor['applyLayerEffects']>[1];
+    const single = [{ id: 's1', type: 'brightness-contrast', enabled: true, params: { contrast: 0.1 } }] as unknown as Parameters<OpExecutor['applyLayerEffects']>[2];
+    const dragged = (contrast: number) => [
+      { id: 'e1', type: 'exposure', enabled: true, params: { exposure: 0.4 } },
+      { id: 'c1', type: 'brightness-contrast', enabled: true, params: { contrast } },
+    ] as unknown as Parameters<OpExecutor['applyLayerEffects']>[2];
+
+    // Three composites of a two-layer 12 MP document while the top node of layer-a drags.
+    for (const contrast of [0.2, 0.3, 0.4]) {
+      executor.applyLayerEffects('layer-b', source, single, 1);
+      executor.applyLayerEffects('layer-a', source, dragged(contrast), 1);
+    }
+
+    // layer-b ran once and hit afterwards; layer-a built its checkpoint once and then ran only the top node.
+    expect(applyEffects.mock.calls.map((call) => (call[1] as unknown[]).length)).toEqual([1, 1, 1, 1, 1]);
+    expect([...(executor as unknown as { layerCache: Map<string, unknown> }).layerCache.keys()].sort()).toEqual(['layer-a', 'layer-b']);
+    expect(executor.prefixCacheRetainedBytes()).toBe(layerEffectCacheEntryBytes(4000, 3000, true));
+  });
 });

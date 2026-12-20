@@ -120,6 +120,14 @@ describe('catalogueReleaseCompareCommand', () => {
     return { code, text: lines.join('\n') };
   }
 
+  it('prints usage on --help and -h', async () => {
+    for (const flag of ['--help', '-h']) {
+      const result = await run([flag]);
+      expect(result.code).toBe(0);
+      expect(result.text).toContain('npm run catalogue:compare -- --a PATH --b PATH [--json]');
+    }
+  });
+
   it('prints a few lines for two report files, and the object with --json', async () => {
     const root = await folder();
     await writeFile(join(root, 'a.json'), JSON.stringify(reportA()));
@@ -158,15 +166,21 @@ describe('catalogueReleaseCompareCommand', () => {
     expect(tree.text).toMatch(/each folder's report\.json/u);
   });
 
-  it('exits 1 on invalid input and refuses held-out paths', async () => {
+  it('exits 1 on invalid input and prints refusals through the same output as before', async () => {
     const root = await folder();
     await writeFile(join(root, 'a.json'), JSON.stringify(reportA()));
-    expect((await run(['--a', join(root, 'a.json')])).code).toBe(1);
-    expect((await run(['--a', join(root, 'a.json'), '--b', join(root, 'missing.json')])).code).toBe(1);
+    const missingB = await run(['--a', join(root, 'a.json')]);
+    expect(missingB.code).toBe(1);
+    expect(missingB.text).toContain('Catalogue release compare refused:');
+    const missingFile = await run(['--a', join(root, 'a.json'), '--b', join(root, 'missing.json')]);
+    expect(missingFile.code).toBe(1);
+    expect(missingFile.text).toContain('Catalogue release compare refused:');
     const held = await run(['--a', join(root, 'a.json'), '--b', join(root, 'holdout', 'report.json')]);
     expect(held).toMatchObject({ code: 1 });
     expect(held.text).toMatch(/held-out/u);
     await writeFile(join(root, 'bad.json'), 'not json');
-    expect((await run(['--a', join(root, 'a.json'), '--b', join(root, 'bad.json')])).code).toBe(1);
+    const bad = await run(['--a', join(root, 'a.json'), '--b', join(root, 'bad.json')]);
+    expect(bad.code).toBe(1);
+    expect(bad.text).toContain('Catalogue release compare refused:');
   });
 });

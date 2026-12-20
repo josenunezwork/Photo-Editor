@@ -10,7 +10,11 @@ import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceM
 import { hostedAccessConfig } from './lib/hosted/config';
 import { bootPlatformHost } from './lib/platform/host/platformHost';
 import { startDesktopFileOpen } from './lib/platform/desktopFileOpen';
-import { markServiceWorkerUpdateReady, watchForServiceWorkerUpdate } from './lib/platform/swUpdate';
+import {
+  markServiceWorkerUpdateReady,
+  scheduleServiceWorkerUpdateChecks,
+  watchForServiceWorkerUpdate,
+} from './lib/platform/swUpdate';
 import { scheduleOfflineWarm } from './lib/platform/offlineWarm';
 import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
@@ -94,6 +98,7 @@ if (import.meta.env.PROD && !hostedAccessEnabled && 'serviceWorker' in navigator
         // an open tab would otherwise run stale JS against the fresh cache with
         // no signal. Surface a Reload affordance instead of swapping silently.
         watchForServiceWorkerUpdate(registration, markServiceWorkerUpdateReady);
+        scheduleServiceWorkerUpdateChecks(registration);
         // A first visit has no active worker yet; `ready` waits for it.
         void navigator.serviceWorker.ready.then((active) => { scheduleOfflineWarm(active); });
       })

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { LastExport } from '@/lib/library/exportRecord/exportChanged';
@@ -8,15 +8,29 @@ import { recordProjectExportReceipt } from '@/lib/library/projectExportActivity'
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 const recordView = vi.hoisted(() => ({ last: null as unknown }));
+const exportSheetLoad = vi.hoisted(() => ({ failuresLeft: 0 }));
 vi.mock('@/ui/projects/export-record/useExportRecord', () => ({
   useExportRecord: () => ({ sameContent: new Set<string>(), last: recordView.last }),
 }));
+vi.mock('@/ui/projects/batch-export-review-lazy/export-record/ExportRecordSheet', async (importActual) => {
+  const actual = await importActual<{ default: unknown }>();
+  return {
+    get default() {
+      if (exportSheetLoad.failuresLeft > 0) {
+        exportSheetLoad.failuresLeft -= 1;
+        throw new TypeError('Failed to fetch dynamically imported module: /assets/ExportRecordSheet.js');
+      }
+      return actual.default;
+    },
+  };
+});
 
+import { LAZY_SURFACE_COPY } from '@/ui/layout/lazySurfaceCopy';
 import { CatalogueBand, catalogueExportFileRows, useCatalogueDelivery, type CatalogueBandHandlers, type CatalogueExportFiles } from './CatalogueBand';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
 
-afterEach(() => { cleanup(); recordView.last = null; localStorage.clear(); });
+afterEach(() => { cleanup(); recordView.last = null; exportSheetLoad.failuresLeft = 0; localStorage.clear(); vi.restoreAllMocks(); });
 
 const base: CatalogueStageInputs = {
   photoCount: 4, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
@@ -52,6 +66,26 @@ describe('CatalogueBand: Show Files beside the last export', () => {
     // One file went out with no row: it may have been Jug's, so nobody is named as left out.
     const unlisted: LastExport = { ...last, files: last.files.slice(1), counts: { ...last.counts, unhashed: 1 } };
     expect(catalogueExportFileRows({ last: unlisted, documents }).notInIt).toEqual([]);
+  });
+
+  it('contains a failed ExportRecordSheet load in its own dialog boundary and retries cleanly', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    exportSheetLoad.failuresLeft = 1;
+    const { container } = render(
+      <CatalogueBand model={catalogueStage(delivered)} details={{}} exportFiles={files} handlers={handlers()} />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.showFiles }));
+    expect((await screen.findByRole('alert')).textContent).toBe(LAZY_SURFACE_COPY.message('Exported Files'));
+    // CatalogueBand stays mounted behind the contained failure dialog.
+    expect(container.querySelector('[data-catalogue-band-export-files="true"]')).not.toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: LAZY_SURFACE_COPY.retry }));
+    });
+    expect(await screen.findByRole('dialog', { name: 'Last export · 17 Dec, 14:05' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('opens the list of the last export, loaded on the click, and closes it with Done', async () => {

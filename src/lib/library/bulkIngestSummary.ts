@@ -3,6 +3,7 @@
  * storage or a project limit ended the batch (see {@link ./bulkIngest}).
  */
 
+import { hasRawImageExtension } from '@/lib/image/foreignImageFormat';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullMessage } from '@/lib/platform/storageFullCopy';
@@ -149,6 +150,20 @@ export const INGEST_SKIP_REASONS = {
 } as const;
 
 const PER_RECORD_SNAPSHOT_BUDGET_MESSAGE = 'Project document snapshot exceeds the per-record storage budget.';
+const UNSUPPORTED_FOLDER_IMAGE_EXTENSIONS = ['.svg', '.xcf', '.ai', '.eps', '.jxl', '.jp2'] as const;
+
+/**
+ * Skip reason for a recognised camera RAW or unsupported image/design file inside a scanned folder,
+ * or `null` for OS and non-image sidecars (`.DS_Store`, `Thumbs.db`, `.xmp`, `.txt`, `.csv`, `.json`)
+ * so folder imports report skipped photos without spamming Import Results.
+ */
+export function skippedFolderImageReason(name: string): string | null {
+  if (hasRawImageExtension(name)) return INGEST_SKIP_REASONS.rawConvert;
+  const lower = name.toLowerCase();
+  return UNSUPPORTED_FOLDER_IMAGE_EXTENSIONS.some((ext) => lower.endsWith(ext))
+    ? INGEST_SKIP_REASONS.unsupportedFileType
+    : null;
+}
 
 /**
  * A skipped file's reason, as the short phrase the toast and Import Results list.
@@ -173,6 +188,11 @@ export function classifyError(error: unknown): string {
       // Only the compressed or file-size ceiling is the 512 MB number; entry-count and decoded-memory limits are not.
       const isFileSize = candidate.code === 'compressed-file-limit' || candidate.code === 'file-size';
       return isFileSize ? INGEST_SKIP_REASONS.exceedsImportLimit : INGEST_SKIP_REASONS.exceedsUnpackedLimit;
+    }
+    if (name === 'FolderLinkedReadError') {
+      if (candidate.code === 'too-large') return INGEST_SKIP_REASONS.exceedsImportLimit;
+      if (candidate.code === 'not-found') return INGEST_SKIP_REASONS.notFound;
+      if (candidate.code === 'denied' || candidate.code === 'gone') return INGEST_SKIP_REASONS.permissionDenied;
     }
     if (name === 'NotFoundError') {
       return INGEST_SKIP_REASONS.notFound;

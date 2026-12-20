@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CONFIRMATION_FAILED } from '@/ui/primitives/confirmDialogCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { ProjectLifecycleList, ProjectLifecycleNotice } from './ProjectLifecycleArea';
+import { ProjectLifecycleList, ProjectLifecycleNavigation, ProjectLifecycleNotice } from './ProjectLifecycleArea';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 
 // A failed Restore, Unarchive or Undo keeps keyboard focus on the control that was clicked.
@@ -94,4 +95,50 @@ it('a rejected Undo keeps focus on Undo and shows the alert', async () => {
   fail();
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(COPY.failure));
   expect(document.activeElement).toBe(undo);
+});
+
+it('confirming Delete Permanently moves focus to the neighbour row, or to the scope navigation when the list empties', async () => {
+  useLibraryStore.setState({
+    projects: [make('a', { deletedAt: 2 }), make('b', { deletedAt: 1 })],
+    permanentlyDeleteProject: async (id: string) => {
+      useLibraryStore.setState(s => ({ projects: s.projects.filter(p => p.id !== id) }));
+    },
+  } as never);
+  render(<>
+    <ProjectLifecycleNavigation view="deleted" onChange={vi.fn()} />
+    <ProjectLifecycleList view="deleted" />
+  </>);
+
+  const firstDelete = screen.getAllByRole('button', { name: COPY.permanent })[0]!;
+  firstDelete.focus();
+  fireEvent.click(firstDelete);
+  const dialog = await screen.findByRole('alertdialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: COPY.permanentConfirm }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  await waitFor(() => {
+    expect(document.activeElement).not.toBe(document.body);
+    expect((document.activeElement as HTMLElement).closest('[data-project-row]')?.getAttribute('data-project-row')).toBe('b');
+  });
+
+  // Deleting the last remaining row lands on the active scope navigation button.
+  const lastDelete = screen.getByRole('button', { name: COPY.permanent });
+  lastDelete.focus();
+  fireEvent.click(lastDelete);
+  const secondDialog = await screen.findByRole('alertdialog');
+  fireEvent.click(within(secondDialog).getByRole('button', { name: COPY.permanentConfirm }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.deleted })));
+});
+
+it('a rejected permanent delete shows the project failure copy instead of the generic fallback', async () => {
+  useLibraryStore.setState({
+    projects: [make('a', { deletedAt: 2 })],
+    permanentlyDeleteProject: async () => { throw new Error('disk full'); },
+  } as never);
+  render(<ProjectLifecycleList view="deleted" />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.permanent }));
+  const dialog = await screen.findByRole('alertdialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: COPY.permanentConfirm }));
+  await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(COPY.failure));
+  expect(within(dialog).queryByText(CONFIRMATION_FAILED)).toBeNull();
 });

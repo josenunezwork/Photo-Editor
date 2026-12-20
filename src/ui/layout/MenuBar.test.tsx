@@ -19,6 +19,8 @@ import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/pro
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
+import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
@@ -38,6 +40,7 @@ const canvasActionsMock = vi.hoisted(() => ({
     commitSmartObjectContents?: () => Promise<'parent-source-changed' | void>;
     hasInlineTextDraft?: (documentId: string) => boolean;
     openFilePicker?: () => Promise<void>;
+    openSamSelection?: () => void;
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
     readProjectSaveDestination?: () => Pick<ProjectSaveDestination, 'kind'>;
@@ -91,7 +94,15 @@ function menuRowShape(item: TestDropdownItem): string {
   return item.children ? `${item.label} ▸${item.children.length}` : item.label;
 }
 
-function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: React.ReactNode }) {
+function TestDropdown({
+  beforeSelect,
+  items,
+  trigger,
+}: {
+  beforeSelect?: (item: TestDropdownItem) => boolean;
+  items: TestDropdownItem[];
+  trigger: React.ReactNode;
+}) {
   capturedMenus.set(menuTriggerLabel(trigger), items);
 
   const renderItems = (entries: TestDropdownItem[]): React.ReactNode => entries.map((item, index) => (
@@ -103,7 +114,10 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
           data-manages-focus-on-close={item.managesFocusOnClose}
           data-shortcut={item.shortcut}
           disabled={item.disabled}
-          onClick={() => item.onSelect?.()}
+          onClick={() => {
+            if (beforeSelect?.(item) === false) return;
+            item.onSelect?.();
+          }}
           type="button"
         >
           {item.label}
@@ -337,6 +351,7 @@ afterEach(() => {
   useLibraryStore.setState({ hubSection: 'start', hubProjectId: null });
   useCreativeStudioLayoutStore.setState({ open: false, returnFocus: null });
   cleanup();
+  clearRecentCommands();
   vi.clearAllMocks();
 });
 
@@ -2178,6 +2193,126 @@ describe('Browse Looks command search entry', () => {
         target: { kind: 'disclosure', id: 'looks', documentId: doc.id, layerId },
       },
     });
+  });
+});
+
+describe('menu clicks populate recent commands', () => {
+  it('records canonical palette IDs for admitted menu items including plain-label menuOnly rows, skips blocked and palette items', () => {
+    clearRecentCommands();
+    const doc = createBlankDocument(32, 32, 'Recent test');
+    const showToast = vi.fn();
+    const openSamSelection = vi.fn();
+    canvasActionsMock.current = { openSamSelection, showToast };
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false, showPanels: true, zenMode: false });
+
+    render(<MenuBar />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Image Size…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Denoise…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Local Contrast…' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Select Object…/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Command Palette…' }));
+
+    expect(loadRecentCommands()).toEqual([
+      'editor.select.sam2',
+      'editor.image.adaptive-equalize-clahe',
+      'editor.image.denoise-non-local-means',
+      'editor.image.image-size',
+    ]);
+    expect(JSON.parse(localStorage.getItem(RECENT_COMMANDS_STORAGE_KEY) ?? '[]')).not.toContain('editor.edit.command-palette');
+
+    // A full-resolution-blocked menu command must not run or enter Recent commands.
+    registerPendingFullResolutionUpgrade(doc.id, new Promise<void>(() => {}));
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Canvas Size…' }));
+      expect(loadRecentCommands()).not.toContain('editor.image.canvas-size');
+      expect(showToast).toHaveBeenCalled();
+    } finally {
+      forgetFullResolutionUpgrade(doc.id);
+    }
+  });
+});
+
+describe('File and View task regrouping', () => {
+  it('groups File by Open, Save, Export, Batch/Samples, and Clipboard and keeps View Zoom/Fit contiguous', () => {
+    const doc = createBlankDocument(64, 48, 'Menu order');
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: true, zenMode: false });
+
+    render(<MenuBar />);
+
+    const splitSections = (items: TestDropdownItem[]): string[][] => {
+      const sections: string[][] = [[]];
+      for (const item of items) {
+        if (item.label === '-') {
+          sections.push([]);
+        } else {
+          sections[sections.length - 1]!.push(item.label);
+        }
+      }
+      return sections;
+    };
+
+    const fileSections = splitSections(capturedMenu('File'));
+    expect(fileSections).toHaveLength(5);
+    expect(fileSections[0]).toEqual([
+      'New…',
+      'Open…',
+      'Open Recent…',
+      'Review Recovery Checkpoints…',
+      'Open Folder…',
+      'Place as Layer…',
+      'Replace Contents…',
+      'Close Document',
+    ]);
+    expect(fileSections[1]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
+    expect(fileSections[2]).toEqual([
+      'Quick Export',
+      'Quick Export PNG',
+      EXPORT_IMAGE_COPY.menu,
+      'Layered Interchange',
+    ]);
+    expect(fileSections[3]?.slice(0, 3)).toEqual([
+      'Prepare Image Sizes…',
+      'Make Marketplace-Ready Images…',
+      'Try Sample',
+    ]);
+    expect(fileSections[4]).toEqual([
+      'Copy to Clipboard',
+      'Copy to Clipboard at Scale',
+    ]);
+
+    const viewSections = splitSections(capturedMenu('View'));
+    expect(viewSections).toHaveLength(4);
+    expect(viewSections[0]).toEqual([
+      'Zoom In',
+      'Zoom Out',
+      'Fit on Screen',
+      'Actual Size',
+      'Fit Selection',
+      'Fit Active Layer',
+    ]);
+    expect(viewSections[1]).toEqual([
+      'Rulers',
+      'Guides',
+      'Pixel Grid',
+      'Annotations',
+      'Add Annotation',
+      'Before and After',
+    ]);
+    expect(viewSections[2]).toEqual([
+      'Panels',
+      'Zen Mode',
+      'Performance HUD',
+      'Inspect Pixel Provenance',
+      'Copy Navigator View Summary',
+    ]);
+    expect(viewSections[3]).toEqual([
+      'Use Essentials Workspace',
+      'Use Pro Workspace',
+      'Appearance',
+    ]);
   });
 });
 

@@ -4,6 +4,12 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { planConfiguredBatchExportNames } from '@/lib/library/batchExportNamePlanner';
+import {
+  BATCH_EXPORT_PRESETS_STORAGE_KEY,
+  BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY,
+  writeBatchExportPresets,
+} from '@/lib/library/batchExportPresets';
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
@@ -53,6 +59,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
+  window.localStorage.removeItem(BATCH_EXPORT_PRESETS_STORAGE_KEY);
+  window.localStorage.removeItem(BATCH_EXPORT_SEVERAL_PRESETS_STORAGE_KEY);
 });
 
 describe('export dialog: folder choices', () => {
@@ -139,5 +147,70 @@ describe('export dialog: folder choices', () => {
     expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies['keep-both']);
     // Non-changed scope does not show the changed-scope hint.
     expect(screen.queryByText(COPY.conflictChangedHint)).toBeNull();
+
+    // Switching Where back to ZIP returns the conflict selector inside More options.
+    await chooseWhere(user, COPY.whereOptions.zip);
+    const hiddenAgain = document.querySelector('[data-batch-export-conflict]');
+    expect(hiddenAgain?.getAttribute('data-batch-export-conflict-surfaced')).toBeNull();
+    expect(moreOptions?.contains(hiddenAgain)).toBe(true);
+  });
+
+  it('surfaces the conflict choice for multi-preset folder exports, applies replace/skip to every presetRun, and never stores replace', async () => {
+    writeBatchExportPresets([
+      { id: 'large', name: 'Large', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: '2048' } },
+      { id: 'thumb', name: 'Thumb', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', longEdgePreset: '1080' } },
+    ]);
+    const user = userEvent.setup();
+    const onConfirm = open(3);
+    await user.click(screen.getByRole('button', { name: COPY.presets.several.open }));
+    await user.click(screen.getByRole('checkbox', { name: 'Large' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Thumb' }));
+    // On ZIP with collapsed single-preset controls, the folder conflict selector is not shown.
+    expect(document.querySelector('[data-batch-export-conflict]')).toBeNull();
+
+    // Switching to Folder… surfaces the conflict selector outside More options even while single-preset fields stay collapsed.
+    await chooseWhere(user, COPY.whereOptions.folder);
+    const surfaced = document.querySelector('[data-batch-export-conflict]');
+    expect(surfaced?.getAttribute('data-batch-export-conflict-surfaced')).toBe('true');
+
+    await choose(user, COPY.conflictPolicies.replace);
+    expect(screen.getByText(COPY.conflictReplaceWarning)).toBeTruthy();
+    await user.click(document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!);
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(onConfirm.mock.calls[0]![0].presetRuns.map((run: { settings: { conflictPolicy?: string } }) => run.settings.conflictPolicy))
+      .toEqual(['replace', 'replace']);
+    expect(window.localStorage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY) ?? '').not.toContain('replace');
+
+    // Switching to Skip applies skip to every presetRun.
+    await choose(user, COPY.conflictPolicies.skip);
+    await user.click(document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!);
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(2));
+    expect(onConfirm.mock.calls[1]![0].presetRuns.map((run: { settings: { conflictPolicy?: string } }) => run.settings.conflictPolicy))
+      .toEqual(['skip', 'skip']);
+  });
+
+  it('resuming a stopped folder export never reopens on replace and immediately surfaces the conflict selector', () => {
+    const docs = [photo('a'), photo('b')];
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={docs}
+        lookStates={new Map()}
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+        open
+        projectName="Catalogue"
+        resume={{
+          destination: 'folder',
+          settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, conflictPolicy: 'replace' },
+          names: planConfiguredBatchExportNames(docs, 'Catalogue', DEFAULT_BATCH_EXPORT_SETTINGS),
+        }}
+        scope={PROJECT_COPY.retryScope}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+    const surfaced = document.querySelector('[data-batch-export-conflict]');
+    expect(surfaced?.getAttribute('data-batch-export-conflict-surfaced')).toBe('true');
+    expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies['keep-both']);
+    expect(screen.queryByText(COPY.conflictReplaceWarning)).toBeNull();
   });
 });

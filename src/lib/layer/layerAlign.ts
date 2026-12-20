@@ -168,13 +168,55 @@ export const LAYER_STACK_END_REASON = {
   bottom: 'Already at the bottom of this stack',
 } as const;
 
-/** Why a step up (1) or down (-1), or a move to that end, would leave the layer where it is; null when it can move. */
-export function layerMoveEndRefusal(layers: readonly Layer[], layer: Layer, direction: -1 | 1): LayerCommandBlock | null {
-  const siblings = layers.filter((candidate) => candidate.parentId === layer.parentId);
-  const end = direction > 0 ? siblings[siblings.length - 1] : siblings[0];
-  return end?.id === layer.id
-    ? { reason: LAYER_STACK_END_REASON[direction > 0 ? 'top' : 'bottom'], alreadySatisfied: true }
-    : null;
+/**
+ * Why stepping a layer selection up (1) or down (-1), or moving it to that end, would leave every
+ * normalized structural root unchanged, or null when at least one selected sibling can move that way.
+ */
+export function layerSetMoveEndRefusal(
+  layers: readonly Layer[],
+  selectedLayers: readonly Layer[],
+  direction: -1 | 1,
+): LayerCommandBlock | null {
+  const byId = new Map(layers.map((layer) => [layer.id, layer]));
+  const selectedIds = new Set(selectedLayers.map((layer) => layer.id).filter((id) => byId.has(id)));
+  if (selectedIds.size === 0) return null;
+
+  const hasSelectedAncestor = (layer: Layer): boolean => {
+    const visited = new Set<string>([layer.id]);
+    let parentId = layer.parentId;
+    while (parentId && !visited.has(parentId)) {
+      if (selectedIds.has(parentId)) return true;
+      visited.add(parentId);
+      parentId = byId.get(parentId)?.parentId ?? null;
+    }
+    return false;
+  };
+
+  const rootsByParent = new Map<string | null, Set<string>>();
+  for (const layer of layers) {
+    if (!selectedIds.has(layer.id) || hasSelectedAncestor(layer)) continue;
+    let group = rootsByParent.get(layer.parentId);
+    if (!group) {
+      group = new Set<string>();
+      rootsByParent.set(layer.parentId, group);
+    }
+    group.add(layer.id);
+  }
+
+  for (const [parentId, rootIds] of rootsByParent) {
+    const siblings = layers.filter((candidate) => candidate.parentId === parentId);
+    if (direction > 0) {
+      for (let i = 0; i < siblings.length - 1; i += 1) {
+        if (rootIds.has(siblings[i]!.id) && !rootIds.has(siblings[i + 1]!.id)) return null;
+      }
+    } else {
+      for (let i = 1; i < siblings.length; i += 1) {
+        if (rootIds.has(siblings[i]!.id) && !rootIds.has(siblings[i - 1]!.id)) return null;
+      }
+    }
+  }
+
+  return { reason: LAYER_STACK_END_REASON[direction > 0 ? 'top' : 'bottom'], alreadySatisfied: true };
 }
 
 /**

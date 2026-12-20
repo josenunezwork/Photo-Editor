@@ -4,7 +4,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
@@ -23,7 +23,6 @@ import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/
 import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
-import { TEXT_FONT_OPTIONS, textFontLabel } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
@@ -84,6 +83,7 @@ import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { ColorSwatch, ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
@@ -995,6 +995,7 @@ export function ToolOptionsBar() {
       {activeTool === 'text' ? textToolControls({
           align: displayedTextOptions.textAlign,
           bold: displayedTextOptions.textBold,
+          color: inlineTextStyle?.color ?? foregroundColor,
           content: options.textContent,
           fontFamily: displayedTextOptions.textFontFamily,
           fontSize: displayedTextOptions.textFontSize,
@@ -1011,6 +1012,10 @@ export function ToolOptionsBar() {
           onBoldChange: (textBold) => {
             actions?.updateInlineTextStyle?.({ bold: textBold, fontWeight: textBold ? 700 : 400 });
             updateToolOptions({ textBold });
+          },
+          onColorChange: (color) => {
+            actions?.updateInlineTextStyle?.({ color });
+            setForegroundColor(color);
           },
           onContentChange: (textContent) => updateToolOptions({ textContent }),
           onFontFamilyChange: (textFontFamily) => {
@@ -1649,6 +1654,7 @@ function GradientRampEditor({
 function textToolControls({
   align,
   bold,
+  color,
   content,
   fontFamily,
   fontSize,
@@ -1660,6 +1666,7 @@ function textToolControls({
   onAlignChange,
   onApplyStylePreset,
   onBoldChange,
+  onColorChange,
   onContentChange,
   onFontFamilyChange,
   onFontSizeChange,
@@ -1671,6 +1678,7 @@ function textToolControls({
 }: {
   align: TextContent['align'];
   bold: boolean;
+  color: string;
   content: string;
   fontFamily: string;
   fontSize: number;
@@ -1682,6 +1690,7 @@ function textToolControls({
   onAlignChange: (align: TextContent['align']) => void;
   onApplyStylePreset: (presetId: string) => void;
   onBoldChange: (bold: boolean) => void;
+  onColorChange: (color: string) => void;
   onContentChange: (content: string) => void;
   onFontFamilyChange: (fontFamily: string) => void;
   onFontSizeChange: (fontSize: number) => void;
@@ -1704,10 +1713,6 @@ function textToolControls({
     { label: 'Built-in', options: builtInStyleOptions },
     ...(customStyleOptions.length > 0 ? [{ label: 'Custom', options: customStyleOptions }] : []),
   ];
-
-  const fontOptions = TEXT_FONT_OPTIONS.some((option) => option.value === fontFamily)
-    ? TEXT_FONT_OPTIONS
-    : [{ value: fontFamily, label: textFontLabel(fontFamily) }, ...TEXT_FONT_OPTIONS];
 
   return (
     <div className="flex items-center gap-2">
@@ -1738,10 +1743,10 @@ function textToolControls({
         <div className="flex w-[150px] items-center gap-2">
           <span className="text-[11px] text-secondary">Font</span>
           <div className="min-w-0 flex-1">
-            <Select
-              label="Text font"
+            <FontBrowser
+              align="start"
               onChange={onFontFamilyChange}
-              options={fontOptions}
+              triggerClassName="w-full"
               value={fontFamily}
             />
           </div>
@@ -1754,6 +1759,14 @@ function textToolControls({
         onValue={onFontSizeChange}
         value={fontSize}
       />
+      {group('text-color',
+        <ColorSwatch
+          hideLabel
+          label="Text color"
+          onChange={onColorChange}
+          value={color}
+        />,
+      )}
       {group('text-line-height', <CompactNumber
         {...compactToolNumberMeta('text-line-height')}
         max={3}
@@ -1841,6 +1854,10 @@ function textAlignIcon(align: TextContent['align']): ReactNode {
 
   if (align === 'right') {
     return <AlignRight aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  if (align === 'justify') {
+    return <AlignJustify aria-hidden="true" className="h-3.5 w-3.5" />;
   }
 
   return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;

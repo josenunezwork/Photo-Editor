@@ -90,10 +90,10 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
           "Layer > Duplicate Selected Layers",
         ],
         "export": [
+          "File > Export Image",
           "File > Export OpenRaster (.ora)",
           "File > Export OpenRaster — Flattened (.ora)",
           "File > Export Photoshop (.psd)",
-          "File > Export Image",
           "File > Quick Export",
           "File > Quick Export PNG",
           "File > Try Sample: Handoff",
@@ -198,7 +198,7 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
 
 describe('MAGIC2 P2: request phrases find the command first', () => {
   it.each([
-    ['remove the background', ['Select > Subject', 'Select > Background']],
+    ['remove the background', ['Select > Replace Background', 'Select > Subject', 'Select > Background']],
     ['select the subject', ['Select > Subject']],
     ['blur the background', ['Filter > Gaussian Blur']],
     ['straighten', ['Edit > Free Transform']],

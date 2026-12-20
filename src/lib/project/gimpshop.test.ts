@@ -8,6 +8,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { createDocumentColorSettings, MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/colorProfile';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
+import { textLayerHtmlCss } from '@/lib/text/textCss';
 import {
   createGimpshopArchive,
   parseAdjustmentScope,
@@ -1443,6 +1444,66 @@ describe('parseTextContent', () => {
     });
     expect(parseTextContent({ content: 'Legacy bold', bold: true, fontWeight: 'bold' })?.fontWeight).toBe(700);
   });
+
+  it('sanitizes hostile fontFamily and color on layer and runs while preserving valid values', () => {
+    const hostile = parseTextContent({
+      content: 'Sale today',
+      fontFamily: '</style><script>alert(1)</script>',
+      color: 'red; background:url(https://evil.example)',
+      runs: [
+        {
+          start: 0,
+          end: 4,
+          style: {
+            fontFamily: 'Inter}body{display:none',
+            color: '#fff; background-image: url(https://evil.example)',
+          },
+        },
+        {
+          start: 5,
+          end: 10,
+          style: {
+            color: 'rgba(10, 20, 30, 0.5)',
+            fontFamily: '"Helvetica Neue", Arial, sans-serif',
+          },
+        },
+      ],
+    });
+
+    expect(hostile?.color).toBe('#ffffff');
+    expect(hostile?.fontFamily).toBe('"\\3c /style>\\3c script>alert(1)\\3c /script>"');
+    expect(hostile?.runs).toEqual([
+      { start: 0, end: 4, style: { fontFamily: '"Inter}body{display:none"' } },
+      { start: 5, end: 10, style: { color: 'rgba(10, 20, 30, 0.5)', fontFamily: '"Helvetica Neue", Arial, sans-serif' } },
+    ]);
+
+    const htmlCss = textLayerHtmlCss(hostile!, 'Promo');
+    expect(htmlCss.match(/<\/style>/gi)).toHaveLength(1);
+    expect(htmlCss).not.toContain('<script>');
+
+    const legitimate = parseTextContent({
+      content: 'Sale today',
+      fontFamily: '"Helvetica Neue", Arial, sans-serif',
+      color: 'rebeccapurple',
+      runs: [
+        { start: 0, end: 4, style: { fontFamily: '游ゴシック, sans-serif', color: 'rgb(10, 20, 30)' } },
+        { start: 5, end: 10, style: { fontFamily: 'हिन्दी, sans-serif', color: 'hsl(210, 50%, 40%)' } },
+      ],
+    });
+    expect(legitimate?.fontFamily).toBe('"Helvetica Neue", Arial, sans-serif');
+    expect(legitimate?.color).toBe('rebeccapurple');
+    expect(legitimate?.runs).toEqual([
+      { start: 0, end: 4, style: { fontFamily: '游ゴシック, sans-serif', color: 'rgb(10, 20, 30)' } },
+      { start: 5, end: 10, style: { fontFamily: 'हिन्दी, sans-serif', color: 'hsl(210, 50%, 40%)' } },
+    ]);
+  });
+
+  it('opens colour and font values saved before the sanitizer without rewriting them', () => {
+    const saved = parseTextContent({ content: 'Legacy', color: 'oklch(70% 0.1 200 / 0.8)', fontFamily: 'Inter,system-ui,sans-serif' });
+
+    expect(saved?.color).toBe('oklch(70% 0.1 200 / 0.8)');
+    expect(saved?.fontFamily).toBe('Inter,system-ui,sans-serif');
+  });
 });
 
 describe('projectDownloadName', () => {
@@ -2068,6 +2129,41 @@ it('round-trips live mask properties and independent mask placement without chan
   const project = await parseGimpshopProject(projectFile(rewritten));
   expect(project.document.layers[0]!.maskProperties).toEqual({ inverted: true, density: 0.35, feather: 14, offset: { x: -4, y: 8 } });
   expect(project.document.layers[0]!.maskLinked).toBe(false);
+});
+
+it('rejects .gimpshop archives with duplicate entries, overlapping offsets, or bad CRC-32', async () => {
+  const findCentralRecords = (bytes: Uint8Array): number[] => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const out: number[] = [];
+    for (let at = 0; at + 4 <= bytes.byteLength; at += 1) {
+      if (view.getUint32(at, true) === 0x02014b50) out.push(at);
+    }
+    return out;
+  };
+
+  const valid = await simpleProjectArchive();
+  const baseFiles = unzipSync(valid);
+
+  // 1. Duplicate manifest.json entry in central directory.
+  const dup = zipSync({ ...baseFiles, 'manifest.jsoX': baseFiles['manifest.json']! });
+  const dupRecords = findCentralRecords(dup);
+  const dupView = new DataView(dup.buffer);
+  const aliasRecord = dupRecords.find((at) => strFromU8(dup.subarray(at + 46, at + 46 + dupView.getUint16(at + 28, true))) === 'manifest.jsoX')!;
+  dup.set(strToU8('manifest.json'), aliasRecord + 46);
+  await expect(parseGimpshopProject(projectFile(dup))).rejects.toThrow(/contains the entry "manifest\.json" twice/);
+
+  // 2. Overlapping central-directory offsets.
+  const overlap = valid.slice();
+  const overlapRecords = findCentralRecords(overlap);
+  new DataView(overlap.buffer).setUint32(overlapRecords[1]! + 42, 0, true);
+  await expect(parseGimpshopProject(projectFile(overlap))).rejects.toThrow(/damaged/i);
+
+  // 3. Corrupted CRC-32.
+  const badCrc = valid.slice();
+  const crcRecords = findCentralRecords(badCrc);
+  const crcView = new DataView(badCrc.buffer);
+  crcView.setUint32(crcRecords[0]! + 16, (crcView.getUint32(crcRecords[0]! + 16, true) ^ 1) >>> 0, true);
+  await expect(parseGimpshopProject(projectFile(badCrc))).rejects.toThrow(/damaged/i);
 });
 
 

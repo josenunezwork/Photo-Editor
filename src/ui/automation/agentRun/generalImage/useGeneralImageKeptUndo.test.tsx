@@ -3,7 +3,8 @@ import { StrictMode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
-import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { createRasterLayer } from '@/model/Layer';
+import { commandPublishedForDocument, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 
 /** A Keep stands in as one ordinary History command that adds a layer: what the canvas host's Keep does. */
@@ -147,4 +148,67 @@ it('withholds the verified preimage when a subscriber mutates the document durin
     unsubscribe();
   }
   expect(outcome).toEqual({ code: 'undone', preimage: null, payload: undefined });
+});
+
+it('re-admits a redone Keep command for Undo and restores the exact preimage with its payload', () => {
+  const original = useEditorStore.getState().document!;
+  const { result } = renderHook(() => useGeneralImageKeptUndo<{ readonly request: string }>());
+  const before = result.current.before();
+  const keptLayer = createRasterLayer({ name: 'Kept result', width: original.width, height: original.height });
+  act(() => {
+    useEditorStore.getState().commitDocumentChange('Keep', original, {
+      ...original,
+      layers: [...original.layers, keptLayer],
+      activeLayerId: keptLayer.id,
+    });
+  });
+  const command = useEditorStore.getState().history.undoStack.at(-1)!;
+  act(() => { expect(result.current.admit(before, keptLayer.id, { request: 'Brighter' })).toBe(true); });
+  act(() => { expect(result.current.undo()).toBe(true); });
+  expect(useEditorStore.getState().document).toBe(original);
+  expect(result.current.available).toBe(false);
+
+  // Redo puts the Keep back as a new document object; admitCommand(..., redone = true) re-arms Undo.
+  act(() => useEditorStore.getState().redo());
+  expect(commandPublishedForDocument(useEditorStore.getState().document)).not.toBe(command);
+  act(() => { expect(result.current.admitCommand(command, keptLayer.id, { request: 'Brighter' }, true)).toBe(true); });
+  expect(result.current.available).toBe(true);
+
+  let outcome!: ReturnType<typeof result.current.undoOutcome>;
+  act(() => { outcome = result.current.undoOutcome(); });
+  expect(outcome).toEqual({ code: 'undone', preimage: original, payload: { request: 'Brighter' } });
+  expect(useEditorStore.getState().document).toBe(original);
+  expect(result.current.available).toBe(false);
+});
+
+it('flushes a pending raster stroke before undoing a redone Keep and refuses rather than undoing the stroke', () => {
+  const original = useEditorStore.getState().document!;
+  const { result } = renderHook(() => useGeneralImageKeptUndo());
+  const keptLayer = createRasterLayer({ name: 'Kept result', width: original.width, height: original.height });
+  act(() => {
+    useEditorStore.getState().commitDocumentChange('Keep', original, {
+      ...original,
+      layers: [...original.layers, keptLayer],
+      activeLayerId: keptLayer.id,
+    });
+  });
+  const command = useEditorStore.getState().history.undoStack.at(-1)!;
+  act(() => useEditorStore.getState().undo());
+  act(() => useEditorStore.getState().redo());
+  expect(commandPublishedForDocument(useEditorStore.getState().document)).not.toBe(command);
+  act(() => { expect(result.current.admitCommand(command, keptLayer.id, undefined, true)).toBe(true); });
+
+  const unregister = registerPendingRasterCommit(() => {
+    useEditorStore.getState().setLayerName(keptLayer.id, 'Brush touch-up');
+  });
+  let outcome!: ReturnType<typeof result.current.undoOutcome>;
+  try {
+    act(() => { outcome = result.current.undoOutcome(); });
+  } finally {
+    unregister();
+  }
+  expect(outcome).toEqual({ code: 'refused', reason: 'not-top' });
+  expect(result.current.available).toBe(false);
+  expect(useEditorStore.getState().document!.layers.find(layer => layer.id === keptLayer.id)?.name).toBe('Brush touch-up');
+  expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
 });

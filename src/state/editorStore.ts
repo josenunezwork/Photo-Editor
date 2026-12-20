@@ -5,7 +5,8 @@ import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/s
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { measurePointTextInkV1, planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
 import { createTextSourceHistory } from './textSourceHistory';
@@ -101,6 +102,7 @@ import {
   TEXT_SELECTION_LABELS,
   clampFiniteNumber,
   normalizeTextUpdate,
+  scaleTextContentUniformly,
   textLayerRequest,
   type TextFitTarget,
 } from './textStateHelpers';
@@ -1053,6 +1055,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   fitTextLayerToWidth: (layerId?: string, target?: TextFitTarget) => void;
   fitTextLayerToBounds: (layerId?: string, target?: TextFitTarget) => void;
   setTextContent: (layerId: string, partial: Partial<TextContent>) => void;
+  scaleTextLayerUniformly: (layerId: string, scale: number, nextOffset: Point, undoDocument?: Document) => boolean;
   /** Commits exact ordered input deltas against the current styled text sidecars. */
   commitTextSplices: (layerId: string, request: TextSpliceCommitRequest) => TextSpliceCommitStatus;
   commitTextRunStyle: (layerId: string, request: TextRunStyleCommitRequest) => TextRunStyleCommitStatus;
@@ -3582,7 +3585,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const after = plan.kind === 'grow'
       ? { ...candidate, layers: candidate.layers.map(entry => entry === candidateLayer ? plan.layer : entry) }
       : candidate;
-    if (plan.kind === 'grow' && (!source.resourceBridge?.captureLayerResourceSnapshot
+    const resizesSource = plan.layer.sourceSize.w !== layer.sourceSize.w || plan.layer.sourceSize.h !== layer.sourceSize.h;
+    if ((plan.kind === 'grow' || (resizesSource && Boolean(source.resourceBridge))) && (!source.resourceBridge?.captureLayerResourceSnapshot
       || !source.resourceBridge.restoreLayerResourceSnapshotChecked || !source.resourceBridge.installLayerPixelsChecked
       || !Number.isSafeInteger(source.resourceBridge.maxTextureSize)
       || plan.layer.sourceSize.w > source.resourceBridge.maxTextureSize! || plan.layer.sourceSize.h > source.resourceBridge.maxTextureSize!)) {
@@ -3796,9 +3800,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (!targetId) return;
     runTextDocumentCommand('Apply ' + preset.label + ' text style', targetId, (document) => {
       const layer = findLayerById(document.layers, targetId);
-      if (!layer?.text) return document;
+      if (!layer?.text || layer.locked) return document;
       return updateLayer(document, targetId, (current) => {
-        if (!current.text) return current;
+        if (!current.text || current.locked) return current;
         const sourceSize = layerSourceSize(current);
         return { ...current, text: normalizeTextUpdate(current.text, preset.patch, sourceSize.w, sourceSize.h) };
       });
@@ -6698,7 +6702,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       runTextDocumentCommand(
         'Edit text', layerId,
         (document) => updateLayer(document, layerId, (current) => {
-          if (!current.text) {
+          if (!current.text || current.locked) {
             return current;
           }
 
@@ -6706,6 +6710,144 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           return { ...current, text: normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h) };
         }),
       );
+    },
+    scaleTextLayerUniformly: (layerId, scale, nextOffset, undoDocument) => {
+      const source = get();
+      const sourceDocument = source.document;
+      if (!sourceDocument || (undoDocument && undoDocument !== sourceDocument)) {
+        return false;
+      }
+      const layer = findLayerById(sourceDocument.layers, layerId);
+      if (!layer?.text || layer.locked || layer.quad || layer.hasMask || layer.clipToBelow) {
+        return false;
+      }
+      const hasClippedDependents = pointTextHasClippedDependentsV1(layer, sourceDocument.layers);
+      if (hasClippedDependents) {
+        return false;
+      }
+      if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(nextOffset.x) || !Number.isFinite(nextOffset.y)) {
+        return false;
+      }
+      const sourceSize = layerSourceSize(layer);
+      if (sourceSize.w <= 0 || sourceSize.h <= 0 || layer.size.w <= 0 || layer.size.h <= 0) {
+        return false;
+      }
+      const priorScaleX = layer.size.w / sourceSize.w;
+      const priorScaleY = layer.size.h / sourceSize.h;
+      if (!Number.isFinite(priorScaleX) || !Number.isFinite(priorScaleY) || Math.abs(priorScaleX - priorScaleY) > 1e-3) {
+        return false;
+      }
+      const totalScale = scale * ((priorScaleX + priorScaleY) / 2);
+      const scaledText = scaleTextContentUniformly(layer.text, totalScale);
+      if (!scaledText) {
+        return false;
+      }
+
+      const theta = Number.isFinite(layer.rotation) ? layer.rotation : 0;
+      const ux = Math.cos(theta);
+      const uy = Math.sin(theta);
+      const vx = -uy;
+      const vy = ux;
+      const offsetFromTopLeft = (topLeft: Point, width: number, height: number): Point => ({
+        x: topLeft.x + (width * 0.5) * ux + (height * 0.5) * vx - width * 0.5,
+        y: topLeft.y + (width * 0.5) * uy + (height * 0.5) * vy - height * 0.5,
+      });
+
+      let nextW: number;
+      let nextH: number;
+      let nextText: TextContent;
+      let nextLayerOffset: Point;
+      const pointTextEligible = pointTextGrowthEligibleV1(layer, scaledText, false);
+      if (pointTextEligible) {
+        const anchorDoc = {
+          x: nextOffset.x + layer.text.x * totalScale * ux + layer.text.y * totalScale * vx,
+          y: nextOffset.y + layer.text.x * totalScale * uy + layer.text.y * totalScale * vy,
+        };
+        const ink = measurePointTextInkV1({ ...scaledText, x: 0, y: 0 });
+        if (ink && [ink.left, ink.top, ink.right, ink.bottom].every(Number.isFinite)
+          && ink.right >= ink.left && ink.bottom >= ink.top) {
+          const boxLeft = Math.min(0, Math.floor(ink.left));
+          const boxTop = Math.min(0, Math.floor(ink.top));
+          const boxRight = Math.max(1, Math.ceil(ink.right));
+          const boxBottom = Math.max(1, Math.ceil(ink.bottom));
+          nextW = boxRight - boxLeft;
+          nextH = boxBottom - boxTop;
+          nextText = { ...scaledText, x: -boxLeft, y: -boxTop };
+          const topLeft = {
+            x: anchorDoc.x + boxLeft * ux + boxTop * vx,
+            y: anchorDoc.y + boxLeft * uy + boxTop * vy,
+          };
+          nextLayerOffset = offsetFromTopLeft(topLeft, nextW, nextH);
+        } else if (source.resourceBridge) {
+          return false;
+        } else {
+          nextW = Math.max(1, Math.round(sourceSize.w * totalScale));
+          nextH = Math.max(1, Math.round(sourceSize.h * totalScale));
+          nextText = {
+            ...scaledText,
+            x: Math.max(0, Math.min(nextW - 1, Math.round(layer.text.x * totalScale))),
+            y: Math.max(0, Math.min(nextH - 1, Math.round(layer.text.y * totalScale))),
+          };
+          nextLayerOffset = offsetFromTopLeft(nextOffset, nextW, nextH);
+        }
+      } else {
+        nextW = Math.max(1, Math.round(sourceSize.w * totalScale));
+        nextH = Math.max(1, Math.round(sourceSize.h * totalScale));
+        nextText = {
+          ...scaledText,
+          x: Math.max(0, Math.min(nextW - 1, Math.round(layer.text.x * totalScale))),
+          y: Math.max(0, Math.min(nextH - 1, Math.round(layer.text.y * totalScale))),
+          ...(scaledText.boxWidth !== undefined ? { boxWidth: Math.min(nextW, Math.max(1, scaledText.boxWidth)) } : {}),
+          ...(scaledText.boxHeight !== undefined ? { boxHeight: Math.min(nextH, Math.max(1, scaledText.boxHeight)) } : {}),
+        };
+        nextLayerOffset = offsetFromTopLeft(nextOffset, nextW, nextH);
+      }
+
+      if (!Number.isSafeInteger(nextW) || !Number.isSafeInteger(nextH) || nextW < 1 || nextH < 1
+        || !Number.isSafeInteger(nextW * nextH * 8)
+        || !Number.isFinite(nextLayerOffset.x) || !Number.isFinite(nextLayerOffset.y)) {
+        return false;
+      }
+
+      const bridge = source.resourceBridge;
+      const resizesSource = nextW !== sourceSize.w || nextH !== sourceSize.h;
+      if (bridge && resizesSource) {
+        const oldArea = sourceSize.w * sourceSize.h;
+        const newArea = nextW * nextH;
+        if (!bridge.captureLayerResourceSnapshot || !bridge.restoreLayerResourceSnapshotChecked
+          || !bridge.installLayerPixelsChecked || !Number.isSafeInteger(bridge.maxTextureSize)
+          || nextW > bridge.maxTextureSize! || nextH > bridge.maxTextureSize!
+          || oldArea * 16 > MAX_RAW_TEXTURE_SNAPSHOT_BYTES || newArea * 16 > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
+          return false;
+        }
+      }
+
+      if (get().document !== sourceDocument || get().history !== source.history
+        || get().documentReplacementEpoch !== source.documentReplacementEpoch
+        || get().resourceBridge !== source.resourceBridge
+        || findLayerById(get().document?.layers, layerId) !== layer) {
+        return false;
+      }
+
+      const ran = runTextDocumentCommand(
+        'Free transform',
+        layerId,
+        (document) => updateLayer(document, layerId, (current) => (
+          current === layer
+            ? {
+                ...current,
+                quad: undefined,
+                offset: nextLayerOffset,
+                size: { w: nextW, h: nextH },
+                sourceSize: { w: nextW, h: nextH },
+                text: nextText,
+              }
+            : current
+        )),
+        { ...(undoDocument ? { undoDocument } : {}), preserveTextSourceSize: true },
+      );
+
+      return ran && get().document !== sourceDocument;
     },
     commitTextRunStyle: (layerId, request) => {
       const source = get();

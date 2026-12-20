@@ -111,7 +111,7 @@ function hasLayerPayload(transfer: DataTransfer): boolean {
 function dropPosition(event: DragEvent<HTMLElement>, layer: Layer): LayerDropPosition {
   const rect = event.currentTarget.getBoundingClientRect();
   const y = event.clientY - rect.top;
-  if (layer.type === 'group' && event.clientX - rect.left > 52 && y > rect.height * 0.28 && y < rect.height * 0.72) return 'inside';
+  if (layer.type === 'group' && y > rect.height * 0.25 && y < rect.height * 0.75) return 'inside';
   return y < rect.height / 2 ? 'above' : 'below';
 }
 

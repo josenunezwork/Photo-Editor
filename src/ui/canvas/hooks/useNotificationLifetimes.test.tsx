@@ -5,6 +5,10 @@ import { useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
 
 import type { EditorNotification, NotificationLifetime } from '@/lib/platform/notifications';
+import {
+  SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY,
+  useServiceWorkerUpdateStore,
+} from '@/lib/platform/swUpdate';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useNotificationLifetimes } from './useNotificationLifetimes';
@@ -189,4 +193,34 @@ it('does not withdraw another document condition based on the active document st
     return toasts;
   });
   expect(result.current).toEqual([notice]);
+});
+
+it('retires the service-worker saving condition toast when update reloading settles', () => {
+  const savingNotice: EditorNotification = {
+    ...conditionNotificationPolicy(null, SERVICE_WORKER_RELOAD_SAVING_CONDITION_KEY),
+    createdAt: 1,
+    id: 1,
+    message: 'Saving a recovery copy before reloading…',
+    tone: 'info',
+  };
+  const unrelated: EditorNotification = {
+    ...operationNotificationPolicy('a', 'info'),
+    createdAt: 2,
+    id: 2,
+    message: 'Exported',
+    tone: 'success',
+  };
+  useServiceWorkerUpdateStore.setState({ reloading: true });
+  try {
+    const { result } = renderHook(() => {
+      const [toasts, setToasts] = useState<EditorNotification[]>([savingNotice, unrelated]);
+      useNotificationLifetimes({ documentId: 'a', inlineTextDraft: false, inlineTextDraftLocked: false, annotationPlacement: false, pixelProvenancePlacement: false }, setToasts, toasts);
+      return toasts;
+    });
+    expect(result.current).toEqual([savingNotice, unrelated]);
+    act(() => useServiceWorkerUpdateStore.getState().setReloading(false));
+    expect(result.current).toEqual([unrelated]);
+  } finally {
+    useServiceWorkerUpdateStore.setState({ reloading: false });
+  }
 });

@@ -5,7 +5,7 @@ import { createAdjustmentNode } from '@/engine/ops/registry';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createDocumentColorSettings } from '@/lib/image/colorProfile';
-import { textLayerCss } from '@/lib/text/textCss';
+import { textLayerCss, textLayerHtmlCss } from '@/lib/text/textCss';
 import { photoshopExportCopy } from './photoshopCopy';
 import {
   createAdjustmentLayer,
@@ -946,6 +946,27 @@ describe('Photoshop PSD import', () => {
     }
   });
 
+  it('escapes < in PSD font names so copied HTML+CSS cannot break out of <style>', async () => {
+    const bytes = sourcePsd();
+    const module = await importPhotoshopWithAgPsd({
+      readPsd: () => hoistedTextLayerPsd({
+        style: { fillColor: { b: 0, g: 0, r: 0 }, font: { name: '</style><script>alert(1)</script>' }, fontSize: 20 },
+        styleRuns: [{ length: 20, style: {} }],
+      }),
+    });
+
+    try {
+      const text = module.parsePhotoshopBuffer(bytes).document.layers[0]?.text;
+
+      expect(text?.fontFamily).toBe('"\\3c /style>\\3c script>alert(1)\\3c /script>", sans-serif');
+      const htmlCss = textLayerHtmlCss(text!, 'Hero');
+      expect(htmlCss.match(/<\/style>/gi)).toHaveLength(1);
+      expect(htmlCss).not.toContain('<script>');
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+
   it('imports a single-style PSD with no runs key at all', async () => {
     const text = parsePhotoshopBuffer(sourcePsd()).document.layers.find((layer) => layer.name === 'Title')?.text;
 
@@ -1671,6 +1692,12 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     expect(warningCodes(parsed.warnings)).toContain('color-mode-converted');
   });
 
+  it('reads a fifth CMYK plane as straight alpha', () => {
+    const parsed = parsePhotoshopBuffer(flatPsd(2, 1, 4, [[255, 255], [255, 255], [255, 255], [255, 128], [0, 200]], false));
+    const layer = parsed.document.layers.find((candidate) => candidate.type === 'raster');
+    expect(Array.from(parsed.layerAssets[layer!.id]!.data)).toEqual([255, 255, 255, 0, 128, 128, 128, 200]);
+  });
+
   it('imports a PackBits-compressed CMYK PSB composite and reports it as composite-only', () => {
     // 3x2 image. Row 0 of each plane is a repeat run (control -2 = 3 copies), row 1 a literal run.
     const width = 3;
@@ -1756,5 +1783,92 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     expect(summary.height).toBe(full.header.height);
     expect(summary.layerCount).toBe(full.document.layers.length);
     expect(summary.composite).toEqual(full.compositeAsset);
+  });
+
+  it('rejects RLE CMYK composites whose decoded memory exceeds maxDecodedBytes before allocating buffers', async () => {
+    // Minimal 16,384x16,384 5-channel CMYK+A RLE header (~40 bytes total) claiming 2.41 GiB decoded.
+    const headerSize = 26 + 4 + 4 + 4 + 2;
+    const bomb = new Uint8Array(headerSize);
+    const view = new DataView(bomb.buffer);
+    bomb.set([0x38, 0x42, 0x50, 0x53], 0);
+    view.setUint16(4, 1, false);
+    view.setUint16(12, 5, false);
+    view.setUint32(14, 16_384, false);
+    view.setUint32(18, 16_384, false);
+    view.setUint16(22, 8, false);
+    view.setUint16(24, 4, false);
+    view.setUint16(headerSize - 2, 1, false);
+
+    expect(() => parsePhotoshopBuffer(bomb)).toThrow(PhotoshopLimitError);
+    const bombFile = new File([bomb as Uint8Array<ArrayBuffer>], 'cmyk-bomb.psd', { type: PHOTOSHOP_MIME_TYPE });
+    await expect(readPhotoshopHandleSummary(bombFile)).rejects.toThrow(PhotoshopLimitError);
+
+    // Custom low maxDecodedBytes also rejects small CMYK composites cleanly.
+    const small = flatPsd(4, 4, 4, [
+      new Array(16).fill(255),
+      new Array(16).fill(255),
+      new Array(16).fill(255),
+      new Array(16).fill(255),
+    ], false);
+    // Planes decode straight into the RGBA output: 4 * 16 output bytes + one 4-byte row buffer = 68 bytes.
+    expect(() => parsePhotoshopBuffer(small, { maxDecodedBytes: 67 })).toThrow(PhotoshopLimitError);
+    expect(parsePhotoshopBuffer(small, { maxDecodedBytes: 68 }).document).toMatchObject({ width: 4, height: 4 });
+  });
+
+  it('rejects a truncated CMYK PackBits repeat run instead of reading into the next row', () => {
+    const width = 2;
+    const height = 2;
+    // Row 0 of channel 0 has length 1 containing only control byte 0xFE (-2 repeat) with no value byte.
+    const rows = [
+      [0xfe],
+      [0xfe, 255],
+      [0xfe, 255],
+      [0xfe, 255],
+      [0xfe, 255],
+      [0xfe, 255],
+      [0xfe, 255],
+      [0xfe, 255],
+    ];
+    const header = 26 + 4 + 4 + 4 + 2;
+    const table = rows.length * 2;
+    const out = new Uint8Array(header + table + rows.reduce((sum, row) => sum + row.length, 0));
+    const view = new DataView(out.buffer);
+    out.set([0x38, 0x42, 0x50, 0x53], 0);
+    view.setUint16(4, 1, false);
+    view.setUint16(12, 4, false);
+    view.setUint32(14, height, false);
+    view.setUint32(18, width, false);
+    view.setUint16(22, 8, false);
+    view.setUint16(24, 4, false);
+    view.setUint16(header - 2, 1, false);
+    rows.forEach((row, index) => view.setUint16(header + index * 2, row.length, false));
+    let at = header + table;
+    rows.forEach((row) => { out.set(row, at); at += row.length; });
+
+    expect(() => parsePhotoshopBuffer(out)).toThrow('PSD CMYK composite is truncated.');
+  });
+
+  it('refuses PSD group nesting deeper than 64 while allowing valid nested groups', async () => {
+    const buildNested = (depth: number): Uint8Array => {
+      let current: PsdLayer[] = [{ name: 'Leaf', top: 0, left: 0, bottom: 2, right: 2, imageData: psdPixels(2, 2, 5) }];
+      for (let level = depth; level >= 1; level -= 1) {
+        current = [{ name: `Group ${level.toString()}`, opened: true, children: current }];
+      }
+      return writePsdUint8Array({ width: 2, height: 2, imageData: psdPixels(2, 2, 1), children: current }, { noBackground: true });
+    };
+
+    const okBytes = buildNested(8);
+    expect(parsePhotoshopBuffer(okBytes).document.layers.length).toBe(9);
+
+    const boundaryOkBytes = buildNested(64);
+    expect(parsePhotoshopBuffer(boundaryOkBytes).document.layers.length).toBe(65);
+
+    const boundaryFailBytes = buildNested(65);
+    expect(() => parsePhotoshopBuffer(boundaryFailBytes)).toThrow(/maximum depth of 64/);
+
+    const deepBytes = buildNested(70);
+    expect(() => parsePhotoshopBuffer(deepBytes)).toThrow(/maximum depth of 64/);
+    const deepFile = new File([deepBytes as Uint8Array<ArrayBuffer>], 'deep.psd', { type: PHOTOSHOP_MIME_TYPE });
+    await expect(readPhotoshopHandleSummary(deepFile)).rejects.toThrow(/maximum depth of 64/);
   });
 });

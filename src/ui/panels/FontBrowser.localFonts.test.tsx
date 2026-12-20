@@ -16,6 +16,7 @@ vi.mock('@/lib/shell/fontCatalog', async (importOriginal) => {
   };
 });
 
+const { resetLocalFontSessionForTests } = await import('@/lib/shell/localFontSession');
 const { FontBrowser } = await import('./FontBrowser');
 
 function deferred() {
@@ -37,10 +38,12 @@ function openAndPressLoad() {
 
 beforeEach(() => {
   discoverLocalFonts.mockReset();
+  resetLocalFontSessionForTests();
 });
 
 afterEach(() => {
   cleanup();
+  resetLocalFontSessionForTests();
 });
 
 describe('FontBrowser local font loading keeps keyboard focus', () => {
@@ -147,5 +150,50 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
     });
 
     expect(globalThis.document.activeElement).toBe(option);
+  });
+
+  it('never queries local fonts on mount or popover open before clicking Load local fonts', () => {
+    render(<TooltipProvider><FontBrowser onChange={vi.fn()} value="Inter, system-ui, sans-serif" /></TooltipProvider>);
+    expect(discoverLocalFonts).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Font: Sans \(Inter\)/ }));
+    expect(screen.getByRole('button', { name: 'Load local fonts' })).toBeTruthy();
+    expect(discoverLocalFonts).not.toHaveBeenCalled();
+  });
+
+  it('remembers loaded local fonts across unmount/remount and shares them with a second FontBrowser', async () => {
+    const pending = deferred();
+    discoverLocalFonts.mockReturnValue(pending.promise);
+    const first = render(
+      <TooltipProvider>
+        <FontBrowser onChange={vi.fn()} value="Inter, system-ui, sans-serif" />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Font: Sans \(Inter\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load local fonts' }));
+
+    await act(async () => {
+      pending.resolve({
+        status: 'loaded',
+        faces: [
+          { family: 'Zeta Local', fullName: 'Zeta Local Regular', postscriptName: 'ZetaLocal-Regular', style: 'Regular' },
+        ],
+        message: 'Loaded 1 local font family.',
+      });
+      await pending.promise;
+    });
+
+    first.unmount();
+
+    render(
+      <TooltipProvider>
+        <FontBrowser align="start" onChange={vi.fn()} triggerClassName="w-full" value="Inter, system-ui, sans-serif" />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Font: Sans \(Inter\)/ }));
+
+    expect(screen.getByRole('option', { name: /Use Zeta Local/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load local fonts' })).toBeNull();
+    expect(discoverLocalFonts).toHaveBeenCalledTimes(1);
   });
 });

@@ -1038,6 +1038,35 @@ describe('Project Detail entry focus ownership', () => {
     await act(async () => finishIngest({ added: 1, skipped: [], total: 1, stopped: false }));
     await waitFor(() => expect(fireBeforeUnload().defaultPrevented).toBe(false));
   });
+
+  it('disarms beforeunload if a detail bulk import rejects or the detail view unmounts mid-import', async () => {
+    const fireBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    let failIngest!: (reason: unknown) => void;
+    const failingIngest = new Promise<IngestSummary>((_resolve, reject) => { failIngest = reject; });
+    getHandle.mockResolvedValueOnce(null);
+    ingest.mockReturnValueOnce(failingIngest);
+
+    const view = renderDetail(project('project-1', []));
+    dropOnDetail('project-1');
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(fireBeforeUnload()).toBe(true);
+
+    await act(async () => failIngest(new Error('Disk error')));
+    await waitFor(() => expect(fireBeforeUnload()).toBe(false));
+
+    // Unmounting mid-import must also disarm beforeunload cleanly.
+    const hangingHandle = deferredHandle();
+    getHandle.mockReturnValueOnce(hangingHandle.promise);
+    dropOnDetail('project-1');
+    await waitFor(() => expect(fireBeforeUnload()).toBe(true));
+
+    view.unmount();
+    expect(fireBeforeUnload()).toBe(false);
+  });
 });
 
 

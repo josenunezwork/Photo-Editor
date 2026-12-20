@@ -64,6 +64,7 @@ const PRIMARY_SHORTCUT_KEYS = [
 
 const PASTE_OR_PLACE_SHORTCUT = displayShortcut('Cmd+V');
 const MASK_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click mask');
+const LAYER_ALPHA_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click layer thumbnail');
 
 const PRIMARY_SHORTCUT_VALUES = new Set<string>([
   ...PRIMARY_SHORTCUT_KEYS.map((key) => SHORTCUTS[key]),
@@ -77,6 +78,7 @@ const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   SHORTCUTS.projectHub,
   SHORTCUTS.fillBackground,
   MASK_TO_SELECTION_SHORTCUT,
+  LAYER_ALPHA_TO_SELECTION_SHORTCUT,
   ...[...COMMAND_PALETTE_SHORTCUT_HINTS, ...ASK_SHORTCUT_HINTS]
     .filter(({ shortcut }) => shortcut.startsWith('Cmd+'))
     .map(({ shortcut }) => displayShortcut(shortcut)),
@@ -140,6 +142,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Leave Zen mode', shortcut: 'Esc' },
       { action: 'Set the clone or heal source', shortcut: 'Alt+click' },
       { action: 'Sample the opposite color target', shortcut: 'Alt+click' },
+      { action: 'Sample color with Eyedropper while painting or filling', shortcut: 'Alt+click' },
       { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
       // The canvas has honoured pinch-zoom and two-finger pan since
       // `viewportForPinch`, and no user-facing string in the product said so:
@@ -248,6 +251,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'View layer mask alone', shortcut: 'Alt+click mask' },
       { action: 'Enable or disable layer mask', shortcut: 'Shift+click mask' },
       { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: MASK_TO_SELECTION_SHORTCUT },
+      { action: 'Layer alpha to selection (replace / add / subtract / intersect)', shortcut: LAYER_ALPHA_TO_SELECTION_SHORTCUT },
       { action: 'Copy mask to another layer', shortcut: 'Alt+drag mask' },
     ],
   },
@@ -266,6 +270,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
       { action: 'Create or release clipping mask', shortcut: SHORTCUTS.toggleClippingMask },
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
+      { action: 'Delete focused layer', shortcut: 'Delete / Backspace' },
       { action: 'Set layer or active paint tool opacity', shortcut: SHORTCUTS.opacity },
     ],
   },
@@ -511,6 +516,6 @@ function shortcutRowMatches(
   const aliasesPrimary = PRIMARY_SEARCH_SHORTCUT_VALUES.has(row.shortcut);
   const expected = aliasesPrimary ? primaryChord : queryChord;
   return expected !== null && row.shortcut.split(/\s+\/\s+/).some((chord) => (
-    shortcutSearchChord(chord.replace(/ mask$/, ''), aliasesPrimary) === expected
+    shortcutSearchChord(chord.replace(/ (?:mask|layer thumbnail)$/, ''), aliasesPrimary) === expected
   ));
 }

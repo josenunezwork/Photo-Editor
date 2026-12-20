@@ -101,7 +101,7 @@ describe('ProjectOptionsMenu', () => {
     expect(rename.className).toContain('text-primary');
     expect(rename.className).not.toContain('text-secondary');
     expect(screen.getByRole('menuitem', { name: 'Add files…' }).className).toContain('text-primary');
-    expect(screen.getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }).className).toContain('text-danger');
+    expect(screen.getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }).className).toContain('text-ai-error-raised');
     // The description is read by assistive technology but shown only as a tooltip, so no row has a second line.
     const description = document.getElementById(screen.getByRole('menuitem', { name: 'Add files…' }).getAttribute('aria-describedby') ?? '');
     expect(description?.className).toContain('sr-only');

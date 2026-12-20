@@ -1,5 +1,5 @@
 import { compositeProductPreviewCrop, getCompositeProductPreview, projectCompositePreviewMask, restoreCompositeProduct, type CompositeProductInterior } from '@/lib/automation/generalImage/compositeProductProtection';
-import { observeHistoryCommandUndo } from '@/state/history';
+import { observeHistoryCommandUndo, setHistoryCommandTitle } from '@/state/history';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { isIdentityGeneralImageFrameTransform, sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
 import { getNativePreviewOperationRaster } from '@/lib/automation/generalImage/layerProgramKeep';
@@ -108,6 +108,16 @@ import { generalImageBindingMatches, generalImageDimensionsAreAdmissible, genera
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Capture Records and Keep Progress ──────────────────────────────────────
+
+export const GENERAL_IMAGE_KEEP_HISTORY_LABEL = 'Ask: image edit';
+export const GENERAL_IMAGE_COMPOSITION_KEEP_HISTORY_LABEL = 'Ask: layered edit';
+
+function historyTitleForGeneralImageKeep(summary: string | undefined, label: string): string | null {
+  const trimmed = summary?.replace(/\s+/g, ' ').trim() ?? '';
+  if (!trimmed || trimmed.toLowerCase() === label.toLowerCase()) return null;
+  if (trimmed === GENERAL_IMAGE_UPSCALE_COPY.layer || /^general image\b/i.test(trimmed)) return null;
+  return /^ask:/i.test(trimmed) ? trimmed : `Ask: ${trimmed}`;
+}
 
 export interface GeneralImageCanvasEnvironment {
   readonly compositor: () => Compositor | null;
@@ -2592,7 +2602,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || installedResources.some(item => !compositor.layerResourceWitnessMatches(item))
           || !modelOnlyResourcesAbsent() || maskVerified && !maskVerified()
           || !generalImageBindingMatches(binding, beforeCommit.document, environment.generation())) { dispose(); return Object.freeze({ status: 'stale' as const }); }
-        const label = upscaleKeep ? GENERAL_IMAGE_UPSCALE_COPY.keepHistory : 'Keep general image candidate';
+        const label = upscaleKeep ? GENERAL_IMAGE_UPSCALE_COPY.keepHistory : GENERAL_IMAGE_KEEP_HISTORY_LABEL;
         let commitAttempted = false;
         try {
           commitAttempted = true;
@@ -2620,6 +2630,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             && environment.compositor() === compositor && environment.generation() === capture.generation
             && modelOnlyResourcesAbsent() && (!maskVerified || maskVerified())
             && sourceResourcesMatch(capture, target) && installedResources.every(item => compositor.layerResourceWitnessMatches(item))) {
+            const commandTitle = upscaleKeep ? null : historyTitleForGeneralImageKeep(name, label);
+            if (commandTitle) setHistoryCommandTitle(command, commandTitle);
             const sourceKey = sourceKeyFor(published, compositor, environment.generation());
             if (!sourceKey) return Object.freeze({ status: 'uncertain' as const });
             const carriedRegion = activeCanonicalRegion ?? area?.canonicalRegion ?? scaled?.canonicalRegion ?? null;
@@ -3207,7 +3219,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           prepared?.publishResources();
           attempted = true;
           const witness = commitKeepDocument({
-            label: 'Keep native composition',
+            label: GENERAL_IMAGE_COMPOSITION_KEEP_HISTORY_LABEL,
             target,
             draft: staged.document,
             redo,
@@ -3226,6 +3238,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             && published.resourceBridge === staged.bridge && published.documentReplacementEpoch === current.documentReplacementEpoch
             && environment.compositor() === staged.compositor && environment.generation() === staged.capture.generation
             && sourceResourcesMatch(staged.capture, target) && staged.witnesses.every(item => staged.compositor.layerResourceWitnessMatches(item))) {
+            const commandTitle = historyTitleForGeneralImageKeep(staged.plan?.name, GENERAL_IMAGE_COMPOSITION_KEEP_HISTORY_LABEL);
+            if (commandTitle) setHistoryCommandTitle(command, commandTitle);
             const sourceKey = sourceKeyFor(published, staged.compositor, environment.generation());
             if (prepared && !prepared.transferToHistory()) nativeOrphans.set(prepared, { cleanup: () => prepared.releasePreview(), bytes: staged.allocationBytes });
             const heldCleanup = prepared && nativeOrphans.has(prepared);

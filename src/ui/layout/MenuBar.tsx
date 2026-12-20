@@ -63,7 +63,7 @@ import { documentStatusCopyText } from '@/lib/document/documentStats';
 import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { croppedLayerRefusal, layerAlignTargetBounds, layerMoveEndRefusal, type LayerCommandBlock } from '@/lib/layer/layerAlign';
+import { croppedLayerRefusal, layerAlignTargetBounds, layerSetMoveEndRefusal, type LayerCommandBlock } from '@/lib/layer/layerAlign';
 import { layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
@@ -113,6 +113,7 @@ import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
+import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteCssTokensText, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
@@ -372,6 +373,14 @@ function checkedToggleCommandTitle(item: Pick<DropdownItem, 'checked' | 'command
  */
 function menuCommandTitle(item: DropdownItem): string {
   return checkedToggleCommandTitle(item) ?? stripMenuCommandTitle((item.menuOnly ? plainRowOriginalLabel(item.label) : undefined) ?? item.label);
+}
+
+/** Canonical palette command ID for a menu leaf, resolving plain-label `menuOnly` rows back to their registered ID. */
+function menuLeafPaletteId(menuLabel: string, item: DropdownItem, automationId?: string): string {
+  if (automationId) return automationId;
+  const title = menuCommandTitle(item);
+  if (item.humanOnly) return item.commandId ?? `human:${menuLabel}:${title}`;
+  return editorCommandAutomationMeta(menuLabel, title, { id: item.commandId }).id;
 }
 
 function commandNeedsFullPhoto(group: string, id: string, sideEffect?: ReturnType<typeof editorCommandAutomationMeta>['sideEffect']): boolean {
@@ -1241,9 +1250,13 @@ export function MenuBar() {
     const crop = (target: LayerAlignTarget) => document && activeLayer && canFitPixelLayer
       ? croppedLayerRefusal(activeLayer, layerAlignTargetBounds(document, target), target)
       : null;
-    const move = (direction: -1 | 1) => document && activeLayer ? layerMoveEndRefusal(document.layers, activeLayer, direction) : null;
+    // Arrange moves the whole selection when the active layer is in it (`moveActiveLayer`), so refuse only when none of it can move.
+    const moving = activeLayer && selectedLayerIds.includes(activeLayer.id)
+      ? (document?.layers ?? []).filter((layer) => selectedLayerIds.includes(layer.id))
+      : activeLayer ? [activeLayer] : [];
+    const move = (direction: -1 | 1) => document && activeLayer ? layerSetMoveEndRefusal(document.layers, moving, direction) : null;
     return { cropCanvas: crop('canvas'), cropSelection: crop('selection'), moveDown: move(-1), moveUp: move(1) };
-  }, [activeLayer, canFitPixelLayer, document]);
+  }, [activeLayer, canFitPixelLayer, document, selectedLayerIds]);
   const canFitViewToSelection = hasDocument && hasSelection;
   const canFitViewToActiveLayer = activeLayer !== null && activeLayer.type !== 'group';
   const canCombineTextWithSelection = canTextToSelection && hasSelection;
@@ -2489,6 +2502,7 @@ export function MenuBar() {
   // `editorCommandCatalogPin` gates the command surface's shape, not its freshness.
   const menusWithDisabledReasons = useMemo(() => {
     const { runEdit } = inlineTextDraftAdmission(actions);
+    const noDocumentReason = 'Open or create a document first';
     // Spread last: a block replaces whatever the row's coarser gate said.
     const blockedRow = (block: LayerCommandBlock | null): Partial<DropdownItem> => block
       ? { disabled: true, disabledReason: block.reason, alreadySatisfied: block.alreadySatisfied }
@@ -2559,7 +2573,9 @@ export function MenuBar() {
       return {
         label,
         disabled: option?.disabled ?? true,
-        ...(option?.disabledReason ? { disabledReason: option.disabledReason } : {}),
+        ...(!hasDocument
+          ? { disabledReason: noDocumentReason }
+          : option?.disabledReason ? { disabledReason: option.disabledReason } : {}),
         commandId: fillMode === 'white' ? 'editor.layer.add-white-layer-mask' : fillMode === 'black' ? 'editor.layer.add-black-layer-mask' : fillMode === 'selection' ? 'editor.layer.add-mask-from-selection' : 'editor.layer.add-mask-hide-selection',
         // Declared, not inferred: "Hide All" and "Hide Selection" start with a
         // camera verb, and the title rule would file an undoable document
@@ -2827,6 +2843,9 @@ export function MenuBar() {
         items: [
           { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
           { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => actions?.openFilePicker() },
+          { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
+          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Checkpoints…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
+          { label: 'Open Folder…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
           { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
           {
             label: 'Replace Contents…',
@@ -2836,22 +2855,6 @@ export function MenuBar() {
             disabledReason: paletteDisabledReason('File', 'Replace Contents'),
             onSelect: () => actions?.replaceContentsFilePicker(),
           },
-          { label: '-' },
-          { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
-          // Each sample tour item replaces the open document with a fetched
-          // sample, so they carry File's external class explicitly rather than
-          // inheriting it from a group-name regex.
-          ...sampleTourItems.map((item) => ({
-            label: item.commandTitle,
-            sideEffect: 'external' as const,
-            onSelect: () => openSampleTourCommand(item),
-          })),
-          { label: '-' },
-          { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
-          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Checkpoints…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
-          { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
-          { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
-          { label: 'Open Folder…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
           // Discards the open document with its layers and undo history. It was
           // gated only as a side effect of living in the File menu, whose group
           // rule classifies everything as external; the loss is the point here.
@@ -2872,18 +2875,10 @@ export function MenuBar() {
             commandId: 'editor.file.save-project', commandAliasTitle: PROJECT_LINKED_COPY.saveOpenedProjectFile, sideEffect: 'external',
             shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => (actions?.saveCurrentDocument ?? actions?.saveProject)?.() },
           ...(!hasOpenedProjectFile ? [{ label: PROJECT_LINKED_COPY.saveProjectFile, humanOnly: true,
-            sideEffect: 'external' as const, disabled: !hasDocument, onSelect: () => actions?.saveProject() }] : []),
+            commandAliasTitle: 'Save Project', sideEffect: 'external' as const, disabled: !hasDocument, onSelect: () => actions?.saveProject() }] : []),
           { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveCopy : 'Save Project As…', commandId: 'editor.file.save-project-as',
-            sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
+            commandAliasTitle: 'Save Project As', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
           { label: '-' },
-          {
-            label: 'Layered Interchange',
-            children: [
-              { label: 'Export OpenRaster (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
-              { label: 'Export OpenRaster — Flattened (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
-              { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
-            ],
-          },
           { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
           { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
           {
@@ -2896,6 +2891,26 @@ export function MenuBar() {
             disabled: !hasDocument,
             onSelect: openExportDialog,
           },
+          {
+            label: 'Layered Interchange',
+            children: [
+              { label: 'Export OpenRaster (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
+              { label: 'Export OpenRaster — Flattened (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
+              { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
+            ],
+          },
+          { label: '-' },
+          { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
+          { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
+          { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
+          // Each sample tour item replaces the open document with a fetched
+          // sample, so they carry File's external class explicitly rather than
+          // inheriting it from a group-name regex.
+          ...sampleTourItems.map((item) => ({
+            label: item.commandTitle,
+            sideEffect: 'external' as const,
+            onSelect: () => openSampleTourCommand(item),
+          })),
           { label: '-' },
           {
             commandId: 'editor.file.copy-to-clipboard',
@@ -2907,6 +2922,7 @@ export function MenuBar() {
           {
             label: 'Copy to Clipboard at Scale',
             disabled: !hasDocument,
+            disabledReason: noDocumentReason,
             children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
               const percent = clipboardImageScalePercent(scale);
               return {
@@ -2942,6 +2958,7 @@ export function MenuBar() {
           {
             label: 'Cut Pixels at Scale',
             disabled: !canCutPixels,
+            disabledReason: paletteDisabledReason('Edit', 'Cut Pixels'),
             children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
               const percent = clipboardImageScalePercent(scale);
               return {
@@ -2964,6 +2981,7 @@ export function MenuBar() {
           {
             label: 'Copy Composite at Scale',
             disabled: !hasDocument,
+            disabledReason: noDocumentReason,
             children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
               const percent = clipboardImageScalePercent(scale);
               return {
@@ -2993,8 +3011,8 @@ export function MenuBar() {
               { label: '-' },
               { label: 'Copy Document Status', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying document status', onSelect: copyDocumentStatus },
               { label: 'Copy History Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying history summary', onSelect: copyHistorySummary },
-              { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
-              { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: 'Make a selection before copying selection status', onSelect: copySelectionStatus },
+              { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
+              { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : 'Make a selection before copying selection status', onSelect: copySelectionStatus },
             ],
           },
           {
@@ -3091,7 +3109,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
           { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
-          { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
+          { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: '-' },
@@ -3169,7 +3187,8 @@ export function MenuBar() {
           { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
           { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
           { label: CONTACT_SHADOW_COPY.menu, commandId: 'editor.layer.add-contact-shadow', sideEffect: 'reversible-edit',
-            disabled: !canCutPixels || activeLayer.clipToBelow || !activeLayer.visible, disabledReason: CONTACT_SHADOW_COPY.needsLayer,
+            disabled: !canCutPixels || activeLayer.clipToBelow || !activeLayer.visible,
+            disabledReason: !hasDocument ? noDocumentReason : !canCutPixels || activeLayer.clipToBelow ? CONTACT_SHADOW_COPY.needsLayer : !activeLayer.visible ? CONTACT_SHADOW_COPY.hiddenLayer : undefined,
             onSelect: () => actions?.addContactShadow() },
           {
             label: 'New Adjustment Layer',
@@ -3217,7 +3236,7 @@ export function MenuBar() {
                 commandId: 'editor.layer.duplicate-selected-layers',
                 label: 'Duplicate Selected Layers',
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => duplicateActiveLayer(),
               },
               {
@@ -3225,7 +3244,7 @@ export function MenuBar() {
                 label: 'Delete Selected Layers',
                 sideEffect: 'destructive',
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: openDeleteSelectedLayersDialog,
               },
               {
@@ -3233,14 +3252,14 @@ export function MenuBar() {
                 label: activeLayer?.visible === false ? 'Show Selected Layers' : 'Hide Selected Layers',
                 sideEffect: 'reversible-edit',
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible),
               },
               {
                 commandId: 'editor.layer.toggle-selected-layer-locks',
                 label: activeLayer?.locked ? 'Unlock Selected Layers' : 'Lock Selected Layers',
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked),
               },
               {
@@ -3322,7 +3341,9 @@ export function MenuBar() {
               : [
                   {
                     disabled: !activeLayer || (!activeLayer.clipToBelow && !activeLayerCanClip),
-                    disabledReason: !activeLayer
+                    disabledReason: !hasDocument
+                      ? noDocumentReason
+                      : !activeLayer
                       ? 'Select a layer first'
                       : !activeLayer.clipToBelow && !activeLayerCanClip
                         ? 'Place the layer above a raster layer or group first'
@@ -3504,7 +3525,9 @@ export function MenuBar() {
                     sideEffect: 'reversible-edit',
                     disabled: !activeLayer || activeLayer.type !== 'raster' || activeLayer.locked
                       || Boolean(activeLayer.smartObject) || Boolean(activeLayer.text) || Boolean(activeLayer.vector),
-                    disabledReason: !activeLayer
+                    disabledReason: !hasDocument
+                      ? noDocumentReason
+                      : !activeLayer
                       ? 'Select a layer first'
                       : activeLayer.smartObject
                         ? 'This layer is already a Smart Object'
@@ -3519,7 +3542,9 @@ export function MenuBar() {
                     label: 'Edit Contents',
                     sideEffect: 'external',
                     disabled: !activeLayer?.smartObject || activeLayer.locked,
-                    disabledReason: !activeLayer?.smartObject
+                    disabledReason: !hasDocument
+                      ? noDocumentReason
+                      : !activeLayer?.smartObject
                       ? 'The selected layer is not a Smart Object'
                       : activeLayer.locked ? 'This layer is locked' : undefined,
                     onSelect: () => actions?.editSmartObjectContents(),
@@ -3530,7 +3555,9 @@ export function MenuBar() {
                     opensDialog: true,
                     sideEffect: 'reversible-edit',
                     disabled: !editingSmartObjectContents,
-                    disabledReason: editingSmartObjectContents
+                    disabledReason: !hasDocument
+                      ? noDocumentReason
+                      : editingSmartObjectContents
                       ? undefined
                       : 'This tab is not editing Smart Object contents',
                     onSelect: openSmartObjectCommitReview,
@@ -3540,7 +3567,9 @@ export function MenuBar() {
                     label: 'Rasterize Smart Object',
                     sideEffect: 'reversible-edit',
                     disabled: !activeLayer?.smartObject || activeLayer.locked,
-                    disabledReason: !activeLayer?.smartObject
+                    disabledReason: !hasDocument
+                      ? noDocumentReason
+                      : !activeLayer?.smartObject
                       ? 'The selected layer is not a Smart Object'
                       : activeLayer.locked ? 'This layer is locked' : undefined,
                     onSelect: () => activeLayer && rasterizeSmartObject(activeLayer.id),
@@ -3554,7 +3583,7 @@ export function MenuBar() {
                     label: 'Vector Path to Selection',
                     sideEffect: 'reversible-edit',
                     disabled: !canVectorPathToSelection,
-                    disabledReason: vectorPathToSelectionDisabledReason(activeLayer) ?? undefined,
+                    disabledReason: !hasDocument ? noDocumentReason : vectorPathToSelectionDisabledReason(activeLayer) ?? undefined,
                     onSelect: () => activeLayer && vectorLayerToSelection(activeLayer.id),
                   },
                   {
@@ -3563,7 +3592,7 @@ export function MenuBar() {
                     label: 'Rasterize Vector Layer',
                     sideEffect: 'reversible-edit',
                     disabled: !canRasterizeVector,
-                    disabledReason: rasterizeVectorLayerDisabledReason(activeLayer) ?? undefined,
+                    disabledReason: !hasDocument ? noDocumentReason : rasterizeVectorLayerDisabledReason(activeLayer) ?? undefined,
                     onSelect: () => activeLayer && rasterizeVectorLayer(activeLayer.id),
                   },
                 ],
@@ -3576,21 +3605,21 @@ export function MenuBar() {
                     label: 'Copy Layer Position CSS',
                     sideEffect: 'external',
                     disabled: !hasActiveLayer,
-                    disabledReason: 'Select a layer before copying layer CSS',
+                    disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer CSS',
                     onSelect: () => copyActiveLayerHandoff('css'),
                   },
                   {
                     label: 'Copy Layer Position HTML',
                     sideEffect: 'external',
                     disabled: !hasActiveLayer,
-                    disabledReason: 'Select a layer before copying layer HTML',
+                    disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer HTML',
                     onSelect: () => copyActiveLayerHandoff('html'),
                   },
                   {
                     label: 'Copy Layer Position HTML and CSS',
                     sideEffect: 'external',
                     disabled: !hasActiveLayer,
-                    disabledReason: 'Select a layer before copying layer HTML and CSS',
+                    disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer HTML and CSS',
                     onSelect: () => copyActiveLayerHandoff('html-css'),
                   },
                   { label: '-' },
@@ -3612,7 +3641,7 @@ export function MenuBar() {
                 label: 'Group Selected Layers',
                 shortcut: SHORTCUTS.groupLayer,
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => groupActiveLayer(),
               },
               { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
@@ -3662,7 +3691,7 @@ export function MenuBar() {
                 // title says "Mask" without "Layer Mask"), so it fell through to
                 // the Layer-menu generic while the three rows below it said the
                 // true thing. Same predicate, same sentence.
-                disabledReason: !activeLayer ? 'Select a layer first' : 'Add a layer mask first',
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? 'Select a layer first' : 'Add a layer mask first',
                 // An all-black mask used to REPLACE the current selection with
                 // nothing — no HUD, a History entry, and not a word said. The
                 // store now refuses before committing; this reports the refusal,
@@ -3681,7 +3710,7 @@ export function MenuBar() {
                 commandId: 'editor.layer.mask-selection-' + mode,
                 label: MASK_COMMAND_COPY[mode], sideEffect: 'reversible-edit' as const,
                 disabled: !activeLayer?.hasMask,
-                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
                 onSelect: async () => {
                   const result = await selectFromActiveLayerMask(mode);
 
@@ -3693,34 +3722,34 @@ export function MenuBar() {
                 },
               })),
               { commandId: 'editor.layer.mask-copy', label: MASK_COMMAND_COPY.copy, sideEffect: 'read', disabled: !activeLayer?.hasMask,
-                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
                 onSelect: () => activeLayer && useEditorStore.getState().copyLayerMaskToClipboard(activeLayer.id) },
               { commandId: 'editor.layer.mask-paste', label: MASK_COMMAND_COPY.paste, sideEffect: 'reversible-edit', disabled: !activeLayer || activeLayer.locked || !maskClipboard,
-                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : activeLayer.locked ? MASK_COMMAND_COPY.locked : MASK_COMMAND_COPY.noClipboard,
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : activeLayer.locked ? MASK_COMMAND_COPY.locked : MASK_COMMAND_COPY.noClipboard,
                 onSelect: () => activeLayer && useEditorStore.getState().pasteLayerMask(activeLayer.id) },
               { commandId: 'editor.layer.mask-copy-to-layer', label: MASK_COMMAND_COPY.copyTo, sideEffect: 'reversible-edit', opensDialog: true, managesFocusOnClose: true,
                 disabled: !activeLayer?.hasMask || !document?.layers.some(layer => layer.id !== activeLayer.id && !layer.locked),
-                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noDestination,
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noDestination,
                 onSelect: (parameters?: unknown) => activeLayer && runMaskCommand('copyTo', activeLayer.id, parameters) },
               ...(['feather', 'density'] as const).map(kind => ({ commandId: 'editor.layer.mask-' + kind,
                 label: MASK_COMMAND_COPY[kind], sideEffect: 'reversible-edit' as const, opensDialog: true, managesFocusOnClose: true,
-                disabled: !activeLayer?.hasMask, disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                disabled: !activeLayer?.hasMask, disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
                 onSelect: (parameters?: unknown) => activeLayer && runMaskCommand(kind, activeLayer.id, parameters) })),
               { commandId: 'editor.layer.mask-refine-selection', label: MASK_COMMAND_COPY.refine, sideEffect: 'view', opensDialog: true, managesFocusOnClose: true,
-                disabled: !hasSelection, disabledReason: MASK_COMMAND_COPY.noSelection, onSelect: () => openSelectionAdjustDialog('feather') },
+                disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: () => openSelectionAdjustDialog('feather') },
               { label: '-' },
               {
                 commandId: 'editor.layer.toggle-layer-mask',
                 label: activeLayer?.maskEnabled === false ? 'Enable Layer Mask' : 'Disable Layer Mask',
                 sideEffect: 'reversible-edit',
-                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
                 disabled: !activeLayer?.hasMask,
                 onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
               },
-              { commandId: 'editor.layer.invert-mask', label: 'Invert Mask', sideEffect: 'reversible-edit', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().setLayerMaskProperties(activeLayer.id, { inverted: !activeLayer.maskProperties?.inverted }) },
-              { commandId: 'editor.layer.toggle-mask-link', label: activeLayer?.maskLinked === false ? 'Link Mask' : 'Unlink Mask', sideEffect: 'reversible-edit', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().toggleLayerMaskLinked(activeLayer.id) },
-              { commandId: 'editor.layer.show-mask-alone', label: 'Show Mask Alone', sideEffect: 'view', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'alone') },
-              { commandId: 'editor.layer.show-mask-overlay', label: 'Show Mask Overlay', sideEffect: 'view', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'overlay') },
+              { commandId: 'editor.layer.invert-mask', label: 'Invert Mask', sideEffect: 'reversible-edit', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().setLayerMaskProperties(activeLayer.id, { inverted: !activeLayer.maskProperties?.inverted }) },
+              { commandId: 'editor.layer.toggle-mask-link', label: activeLayer?.maskLinked === false ? 'Link Mask' : 'Unlink Mask', sideEffect: 'reversible-edit', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().toggleLayerMaskLinked(activeLayer.id) },
+              { commandId: 'editor.layer.show-mask-alone', label: 'Show Mask Alone', sideEffect: 'view', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'alone') },
+              { commandId: 'editor.layer.show-mask-overlay', label: 'Show Mask Overlay', sideEffect: 'view', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'overlay') },
               { label: 'Apply Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !canApplyMask, onSelect: openApplyLayerMaskDialog },
               { label: 'Delete Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !activeLayer?.hasMask, onSelect: openDeleteLayerMaskDialog },
             ],
@@ -3789,7 +3818,8 @@ export function MenuBar() {
             sideEffect: 'reversible-edit',
             opensDialog: true,
             disabled: !canCutPixels || activeLayer.clipToBelow || (activeLayer.hasMask && !activeLayer.maskEnabled),
-            disabledReason: !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
+            disabledReason: !hasDocument ? noDocumentReason
+              : !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
               : activeLayer.clipToBelow ? BACKGROUND_REPLACEMENT_COPY.clipped
               : activeLayer.hasMask && !activeLayer.maskEnabled ? BACKGROUND_REPLACEMENT_COPY.disabledMask : undefined,
             onSelect: () => actions?.openBackgroundReplacement(),
@@ -3815,7 +3845,7 @@ export function MenuBar() {
           }] : []),
           { label: '-' },
           { label: SELECTION_REFINEMENT_COPY.edgeMenu, commandId: 'editor.select.refine-edge', sideEffect: 'reversible-edit',
-            opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: MASK_COMMAND_COPY.noSelection,
+            opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection,
             onSelect: () => actions?.openSelectionRefinement('edge') },
           { label: 'Feather…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
           { label: 'Grow…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
@@ -3922,7 +3952,6 @@ export function MenuBar() {
           { label: 'Zoom Out', shortcut: SHORTCUTS.zoomOut, disabled: !hasDocument, onSelect: () => { stepViewportZoomAtCenter(useEditorStore.getState, 'out'); } },
           { label: 'Fit on Screen', shortcut: SHORTCUTS.fit, disabled: !hasDocument, onSelect: () => actions?.fitToWindow() },
           { label: 'Actual Size', shortcut: SHORTCUTS.actualSize, disabled: !hasDocument, onSelect: () => actions?.actualSize() },
-          { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
           {
             label: 'Fit Selection',
             disabled: !canFitViewToSelection,
@@ -3937,32 +3966,6 @@ export function MenuBar() {
           },
           { label: '-' },
           { commandId: 'editor.view.toggle-rulers', label: 'Rulers', checked: showRulers, standaloneToggle: true, shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
-          {
-            commandId: 'editor.view.add-annotation',
-            humanOnly: true,
-            label: 'Add Annotation',
-            disabled: !hasDocument,
-            disabledReason: 'Open or create a document before adding an annotation',
-            onSelect: () => actions?.beginAnnotationPlacement(),
-          },
-          {
-            commandId: 'editor.view.inspect-pixel-provenance',
-            humanOnly: true,
-            label: 'Inspect Pixel Provenance',
-            disabled: !hasDocument,
-            disabledReason: 'Open or create a document before inspecting pixel provenance',
-            onSelect: () => actions?.beginPixelProvenanceInspection(),
-          },
-          {
-            commandId: 'editor.view.toggle-annotations',
-            humanOnly: true,
-            label: 'Annotations',
-            checked: showAnnotations,
-            standaloneToggle: true,
-            disabled: !hasDocument,
-            disabledReason: 'Open or create a document before showing annotations',
-            onSelect: toggleAnnotations,
-          },
           {
             label: 'Guides',
             children: [
@@ -3979,6 +3982,24 @@ export function MenuBar() {
           },
           { commandId: 'editor.view.toggle-pixel-grid', label: 'Pixel Grid', checked: showPixelGrid, standaloneToggle: true, shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
           {
+            commandId: 'editor.view.toggle-annotations',
+            humanOnly: true,
+            label: 'Annotations',
+            checked: showAnnotations,
+            standaloneToggle: true,
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before showing annotations',
+            onSelect: toggleAnnotations,
+          },
+          {
+            commandId: 'editor.view.add-annotation',
+            humanOnly: true,
+            label: 'Add Annotation',
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before adding an annotation',
+            onSelect: () => actions?.beginAnnotationPlacement(),
+          },
+          {
             commandAliasTitle: 'Compare Effects',
             commandId: 'editor.view.toggle-before-after-compare',
             label: 'Before and After',
@@ -3989,9 +4010,19 @@ export function MenuBar() {
             disabledReason: effectComparisonMeta.disabledReason ?? undefined,
             onSelect: toggleCompareEffects,
           },
+          { label: '-' },
           { commandId: 'editor.view.toggle-panels', label: 'Panels', checked: showPanels, standaloneToggle: true, onSelect: togglePanels },
-          { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
           { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
+          { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
+          {
+            commandId: 'editor.view.inspect-pixel-provenance',
+            humanOnly: true,
+            label: 'Inspect Pixel Provenance',
+            disabled: !hasDocument,
+            disabledReason: 'Open or create a document before inspecting pixel provenance',
+            onSelect: () => actions?.beginPixelProvenanceInspection(),
+          },
+          { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
           { label: '-' },
           {
             checked: experienceMode === 'essentials',
@@ -4007,7 +4038,6 @@ export function MenuBar() {
             disabledReason: 'Pro workspace is already active',
             onSelect: () => changeExperienceMode('pro'),
           },
-          { label: '-' },
           {
             label: APPEARANCE_COPY.menu,
             children: APPEARANCE_CHOICES.map(({ value, label }) => ({
@@ -4116,7 +4146,7 @@ export function MenuBar() {
           ? item
           : { ...item, onSelect: withRememberedDialogOpener(item.onSelect) };
 
-        if (recorded.label === '-' || !recorded.disabled || !recorded.onSelect || recorded.disabledReason) {
+        if (recorded.label === '-' || !recorded.disabled || (!recorded.onSelect && !recorded.children?.length) || recorded.disabledReason) {
           return recorded;
         }
 
@@ -4273,13 +4303,14 @@ export function MenuBar() {
           ...(automation ? { automation } : {}),
           ...(item.humanOnly ? { humanOnly: true } : {}),
           ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
-          id: automation?.id ?? item.commandId ?? `human:${menu.label}:${title}`,
+          id: menuLeafPaletteId(menu.label, item, automation?.id),
           title,
           ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : {}),
           group: menu.label,
           shortcut: item.shortcut,
           keywords: joinCommandKeywords(
-            item.commandId === 'editor.window.agent-run' ? 'agent run local automation'
+            item.commandId === 'editor.window.agent-run' ? 'agent run local automation ai assistant prompt engine'
+              : item.commandId === 'editor.view.toggle-theme' ? 'dark mode light mode theme appearance'
               : item.commandId === 'editor.file.review-recovery-checkpoints' ? 'recovery autosave crash restore checkpoints'
               : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
             commandAliasKeywords?.(title),
@@ -4450,10 +4481,21 @@ export function MenuBar() {
     actions?.showToast(blocked, 'info');
     return false;
   };
-  const admitMenuItem = (group: string, item: DropdownItem) => admitPhotoCommand(() => {
-    const command = editorCommandAutomationMeta(group, menuCommandTitle(item), { id: item.commandId, sideEffect: item.sideEffect });
-    return commandNeedsFullPhoto(group, command.id, command.sideEffect);
-  });
+  const admitMenuItem = (group: string, item: DropdownItem) => {
+    if (!admitPhotoCommand(() => {
+      const command = editorCommandAutomationMeta(group, menuCommandTitle(item), { id: item.commandId, sideEffect: item.sideEffect });
+      return commandNeedsFullPhoto(group, command.id, command.sideEffect);
+    })) {
+      return false;
+    }
+    if (item.onSelect) {
+      const id = menuLeafPaletteId(group, item);
+      if (id !== 'editor.edit.command-palette') {
+        persistRecentCommands(recentCommandsWith(loadRecentCommands(), id));
+      }
+    }
+    return true;
+  };
   const admitPaletteCommand = (command: PaletteCommand) => admitPhotoCommand(
     () => commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect),
   );

@@ -3021,14 +3021,22 @@ it.each([
   }
 });
 
-it('routes a project export without source admission, keeps its transcript on remount and clears words on Start fresh', async () => {
+it('routes a project export without source admission, keeps its transcript on remount and More Options Start Fresh clears only the thread', async () => {
   const { session } = sessionFixture();
   const project = { id: 'ask-shop-test', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [],
     brief: { objective: 'Premium', keep: ['Never change label colours'], avoid: [], successChecks: [], updatedAt: 1 } };
   useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  const openOptionsMenu = () => {
+    const options = document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')!;
+    options.open = true;
+    fireEvent(options, new Event('toggle'));
+    return options.querySelector<HTMLElement>('[data-ask-options-popover]')!;
+  };
   let mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
   const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   expect(screen.getByText(ASK_PROJECT_COPY.following)).toBeTruthy();
+  expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
+  expect(within(openOptionsMenu()).queryByRole('button', { name: ASK_PROJECT_COPY.startFreshRow })).toBeNull();
   fireEvent.change(box, { target: { value: 'export everything for my shop' } });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
   await waitFor(() => expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_PROJECT_COPY.empty));
@@ -3039,8 +3047,15 @@ it('routes a project export without source admission, keeps its transcript on re
   mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
   await screen.findByText('export everything for my shop');
   expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_PROJECT_COPY.empty);
-  fireEvent.click(screen.getByRole('button', { name: ASK_PROJECT_COPY.startFresh }));
+  const remountedBox = screen.getByRole('textbox') as HTMLTextAreaElement;
+  fireEvent.change(remountedBox, { target: { value: 'unsent draft words' } });
+  const startFresh = within(openOptionsMenu()).getByRole('button', { name: ASK_PROJECT_COPY.startFreshRow });
+  expect(startFresh.getAttribute('title')).toBe(ASK_PROJECT_COPY.startFreshRowNote);
+  fireEvent.click(startFresh);
   expect(screen.queryByText('export everything for my shop')).toBeNull();
+  // Start Fresh deletes what the old top-of-thread button deleted, no more: unsent words stay in the box.
+  expect(remountedBox.value).toBe('unsent draft words');
+  expect(document.activeElement).toBe(remountedBox);
   expect(localStorage.getItem(askProjectConversationKey(project.id, 1))).toBeNull();
   mounted.unmount();
 });
@@ -3089,10 +3104,16 @@ it('keeps an open photo’s conversation per document and shows the project thre
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel, hidden: true });
   expect(screen.getByText(ASK_PROJECT_COPY.following)).toBeTruthy();
   expect(screen.queryByText('project-wide words')).toBeNull();
-  expect(screen.queryByRole('button', { name: ASK_PROJECT_COPY.startFresh })).toBeNull();
+  const options = document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')!;
+  options.open = true;
+  fireEvent(options, new Event('toggle'));
+  expect(within(options).queryByRole('button', { name: ASK_PROJECT_COPY.startFreshRow })).toBeNull();
   act(() => useEditorStore.setState({ document: null }));
   expect(await screen.findByText('project-wide words')).toBeTruthy();
-  expect(screen.getByRole('button', { name: ASK_PROJECT_COPY.startFresh })).toBeTruthy();
+  const projectOptions = document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')!;
+  projectOptions.open = true;
+  fireEvent(projectOptions, new Event('toggle'));
+  expect(within(projectOptions).getByRole('button', { name: ASK_PROJECT_COPY.startFreshRow })).toBeTruthy();
   localStorage.removeItem(askProjectConversationKey(project.id, 1));
 });
 
@@ -3877,4 +3898,24 @@ describe('Stop, with the real coordinator behind Ask', () => {
     await f.press(ASK_COPY.stop);
     expect(getAskAreaRawState().pendingRequest).toBeNull();
   });
+});
+
+it('replies plainly and clears the composer when an uncompiled fragment is sent while a set is open', async () => {
+  sessionFixture();
+  const project = { id: 'set-fragment-project', name: 'Products', createdAt: 1, updatedAt: 1,
+    documents: [1, 2].map(n => ({ id: `frag-${n}`, title: `Product ${n}`, width: 4000, height: 3000,
+      layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `tile-frag-${n}` } })) };
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'remove the price tag' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await screen.findByTestId('set-draft');
+  const beforeDraft = screen.getByTestId('set-draft').textContent;
+
+  fireEvent.change(box, { target: { value: 'make it' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await waitFor(() => expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_SET_REVIEW_COPY.replySetNotUnderstood));
+  expect(box.value).toBe('');
+  expect(screen.getByTestId('set-draft').textContent).toBe(beforeDraft);
 });

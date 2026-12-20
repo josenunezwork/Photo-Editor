@@ -1,15 +1,19 @@
 import { useLibraryStore } from '@/state/libraryStore';
 import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetReviewCopy';
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { clearAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { AskConversation, askSpokenDurationMs } from './AskConversation';
+import { AskExperience } from './AskExperience';
+import { ASK_TURN_COPY_CONFIRM_MS } from './AskTurnActions';
 import { askTurnKey } from './askTurnFate';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { ASK_OPEN_PHOTO_COPY } from './askOpenPhotoCopy';
 import { ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel } from './askCopy';
+import { AskDocumentConversations } from './host/askDocumentConversations';
 
 afterEach(cleanup);
 
@@ -598,6 +602,172 @@ describe('Ask conversation: Ask Again in an opened row', () => {
     fireEvent.click(button);
     expect(onReviewRequestReplacement).toHaveBeenCalledWith('r1', button);
     expect(onUseRequestAsDraft).not.toHaveBeenCalled();
+  });
+
+  it('offers Copy on an opened earlier step row and copies its exact prompt', async () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    onTestFinished(() => {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+    });
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={vi.fn()} />);
+    expect(document.querySelector('[data-ask-row-id="r1"] [data-ask-turn-copy]')).toBeNull();
+    open('r1');
+    const copy = document.querySelector<HTMLButtonElement>('[data-ask-row-id="r1"] [data-ask-turn-copy]')!;
+    expect(copy).not.toBeNull();
+    fireEvent.click(copy);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('Make it warmer');
+    await waitFor(() => {
+      expect(copy.textContent).toBe(ASK_STEP_COPY.copied);
+    });
+  });
+});
+
+describe('Ask conversation: Ask Again and Copy on a settled latest turn', () => {
+  const stubClipboard = () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    onTestFinished(() => {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+    });
+    return writeText;
+  };
+
+  it('offers Ask Again and Copy on a settled latest user turn, wiring Ask Again and replacement review plus Copy', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const writeText = stubClipboard();
+    const onUseRequestAsDraft = vi.fn();
+    const onReviewRequestReplacement = vi.fn();
+    const keptTurn = [{ id: 'r1', role: 'user' as const, text: 'Warm up the table and keep the label neutral', reply: 'Warmer', replyDrafted: true, unkept: false }];
+    const rendered = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={keptTurn}
+      reply="Kept." replyKind="kept" onUseRequestAsDraft={onUseRequestAsDraft} />);
+
+    const againButton = document.querySelector<HTMLButtonElement>('[data-ask-row-id="r1"] [data-ask-turn-again]')!;
+    const copyButton = document.querySelector<HTMLButtonElement>('[data-ask-row-id="r1"] [data-ask-turn-copy]')!;
+    expect(againButton).not.toBeNull();
+    expect(copyButton).not.toBeNull();
+    fireEvent.click(againButton);
+    expect(onUseRequestAsDraft).toHaveBeenCalledWith('r1', againButton);
+
+    await act(async () => {
+      fireEvent.click(copyButton);
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('Warm up the table and keep the label neutral');
+    expect(copyButton.textContent).toBe(ASK_STEP_COPY.copied);
+    act(() => { vi.advanceTimersByTime(ASK_TURN_COPY_CONFIRM_MS); });
+    expect(copyButton.textContent).toBe(ASK_STEP_COPY.copy);
+
+    // When the box holds unsent words, Ask Again takes the replacement-review path with its label.
+    rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={keptTurn}
+      reply="Kept." replyKind="kept" onUseRequestAsDraft={onUseRequestAsDraft}
+      onReviewRequestReplacement={onReviewRequestReplacement} />);
+    const reviewButton = document.querySelector<HTMLButtonElement>('[data-ask-row-id="r1"] [data-ask-turn-again]')!;
+    expect(reviewButton.getAttribute('aria-label')).toBe(ASK_STEP_COPY.askAgainReview);
+    fireEvent.click(reviewButton);
+    expect(onReviewRequestReplacement).toHaveBeenCalledWith('r1', reviewButton);
+
+    // Refused reuse keeps the button focusable and inert.
+    onReviewRequestReplacement.mockClear();
+    rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={keptTurn}
+      reply="Kept." replyKind="kept" onUseRequestAsDraft={onUseRequestAsDraft}
+      onReviewRequestReplacement={onReviewRequestReplacement}
+      requestDraftDisabledReason="Finish typing first." requestDraftReasonId="reuse-reason" />);
+    const disabledButton = document.querySelector<HTMLButtonElement>('[data-ask-row-id="r1"] [data-ask-turn-again]')!;
+    expect(disabledButton.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(disabledButton);
+    expect(onReviewRequestReplacement).not.toHaveBeenCalled();
+  });
+
+  it('offers Ask Again and Copy after a refusal outcome, and hides them while working, waiting, acknowledged, or unkept draft', () => {
+    stubClipboard();
+    const onUseRequestAsDraft = vi.fn();
+    const baseTurn = [{ id: 'r1', role: 'user' as const, text: 'Remove the price sticker' }];
+    const rendered = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={baseTurn}
+      outcome={{ line: 'Needs the image engine.', action: null }} onUseRequestAsDraft={onUseRequestAsDraft} />);
+    expect(document.querySelector('[data-ask-row-id="r1"] [data-ask-turn-again]')).not.toBeNull();
+    expect(document.querySelector('[data-ask-row-id="r1"] [data-ask-turn-copy]')).not.toBeNull();
+
+    rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={baseTurn}
+      working={{ line: 'Reading your request…', action: null }} onUseRequestAsDraft={onUseRequestAsDraft} />);
+    expect(document.querySelector('[data-ask-latest-actions]')).toBeNull();
+
+    rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={baseTurn}
+      waiting={{ sentence: 'Click the product.', onCancel: vi.fn() }} onUseRequestAsDraft={onUseRequestAsDraft} />);
+    expect(document.querySelector('[data-ask-latest-actions]')).toBeNull();
+
+    rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[]}
+      acknowledged={{ id: 'ack-1', text: 'Make it warmer' }} onUseRequestAsDraft={onUseRequestAsDraft} />);
+    expect(document.querySelector('[data-ask-latest-actions]')).toBeNull();
+
+    rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()}
+      messages={[{ id: 'r1', role: 'user', text: 'Make it warmer', reply: 'Warmer', replyDrafted: true, unkept: true }]}
+      reply="Warmer." onUseRequestAsDraft={onUseRequestAsDraft} />);
+    expect(document.querySelector('[data-ask-latest-actions]')).toBeNull();
+  });
+
+  it('marks a single-turn restored thread with the earlier-session notice, without duplicating it for multi-turn threads', () => {
+    const singleKey = JSON.stringify(['project', 1, 'photo-single-restored']);
+    const multiKey = JSON.stringify(['project', 1, 'photo-multi-restored']);
+    writeAskPhotoConversation(singleKey, [{ id: 'ask-message-1', role: 'user', text: 'Make it brighter', reply: 'Brighter' }]);
+    writeAskPhotoConversation(multiKey, [
+      { id: 'ask-message-1', role: 'user', text: 'Make it brighter', reply: 'Brighter' },
+      { id: 'ask-message-2', role: 'user', text: 'Make it warmer', reply: 'Warmer' },
+    ]);
+    onTestFinished(() => {
+      clearAskPhotoConversation(singleKey);
+      clearAskPhotoConversation(multiKey);
+    });
+    const store = new AskDocumentConversations();
+    const singleRestored = store.visit('photo-single-restored', singleKey).messages;
+    const multiRestored = store.visit('photo-multi-restored', multiKey).messages;
+
+    const rendered = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={singleRestored}
+      onUseRequestAsDraft={vi.fn()} />);
+    expect(screen.getAllByText(ASK_STEP_COPY.earlierSession)).toHaveLength(1);
+    expect(document.querySelector('[data-ask-step-earlier="true"]')).not.toBeNull();
+    expect(document.querySelector('[data-ask-row-id="ask-message-1"] [data-ask-turn-again]')).not.toBeNull();
+
+    rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={multiRestored}
+      onUseRequestAsDraft={vi.fn()} />);
+    expect(screen.getAllByText(ASK_STEP_COPY.earlierSession)).toHaveLength(1);
+  });
+
+  it('fills the request box without sending when clicking Ask Again on the latest settled turn in AskExperience', () => {
+    const onInput = vi.fn();
+    const onDraftChange = vi.fn();
+    const keptTurn = [{ id: 'r1', role: 'user' as const, text: 'Warm up the table and keep the label neutral', reply: 'Warmer', replyDrafted: true, unkept: false }];
+    const onUseRequestAsDraft = vi.fn((messageId: string) => {
+      const match = keptTurn.find(entry => entry.id === messageId);
+      if (!match) return { code: 'refused' as const, reason: 'unavailable' as const };
+      onDraftChange({ text: match.text, context: null });
+      return { code: 'staged' as const };
+    });
+    render(<AskExperience
+      view={creativeAssignmentViewFixtureV1({ publication: 'committed', presentation: 'live-document' })}
+      messages={keptTurn}
+      draft={{ text: '', context: null }}
+      onDraftChange={onDraftChange}
+      onInput={onInput}
+      onKeep={vi.fn()}
+      onUseRequestAsDraft={onUseRequestAsDraft}
+      presentation="column"
+      activeBody="conversation"
+      onBodyChange={vi.fn()}
+      onShowEditorPanels={vi.fn()}
+      onRequestReview={vi.fn()} />);
+
+    const againButton = document.querySelector<HTMLButtonElement>('[data-ask-row-id="r1"] [data-ask-turn-again]')!;
+    expect(againButton).not.toBeNull();
+    fireEvent.click(againButton);
+    expect(onUseRequestAsDraft).toHaveBeenCalledExactlyOnceWith('r1');
+    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: 'Warm up the table and keep the label neutral', context: null });
+    expect(onInput).not.toHaveBeenCalled();
   });
 });
 

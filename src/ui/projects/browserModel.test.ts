@@ -1,7 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { projectMetadataBytes } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+
+vi.mock('@/lib/library/libraryDb', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/library/libraryDb')>();
+  return {
+    ...actual,
+    projectMetadataBytes: vi.fn(actual.projectMetadataBytes),
+  };
+});
 
 import {
   documentCamera,
@@ -145,6 +153,49 @@ describe('sortProjects', () => {
     });
 
     expect(projectLocalStorageBytes(legacyVersion)).toBeNull();
+  });
+
+  it('computes metadata bytes once per project across 60 projects and preserves null/legacy tie-breaks', () => {
+    const known = Array.from({ length: 60 }, (_, index) =>
+      makeProject({
+        id: `p-${index.toString().padStart(2, '0')}`,
+        name: `Project ${index.toString().padStart(2, '0')}`,
+        updatedAt: 1_000 + index,
+        documents: [makeDoc({ id: `d-${index.toString().padStart(2, '0')}`, storageBytes: ((index * 17) % 60 + 1) * 1_000 })],
+      }),
+    );
+
+    vi.mocked(projectMetadataBytes).mockClear();
+    const sorted = sortProjects(known, 'size');
+    expect(projectMetadataBytes).toHaveBeenCalledTimes(60);
+
+    const expected = [...known].sort((a, b) => {
+      const aBytes = projectLocalStorageBytes(a)!;
+      const bBytes = projectLocalStorageBytes(b)!;
+      return bBytes - aBytes || b.updatedAt - a.updatedAt;
+    });
+    expect(sorted.map((project) => project.id)).toEqual(expected.map((project) => project.id));
+
+    const tieOlder = makeProject({
+      id: 'tie-a',
+      name: 'Same',
+      updatedAt: 100,
+      documents: [makeDoc({ id: 'doc-tie', storageBytes: 5_000 })],
+    });
+    const tieNewer = makeProject({
+      id: 'tie-b',
+      name: 'Same',
+      updatedAt: 200,
+      documents: [makeDoc({ id: 'doc-tie', storageBytes: 5_000 })],
+    });
+    const legacyOlder = makeProject({ id: 'legacy-old', updatedAt: 50, documents: [makeDoc()] });
+    const legacyNewer = makeProject({ id: 'legacy-new', updatedAt: 500, documents: [makeDoc()] });
+
+    vi.mocked(projectMetadataBytes).mockClear();
+    expect(
+      sortProjects([legacyOlder, tieOlder, legacyNewer, tieNewer], 'size').map((project) => project.id),
+    ).toEqual(['tie-b', 'tie-a', 'legacy-new', 'legacy-old']);
+    expect(projectMetadataBytes).toHaveBeenCalledTimes(2);
   });
 
   it('orders waiting projects by status rank for needs-you, breaking ties by newest updatedAt', () => {

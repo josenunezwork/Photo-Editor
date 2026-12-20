@@ -153,8 +153,10 @@ There is no scroll-to-pan: the wheel is always zoom.
 | **View ▸ Fit Selection** | — | The active selection's bounds, with a 32 px margin |
 | **View ▸ Fit Active Layer** | — | The active layer's bounds, with a 32 px margin |
 
-**Fit Selection** and **Fit Active Layer** move the camera only. They are distinct from the **Layer ▸
-Fit Layer to…** and **Layer ▸ Fit Text to…** commands, which resample or rescale actual content.
+**Fit Selection** and **Fit Active Layer** move the camera only. They are distinct from
+**Layer ▸ Transform ▸ Fit Layer to Canvas** / **Fit Layer to Selection** and
+**Layer ▸ Specialist Tools ▸ Text ▸ Fit Text to Canvas** / **Fit Text to Selection** /
+**Fit Text to Canvas Width** / **Fit Text to Selection Width**, which resample or rescale actual content.
 
 When a command cannot run it stays visible and explains itself:
 
@@ -189,10 +191,11 @@ left behind.
 The Navigator is one of three **Pro-only** panels (with Scopes and Project). It lives in the Pro
 right dock under **Inspector & precision** and is **collapsed by default**.
 
-- **Pro:** **Window ▸ Panels ▸ Show Navigator Panel**, or **Window ▸ Go to Panel ▸ Go to Navigator
-  Panel** to give it the dock height.
-- **Essentials:** the same menu entries read **Open Navigator Panel in Pro Workspace** and **Go to
-  Navigator Panel in Pro Workspace**. Choosing either switches the workspace to Pro first, then
+- **Pro:** **Window ▸ Panels ▸ Navigator Panel**, or **Window ▸ Go to Panel ▸ Go to Navigator
+  Panel** to move focus to it.
+- **Essentials:** the same menu entries read **Window ▸ Panels ▸ Open Navigator in Pro** and **Window ▸ Go to Panel ▸ Go to
+  Navigator in Pro** (registered in the command palette as **Open Navigator Panel in Pro Workspace**
+  and **Go to Navigator Panel in Pro Workspace**). Choosing either switches the workspace to Pro first, then
   reveals the panel. There is no Navigator in the Essentials Focus Dock.
 - Command palette: search `minimap panel` or `focus navigator panel`.
 
@@ -238,7 +241,7 @@ summary.*; if the clipboard write fails it reports *Could not copy Navigator vie
 
 ## Rulers
 
-**View ▸ Show Rulers** / **Hide Rulers** (**Cmd/Ctrl+R**) toggles a 24 px top ruler and a 28 px left
+**View ▸ Rulers** (**Cmd/Ctrl+R**) toggles a 24 px top ruler and a 28 px left
 ruler. The same toggle is the ruler button in the canvas zoom bar. Rulers are on by default.
 
 - Rulers are measured in **image pixels** from the document origin. There is no unit setting.
@@ -264,7 +267,7 @@ change to them is an undoable history entry.
 | Route | How |
 | --- | --- |
 | Drag from a ruler | Drag down from the top ruler for a **horizontal** guide, or right from the left ruler for a **vertical** guide. This requires both rulers *and* guides to be visible. |
-| **View ▸ New Guide…** | A dialog with an **Orientation** select and an **X position** / **Y position** number field, plus a live *Canvas guide* summary line reading e.g. `Vertical at x = 800 px`. Confirm with **Add Guide**. |
+| **View ▸ Guides ▸ New Guide…** | A dialog with an **Orientation** select and an **X position** / **Y position** number field, plus a live *Canvas guide* summary line reading e.g. `Vertical at x = 800 px`. Confirm with **Add Guide**. |
 
 The **New Guide** dialog stays open and explains a rejection rather than closing:
 
@@ -288,7 +291,7 @@ A successful add reports *Added vertical guide.* or *Added horizontal guide.*
   keys are about to move. The invisible strip you are focused on shows the same focus ring as every
   other control.
 - **Delete** or **Backspace** removes a focused guide. **Escape** clears the guide selection.
-- **View ▸ Clear Guides** removes every guide as one undoable step. It is disabled with *Add a guide
+- **View ▸ Guides ▸ Clear Guides** removes every guide as one undoable step. It is disabled with *Add a guide
   before clearing guides* when there are none.
 
 Each guide announces itself as, for example, *Vertical guide at 800 pixels. Use the Move tool to drag
@@ -314,7 +317,7 @@ available if the optional guide workspace cannot load.
 
 ### Snapping
 
-**View ▸ Enable Snap to Guides** / **Disable Snap to Guides** controls snapping; it is on by default.
+**View ▸ Guides ▸ Snap to Guides** controls snapping; it is on by default.
 
 - Snapping applies while **moving a raster layer**. The layer's **left/top edge, centre, and
   right/bottom edge** are all snap targets, and the nearest guide within **6 screen pixels** wins.
@@ -326,7 +329,7 @@ available if the optional guide workspace cannot load.
 
 ### Visibility and persistence
 
-**View ▸ Show Guides** / **Hide Guides** (**Cmd/Ctrl+;**) hides the overlay without deleting
+**View ▸ Guides ▸ Show Guides** (**Cmd/Ctrl+;**) hides the overlay without deleting
 anything, and also disables snapping and ruler-drag creation while hidden.
 
 Guides are stored in `.gimpshop` projects and are re-mapped by document geometry changes: image
@@ -337,7 +340,7 @@ positions, and guides that fall outside the new bounds are dropped.
 
 ## The pixel grid
 
-**View ▸ Show Pixel Grid** / **Hide Pixel Grid** (**Cmd/Ctrl+'**) draws a one-pixel lattice over the
+**View ▸ Pixel Grid** (**Cmd/Ctrl+'**) draws a one-pixel lattice over the
 document. It is **off** by default.
 
 The important detail is in the button's own tooltip: *Show pixel grid (Cmd+') - appears at 800%+.*
@@ -359,7 +362,7 @@ This is a way to judge live, non-destructive work against the same document with
 | Route | Notes |
 | --- | --- |
 | **Y** | Toggles the split comparison |
-| **View ▸ Show Before and After** (reads **Hide Before and After** when active) | Menu route. In the command palette, search `compare effects`. |
+| **View ▸ Before and After** | Checkable menu toggle. In the command palette, search `compare effects`. |
 | The split-view button in the canvas zoom bar | Same toggle |
 | Hold **\\** | Momentary full-canvas *Before effects* peek; releasing restores the exact prior view |
 | **Escape** | Leaves the comparison |
@@ -420,7 +423,7 @@ The status bar mirrors the state as **Before 50% · After**, or as **Before effe
 - Releasing the peek also happens automatically if the window loses focus or the tab is hidden, so a
   held `\` cannot get stuck.
 - Escape ordering, when several inspection modes are stacked: **effect Solo** first, then the
-  **Before/After comparison**, then **Zen mode**.
+  **Before/After comparison**, then **Mask View**, then **Zen mode**.
 - Opening or creating a document turns the comparison off and re-centres the split at 50%.
 
 ---
@@ -465,7 +468,7 @@ pointer events, so empty canvas between pins still paints, selects, and drags no
 
 ### Visibility
 
-**View ▸ Show Annotations** / **Hide Annotations** hides every pin without touching the document or
+**View ▸ Annotations** hides every pin without touching the document or
 its history. It is disabled with *Open or create a document before showing annotations* when nothing
 is open. Annotations are shown by default.
 
@@ -503,8 +506,8 @@ operator-only command.
 strip, panels, and status bar, leaving a full-bleed canvas. A hint appears briefly — *Zen mode · F or
 Esc to exit* — and an **Exit zen mode** button sits at the top-right. **F** or **Escape** leaves.
 
-**Panels and the performance HUD.** **View ▸ Hide Panels** collapses the dock; **View ▸ Show
-Performance HUD** adds a frame-timing readout. Both are view toggles.
+**Panels and the performance HUD.** **View ▸ Panels** collapses or restores the dock; **View ▸
+Performance HUD** (Pro menu; Command Palette in Essentials) adds a frame-timing readout. Both are checkable view toggles.
 
 **The renderer error card.** If the rendering engine hits a fatal error, a centred alert explains it
 and offers **Reload**. The render loop halts rather than looping on a broken context.
@@ -515,7 +518,8 @@ and offers **Reload**. The render loop halts rather than looping on a broken con
 
 | State | Persists across a reload? |
 | --- | --- |
-| Rulers, guides visibility, guide snapping, annotations visibility, pixel grid | No — they return to their defaults (rulers/guides/annotations/snapping on, pixel grid off) |
+| Rulers and pixel grid | Yes — saved locally on this device (defaults: rulers on, pixel grid off) |
+| Guides visibility, guide snapping, annotations visibility, Performance HUD, Zen mode | No — they return to their defaults (guides/annotations/snapping on, Performance HUD/Zen off) |
 | Before/After comparison and its split | No — off, split 50% |
 | Zoom and pan | Per open tab, yes; across a reload, no — an image reopened as a flat file is fitted to the window |
 | Panel dock width, collapsed panels, active Essentials panel, workspace choice, theme | Yes |
@@ -544,7 +548,7 @@ line with the current percentage.
 higher. The button tooltip says so: *…- appears at 800%+*.
 
 **"I can't drag a guide out of the ruler."** Ruler-drag creation needs **both** rulers and guides
-visible. If **View ▸ Show Guides** is off, the ruler drag does nothing.
+visible. If **View ▸ Guides ▸ Show Guides** is off, the ruler drag does nothing.
 
 **"I can't grab an existing guide."** Guides accept the pointer only while the **Move** tool is
 active. With any other tool the click goes to the canvas.
@@ -557,7 +561,7 @@ and 90° rotation re-map guides and discard any that no longer fall inside the n
 **"The New Guide dialog won't close."** It refuses and stays open on *Guide position must fall inside
 the canvas.* or *A guide already exists at that position.* Adjust the value or cancel.
 
-**"I placed an annotation and can't see it."** Two causes. Either **View ▸ Show Annotations** is off
+**"I placed an annotation and can't see it."** Two causes. Either **View ▸ Annotations** is off
 — placement still works and still writes to history while pins are hidden — or the note's anchor is
 outside the visible canvas. A pin whose anchor projects outside the viewport is hidden deliberately,
 rather than being parked at the edge as a detached marker. Zoom out or **Fit on Screen** to bring it
@@ -617,6 +621,7 @@ navigation tools. On Windows and Linux, **Cmd** reads as **Ctrl**.
 | Show or hide pixel grid | **Cmd+'** |
 | Compare effects before and after | **Y** |
 | Mask overlay (mask targeted); hold to peek before effects (pixels targeted) | **\\** |
+| Hold to peek without the selected adjustment | **Shift+\\** |
 | Zen mode (distraction-free) | **F** |
 | Zoom tool | **Z** |
 | Hand tool | **H** |

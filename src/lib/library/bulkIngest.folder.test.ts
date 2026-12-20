@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DesktopFolderEntry } from '@/lib/platform/host/desktopBridgeContract';
+import { DESKTOP_MAX_TRANSFER_BYTES, type DesktopFolderEntry } from '@/lib/platform/host/desktopBridgeContract';
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
+import { mergePreSkippedSummary } from '@/ui/projects/projectImportResultModel';
 
 // Decoding is mocked (as in bulkIngest.test.ts) so the folder strategy, read order and stored refs
 // are exercised in node with no canvas or IndexedDB.
@@ -17,7 +18,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { clearPendingDropProjects, DROP_STAGING_PROJECT_ID, dropIngestSources, dropProjectFolderSource, getPendingDropProjectCount, takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { pickFolderAsProject } from '@/ui/hub/pickFolderAsProject';
 import { saveProjectDocumentSnapshotAtIdV1 } from './projectDocuments';
-import { INGEST_SKIP_REASONS, ingestFilesToProject, type IngestDeps } from './bulkIngest';
+import { FOLDER_IMPORT_MAX_TRANSFER_BYTES, INGEST_SKIP_REASONS, ingestFilesToProject, type IngestDeps } from './bulkIngest';
 import type { LibraryDocumentRef, LibraryProject } from './types';
 
 const openImageFileMock = vi.mocked(openImageFile);
@@ -221,6 +222,66 @@ describe('ingestFilesToProject with folder sources', () => {
     ]);
     expect(refs).toHaveLength(1);
     expect(saveSnapshotMock).not.toHaveBeenCalled();
+  });
+
+  it('reports skipped RAW files from a granted folder and ignores .DS_Store', async () => {
+    fakeFolders(
+      { 'one.jpg': pngBytes(1), 'two.jpg': pngBytes(2) },
+      [
+        { path: 'raw.cr2', kind: 'file', size: 12_000, modified: 1 },
+        { path: '.DS_Store', kind: 'file', size: 512, modified: 1 },
+      ],
+    );
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    const request = takeDropProjectRequest();
+    expect(request).not.toBeNull();
+    if (!request) return;
+    expect(request.files.map((file) => file.name)).toEqual(['one.jpg', 'two.jpg']);
+    expect(request.preSkipped).toEqual([{ name: 'raw.cr2', reason: INGEST_SKIP_REASONS.rawConvert }]);
+
+    const { deps: ingestDeps } = stagingDeps();
+    const summary = mergePreSkippedSummary(
+      await ingestFilesToProject(dropIngestSources(request), DROP_STAGING_PROJECT_ID, ingestDeps),
+      request.preSkipped ?? [],
+    );
+    expect(summary).toMatchObject({
+      added: 2,
+      total: 3,
+      stopped: false,
+      skipped: [{ name: 'raw.cr2', reason: INGEST_SKIP_REASONS.rawConvert }],
+    });
+  });
+
+  it('skips a desktop folder file above 512 MB without calling folders.read, and classifies too-large errors plainly', async () => {
+    expect(FOLDER_IMPORT_MAX_TRANSFER_BYTES).toBe(DESKTOP_MAX_TRANSFER_BYTES);
+    const shell = fakeFolders(
+      {},
+      [{ path: 'huge.tif', kind: 'file', size: DESKTOP_MAX_TRANSFER_BYTES + 1, modified: 1 }],
+    );
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    const request = takeDropProjectRequest();
+    expect(request?.sizes).toEqual([DESKTOP_MAX_TRANSFER_BYTES + 1]);
+
+    const { deps: ingestDeps } = stagingDeps();
+    const prechecked = await ingestFilesToProject(dropIngestSources(request!), DROP_STAGING_PROJECT_ID, ingestDeps);
+    expect(shell.counts.read).toBe(0);
+    expect(prechecked.skipped).toEqual([{ name: 'huge.tif', reason: INGEST_SKIP_REASONS.exceedsImportLimit }]);
+
+    // Even without known entry size, a shell `too-large` refusal classifies as above the 512 MB limit.
+    const folders = {
+      read: vi.fn(async () => ({ ok: false as const, code: 'too-large' as const })),
+      grants: vi.fn(async () => ({ ok: true as const, value: [{ id: GRANT, name: 'Shelf shots' }] })),
+    } as unknown as PlatformFoldersSection;
+    installPlatformHost({ ...webPlatformHost, folders });
+    const refused = await ingestFilesToProject(
+      [{ file: new File([], 'huge.tif'), folder: { grantId: GRANT, path: 'huge.tif' } }],
+      'p1',
+      ingestDeps,
+    );
+    expect(folders.read).toHaveBeenCalledTimes(1);
+    expect(refused.skipped).toEqual([{ name: 'huge.tif', reason: INGEST_SKIP_REASONS.exceedsImportLimit }]);
   });
 
   it('on the web (no folders section) a handle drop maps to handle sources as before', () => {

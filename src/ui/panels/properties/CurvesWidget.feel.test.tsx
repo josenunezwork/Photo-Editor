@@ -291,6 +291,21 @@ describe('flat curve layout (E2-2)', () => {
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(toggle.className).not.toContain('w-full');
   });
+
+  it('gives the input histogram role="img" and links curve points to help via aria-describedby', () => {
+    const h = fixture();
+    const histogramGroup = h.graph.querySelector(`[aria-label="${CURVE_EDIT_COPY.inputHistogram}"]`);
+    expect(histogramGroup).not.toBeNull();
+    expect(histogramGroup?.getAttribute('role')).toBe('img');
+
+    const point = screen.getByLabelText(/Curve point 1,/);
+    expect(point.hasAttribute('aria-description')).toBe(false);
+    const helpId = point.getAttribute('aria-describedby');
+    expect(helpId).toBeTruthy();
+    const helpNode = document.getElementById(helpId!);
+    expect(helpNode?.className).toContain('sr-only');
+    expect(helpNode?.textContent).toBe(CURVE_EDIT_COPY.pointHelp);
+  });
 });
 
 describe('photo tone sampling', () => {

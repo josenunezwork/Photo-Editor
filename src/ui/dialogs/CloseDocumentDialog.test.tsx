@@ -51,7 +51,7 @@ describe('CloseDocumentDialog', () => {
     expect(actions.map((action) => action.textContent)).toEqual(['Close Without Saving', 'Cancel', 'Save and Close']);
     // Save is the primary; the destructive close is a quiet danger link on the far left, not a fill.
     expect(actions[2].className).toContain('bg-action');
-    expect(actions[0].className).toContain('text-danger');
+    expect(actions[0].className).toContain('text-ai-error-raised');
     expect(actions[0].className).toContain('mr-auto');
     expect(actions[0].className).not.toContain('bg-danger-action');
     expect(actions[0].className).not.toContain('border');

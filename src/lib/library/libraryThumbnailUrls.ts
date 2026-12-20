@@ -14,24 +14,58 @@ import { readLibraryThumbnailRecords } from './libraryDb';
 
 /** Comfortably more than a full-screen grid of small tiles, and a few megabytes of thumbnails at most. */
 export const MAX_LIBRARY_THUMBNAIL_URLS = 400;
+export const LIBRARY_THUMBNAIL_HIDDEN_TRIM_MS = 15_000;
 
 const urls = new Map<string, string>();
 const holds = new Map<string, number>();
 const inflight = new Map<string, Promise<string | null>>();
 let batch: Map<string, (url: string | null) => void> | null = null;
+let hiddenTrimTimer: ReturnType<typeof setTimeout> | null = null;
+let trimmedWhileHidden = false;
+let visibilityAttached = false;
 
 function revoke(url: string): void {
   if (url.startsWith('blob:') && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
 }
 
-function evict(): void {
-  if (urls.size <= MAX_LIBRARY_THUMBNAIL_URLS) return;
+function cancelHiddenTrim(): void {
+  if (hiddenTrimTimer !== null) {
+    clearTimeout(hiddenTrimTimer);
+    hiddenTrimTimer = null;
+  }
+}
+
+function evict(limit = trimmedWhileHidden ? 0 : MAX_LIBRARY_THUMBNAIL_URLS): void {
+  if (urls.size <= limit) return;
   for (const [reference, url] of urls) {
-    if (urls.size <= MAX_LIBRARY_THUMBNAIL_URLS) return;
+    if (urls.size <= limit) return;
     if (holds.has(reference)) continue;
     urls.delete(reference);
     revoke(url);
   }
+}
+
+function onVisibilityChange(): void {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    if (hiddenTrimTimer === null && !trimmedWhileHidden && urls.size > 0) {
+      hiddenTrimTimer = setTimeout(() => {
+        hiddenTrimTimer = null;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          trimmedWhileHidden = true;
+          evict(0);
+        }
+      }, LIBRARY_THUMBNAIL_HIDDEN_TRIM_MS);
+    }
+    return;
+  }
+  cancelHiddenTrim();
+  trimmedWhileHidden = false;
+}
+
+function ensureVisibilityListener(): void {
+  if (visibilityAttached || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+  visibilityAttached = true;
+  document.addEventListener('visibilitychange', onVisibilityChange);
 }
 
 async function flush(requests: Map<string, (url: string | null) => void>): Promise<void> {
@@ -49,11 +83,13 @@ async function flush(requests: Map<string, (url: string | null) => void>): Promi
         ? URL.createObjectURL(new Blob([record.bytes], { type: storedThumbnailMimeType(record) }))
         : storedThumbnailDataUrl(record);
       urls.set(reference, url);
+      ensureVisibilityListener();
     }
     inflight.delete(reference);
     settle(url);
   }
   evict();
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') onVisibilityChange();
 }
 
 /** The URL already loaded for `reference`, without reading storage. */
@@ -102,6 +138,12 @@ export function holdLibraryThumbnailUrl(reference: string): () => void {
   };
 }
 
+/** Evicts and revokes all unheld thumbnail object URLs while keeping currently mounted holds alive. */
+export function trimUnheldLibraryThumbnailUrls(): void {
+  cancelHiddenTrim();
+  evict(0);
+}
+
 /** Test seam: how many URLs are alive now. */
 export function libraryThumbnailUrlCount(): number {
   return urls.size;
@@ -109,6 +151,12 @@ export function libraryThumbnailUrlCount(): number {
 
 /** Test seam: revoke every URL and forget every request. */
 export function resetLibraryThumbnailUrlsForTests(): void {
+  cancelHiddenTrim();
+  if (visibilityAttached && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+  }
+  visibilityAttached = false;
+  trimmedWhileHidden = false;
   for (const url of urls.values()) revoke(url);
   urls.clear();
   holds.clear();

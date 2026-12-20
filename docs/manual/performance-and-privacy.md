@@ -79,8 +79,8 @@ Committing a stroke bumps the document revision, so there is one full recomposit
 
 ## The Performance HUD
 
-**View ▸ Show Performance HUD** opens an opt-in overlay in the top-left of the canvas. The menu
-item toggles to **Hide Performance HUD** while it is open. There is no keyboard shortcut for it.
+**View ▸ Performance HUD** (Pro menu; Command Palette in Essentials) is a checkable toggle that
+opens an opt-in overlay in the top-left of the canvas. There is no keyboard shortcut for it.
 
 From the command palette (`Cmd/Ctrl+K`), the starter chip **Benchmark** runs the query
 `benchmark`; the HUD command also answers searches for `fps`, `performance`, `frame timing`,
@@ -142,7 +142,7 @@ measured in Chrome on a recent MacBook. That is one machine. Run it on yours.
 - **Pro status bar** shows `Mem` with the estimated document memory, but only on very wide windows
   (1760 px and up). Its tooltip reads "Approximate document memory … including layer pixels,
   masks, selections, and undo history".
-- **View ▸ Copy Workspace Summary** includes a `Performance HUD:` line with its visibility.
+- **Window ▸ Copy Workspace Summary** (Pro menu; Command Palette in Essentials) includes a `Performance HUD:` line with its visibility.
 - **Reset Workspace** turns the HUD off again, along with restoring the rest of the layout state.
 
 ---
@@ -329,9 +329,10 @@ plainly:
 > undo history or full float precision.
 
 On load, eligible checkpoints are announced by a one-line Hub notice ("Unsaved work from an earlier
-session: …") with **Restore** and **Dismiss**, never by a dialog over the app; **Restore** opens
+session: …") with **Restore** and **Dismiss** (and **Review…** on a single-copy notice), never by a dialog over the app; **Restore** opens
 **Review Recovery Checkpoints** (a single checkpoint restores directly) and **Dismiss** keeps every
-checkpoint. You can open the review from **Open Documents** or the Hub while documents are open. **Restore**
+checkpoint. You can open the review from **File ▸ Review Recovery Checkpoints…** (in the editor and
+Hub, or in Search Commands), **Open Documents**, or the Hub while documents are open. **Restore**
 attempts the checked rows, or every offered row when none is checked (its label names the scope,
 such as **Restore 1 Checkpoint** or **Restore All 3**). **Delete…** reviews the checked rows, or every
 offered row when none is checked, and requires **Delete Reviewed Checkpoints**. With a single offered
@@ -553,14 +554,16 @@ Ask's **On This Device** route uses no provider. In the separate `agentic` artif
 ### The diagnostic log
 
 Uncaught errors, unhandled promise rejections, error-boundary catches, error-tone notifications, and
-failed module preloads are captured into an in-memory ring buffer of the **50** most recent entries. Its privacy contract is explicit: an entry
-stores only a message, an optional stack, a timestamp, the page URL, and the build identity. It
-must never contain document pixels, layer contents, or the paths of files you opened.
+failed module preloads are captured into an in-memory ring buffer of the **50** most recent entries. Its privacy contract is explicit: each entry
+stores only a closed diagnostic kind, code, and summary, a timestamp, the page's HTTP(S) scheme
+(never a hostname, path, or query string), a recognised error family when present (such as
+`TypeError`), and the build identity. Free-form messages and stacks are discarded before an entry is
+retained, and it must never contain document pixels, layer contents, or the paths of files you opened.
 
 Nothing is sent anywhere. The buffer only feeds the **Export diagnostics** button in the
-notification centre (the bell above the zoom bar), which downloads `gimpshop-diagnostics.json`
-locally. The envelope adds your user-agent string, so review the file before attaching it to
-anything public.
+notification centre (the bell above the zoom bar), which copies the JSON to the clipboard or falls
+back to downloading `gimpshop-diagnostics.json` locally. The envelope adds only a recognised browser
+family and major version when available, rather than the raw user-agent string.
 
 ---
 
@@ -671,7 +674,7 @@ Library snapshot." It never does this silently.
 
 | Task | Where |
 | --- | --- |
-| Show/hide the performance overlay | **View ▸ Show Performance HUD** (no shortcut) |
+| Show/hide the performance overlay | **View ▸ Performance HUD** (Pro menu; Command Palette in Essentials; no shortcut) |
 | Find it from the palette | `Cmd/Ctrl+K` → **Benchmark** chip, or type `fps`, `frame timing`, `profiler` |
 | Measure true composite throughput | HUD ▸ **Run benchmark (60×)** |
 | Copy a benchmark for a report | The copy icon beside the result |

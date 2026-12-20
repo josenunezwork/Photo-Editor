@@ -173,7 +173,7 @@ function announcedRaw(): string {
 }
 
 function dropGuide(layerName: string): HTMLElement | null {
-  return row(layerName).querySelector('span.absolute.bg-accent');
+  return row(layerName).querySelector('span[data-layer-drop-indicator]');
 }
 
 function selectedIds(): Set<string> {
@@ -2089,9 +2089,14 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
       toJSON: () => ({}),
     });
 
-    firePositionedDragEvent(groupRow, 'dragover', transfer, 100, 50);
-    await waitFor(() => expect(dropGuide('Retouch Group')?.className).toContain('top-1/2'));
-    firePositionedDragEvent(groupRow, 'drop', transfer, 100, 50);
+    firePositionedDragEvent(groupRow, 'dragover', transfer, 20, 50);
+    await waitFor(() => {
+      const guide = dropGuide('Retouch Group');
+      expect(guide?.getAttribute('data-layer-drop-indicator')).toBe('inside');
+      expect(guide?.className).toContain('ring-accent');
+      expect(guide?.className).not.toContain('top-1/2');
+    });
+    firePositionedDragEvent(groupRow, 'drop', transfer, 20, 50);
 
     expect(layerById(base.id).parentId).toBe(group.id);
     expect(layerById(group.id).collapsed).toBe(false);
@@ -2123,7 +2128,11 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     });
 
     firePositionedDragEvent(groupRow, 'dragover', transfer, 100, 50);
-    await waitFor(() => expect(dropGuide('Retouch Group')?.className).toContain('top-1/2'));
+    await waitFor(() => {
+      const guide = dropGuide('Retouch Group');
+      expect(guide?.getAttribute('data-layer-drop-indicator')).toBe('inside');
+      expect(guide?.className).toContain('ring-accent');
+    });
     firePositionedDragEvent(groupRow, 'drop', transfer, 100, 50);
 
     expect(layerById(base.id).parentId).toBe(group.id);
@@ -2423,5 +2432,41 @@ describe('LayersPanel calm by default (UX10)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Move Layer' }));
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
+  });
+
+  it('opens the Delete confirmation dialog on Delete or Backspace for single and multi-selected rows, without firing during rename', async () => {
+    const { base, hero } = installStandardDocument();
+    renderPanel();
+
+    const heroRow = row('Hero Glow');
+    heroRow.focus();
+    fireEvent.keyDown(heroRow, { key: 'Backspace' });
+    const singleDialog = await screen.findByRole('alertdialog', { name: 'Delete Layer' });
+    expect(singleDialog.textContent).toContain('Hero Glow');
+    fireEvent.click(within(singleDialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    act(() => useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id));
+    heroRow.focus();
+    fireEvent.keyDown(heroRow, { key: 'Delete' });
+    const multiDialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
+    expect(multiDialog.textContent).toContain('2 selected layers');
+    fireEvent.click(within(multiDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    // Pressing Backspace while focused on the layer name button also opens Delete confirmation.
+    const heroNameButton = within(heroRow).getByRole('button', { name: 'Hero Glow' });
+    heroNameButton.focus();
+    fireEvent.keyDown(heroNameButton, { key: 'Backspace' });
+    const nameDialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
+    fireEvent.click(within(nameDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    // While renaming, Backspace and Delete edit the text input instead of opening Delete confirmation.
+    fireEvent.keyDown(heroRow, { key: 'F2' });
+    const renameInput = within(heroRow).getByRole('textbox', { name: 'Rename Hero Glow' });
+    fireEvent.keyDown(renameInput, { key: 'Backspace' });
+    fireEvent.keyDown(renameInput, { key: 'Delete' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });

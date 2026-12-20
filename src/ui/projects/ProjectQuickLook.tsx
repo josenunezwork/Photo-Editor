@@ -1,8 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { earlierVersionCount } from './projectPhotoCardMeta';
@@ -10,7 +11,11 @@ import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 import { ICON_GHOST } from './projectButtonStyles';
 
 // The shared keyboard sheet is only fetched when someone presses "?" here.
-const ShortcutsDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/ShortcutsDialog')).ShortcutsDialog }));
+const ShortcutsDialog = retryableSurface(
+  async () => ({ default: (await import('@/ui/dialogs/ShortcutsDialog')).ShortcutsDialog }),
+  'Keyboard Shortcuts',
+  'dialog',
+);
 
 export interface ProjectQuickLookProps {
   readonly photo: LibraryDocumentRef;

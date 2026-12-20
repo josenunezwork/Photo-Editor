@@ -9,11 +9,11 @@ import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 
 const copy = PROJECT_BATCH_EXPORT_COPY.departure;
 
-function Page({ running, delivery, onStop, onLeave }: { running: boolean; delivery?: ProjectExportDeliveryKind; onStop: () => void; onLeave: () => void }) {
+function Page({ running, delivery, onStop, onLeave, onCancel }: { running: boolean; delivery?: ProjectExportDeliveryKind; onStop: () => void; onLeave: () => void; onCancel?: () => void }) {
   const [stopped, setStopped] = useState(false);
   return (
     <div>
-      <button onClick={() => guardExportDeparture(onLeave)} type="button">All projects</button>
+      <button onClick={() => guardExportDeparture(onLeave, onCancel)} type="button">All projects</button>
       <span data-testid="state">{stopped ? 'stopped' : 'ok'}</span>
       <ExportDepartureConfirm delivery={delivery} onStop={() => { setStopped(true); onStop(); }} running={running} />
     </div>
@@ -44,23 +44,27 @@ describe('ExportDepartureConfirm', () => {
     expect(onStop).not.toHaveBeenCalled();
   });
 
-  it('Keep Exporting closes the question, stops nothing and does not leave', async () => {
+  it('Keep Exporting closes the question, stops nothing, does not leave, and notifies onCancel', async () => {
     const onLeave = vi.fn();
     const onStop = vi.fn();
-    render(<Page onLeave={onLeave} onStop={onStop} running />);
+    const onCancel = vi.fn();
+    render(<Page onCancel={onCancel} onLeave={onLeave} onStop={onStop} running />);
     fireEvent.click(screen.getByText('All projects'));
     fireEvent.click(await screen.findByRole('button', { name: copy.keep }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(onStop).not.toHaveBeenCalled();
     expect(onLeave).not.toHaveBeenCalled();
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it('Stop and Leave cancels once, then leaves once', async () => {
+  it('Stop and Leave cancels once, leaves once, and does not notify onCancel', async () => {
     const order: string[] = [];
-    render(<Page onLeave={() => order.push('leave')} onStop={() => order.push('stop')} running />);
+    const onCancel = vi.fn();
+    render(<Page onCancel={onCancel} onLeave={() => order.push('leave')} onStop={() => order.push('stop')} running />);
     fireEvent.click(screen.getByText('All projects'));
     fireEvent.click(await screen.findByRole('button', { name: copy.stop }));
     expect(order).toEqual(['stop', 'leave']);
+    expect(onCancel).not.toHaveBeenCalled();
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -112,5 +116,25 @@ describe('ExportDepartureConfirm', () => {
     const withdrawn = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(withdrawn);
     expect(withdrawn.defaultPrevented).toBe(true);
+  });
+
+  it('disarms beforeunload on unmount while running and re-arms cleanly across running cycles', () => {
+    const fireBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    const view = render(<Page delivery="folder" onLeave={vi.fn()} onStop={vi.fn()} running />);
+    expect(fireBeforeUnload()).toBe(true);
+
+    view.rerender(<Page delivery="folder" onLeave={vi.fn()} onStop={vi.fn()} running={false} />);
+    expect(fireBeforeUnload()).toBe(false);
+
+    view.rerender(<Page delivery="folder" onLeave={vi.fn()} onStop={vi.fn()} running />);
+    expect(fireBeforeUnload()).toBe(true);
+
+    view.unmount();
+    expect(fireBeforeUnload()).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import {
   parseImageDisplayDimensionsFromPrefix,
@@ -180,5 +180,153 @@ describe('fastHeaderProbe', () => {
   it('returns null on truncated or unrecognized payloads so callers fall back to DOM decode', async () => {
     expect(await probeImageDimensionsFast(new Blob(['x'], { type: 'image/png' }))).toBeNull();
     expect(parseImageDisplayDimensionsFromPrefix(new Uint8Array([0xff, 0xd8, 0xff, 0xda]))).toBeNull();
+  });
+
+  describe('Classic TIFF and BigTIFF', () => {
+    function buildClassicTiff(options: {
+      width: number;
+      height: number;
+      orientation?: number;
+      littleEndian: boolean;
+      widthType?: 3 | 4;
+      trailingPaddingBytes?: number;
+    }): Uint8Array<ArrayBuffer> {
+      const { width, height, orientation, littleEndian, widthType = 4, trailingPaddingBytes = 0 } = options;
+      const entries: Array<{ tag: number; type: number; value: number }> = [
+        { tag: 0x0100, type: widthType, value: width },
+        { tag: 0x0101, type: widthType, value: height },
+      ];
+      if (orientation !== undefined) entries.push({ tag: 0x0112, type: 3, value: orientation });
+      const ifdOffset = 8 + trailingPaddingBytes;
+      const total = ifdOffset + 2 + entries.length * 12 + 4;
+      const bytes = new Uint8Array(total);
+      const view = new DataView(bytes.buffer);
+      bytes[0] = littleEndian ? 0x49 : 0x4d;
+      bytes[1] = littleEndian ? 0x49 : 0x4d;
+      view.setUint16(2, 42, littleEndian);
+      view.setUint32(4, ifdOffset, littleEndian);
+      view.setUint16(ifdOffset, entries.length, littleEndian);
+      entries.forEach((entry, index) => {
+        const at = ifdOffset + 2 + index * 12;
+        view.setUint16(at, entry.tag, littleEndian);
+        view.setUint16(at + 2, entry.type, littleEndian);
+        view.setUint32(at + 4, 1, littleEndian);
+        if (entry.type === 3) view.setUint16(at + 8, entry.value, littleEndian);
+        else view.setUint32(at + 8, entry.value, littleEndian);
+      });
+      return bytes;
+    }
+
+    function buildBigTiff(options: {
+      width: number;
+      height: number;
+      orientation?: number;
+      littleEndian: boolean;
+      dimensionType?: 3 | 4 | 16;
+      trailingPaddingBytes?: number;
+    }): Uint8Array<ArrayBuffer> {
+      const { width, height, orientation, littleEndian, dimensionType = 16, trailingPaddingBytes = 0 } = options;
+      const entries: Array<{ tag: number; type: number; value: number }> = [
+        { tag: 0x0100, type: dimensionType, value: width },
+        { tag: 0x0101, type: dimensionType, value: height },
+      ];
+      if (orientation !== undefined) entries.push({ tag: 0x0112, type: 3, value: orientation });
+      const ifdOffset = 16 + trailingPaddingBytes;
+      const total = ifdOffset + 8 + entries.length * 20 + 8;
+      const bytes = new Uint8Array(total);
+      const view = new DataView(bytes.buffer);
+      bytes[0] = littleEndian ? 0x49 : 0x4d;
+      bytes[1] = littleEndian ? 0x49 : 0x4d;
+      view.setUint16(2, 43, littleEndian);
+      view.setUint16(4, 8, littleEndian);
+      view.setUint16(6, 0, littleEndian);
+      view.setBigUint64(8, BigInt(ifdOffset), littleEndian);
+      view.setBigUint64(ifdOffset, BigInt(entries.length), littleEndian);
+      entries.forEach((entry, index) => {
+        const at = ifdOffset + 8 + index * 20;
+        view.setUint16(at, entry.tag, littleEndian);
+        view.setUint16(at + 2, entry.type, littleEndian);
+        view.setBigUint64(at + 4, 1n, littleEndian);
+        if (entry.type === 3) view.setUint16(at + 12, entry.value, littleEndian);
+        else if (entry.type === 4) view.setUint32(at + 12, entry.value, littleEndian);
+        else view.setBigUint64(at + 12, BigInt(entry.value), littleEndian);
+      });
+      return bytes;
+    }
+
+    it.each([true, false])('parses Classic TIFF (littleEndian: %s) including SHORT/LONG tags and rotated EXIF orientations 5..8', littleEndian => {
+      expect(parseImageDisplayDimensionsFromPrefix(buildClassicTiff({ width: 6000, height: 4000, littleEndian, widthType: 3 }))).toEqual({
+        width: 6000,
+        height: 4000,
+      });
+      for (const orientation of [5, 6, 7, 8]) {
+        expect(parseImageDisplayDimensionsFromPrefix(buildClassicTiff({ width: 6000, height: 4000, orientation, littleEndian, widthType: 4 }))).toEqual({
+          width: 4000,
+          height: 6000,
+        });
+      }
+      expect(parseImageDisplayDimensionsFromPrefix(buildClassicTiff({ width: 6000, height: 4000, orientation: 3, littleEndian }))).toEqual({
+        width: 6000,
+        height: 4000,
+      });
+    });
+
+    it('reads a trailing Classic TIFF IFD at EOF past 512 KiB via bounded slices without reading the full file', async () => {
+      const bytes = buildClassicTiff({
+        width: 6000,
+        height: 4000,
+        orientation: 6,
+        littleEndian: true,
+        trailingPaddingBytes: 600 * 1024,
+      });
+      // Prefix-only sync call returns null when the IFD lies past the prefix.
+      expect(parseImageDisplayDimensionsFromPrefix(bytes.subarray(0, 64 * 1024), bytes.byteLength)).toBeNull();
+
+      const blob = new Blob([bytes], { type: 'image/tiff' });
+      const arrayBufferSpy = vi.spyOn(blob, 'arrayBuffer');
+      let slicedBytes = 0;
+      const originalSlice = blob.slice.bind(blob);
+      vi.spyOn(blob, 'slice').mockImplementation((start?: number, end?: number, contentType?: string) => {
+        const sub = originalSlice(start, end, contentType);
+        slicedBytes += sub.size;
+        return sub;
+      });
+
+      expect(await probeImageDimensionsFast(blob)).toEqual({ width: 4000, height: 6000 });
+      expect(arrayBufferSpy).not.toHaveBeenCalled();
+      expect(slicedBytes).toBeLessThanOrEqual(512 * 1024);
+      expect(await probeImageMetadataDimensionsFast(blob)).toEqual({ width: 4000, height: 6000 });
+    });
+
+    it.each([true, false])('parses BigTIFF (littleEndian: %s) with LONG8 tags, EXIF rotation, and trailing IFD at EOF', async littleEndian => {
+      const inline = buildBigTiff({ width: 8000, height: 6000, orientation: 8, littleEndian, dimensionType: 16 });
+      expect(parseImageDisplayDimensionsFromPrefix(inline)).toEqual({ width: 6000, height: 8000 });
+
+      const trailing = buildBigTiff({
+        width: 8000,
+        height: 6000,
+        orientation: 6,
+        littleEndian,
+        dimensionType: 4,
+        trailingPaddingBytes: 600 * 1024,
+      });
+      const blob = new Blob([trailing], { type: 'image/tiff' });
+      const arrayBufferSpy = vi.spyOn(blob, 'arrayBuffer');
+      expect(await probeImageDimensionsFast(blob)).toEqual({ width: 6000, height: 8000 });
+      expect(arrayBufferSpy).not.toHaveBeenCalled();
+    });
+
+    it('returns null on malformed Classic TIFF and BigTIFF headers so callers fall back safely', async () => {
+      const badBigTiffOffsetSize = buildBigTiff({ width: 100, height: 100, littleEndian: true });
+      new DataView(badBigTiffOffsetSize.buffer).setUint16(4, 4, true);
+      expect(parseImageDisplayDimensionsFromPrefix(badBigTiffOffsetSize)).toBeNull();
+
+      const zeroEntries = buildClassicTiff({ width: 100, height: 100, littleEndian: true });
+      new DataView(zeroEntries.buffer).setUint16(8, 0, true);
+      expect(parseImageDisplayDimensionsFromPrefix(zeroEntries)).toBeNull();
+
+      const truncatedIfd = buildClassicTiff({ width: 100, height: 100, littleEndian: false }).subarray(0, 14);
+      expect(parseImageDisplayDimensionsFromPrefix(truncatedIfd)).toBeNull();
+    });
   });
 });

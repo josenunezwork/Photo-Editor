@@ -74,13 +74,13 @@ export function documentSourceBadge(ref: LibraryDocumentRef): string {
 
 /**
  * Whether a document tile renders a source badge at all (IMP10 D2). Only the two
- * notable provenances earn one — a linked-file handle ("File") and a remote
- * placeholder ("On another device"); the common snapshot tile shows none, so the
- * badge reads as a signal rather than universal chrome. Pairs with
- * {@link documentSourceBadge}, which still supplies the label when shown.
+ * notable provenances earn one — a linked file (browser handle or desktop folder,
+ * "File") and a remote placeholder ("On another device"); the common snapshot
+ * tile shows none, so the badge reads as a signal rather than universal chrome.
+ * Pairs with {@link documentSourceBadge}, which still supplies the label when shown.
  */
 export function shouldShowSourceBadge(ref: LibraryDocumentRef): boolean {
-  return ref.source.kind === 'handle' || ref.source.kind === 'placeholder';
+  return ref.source.kind === 'handle' || ref.source.kind === 'folder' || ref.source.kind === 'placeholder';
 }
 
 /**

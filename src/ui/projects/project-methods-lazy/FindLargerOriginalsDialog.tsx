@@ -12,6 +12,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
+import { escapeNeedCheckCsvCell } from './projectMethodNeedCheckModel';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 export interface LargerOriginalFileItem {
@@ -30,13 +31,9 @@ export interface FindLargerOriginalsDialogProps {
   readonly onClose: () => void;
 }
 
-function escapeCsvCell(value: string): string {
-  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
-}
-
 export function formatLargerOriginalsCsv(files: readonly LargerOriginalFileItem[]): string {
-  const header = 'filename,width,height';
-  const rows = files.map(file => `${escapeCsvCell(file.title)},${file.width},${file.height}`);
+  const header = ['filename', 'width', 'height'].map(escapeNeedCheckCsvCell).join(',');
+  const rows = files.map(file => `${escapeNeedCheckCsvCell(file.title)},${file.width},${file.height}`);
   return `${[header, ...rows].join('\n')}\n`;
 }
 

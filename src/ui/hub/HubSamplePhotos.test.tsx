@@ -7,8 +7,11 @@ import { clearHubOpenTransitionFrame, getHubOpenTransitionFrame, registerEditorE
 import { HubSamplePhotos } from './HubSamplePhotos';
 import { START_SECTION_COPY } from './startSectionCopy';
 
-const { openFileByMode, showToast } = vi.hoisted(() => ({ openFileByMode: vi.fn(), showToast: vi.fn() }));
+const { openFileByMode, showToast, warmImageOpen, releaseWarmedImageOpen } = vi.hoisted(() => ({
+  openFileByMode: vi.fn(), showToast: vi.fn(), warmImageOpen: vi.fn(), releaseWarmedImageOpen: vi.fn(),
+}));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => ({ openFileByMode, showToast }) }));
+vi.mock('@/lib/image/open', () => ({ warmImageOpen, releaseWarmedImageOpen }));
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => { clearHubOpenTransitionFrame(); cleanup(); vi.unstubAllGlobals(); });
 
@@ -81,5 +84,21 @@ describe('local sample entry', () => {
     } finally {
       unregister();
     }
+  });
+
+  it('releases unconsumed warmed sample bitmaps on unmount while keeping an opened sample intact', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['sample'], { type: 'image/jpeg' }) }));
+    openFileByMode.mockResolvedValue({ opened: true });
+    const user = userEvent.setup();
+    const { unmount } = render(<HubSamplePhotos />);
+    const citrus = screen.getByRole('button', { name: START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleCitrus) });
+    const hills = screen.getByRole('button', { name: START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleLandscape) });
+    await user.hover(citrus);
+    await user.hover(hills);
+    await waitFor(() => expect(warmImageOpen).toHaveBeenCalledTimes(2));
+    await user.click(citrus);
+    await waitFor(() => expect(openFileByMode).toHaveBeenCalledOnce());
+    unmount();
+    await waitFor(() => expect(releaseWarmedImageOpen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'Evening hills.jpg' })));
   });
 });

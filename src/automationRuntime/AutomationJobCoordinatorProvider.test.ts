@@ -23,6 +23,7 @@ import {
 import { canAutoResumeProjectMethod, runtimeWhenExecutionAvailable } from './AutomationJobCoordinatorProvider';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { createRunPresence, DESKTOP_QUIT_ANSWERED_EVENT, DESKTOP_QUIT_WITHDRAWN_EVENT, runningHereProgress, runProgressTitle } from './AutomationJobCoordinatorProvider';
+import { hasActiveAutomationJobInTab } from './automationJobCoordinatorStore';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 
 function project(documents: LibraryProject['documents']): Pick<LibraryProject, 'documents'> {
@@ -734,12 +735,14 @@ describe('createRunPresence', () => {
     h.presence.update(null);
     expect(h.wakeLock.acquire).not.toHaveBeenCalled();
     expect(h.listeners.size).toBe(0);
+    expect(hasActiveAutomationJobInTab()).toBe(false);
     expect(h.unload().preventDefault).not.toHaveBeenCalled();
 
     h.presence.update(0);
     h.presence.update(37);
     expect(h.wakeLock.acquire).toHaveBeenCalledTimes(1);
     expect(h.listeners.size).toBe(1);
+    expect(hasActiveAutomationJobInTab()).toBe(true);
     expect(h.page.title).toBe('37% · Photo.jpg — GIMPshop Web');
     const warned = h.unload();
     expect(warned.preventDefault).toHaveBeenCalled();
@@ -749,6 +752,7 @@ describe('createRunPresence', () => {
     h.presence.update(null);
     expect(h.wakeLock.release).toHaveBeenCalledTimes(1);
     expect(h.listeners.size).toBe(0);
+    expect(hasActiveAutomationJobInTab()).toBe(false);
     expect(h.disconnect).toHaveBeenCalledTimes(1);
     expect(h.page.title).toBe('Photo.jpg — GIMPshop Web');
   });
@@ -772,9 +776,11 @@ describe('createRunPresence', () => {
     expect(h.page.title).toBe('Photo.jpg — GIMPshop Web');
     expect(h.wakeLock.acquire).toHaveBeenCalledTimes(1);
     expect(h.listeners.size).toBe(1);
+    expect(hasActiveAutomationJobInTab()).toBe(true);
     h.presence.dispose();
     expect(h.wakeLock.release).toHaveBeenCalledTimes(1);
     expect(h.listeners.size).toBe(0);
+    expect(hasActiveAutomationJobInTab()).toBe(false);
     h.presence.dispose();
     expect(h.wakeLock.release).toHaveBeenCalledTimes(1);
   });

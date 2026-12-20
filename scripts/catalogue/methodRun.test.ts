@@ -1431,7 +1431,7 @@ it('validates a saved mark file and a save path in a CLI dry run without writing
   const look = join(fixture.root, 'shop.look.json');
   await writeFile(look, JSON.stringify(fixture.method));
   const cli = (args: readonly string[]) => promisify(execFile)(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts',
-    'run', '--method', look, ...args], { env: { PATH: process.env.PATH, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' }, timeout: 30_000 });
+    'run', '--method', look, ...args], { env: { PATH: process.env.PATH, HOME: process.env.HOME, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' }, timeout: 30_000 });
   const plan = await cli(['--in', fixture.folders.sku, '--out', join(fixture.root, 'plan-sku'), '--dry-run', '--brand-marks', fixture.marks]);
   expect(JSON.parse(plan.stdout)).toMatchObject({ type: 'dry-run', count: 1, planned: 1, providerRequests: 0 });
   const save = join(fixture.root, 'next-marks.json');
@@ -1912,7 +1912,7 @@ it('reports own-size writes through the worker, journal, completed run and CLI',
     '--in', fixture.input, '--out', join(fixture.root, 'cli-output'), '--brand-marks', 'off', '--parameters', '{"margin":0.075}', '--json'];
   let stdout = '', stderr = '';
   try {
-    await promisify(execFile)(process.execPath, command, { env: { PATH: process.env.PATH }, timeout: 20_000 });
+    await promisify(execFile)(process.execPath, command, { env: { PATH: process.env.PATH, HOME: process.env.HOME }, timeout: 20_000 });
     throw new Error('A held photo must exit with status 2.');
   } catch (error) {
     ({ stdout, stderr } = error as { stdout: string; stderr: string });
@@ -1941,4 +1941,41 @@ it('resumes and opens a legacy receipt without an own-size count', async () => {
   expect(await runMethodFiles({ ...fixture, execute, resume: true })).toMatchObject({ rows: first.rows, keptOwnSize: 0 });
   expect(execute).not.toHaveBeenCalled();
   expect(await readFile(receiptPath, 'utf8')).toBe(legacy);
+});
+
+it('fails fast on static --resume mismatches naming the changed field without spawning workers or running set scans', async () => {
+  const fixture = await setup();
+  const secondBytes = await readFile(join(fixture.input, 'product.png'));
+  await writeFile(join(fixture.input, 'second.png'), secondBytes);
+  const otherInput = join(fixture.root, 'other-in');
+  await mkdir(otherInput);
+  await writeFile(join(otherInput, 'different.png'), secondBytes);
+  vi.stubEnv('GIMPSHOP_ENGINE_SETTINGS', join(fixture.root, 'no-engine.json'));
+  vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
+  const options = { ...fixture, brandMarks: 'auto' as const, baseline: 0.8 };
+  await runMethodFiles(options);
+
+  const workerSpy = vi.spyOn(methodWorker, 'createMethodWorker');
+  const prepareSpy = vi.spyOn(methodWorker, 'prepareMethodSetPhoto');
+  const captionSpy = vi.spyOn(methodRecurringCaptions, 'learnRecurringCatalogueCaptions');
+  try {
+    const otherLook = { ...fixture.method, name: 'Different Look' };
+    await expect(runMethodFiles({ ...options, method: otherLook, resume: true, execute: undefined }))
+      .rejects.toThrow(/The Look changed/u);
+    await expect(runMethodFiles({ ...options, parameters: { margin: 0.2 }, resume: true, execute: undefined }))
+      .rejects.toThrow(/--parameters changed/u);
+    await expect(runMethodFiles({ ...options, baseline: 0.9, resume: true, execute: undefined }))
+      .rejects.toThrow(/--baseline changed/u);
+    await expect(runMethodFiles({ ...options, sources: ['product.png'], resume: true, execute: undefined }))
+      .rejects.toThrow(/--sources changed/u);
+    await expect(runMethodFiles({ ...options, input: otherInput, resume: true, execute: undefined }))
+      .rejects.toThrow(/--in changed/u);
+    expect(workerSpy).not.toHaveBeenCalled();
+    expect(prepareSpy).not.toHaveBeenCalled();
+    expect(captionSpy).not.toHaveBeenCalled();
+  } finally {
+    workerSpy.mockRestore();
+    prepareSpy.mockRestore();
+    captionSpy.mockRestore();
+  }
 });

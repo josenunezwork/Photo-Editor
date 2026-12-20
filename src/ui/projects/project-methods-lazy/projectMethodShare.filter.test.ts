@@ -1,0 +1,137 @@
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import * as libraryDb from '@/lib/library/libraryDb';
+import { saveProject } from '@/lib/library/libraryDb';
+import type { LibraryProject } from '@/lib/library/types';
+import * as methodFlow from './projectMethodFlow';
+import { saveProvenProjectMethod } from './projectMethodFlow';
+import { handBuiltMethodVersion } from './projectMethodHandBuilt';
+import { hasOtherProjectMethods, readOtherProjectMethods } from './projectMethodShare';
+
+const project = (id: string, extra: Partial<LibraryProject> = {}): LibraryProject => ({
+  id,
+  name: `Project ${id}`,
+  createdAt: 1,
+  updatedAt: 10,
+  documents: [],
+  ...extra,
+});
+
+beforeEach(() => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('excludes soft-deleted projects and skips look-free or stale-only projects before reading saved methods', async () => {
+  const version = await handBuiltMethodVersion({
+    name: 'Studio White',
+    request: 'Studio White',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'remove',
+    size: { width: 32, height: 32 },
+  });
+  const { proof } = await sampleTestProof(version);
+
+  const projects: LibraryProject[] = [
+    project('active-with-look', { updatedAt: 40 }),
+    project('active-no-look', { updatedAt: 30 }),
+    project('active-stale-only', { updatedAt: 20 }),
+    project('deleted-with-look', { updatedAt: 50, deletedAt: 100 }),
+    project('archived-with-look', { updatedAt: 15, archivedAt: 90 }),
+  ];
+
+  const labelsSpy = vi.spyOn(libraryDb, 'readProjectLookLabels').mockResolvedValue(new Map([
+    ['active-with-look', [{ methodId: version.methodId, name: 'Studio White', stale: false }]],
+    ['active-stale-only', [{ methodId: 'stale-m', name: 'Old Look', stale: true }]],
+    ['deleted-with-look', [{ methodId: version.methodId, name: 'Deleted Look', stale: false }]],
+    ['archived-with-look', [{ methodId: version.methodId, name: 'Archived Look', stale: false }]],
+  ]));
+
+  const readSpy = vi.spyOn(methodFlow, 'readSavedProjectMethods').mockImplementation(async projectId => ({
+    methods: [{
+      methodId: version.methodId,
+      name: `Look for ${projectId}`,
+      versions: [{ version, proof, stale: false }],
+    }],
+  }));
+
+  const looks = await readOtherProjectMethods('', projects);
+  expect(labelsSpy).toHaveBeenCalledTimes(1);
+  expect(labelsSpy).toHaveBeenCalledWith(['active-with-look', 'active-no-look', 'active-stale-only', 'archived-with-look']);
+  expect(readSpy.mock.calls.map(call => call[0])).toEqual(['active-with-look', 'archived-with-look']);
+  expect(looks.map(look => look.projectId)).toEqual(['active-with-look', 'archived-with-look']);
+
+  labelsSpy.mockClear();
+  readSpy.mockClear();
+
+  expect(await hasOtherProjectMethods('', [project('deleted-only', { deletedAt: 100 })])).toBe(false);
+  expect(labelsSpy).not.toHaveBeenCalled();
+  expect(readSpy).not.toHaveBeenCalled();
+
+  expect(await hasOtherProjectMethods('', [project('active-no-look'), project('active-stale-only')])).toBe(false);
+  expect(labelsSpy).toHaveBeenCalledTimes(1);
+  expect(readSpy).not.toHaveBeenCalled();
+});
+
+it('falls back to scanning remaining projects when readProjectLookLabels throws', async () => {
+  const version = await handBuiltMethodVersion({
+    name: 'Fallback Look',
+    request: 'Fallback Look',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 32, height: 32 },
+  });
+  const { proof } = await sampleTestProof(version);
+
+  const projects: LibraryProject[] = [
+    project('deleted-proj', { deletedAt: 100 }),
+    project('fallback-proj', { updatedAt: 20 }),
+  ];
+
+  vi.spyOn(libraryDb, 'readProjectLookLabels').mockRejectedValue(new Error('idb busy'));
+  const readSpy = vi.spyOn(methodFlow, 'readSavedProjectMethods').mockResolvedValue({
+    methods: [{
+      methodId: version.methodId,
+      name: 'Fallback Look',
+      versions: [{ version, proof, stale: false }],
+    }],
+  });
+
+  const looks = await readOtherProjectMethods('', projects);
+  expect(looks.map(look => look.projectId)).toEqual(['fallback-proj']);
+  expect(readSpy.mock.calls.map(call => call[0])).toEqual(['fallback-proj']);
+  expect(await hasOtherProjectMethods('', projects)).toBe(true);
+});
+
+it('reads only projects with saved looks in IndexedDB and omits soft-deleted projects', async () => {
+  const built = await handBuiltMethodVersion({
+    name: 'IndexedDB Look',
+    request: 'IndexedDB Look',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 32, height: 32 },
+  });
+  const { context, proof } = await sampleTestProof(built);
+
+  await saveProject(project('with-look', { updatedAt: 30 }));
+  await saveProject(project('no-look-1', { updatedAt: 20 }));
+  await saveProject(project('no-look-2', { updatedAt: 10 }));
+  await saveProject(project('deleted-look', { updatedAt: 40 }));
+  expect(await saveProvenProjectMethod('with-look', context, proof)).toBe('saved');
+  expect(await saveProvenProjectMethod('deleted-look', context, proof)).toBe('saved');
+  await saveProject(project('deleted-look', { updatedAt: 40, deletedAt: 500 }));
+
+  const readSpy = vi.spyOn(methodFlow, 'readSavedProjectMethods');
+  const looks = await readOtherProjectMethods('');
+  expect(looks.map(look => look.projectId)).toEqual(['with-look']);
+  expect(readSpy.mock.calls.map(call => call[0])).toEqual(['with-look']);
+});

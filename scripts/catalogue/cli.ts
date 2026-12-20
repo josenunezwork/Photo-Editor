@@ -1,10 +1,10 @@
 import { parseArgs, parseRoleCatalogueArgs, USAGE } from './args';
 import { message } from './storage';
 
-if (process.argv.slice(2).length === 1 && process.argv[2] === '--help') console.log(USAGE);
+const args = process.argv.slice(2);
+if (args[0] !== 'audit-set' && args.some(arg => arg === '--help' || arg === '-h')) console.log(USAGE);
 else {
   try {
-    const args = process.argv.slice(2);
     if (args[0] === 'audit-set') {
       const { runAuditSetCommand } = await import('./auditSet');
       await runAuditSetCommand(args.slice(1));

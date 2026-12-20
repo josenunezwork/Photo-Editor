@@ -12,6 +12,7 @@ import {
   getHandleFromDataTransferItem,
   scanOpenableFilesInDirectory,
   supportsDirectoryPicker,
+  type UnreadableDirectoryFile,
 } from '@/lib/platform/fsAccess';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
@@ -44,7 +45,7 @@ import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
-import { DROP_SOURCE_READ_FAILED, PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { DROP_SOURCE_READ_FAILED, PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import {
   HUB_PROJECT_ACTION_KINDS,
   HUB_PROJECT_ROLLUP_KINDS,
@@ -75,7 +76,7 @@ import { pickFolderAsProject } from './pickFolderAsProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
 import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
-import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
+import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Status, sort and drop helpers — Colour-filter reconciliation, status rollups, sort order and file-drop landing.
@@ -640,9 +641,13 @@ export function ProjectsSection() {
   ): Promise<void> => {
     const sources: IngestSource[] = [];
     const handledNames = new Set<string>();
+    const handledFileIndices = new Set<number>();
     const written: { id: string; fileName?: string }[] = [];
+    const unreadableFiles: UnreadableDirectoryFile[] = [];
+    const skippedImages: PreSkippedImportFile[] = [];
     let scanned = 0;
     let skippedDirectoriesAtMaxDepth = 0;
+    let unreadableDirectories = 0;
     let resolvingSources = true;
     let detachedReported = false;
     // Unmount detaches an in-flight card drop before aborting it, so the person still learns where it stopped.
@@ -667,8 +672,21 @@ export function ProjectsSection() {
       if (handlePromises.length > 0) {
         const handles = await Promise.all(handlePromises);
         if (abortIfStale()) return;
-        for (const handle of handles) {
+        let skippedFolderImageReason: ((name: string) => string | null) | null = null;
+        if (handles.some((handle) => handle?.kind === 'directory')) {
+          ({ skippedFolderImageReason } = await import('@/lib/library/bulkIngestSummary'));
           if (abortIfStale()) return;
+        }
+        const acceptFolderFile = (name: string): boolean => {
+          if (isIngestableFileName(name)) return true;
+          const reason = skippedFolderImageReason?.(name) ?? null;
+          if (reason) skippedImages.push({ name, reason });
+          return false;
+        };
+        const alignedFiles = handles.length === files.length;
+        for (let index = 0; index < handles.length; index += 1) {
+          if (abortIfStale()) return;
+          const handle = handles[index];
           if (!handle) continue;
           if (handle.kind === 'file') {
             try {
@@ -676,11 +694,18 @@ export function ProjectsSection() {
               if (abortIfStale()) return;
               sources.push({ file, handle });
               handledNames.add(handle.name);
-            } catch {
-              // Unreadable handle — the plain-File fallback below may still cover it.
+              if (alignedFiles) handledFileIndices.add(index);
+            } catch (error) {
+              if (abortIfStale()) return;
+              // Unreadable handle — let the plain-File fallback cover it if present; otherwise record the failure.
+              if (!files.some((file) => file.name === handle.name)) {
+                unreadableFiles.push({ name: handle.name, path: handle.name, error });
+              }
             }
           } else if (handle.kind === 'directory') {
-            const scan = await scanOpenableFilesInDirectory(handle, isIngestableFileName, {
+            if (alignedFiles) handledFileIndices.add(index);
+            if (handle.name) handledNames.add(handle.name);
+            const scan = await scanOpenableFilesInDirectory(handle, acceptFolderFile, {
               maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
               maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
               signal: request.controller.signal,
@@ -700,6 +725,8 @@ export function ProjectsSection() {
             }
             const { entries } = scan;
             skippedDirectoriesAtMaxDepth += scan.skippedDirectoriesAtMaxDepth;
+            unreadableDirectories += scan.unreadableDirectories;
+            unreadableFiles.push(...scan.unreadableFiles);
             // The walk stops at the cap without enumerating what is past it, so
             // the ingest summary cannot report those files even as skipped.
             if (folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES)) {
@@ -716,8 +743,11 @@ export function ProjectsSection() {
       }
 
       // Safari/Firefox (no handle API) and any file a handle did not already cover.
-      for (const file of files) {
-        if (!handledNames.has(file.name) && isIngestableFileName(file.name)) {
+      // Pass all remaining dropped files to `ingestFilesToProject` so unsupported files
+      // (such as camera RAW) are reported consistently with `ProjectDetail.tsx`.
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index]!;
+        if (!handledFileIndices.has(index) && !handledNames.has(file.name)) {
           sources.push({ file });
         }
       }
@@ -726,7 +756,18 @@ export function ProjectsSection() {
       if (skippedDirectoriesAtMaxDepth > 0) {
         projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
       }
-      if (sources.length === 0) {
+      if (unreadableDirectories > 0) {
+        projectImportFeedback(() => actions?.showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info'));
+      }
+      const unreadablePreSkipped: PreSkippedImportFile[] = unreadableFiles.length > 0
+        ? await (async () => {
+          const { classifyError } = await import('@/lib/library/bulkIngestSummary');
+          return unreadableFiles.map((entry) => ({ name: entry.name, reason: classifyError(entry.error) }));
+        })()
+        : [];
+      const preSkipped: PreSkippedImportFile[] = [...unreadablePreSkipped, ...skippedImages];
+      if (abortIfStale()) return;
+      if (sources.length === 0 && preSkipped.length === 0) {
         const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
           reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: request.scanLimitReached });
         if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_CARD_COPY.importUnsupported, 'error'));
@@ -736,35 +777,43 @@ export function ProjectsSection() {
       resolvingSources = false;
       const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
       if (abortIfStale()) return;
-      request.phase = 'adding';
-      setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request
-        ? { ...current, [request.projectId]: { phase: 'adding', progress: { done: 0, total: sources.length } } }
-        : current);
-      const existingDocuments = useLibraryStore.getState().projects.find((candidate) => candidate.id === request.projectId)?.documents;
-      const summary = await ingestFilesToProject(
-        sources,
-        request.projectId,
-        { addDocumentToProject, addDocumentsToProject },
-        {
-          existingDocuments,
-          onProgress: (done, total) => {
-            if (!isCurrentIngest(request)) return;
-            setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request
-              ? { ...current, [request.projectId]: { phase: request.phase, progress: { done, total } } }
-              : current);
+      let rawSummary: IngestSummary;
+      if (sources.length > 0) {
+        request.phase = 'adding';
+        setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request
+          ? { ...current, [request.projectId]: { phase: 'adding', progress: { done: 0, total: sources.length } } }
+          : current);
+        const existingDocuments = useLibraryStore.getState().projects.find((candidate) => candidate.id === request.projectId)?.documents;
+        rawSummary = await ingestFilesToProject(
+          sources,
+          request.projectId,
+          { addDocumentToProject, addDocumentsToProject },
+          {
+            existingDocuments,
+            onProgress: (done, total) => {
+              if (!isCurrentIngest(request)) return;
+              setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request
+                ? { ...current, [request.projectId]: { phase: request.phase, progress: { done, total } } }
+                : current);
+            },
+            onWritten: (entries) => {
+              for (const entry of entries) written.push({ id: entry.ref.id, ...(entry.fileName ? { fileName: entry.fileName } : {}) });
+            },
+            signal: request.controller.signal,
           },
-          onWritten: (entries) => {
-            for (const entry of entries) written.push({ id: entry.ref.id, ...(entry.fileName ? { fileName: entry.fileName } : {}) });
-          },
-          signal: request.controller.signal,
-        },
-      );
+        );
+      } else {
+        rawSummary = { added: 0, skipped: [], total: 0, stopped: false };
+      }
+      const summary = mergePreSkippedSummary(rawSummary, preSkipped);
       // A photo already in the project, or one read before a stop or full storage, may have had its stored record set upright, which no store write mirrors.
       if ((summary.alreadyInProject ?? 0) > 0 || summary.stopped) void refreshCachedProjectFromStorage(request.projectId);
 
       if (isCurrentIngest(request)) {
         const published = publishImportResult(request.resultTicket, {
-          kind: 'returned', summary, sources, scanLimitReached: request.scanLimitReached,
+          kind: 'returned', summary, sources,
+          ...(preSkipped.length > 0 ? { preSkippedCount: preSkipped.length } : {}),
+          scanLimitReached: request.scanLimitReached,
           ...(written.length > 0 ? { written } : {}),
         });
         if (!published) {
@@ -908,6 +957,8 @@ export function ProjectsSection() {
       await abandon();
       return;
     }
+    const dropPreSkipped = drop.preSkipped ?? [];
+    summary = mergePreSkippedSummary(summary, dropPreSkipped);
     if (staged.length === 0) {
       await abandon();
       clearLanding();
@@ -948,7 +999,11 @@ export function ProjectsSection() {
     const partial = added < summary.total || summary.skipped.length > 0 || summary.stopped || scanLimitReached;
     if (partial) {
       const route = drop.folderScan ? 'folder' : 'detail-drop';
-      publishImportResult(captureImportResult(project.id, route), { kind: 'returned', summary, sources, scanLimitReached });
+      publishImportResult(captureImportResult(project.id, route), {
+        kind: 'returned', summary, sources,
+        ...(dropPreSkipped.length > 0 ? { preSkippedCount: dropPreSkipped.length } : {}),
+        scanLimitReached,
+      });
     }
     const navigation = useLibraryStore.getState();
     const stillOnProjects = useEditorStore.getState().hubOpen && navigation.hubSection === 'projects'

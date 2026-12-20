@@ -567,7 +567,18 @@ export function reorderLayerSet(
     return document;
   }
 
-  const insertIndex = position === 'below' ? targetIndex : targetIndex + 1;
+  let insertIndex = position === 'below' ? targetIndex : targetIndex + 1;
+  if (position === 'inside') {
+    const descendants = getLayerAndDescendantIds({ ...document, layers: withoutMoving }, targetId);
+    let lastDescendantIndex = targetIndex;
+    for (let index = withoutMoving.length - 1; index >= 0; index -= 1) {
+      if (descendants.has(withoutMoving[index]!.id)) {
+        lastDescendantIndex = Math.max(targetIndex, index);
+        break;
+      }
+    }
+    insertIndex = lastDescendantIndex + 1;
+  }
   withoutMoving.splice(Math.max(0, insertIndex), 0, ...movingLayers);
   const reordered = expandAncestorGroups(withoutMoving, nextParentId);
   const unchanged = reordered.every((layer, index) => layer === document.layers[index]);
@@ -625,4 +636,113 @@ export function moveLayerToSiblingBoundary(document: Document, layerId: string, 
 
   nextLayers.splice(direction > 0 ? targetIndex + 1 : targetIndex, 0, layer);
   return replaceLayers(document, nextLayers, layerId);
+}
+
+export function moveLayerSetOneStep(
+  document: Document,
+  layerIds: readonly string[],
+  direction: -1 | 1,
+): Document {
+  const rootIds = normalizeLayerOperationIds(document, layerIds, 'structural');
+  if (rootIds.length === 0) return document;
+
+  const rootsByParent = new Map<string | null, Set<string>>();
+  for (const rootId of rootIds) {
+    const layer = findLayerById(document.layers, rootId);
+    if (!layer) continue;
+    let group = rootsByParent.get(layer.parentId);
+    if (!group) {
+      group = new Set<string>();
+      rootsByParent.set(layer.parentId, group);
+    }
+    group.add(rootId);
+  }
+
+  const nextLayers = [...document.layers];
+  let changed = false;
+
+  for (const [parentId, selectedInParent] of rootsByParent) {
+    const siblingIndices: number[] = [];
+    const siblings: Layer[] = [];
+    for (let index = 0; index < nextLayers.length; index += 1) {
+      const candidate = nextLayers[index]!;
+      if (candidate.parentId === parentId) {
+        siblingIndices.push(index);
+        siblings.push(candidate);
+      }
+    }
+
+    if (direction > 0) {
+      for (let k = siblings.length - 2; k >= 0; k -= 1) {
+        if (selectedInParent.has(siblings[k]!.id) && !selectedInParent.has(siblings[k + 1]!.id)) {
+          const temp = siblings[k]!;
+          siblings[k] = siblings[k + 1]!;
+          siblings[k + 1] = temp;
+          changed = true;
+        }
+      }
+    } else {
+      for (let k = 1; k < siblings.length; k += 1) {
+        if (selectedInParent.has(siblings[k]!.id) && !selectedInParent.has(siblings[k - 1]!.id)) {
+          const temp = siblings[k]!;
+          siblings[k] = siblings[k - 1]!;
+          siblings[k - 1] = temp;
+          changed = true;
+        }
+      }
+    }
+
+    for (let k = 0; k < siblingIndices.length; k += 1) {
+      nextLayers[siblingIndices[k]!] = siblings[k]!;
+    }
+  }
+
+  return changed ? replaceLayers(document, nextLayers, document.activeLayerId) : document;
+}
+
+export function moveLayerSetToSiblingBoundary(
+  document: Document,
+  layerIds: readonly string[],
+  direction: -1 | 1,
+): Document {
+  const rootIds = normalizeLayerOperationIds(document, layerIds, 'structural');
+  if (rootIds.length === 0) return document;
+
+  const rootsByParent = new Map<string | null, Set<string>>();
+  for (const rootId of rootIds) {
+    const layer = findLayerById(document.layers, rootId);
+    if (!layer) continue;
+    let group = rootsByParent.get(layer.parentId);
+    if (!group) {
+      group = new Set<string>();
+      rootsByParent.set(layer.parentId, group);
+    }
+    group.add(rootId);
+  }
+
+  const nextLayers = [...document.layers];
+  let changed = false;
+
+  for (const [parentId, selectedInParent] of rootsByParent) {
+    const siblingIndices: number[] = [];
+    const siblings: Layer[] = [];
+    for (let index = 0; index < nextLayers.length; index += 1) {
+      const candidate = nextLayers[index]!;
+      if (candidate.parentId === parentId) {
+        siblingIndices.push(index);
+        siblings.push(candidate);
+      }
+    }
+
+    const moving = siblings.filter((layer) => selectedInParent.has(layer.id));
+    const staying = siblings.filter((layer) => !selectedInParent.has(layer.id));
+    const reordered = direction > 0 ? [...staying, ...moving] : [...moving, ...staying];
+
+    for (let k = 0; k < siblingIndices.length; k += 1) {
+      if (reordered[k] !== siblings[k]) changed = true;
+      nextLayers[siblingIndices[k]!] = reordered[k]!;
+    }
+  }
+
+  return changed ? replaceLayers(document, nextLayers, document.activeLayerId) : document;
 }
