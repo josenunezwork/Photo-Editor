@@ -271,7 +271,7 @@ describe('MenuBar disabled reasons and AskEditorTools tooltip integrity', () => 
 });
 
 describe('MenuBar command count, focus return, and menu state on Hub transition', () => {
-  it.fails(
+  it(
     'matches the command count advertised on the launcher button to the deduplicated count inside CommandPalette (MenuBar.tsx:4756 vs 4424,4656)',
     async () => {
       // Defect: MenuBar.tsx:4756 passes `hubScopedPaletteCommands.length` to MenuBarLaunchers,

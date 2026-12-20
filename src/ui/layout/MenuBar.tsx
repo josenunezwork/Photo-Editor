@@ -4672,7 +4672,7 @@ export function MenuBar() {
       ) : null}
       {/* Mount, placement and persistence live with the strip; MenuBar hands over what only the catalog knows. */}
       <ContextualActionBarMount
-        commandCount={hubScopedPaletteCommands.length}
+        commandCount={searchPaletteCommands.length}
         onMoreActions={() => setCommandPaletteOpen(true)}
         onRun={runContextualAction}
         suggestions={contextualSuggestions}
@@ -4757,7 +4757,7 @@ export function MenuBar() {
           ) : null}
           {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
           <MenuBarLaunchers
-            commandCount={hubScopedPaletteCommands.length}
+            commandCount={searchPaletteCommands.length}
             experienceMode={experienceMode}
             hubOpen={hubOpen}
             launch={launcherHandlers}
