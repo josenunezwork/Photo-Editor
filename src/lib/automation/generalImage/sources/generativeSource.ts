@@ -1,5 +1,10 @@
 import {
+  boxAnswerLetterArea,
+  boxAnswerRimStep,
+  boxAnswerWriteArea,
+  boxAnswerWriteWeight,
   paidFollowAllowance,
+  registerBoxAnswerArea,
   paidMarkSourceScope,
   paidRemovalZone,
   paidRequestMask,
@@ -91,6 +96,24 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       ring,
       ...(softZone ? { softZone } : {}),
     });
+    // A lettering box answer is written only where it changed the photo, and only over the lettering and its shadow
+    // (`letterArea`) and the letters the strokes missed that it lifted (`boxAnswerLetterArea`); elsewhere the photo
+    // stays exact. Inside that area it fades to the photo over the feather at the area's edge (`boxAnswerWriteWeight`),
+    // and the tone step it leaves there is recorded for its comparison.
+    if (removalZone?.box && softZone && reply.width === rgbCrop.width && reply.height === rgbCrop.height) {
+      const changed = boxAnswerWriteArea(rgbCrop, reply, alpha);
+      const letterArea = boxAnswerLetterArea(removalZone, rgbCrop, reply, alpha);
+      const area = letterArea ? changed.map((value, at) => value && letterArea[at] ? 255 : 0) : changed;
+      registerBoxAnswerArea(source, area, changed, boxAnswerRimStep(rgbCrop, reply, area));
+      const weight = boxAnswerWriteWeight(area, removalZone.core, rgbCrop.width, rgbCrop.height);
+      const data = rgbCrop.data.slice();
+      area.forEach((value, at) => {
+        if (!value) return;
+        const share = weight[at]! / 255;
+        for (let c = 0; c < 4; c++) data[at * 4 + c] = Math.round(rgbCrop.data[at * 4 + c]! + share * (reply.data[at * 4 + c]! - rgbCrop.data[at * 4 + c]!));
+      });
+      return { ...reply, data };
+    }
     if (!softZone || !follow) return reply;
     // The pixels the reply changed past its zone: the boundary lock drops them from the crop, and the compositor takes
     // them back only inside the allowance it granted.

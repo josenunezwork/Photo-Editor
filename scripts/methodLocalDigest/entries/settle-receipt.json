@@ -1,14 +1,41 @@
 {
-  "base": "c90b90ab9afec20668051280365205e526d3c7bd1533b2a9f695e77ab3c17bbe",
-  "accepted": "7b614e12f7589b750eb3fc6b35f2f14234dc941ec78772406bfa7cc268aaf7e8",
+  "base": "7b614e12f7589b750eb3fc6b35f2f14234dc941ec78772406bfa7cc268aaf7e8",
+  "accepted": "1eaf73fd56d5e691f659202015f129c7f2ed8e47f05353d58b51dd318d448e54",
   "declarations": [
     {
-      "lane": "mb-b-w5-looks",
+      "lane": "mb-b-w7-clirelease",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodKeep.ts"
+        "scripts/catalogue/methodRun.ts"
       ],
       "kind": "equivalent",
-      "reason": "Export-only change: exported existing private helper savedLookOnlyRenamed for reuse by ProjectMethodsDialog and projectMethodCoverage without changing any saved-Look output, holds, or Keep runtime logic."
+      "reason": "Dotfile filtering, held-out path guards and early resume binding diff checks affect only CLI folder discovery and resume diagnostics; saved-Look pixel outputs, mattes, tones, and holds on valid photos are unchanged."
+    },
+    {
+      "lane": "mb-b-w7-memcaches",
+      "files": [
+        "src/lib/image/fastHeaderProbe.ts",
+        "src/lib/image/open.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Adds releaseWarmedImageOpen for unconsumed Hub sample warmups and bounded Classic TIFF / BigTIFF IFD dimension probing with single-buffer TIFF fallback; PNG/JPEG/WebP fast probes are unchanged and TIFF display dimensions match readTiffDimensions byte-for-byte, so no saved Look can produce different output or holds."
+    },
+    {
+      "lane": "mb-b-w7-secparse",
+      "files": [
+        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Bounds response streaming in readModelBody to SALIENT_OBJECT_MODEL.byteLength before SHA-256 verification; verified model bytes, inference, caching, and saved-Look outputs/holds are byte-identical."
+    },
+    {
+      "lane": "mb-textpaid",
+      "files": [
+        "src/lib/automation/generalImage/layerProgramRunner.ts",
+        "src/lib/automation/generalImage/matteWriteScope.ts",
+        "src/lib/automation/generalImage/paidMarkFootprint.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Every change is reached only through a paid removal zone with box: true (the product-cover paid edit) or the new 'box' extent of paidZoneWriteScope, which only that edit asks for; saved Looks and Method runs never register a paid zone, so no saved Look's pixels can change."
     }
   ],
   "legacyIdentity": []

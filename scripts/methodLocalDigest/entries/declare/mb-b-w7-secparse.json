@@ -1,8 +1,0 @@
-{
-  "lane": "mb-b-w7-secparse",
-  "files": [
-    "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Bounds response streaming in readModelBody to SALIENT_OBJECT_MODEL.byteLength before SHA-256 verification; verified model bytes, inference, caching, and saved-Look outputs/holds are byte-identical."
-}

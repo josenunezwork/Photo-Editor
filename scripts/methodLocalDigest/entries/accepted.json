@@ -185,7 +185,7 @@
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
       "row": "85f69968dbabe59ac7a54ccae7b55c7bbee888804b1d3c1f7b19ba43a6c94292",
-      "accepted": "85f69968dbabe59ac7a54ccae7b55c7bbee888804b1d3c1f7b19ba43a6c94292"
+      "accepted": "5911e6337d87802ccec3b482750008f88ece948ca6207887b99124f395cd1a44"
     },
     {
       "file": "src/lib/automation/generalImage/groundCompositeFrame.ts",
@@ -220,7 +220,7 @@
     {
       "file": "src/lib/automation/generalImage/matteWriteScope.ts",
       "row": "07a8249fe00c314babf6ba36b29788dbea1c3444b10be4166cad8bc6e26793f5",
-      "accepted": "4fe5c8f8bc0e6308dfcc9c5e0bac15a4d6d8945837ec8f47c63f7fb50cfcdb31"
+      "accepted": "95ad0717e41756fe2e273ad08413b7a3611fb9d639d51c8e9d413f39a573ca95"
     },
     {
       "file": "src/lib/automation/generalImage/markCollarRepair.ts",
@@ -260,7 +260,7 @@
     {
       "file": "src/lib/automation/generalImage/paidMarkFootprint.ts",
       "row": "617bece7efb35b2329fed61937ecea4cbc88aa4b9a5345aa546fe18c88b28073",
-      "accepted": "617bece7efb35b2329fed61937ecea4cbc88aa4b9a5345aa546fe18c88b28073"
+      "accepted": "426211854f1756fbc04c6981910e02e175dbd161728ffc0b25a8868bf2aa93c6"
     },
     {
       "file": "src/lib/automation/generalImage/frameExtensionMatte.ts",
@@ -555,7 +555,7 @@
     {
       "file": "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts",
       "row": "ec9868f6799599d3e821cd8c5983d6369f8dead501e0425f9f8106cb0ea03852",
-      "accepted": "6a78a1ff5b76d9f638ccb0efee4f1bbeaffb0285b430a82dd82d5c4ab02cf714"
+      "accepted": "b2a6afaa05a0d364383287255bded84df60d02fbb457a8221ef394547d0a1c70"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
@@ -655,12 +655,12 @@
     {
       "file": "src/lib/image/fastHeaderProbe.ts",
       "row": "27cc3508d51fb01fb1e05adaab2caca82b31ae32fe089ce3c8aac37312dc5ae8",
-      "accepted": "27cc3508d51fb01fb1e05adaab2caca82b31ae32fe089ce3c8aac37312dc5ae8"
+      "accepted": "06054659e07667fb7ce6c36eccdafd84285e302a059bf9b74d55d643050f2c72"
     },
     {
       "file": "src/lib/image/open.ts",
       "row": "a49b61667765dfe78f849c102f2e7d6a2c97da2ba3351fa49b9a55cad43d99ff",
-      "accepted": "a49b61667765dfe78f849c102f2e7d6a2c97da2ba3351fa49b9a55cad43d99ff"
+      "accepted": "464977d810ecb62516e141d9090ec34b01f1175ef5ac27913553029d6eeef071"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
@@ -690,7 +690,7 @@
     {
       "file": "scripts/catalogue/methodRun.ts",
       "row": "18bd53e5826c8505031dd5054f1aae69acc865fceaebc4717f57010d3dca9a40",
-      "accepted": "18bd53e5826c8505031dd5054f1aae69acc865fceaebc4717f57010d3dca9a40"
+      "accepted": "13a8b9ce95dd4b827df854c8c0a55633a390e40b1bd8a69cf80f5ed6e0fe3fad"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",

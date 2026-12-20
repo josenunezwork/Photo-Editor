@@ -436,14 +436,18 @@ function targetWalls(expr: MatteExpr, atlas: PartAtlas, joined = false): TargetW
  * `request` is the narrower scope of the mask a provider is sent: there a combined target counts as one wall, search
  * boxes included. Sending the `paste-back` scope instead would widen the crop, so more of the photo would leave the
  * device at a higher hold; that is the person's to agree to, not this function's.
+ *
+ * `box` is the paste-back of a lettering box zone (`PaidRemovalZone.box`): the target's own area to stay inside is not a
+ * wall (its stroke fence would cut the caption's shadow off the letters); a part it leaves out and every exclusion are.
  */
 export function paidZoneWriteScope(
   layer: Layer, atlas: PartAtlas,
   permissions: readonly (Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined)[],
-  extent: 'paste-back' | 'request' = 'paste-back',
+  extent: 'paste-back' | 'request' | 'box' = 'paste-back',
 ): MatteWriteScope {
   const requestScope = extent === 'request' ? matteWriteScope(layer.where, atlas) : undefined;
   const walls = extent === 'request' ? [requestScope && containmentFenceOf(requestScope)]
+    : extent === 'box' ? [targetWalls(layer.where, atlas).leave]
     : Object.values(targetWalls(layer.where, atlas));
   const bounds = [
     ...walls.map(wall => wall ?? undefined),
