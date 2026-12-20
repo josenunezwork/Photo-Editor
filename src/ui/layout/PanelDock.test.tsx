@@ -245,6 +245,60 @@ describe('Pro dock content reveal', () => {
     expect(reveal).toHaveBeenCalledTimes(1);
     expect(reveal.mock.calls[0][1].dataset.effectEditor).toBe('effect');
   });
+
+  it('resets a saved divider to the automatic layout on double-click', () => {
+    localStorage.setItem('gimpshop:proPanelDockSplit', '30');
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    const dock = document.querySelector<HTMLElement>('[data-pro-panel-dock]')!;
+    expect(dock.dataset.proDockCustomSplit).toBe('true');
+    fireEvent.doubleClick(screen.getByRole('separator', { name: /Resize panel groups/ }));
+    expect(dock.dataset.proDockCustomSplit).toBe('false');
+    expect(localStorage.getItem('gimpshop:proPanelDockSplit')).toBeNull();
+  });
+
+  it('keeps every upper header and the Layers footer above a saved divider', () => {
+    // 28% of the 588 px a 1280 x 720 dock shares is 165 px: less than Layers' 216 px floor plus two headers.
+    localStorage.setItem('gimpshop:proPanelDockSplit', '28');
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    const dock = document.querySelector<HTMLElement>('[data-pro-panel-dock]')!;
+    expect(dock.style.gridTemplateRows).toBe('minmax(290px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)');
+    act(() => useEditorStore.setState({ collapsedPanels: { ...LOWER_TOOLS_COLLAPSED, history: false, color: false } }));
+    expect(dock.style.gridTemplateRows).toBe('minmax(384px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)');
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
+  });
+
+  it('keeps Automation open when it is opened beside an open Scopes panel', () => {
+    persistAutomationPanelCollapsed(true);
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    stubDockGeometry(300);
+    fireEvent.click(screen.getByRole('button', { name: /^Expand Scopes panel/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Expand Automation panel/ }));
+    // Automation gets the room; Scopes, below it, gives way, as for any other lower panel.
+    expect(screen.getByRole('button', { name: /^Collapse Automation panel/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(useEditorStore.getState().collapsedPanels.scopes).toBe(true);
+    persistAutomationPanelCollapsed(true);
+  });
+
+  it('opens History from Window > Panels and Go to Panel while Color is open', () => {
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED, color: false } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    // Window ▸ Panels ▸ History calls the store's toggle; History wins and Color closes.
+    act(() => useEditorStore.getState().togglePanel('history'));
+    expect(screen.getByRole('region', { name: 'History' }).hidden).toBe(false);
+    expect(useEditorStore.getState().collapsedPanels).toEqual(expect.objectContaining({ history: false, color: true }));
+    cleanup();
+    // Go to Panel on a History already open but folded under Color asks for focus on it.
+    useEditorStore.setState({ collapsedPanels: { ...LOWER_TOOLS_COLLAPSED, history: false, color: false } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    expect(screen.queryByRole('region', { name: 'History' })).toBeNull();
+    act(() => useEditorStore.getState().requestPanelDockFocus('history'));
+    expect(screen.getByRole('region', { name: 'History' }).hidden).toBe(false);
+    expect(useEditorStore.getState().collapsedPanels.color).toBe(true);
+  });
 });
 
 describe('PanelDock automation focus routing', () => {
@@ -489,6 +543,10 @@ describe('PanelDock panel header show-only gesture', () => {
 
   it('leaves every other panel alone on a plain Automation header click', async () => {
     renderProDockWithEveryPanelOpen();
+    // A lower group tall enough for every panel: Automation needs no room from its neighbours.
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('data-pro-dock-group') === 'inspector' ? 5000 : 0;
+    });
 
     fireEvent.click(screen.getByRole('button', { name: /^Expand Automation panel\./ }));
 

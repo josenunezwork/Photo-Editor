@@ -335,14 +335,27 @@ export function PanelDock({
   // visible bottom of its group, so the menu shows a check and nothing visibly changes. Scroll
   // that one panel into view once it has rendered. A click on the header is already in view.
   const revealPreviousCollapsedRef = useRef(collapsedPanels);
+  const revealPreviousAutomationRef = useRef(automationCollapsed);
   const headerTogglePanelRef = useRef<PanelDockPanelId | null>(null);
   // A layout effect declared before the room's, so the room sizes the panel opened in this commit
   // rather than the one opened before it (which collapsed the new panel to make room for the old).
   useLayoutEffect(() => {
     const previous = revealPreviousCollapsedRef.current;
     revealPreviousCollapsedRef.current = collapsedPanels;
+    const automationOpened = revealPreviousAutomationRef.current && !automationCollapsed;
+    revealPreviousAutomationRef.current = automationCollapsed;
     const fromHeader = headerTogglePanelRef.current;
     headerTogglePanelRef.current = null;
+    // Opening History, from anywhere, wins its turn below Layers: Color closes, as on History's header.
+    if (experienceMode !== 'essentials' && !customProSplit && previous.history && !collapsedPanels.history && !collapsedPanels.color) {
+      togglePanel('color');
+    }
+    // Automation lives outside the store's panels; opening it makes room for it like any lower panel.
+    if (automationOpened && experienceMode !== 'essentials') {
+      roomFocusRef.current = 'automation';
+      setRoomFocus('automation');
+      return;
+    }
     const panel = panelDockPanelToReveal(previous, collapsedPanels, experienceMode);
     if (panel && isProPanelDockLowerPanelId(panel)) {
       // The room effect sizes this panel first, then scrolls it into view on the new heights.
@@ -368,8 +381,15 @@ export function PanelDock({
     const shown = Math.min(box.height, PRO_PANEL_DOCK_PANEL_HEADER_PX + 120);
     if (box.top >= bounds.top && box.top + shown <= bounds.bottom) return;
     revealProPanelDockTarget(viewport, section, 0);
-  }, [collapsedPanels, experienceMode]);
-  const roomFocusOpen = roomFocus !== null && experienceMode !== 'essentials' && !collapsedPanels[roomFocus as PanelDockPanelId];
+  }, [collapsedPanels, experienceMode, automationCollapsed, customProSplit, togglePanel]);
+  // Go to Panel on a History that is open but folded under Color: History wins, as above.
+  useLayoutEffect(() => {
+    if (panelDockFocusRequest?.panel !== 'history' || experienceMode === 'essentials') return;
+    if (useEditorStore.getState().collapsedPanels.color || customProSplit) return;
+    togglePanel('color');
+  }, [panelDockFocusRequest, experienceMode, customProSplit, togglePanel]);
+  const roomFocusOpen = roomFocus !== null && experienceMode !== 'essentials'
+    && !(roomFocus === 'automation' ? automationCollapsed : collapsedPanels[roomFocus as PanelDockPanelId]);
   useEffect(() => {
     if (!roomFocus || roomFocusOpen) return;
     if (roomFocusRef.current === roomFocus) roomFocusRef.current = null;
@@ -383,7 +403,8 @@ export function PanelDock({
     const focus = roomFocusRef.current;
     const opened = roomPreviousCollapsedRef.current;
     roomPreviousCollapsedRef.current = collapsedPanels;
-    const focusOpen = focus !== null && experienceMode !== 'essentials' && !collapsedPanels[focus as PanelDockPanelId];
+    const focusOpen = focus !== null && experienceMode !== 'essentials'
+      && !(focus === 'automation' ? automationCollapsed : collapsedPanels[focus as PanelDockPanelId]);
     if (!dock || !focusOpen) { setRoom(null); return; }
     const measure = () => {
       const group = dock.querySelector<HTMLElement>('[data-pro-dock-group="inspector"]');
