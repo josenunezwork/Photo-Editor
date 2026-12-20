@@ -302,3 +302,67 @@ describe('dirty grid/pixel rects and displaced read rect', () => {
     },
   );
 });
+
+describe('applyLiquifyDab selection weight', () => {
+  const modes: readonly LiquifyMode[] = ['push', 'grow', 'shrink', 'twirl'];
+  const leftOut = (gx: number) => (gx < 10 ? 0 : 1);
+
+  it.each(modes)('%s leaves every unselected cell at zero and still moves selected cells', (mode) => {
+    const field = createLiquifyField(21, 21);
+    let calls = 0;
+    const rect = applyLiquifyDab(field, {
+      x: 10, y: 10, dx: 3, dy: 2, radius: 6, strength: 1, mode,
+      selectionWeight: (gx) => { calls += 1; return leftOut(gx); },
+    });
+    expect(calls).toBeGreaterThan(0);
+    expect(rect).not.toBeNull();
+    expect(rect!.x).toBeGreaterThanOrEqual(10);
+    for (let gy = 0; gy < 21; gy += 1) {
+      for (let gx = 0; gx < 10; gx += 1) expect(cell(field, gx, gy)).toEqual({ dx: 0, dy: 0 });
+    }
+    expect(Math.hypot(cell(field, 12, 12).dx, cell(field, 12, 12).dy)).toBeGreaterThan(0);
+  });
+
+  it('scales a feathered cell by its selection value', () => {
+    const full = createLiquifyField(21, 21);
+    const half = createLiquifyField(21, 21);
+    const dab = { x: 10, y: 10, dx: 0, dy: 0, radius: 6, strength: 1, mode: 'grow' as const };
+    applyLiquifyDab(full, dab);
+    applyLiquifyDab(half, { ...dab, selectionWeight: () => 0.5 });
+    expect(cell(half, 12, 11).dx).toBeCloseTo(cell(full, 12, 11).dx * 0.5, 6);
+    expect(cell(half, 12, 11).dy).toBeCloseTo(cell(full, 12, 11).dy * 0.5, 6);
+  });
+
+  it('returns null when the whole brush lies outside the selection', () => {
+    const field = createLiquifyField(21, 21);
+    expect(applyLiquifyDab(field, {
+      x: 10, y: 10, dx: 2, dy: 0, radius: 6, strength: 1, mode: 'push', selectionWeight: () => 0,
+    })).toBeNull();
+    expect(field.data.every((value) => value === 0)).toBe(true);
+    expect(applyLiquifyPath(field, {
+      fromX: 5, fromY: 10, toX: 15, toY: 10, layerWidth: 21, layerHeight: 21, gridScale: 1,
+      brushSize: 12, strength: 1, mode: 'push', selectionWeight: () => 0,
+    })).toBeNull();
+  });
+});
+
+describe('applyLiquifyDab reverse (Alt)', () => {
+  const at = (mode: LiquifyMode, reverse: boolean) => {
+    const field = createLiquifyField(21, 21);
+    applyLiquifyDab(field, { x: 10, y: 10, dx: 3, dy: 0, radius: 6, strength: 1, mode, reverse });
+    return field;
+  };
+
+  it('turns grow into shrink and shrink into grow', () => {
+    expect(at('grow', true).data).toEqual(at('shrink', false).data);
+    expect(at('shrink', true).data).toEqual(at('grow', false).data);
+  });
+
+  it('turns twirl the other way and leaves push unchanged', () => {
+    const forward = at('twirl', false);
+    const back = at('twirl', true);
+    expect(cell(back, 12, 10).dy).toBeCloseTo(-cell(forward, 12, 10).dy, 6);
+    expect(cell(forward, 12, 10).dy).not.toBe(0);
+    expect(at('push', true).data).toEqual(at('push', false).data);
+  });
+});

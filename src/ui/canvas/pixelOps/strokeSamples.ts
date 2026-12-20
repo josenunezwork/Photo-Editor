@@ -38,13 +38,15 @@ import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTile
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
-export function coverageEffectForTool(tool: EditorState['activeTool'], options: EditorState['toolOptions']): PaintCoverageEffect | undefined {
+/** `invertMode` (Alt held for the stroke) swaps Dodge with Burn and Saturate with Desaturate. */
+export function coverageEffectForTool(tool: EditorState['activeTool'], options: EditorState['toolOptions'], invertMode = false): PaintCoverageEffect | undefined {
   if (tool === 'dodgeBurn') {
-    const signedExposure = options.dodgeBurnExposure / 100 * (options.dodgeBurnMode === 'burn' ? -1 : 1);
+    const signedExposure = options.dodgeBurnExposure / 100 * ((options.dodgeBurnMode === 'burn') !== invertMode ? -1 : 1);
     return { type: 'dodge-burn', exposure: signedExposure, range: options.dodgeBurnRange };
   }
   if (tool === 'sponge') {
-    return { type: 'sponge', mode: options.spongeMode, rate: options.spongeRate / 100 };
+    const mode = invertMode ? (options.spongeMode === 'saturate' ? 'desaturate' : 'saturate') : options.spongeMode;
+    return { type: 'sponge', mode, rate: options.spongeRate / 100 };
   }
   return undefined;
 }
