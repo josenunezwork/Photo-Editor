@@ -7,6 +7,8 @@ export const ASK_ENTRY_COPY = Object.freeze({
   working: 'Working on your photo',
   waiting: 'A draft is ready to review',
   backToAsk: 'Back to Ask',
+  /** Folds the dock beside Ask back to its rail; the same words as Ask's own header escape. */
+  hidePanels: 'Hide Panels',
   historyNew: ', new',
   hubDestination: 'Opens the editor with Ask beside your photo',
   hubEmptyDestination: 'Opens Ask — drop or choose a photo there to start',
