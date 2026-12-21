@@ -85,3 +85,91 @@ it('streams exact native words to a local file and publishes no page when its fi
   await page.remove();
   expect(files.size).toBe(0);
 });
+
+const uuid = (digit: string) => `${digit.repeat(8)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(12)}`;
+const DEAD = `o-${uuid('a')}`;
+const LIVE = `o-${uuid('b')}`;
+const releases: Array<() => void> = [];
+afterEach(() => { for (const release of releases.splice(0)) release(); });
+
+function holdPageLockAsAnotherWindow(owner: string): Promise<void> {
+  return new Promise<void>(granted => {
+    void navigator.locks.request(`gimpshop-photo-pages-session:${owner}`, { mode: 'exclusive' }, () => {
+      granted();
+      return new Promise<void>(release => { releases.push(release); });
+    });
+  });
+}
+
+async function createDatabase(factory: IDBFactory, name: string): Promise<void> {
+  const request = factory.open(name, 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('pages');
+  const db = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+  db.close();
+}
+
+it('sweeps only a crashed window\'s photo pages: a live window (restoring a crash) and older builds keep theirs, recovery is untouched', async () => {
+  vi.resetModules();
+  const realLocks = navigator.locks;
+  const idb = new IDBFactory();
+  const files = new Map<string, Blob>();
+  const directory = {
+    getFileHandle: async (name: string) => {
+      files.set(name, new Blob());
+      return {
+        getFile: async () => files.get(name)!,
+        createWritable: async () => {
+          const chunks: Uint8Array<ArrayBuffer>[] = [];
+          return { write: async (data: Uint8Array) => { chunks.push(new Uint8Array(data)); }, close: async () => { files.set(name, new Blob(chunks)); } };
+        },
+      };
+    },
+    removeEntry: async (name: string) => { files.delete(name); },
+    keys: async function* () { yield* [...files.keys()]; },
+  };
+  vi.stubGlobal('indexedDB', idb);
+  vi.stubGlobal('window', { addEventListener: vi.fn() });
+  vi.stubGlobal('navigator', { locks: realLocks, storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } });
+
+  await holdPageLockAsAnotherWindow(LIVE);
+  const legacyFile = `${uuid('c')}.bin`;
+  for (const name of [`${DEAD}--${uuid('1')}.bin`, `${LIVE}--${uuid('2')}.bin`, legacyFile, 'notes.bin']) files.set(name, new Blob([new Uint8Array([1])]));
+  for (const name of [`gimpshop-resource-pages-${DEAD}`, `gimpshop-resource-pages-${LIVE}`, `gimpshop-resource-pages-${uuid('d')}`, 'gimpshop-recovery']) {
+    await createDatabase(idb, name);
+  }
+
+  const { writeDocumentResourcePage, documentResourcePageSweepForTests } = await import('./documentResourcePage');
+  const source = { width: 4, height: 2, storage: 'rgba8' as const };
+  const page = await writeDocumentResourcePage(source, null, (_kind, rect) => ({
+    ...rect, data: new Uint8Array(rect.width * rect.height * 4).fill(9), role: 'resource-color', storage: 'rgba8', glY: 0,
+  }));
+  await expect(documentResourcePageSweepForTests()).resolves.toBe(2);
+
+  const own = [...files.keys()].find(name => /^o-[0-9a-f-]{36}--[0-9a-f-]{36}\.bin$/.test(name) && !name.startsWith(LIVE));
+  expect(own).toBeDefined();
+  expect([...files.keys()].sort()).toEqual([own!, `${LIVE}--${uuid('2')}.bin`, legacyFile, 'notes.bin'].sort());
+  expect((await idb.databases()).map(({ name }) => name).sort()).toEqual(
+    [`gimpshop-resource-pages-${LIVE}`, `gimpshop-resource-pages-${uuid('d')}`, 'gimpshop-recovery'].sort(),
+  );
+  let restored = 0;
+  await page.restore((_kind, tile) => { restored += tile.height; expect(tile.data.every(value => value === 9)).toBe(true); });
+  expect(restored).toBe(source.height);
+});
+
+it('without a lock manager photo pages keep the older names and nothing is swept', async () => {
+  vi.resetModules();
+  const idb = new IDBFactory();
+  vi.stubGlobal('indexedDB', idb);
+  vi.stubGlobal('window', { addEventListener: vi.fn() });
+  vi.stubGlobal('navigator', {});
+  await createDatabase(idb, `gimpshop-resource-pages-${DEAD}`);
+
+  const { writeDocumentResourcePage, documentResourcePageSweepForTests } = await import('./documentResourcePage');
+  await writeDocumentResourcePage({ width: 1, height: 1, storage: 'rgba8' }, null, (_kind, rect) => ({
+    ...rect, data: new Uint8Array(4), role: 'resource-color', storage: 'rgba8', glY: 0,
+  }));
+  await expect(documentResourcePageSweepForTests()).resolves.toBe(0);
+  const names = (await idb.databases()).map(({ name }) => name);
+  expect(names).toContain(`gimpshop-resource-pages-${DEAD}`);
+  expect(names.filter(name => name !== `gimpshop-resource-pages-${DEAD}`)).toEqual([expect.stringMatching(/^gimpshop-resource-pages-[0-9a-f-]{36}$/)]);
+});

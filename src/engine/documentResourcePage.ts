@@ -11,10 +11,55 @@ export interface DocumentResourcePage {
   readonly remove: () => Promise<void>;
 }
 
+/** Held for the life of the page by the session whose pages carry its owner name. */
+const PAGE_SESSION_LOCK = 'gimpshop-photo-pages-session:';
+const DATABASE_PREFIX = 'gimpshop-resource-pages-';
+const OWNER = 'o-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const OWNED_FILE = new RegExp(`^(${OWNER})--[0-9a-f-]{36}\\.bin$`);
+const OWNED_DATABASE = new RegExp(`^${DATABASE_PREFIX}(${OWNER})$`);
+
+interface PageLockManager {
+  request(name: string, options: { ifAvailable?: boolean; mode?: 'exclusive' }, callback: (lock: unknown) => unknown): Promise<unknown>;
+}
+
+function pageLockManager(): PageLockManager | null {
+  try {
+    const locks: unknown = (globalThis.navigator as { locks?: unknown } | undefined)?.locks;
+    return locks && typeof (locks as PageLockManager).request === 'function' ? locks as PageLockManager : null;
+  } catch {
+    return null;
+  }
+}
+
+let sessionOwnerName = undefined as string | null | undefined;
+/**
+ * The lock is requested synchronously before the first page name exists, so no
+ * other window can find this session's pages while its lock looks free. Without
+ * a lock manager pages keep the older unowned names that no sweep removes.
+ */
+function sessionOwner(): string | null {
+  if (sessionOwnerName !== undefined) return sessionOwnerName;
+  sessionOwnerName = null;
+  const locks = pageLockManager();
+  if (!locks) return null;
+  const owner = `o-${crypto.randomUUID()}`;
+  try {
+    void Promise.resolve(locks.request(PAGE_SESSION_LOCK + owner, { mode: 'exclusive' }, () => new Promise<never>(() => {})))
+      .catch(() => undefined);
+    sessionOwnerName = owner;
+  } catch { /* Unowned names are never swept, so a refused lock can only keep data. */ }
+  return sessionOwnerName;
+}
+
+function pageName(): string {
+  const owner = sessionOwner();
+  return owner ? `${owner}--${crypto.randomUUID()}` : crypto.randomUUID();
+}
+
 let database: Promise<IDBDatabase> | null = null;
 function openDatabase(): Promise<IDBDatabase> {
   if (!database) database = new Promise((resolve, reject) => {
-    const name = `gimpshop-resource-pages-${crypto.randomUUID()}`;
+    const name = `${DATABASE_PREFIX}${sessionOwner() ?? crypto.randomUUID()}`;
     const request = indexedDB.open(name, 1);
     request.onupgradeneeded = () => request.result.createObjectStore('pages');
     request.onerror = () => { database = null; reject(request.error); };
@@ -45,6 +90,71 @@ async function openLocalDirectory(): Promise<FileSystemDirectoryHandle | null> {
     })
     .catch(() => null);
   return localDirectory;
+}
+
+function deleteDatabase(name: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+    // Someone still has it open: leave it; the request finishes when they close.
+    request.onblocked = () => resolve();
+  });
+}
+
+/**
+ * Removes pages left by windows that are gone (a crash, or a pagehide that did
+ * not finish). A page goes only when its name carries an owner, that owner is
+ * not this session, and that owner's lock can be taken right now; pages of a
+ * live window, unowned pages of older builds and every other store stay.
+ */
+async function sweepOrphanedPages(ownOwner: string, locks: PageLockManager): Promise<number> {
+  const removalsByOwner = new Map<string, Array<() => Promise<void>>>();
+  const collect = (owner: string | undefined, remove: () => Promise<void>) => {
+    if (!owner || owner === ownOwner) return;
+    removalsByOwner.set(owner, [...(removalsByOwner.get(owner) ?? []), remove]);
+  };
+  const directory = await openLocalDirectory();
+  const keys = (directory as unknown as { keys?: () => AsyncIterable<string> } | null)?.keys;
+  if (directory && typeof keys === 'function') {
+    try {
+      for await (const name of keys.call(directory)) collect(OWNED_FILE.exec(name)?.[1], () => directory.removeEntry(name));
+    } catch { /* A partial listing only means fewer leftovers go this time. */ }
+  }
+  const factory = globalThis.indexedDB as (IDBFactory & { databases?: () => Promise<Array<{ name?: string }>> }) | undefined;
+  if (typeof factory?.databases === 'function') {
+    try {
+      for (const { name } of await factory.databases()) {
+        if (name) collect(OWNED_DATABASE.exec(name)?.[1], () => deleteDatabase(name));
+      }
+    } catch { /* As above. */ }
+  }
+  let removed = 0;
+  for (const [owner, removals] of removalsByOwner) {
+    try {
+      await locks.request(PAGE_SESSION_LOCK + owner, { ifAvailable: true, mode: 'exclusive' }, async lock => {
+        if (lock === null || lock === undefined) return;
+        for (const remove of removals) {
+          try { await remove(); removed += 1; } catch { /* Left for a later sweep. */ }
+        }
+      });
+    } catch { /* No answer from the lock manager: keep that owner's pages. */ }
+  }
+  return removed;
+}
+
+let sweep = null as Promise<number> | null;
+/** Starts the once-per-session sweep without making the page write wait for it. */
+function sweepOnce(): void {
+  if (sweep) return;
+  const owner = sessionOwner();
+  const locks = pageLockManager();
+  sweep = owner && locks ? sweepOrphanedPages(owner, locks).catch(() => 0) : Promise.resolve(0);
+}
+
+/** Resolves with the number of leftovers the session sweep removed (0 before it starts). */
+export function documentResourcePageSweepForTests(): Promise<number> {
+  return sweep ?? Promise.resolve(0);
 }
 
 interface FileStrip extends Omit<RawTextureTileSnapshot, 'data'> {
@@ -104,7 +214,7 @@ function localFilePage(directory: FileSystemDirectoryHandle, file: FileSystemFil
 
 async function writeLocalFilePage(directory: FileSystemDirectoryHandle, source: ResourcePageTexture, mask: ResourcePageTexture | null,
   capture: PageCapture): Promise<DocumentResourcePage | null> {
-  const name = `${crypto.randomUUID()}.bin`;
+  const name = `${pageName()}.bin`;
   const file = await directory.getFileHandle(name, { create: true });
   localFiles.add(name);
   if (!file.createWritable) { await directory.removeEntry(name); localFiles.delete(name); return null; }
@@ -181,7 +291,9 @@ export async function writeDocumentResourcePage(
   mask: ResourcePageTexture | null,
   capture: (kind: ResourcePageKind, rect: { x: number; y: number; width: number; height: number }) => RawTextureTileSnapshot | Promise<RawTextureTileSnapshot>,
 ): Promise<DocumentResourcePage> {
+  sessionOwner();
   const directory = await openLocalDirectory();
+  sweepOnce();
   if (directory) {
     const page = await writeLocalFilePage(directory, source, mask, capture);
     if (page) return page;
