@@ -1291,7 +1291,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                   ref={historyMoreTriggerRef}
                   type="button"
                 >
-                  <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+                  <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
                 </button>
               </DropdownMenu.Trigger>
             </Tooltip>
@@ -1840,7 +1840,7 @@ export function HistoryBookmarkRow({
               ref={menuTriggerRef}
               type="button"
             >
-              <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+              <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
             </button>
           </DropdownMenu.Trigger>
         </Tooltip>

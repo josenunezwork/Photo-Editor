@@ -743,7 +743,7 @@ export function ProjectProductFamiliesGrid({
                 tabIndex={accessoryTabIndex}
                 type="button"
               >
-                <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+                <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
               </button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>

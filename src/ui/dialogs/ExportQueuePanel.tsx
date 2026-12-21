@@ -211,7 +211,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
                   label="More size actions"
                   size="sm"
                 >
-                  <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+                  <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
                 </IconButton>
               )}
               triggerTooltip="More size actions"

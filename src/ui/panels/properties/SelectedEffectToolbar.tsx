@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, Ellipsis, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, Trash2 } from 'lucide-react';
 
 import { getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -105,7 +105,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
                 if (!event.defaultPrevented && details) setMenuOpen(!details.open);
               }}
             >
-              <Ellipsis aria-hidden="true" className="h-3.5 w-3.5" />
+              <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
             </summary>
           </Tooltip>
           <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded-floating border border-border bg-elevated p-2 [box-shadow:var(--shadow-dialog)]">

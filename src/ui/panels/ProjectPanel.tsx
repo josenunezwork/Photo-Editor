@@ -3,7 +3,7 @@ import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
-import { Ellipsis, ExternalLink, FolderKanban, FolderPlus, ImagePlus, StickyNote, Trash2, X } from 'lucide-react';
+import { ExternalLink, FolderKanban, FolderPlus, ImagePlus, MoreHorizontal, StickyNote, Trash2, X } from 'lucide-react';
 
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { documentTabHasUnsavedWork, useProjectCollectionSaveStore, useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
@@ -599,7 +599,7 @@ export function ProjectPanel() {
                   items={overflowItems(project, linkedRef, stale)}
                   trigger={
                     <IconButton data-project-overflow={project.id} label={'More actions for ' + project.name} size="sm">
-                      <Ellipsis aria-hidden="true" className="h-4 w-4" />
+                      <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
                     </IconButton>
                   }
                   triggerTooltip="More actions"

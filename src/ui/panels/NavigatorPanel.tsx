@@ -1,6 +1,6 @@
 import { useCallback, useId, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { Layers3, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { Layers, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -599,7 +599,7 @@ export function NavigatorPanel() {
               reason={fitLayerMeta.reason}
               tooltip={fitLayerMeta.tooltip}
             >
-              <Layers3 aria-hidden="true" className="h-3.5 w-3.5" />
+              <Layers aria-hidden="true" className="h-3.5 w-3.5" />
               <span className="truncate">Layer</span>
             </NavigatorActionButton>
           </div>

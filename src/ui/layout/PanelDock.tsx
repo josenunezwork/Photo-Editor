@@ -7,7 +7,7 @@ import * as Tabs from '@radix-ui/react-tabs';
 import { clsx } from 'clsx';
 import {
   History as HistoryIcon,
-  Layers3,
+  Layers,
   Palette,
   SlidersHorizontal,
   type LucideIcon,
@@ -150,7 +150,7 @@ function ProjectPanelPending() {
 }
 
 const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
-  layers: Layers3,
+  layers: Layers,
   properties: SlidersHorizontal,
   history: HistoryIcon,
   color: Palette,
