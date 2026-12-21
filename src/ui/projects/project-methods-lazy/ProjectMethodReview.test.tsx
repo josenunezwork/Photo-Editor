@@ -1666,7 +1666,7 @@ it('offers a single-photo rerun for a saved edit while keeping obsolete drafts o
   const footer = renderReview({ project: liveProject, onRetryChangedPhoto });
 
   // Only Photo a is Ready (1 of 3); Keep All Ready says 1; kept count says 0 of 1.
-  expect(await screen.findByText(COPY.readySection(1))).toBeTruthy();
+  expect(await screen.findByRole('region', { name: COPY.readySection(1) })).toBeTruthy();
   const keepAll = await footer.findByRole('button', { name: COPY.keepPassing(1) });
   expect(keepAll).toBeTruthy();
   expect(footer.getByText(COPY.keptCount(0, 1))).toBeTruthy();

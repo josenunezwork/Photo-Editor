@@ -351,7 +351,7 @@ describe('ProjectMethodReview batching, shared ResizeObserver, and 500-photo win
       // H toggles Hold on the 500th card and updates the held badge.
       fireEvent.keyDown(document.activeElement as Element, { key: 'h' });
       const lastCard = grid.querySelector<HTMLElement>('[data-project-method-result="p499"]')!;
-      expect(within(lastCard).getByText(REVIEW_COPY.heldBadge)).toBeTruthy();
+      expect(within(lastCard).getAllByText(REVIEW_COPY.heldBadge).filter(node => !node.closest('button'))).toHaveLength(1);
 
       // Enter opens the 100% view (Inspector) from the 500th card; Escape closes it preserving scrollTop and focus.
       const scrollBeforeInspect = scrollHost.scrollTop;

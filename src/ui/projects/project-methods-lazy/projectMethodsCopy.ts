@@ -447,7 +447,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   mixedResultSize: (width: number, height: number, smaller: number) =>
     `Look size ${dimensionText(width, height)} · ${countNoun(smaller, 'smaller result')}`,
   reviewNoSharedLogoLearned: 'Logos can be removed or replaced only when at least 3 photos share the same logo.',
-  readySection: (count: number) => `Ready to keep (${count})`,
+  readySection: (count: number) => `Ready (${count})`,
   keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need you (${count})`,
