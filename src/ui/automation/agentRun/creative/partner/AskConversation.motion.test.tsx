@@ -48,7 +48,7 @@ describe('the working line hands off to the reply in place', () => {
   it('keeps one inert working row over the reply for the swap, then none', () => {
     reduce(false);
     const animate = spyAnimate();
-    const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Making your draft…', action: null }} />);
+    const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Drafting the change', action: null }} />);
     expect(document.querySelectorAll('[data-ask-working]')).toHaveLength(1);
     expect(document.querySelector('[data-ask-working][inert]')).toBeNull();
     shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
@@ -68,7 +68,7 @@ describe('the working line hands off to the reply in place', () => {
     reduce(false);
     const cancel = vi.fn();
     (Element.prototype as Animated).animate = vi.fn(() => ({ cancel, addEventListener: () => undefined, onfinish: null }) as unknown as Animation);
-    const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Making your draft…', action: null }} />);
+    const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Drafting the change', action: null }} />);
     shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer." />);
     shown.rerender(<AskConversation view={view} messages={messages} working={{ line: 'Making it again…', action: null }} />);
     const rows = document.querySelectorAll('[data-ask-working]');
@@ -81,7 +81,7 @@ describe('the working line hands off to the reply in place', () => {
   it('is still under reduced motion: the reply replaces the working row at once, and nothing animates', () => {
     reduce(true);
     const animate = spyAnimate();
-    const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Making your draft…', action: null }} />);
+    const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Drafting the change', action: null }} />);
     shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
     expect(document.querySelector('[data-ask-working]')).toBeNull();
     expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe('Warmer, +38 %.');

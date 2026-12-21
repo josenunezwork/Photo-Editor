@@ -102,13 +102,13 @@ export const GENERAL_IMAGE_ESTIMATE_COPY = Object.freeze({
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   progress: 'Request Progress',
   stage: Object.freeze({
-    preparing: 'Preparing photo',
+    preparing: 'Reading your photo',
     retiring: 'Closing the earlier request',
-    planning: 'Planning the edit',
+    planning: 'Planning the steps',
     findingArea: 'Finding area',
     draftingLocally: 'Drafting on this device',
-    waitingForService: 'Waiting for image service',
-    checking: 'Checking details',
+    waitingForService: 'Waiting for the image service',
+    checking: 'Checking the draft against your request',
     saving: 'Saving to your document',
     paused: 'Paused',
   } satisfies Record<GeneralImageLiveStage, string>),

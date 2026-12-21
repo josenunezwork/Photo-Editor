@@ -58,8 +58,8 @@ choose what to share.
 
 ### While it runs
 
-The panel shows the current stage, elapsed time, and **Stop**. Stages include **Preparing photo**,
-**Finding area**, **Drafting on this device**, **Waiting for image service**, and **Checking details**.
+The panel shows the current stage, elapsed time, and **Stop**. Stages include **Reading your photo**, **Planning the steps**,
+**Finding area**, **Drafting on this device**, **Waiting for the image service**, and **Checking the draft against your request**.
 Open **Details** to see exact allowances, reservations, and receipts. Reservations are upper bounds.
 Your provider determines the final charge.
 

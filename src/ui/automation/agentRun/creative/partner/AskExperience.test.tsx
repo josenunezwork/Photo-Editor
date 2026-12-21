@@ -919,8 +919,8 @@ describe('Ask after a request (UX10)', () => {
   it('shows the stage line when nothing outranks it', () => {
     render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ execution: 'rendering' }), messages })} />);
     // ASKTOUR: a running request is narrated under its words; the band keeps the sentence off the visible line.
-    expect(document.querySelector('[data-ask-working="true"]')!.textContent).toContain('Making your draft…');
-    expect(screen.getAllByText('Making your draft…').filter(element => !element.closest('.sr-only'))).toHaveLength(1);
+    expect(document.querySelector('[data-ask-working="true"]')!.textContent).toContain('Drafting the change');
+    expect(screen.getAllByText('Drafting the change').filter(element => !element.closest('.sr-only'))).toHaveLength(1);
     expect(screen.getByRole('status').className).toContain('sr-only');
   });
 

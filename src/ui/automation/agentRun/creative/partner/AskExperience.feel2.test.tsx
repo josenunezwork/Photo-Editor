@@ -89,11 +89,11 @@ describe('Ask feel: a first request is acknowledged', () => {
   it('lists the acknowledged words as the latest request with the working line and its Stop, and no empty-state starters', () => {
     const onStop = vi.fn();
     render(<AskExperience {...props({ messages: [], canAdmitCurrentPhoto: true,
-      acknowledged: { id: 'request-1', text: 'Brighter', line: 'Reading your request…', onStop } })} />);
+      acknowledged: { id: 'request-1', text: 'Brighter', line: 'Reading your request', onStop } })} />);
     const request = document.querySelector('[data-ask-request="true"]')!;
     expect(request.textContent).toBe('Brighter');
     const working = document.querySelector('[data-ask-working="true"]')!;
-    expect(working.textContent).toContain('Reading your request…');
+    expect(working.textContent).toContain('Reading your request');
     expect(request.compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.querySelector('[data-ask-starter-tile]')).toBeNull();
     visibleStops()[0]!.click();
