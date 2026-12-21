@@ -76,7 +76,7 @@ describe('select preview metadata', () => {
     ).toBe('Previewing Multiply · Enter/Space applies · Esc restores');
     expect(
       selectPreviewAnnouncement('multiply', 'normal', [], groupedBlendOptions),
-    ).toBe('Previewing Multiply. Press Enter or Space to apply, or Escape to restore.');
+    ).toBe('Previewing Multiply. Enter or Space applies. Esc restores.');
   });
 
   it('distinguishes the canonical option from a transient preview', () => {

@@ -598,7 +598,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
       });
     });
 
-    expect(screen.getByText('Drag over the eyes · Esc to cancel')).toBeTruthy();
+    expect(screen.getByText('Drag over the eyes · Esc cancels')).toBeTruthy();
     expect(workspace.querySelector('[data-ask-area-surface="brush"]')).not.toBeNull();
 
     // Escape cancels back to Ask and focuses the composer without completing the request

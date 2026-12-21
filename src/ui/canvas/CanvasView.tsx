@@ -11520,7 +11520,7 @@ export function CanvasView() {
       <div aria-atomic="true" aria-live="polite" className="sr-only">
         {lookPresetPreviewVisible && lookPresetPreviewState
           ? 'Previewing ' + lookPresetPreviewState.presetLabel + '. '
-            + lookPresetPreviewNodeLabel + '. Press Enter or Space to apply, or Escape to restore.'
+            + lookPresetPreviewNodeLabel + '. Enter or Space applies. Esc restores.'
           : transientDocumentPreviewAnnouncement}
       </div>
       <div aria-atomic="true" aria-live="polite" className="sr-only">

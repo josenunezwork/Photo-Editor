@@ -156,7 +156,7 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
         </div>
         {work.cancel ? (
           <div className="flex items-center justify-between gap-3 border-t border-hairline bg-dialog-footer px-4 py-2.5">
-            <span className="text-[11px] text-muted">Press Esc to cancel</span>
+            <span className="text-[11px] text-muted">Esc cancels</span>
             <button
               ref={cancel}
               type="button"
