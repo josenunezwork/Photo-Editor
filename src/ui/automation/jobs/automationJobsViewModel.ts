@@ -413,9 +413,9 @@ export function formatAutomationJobDuration(durationMs: number): string {
 export function formatAutomationJobRate(targetsPerMinute: number): string {
   const rounded = Math.round(targetsPerMinute * 10) / 10;
   if (targetsPerMinute > 0 && rounded < 1) {
-    return `1 target every ${formatAutomationJobDuration(60_000 / targetsPerMinute)}`;
+    return `1 photo every ${formatAutomationJobDuration(60_000 / targetsPerMinute)}`;
   }
-  return `${rounded.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${rounded === 1 ? 'target' : 'targets'}/min`;
+  return `${rounded.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${rounded === 1 ? 'photo' : 'photos'} a minute`;
 }
 
 /**

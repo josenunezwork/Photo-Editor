@@ -1226,7 +1226,7 @@ function JobRow({
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary">
           {isLook ? <span className="numeric">{progressLabel}</span> : <>
             <span>{batchProgress ? 'Photo progress' : currentStep?.label ?? 'Step progress'}</span>
-            <span className="shrink-0 numeric">{displayedProgress.completed}/{displayedProgress.total} settled</span>
+            <span className="shrink-0 numeric">{displayedProgress.completed} of {displayedProgress.total} done</span>
           </>}
           <span className={job.status === 'running' || job.status === 'queued' ? 'sr-only'
             : `shrink-0 rounded border px-2 py-1 text-[10px] font-medium ${automationJobHasSkippedPhotos(job)
@@ -1297,8 +1297,8 @@ function JobRow({
           >
             <Pause className="h-3.5 w-3.5" />
             {job.control.kind === 'pause'
-              ? isLook ? ACTIVITY_COPY.pausingLook : 'Pausing After Current Target…'
-              : isLook ? ACTIVITY_COPY.pauseLook : 'Pause After Current Target'}
+              ? ACTIVITY_COPY.pausingLook
+              : ACTIVITY_COPY.pauseLook}
           </button>
         ) : null}
         {interactiveRun.showGenericRunnerControls && canResumeAutomationJob(job) ? (
@@ -1595,7 +1595,7 @@ function JobRowMoreDetails({
         ) : null}
         {queuePosition ? (
           <p className="mt-1 text-[11px] leading-4 text-secondary">
-            Stored queue position {queuePosition}
+            Position {queuePosition} in the queue
           </p>
         ) : null}
         {job.status === 'queued' && job.notBeforeAt !== undefined ? (
@@ -1621,7 +1621,7 @@ function JobRowMoreDetails({
             {job.status === 'running' &&
             job.batchSummary?.activeOrdinal !== null &&
             job.batchSummary?.activeOrdinal !== undefined
-              ? ` · Working on target ${job.batchSummary.activeOrdinal + 1}`
+              ? ` · Working on photo ${job.batchSummary.activeOrdinal + 1}`
               : ''}
             {batchElapsedMs === null
               ? ' · elapsed unavailable'
@@ -1630,13 +1630,10 @@ function JobRowMoreDetails({
         ) : null}
         {throughput ? (
           <p className="mt-1 text-[11px] leading-4 text-secondary">
-            Observed serial throughput:{' '}
-            {formatAutomationJobRate(throughput.targetsPerMinute ?? 0)} ·
-            estimated remaining{' '}
+            About {formatAutomationJobRate(throughput.targetsPerMinute ?? 0)} ·{' '}
             {throughput.estimatedRemainingMs === null
-              ? 'unavailable'
-              : formatAutomationJobDuration(throughput.estimatedRemainingMs)}
-            .
+              ? 'time left unavailable'
+              : `about ${formatAutomationJobDuration(throughput.estimatedRemainingMs)} left`}
           </p>
         ) : null}
         <AutomationJobCriticDisclosure job={job} />
