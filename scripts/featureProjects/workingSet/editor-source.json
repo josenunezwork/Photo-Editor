@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "07ebffd78caa05505cdb2cd213414e01d2db8d5d",
-  "editorRevision": "07ebffd78caa05505cdb2cd213414e01d2db8d5d",
+  "qualifiedBase": "f3f18354ce936bc86fa28cc667cf25d1dce88a28",
+  "editorRevision": "f3f18354ce936bc86fa28cc667cf25d1dce88a28",
   "files": [
     {
       "path": "index.html",
@@ -9521,8 +9521,8 @@
     },
     {
       "path": "src/lib/layer/layerMerge.ts",
-      "sha256": "04ea8b79a2e760a586a947d93797ef6c0d9e326a4b48e21010f05e191cdde3d0",
-      "bytes": 8777
+      "sha256": "55f86d1de1b8bcd59888d3f851c2bbab898a614b603e0a3390030e3b20c307f8",
+      "bytes": 9500
     },
     {
       "path": "src/lib/layer/layerMeta.ts",
@@ -11911,8 +11911,8 @@
     },
     {
       "path": "src/state/slices/layerPlacementSlice.ts",
-      "sha256": "21a1ac8e6c62cd48a3befa809ed7d122a15e70bdea425816a982ee60d05aef0f",
-      "bytes": 10279
+      "sha256": "c437cb2596a8a9b1b0705411a076c882fc193910eab5a5d1f61d2eb8ee341e74",
+      "bytes": 10438
     },
     {
       "path": "src/state/slices/layerStackSlice.ts",
@@ -15066,8 +15066,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "c1799197252231fd107b346242579a7cfa80d1fc3f6aafa3794a16cf1535de0b",
-      "bytes": 610395
+      "sha256": "4f791eebd5fd63fdba1a36b87a3dfac9cd10b4248aa3b066a2bfd419800adbc3",
+      "bytes": 610401
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15626,8 +15626,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/toolPressBlock.ts",
-      "sha256": "d7d7848b1e1b3591c44664e832bea0cf98c2a8eb7634176991f99cbf1a0580bd",
-      "bytes": 7664
+      "sha256": "e2d1a8374dc96626287213129db4926ba213bb4d1dd067af89e274eb23fd3ad9",
+      "bytes": 9103
     },
     {
       "path": "src/ui/canvas/hooks/toolPressBlockCopy.ts",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "8459f7f4493e26888f9f0923ed1bf1793b33340da3da1655f9187b17a92af949",
-      "bytes": 392369
+      "sha256": "4dc5e5d279debb3c493a5d360906248a25011201c3bccfac353cfbf66e0165b2",
+      "bytes": 392525
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -15711,8 +15711,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useLayerMergeActions.ts",
-      "sha256": "c24900a5cea86a52f472305203d69ffd266948655c8016bf6094d8ff20d3f30f",
-      "bytes": 55205
+      "sha256": "59bff3f7f0c451ae3b65922028ce1eb8806682fe341ef4654bb32780e7e9401c",
+      "bytes": 55222
     },
     {
       "path": "src/ui/canvas/hooks/useNotificationLifetimes.ts",
