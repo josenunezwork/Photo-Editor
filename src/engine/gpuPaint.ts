@@ -196,11 +196,15 @@ const gpuPaintCoverageFragmentShader = [
   '  vec3 rgb = outA > 1e-6 ? premul / outA : vec3(0.0);',
   '  return vec4(rgb, outA);',
   '}',
+  // Multiply/Screen blend only against the backdrop's opaque fraction; over the
+  // transparent rest the paint lands unblended (union compositing), so a faint
+  // edge does not become a solid black or white fringe. Opaque texels are unchanged.
   'vec3 paintBlend(vec4 dst, vec4 src) {',
   '  if (dst.a <= 1e-6 || uBlendMode == 0) return src.rgb;',
-  '  if (uBlendMode == 1) return dst.rgb * src.rgb;',
-  '  if (uBlendMode == 2) return 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
-  '  return src.rgb;',
+  '  vec3 blended = src.rgb;',
+  '  if (uBlendMode == 1) blended = dst.rgb * src.rgb;',
+  '  else if (uBlendMode == 2) blended = 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
+  '  return mix(src.rgb, blended, clamp(dst.a, 0.0, 1.0));',
   '}',
   'vec3 rgb2hsl(vec3 c) {',
   '  float mx = max(c.r, max(c.g, c.b)); float mn = min(c.r, min(c.g, c.b));',
