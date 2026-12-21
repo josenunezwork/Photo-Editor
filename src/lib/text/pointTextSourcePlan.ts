@@ -18,11 +18,15 @@ export type PointTextSourcePlan =
   | Readonly<{ kind: 'grow'; layer: Layer }>
   | Readonly<{ kind: 'refused'; reason: 'invalid-ink' | 'invalid-size' }>;
 
-/** Unsupported existing text keeps its established source-sized raster path. */
+/**
+ * Unsupported existing text keeps its established source-sized raster path.
+ * Layer Styles do not exclude growth: they render from the composited layer's
+ * visible pixels in document space, so a larger source only gives them more ink.
+ */
 export function pointTextGrowthEligibleV1(layer: Layer, text: TextContent, hasClippedDependents: boolean): boolean {
   return layer.type === 'raster' && !layer.hasMask && !layer.clipToBelow && !hasClippedDependents
     && !layer.quad && Number.isFinite(layer.rotation) && [layer.size.w, layer.size.h].every(axis => Number.isFinite(axis) && axis > 0)
-    && !layer.effects.some(effect => effect.enabled) && !layer.styles.some(style => style.enabled)
+    && !layer.effects.some(effect => effect.enabled)
     && !layer.smartObject && !layer.vector && text.boxWidth === undefined && text.boxHeight === undefined;
 }
 
