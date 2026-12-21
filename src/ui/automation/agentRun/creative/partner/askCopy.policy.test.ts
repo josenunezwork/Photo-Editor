@@ -1,6 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
+import { ASK_AREA_COPY } from './area/askAreaCopy';
+import { ASK_JOB_LIST_COPY } from './askJobListCopy';
+import { ASK_REFINE_ROW_COPY } from './askRefineRowCopy';
+import { GENERAL_IMAGE_FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import {
   ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_MORE_MOODS,
   ASK_REFUSAL_COPY, ASK_STARTERS, ASK_SUBJECT_STARTERS, askCanvasStatusLine, askStageCopy,
@@ -118,5 +124,51 @@ describe('one voice across Ask replies', () => {
     }
     expect(ASK_REFUSAL_COPY.unsupported).toMatch(/^I can’t /u);
     expect(ASK_REFUSAL_COPY['turn-hides-backdrop']).toMatch(/^I can’t /u);
+  });
+});
+
+describe('paid wording across Ask surfaces', () => {
+  it('uses one Paid badge constant, one honest tooltip, one blocked-route vocabulary, and limit wording on follow-ups', () => {
+    expect([
+      ASK_COPY.paidBadge,
+      ASK_JOB_LIST_COPY.paid,
+      ASK_AREA_COPY.menuPaid,
+      ASK_REFINE_ROW_COPY.paidBadge,
+    ]).toEqual(['Paid', 'Paid', 'Paid', 'Paid']);
+
+    expect([
+      ASK_COPY.starterUsesPaid,
+      ASK_COPY.starterMayUsePaid,
+      ASK_JOB_LIST_COPY.usesPaid,
+      ASK_AREA_COPY.menuPaidTooltip,
+      ASK_REFINE_ROW_COPY.paidTitle,
+    ]).toEqual([
+      'May use paid image generation',
+      'May use paid image generation',
+      'May use paid image generation',
+      'May use paid image generation',
+      'May use paid image generation',
+    ]);
+
+    expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['consent-off']).toBe('Remove uses paid image generation. Turn it on in Preferences.');
+    expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['consent-declined']).toBe('Remove uses paid image generation, which your last request turned off. Type a request to allow it again.');
+    expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['service-unavailable']).toBe('Paid image generation isn’t set up on this engine, so Remove isn’t offered.');
+    expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['provider-error']).toBe('Paid image generation is refusing requests, so Remove isn’t offered.');
+    expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['no-headroom']).toBe('Your image limit is too low for Remove. Raise it when you send a request.');
+    for (const line of Object.values(ASK_IMAGE_ROUTE_BLOCKED_COPY)) {
+      if (line === null) continue;
+      expect(line).not.toMatch(/\bimage service\b|\bimage allowance\b|\bis not\b/iu);
+      expect(line).not.toContain("'");
+    }
+
+    expect(GENERAL_IMAGE_FOLLOWUP_COPY.cost('$0.70', '$0.30')).toBe('Model limit · $0.70 left · Image limit · $0.30 left');
+    expect(GENERAL_IMAGE_FOLLOWUP_COPY.cost('$0.70', '$0.30')).not.toMatch(/\bbudget\b/iu);
+
+    const askExperienceSource = readFileSync(
+      join(process.cwd(), 'src/ui/automation/agentRun/creative/partner/AskExperience.tsx'),
+      'utf8',
+    );
+    expect(askExperienceSource).toContain('{ASK_COPY.paidBadge}');
+    expect(askExperienceSource).not.toContain('data-ask-starter-paid="true" className="ml-1.5 rounded-full bg-panel-raised px-1.5 text-[11px] leading-4 text-secondary">Paid<');
   });
 });
