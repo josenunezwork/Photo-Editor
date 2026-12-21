@@ -116,6 +116,6 @@ describe('Ask tour: More Options reads as a menu (Pro)', () => {
   it('lists no Stop for a settled request', () => {
     render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
     const popover = document.querySelector('[data-ask-options-popover="true"]') as HTMLElement;
-    expect(within(popover).queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
+    expect(within(popover).queryByRole('button', { name: /^Stop\b/ })).toBeNull();
   });
 });

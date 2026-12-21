@@ -84,6 +84,8 @@ export interface AskComposerProps {
   readonly onEnterKeepsChange?: (keeps: boolean) => void;
   /** While a turn runs, the send button is its Stop (same seat); null or left out, it sends. */
   readonly onStop?: (() => void) | null;
+  /** The running turn is the image engine's: Stop's name says so. */
+  readonly stopsEngine?: boolean;
   /** Where Send would take the words; an attached image's pill says whether it would leave the device. */
   readonly sendRoute?: AskReferenceRoute;
 }
@@ -141,7 +143,7 @@ export const ASK_HELD_SEND_MS = 5000;
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
-  onStop = null, sendRoute }: AskComposerProps) {
+  onStop = null, stopsEngine = false, sendRoute }: AskComposerProps) {
   useEffect(() => { void preloadAskReferenceSurfaces(); }, []);
   const id = useId();
   const energy = askComposerEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent() });
@@ -582,7 +584,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         type="button" aria-label={ASK_COPY.clearUnsentWords} aria-hidden={text.length > 0 ? undefined : true} disabled={compositionActive || text.length === 0}
         onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
       <AskSendButton label={submitLabel} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
-        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} />
+        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} stopsEngine={stopsEngine} />
     </div>
     </div>
     {/* The route line slides in: the row opens from nothing when the line arrives. The wrapper cancels the form's gap and

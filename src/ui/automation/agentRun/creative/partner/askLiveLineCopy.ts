@@ -17,6 +17,9 @@ export const ASK_LIVE_LINE_COPY = Object.freeze({
   hideSteps: 'Hide steps',
   steps: 'Steps',
   stop: 'Stop',
+  /** The Send seat's Stop is a glyph: its tooltip and accessible name say what it stops and that Esc does the same. */
+  stopThisRequest: 'Stop this request (Esc)',
+  stopEngineRequest: 'Stop the image engine’s request (Esc)',
   stopping: 'Stopping…',
 });
 

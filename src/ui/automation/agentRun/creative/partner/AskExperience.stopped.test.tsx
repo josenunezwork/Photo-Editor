@@ -14,6 +14,7 @@ import type { CreativePartnerProviderRequestV1 } from '@/lib/automation/agent/cr
 import { createCreativePartnerProviderHostV1 } from '@/ui/canvas/agent/partner/creativePartnerProviderHost';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 
 /*
  * Over the real coordinator, allowance and sharing review; only the photo work and the provider's answer are stand-ins.
@@ -107,7 +108,7 @@ async function setup(route: 'local' | 'model' = 'local') {
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
   };
   const press = async (name: string) => { const control = await screen.findByRole('button', { name }); await act(async () => { fireEvent.click(control); }); };
-  const stop = async () => { await press(ASK_COPY.stop); await waitFor(() => expect(client.getView().execution).toBe('stopped')); };
+  const stop = async () => { await press(ASK_LIVE_LINE_COPY.stopThisRequest); await waitFor(() => expect(client.getView().execution).toBe('stopped')); };
   const approve = async () => {
     await waitFor(() => expect(provider.controls.getView().review).not.toBeNull());
     await act(async () => { expect(provider.controls.approve(provider.controls.getView().review!.reviewId)).toBe(true); });

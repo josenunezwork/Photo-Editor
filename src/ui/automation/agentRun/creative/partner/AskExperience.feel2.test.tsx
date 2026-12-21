@@ -29,7 +29,7 @@ function running(execution: CreativeAssignmentViewV1['execution']): CreativeAssi
 }
 
 const visible = (element: Element) => !element.closest('.sr-only') && !element.closest('details:not([open])');
-const visibleStops = () => screen.queryAllByRole('button', { name: ASK_COPY.stop }).filter(visible);
+const visibleStops = () => screen.queryAllByRole('button', { name: /^Stop\b/ }).filter(visible);
 
 describe('Ask feel: Stop only while work runs', () => {
   it('shows no Stop beside a draft that is only waiting on the person\'s choice', async () => {
