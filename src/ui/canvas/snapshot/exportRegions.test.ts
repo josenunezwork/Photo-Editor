@@ -228,6 +228,36 @@ describe('document and selection export scopes', () => {
     });
   });
 
+  it('clears colour under unselected and fully faded selection pixels while soft edges keep their colour', () => {
+    const base = createDocument({ name: 'Selection fringe', width: 4, height: 1 });
+    // 0: unselected inside the bounds, 1: coverage so small the alpha rounds to 0,
+    // 2: soft edge, 3: fully selected.
+    const selection = selectionWith(4, 1, { 1: 0.001, 2: 0.5, 3: 1 }, { x: 0, y: 0, w: 4, h: 1 });
+    const document = { ...base, selection };
+    const composite8 = {
+      width: 4,
+      height: 1,
+      data: rgba8([[240, 120, 60, 255], [200, 100, 50, 255], [30, 60, 90, 200], [11, 22, 33, 255]]),
+    };
+    const composite16 = {
+      width: 4,
+      height: 1,
+      data: rgba16([[60000, 30000, 15000, 65535], [50000, 25000, 12000, 100], [3000, 6000, 9000, 40000], [1100, 2200, 3300, 65535]]),
+    };
+    const compositor = compositorPort({ read8: () => composite8, read16: () => composite16 });
+
+    expect(scopedExportPixels(compositor, document, 'selection')).toEqual({
+      width: 4,
+      height: 1,
+      data: rgba8([[0, 0, 0, 0], [0, 0, 0, 0], [30, 60, 90, 100], [11, 22, 33, 255]]),
+    });
+    expect(scopedExportPixels16(compositor, document, 'selection')).toEqual({
+      width: 4,
+      height: 1,
+      data: rgba16([[0, 0, 0, 0], [0, 0, 0, 0], [3000, 6000, 9000, 20000], [1100, 2200, 3300, 65535]]),
+    });
+  });
+
   it('refuses selection export when the selection is missing or empty', () => {
     const withoutSelection = createDocument({ name: 'No selection', width: 2, height: 2 });
     const withEmptySelection = {
