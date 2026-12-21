@@ -1484,7 +1484,7 @@ export function AskAreaCanvasOverlay({
               data-ask-area-wash={outline ? 'outline' : 'true'}
               data-ask-area-finding={findingObject ? 'true' : undefined}
               style={{ opacity: strokeEdgeOpacity, ...(vectorEdge ? RASTER_EDGE_CLIPPED : {}) }}
-              className={`pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none`}
+              className={`pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-[var(--mo-swap)] ease-out motion-reduce:transition-none`}
             />
             <canvas
               ref={shimmerCanvasRef}
@@ -1519,7 +1519,7 @@ export function AskAreaCanvasOverlay({
             aria-hidden="true"
             data-ask-area-object="true"
             style={{ opacity: objectShown && brushUse !== 'stroke' ? 1 : 0, ...(vectorObject ? RASTER_EDGE_CLIPPED : {}) }}
-            className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none"
+            className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-[var(--mo-swap)] ease-out motion-reduce:transition-none"
           />
         ) : null}
         {vectorEdge && edgeMask ? (
@@ -1528,12 +1528,12 @@ export function AskAreaCanvasOverlay({
             traceFrom={trace && traceMask ? trace.from : null}
             {...(traceSince && traceSince.trace === trace ? { traceSince: traceSince.at } : {})}
             {...(strokeEdgeOpacity === 0 ? { style: { opacity: 0 } } : {})}
-            className="transition-opacity duration-200 ease-out motion-reduce:transition-none" />
+            className="transition-opacity duration-[var(--mo-swap)] ease-out motion-reduce:transition-none" />
         ) : null}
         {displayedMask && objectMask && vectorObject && objectWash ? (
           <AskAreaVectorEdge mask={objectWash} docWidth={documentWidth} docHeight={documentHeight} variant="solid" traceFrom={null}
             style={{ opacity: objectShown && brushUse !== 'stroke' ? 1 : 0 }}
-            className="transition-opacity duration-200 ease-out motion-reduce:transition-none" />
+            className="transition-opacity duration-[var(--mo-swap)] ease-out motion-reduce:transition-none" />
         ) : null}
         {vectorQuick && quickWash ? (
           <AskAreaVectorEdge mask={quickWash} docWidth={documentWidth} docHeight={documentHeight} variant="dashed" traceFrom={null}
@@ -1577,7 +1577,7 @@ export function AskAreaCanvasOverlay({
                 <circle cx={findingAt.x} cy={findingAt.y} r={downloadArcRadius} fill="none" pathLength={100}
                   stroke="#ffffff" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${String(downloadPercent)} 100`}
                   transform={`rotate(-90 ${String(findingAt.x)} ${String(findingAt.y)})`} vectorEffect="non-scaling-stroke"
-                  className="transition-[stroke-dasharray] duration-200 motion-reduce:transition-none" />
+                  className="transition-[stroke-dasharray] duration-[var(--mo-swap)] motion-reduce:transition-none" />
               </g>
             ) : null}
           </svg>

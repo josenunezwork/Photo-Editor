@@ -182,6 +182,16 @@ describe('HotFolderPanel', () => {
     expect(popover.textContent).not.toContain(COPY.watchingNoLook('Old'));
   });
 
+  it('opens as an anchored popover: pop keyframe from the popover origin, never the centred-dialog one', async () => {
+    runAs({ kind: 'watching', ...counts });
+    await openRunningPanel(COPY.launchWatching);
+    const cls = screen.getByRole('dialog').className;
+    expect(cls).toContain('data-[state=open]:animate-pop-in');
+    expect(cls).toContain('data-[state=closed]:animate-pop-out');
+    expect(cls).toContain('origin-[var(--radix-popover-content-transform-origin)]');
+    expect(cls).not.toContain('animate-dialog-in');
+  });
+
   it('does not name another Look when the running Look is gone', async () => {
     runAs({ kind: 'watching', ...counts });
     fake.read.mockResolvedValueOnce({ methods: [{ methodId: 'look-2', name: 'Soft Shadow', versions: [{}] }] });

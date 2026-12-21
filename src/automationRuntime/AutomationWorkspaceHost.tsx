@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
-import { Activity, BriefcaseBusiness, Loader2 } from 'lucide-react';
+import { Activity, BriefcaseBusiness } from 'lucide-react';
 
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -475,9 +475,9 @@ export function AutomationWorkspaceHost() {
         </button>
       ) : !hubOpen && hydrationState === 'loading' ? (
         // A bare span is role=generic, where ARIA 1.2 prohibits naming, so this seat
-        // announced nothing while it loaded. Its one child is an aria-hidden spinner,
+        // announced nothing while it loaded. Its one child is an aria-hidden pulse,
         // so role=img is what the element is — and that role permits the name.
-        <span aria-label="Loading activity" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /></span>
+        <span aria-label="Loading activity" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><span aria-hidden="true" className="h-4 w-4 rounded bg-hover animate-pulse" /></span>
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>

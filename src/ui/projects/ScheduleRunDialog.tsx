@@ -463,7 +463,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
           aria-describedby={subtitleId}
           aria-labelledby={titleId}
           onCloseAutoFocus={event => menuOpener.onCloseAutoFocus(event, headerShown)}
-          className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
+          className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             focusInitialTarget();

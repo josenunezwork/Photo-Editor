@@ -15,6 +15,7 @@ import {
   DIALOG_SUBMIT_BUTTON_CLASS,
   DIALOG_RICH_TITLE_CLASS,
   dialogSurfaceClass,
+  DIALOG_OVERLAY_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
@@ -83,7 +84,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
   return (
     <DialogPrimitive.Root open onOpenChange={open => { if (!open) workflow.close(review); }}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
           data-project-import-upgrade-dialog
           data-gimpshop-focus-layer="true"

@@ -110,6 +110,15 @@ describe('openJobProjectDestination', () => {
     expect(source).toContain('replaceJobsExactTarget(null);');
   });
 
+  it('shows the loading seat as the skeleton pulse, not the app\'s only spinner, and keeps its name', () => {
+    const source = readFileSync(join(process.cwd(), 'src/automationRuntime/AutomationWorkspaceHost.tsx'), 'utf8');
+    expect(source).toContain('aria-label="Loading activity"');
+    expect(source).toContain('h-11 w-11');
+    expect(source).toContain('<span aria-hidden="true" className="h-4 w-4 rounded bg-hover animate-pulse" />');
+    expect(source).not.toContain('Loader2');
+    expect(source).not.toContain('animate-spin');
+  });
+
   it('seats the Jobs launcher in the editor stage’s gutters, not the raw viewport corner', () => {
     expect(AUTOMATION_JOBS_LAUNCHER_BASE_CLASS).toContain('min-h-11');
     expect(AUTOMATION_JOBS_LAUNCHER_BASE_CLASS).toContain('floating-material');

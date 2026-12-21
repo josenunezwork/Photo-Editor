@@ -8,6 +8,7 @@ import type { GuideWorkspaceProps } from '@/ui/canvas/overlay/guideWorkflowTypes
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import {
   dialogSurfaceClass, DIALOG_BODY_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS,
+  DIALOG_OVERLAY_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -76,7 +77,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
   };
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open) props.close(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content ref={surfaceRef} data-gimpshop-focus-layer="true" data-guide-workspace={props.visit.token}
         aria-describedby={descriptionId} className={dialogSurfaceClass({ widthClass: 'w-[min(640px,calc(100vw-24px))]' })}
         onOpenAutoFocus={(event) => {

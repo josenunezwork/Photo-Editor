@@ -70,8 +70,8 @@ Rules:
 ## Motion
 
 - Open: the existing `animate-dialog-in` (scale `--motion-scale` 0.96, `--motion-base` 180 ms, `ease-pro`).
-- Hover: background/colour transitions `duration-150 ease-pro`. Press: `active:scale-[.98]` on buttons
-  and cards, `--motion-fast`.
+- Hover: background/colour transitions `duration-150 ease-pro` (`duration-150` is the `--motion-fast` hover token).
+  Press: the one shared `mo-press` class on buttons, not a per-button `active:scale-*`.
 - Choice-card selection: the check badge fades/scales in with `animate-pop-in`.
 - All of it collapses under `prefers-reduced-motion`, where the `--motion-*` tokens are already ~0.
 

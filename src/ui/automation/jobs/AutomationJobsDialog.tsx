@@ -1243,7 +1243,7 @@ function JobRow({
           role="progressbar"
         >
           <div
-            className="h-full bg-accent transition-[width] duration-150"
+            className="h-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro"
             style={{
               width: `${displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100}%`,
             }}
@@ -1463,7 +1463,7 @@ function JobRow({
           role="progressbar"
         >
           <div
-            className="h-full bg-accent transition-[width] duration-150"
+            className="h-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro"
             style={{
               width: `${displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100}%`,
             }}

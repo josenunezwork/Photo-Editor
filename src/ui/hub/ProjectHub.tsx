@@ -1194,12 +1194,12 @@ export function ProjectHub(props: ProjectHubProps) {
 
           {hubSection === 'projects' ? (
             <HubProjectsCountContext.Provider value={setReportedProjectsCount}>
-              <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section={hubSection}>
+              <div className="flex min-h-0 flex-1 flex-col animate-fade-in" data-hub-section={hubSection}>
                 {hubAdaptiveLandingPending && hydrationStatus !== 'error' ? <ProjectsLoading /> : projectsSlot}
               </div>
             </HubProjectsCountContext.Provider>
           ) : hubSection === 'recents' ? (
-            <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="recents">
+            <div className="flex min-h-0 flex-1 flex-col animate-fade-in" data-hub-section="recents">
               <RecentsSection
                 onOpenFilePicker={props.onOpenFilePicker}
                 onOpenRecent={props.onOpenRecent}
@@ -1208,7 +1208,7 @@ export function ProjectHub(props: ProjectHubProps) {
               />
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="start">
+            <div className="flex min-h-0 flex-1 flex-col animate-fade-in" data-hub-section="start">
               <StartSection
                 newMeta={props.newMeta}
                 onCreateNewDocument={props.onCreateNewDocument}

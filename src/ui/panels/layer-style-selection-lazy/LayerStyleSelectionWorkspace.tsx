@@ -8,7 +8,7 @@ import type { LayerStyleSelectionChoice } from '@/lib/layer/layerStyleSelection'
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
-  DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+  DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, DialogPreviewStrip, type DialogFact } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -133,7 +133,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
   const status = message || review.reason || (review.preset ? COPY.appends(review.preset.styles.length, review.memberIds.length) : COPY.chooseFirst);
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px]" />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS + ' backdrop-blur-[2px]'} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(680px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" data-layer-style-selection-dialog="true"
         onKeyDownCapture={closeTooltip.wake}

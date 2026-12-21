@@ -9,7 +9,7 @@
   mask-repeat: no-repeat;
   -webkit-mask-position: 0 -20px;
   mask-position: 0 -20px;
-  transition: mask-position 120ms var(--ease-in), -webkit-mask-position 120ms var(--ease-in);
+  transition: mask-position var(--mo-exit) var(--ease-in), -webkit-mask-position var(--mo-exit) var(--ease-in);
 }
 [data-ask-conversation-scroll='true'][data-ask-thread-above='true'] {
   -webkit-mask-position: 0 0;
@@ -20,8 +20,8 @@
   from { opacity: 0; transform: translateY(6px); }
 }
 [data-ask-latest-pill] {
-  animation: ask-latest-in 160ms var(--ease-out) both;
-  transition: opacity 120ms var(--ease-in), transform 120ms var(--ease-in);
+  animation: ask-latest-in var(--mo-swap) var(--ease-out) both;
+  transition: opacity var(--mo-exit) var(--ease-in), transform var(--mo-exit) var(--ease-in);
 }
 [data-ask-latest-pill][data-state='closed'] {
   opacity: 0;
@@ -37,7 +37,7 @@
   from { opacity: 0; transform: translateY(-3px); }
 }
 [data-ask-step-open] {
-  animation: ask-step-open 160ms var(--ease-out) both;
+  animation: ask-step-open var(--mo-swap) var(--ease-out) both;
 }
 @media (prefers-reduced-motion: reduce) {
   [data-ask-step-open] { animation: none; }

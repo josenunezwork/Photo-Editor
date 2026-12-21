@@ -387,4 +387,15 @@ describe('opened from the project ⋯ menu', () => {
     await settle();
     expect(screen.getByRole('dialog').textContent).toContain(COPY.title);
   });
+
+  it('opens as an anchored popover: pop keyframe from the popover origin, never the centred-dialog one', async () => {
+    const { opener } = renderWithMenu();
+    await act(async () => { opener.openRef.current?.(); });
+    await settle();
+    const cls = screen.getByRole('dialog').className;
+    expect(cls).toContain('data-[state=open]:animate-pop-in');
+    expect(cls).toContain('data-[state=closed]:animate-pop-out');
+    expect(cls).toContain('origin-[var(--radix-popover-content-transform-origin)]');
+    expect(cls).not.toContain('animate-dialog-in');
+  });
 });

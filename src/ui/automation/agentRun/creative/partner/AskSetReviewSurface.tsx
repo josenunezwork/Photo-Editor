@@ -1680,7 +1680,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       {view.preparing && view.tiles.length > 0 ? (
         <div className="h-1 w-full shrink-0 bg-input" aria-hidden="true">
           <div
-            className="h-full bg-ask transition-all duration-150"
+            className="h-full bg-ask transition-[width] duration-[var(--motion-base)] ease-pro"
             style={{ width: `${Math.round((view.preparedCount / view.tiles.length) * 100)}%` }}
           />
         </div>
