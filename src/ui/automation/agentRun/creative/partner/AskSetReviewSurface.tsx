@@ -1,4 +1,5 @@
-import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight } from 'lucide-react';
+import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight, MoreHorizontal, X } from 'lucide-react';
+import * as Popover from '@radix-ui/react-popover';
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
@@ -16,10 +17,11 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
-import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
@@ -1247,6 +1249,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [setupOpen, setSetupOpen] = useState(false);
   const [confirmEngine, setConfirmEngine] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
   const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
@@ -1386,9 +1389,23 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     }
   }, [mode]);
 
-  if (!shown || !view.intent) return null;
+  const counts = shown && view.intent ? countAskSetOutcomes(view.tiles) : null;
+  // The scope menu appears only when there is a real choice. The current scope always counts as one,
+  // whatever its flag says, so a person on a scope that has gone away can still leave it.
+  const scopeChoices = [view.hasProject || view.scope === 'project', view.hasSelection || view.scope === 'selection',
+    view.hasMultipleTabs || view.scope === 'tabs'].filter(Boolean).length;
+  const awaitingEngineDrafts = Boolean(counts && counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped));
+  const showScopeSelect = scopeChoices >= 2;
+  const showFidelitySelect = !awaitingEngineDrafts && view.scope !== 'tabs';
+  const showProjectLook = Boolean(view.projectLook && !view.preparing && !view.keepingAll);
+  const hasReviewOptions = showScopeSelect || showFidelitySelect || showProjectLook;
 
-  const counts = countAskSetOutcomes(view.tiles);
+  useEffect(() => {
+    if (optionsOpen && (!shown || inspectionOpen || confirmClose || !hasReviewOptions)) setOptionsOpen(false);
+  }, [optionsOpen, shown, inspectionOpen, confirmClose, hasReviewOptions]);
+
+  if (!shown || !view.intent || !counts) return null;
+
   const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
   const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
@@ -1398,11 +1415,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     : view.scope === 'tabs' ? ASK_SET_HEADER_COPY.openTabs(counts.total)
       : view.scope === 'selection' ? ASK_SET_HEADER_COPY.selection(view.projectName ?? '', counts.total)
         : ASK_SET_HEADER_COPY.project(view.projectName ?? '', counts.total);
-  // The scope menu appears only when there is a real choice. The current scope always counts as one,
-  // whatever its flag says, so a person on a scope that has gone away can still leave it.
-  const scopeChoices = [view.hasProject || view.scope === 'project', view.hasSelection || view.scope === 'selection',
-    view.hasMultipleTabs || view.scope === 'tabs'].filter(Boolean).length;
-  const awaitingEngineDrafts = counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped);
 
   // Photos queued for the engine one by one (Retry, Send to Engine) are the ones the estimate covers.
   // A photo whose task an earlier run left open (asking a question) is not started again, so it is not counted.
@@ -1455,7 +1467,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       data-ask-set-first-ms={view.firstPreviewMs !== null ? String(view.firstPreviewMs) : ''}
       data-ask-set-ready-ms={view.allPreviewsMs !== null ? String(view.allPreviewsMs) : ''}
       onKeyDown={event => {
-        if (event.defaultPrevented || view.inspection || confirmClose) return;
+        if (event.defaultPrevented || view.inspection || confirmClose || optionsOpen) return;
         const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey,
           target: event.target, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
         if ((action === 'next' || action === 'previous') && event.target instanceof Element) {
@@ -1488,8 +1500,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border bg-app text-primary'
       }
     >
-      <header className="grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3">
-        <div className="min-w-0">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-panel px-3 py-2">
+        <div className="min-w-[min(220px,100%)] flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
@@ -1499,35 +1511,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           {view.toneReviewLine ? <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p> : null}
         </div>
 
-        <div data-ask-set-toolbar="true" className="flex min-w-0 flex-wrap items-center gap-2">
-          {scopeChoices >= 2 ? (
-            <Select
-              className="[@media(pointer:coarse)]:min-h-11"
-              label={ASK_SET_COPY.targets}
-              value={view.scope}
-              disabled={view.preparing || view.keepingAll}
-              onChange={value => onChangeScope(value as AskSetResolvedScope)}
-              options={[
-                { value: 'project', label: ASK_SET_COPY.project, disabled: !view.hasProject },
-                { value: 'selection', label: ASK_SET_COPY.selection, disabled: !view.hasSelection },
-                { value: 'tabs', label: ASK_SET_COPY.tabs, disabled: !view.hasMultipleTabs && view.scope !== 'tabs' },
-              ]}
-            />
-          ) : null}
-
-          {!awaitingEngineDrafts && view.scope !== 'tabs' ? (
-            <Select
-              className="[@media(pointer:coarse)]:min-h-11"
-              label={ASK_SET_COPY.fidelity}
-              describedBy={`${headingId}-fidelity`}
-              value={view.fidelity}
-              disabled={view.keepingAll}
-              onChange={value => onChangeFidelity(value as SnapshotFidelity)}
-              options={[{ value: 'editable', label: ASK_SET_COPY.editable }, { value: 'flattened', label: ASK_SET_COPY.rendered }]}
-            />
-          ) : null}
-
-          {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex items-center gap-0.5 rounded bg-control-fill p-0.5">
+        <div data-ask-set-toolbar="true" className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
             {(['results', 'compare'] as const).map(option => (
               <button
                 key={option}
@@ -1563,24 +1548,100 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </button>
           )}
 
-          {view.projectLook && !view.preparing && !view.keepingAll ? (
-            <button type="button" className={BUTTON_GHOST_WRAPPING} onClick={() => {
-              if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
-            }}>{LOOK_COPY.action}</button>
+          {hasReviewOptions ? (
+            <Popover.Root open={optionsOpen} onOpenChange={setOptionsOpen}>
+              <Tooltip content={COPY.reviewOptions} open={optionsOpen ? false : undefined} side="top">
+                <Popover.Trigger asChild>
+                  <button
+                    type="button"
+                    data-ask-set-options="true"
+                    aria-label={COPY.reviewOptions}
+                    className={`${ASK_HEADER_ICON_CLASS} aria-expanded:bg-button-fill aria-expanded:text-primary`}
+                  >
+                    <MoreHorizontal size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
+                  </button>
+                </Popover.Trigger>
+              </Tooltip>
+              <Popover.Portal>
+                <Popover.Content
+                  align="end"
+                  sideOffset={6}
+                  collisionPadding={12}
+                  aria-label={COPY.reviewOptions}
+                  data-automation-workspace-host="true"
+                  data-ask-set-options-popover="true"
+                  className="z-50 grid w-64 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-border bg-elevated p-3 text-[12px] text-primary [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+                >
+                  {showScopeSelect ? (
+                    <div className="grid gap-1">
+                      <span className="text-[11px] font-medium text-secondary">{ASK_SET_COPY.targets}</span>
+                      <Select
+                        className="w-full [@media(pointer:coarse)]:min-h-11"
+                        contentClassName="!z-[60]"
+                        label={ASK_SET_COPY.targets}
+                        value={view.scope}
+                        disabled={view.preparing || view.keepingAll}
+                        onChange={value => onChangeScope(value as AskSetResolvedScope)}
+                        options={[
+                          { value: 'project', label: ASK_SET_COPY.project, disabled: !view.hasProject },
+                          { value: 'selection', label: ASK_SET_COPY.selection, disabled: !view.hasSelection },
+                          { value: 'tabs', label: ASK_SET_COPY.tabs, disabled: !view.hasMultipleTabs && view.scope !== 'tabs' },
+                        ]}
+                      />
+                    </div>
+                  ) : null}
+
+                  {showFidelitySelect ? (
+                    <div className="grid gap-1">
+                      <span className="text-[11px] font-medium text-secondary">{ASK_SET_COPY.fidelity}</span>
+                      <Select
+                        className="w-full [@media(pointer:coarse)]:min-h-11"
+                        contentClassName="!z-[60]"
+                        label={ASK_SET_COPY.fidelity}
+                        describedBy={`${headingId}-fidelity`}
+                        value={view.fidelity}
+                        disabled={view.keepingAll}
+                        onChange={value => onChangeFidelity(value as SnapshotFidelity)}
+                        options={[{ value: 'editable', label: ASK_SET_COPY.editable }, { value: 'flattened', label: ASK_SET_COPY.rendered }]}
+                      />
+                    </div>
+                  ) : null}
+
+                  {showProjectLook ? (
+                    <div className={showScopeSelect || showFidelitySelect ? 'border-t border-border pt-2' : undefined}>
+                      <button
+                        type="button"
+                        className={ASK_MENU_ROW_CLASS}
+                        onClick={() => {
+                          setOptionsOpen(false);
+                          if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
+                        }}
+                      >
+                        {LOOK_COPY.action}
+                      </button>
+                    </div>
+                  ) : null}
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
           ) : null}
-          <button
-            type="button"
-            data-ask-set-close="true"
-            disabled={view.keepingAll}
-            onClick={requestClose}
-            className={BUTTON_GHOST_WRAPPING}
-          >
-            {COPY.closeSurface}
-          </button>
+
+          <AskTip content={COPY.closeSurface}>
+            <button
+              type="button"
+              data-ask-set-close="true"
+              aria-label={COPY.closeSurface}
+              disabled={view.keepingAll}
+              onClick={requestClose}
+              className={ASK_HEADER_ICON_CLASS}
+            >
+              <X size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
+            </button>
+          </AskTip>
         </div>
       </header>
 
-      {!awaitingEngineDrafts && view.scope !== 'tabs' ? <p id={`${headingId}-fidelity`} className={view.fidelity === 'flattened' ? 'shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'}>{ASK_SET_COPY.renderedMeaning}</p> : null}
+      {showFidelitySelect ? <p id={`${headingId}-fidelity`} className={view.fidelity === 'flattened' ? 'shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'}>{ASK_SET_COPY.renderedMeaning}</p> : null}
 
       {view.tiles.some(tile => tile.engineDraft && tile.status === 'ready') ? <p data-ask-set-engine-keep="true" className="shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">{KEEP_JOIN_COPY.engineOpenEach}</p> : null}
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}

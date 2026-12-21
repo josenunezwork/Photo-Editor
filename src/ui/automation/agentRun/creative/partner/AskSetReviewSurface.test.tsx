@@ -146,9 +146,12 @@ describe('AskSetReviewSurface', () => {
 
     expect(workspace.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
     expect(screen.getByText('3 photos · Catalogue')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
     const fidelity = screen.getByRole('combobox', { name: ASK_SET_COPY.fidelity });
     expect(fidelity.textContent).toContain(ASK_SET_COPY.editable);
     expect(document.getElementById(fidelity.getAttribute('aria-describedby')!)?.textContent).toBe(ASK_SET_COPY.renderedMeaning);
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
 
     // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.
     const keepAllButton = screen.getByRole('button', { name: 'Keep All (2)' });
@@ -257,6 +260,7 @@ describe('AskSetReviewSurface', () => {
     expect(screen.getAllByText(ASK_SET_REVIEW_COPY.afterTag)).toHaveLength(1);
     expect(screen.queryByRole('button', { name: ASK_SET_COMPARE_COPY.compare })).toBeNull();
     expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions })).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton })).toBeNull();
     expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
   });
@@ -488,6 +492,8 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
       settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } } } });
     render(<TooltipProvider><AskSetReviewSurface {...surfaceProps(view)} /></TooltipProvider>);
     expect(read).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: LOOK_COPY.action })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
     fireEvent.click(screen.getByRole('button', { name: LOOK_COPY.action }));
     const accept = await screen.findByRole<HTMLButtonElement>('button', { name: LOOK_COPY.acceptAndSave });
     await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'));
@@ -1012,5 +1018,55 @@ describe('Close Review and Escape guard for live image engine work', () => {
       tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true })],
     })} />);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps scope, save format, and Save as Project Look in Review Options, hides the button when empty, and lets Escape dismiss only the popover', () => {
+    const onClose = vi.fn();
+    const projectLook = {
+      project: { id: 'proj-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject,
+      samples: [],
+      isCurrent: () => true,
+      settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep' as const, size: { width: 32, height: 32 } },
+    };
+    const richView = makeView({ hasSelection: true, hasMultipleTabs: true, projectLook });
+    const mounted = render(<AskSetReviewSurface {...surfaceProps(richView)} onClose={onClose} />);
+
+    // Header toolbar stays lean at rest: Results/Compare, Keep All, Review Options, and icon Close Review.
+    const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
+    expect(within(toolbar).getByRole('button', { name: ASK_SET_COMPARE_COPY.results })).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: 'Keep All (2)' })).toBeTruthy();
+    const optionsTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions });
+    const closeTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface });
+    expect(closeTrigger.textContent).toBe('');
+    expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.targets })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
+    expect(screen.queryByRole('button', { name: LOOK_COPY.action })).toBeNull();
+
+    // Opening Review Options reveals all three secondary controls with visible labels inside a keymap-guarded popover.
+    fireEvent.click(optionsTrigger);
+    const popover = document.querySelector('[data-ask-set-options-popover="true"]') as HTMLElement;
+    expect(popover).not.toBeNull();
+    expect(popover.getAttribute('data-automation-workspace-host')).toBe('true');
+    expect(within(popover).getByText(ASK_SET_COPY.targets)).toBeTruthy();
+    expect(within(popover).getByRole('combobox', { name: ASK_SET_COPY.targets })).toBeTruthy();
+    expect(within(popover).getByText(ASK_SET_COPY.fidelity)).toBeTruthy();
+    expect(within(popover).getByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeTruthy();
+    expect(within(popover).getByRole('button', { name: LOOK_COPY.action })).toBeTruthy();
+
+    // Pressing Escape while Review Options is open dismisses only the popover, never closing the review.
+    fireEvent.keyDown(popover, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-ask-set-options-popover="true"]')).toBeNull();
+
+    // A flattened fidelity choice still shows its visible warning strip below the header when Review Options is closed.
+    mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({ fidelity: 'flattened' }))} onClose={onClose} />);
+    const fidelityNote = screen.getByText(ASK_SET_COPY.renderedMeaning);
+    expect(fidelityNote.classList.contains('sr-only')).toBe(false);
+
+    // When no secondary options apply (open tabs alone, no project), Review Options is not rendered at all.
+    mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({
+      scope: 'tabs', projectId: null, projectName: null, hasProject: false, hasSelection: false, hasMultipleTabs: true, projectLook: undefined,
+    }))} onClose={onClose} />);
+    expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions })).toBeNull();
   });
 });

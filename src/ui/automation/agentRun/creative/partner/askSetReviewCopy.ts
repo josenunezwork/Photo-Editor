@@ -72,6 +72,7 @@ export const ASK_SET_REVIEW_COPY = {
   beforeAfterLabel: arrowText('Before', 'After'),
   beforeTag: 'Before',
   afterTag: 'After',
+  reviewOptions: 'Review Options',
   closeSurface: 'Close Review',
   closeGuardTitle: 'Close Review?',
   closeGuardCancel: 'Keep Open',

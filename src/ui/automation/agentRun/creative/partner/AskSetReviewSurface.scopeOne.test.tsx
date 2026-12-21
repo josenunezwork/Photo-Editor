@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', () => ({
@@ -44,6 +45,8 @@ function props(v: AskSetSessionView, onChangeScope = vi.fn()): AskSetReviewSurfa
 }
 
 const scopeSelect = () => screen.queryByRole('combobox', { name: ASK_SET_COPY.targets });
+const optionsButton = () => screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions });
+const openOptions = () => { fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions })); };
 const isDisabled = (select: HTMLElement) => select.getAttribute('aria-disabled') === 'true';
 /** Opens the menu from the keyboard and reads each choice with whether it is refused. */
 const options = (select: HTMLElement) => {
@@ -55,6 +58,7 @@ const options = (select: HTMLElement) => {
 it('shows no scope menu for open photos alone, and the header still names them', () => {
   const { container } = render(<AskSetReviewSurface {...props(view())} />);
   expect(scopeSelect()).toBeNull();
+  expect(optionsButton()).toBeNull();
   const header = container.querySelector('[data-ask-set-target="true"]')?.textContent ?? '';
   expect(header).toBe('4 open photos');
 });
@@ -62,6 +66,7 @@ it('shows no scope menu for open photos alone, and the header still names them',
 it('shows no scope menu for a project with no selection and one tab, and the header names the project', () => {
   const { container } = render(<AskSetReviewSurface {...props(view({
     scope: 'project', projectId: 'proj-1', projectName: 'Catalogue', hasProject: true, hasMultipleTabs: false }))} />);
+  openOptions();
   expect(scopeSelect()).toBeNull();
   expect(container.querySelector('[data-ask-set-target="true"]')?.textContent).toContain('Catalogue');
 });
@@ -69,12 +74,14 @@ it('shows no scope menu for a project with no selection and one tab, and the hea
 it('shows the menu with both choices enabled for a project plus a selection', () => {
   render(<AskSetReviewSurface {...props(view({ scope: 'project', projectName: 'Catalogue', hasProject: true,
     hasSelection: true, hasMultipleTabs: false }))} />);
+  openOptions();
   const select = scopeSelect()!;
   expect(options(select)).toEqual([[ASK_SET_COPY.project, false], [ASK_SET_COPY.selection, false], [ASK_SET_COPY.tabs, true]]);
 });
 
 it('shows the menu for a project plus several tabs', () => {
   render(<AskSetReviewSurface {...props(view({ scope: 'project', projectName: 'Catalogue', hasProject: true }))} />);
+  openOptions();
   expect(scopeSelect()).not.toBeNull();
 });
 
@@ -82,6 +89,7 @@ it('keeps the menu on a scope whose selection was cleared so the person can leav
   const onChangeScope = vi.fn();
   render(<AskSetReviewSurface {...props(view({ scope: 'selection', projectName: 'Catalogue', hasProject: true,
     hasSelection: false, hasMultipleTabs: false }), onChangeScope)} />);
+  openOptions();
   const select = scopeSelect()!;
   expect(options(select)).toEqual([[ASK_SET_COPY.project, false], [ASK_SET_COPY.selection, true], [ASK_SET_COPY.tabs, true]]);
   fireEvent.click(screen.getByRole('option', { name: ASK_SET_COPY.project }));
@@ -91,6 +99,7 @@ it('keeps the menu on a scope whose selection was cleared so the person can leav
 it('still disables the menu while preparing or keeping', () => {
   const base = { scope: 'project', projectName: 'Catalogue', hasProject: true } as const;
   const { rerender } = render(<AskSetReviewSurface {...props(view({ ...base, preparing: true }))} />);
+  openOptions();
   expect(isDisabled(scopeSelect()!)).toBe(true);
   rerender(<AskSetReviewSurface {...props(view({ ...base, keepingAll: true }))} />);
   expect(isDisabled(scopeSelect()!)).toBe(true);
