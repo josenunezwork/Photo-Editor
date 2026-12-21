@@ -3514,7 +3514,6 @@ const LayerRow = memo(function LayerRow({
             // was an in-flow grid item that took the eye track and pushed the thumbnail over the name.
             active && 'layer-row-active bg-accent-surface text-primary before:pointer-events-none before:absolute before:!bg-accent-surface',
             selected && !active && 'layer-row-selected bg-active text-primary before:pointer-events-none before:absolute before:!bg-hover',
-            matchedSearch && !selected && 'bg-accent-surface',
             dragging && 'opacity-45',
           )}
           style={{ scrollSnapAlign: 'start' }}

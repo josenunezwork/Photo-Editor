@@ -63,3 +63,12 @@ describe('Find Layers: Select matches and Add matches', () => {
     }
   });
 });
+
+describe('Find Layers: a match is marked by its name colour, not a second accent wash', () => {
+  it('an unselected match has no accent wash; its name is accent coloured', () => {
+    renderPanel(['layer-ground']);
+    const sky = screen.getByRole('row', { name: /^Sky(\b|$)/ });
+    expect(sky.className).not.toContain('bg-accent-surface');
+    expect(screen.getByRole('button', { name: 'Sky' }).className).toContain('text-accent-hover');
+  });
+});
