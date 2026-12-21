@@ -9,6 +9,7 @@ import { askSendKind } from './askSendKind';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { askHeldPhotoAnswer } from './askStartingPointsCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
+import { CREATIVE_PARTNER_HOST_COPY } from './host/creativePartnerHostCopy';
 
 // Ask's thread names only controls that are on screen: there is no Point button, so no line tells the person to use one.
 describe('Ask thread words name real controls', () => {
@@ -32,11 +33,12 @@ describe('Ask thread says Discarded, as the pill does', () => {
   });
 });
 
-// One action, one name: both buttons that open the Send card, and both routes to the other photos, read the same.
+// One action, one name: both routes to the other photos read the same. "Open in the Engine" keeps its own name: with a
+// remembered setup it starts the engine without the Send card, so "Review and Send…" would promise a review it skips.
 describe('Ask names each action once', () => {
-  it('matches the engine hand-off and the other-photos route to their twins', () => {
-    expect(ASK_COPY.openInEngine).toBe(ASK_OFFER_COPY.reviewInEngine);
-    expect(ASK_COPY.openInEngine).toBe('Review and Send…');
+  it('matches the other-photos route to its twin and keeps the engine hand-off distinct from the review-only one', () => {
+    expect(ASK_COPY.openInEngine).toBe('Open in the Engine');
+    expect(ASK_COPY.openInEngine).not.toBe(ASK_OFFER_COPY.reviewInEngine);
     expect(ASK_NEXT_WORDS_COPY.sameOnOtherPhotos).toBe(ASK_OFFER_COPY.applyToOthers);
     expect(ASK_NEXT_WORDS_COPY.sameOnOtherPhotos).toBe('Apply to Other Photos…');
   });
@@ -70,5 +72,9 @@ describe('Ask send button name', () => {
     expect(askSendKind(ASK_COPY.submitEngine)).toBe('engine');
     expect(askSendKind(ASK_COPY.steer)).toBe('steer');
     expect(askSendKind(ASK_COPY.answer)).toBe('reply');
+  });
+  it('points a cancelled request back at the button by its name', () => {
+    expect(CREATIVE_PARTNER_HOST_COPY.pendingRequestCancelled).toContain(`Choose ${ASK_COPY.submit} when`);
+    expect(CREATIVE_PARTNER_HOST_COPY.pendingRequestCancelled).not.toContain('Show Me');
   });
 });
