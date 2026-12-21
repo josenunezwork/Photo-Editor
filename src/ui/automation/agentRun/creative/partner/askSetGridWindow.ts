@@ -14,8 +14,8 @@ export const ASK_SET_GRID_OVERSCAN_ROWS = 2;
 export const ASK_SET_GRID_GAP = 12;
 /** Matches `minmax(240px, 1fr)` on the non-inline grid container. */
 export const ASK_SET_GRID_MIN_TILE_WIDTH = 240;
-/** Default estimated tile height before a card measures via ResizeObserver. */
-export const ASK_SET_GRID_ESTIMATED_HEIGHT = 260;
+/** Default estimated tile height before a card measures via ResizeObserver: a 240 px tile's one 4:3 After picture is about 160 px. */
+export const ASK_SET_GRID_ESTIMATED_HEIGHT = 340;
 /** Extra estimated height for tiles showing an engine question form or whole-photo prompt before measurement. */
 export const ASK_SET_GRID_QUESTION_EXTRA_HEIGHT = 84;
 

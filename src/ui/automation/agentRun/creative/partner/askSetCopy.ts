@@ -49,6 +49,8 @@ export const ASK_SET_HEADER_COPY = {
   project: (projectName: string, count: number) => withProject(countNoun(count, 'photo'), projectName),
   selection: (projectName: string, count: number) => withProject(countNoun(count, 'selected photo'), projectName),
   openTabs: (count: number) => countNoun(count, 'open photo'),
+  /** Once every keepable photo is kept: "12 kept · Products". */
+  kept: (projectName: string, count: number) => withProject(`${count} kept`, projectName),
   title: (scope: string) => `${scope.replace(/[.!?…]+$/u, '')}. Ask for an edit across your photos.`,
 };
 
@@ -127,7 +129,7 @@ export const ASK_PROJECT_REST_COPY = {
     ? `${done} of ${total} done, ${held} ${held === 1 ? 'needs' : 'need'} you so far`
     : `${done} of ${total} done`,
   resultsWaiting: (ready: number, held: number) => {
-    if (ready > 0 && held > 0) return `${ready} ready, ${held} ${held === 1 ? 'needs' : 'need'} you`;
+    if (ready > 0 && held > 0) return `${ready} ready · ${held} ${held === 1 ? 'needs' : 'need'} you`;
     if (ready > 0) return `${ready} ready`;
     return `${held} ${held === 1 ? 'needs' : 'need'} you`;
   },

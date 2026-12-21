@@ -40,17 +40,20 @@ export const ASK_SET_REVIEW_COPY = {
     outcomeCountParts(counts, counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
   /** True when a status line is the counts form above, the one the review header shortens. */
   isOutcomeCounts: (line: string, counts: AskSetReviewCounts) => line.startsWith(outcomeLead(counts).join(' · ')),
-  /** The review header's short status: at most three parts, most urgent first (stopped and not sent outrank the ticked count); the full line is its tip. */
-  headerCounts: (counts: AskSetReviewCounts, withEngine: number, stopped = 0, notSent = 0) => {
-    const checks = counts.edgeChecks + counts.subjectChoices;
-    const parts = [
-      ...(counts.waitingOnAnswer ? [`${counts.waitingOnAnswer} waiting on your answer`] : []),
-      ...(stopped ? [`${stopped} stopped`] : []),
-      ...(notSent ? [`${notSent} not sent`] : []),
-      ...(withEngine ? [`${withEngine} with the image engine`] : []),
-      ...(checks ? [`${checks} need${checks === 1 ? 's' : ''} a check`] : []),
-    ];
-    return (parts.length < 3 ? [...parts, `${counts.eligible} ticked to keep`] : parts.slice(0, 3)).join(' · ');
+  /**
+   * The review header's short status, the same three words as the hub and band: "6 need you · 40 ready · 4 kept",
+   * zero parts left out; the full line is its tip. Of the photos that need the person only edge checks are among
+   * `drafts` (product choices, scene photos, answers, errors, stopped and not sent are not), so only they leave ready.
+   */
+  headerCounts: (counts: AskSetReviewCounts, stopped = 0, notSent = 0) => {
+    const needYou = (counts.waitingOnAnswer ?? 0) + counts.edgeChecks + counts.subjectChoices + counts.scenes
+      + counts.unavailable + stopped + notSent;
+    const ready = Math.max(0, counts.drafts - counts.edgeChecks);
+    return [
+      ...(needYou ? [`${needYou} ${needYou === 1 ? 'needs' : 'need'} you`] : []),
+      ...(ready ? [`${ready} ready`] : []),
+      ...(counts.kept ? [`${counts.kept} kept`] : []),
+    ].join(' · ');
   },
   waitingOnAnswerStatus: (waitingOnAnswer: number, extra: { readonly stillRunning?: number; readonly kept?: number } = {}) => [
     `${waitingOnAnswer} waiting on your answer`,
@@ -67,6 +70,8 @@ export const ASK_SET_REVIEW_COPY = {
   selectionTarget: (name: string | null) => name ? `Selected photos in ${name}` : ASK_SET_COPY.selection,
   unchangedBadge: 'Unchanged',
   keepAll: (count: number) => count > 0 ? `Keep ${count}` : 'Keep',
+  /** Replaces the spent Keep once everything is kept and nothing waits; it closes the review like the X. */
+  done: 'Done',
   keepingAll: (done: number, total: number) => `Keeping ${done} of ${total}…`,
   keepOne: 'Keep',
   keepingOne: 'Keeping…',
@@ -198,7 +203,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the image engine didn’t start on it.',
   noteEngineStartFailed: 'The image engine couldn’t start on this photo.',
   noteWaitingForEngine: 'Waiting for the image engine. Run it above to send this photo.',
-  noteEngineDraftReady: 'Result ready. Open to keep it.',
+  noteEngineDraftReady: 'Made by the image engine. Look at it, then Keep.',
   noteStoppedWithEngine: 'Stopped while with the image engine.',
   noteNotSentYet: 'Not sent to the image engine yet.',
   waitingTurnBadge: 'Waiting',

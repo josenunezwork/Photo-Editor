@@ -26,7 +26,7 @@ export const ASK_SET_GRID_COPY = {
   preparing: (done: number, total: number) => `Making drafts: ${done} of ${total}…`,
   keepAll: 'Keep All',
   /** The filled button once some drafts are ticked: it keeps those, and says how many. */
-  keepCount: (count: number) => `Keep ${count}`,
+  keepCount: (count: number) => `Keep ${count} Ticked`,
   keepAllMeaning: (count: number) => count > 0 ? `Keeps the ${countNoun(count, 'ticked photo')}, with one Undo each.` : 'Tick a photo to keep it.',
   /** Nothing ticked: Keep All means all of them. */
   keepEveryMeaning: (count: number) => count > 0 ? `Keeps all ${countNoun(count, 'draft')}, with one Undo each.` : 'No draft can be kept yet.',

@@ -18,7 +18,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
-import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
+import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
@@ -129,9 +129,9 @@ type StatusView = Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProg
  */
 export function askSetHeaderStatus(view: StatusView, modelDownload: ObjectModelDownload | null,
   stoppedWithEngineTileIds?: ReadonlySet<string>, notSentTileIds?: ReadonlySet<string>): { readonly line: string; readonly full: string } {
-  const { line, withEngine, stopped, notSent } = stoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
+  const { line, stopped, notSent } = stoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
   const counts = countAskSetOutcomes(view.tiles);
-  return COPY.isOutcomeCounts(line, counts) ? { line: COPY.headerCounts(counts, withEngine, stopped, notSent), full: line } : { line, full: line };
+  return COPY.isOutcomeCounts(line, counts) ? { line: COPY.headerCounts(counts, stopped, notSent), full: line } : { line, full: line };
 }
 
 /** The status line, and how many photos it counts as still with the image engine (stopped and not-sent ones excluded). */
@@ -619,6 +619,10 @@ const SetTileCard = memo(function SetTileCard({
   const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne;
+  // Ready and kept tiles show After alone at full width; Before covers it only while pointed at or while the tile
+  // holds keyboard focus (not focus-within: a mouse tick would leave Before covering After). Check Edges and Choose the Product stay side by side: the person clicks their Before picture.
+  const onePicture = (tile.status === 'ready' || tile.status === 'kept') && !needsEngine && !originalOnly
+    && reviewLabel !== COPY.needsCheckBadge && reviewLabel !== COPY.chooseProductBadge;
   const inspectButton = tile.status === 'ready' || tile.status === 'kept' ? (
     <button
       type="button"
@@ -647,13 +651,14 @@ const SetTileCard = memo(function SetTileCard({
       data-ask-set-tile-status={tile.status}
       data-ask-set-needs-check={reviewLabel ? 'true' : undefined}
       data-ask-set-subject-review={tile.subjectReview ?? undefined}
-      className={`flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-3 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
+      className={`group/tile flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-3 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {/* One in/out control per tile: the checkbox while included, the Include button once skipped; an undone tile has none. */}
-        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone' && !tile.skipped ? (
+        {/* An image engine result is kept only by its own Keep, so it draws no tick that bulk Keep would ignore. */}
+        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone' && !tile.skipped && !tile.engineDraft ? (
           <Checkbox
-            label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
+            label={<><span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span><span aria-hidden="true" className="text-[11px] leading-4 text-secondary">{COPY.keepOne}</span></>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
             disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
@@ -702,6 +707,41 @@ const SetTileCard = memo(function SetTileCard({
         ) : null}
       </div>
 
+      {onePicture ? (
+        <div className="group/pic relative aspect-[4/3] overflow-hidden rounded bg-panel-raised">
+          {tile.afterUrl ? (
+            <img
+              key={tile.enginePreviewCandidateId}
+              src={tile.afterUrl}
+              alt=""
+              decoding="async"
+              onLoad={() => {
+                if (canReportEnginePreview && tile.enginePreviewCandidateId && tile.afterUrl) {
+                  onEnginePreviewPresented?.(tile.id, tile.afterUrl, tile.enginePreviewCandidateId);
+                }
+              }}
+              className="h-full w-full object-contain"
+            />
+          ) : null}
+          {tile.beforeUrl ? (
+            <div className="pointer-events-none absolute inset-0 bg-panel-raised opacity-0 transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/pic:opacity-100 group-has-[:focus-visible]/tile:opacity-100">
+              <img
+                ref={beforeImageRef}
+                src={tile.beforeUrl}
+                alt=""
+                decoding="async"
+                onLoad={() => setLoadedBeforeUrl(tile.beforeUrl)}
+                onError={() => setLoadedBeforeUrl(null)}
+                className="h-full w-full object-contain"
+              />
+              <span className="absolute bottom-1 left-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm">
+                {COPY.beforeTag}
+              </span>
+            </div>
+          ) : null}
+          {inspectButton}
+        </div>
+      ) : (
       <div className={needsEngine || originalOnly ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
         <div className={`relative ${originalOnly ? 'aspect-[8/3]' : 'aspect-[4/3]'} overflow-hidden rounded bg-panel-raised`}>
           {tile.beforeUrl ? (
@@ -761,6 +801,7 @@ const SetTileCard = memo(function SetTileCard({
           {inspectButton}
         </div> : null}
       </div>
+      )}
 
       {displayNote ? <p
         data-ask-set-note={tile.ordinal}
@@ -833,17 +874,21 @@ const SetTileCard = memo(function SetTileCard({
               className={ASK_CONTROL_CLASS}
             >
               {COPY.retryOne}
-            </button> : null : !originalOnly && !tile.skipped ? <button
+            </button> : null : !originalOnly && !tile.skipped ? <span
+              // The header Keep keeps ticked photos, so a plain draft's own Keep shows only on hover or focus. It stays
+              // mounted and enabled for K. The span carries the fade: a disabled .btn forces opacity 1.
+              className={tile.engineDraft || reviewLabel || tile.busyAction !== null ? 'inline-flex' : 'inline-flex opacity-0 transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/tile:opacity-100 group-focus-within/tile:opacity-100'}
+            ><button
               type="button"
               data-ask-set-keep={tile.ordinal}
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
               aria-label={`${keepLabel} #${tile.ordinal} ${tile.name}`}
               disabled={disabled || keepLocked || !canKeepSetTile(tile)}
               onClick={() => onKeep(tile.id)}
-              className={ASK_CONTROL_CLASS}
+              className={tile.engineDraft ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS}
             >
               {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
-            </button> : null}
+            </button></span> : null}
             {sendableToEngine && canSendToEngine && onSendToEngine ? <button
               type="button"
               data-ask-set-send-engine={tile.ordinal}
@@ -1437,10 +1482,15 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const headerStatus = askSetHeaderStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
   const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
+  // Stopped and not-sent photos wait for the engine, so withEngine already counts them. No unkept draft may remain
+  // (ticked or not, image engine results included), or Done would read as finished over photos still to keep.
+  const allKept = keepAllCount === 0 && counts.drafts === 0 && counts.kept > 0 && counts.waitingOnAnswer + counts.edgeChecks + counts.subjectChoices
+    + counts.scenes + counts.unavailable + counts.withEngine === 0;
   const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
     : view.scope === 'selection' ? COPY.selectionTarget(view.projectName) : COPY.projectTarget(view.projectName);
   // Same order and separator as the Ask header ("8 photos · Products"), so the two lines never read in reverse.
   const scopeLine = waitingForTiles ? target
+    : allKept ? ASK_SET_HEADER_COPY.kept(view.scope === 'tabs' ? '' : view.projectName ?? '', counts.kept)
     : view.scope === 'tabs' ? ASK_SET_HEADER_COPY.openTabs(counts.total)
       : view.scope === 'selection' ? ASK_SET_HEADER_COPY.selection(view.projectName ?? '', counts.total)
         : ASK_SET_HEADER_COPY.project(view.projectName ?? '', counts.total);
@@ -1617,6 +1667,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                         onChange={value => onChangeFidelity(value as SnapshotFidelity)}
                         options={[{ value: 'editable', label: ASK_SET_COPY.editable }, { value: 'flattened', label: ASK_SET_COPY.rendered }]}
                       />
+                      <p id={`${headingId}-fidelity`} className="text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedMeaning}</p>
                     </div>
                   ) : null}
 
@@ -1643,17 +1694,23 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
               {COPY.stopPreparing}
             </button>
-          ) : (
-            <button
-              type="button"
-              data-ask-set-keep-all="true"
-              aria-keyshortcuts={ASK_ARIA_KEYS.keep}
-              disabled={keepAllCount === 0}
-              onClick={onKeepAll}
-              className={ASK_PRIMARY_CLASS}
-            >
-              {COPY.keepAll(keepAllCount)}
+          ) : allKept ? (
+            <button type="button" onClick={requestClose} className={ASK_PRIMARY_CLASS}>
+              {COPY.done}
             </button>
+          ) : (
+            <AskTip content={ASK_SET_GRID_COPY.keepAllMeaning(keepAllCount)}>
+              <button
+                type="button"
+                data-ask-set-keep-all="true"
+                aria-keyshortcuts={ASK_ARIA_KEYS.keep}
+                disabled={keepAllCount === 0}
+                onClick={onKeepAll}
+                className={ASK_PRIMARY_CLASS}
+              >
+                {COPY.keepAll(keepAllCount)}
+              </button>
+            </AskTip>
           )}
 
           <AskTip content={COPY.closeSurface}>
@@ -1671,9 +1728,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
       </header>
 
-      {showFidelitySelect ? <p id={`${headingId}-fidelity`} className={view.fidelity === 'flattened' ? 'shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'}>{ASK_SET_COPY.renderedMeaning}</p> : null}
-
-      {view.tiles.some(tile => tile.engineDraft && tile.status === 'ready') ? <p data-ask-set-engine-keep="true" className="shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">{KEEP_JOIN_COPY.engineOpenEach}</p> : null}
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
       {savedLook?.intent === view.intent ? <p role="status" className="px-3 py-2 text-[12px] text-primary">{LOOK_COPY.saved(savedLook.name)}</p> : null}
 

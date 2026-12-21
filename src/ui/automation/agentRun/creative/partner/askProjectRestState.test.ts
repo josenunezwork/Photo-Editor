@@ -146,7 +146,7 @@ describe('askProjectRestState', () => {
     expect(bandStage.primary?.kind === 'keep-ready' && bandStage.primary.count).toBe(192);
     expect(state.group).toBe('results-waiting');
     expect(state.showThumbnailStrip).toBe(false);
-    expect(state.sentence).toBe('192 ready, 8 need you');
+    expect(state.sentence).toBe('192 ready · 8 need you');
     expect(state.steps).toEqual([
       { kind: 'keep-ready', label: 'Keep 192', count: 192, jobId: 'run-2', primary: true },
       { kind: 'show-held', label: 'Show the 8', count: 8, jobId: 'run-2', primary: false },
@@ -308,7 +308,7 @@ describe('askProjectRestState: the need-you count is the band\'s (re-look medium
       run: { ready: 38, held: 2, stopping: false, measured: 38 } };
     const state = askProjectRestState({ band });
     expect(catalogueStage(band).headline).toBe('38 ready · 2 need you');
-    expect(state.sentence).toBe('38 ready, 2 need you');
+    expect(state.sentence).toBe('38 ready · 2 need you');
     expect(state.steps.map(step => step.label)).toContain('Show the 2');
   });
 });
