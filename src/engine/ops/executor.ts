@@ -2073,8 +2073,10 @@ export class OpExecutor {
     // `smoothTaps: 1`: P passes of RADIAL_SMOOTH_TAPS taps whose spacings multiply, so the result averages
     // RADIAL_SMOOTH_TAPS^P evenly spaced bilinear taps (about one per pixel of the corner's sweep, at most 1728).
     // Rotations add and the zoom scales by exp(), so each pass composes exactly with the last.
+    // The sweep is longest at the corner farthest from the centre (up to the full diagonal off-centre).
+    const reach = Math.hypot(Math.max(center[0], 1 - center[0]) * width, Math.max(center[1], 1 - center[1]) * height);
     const passes = usesSmoothBlurTaps(node.type, node.params)
-      ? Math.min(3, Math.max(1, Math.ceil(Math.log(Math.hypot(width, height) * 0.5 * scaled) / Math.log(RADIAL_SMOOTH_TAPS))))
+      ? Math.min(3, Math.max(1, Math.ceil(Math.log(reach * scaled) / Math.log(RADIAL_SMOOTH_TAPS))))
       : 0;
     const spacing = scaled / RADIAL_SMOOTH_TAPS ** passes;
     let input = source;

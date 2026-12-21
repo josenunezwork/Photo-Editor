@@ -167,4 +167,10 @@ describe('Radial Blur smooth taps', () => {
     expect(filters).toEqual(['LINEAR', 'NEAREST', 'LINEAR', 'NEAREST']);
     expect(released).toHaveBeenCalledTimes(2);
   });
+
+  it('counts the sweep at the corner farthest from an off-centre centre', () => {
+    // 256 x 256, Amount 11 (0.066 rad): 12 px at half the diagonal, 24 px at the far corner from (0, 1).
+    expect(radialPasses({ amount: 11, [SMOOTH_BLUR_TAPS_PARAM]: 1 }, 256, 256).passes).toHaveLength(1);
+    expect(radialPasses({ amount: 11, centerX: 0, centerY: 1, [SMOOTH_BLUR_TAPS_PARAM]: 1 }, 256, 256).passes).toHaveLength(2);
+  });
 });

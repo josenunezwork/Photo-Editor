@@ -598,6 +598,24 @@ describe('Motion Blur and Radial Blur smooth taps (real WebGL2, RGBA16F)', () =>
     expect(oz.min).toBeLessThan(oz.mean * 0.1);
   }, 120_000);
 
+  it('Radial Blur with the setting stays continuous at the far corner of an off-centre blur', async () => {
+    // Centre at the bottom-left corner (row 0 of the upload); a 1 px diagonal spoke from radius 300 to 350.
+    const size = 256;
+    const spoke = (x: number, y: number) => {
+      const r = Math.hypot(x, y);
+      return x === y && r >= 300 && r <= 350 ? [1, 1, 1, 1] : [0, 0, 0, 1];
+    };
+    const [out] = await renderBlurs(page, [{ type: 'radial-blur', params: { mode: 'spin', amount: 11, centerX: 0, centerY: 1, smoothTaps: 1 } }], legacy, size, spoke);
+    // The arc at radius 320 within +-0.02 rad of the spoke (the sweep is +-0.033 rad).
+    const arc = Array.from({ length: 41 }, (_, k) => {
+      const a = Math.PI / 4 - 0.02 + k * 0.001;
+      return out![(Math.round(320 * Math.sin(a)) * size + Math.round(320 * Math.cos(a))) * 4]!;
+    });
+    const min = Math.min(...arc), mean = arc.reduce((t, v) => t + v, 0) / arc.length;
+    console.info(`off-centre radial arc min/mean ${min.toFixed(4)}/${mean.toFixed(4)}`);
+    expect(min).toBeGreaterThan(mean * 0.5);
+  }, 120_000);
+
   it('Radial Blur with the setting keeps hidden RGB out of a cut-out', async () => {
     const cutout = (x: number, y: number) => (x >= 30 && x < 66 && y >= 30 && y < 66 ? [1, 0, 0, 1] : [0, 0, 1, 0]);
     for (const mode of ['spin', 'zoom']) {
