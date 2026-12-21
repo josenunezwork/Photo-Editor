@@ -63,6 +63,8 @@ it('Selection targets the selection twins, and one press is one History command'
   fireEvent.click(screen.getByRole('button', { name: 'Center layer in selection' }));
   expect(historyLength()).toBe(before + 1);
   expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Center layer in selection');
+  act(() => useEditorStore.getState().undo());
+  expect(historyLength()).toBe(before);
 });
 
 it('Canvas presses write one History command each', () => {
@@ -71,4 +73,6 @@ it('Canvas presses write one History command each', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Center layer in canvas' }));
   expect(historyLength()).toBe(before + 1);
   expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Center layer in canvas');
+  act(() => useEditorStore.getState().undo());
+  expect(historyLength()).toBe(before);
 });
