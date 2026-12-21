@@ -37,7 +37,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     restartDesktop: 'Restart the image engine to connect it to this window again.',
     restartApp: 'The image engine isn’t running. Restart GIMPshop to start it.',
     signIn: 'The image engine is running and needs a model sign-in.',
-    sandbox: 'The image engine is running, but its sandbox isn’t ready.',
+    sandbox: 'The image engine is running, but its cut-out helper isn’t ready.',
     lost: 'The connection to the image engine was interrupted.',
     full: 'The image engine has too many open connections. Restart it to carry on.',
     working: 'Ask is using the image engine.',
