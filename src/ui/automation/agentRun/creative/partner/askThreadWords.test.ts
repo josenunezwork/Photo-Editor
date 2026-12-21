@@ -63,10 +63,12 @@ describe('Ask refine row words', () => {
   });
 });
 
-// A purely on-device press keeps the on-device name Show Me: "Send" can read as uploading.
+// The button says Send while typing and for this device; only the engine send names where the words go.
 describe('Ask send button name', () => {
-  it('names the on-device action Show Me and points a cancelled request back at it', () => {
-    expect(ASK_COPY.submit).toBe('Show Me');
+  it('names the on-device action Send, keeps the engine notice whole, and points a cancelled request back at it', () => {
+    expect(ASK_COPY.submit).toBe('Send');
+    expect(ASK_COPY.submitUndecided).toBe(ASK_COPY.submit);
+    expect(ASK_COPY.submitEngine).toBe('Send to Image Engine');
     expect(CREATIVE_PARTNER_HOST_COPY.pendingRequestCancelled).toContain(`Choose ${ASK_COPY.submit} when`);
   });
 });

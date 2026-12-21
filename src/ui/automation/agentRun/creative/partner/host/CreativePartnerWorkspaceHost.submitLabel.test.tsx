@@ -122,7 +122,7 @@ afterEach(() => {
 });
 
 describe('Ask send button name', () => {
-  it('says Send to Image Engine exactly when the route line says the engine, and Show Me for an empty box', async () => {
+  it('says Send to Image Engine exactly when the route line says the engine, and Send for an empty box', async () => {
     const composer = await renderAsk(true);
     expect(send()).toBe(ASK_COPY.submit);
     fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
@@ -137,7 +137,7 @@ describe('Ask send button name', () => {
     fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
     expect(send()).toBe('Send to Image Engine');
   });
-  it('keeps Show Me for words this device serves', async () => {
+  it('keeps Send for words this device serves', async () => {
     const composer = await renderAsk(true);
     fireEvent.change(composer, { target: { value: 'Make it brighter' } });
     expect(line()).toBe(ASK_ROUTE_LINE_COPY.onDevice);
@@ -163,7 +163,7 @@ describe('Ask send button name', () => {
     expect(effects.dispatch).not.toHaveBeenCalled();
     expect((composer as HTMLTextAreaElement).value).toBe('');
   });
-  it('keeps Show Me and no line with no pairing, where the press reaches Ask; engine-named words take the neutral Send', async () => {
+  it('keeps Send and no line with no pairing, where the press reaches Ask; engine-named words take the neutral Send', async () => {
     const composer = await renderAsk(false, 'found', false);
     // Naming the engine opens its setup on a press, so neither this device nor an engine route is promised.
     fireEvent.change(composer, { target: { value: 'Use the image engine to make the photo a little warmer.' } });

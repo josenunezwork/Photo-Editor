@@ -1944,7 +1944,7 @@ describe('Ask production workspace host', () => {
       expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: warmer.text }));
     });
 
-    it('shows the draft on one click through Show Me\'s path and clears any audition first', async () => {
+    it('shows the draft on one click through Send\'s path and clears any audition first', async () => {
       const { audition, auditionClear, starter, dispatch } = await mount();
       fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
       await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
@@ -3358,7 +3358,7 @@ it('opens explicit engine setup for a compound perspective request without captu
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: words } });
-  // The press opens the engine's setup, not this device, so the button takes the neutral name, never Show Me.
+  // The press opens the engine's setup, not this device, so the button takes the neutral Send, never the engine's name.
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitUndecided }));
   expect(actions.generalImage.capture).not.toHaveBeenCalled();
   const connect = await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.connect });
