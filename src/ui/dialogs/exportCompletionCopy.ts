@@ -8,7 +8,7 @@ export const EXPORT_COMPLETION_COPY = {
   /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
   get browserLimit(): string {
     return savesGoStraightToDownloads()
-      ? 'The file was saved to Downloads. Check there that it arrived.'
+      ? 'The file was sent to Downloads. Check there that it arrived.'
       : 'The browser received the download request. Check your browser’s downloads for its final location and status.';
   },
 } as const;
