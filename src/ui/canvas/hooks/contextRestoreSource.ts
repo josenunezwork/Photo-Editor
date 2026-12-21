@@ -22,6 +22,7 @@
 
 import type { ResourceManager } from '@/engine/ResourceManager';
 import { decodeBlobToImageData, imageDataToMask, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
@@ -101,12 +102,29 @@ function closeReopenLayers(layers: readonly PreparedReopenLayer[]): void {
   }
 }
 
-function preparedLayers(layers: PreparedReopenLayer[]): PreparedContextReopen {
+/**
+ * The restored context can have a lower texture limit than the one the file
+ * was opened on: every canvas, layer and mask is checked against it, as the
+ * open paths do, so an oversized file refuses (and closes its bitmaps) instead
+ * of uploading.
+ */
+function preparedLayers(document: EditorDocument, layers: PreparedReopenLayer[], maxTextureSize: number): PreparedContextReopen {
+  try {
+    assertDocumentFitsTextureLimit(document, maxTextureSize);
+    for (const { model, pixels, mask } of layers) {
+      if (pixels?.kind === 'bitmap') assertLayerAssetFitsTextureLimit(model, pixels.bitmap, maxTextureSize);
+      if (pixels?.kind === 'rgba') assertLayerAssetFitsTextureLimit(model, pixels, maxTextureSize);
+      if (mask) assertLayerAssetFitsTextureLimit(model, mask, maxTextureSize, 'mask');
+    }
+  } catch (error) {
+    closeReopenLayers(layers);
+    throw error;
+  }
   return { kind: 'layers', layers, close: () => closeReopenLayers(layers) };
 }
 
 /** A `.gimpshop` project, decoded the way `openProject` decodes it. */
-async function prepareProject(file: File): Promise<PreparedContextReopen> {
+async function prepareProject(file: File, maxTextureSize: number): Promise<PreparedContextReopen> {
   const { parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
   const project = await parseGimpshopProject(file);
   const assets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
@@ -134,11 +152,11 @@ async function prepareProject(file: File): Promise<PreparedContextReopen> {
     closeReopenLayers(layers);
     throw error;
   }
-  return preparedLayers(layers);
+  return preparedLayers(project.document, layers, maxTextureSize);
 }
 
 /** An OpenRaster file, decoded the way `openOpenRaster` decodes it. */
-async function prepareOpenRaster(file: File): Promise<PreparedContextReopen> {
+async function prepareOpenRaster(file: File, maxTextureSize: number): Promise<PreparedContextReopen> {
   const { parseOpenRasterFile } = await import('@/lib/project/openRaster');
   const { decodeBlobToSrgbBitmap } = await import('@/lib/image/open');
   const project = await parseOpenRasterFile(file);
@@ -159,11 +177,11 @@ async function prepareOpenRaster(file: File): Promise<PreparedContextReopen> {
     closeReopenLayers(layers);
     throw error;
   }
-  return preparedLayers(layers);
+  return preparedLayers(project.document, layers, maxTextureSize);
 }
 
 /** A PSD or a layered TIFF, read the way `openPhotoshop` reads it. Pixels are plain bytes; nothing to close. */
-async function preparePhotoshop(file: File, layeredTiff: boolean): Promise<PreparedContextReopen> {
+async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize: number): Promise<PreparedContextReopen> {
   let project: import('@/lib/project/photoshop').ParsedPhotoshopDocument;
   if (layeredTiff) {
     const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
@@ -174,7 +192,7 @@ async function preparePhotoshop(file: File, layeredTiff: boolean): Promise<Prepa
     const photoshop = await loadPhotoshop();
     project = photoshop.parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
   }
-  return preparedLayers(project.document.layers.map((model): PreparedReopenLayer => {
+  return preparedLayers(project.document, project.document.layers.map((model): PreparedReopenLayer => {
     const asset = model.type === 'raster' ? project.layerAssets[model.id] : undefined;
     const mask = asset ? project.maskAssets[model.id] : undefined;
     return {
@@ -182,7 +200,7 @@ async function preparePhotoshop(file: File, layeredTiff: boolean): Promise<Prepa
       pixels: asset ? { kind: 'rgba', width: asset.width, height: asset.height, data: asset.data } : null,
       mask: mask ? { width: mask.width, height: mask.height, data: mask.data } : null,
     };
-  }));
+  }), maxTextureSize);
 }
 
 /**
@@ -198,9 +216,9 @@ export async function prepareContextReopen(
     const sample = await import('@/lib/image/sample');
     return { kind: 'sample', model: sample.createSampleDocumentModel(), sample };
   }
-  if (source.kind === 'project') return prepareProject(source.file);
-  if (source.kind === 'openraster') return prepareOpenRaster(source.file);
-  if (source.kind === 'photoshop') return preparePhotoshop(source.file, source.layeredTiff);
+  if (source.kind === 'project') return prepareProject(source.file, options.maxTextureSize);
+  if (source.kind === 'openraster') return prepareOpenRaster(source.file, options.maxTextureSize);
+  if (source.kind === 'photoshop') return preparePhotoshop(source.file, source.layeredTiff, options.maxTextureSize);
   const { openImageFile } = await import('@/lib/image/open');
   const opened = await openImageFile(
     source.file,
@@ -307,6 +325,11 @@ function installLayers(layers: readonly PreparedReopenLayer[], document: EditorD
       layer.type !== model.type || layer.hasMask !== model.hasMask || !sameSourceSize(layer, size.w, size.h)
       || layer.size.w !== model.size.w || layer.size.h !== model.size.h || !pixelsFit
       || (mask && (!layer.hasMask || !sameSourceSize(layer, mask.width, mask.height)))
+      // Nothing may be left out or land without its layer texture: a raster
+      // needs its pixels, a masked layer its mask, and a mask a texture to sit on.
+      || (layer.type === 'raster' && !pixels)
+      || (layer.hasMask && !mask)
+      || (mask && !pixels)
     ) {
       throw new Error('The reopened file does not match the open document.');
     }

@@ -172,6 +172,24 @@ describe('layered file re-open', () => {
     expect(calls).toEqual([]);
   });
 
+  it('refuses, before any upload, a raster without pixels, a masked layer without its mask, or a mask without a layer texture', () => {
+    const base = createRasterLayer({ name: 'Base', width: 4, height: 3 });
+    const masked = { ...createRasterLayer({ name: 'Masked', width: 4, height: 3 }), hasMask: true };
+    const maskedGroup = { ...createGroupLayer({ name: 'Group', width: 4, height: 3 }), hasMask: true };
+    const validBase: PreparedReopenLayer = { model: base, pixels: { kind: 'rgba', width: 4, height: 3, data: new Uint8Array(48) }, mask: null };
+    const mask = { width: 4, height: 3, data: new Float32Array(12) };
+    const cases: PreparedReopenLayer[][] = [
+      [{ model: base, pixels: null, mask: null }],
+      [{ model: masked, pixels: { kind: 'rgba', width: 4, height: 3, data: new Uint8Array(48) }, mask: null }],
+      [validBase, { model: maskedGroup, pixels: null, mask }],
+    ];
+    for (const layers of cases) {
+      const { gpu, calls } = fakeGpu();
+      expect(() => installPreparedReopen({ kind: 'layers', layers, close: () => {} }, remapped(layers.map((layer) => layer.model)), gpu)).toThrow();
+      expect(calls).toEqual([]);
+    }
+  });
+
   it('closes every decoded bitmap on release', () => {
     const closed: string[] = [];
     const { layers } = layeredDecode(closed);
@@ -207,6 +225,14 @@ describe('layered file re-open', () => {
     expect(rasterIds.length).toBeGreaterThanOrEqual(2);
     expect(calls.filter((call) => call.startsWith('pixels:'))).toEqual(rasterIds.map((id) => `pixels:${id}:${layerSize(document, id)}`));
     releasePreparedContextReopen(prepared);
+  });
+  it('refuses a PSD whose layers exceed the restored renderer texture limit', async () => {
+    const data = new Uint8ClampedArray(4 * 3 * 4).fill(255);
+    const image = { colorSpace: 'srgb', data, width: 4, height: 3 } as ImageData;
+    const bytes = writePsdUint8Array({ width: 4, height: 3, imageData: image, children: [{ name: 'One', left: 0, top: 0, imageData: image }] }, { noBackground: true });
+    const file = new File([bytes.slice().buffer as ArrayBuffer], 'layers.psd');
+    await expect(prepareContextReopen({ kind: 'photoshop', file, layeredTiff: false }, { maxTextureSize: 2 })).rejects.toThrow();
+    await expect(prepareContextReopen({ kind: 'photoshop', file, layeredTiff: false }, { maxTextureSize: 4 })).resolves.toMatchObject({ kind: 'layers' });
   });
 });
 
