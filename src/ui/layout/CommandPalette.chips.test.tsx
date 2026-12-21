@@ -236,3 +236,24 @@ describe('CommandPalette home with nothing typed', () => {
     expect(screen.queryByRole('group', { name: 'Suggested searches' })).toBeNull();
   });
 });
+
+describe('CommandPalette words with a query', () => {
+  const exportCmd: PaletteCommand = { enabled: true, group: 'File', id: 'file.export', run: vi.fn(), title: 'Export As' };
+  const hiddenCmd: PaletteCommand = { disabledReason: 'No photo', enabled: false, group: 'File', id: 'file.exportHidden', run: vi.fn(), title: 'Export Hidden' };
+
+  it('names the star "Pin <title>" / "Unpin <title>", prints no "Best …" line, and joins counts with a dot', () => {
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
+    renderPalette([exportCmd, hiddenCmd]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'export' } });
+    const unpin = document.querySelector<HTMLElement>('[data-command-palette-favorite-toggle="file.export"]')!;
+    expect(unpin.getAttribute('aria-label')).toBe('Unpin Export As');
+    expect(unpin.getAttribute('title')).toBe('Unpin');
+    const pin = document.querySelector<HTMLElement>('[data-command-palette-favorite-toggle="file.exportHidden"]')!;
+    expect(pin.getAttribute('aria-label')).toBe('Pin Export Hidden');
+    expect(pin.getAttribute('title')).toBe('Pin');
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).not.toMatch(/\bBest\b/);
+    expect(dialog.textContent).toContain('2 results · 1 disabled');
+    expect(dialog.textContent).not.toContain('results - ');
+  });
+});

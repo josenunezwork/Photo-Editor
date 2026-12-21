@@ -882,13 +882,6 @@ export function CommandPalette({
           {queryInsight || groupFilter !== null ? (
             <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-3 py-2 text-[11px] text-secondary">
               {queryInsight ? <>
-              <span className="min-w-0 truncate">
-                Best{' '}
-                <span className="font-medium text-primary">{queryInsight.primaryTitle}</span>
-              </span>
-              <span className="max-w-[180px] truncate rounded-full bg-accent-surface px-2 py-0.5 leading-none text-accent">
-                {queryInsight.matchSource}
-              </span>
               <span className="numeric leading-none text-muted">
                 {queryInsight.resultSummary}
               </span>
@@ -1109,8 +1102,7 @@ export function CommandPalette({
 
                   return (
                     <button
-                      aria-label={(favorite ? 'Unpin ' : 'Pin ') + match.command.title
-                        + (favorite ? ' from favorites' : ' to favorites')}
+                      aria-label={(favorite ? 'Unpin ' : 'Pin ') + match.command.title}
                       aria-pressed={favorite}
                       className={clsx(
                         'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
@@ -1140,7 +1132,7 @@ export function CommandPalette({
                         toggleFavorite(match.command.id);
                       }}
                       tabIndex={-1}
-                      title={favorite ? 'Unpin from favorites' : 'Pin to favorites'}
+                      title={favorite ? 'Unpin' : 'Pin'}
                       type="button"
                     >
                       <Star aria-hidden="true" className={clsx('h-3.5 w-3.5', favorite && 'fill-accent-hover')} />
@@ -1195,8 +1187,7 @@ export function CommandPalette({
             <span className="flex min-w-0 items-center gap-2">
               {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (
                 <button
-                  aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + activeMatch.command.title
-                    + (activeMatchFavorite ? ' from favorites' : ' to favorites')}
+                  aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + activeMatch.command.title}
                   aria-pressed={activeMatchFavorite}
                   className={clsx(
                     'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
