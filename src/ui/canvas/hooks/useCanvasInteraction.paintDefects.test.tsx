@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
+import { brushKeyAdjustment, brushKeyPatch } from '@/lib/shell/keymap';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import {
   activeLayerOf,
@@ -1676,6 +1677,248 @@ describe('retouch effect brushes: Alt flips the mode for one stroke', () => {
     stroke(14, true);
     expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Sharpen stroke']);
     expect(useEditorStore.getState().toolOptions.blurSharpenMode).toBe('blur');
+    hook.unmount();
+  });
+});
+
+describe('edits that arrive while a drag is in flight, and edits stacked on one layer', () => {
+  const undoLabels = () => useEditorStore.getState().history.undoStack.map((c) => c.label);
+  const PAINTED = [255, 0, 0, 255] as const;
+
+  function paintSetup(tool: ToolId, fill: readonly [number, number, number, number], layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 })) {
+    const env = createMemoryPaintEnvironment(64, 64);
+    env.fillLayer(layer.id, fill);
+    const doc = createDocument({ name: 'Edge doc', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, tool);
+    useEditorStore.setState({ resourceBridge: env.bridge });
+    const targetEl = createElementTarget();
+    const hook = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: targetEl }));
+    const send = (type: Parameters<typeof pointerEvent>[0], x: number, y: number, pointerId: number) => act(() => {
+      const event = pointerEvent(type, x, y, { target: targetEl, pointerId });
+      if (type === 'pointerdown') hook.result.current.interaction.onPointerDown(event);
+      else if (type === 'pointermove') hook.result.current.interaction.onPointerMove(event);
+      else hook.result.current.interaction.endPointer(event);
+    });
+    return { env, layer, hook, send };
+  }
+
+  /** `]` or `[` as the keymap applies it: the same patch the global handler writes. */
+  function pressBracket(code: 'BracketLeft' | 'BracketRight', times: number) {
+    for (let press = 0; press < times; press += 1) {
+      const store = useEditorStore.getState();
+      const adjustment = brushKeyAdjustment({ code, key: code === 'BracketRight' ? ']' : '[', shiftKey: false });
+      const patch = adjustment ? brushKeyPatch(store.activeTool, store.toolOptions, adjustment) : null;
+      expect(patch).not.toBeNull();
+      act(() => store.updateToolOptions(patch!));
+    }
+  }
+
+  it('] and [ in the middle of a brush drag resize the dabs that follow, in one History step that Undo removes exactly', () => {
+    const { env, layer, hook, send } = paintSetup('brush', [0, 0, 0, 0]);
+    const original = env.ensureLayer(layer.id).slice();
+
+    send('pointerdown', 10, 32, 1);
+    send('pointermove', 20, 32, 1);
+    pressBracket('BracketRight', 12);
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(20);
+    send('pointermove', 40, 32, 1);
+    pressBracket('BracketLeft', 16);
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(4);
+    send('pointermove', 58, 32, 1);
+    send('pointerup', 58, 32, 1);
+
+    // 8 px wide where it began, 20 px wide after `]`, 4 px wide after `[`.
+    expect(env.pixelOf('layer', layer.id, 12, 35)).toEqual(PAINTED);
+    expect(env.pixelOf('layer', layer.id, 12, 39)).toEqual([0, 0, 0, 0]);
+    expect(env.pixelOf('layer', layer.id, 36, 40)).toEqual(PAINTED);
+    expect(env.pixelOf('layer', layer.id, 36, 24)).toEqual(PAINTED);
+    expect(env.pixelOf('layer', layer.id, 57, 32)).toEqual(PAINTED);
+    expect(env.pixelOf('layer', layer.id, 57, 36)).toEqual([0, 0, 0, 0]);
+    expect(undoLabels()).toEqual(['Brush stroke']);
+    expect(env.backups.size).toBe(0);
+
+    // The step owns every pixel the wide dabs touched, not only the first size's band.
+    const painted = env.ensureLayer(layer.id).slice();
+    act(() => useEditorStore.getState().undo());
+    expect(env.ensureLayer(layer.id)).toEqual(original);
+    act(() => useEditorStore.getState().redo());
+    expect(env.ensureLayer(layer.id)).toEqual(painted);
+    hook.unmount();
+  });
+
+  it('Alt+] is not a brush key: the layer it selects mid-drag ends the stroke with no pixels and no History, and painting works again', () => {
+    const upper = createRasterLayer({ id: 'upper', name: 'Upper', width: 64, height: 64 });
+    const { env, layer, hook, send } = paintSetup('brush', [0, 0, 0, 0]);
+    act(() => {
+      const current = useEditorStore.getState().document!;
+      useEditorStore.setState({ document: { ...current, layers: [...current.layers, upper] } });
+    });
+    const original = env.ensureLayer(layer.id).slice();
+    const upperOriginal = env.ensureLayer(upper.id).slice();
+
+    send('pointerdown', 10, 32, 1);
+    send('pointermove', 20, 32, 1);
+    // The keymap's Alt+] / Alt+[ branch selects the neighbouring layer; it never reaches the size path.
+    act(() => useEditorStore.getState().setActiveLayer(upper.id));
+    send('pointermove', 40, 32, 1);
+    send('pointerup', 40, 32, 1);
+
+    expect(env.ensureLayer(layer.id)).toEqual(original);
+    expect(env.ensureLayer(upper.id)).toEqual(upperOriginal);
+    expect(undoLabels()).toEqual([]);
+    expect(env.backups.size).toBe(0);
+    expect(hook.result.current.state.strokeRef.current).toBeNull();
+
+    send('pointerdown', 30, 30, 2);
+    send('pointerup', 30, 30, 2);
+    expect(env.pixelOf('layer', upper.id, 30, 30)).toEqual(PAINTED);
+    expect(undoLabels()).toEqual(['Brush stroke']);
+    hook.unmount();
+  });
+
+  it('locking the layer in the middle of a Clone Stamp drag takes the whole stroke back at once, and later moves paint nothing', () => {
+    const { env, layer, hook, send } = paintSetup('clone', [0, 0, 0, 255]);
+    for (let y = 4; y < 16; y += 1) {
+      for (let x = 4; x < 28; x += 1) env.ensureLayer(layer.id).set([255, 0, 0, 255], (y * 64 + x) * 4);
+    }
+    const original = env.ensureLayer(layer.id).slice();
+    act(() => useEditorStore.setState({ cloneSource: { documentId: useEditorStore.getState().document!.id, point: { x: 8, y: 10 } } }));
+
+    send('pointerdown', 30, 40, 5);
+    send('pointermove', 38, 40, 5);
+    send('pointermove', 46, 40, 5);
+    expect(env.pixelOf('layer', layer.id, 38, 40)).toEqual(PAINTED);
+
+    // Lock is a History command: it must not capture a layer holding half a stroke.
+    act(() => useEditorStore.getState().setLayerLocked(layer.id, true));
+    expect(env.ensureLayer(layer.id)).toEqual(original);
+    expect(undoLabels()).toEqual(['Lock layer']);
+
+    send('pointermove', 54, 40, 5);
+    expect(env.ensureLayer(layer.id)).toEqual(original);
+    send('pointerup', 54, 40, 5);
+    expect(env.ensureLayer(layer.id)).toEqual(original);
+    expect(undoLabels()).toEqual(['Lock layer']);
+    expect(env.backups.size).toBe(0);
+    expect(env.liveSnapshots.every((snap) => snap.disposed)).toBe(true);
+    expect(hook.result.current.state.cloneRef.current).toBeNull();
+
+    // Undo of the lock restores an unlocked, untouched layer that takes a full stroke again.
+    act(() => useEditorStore.getState().undo());
+    expect(activeLayerOf(useEditorStore.getState().document)?.locked).toBe(false);
+    send('pointerdown', 30, 40, 6);
+    send('pointermove', 38, 40, 6);
+    send('pointerup', 38, 40, 6);
+    expect(env.pixelOf('layer', layer.id, 38, 40)).toEqual(PAINTED);
+    expect(undoLabels()).toEqual(['Clone stamp']);
+    act(() => useEditorStore.getState().undo());
+    expect(env.ensureLayer(layer.id)).toEqual(original);
+    hook.unmount();
+  });
+
+  it('Bucket Fill on a layer mask fills only the selected part of the mask in one History step, and Undo puts the mask back exactly', () => {
+    const masked = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64, hasMask: true });
+    const { env, layer, hook, send } = paintSetup('bucket', [20, 40, 60, 255], masked);
+    env.fillMaskRect(layer.id, { x: 0, y: 0, w: 64, h: 64 }, 255);
+    // A grey band crosses the selection: a contiguous fill from white must stop at it.
+    env.fillMaskRect(layer.id, { x: 0, y: 20, w: 64, h: 4 }, 128);
+    const maskBefore = env.ensureMask(layer.id).slice();
+    const pixelsBefore = env.ensureLayer(layer.id).slice();
+    act(() => {
+      const current = useEditorStore.getState().document!;
+      useEditorStore.setState({
+        document: { ...current, selection: rasterizeRectangle({ x: 8, y: 8, w: 24, h: 24 }, { width: 64, height: 64, antialias: false }) },
+        activeEditTarget: { layerId: layer.id, kind: 'mask' },
+        foregroundColor: '#000000',
+      });
+    });
+
+    send('pointerdown', 12, 12, 1);
+
+    expect(env.pixelOf('mask', layer.id, 12, 12)[0]).toBe(0);
+    expect(env.pixelOf('mask', layer.id, 31, 19)[0]).toBe(0);
+    expect(env.pixelOf('mask', layer.id, 12, 21)[0]).toBe(128);
+    expect(env.pixelOf('mask', layer.id, 12, 28)[0]).toBe(255);
+    expect(env.pixelOf('mask', layer.id, 7, 12)[0]).toBe(255);
+    expect(env.pixelOf('mask', layer.id, 32, 12)[0]).toBe(255);
+    expect(env.pixelOf('mask', layer.id, 12, 7)[0]).toBe(255);
+    expect(env.ensureLayer(layer.id)).toEqual(pixelsBefore);
+    expect(undoLabels()).toEqual(['Bucket fill']);
+    expect(useEditorStore.getState().activeEditTarget).toEqual({ layerId: layer.id, kind: 'mask' });
+
+    const maskFilled = env.ensureMask(layer.id).slice();
+    act(() => useEditorStore.getState().undo());
+    expect(env.ensureMask(layer.id)).toEqual(maskBefore);
+    expect(env.ensureLayer(layer.id)).toEqual(pixelsBefore);
+    expect(undoLabels()).toEqual([]);
+    act(() => useEditorStore.getState().redo());
+    expect(env.ensureMask(layer.id)).toEqual(maskFilled);
+    hook.unmount();
+  });
+
+  it.each(['horizontal', 'vertical'] as const)('Flip %s straight after a Liquify drag mirrors the warped pixels, and Undo steps back through both exactly', (axis) => {
+    const { env, layer, hook, send } = paintSetup('liquify', [0, 0, 0, 255]);
+    act(() => useEditorStore.setState({
+      toolOptions: { ...useEditorStore.getState().toolOptions, liquifyMode: 'push', liquifySize: 24, liquifyStrength: 100 },
+    }));
+    // Every pixel is distinct, so a mirrored or shifted pixel cannot pass for its neighbour.
+    const pixels = env.ensureLayer(layer.id);
+    for (let y = 0; y < 64; y += 1) for (let x = 0; x < 64; x += 1) pixels.set([x * 4, y * 4, (x * 7 + y * 13) % 256, 255], (y * 64 + x) * 4);
+    const original = pixels.slice();
+
+    // The memory bridge warps as the GPU pass does: each texel reads the backup at its cell's offset.
+    (env.bridge.applyDisplacementWarp as ReturnType<typeof vi.fn>).mockImplementation(
+      (layerId: string, backupId: string, gridWidth: number, gridHeight: number, field: Float32Array) => {
+        const source = env.backups.get(backupId)!.data;
+        const target = env.ensureLayer(layerId);
+        for (let y = 0; y < 64; y += 1) {
+          for (let x = 0; x < 64; x += 1) {
+            const cell = (Math.min(gridHeight - 1, Math.floor(y * gridHeight / 64)) * gridWidth + Math.min(gridWidth - 1, Math.floor(x * gridWidth / 64))) * 2;
+            const sx = Math.min(63, Math.max(0, Math.round(x - (field[cell] ?? 0))));
+            const sy = Math.min(63, Math.max(0, Math.round(y - (field[cell + 1] ?? 0))));
+            target.set(source.subarray((sy * 64 + sx) * 4, (sy * 64 + sx) * 4 + 4), (y * 64 + x) * 4);
+          }
+        }
+      },
+    );
+    const mirror = (source: Uint8Array, horizontal: boolean, vertical: boolean) => {
+      const out = new Uint8Array(source.length);
+      for (let y = 0; y < 64; y += 1) {
+        for (let x = 0; x < 64; x += 1) {
+          const from = ((vertical ? 63 - y : y) * 64 + (horizontal ? 63 - x : x)) * 4;
+          out.set(source.subarray(from, from + 4), (y * 64 + x) * 4);
+        }
+      }
+      return out;
+    };
+    (env.bridge.flipLayer as ReturnType<typeof vi.fn>).mockImplementation((layerId: string, horizontal: boolean, vertical: boolean) => {
+      env.ensureLayer(layerId).set(mirror(env.ensureLayer(layerId), horizontal, vertical));
+    });
+
+    send('pointerdown', 20, 24, 9);
+    send('pointermove', 30, 26, 9);
+    send('pointermove', 40, 30, 9);
+    send('pointerup', 40, 30, 9);
+    const warped = env.ensureLayer(layer.id).slice();
+    expect(warped).not.toEqual(original);
+
+    // No frame passes between the release and the flip: the warp must own its History step first.
+    act(() => useEditorStore.getState().flipLayer(layer.id, axis));
+    const flipped = mirror(warped, axis === 'horizontal', axis === 'vertical');
+    expect(env.ensureLayer(layer.id)).toEqual(flipped);
+    expect(undoLabels()).toEqual(['Liquify', axis === 'horizontal' ? 'Flip Layer Horizontal' : 'Flip Layer Vertical']);
+    const geometry = activeLayerOf(useEditorStore.getState().document)!;
+    expect([geometry.offset, geometry.size, geometry.sourceSize, geometry.rotation]).toEqual([layer.offset, layer.size, layer.sourceSize, layer.rotation]);
+
+    act(() => useEditorStore.getState().undo());
+    expect(env.ensureLayer(layer.id)).toEqual(warped);
+    act(() => useEditorStore.getState().undo());
+    expect(env.ensureLayer(layer.id)).toEqual(original);
+    expect(undoLabels()).toEqual([]);
+    act(() => useEditorStore.getState().redo());
+    expect(env.ensureLayer(layer.id)).toEqual(warped);
+    act(() => useEditorStore.getState().redo());
+    expect(env.ensureLayer(layer.id)).toEqual(flipped);
     hook.unmount();
   });
 });
