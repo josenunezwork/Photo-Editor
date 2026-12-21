@@ -1326,8 +1326,9 @@ function trimUndoStack(
       trimmedFront = true;
     } else {
       // An older tile diff only restores onto its own result, which the victim's
-      // pixels now cover for good, so it leaves with the victim. Diffs behind a
-      // structural snapshot stay: undoing that snapshot restores whole layers.
+      // pixels now cover for good, so it leaves with the victim. The scan stops
+      // at a structural snapshot, the same barrier the front-eviction branch
+      // uses: its Undo replays the document state it saved, not a pixel check.
       const stranded = new Set<Command>([victim]);
       for (let index = victimIndex - 1; index >= 0; index -= 1) {
         const older = trimmed[index]!;
