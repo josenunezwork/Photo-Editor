@@ -104,7 +104,7 @@ it('Activity: the stat row counts are the outcome label\'s counts', () => {
       activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' },
   } as unknown as Parameters<typeof automationJobOutcomeLabel>[0];
   const label = automationJobOutcomeLabel(job);
-  expect(label).toBe('Done: 45 processed, 2 skipped, 1 needs a check');
+  expect(label).toBe('Done: 45 processed, 2 skipped, 1 needs you');
   expect(automationJobStatCounts(job as never)).toEqual({ processed: 45, skipped: 2, needsCheck: 1, exported: 45 });
   const failed = { status: 'failed', plan: job.plan, batchSummary: job.batchSummary,
     artifacts: [{ kind: 'report', metrics: { processed: 7, skipped: 1, exported: 6 } }] };

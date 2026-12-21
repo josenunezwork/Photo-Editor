@@ -12,3 +12,8 @@ it('promises under the primary only what is true: using a look makes drafts, kee
   expect(Object.keys(COPY)).not.toContain('untilUsed');
   expect(Object.keys(COPY)).not.toContain('applyToAll');
 });
+
+it('says "that needs you" / "that need you" when a chip change leaves samples needing you', () => {
+  expect(COPY.changeLeftChecks(1)).toBe('This change left 1 sample that needs you. Undo Change goes back.');
+  expect(COPY.changeLeftChecks(2)).toBe('This change left 2 samples that need you. Undo Change goes back.');
+});

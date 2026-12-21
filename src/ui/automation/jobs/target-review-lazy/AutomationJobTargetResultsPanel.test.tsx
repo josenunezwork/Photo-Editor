@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import * as projectDocuments from '@/lib/library/projectDocuments';
 import { AutomationJobTargetResults } from './AutomationJobTargetResultsPanel';
-import { TARGET_RESULTS_REVIEW_COPY as COPY } from './targetResultsLabels';
+import { TARGET_RESULTS_REVIEW_COPY as COPY, automationJobTargetResultStatus } from './targetResultsLabels';
 import { TARGET_REVIEW_COPY } from './targetReviewCopy';
 
 class TestPointerEvent extends MouseEvent {
@@ -357,4 +357,12 @@ it('replaces the grid with comparison inside one dialog and closes the whole rev
   expect(onClose).toHaveBeenCalledTimes(1);
   await user.keyboard('{Escape}');
   expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+it('labels a needsCheck target status "Needs you"', () => {
+  expect(COPY.needsCheck).toBe('Needs you');
+  expect(automationJobTargetResultStatus({
+    ordinal: 0, name: 'photo.jpg', evidence: 'matched', status: 'skipped',
+    downloadRequestCount: 0, reason: null, needsCheck: true,
+  })).toBe('Needs you');
 });

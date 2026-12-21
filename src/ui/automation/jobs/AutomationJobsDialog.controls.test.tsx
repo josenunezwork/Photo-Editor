@@ -346,6 +346,7 @@ it('renders finished Look runs as compact rows with non-zero counts and one prim
     expect(within(element).queryByRole('progressbar')).toBeNull();
     expect(element.textContent).not.toContain('Done:');
     expect(element.textContent).not.toContain('Need a check');
+    expect(element.textContent).not.toContain('Need you');
     expect(element.textContent).not.toContain('9 of 9 photos');
     expect(element.textContent).not.toContain('0 Skipped');
     expect(element.textContent).not.toContain('Skipped');
@@ -402,4 +403,22 @@ it('keeps a thin progress bar and bare counts on a running Look row', async () =
   const bar = within(element).getByRole('progressbar');
   expect(bar.className).toContain('h-1');
   expect(bar.getAttribute('aria-label')).toBe('4 of 9');
+});
+
+it('labels the full-card needs-check stat row "Need you" and outcome badge "need you"', async () => {
+  const base = await seed('batch-needs-you');
+  const finished = {
+    ...base,
+    status: 'succeeded' as const,
+    batchSummary: {
+      total: 6, completed: 6, processed: 4, skipped: 2, needsCheck: 2, exported: 4,
+      nextOrdinal: 6, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' as const,
+    },
+  };
+  useAutomationJobsStore.setState({ jobs: [finished] });
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={vi.fn()} />);
+  const card = document.querySelector<HTMLElement>('[data-automation-job="batch-needs-you"]')!;
+  expect(within(card).getByText('Need you')).toBeTruthy();
+  expect(card.textContent).not.toContain('Need a check');
+  expect(card.textContent).toContain('Done: 4 processed, 2 need you');
 });

@@ -102,7 +102,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   updating: 'Trying the change on the samples…',
   sampleUpdating: 'Updating…',
   /** A change made with the chips left samples failing: the samples say why, and Undo Change goes back. */
-  changeLeftChecks: (count: number) => `This change left ${countNoun(count, 'sample')} needing a check. Undo Change goes back.`,
+  changeLeftChecks: (count: number) => `This change left ${countNoun(count, 'sample')} that ${count === 1 ? 'needs' : 'need'} you. Undo Change goes back.`,
   nothingToUndo: 'Nothing to undo yet.',
   changeNotTried: 'The change could not be tried on the samples. Undo Change goes back.',
 } as const;

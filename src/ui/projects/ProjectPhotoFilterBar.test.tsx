@@ -117,7 +117,8 @@ describe('compact photo filters', () => {
     expect(needsCheckChip.getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('[data-project-photo-count]')?.textContent).toBe(projectPhotoShownCount(1, 2));
     expect(container.querySelector('[data-project-photo-summary]')?.textContent).toContain(COPY.under1000);
-    expect(container.querySelector('[data-project-photo-summary]')?.textContent).toContain(COPY.needsCheckLook);
+    expect(COPY.needsCheckLook).toBe('Needs you');
+    expect(container.querySelector('[data-project-photo-summary]')?.textContent).toContain('Look: Needs you');
 
     fireEvent.click(screen.getByRole('button', { name: COPY.clear }));
     expect(smallChip.getAttribute('aria-pressed')).toBe('false');
