@@ -165,8 +165,9 @@ The **Recents** section shows your twelve most-recent files as thumbnail cards. 
 shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
 or **Export**), and how long ago you last touched it. The section header reads *"Recent
 activity — Choose one to reopen it."*; to open another file use **Open File** in the hub header.
-With nothing to show, the empty state reads *"No recent files yet"* and offers **Start
-a document**, which jumps to the Start section.
+With nothing to show, the empty state reads *"No recent files yet"* and offers
+**Choose Photos…**, which opens the file picker. A card whose file must be picked again shows
+*"Choose again to open"* after its time.
 
 Clicking a card reopens the file, and the card's own accessible name tells you which
 behaviour to expect:
