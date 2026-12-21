@@ -1046,29 +1046,34 @@
             "label": "New Adjustment Layer",
             "children": [
               {
-                "label": "New Curves Adjustment Layer",
+                "label": "Curves",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Levels Adjustment Layer",
+                "label": "Levels",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Exposure Adjustment Layer",
+                "label": "Exposure",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Hue-Saturation Adjustment Layer",
+                "label": "Hue-Saturation",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New White Balance Adjustment Layer",
+                "label": "White Balance",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -1559,52 +1564,60 @@
             "label": "Labels",
             "children": [
               {
-                "label": "Label: None",
+                "label": "None",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Red",
+                "label": "Red",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Orange",
+                "label": "Orange",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Yellow",
+                "label": "Yellow",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Green",
+                "label": "Green",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Blue",
+                "label": "Blue",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Purple",
+                "label": "Purple",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Gray",
+                "label": "Gray",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -1772,6 +1785,36 @@
         ],
         "label": "Layer",
         "paletteOnly": [
+          {
+            "label": "New Curves Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-curves-adjustment-layer"
+          },
+          {
+            "label": "New Levels Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-levels-adjustment-layer"
+          },
+          {
+            "label": "New Exposure Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-exposure-adjustment-layer"
+          },
+          {
+            "label": "New Hue-Saturation Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-hue-saturation-adjustment-layer"
+          },
+          {
+            "label": "New White Balance Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-white-balance-adjustment-layer"
+          },
           {
             "label": "Stamp Visible",
             "disabled": true,
@@ -1951,6 +1994,54 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.copy-text-svg"
+          },
+          {
+            "label": "Label: None",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-none"
+          },
+          {
+            "label": "Label: Red",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-red"
+          },
+          {
+            "label": "Label: Orange",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-orange"
+          },
+          {
+            "label": "Label: Yellow",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-yellow"
+          },
+          {
+            "label": "Label: Green",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-green"
+          },
+          {
+            "label": "Label: Blue",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-blue"
+          },
+          {
+            "label": "Label: Purple",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-purple"
+          },
+          {
+            "label": "Label: Gray",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-gray"
           }
         ]
       },
@@ -3785,29 +3876,34 @@
             "label": "New Adjustment Layer",
             "children": [
               {
-                "label": "New Curves Adjustment Layer",
+                "label": "Curves",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Levels Adjustment Layer",
+                "label": "Levels",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Exposure Adjustment Layer",
+                "label": "Exposure",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Hue-Saturation Adjustment Layer",
+                "label": "Hue-Saturation",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New White Balance Adjustment Layer",
+                "label": "White Balance",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -4494,52 +4590,60 @@
             "label": "Labels",
             "children": [
               {
-                "label": "Label: None",
+                "label": "None",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Red",
+                "label": "Red",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Orange",
+                "label": "Orange",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Yellow",
+                "label": "Yellow",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Green",
+                "label": "Green",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Blue",
+                "label": "Blue",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Purple",
+                "label": "Purple",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Gray",
+                "label": "Gray",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -4708,6 +4812,36 @@
         "label": "Layer",
         "paletteOnly": [
           {
+            "label": "New Curves Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-curves-adjustment-layer"
+          },
+          {
+            "label": "New Levels Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-levels-adjustment-layer"
+          },
+          {
+            "label": "New Exposure Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-exposure-adjustment-layer"
+          },
+          {
+            "label": "New Hue-Saturation Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-hue-saturation-adjustment-layer"
+          },
+          {
+            "label": "New White Balance Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-white-balance-adjustment-layer"
+          },
+          {
             "label": "Rotate Layer 90° CCW",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -4718,6 +4852,54 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.rotate-layer-90-cw"
+          },
+          {
+            "label": "Label: None",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-none"
+          },
+          {
+            "label": "Label: Red",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-red"
+          },
+          {
+            "label": "Label: Orange",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-orange"
+          },
+          {
+            "label": "Label: Yellow",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-yellow"
+          },
+          {
+            "label": "Label: Green",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-green"
+          },
+          {
+            "label": "Label: Blue",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-blue"
+          },
+          {
+            "label": "Label: Purple",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-purple"
+          },
+          {
+            "label": "Label: Gray",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-gray"
           }
         ]
       },
@@ -6517,24 +6699,29 @@
             "label": "New Adjustment Layer",
             "children": [
               {
-                "label": "New Curves Adjustment Layer",
-                "disabled": false
+                "label": "Curves",
+                "disabled": false,
+                "menuOnly": true
               },
               {
-                "label": "New Levels Adjustment Layer",
-                "disabled": false
+                "label": "Levels",
+                "disabled": false,
+                "menuOnly": true
               },
               {
-                "label": "New Exposure Adjustment Layer",
-                "disabled": false
+                "label": "Exposure",
+                "disabled": false,
+                "menuOnly": true
               },
               {
-                "label": "New Hue-Saturation Adjustment Layer",
-                "disabled": false
+                "label": "Hue-Saturation",
+                "disabled": false,
+                "menuOnly": true
               },
               {
-                "label": "New White Balance Adjustment Layer",
-                "disabled": false
+                "label": "White Balance",
+                "disabled": false,
+                "menuOnly": true
               }
             ]
           },
@@ -7220,52 +7407,60 @@
             "label": "Labels",
             "children": [
               {
-                "label": "Label: None",
+                "label": "None",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Red",
+                "label": "Red",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Orange",
+                "label": "Orange",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Yellow",
+                "label": "Yellow",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Green",
+                "label": "Green",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Blue",
+                "label": "Blue",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Purple",
+                "label": "Purple",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Gray",
+                "label": "Gray",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               }
             ]
           },
@@ -7434,6 +7629,26 @@
         "label": "Layer",
         "paletteOnly": [
           {
+            "label": "New Curves Adjustment Layer",
+            "commandId": "editor.layer.new-curves-adjustment-layer"
+          },
+          {
+            "label": "New Levels Adjustment Layer",
+            "commandId": "editor.layer.new-levels-adjustment-layer"
+          },
+          {
+            "label": "New Exposure Adjustment Layer",
+            "commandId": "editor.layer.new-exposure-adjustment-layer"
+          },
+          {
+            "label": "New Hue-Saturation Adjustment Layer",
+            "commandId": "editor.layer.new-hue-saturation-adjustment-layer"
+          },
+          {
+            "label": "New White Balance Adjustment Layer",
+            "commandId": "editor.layer.new-white-balance-adjustment-layer"
+          },
+          {
             "label": "Rotate Layer 90° CCW",
             "disabled": true,
             "disabledReason": "Select a raster or text layer first",
@@ -7444,6 +7659,54 @@
             "disabled": true,
             "disabledReason": "Select a raster or text layer first",
             "commandId": "editor.layer.rotate-layer-90-cw"
+          },
+          {
+            "label": "Label: None",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-none"
+          },
+          {
+            "label": "Label: Red",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-red"
+          },
+          {
+            "label": "Label: Orange",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-orange"
+          },
+          {
+            "label": "Label: Yellow",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-yellow"
+          },
+          {
+            "label": "Label: Green",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-green"
+          },
+          {
+            "label": "Label: Blue",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-blue"
+          },
+          {
+            "label": "Label: Purple",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-purple"
+          },
+          {
+            "label": "Label: Gray",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-gray"
           }
         ]
       },

@@ -485,6 +485,20 @@ const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
   // The bar button reads "Search Commands"; the checked row is a noun like the rest of the checked rows.
   'Command Palette…': { label: 'Search Commands…' },
   'Toggle Quick Mask': { label: 'Quick Mask' },
+  // Layer ▸ Labels and Layer ▸ New Adjustment Layer: the submenu already says what the row is.
+  'Label: None': { label: 'None' },
+  'Label: Red': { label: 'Red' },
+  'Label: Orange': { label: 'Orange' },
+  'Label: Yellow': { label: 'Yellow' },
+  'Label: Green': { label: 'Green' },
+  'Label: Blue': { label: 'Blue' },
+  'Label: Purple': { label: 'Purple' },
+  'Label: Gray': { label: 'Gray' },
+  'New Curves Adjustment Layer': { label: 'Curves' },
+  'New Levels Adjustment Layer': { label: 'Levels' },
+  'New Exposure Adjustment Layer': { label: 'Exposure' },
+  'New Hue-Saturation Adjustment Layer': { label: 'Hue-Saturation' },
+  'New White Balance Adjustment Layer': { label: 'White Balance' },
 };
 
 /** Essentials' "Open Scopes Panel in Pro Workspace" rows read "Open Scopes in Pro"; the registered title keeps the long form. */

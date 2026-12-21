@@ -103,6 +103,15 @@ describe('MenuBar workspace jargon', () => {
     }
   });
 
+  it('drops the parent\'s words from Layer ▸ Labels and New Adjustment Layer rows without moving their registered titles', () => {
+    const { rows } = renderMenus('pro');
+    const childLabels = (parent: string) => rows.find((row) => row.label === parent)?.children?.filter((row) => !row.label.startsWith('-')).map((row) => row.label);
+    expect(childLabels('Labels')).toEqual(['None', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Gray']);
+    expect(childLabels('New Adjustment Layer')).toEqual(['Curves', 'Levels', 'Exposure', 'Hue-Saturation', 'White Balance']);
+    const titles = registered.map((command) => command.title);
+    expect(titles).toEqual(expect.arrayContaining(['Label: Red', 'Label: None', 'New Curves Adjustment Layer', 'New White Balance Adjustment Layer']));
+  });
+
   it('shows no parenthesised algorithm name in any menu label, in either workspace', () => {
     for (const mode of ['essentials', 'pro'] as const) {
       const { labels, commands } = renderMenus(mode);
