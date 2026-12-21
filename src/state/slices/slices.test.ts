@@ -276,6 +276,40 @@ describe('viewport slice', () => {
     expect(assertWorkspaceMutationAllowed).toHaveBeenCalled();
   });
 
+  it('actual size on a photo larger than the box keeps the inspected detail at the box centre', () => {
+    const document = createBlankDocument(4000, 3000, 'Large');
+    const { get, slice } = viewportHarness(document);
+    slice.setCanvasSize({ width: 1000, height: 800, dpr: 1 });
+    // Zoom 2 with photo point (600, 400) at the box centre (500, 400).
+    slice.setViewport({ zoom: 2, panX: -700, panY: -400 });
+    slice.actualSize();
+    expect(get().viewport).toEqual({ zoom: 1, panX: -100, panY: 0 });
+    expect(get().viewportFollowsCanvas).toBe(false);
+    const actual = get().viewport;
+    slice.actualSize();
+    expect(get().viewport).toBe(actual);
+
+    // A detail near the corner is clamped so no pasteboard slides into the box.
+    slice.setViewport({ zoom: 4, panX: 500 - 100 * 4, panY: 400 - 50 * 4 });
+    slice.actualSize();
+    expect(get().viewport).toEqual({ zoom: 1, panX: 0, panY: 0 });
+
+    // An untouched Fit view still centres the photo.
+    slice.fitToWindow();
+    expect(get().viewportFollowsCanvas).toBe(true);
+    slice.actualSize();
+    expect(get().viewport).toEqual({ zoom: 1, panX: -1500, panY: -1100 });
+  });
+
+  it('actual size centres an axis where the photo fits the box and anchors the other', () => {
+    const document = createBlankDocument(4000, 600, 'Wide');
+    const { get, slice } = viewportHarness(document);
+    slice.setCanvasSize({ width: 1000, height: 800, dpr: 1 });
+    slice.setViewport({ zoom: 0.5, panX: 500 - 2500 * 0.5, panY: 0 });
+    slice.actualSize();
+    expect(get().viewport).toEqual({ zoom: 1, panX: -2000, panY: 100 });
+  });
+
   it('fits to window through the shared fitViewport helper and honors pending fits on measure', () => {
     const document = createBlankDocument(200, 100, 'Viewport');
     const { get, slice } = viewportHarness(document);

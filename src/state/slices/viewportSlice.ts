@@ -207,11 +207,20 @@ export function createViewportSlice<State extends ViewportSliceState>(
           return { viewport: viewportOrSame(state.viewport, { ...state.viewport, zoom: 1 }), pendingInitialFit: false, viewportFollowsCanvas: false };
         }
 
+        // A held view keeps the photo point at the box centre on any axis where the
+        // photo overflows the box at 100 %, clamped so no pasteboard slides in; an
+        // axis that fits, or an untouched Fit view, centres the photo.
+        const { width, height } = state.canvasSize;
+        const { zoom, panX, panY } = state.viewport;
+        const held = !state.viewportFollowsCanvas && hasMeasuredCanvas(state.canvasSize) && Number.isFinite(zoom) && zoom > 0;
+        const axisPan = (box: number, size: number, pan: number) => held && size > box
+          ? Math.min(0, Math.max(box - size, Math.round(box / 2 - (box / 2 - pan) / zoom)))
+          : Math.round((box - size) / 2);
         return {
           viewport: viewportOrSame(state.viewport, {
             zoom: 1,
-            panX: Math.round((state.canvasSize.width - state.document.width) / 2),
-            panY: Math.round((state.canvasSize.height - state.document.height) / 2),
+            panX: axisPan(width, state.document.width, panX),
+            panY: axisPan(height, state.document.height, panY),
           }),
           pendingInitialFit: false,
           viewportFollowsCanvas: false,
