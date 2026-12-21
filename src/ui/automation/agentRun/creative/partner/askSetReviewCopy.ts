@@ -13,10 +13,11 @@ function keepAllOutcome(count: number): string {
   return count ? `${countNoun(count, 'photo')} ticked for Keep All.` : 'None are ticked for Keep All.';
 }
 
+const outcomeLead = (counts: AskSetReviewCounts): readonly string[] => [countNoun(counts.drafts, 'draft'), `${counts.eligible} in Keep All`];
+
 function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly string[]): string {
   return [
-    countNoun(counts.drafts, 'draft'),
-    `${counts.eligible} in Keep All`,
+    ...outcomeLead(counts),
     ...(counts.waitingOnAnswer ? [`${counts.waitingOnAnswer} waiting on your answer`] : []),
     ...engineParts,
     ...(counts.edgeChecks ? [countNoun(counts.edgeChecks, 'edge check')] : []),
@@ -37,6 +38,18 @@ export const ASK_SET_REVIEW_COPY = {
   preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
   outcomeCounts: (counts: AskSetReviewCounts, engineBusy = false) =>
     outcomeCountParts(counts, counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
+  /** True when a status line is the counts form above, the one the review header shortens. */
+  isOutcomeCounts: (line: string, counts: AskSetReviewCounts) => line.startsWith(outcomeLead(counts).join(' · ')),
+  /** The review header's short status: at most three parts, most urgent first; the full line is its tip. */
+  headerCounts: (counts: AskSetReviewCounts, withEngine: number) => {
+    const checks = counts.edgeChecks + counts.subjectChoices;
+    const parts = [
+      ...(counts.waitingOnAnswer ? [`${counts.waitingOnAnswer} waiting on your answer`] : []),
+      ...(withEngine ? [`${withEngine} with the image engine`] : []),
+      ...(checks ? [`${checks} need${checks === 1 ? 's' : ''} a check`] : []),
+    ];
+    return (parts.length < 3 ? [...parts, `${counts.eligible} in Keep All`] : parts).join(' · ');
+  },
   waitingOnAnswerStatus: (waitingOnAnswer: number, extra: { readonly stillRunning?: number; readonly kept?: number } = {}) => [
     `${waitingOnAnswer} waiting on your answer`,
     ...(extra.stillRunning ? [`${extra.stillRunning} still with the image engine`] : []),
@@ -72,7 +85,7 @@ export const ASK_SET_REVIEW_COPY = {
   beforeAfterLabel: arrowText('Before', 'After'),
   beforeTag: 'Before',
   afterTag: 'After',
-  reviewOptions: 'Review Options',
+  reviewOptions: 'Options',
   closeSurface: 'Close Review',
   closeGuardTitle: 'Close Review?',
   closeGuardCancel: 'Keep Open',

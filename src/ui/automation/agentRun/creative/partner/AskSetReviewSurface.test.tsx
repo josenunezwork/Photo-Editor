@@ -1020,7 +1020,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('keeps scope, save format, and Save as Project Look in Review Options, hides the button when empty, and lets Escape dismiss only the popover', () => {
+  it('keeps scope, save format, and Save as Project Look in Options, hides the button when empty, and lets Escape dismiss only the popover', () => {
     const onClose = vi.fn();
     const projectLook = {
       project: { id: 'proj-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject,
@@ -1031,18 +1031,23 @@ describe('Close Review and Escape guard for live image engine work', () => {
     const richView = makeView({ hasSelection: true, hasMultipleTabs: true, projectLook });
     const mounted = render(<AskSetReviewSurface {...surfaceProps(richView)} onClose={onClose} />);
 
-    // Header toolbar stays lean at rest: Results/Compare, Keep All, Review Options, and icon Close Review.
+    // Header toolbar stays lean at rest: Results/Compare, Options, Keep All, and icon Close Review.
     const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
     expect(within(toolbar).getByRole('button', { name: ASK_SET_COMPARE_COPY.results })).toBeTruthy();
     expect(within(toolbar).getByRole('button', { name: 'Keep All (2)' })).toBeTruthy();
     const optionsTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions });
     const closeTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface });
     expect(closeTrigger.textContent).toBe('');
+    // Direction order: Results|Compare, Options (a ghost text button), Keep All (the only coral control), Close Review.
+    expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
+      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Options', 'Keep All (2)', ASK_SET_REVIEW_COPY.closeSurface]);
+    expect(optionsTrigger.textContent).toBe('Options');
+    expect(toolbar.querySelectorAll('.bg-ask-action')).toHaveLength(1);
     expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.targets })).toBeNull();
     expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
     expect(screen.queryByRole('button', { name: LOOK_COPY.action })).toBeNull();
 
-    // Opening Review Options reveals all three secondary controls with visible labels inside a keymap-guarded popover.
+    // Opening Options reveals all three secondary controls with visible labels inside a keymap-guarded popover.
     fireEvent.click(optionsTrigger);
     const popover = document.querySelector('[data-ask-set-options-popover="true"]') as HTMLElement;
     expect(popover).not.toBeNull();
@@ -1053,17 +1058,17 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(within(popover).getByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeTruthy();
     expect(within(popover).getByRole('button', { name: LOOK_COPY.action })).toBeTruthy();
 
-    // Pressing Escape while Review Options is open dismisses only the popover, never closing the review.
+    // Pressing Escape while Options is open dismisses only the popover, never closing the review.
     fireEvent.keyDown(popover, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
     expect(document.querySelector('[data-ask-set-options-popover="true"]')).toBeNull();
 
-    // A flattened fidelity choice still shows its visible warning strip below the header when Review Options is closed.
+    // A flattened fidelity choice still shows its visible warning strip below the header when Options is closed.
     mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({ fidelity: 'flattened' }))} onClose={onClose} />);
     const fidelityNote = screen.getByText(ASK_SET_COPY.renderedMeaning);
     expect(fidelityNote.classList.contains('sr-only')).toBe(false);
 
-    // When no secondary options apply (open tabs alone, no project), Review Options is not rendered at all.
+    // When no secondary options apply (open tabs alone, no project), Options is not rendered at all.
     mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({
       scope: 'tabs', projectId: null, projectName: null, hasProject: false, hasSelection: false, hasMultipleTabs: true, projectLook: undefined,
     }))} onClose={onClose} />);
