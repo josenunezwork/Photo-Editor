@@ -4777,6 +4777,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       // was active when they were picked, as its own History step, and never
       // opens a tab. Refused and failed files share one notice at the end.
       const targetId = useEditorStore.getState().document?.id;
+      // A photo still loading its full pixels refuses edits: say so once, not per file.
+      const blocked = fullResolutionBlockReason(targetId);
+      if (blocked) {
+        showToast(blocked, 'info');
+        return;
+      }
       const failures = refused;
       let index = 0;
       for (; index < openable.length; index += 1) {
