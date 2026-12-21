@@ -3,7 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ArrowRight, ChevronsRight, EyeOff, Folder, FolderPlus, Image as ImageIcon, Lock, X, type LucideIcon } from 'lucide-react';
 
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS,
-  dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+  dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
 import type { GroupingPhase } from '@/ui/panels/useLayerGroupingWorkflow';
@@ -62,7 +62,7 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
   const enabled = phase === 'ready' && !review.reason;
   return <DialogPrimitive.Root onOpenChange={(open) => { if (!open) onClose(); }} open>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(520px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" data-layer-grouping-dialog="true" ref={bindContent}
         onCloseAutoFocus={(event) => event.preventDefault()}

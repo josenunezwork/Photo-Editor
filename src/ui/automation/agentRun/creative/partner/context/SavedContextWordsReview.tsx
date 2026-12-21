@@ -1,7 +1,7 @@
 import { useId, useRef } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS,
-  DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+  DIALOG_TITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CONTEXT_COPY } from './contextCopy';
 
@@ -26,7 +26,7 @@ export function SavedContextWordsReview({ workflow }: { readonly workflow: Saved
   const complete = outcome === 'saved' || outcome === 'unchanged';
   return <DialogPrimitive.Root open onOpenChange={open => { if (!open && !composingRef.current) workflow.cancel(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(680px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" aria-describedby={`${id}-meaning ${id}-withdrawal`}
         onOpenAutoFocus={event => { event.preventDefault(); cancelRef.current?.focus({ preventScroll: true }); }}

@@ -11,6 +11,7 @@ import {
   DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS,
   DIALOG_FOOTER_CLASS,
   DIALOG_HEADER_CLASS,
+  DIALOG_OVERLAY_CLASS,
   DIALOG_PINNED_FOOTER_CLASS,
   DIALOG_PRIMARY_LIFT_CLASS,
   DIALOG_SPLIT_FOOTER_CLASS,
@@ -168,6 +169,14 @@ describe('dialog layout classes', () => {
       expect(cls).toContain('data-[state=closed]:animate-dialog-out');
       expect(cls).toContain('-translate-x-1/2');
     }
+  });
+
+  it('fades every dialog backdrop: no Dialog.Overlay is a bare, instant bg-black/55', () => {
+    expect(DIALOG_OVERLAY_CLASS).toContain('data-[state=open]:animate-fade-in');
+    expect(DIALOG_OVERLAY_CLASS).toContain('data-[state=closed]:animate-fade-out');
+    const instant = productSources(resolve(__dirname, '../..')).filter((path) =>
+      /Overlay className="[^"]*bg-black\/55(?![^"]*animate-fade-in)[^"]*"/u.test(readFileSync(path, 'utf8')));
+    expect(instant.map((path) => relative(resolve(__dirname, '../..'), path))).toEqual([]);
   });
 
   it('keeps dialog content scrollable without moving the header', () => {
