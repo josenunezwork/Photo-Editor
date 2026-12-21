@@ -2528,7 +2528,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 </> : null} /> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
-                onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} />
+                onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} inThread={inThread} />
               {runLive ? <GeneralImageLiveRequirements requirements={view.requirements} activeRequirementIds={view.activeRequirementIds} /> : null}
               {runLive ? <GeneralImageTriesStrip candidates={view.candidates} states={tryStates}
                 drafting={generalImageRailStep(view) === 'painting'} selectedId={presentedSelected?.id ?? null}

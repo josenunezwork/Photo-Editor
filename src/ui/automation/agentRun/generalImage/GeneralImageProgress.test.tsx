@@ -109,6 +109,18 @@ describe('GeneralImageProgress', () => {
     expect(screen.queryByRole('button', { name: RESULT_COPY.stop })).toBeNull();
   });
 
+  it('in Ask\u2019s thread flows with the reply column: no sticky, no bleed past it, no rule, no background; the panel keeps its pinned block', () => {
+    const progressClass = (inThread: boolean) => {
+      const rendered = render(<GeneralImageProgress view={view()} worker={null} now={() => 31_000} onStop={vi.fn()} inThread={inThread} />);
+      const section = rendered.container.querySelector<HTMLElement>('[data-general-image-progress]')!.className.split(/\s+/);
+      rendered.unmount();
+      return section;
+    };
+    const thread = progressClass(true);
+    for (const token of ['sticky', '-mx-3', 'px-3', 'border-b', 'bg-panel', 'bg-panel-raised']) expect(thread).not.toContain(token);
+    expect(progressClass(false)).toEqual(expect.arrayContaining(['sticky', 'top-0', '-mx-3', 'border-b', 'px-3', 'bg-panel']));
+  });
+
   it('draws the rail as a connected timeline: spine fills to the live step, rings for todo, still under reduced motion', () => {
     resetGeneralImageStepTracks();
     vi.useFakeTimers();
