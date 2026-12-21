@@ -83,9 +83,9 @@ it('promotes Export Selected onto the selection bar and groups secondary actions
   expect(actionsButton.textContent).toBe(SELECTION_COPY.more);
   await user.click(actionsButton);
   expect(screen.queryByRole('menuitem', { name: SELECTION_COPY.export })).toBeNull();
-  const flagSub = await screen.findByRole('menuitem', { name: SELECTION_COPY.flagSubmenu });
-  flagSub.focus();
-  await user.keyboard('{ArrowRight}');
+  // Flag is three plain rows, not a submenu.
+  expect(screen.queryByRole('menuitem', { name: 'Flag' })).toBeNull();
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(expect.arrayContaining(['Flag as Pick', 'Flag as Reject', 'Clear Flag']));
   await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.pick }));
   expect(onFlag).toHaveBeenCalledExactlyOnceWith('pick');
 
@@ -138,6 +138,14 @@ it('lays the selection bar out as one floating tool: close, count button, hairli
   const menu = await screen.findByRole('menu', { name: SELECTION_COPY.moreLabel });
   const items = within(menu).getAllByRole('menuitem').map(item => item.textContent);
   expect(items.slice(0, 3)).toEqual([SELECTION_COPY.selectShown, SELECTION_COPY.reveal, PROJECT_METHODS_LAUNCH + SELECTION_COPY.consistencySelectionMinimum]);
+  // Three group labels, in order, and the separator sits between the selecting rows and the first photo action.
+  const labels = [...menu.querySelectorAll('[data-project-selection-menu-group]')];
+  expect(labels.map(label => label.textContent)).toEqual(['Selection', 'Photos', 'Project']);
+  const kids = [...menu.children];
+  expect(kids.indexOf(labels[0]!)).toBeLessThan(kids.indexOf(menu.querySelector('[data-project-selection-select-shown]')!));
+  const photosLabel = kids.indexOf(labels[1]!);
+  expect(kids[photosLabel - 1]!.getAttribute('role')).toBe('separator');
+  expect(kids[photosLabel - 2]!.textContent).toBe(SELECTION_COPY.reveal);
   // Below three photos the reason stays visible and is announced with the item.
   const methods = within(menu).getByRole('menuitem', { name: PROJECT_METHODS_LAUNCH });
   expect(methods.getAttribute('aria-disabled')).toBe('true');

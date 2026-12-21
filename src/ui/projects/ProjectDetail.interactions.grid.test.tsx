@@ -114,8 +114,6 @@ describe('photo manager grid', () => {
     const user = userEvent.setup();
     renderDetail(shown);
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
-    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
-    await user.keyboard('{ArrowRight}');
     await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledWith('project-1', ['ref-1', 'ref-2'], { field: 'flag', value: 'pick' }));
     expect(setDocumentsMark).toHaveBeenCalledTimes(1);
@@ -608,8 +606,6 @@ describe('photo manager grid', () => {
     const selectionBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
     expect(within(selectionBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0))).toBeTruthy();
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
-    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
-    await user.keyboard('{ArrowRight}');
     await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => {
       expect(setDocumentsMark).toHaveBeenCalledWith(shown.id, ['d-small-1', 'd-small-2', 'l-small-1'], { field: 'flag', value: 'pick' });
@@ -680,8 +676,6 @@ describe('photo manager grid', () => {
 
     await screen.findByRole('region', { name: PRODUCT_FAMILY_COPY.regionLabel });
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
-    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
-    await user.keyboard('{ArrowRight}');
     await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledTimes(1));
     expect(useLibraryStore.getState().projects[0]!.documents[0]!.flag).toBe('pick');

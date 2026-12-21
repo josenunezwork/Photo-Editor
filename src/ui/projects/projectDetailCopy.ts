@@ -237,7 +237,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   checkbox: (title: string) => `Select “${title}”`,
   cull: 'Cull Selected',
   export: 'Export Selected…',
-  flagSubmenu: 'Flag',
+  /** The More menu's three group labels. */
+  groupSelection: 'Selection', groupPhotos: 'Photos', groupProject: 'Project',
   ratingSubmenu: 'Rating',
   remove: 'Remove from Project…',
   removeTitle: 'Remove Photos',

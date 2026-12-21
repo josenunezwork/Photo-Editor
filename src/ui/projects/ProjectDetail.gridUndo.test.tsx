@@ -98,8 +98,6 @@ async function review(id: string, refs: string[]) {
 const visit = (id: string | null) => act(() => useLibraryStore.getState().selectHubProject(id));
 async function flagBoth(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: SELECTION.moreLabel }));
-  (await screen.findByRole('menuitem', { name: SELECTION.flagSubmenu })).focus();
-  await user.keyboard('{ArrowRight}');
   await user.click(await screen.findByRole('menuitem', { name: SELECTION.pick }));
 }
 /** The next project write lands in storage at once, but its caller hears about it only after `answer`. */

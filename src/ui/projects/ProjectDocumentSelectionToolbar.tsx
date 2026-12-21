@@ -43,6 +43,7 @@ const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
 const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating bg-elevated p-1 text-[13px] text-primary [box-shadow:var(--shadow-dialog)]';
 const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const MENU_SEPARATOR = 'my-1 h-px bg-hairline';
+const MENU_GROUP_LABEL = 'px-2 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wide text-muted';
 
 /**
  * Selection mode toggle in the project page's filter row. The floating toolbar
@@ -145,7 +146,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
             </button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" className={MENU_CONTENT} side="top" sideOffset={6}
+            <DropdownMenu.Content align="end" className={MENU_CONTENT + ' max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto'} side="top" sideOffset={6}
               onCloseAutoFocus={event => {
                 if (suppressCloseFocusRef.current) {
                   event.preventDefault();
@@ -158,6 +159,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               {selectionRefusal ? <DropdownMenu.Label className="px-2 py-1.5 text-[12px] text-secondary" data-project-selection-menu-reason="true">
                 {selectionRefusal}
               </DropdownMenu.Label> : null}
+              <DropdownMenu.Label className={MENU_GROUP_LABEL} data-project-selection-menu-group="selection">{COPY.groupSelection}</DropdownMenu.Label>
               <DropdownMenu.Item className={MENU_ITEM} data-project-selection-select-shown="true" disabled={busy || shown === 0} onSelect={() => runInlineAction(onSelectShown)}>
                 {COPY.selectShown}
               </DropdownMenu.Item>
@@ -174,6 +176,8 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               {hidden > 0 ? <DropdownMenu.Item className={MENU_ITEM} disabled={busy} onSelect={() => runInlineAction(onReveal)}>
                 {COPY.reveal}
               </DropdownMenu.Item> : null}
+              <DropdownMenu.Separator className={MENU_SEPARATOR} />
+              <DropdownMenu.Label className={MENU_GROUP_LABEL} data-project-selection-menu-group="photos">{COPY.groupPhotos}</DropdownMenu.Label>
               {onMakeConsistent ? <DropdownMenu.Item aria-label={PROJECT_METHODS_LAUNCH} aria-describedby={needsMorePhotos ? methodsReasonId : undefined} aria-disabled={needsMorePhotos || undefined}
                 className={MENU_ITEM + ' aria-disabled:cursor-not-allowed'} data-project-selection-methods="true"
                 disabled={unavailable} onSelect={event => {
@@ -187,7 +191,6 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                   {needsMorePhotos ? <span className="text-[11px] text-secondary" id={methodsReasonId}>{COPY.consistencySelectionMinimum}</span> : null}
                 </span>
               </DropdownMenu.Item> : null}
-              <DropdownMenu.Separator className={MENU_SEPARATOR} />
               <DropdownMenu.Item aria-describedby={total > 0 && !canExport ? openReasonId : undefined} className={MENU_ITEM} data-project-selection-open="true"
                 disabled={unavailable || !canExport} onSelect={() => runOverlayAction(onOpenSelected)}>
                 <span className="flex min-w-0 flex-col gap-0.5">
@@ -202,25 +205,15 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 {total === 1 ? PROJECT_GRID_COPY.renameMenuOne : PROJECT_GRID_COPY.renameMenu}
               </DropdownMenu.Item>
               <DropdownMenu.Separator className={MENU_SEPARATOR} />
-              <DropdownMenu.Sub>
-                <DropdownMenu.SubTrigger className={MENU_ITEM} disabled={unavailable}>
-                  <span>{COPY.flagSubmenu}</span>
-                  <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-secondary" />
-                </DropdownMenu.SubTrigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.SubContent className={MENU_CONTENT} sideOffset={4}>
-                    <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag('pick'))}>
-                      {COPY.pick}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag('reject'))}>
-                      {COPY.reject}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag(null))}>
-                      {COPY.clearFlag}
-                    </DropdownMenu.Item>
-                  </DropdownMenu.SubContent>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Sub>
+              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag('pick'))}>
+                {COPY.pick}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag('reject'))}>
+                {COPY.reject}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag(null))}>
+                {COPY.clearFlag}
+              </DropdownMenu.Item>
               <DropdownMenu.Sub>
                 <DropdownMenu.SubTrigger className={MENU_ITEM} disabled={unavailable}>
                   <span>{COPY.ratingSubmenu}</span>
@@ -245,6 +238,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 </DropdownMenu.Item>
               ) : null}
               <DropdownMenu.Separator className={MENU_SEPARATOR} />
+              <DropdownMenu.Label className={MENU_GROUP_LABEL} data-project-selection-menu-group="project">{COPY.groupProject}</DropdownMenu.Label>
               <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(onCreateProject)}>
                 {PROJECT_SUBSET_COPY.launch}
               </DropdownMenu.Item>
