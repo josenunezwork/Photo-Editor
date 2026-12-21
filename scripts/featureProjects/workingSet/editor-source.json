@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ddcd5cc6d1f898c38a971acc54f899591d5e38a7",
-  "editorRevision": "ddcd5cc6d1f898c38a971acc54f899591d5e38a7",
+  "qualifiedBase": "92ee7c807ac43c318ecedb88ea44cc03b05337d8",
+  "editorRevision": "92ee7c807ac43c318ecedb88ea44cc03b05337d8",
   "files": [
     {
       "path": "index.html",
@@ -15066,8 +15066,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "a560c13723e1efd316c4e5c9a37874300b11a6edf03cd5e9194ae81ec82b0d63",
-      "bytes": 610078
+      "sha256": "c1799197252231fd107b346242579a7cfa80d1fc3f6aafa3794a16cf1535de0b",
+      "bytes": 610395
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15566,8 +15566,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "cc1bcf6e49b8eaedb4afbc128c1750cdeda6ada1b440c667a21a24885039a2db",
-      "bytes": 16355
+      "sha256": "4cd4c6509e8fe8ccf1f75c0da753af3f5b02e159df8daa8bc68b011697e8fb8d",
+      "bytes": 16438
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "2ece87c51848483d6c9feab80fa1c01bae39dd1709f59a8c9af47d304dc7aa9f",
-      "bytes": 391798
+      "sha256": "162e4e0adad1236df5c9e48948e0a3298eea38df50471084ee5d1bb93718f507",
+      "bytes": 392356
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
