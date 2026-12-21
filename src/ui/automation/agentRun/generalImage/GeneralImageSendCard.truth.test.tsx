@@ -734,6 +734,8 @@ it('labels the words-only send honestly and rewords the planner line while it is
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
   fireEvent.pointerLeave(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('with-preview');
+  // Both sentences sit in the same reserved two-line height, so the swap never moves the buttons under the pointer.
+  expect(planner().className.split(' ')).toContain('min-h-8');
   // The money line uses the shared formatter and never says held.
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $1.50');
 });
