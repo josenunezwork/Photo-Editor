@@ -2,10 +2,11 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createSelectionFromMask, type Selection } from '@/model/Selection';
+import { createSelectionFromMask, createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
+import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
 
 import { RulerOverlay } from './overlayPainters';
-import { selectionBoundary } from './selectionOutline';
+import { advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, type SelectionBoundary } from './selectionOutline';
 
 afterEach(() => {
   cleanup();
@@ -85,6 +86,121 @@ describe('selectionBoundary document-edge cache', () => {
       expect(yB).toBe(15 + docY * 4);
     }
   });
+});
+
+describe('zoomed-out animated ants reuse their buffers across pan and zoom frames', () => {
+  const counts = { canvases: 0, imageData: 0, clears: 0 };
+  const stubDocument = {
+    createElement(tag: string) {
+      if (tag !== 'canvas') throw new Error('Unexpected tag: ' + tag);
+      counts.canvases += 1;
+      return {
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          clearRect: () => { counts.clears += 1; },
+          createImageData: (w: number, h: number) => {
+            counts.imageData += 1;
+            return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+          },
+          putImageData: () => {},
+        }),
+      };
+    },
+  } as unknown as Document;
+
+  const largeSelection = (): Selection => {
+    const width = 1200;
+    const height = 900;
+    const mask = new Float32Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const dx = x - 600;
+        const dy = y - 450;
+        if (dx * dx + dy * dy < 400 * 400 && (dx * 5 + dy * 3) % 23 !== 0) mask[y * width + x] = 1;
+      }
+    }
+    const sel = createSelectionFromNormalizedMask(width, height, mask, 0, { x: 200, y: 50, w: 800, h: 800 });
+    attachSelectionBlockSummary(sel, buildSelectionBlockSummary(width, height, mask, sel.bounds));
+    return sel;
+  };
+  const size = { width: 400, height: 300, dpr: 2 };
+  const vp1 = { zoom: 0.5, panX: 0, panY: 0 };
+  const vp2 = { zoom: 0.45, panX: 37.5, panY: -21.25 };
+
+  const withStubDocument = (run: () => void) => {
+    const originalDocument = globalThis.document;
+    globalThis.document = stubDocument;
+    counts.canvases = 0;
+    counts.imageData = 0;
+    counts.clears = 0;
+    // A frozen clock gives every build its whole slice budget, so each outline completes on the first call.
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      run();
+    } finally {
+      globalThis.document = originalDocument;
+    }
+  };
+  const animated = (boundary: SelectionBoundary) => {
+    if (boundary.kind !== 'animated-raster') throw new Error('Expected an animated raster.');
+    return boundary.state;
+  };
+
+  it('reuses the canvas, coverage and pixel buffers and draws exactly what a fresh build draws', () => withStubDocument(() => {
+    const selection = largeSelection();
+    const first = animated(selectionBoundary(selection, vp1, size, 'committed'));
+    expect(first.coverage.length).toBe(800 * 600);
+    const secondBoundary = selectionBoundary(selection, vp2, size, 'committed');
+    const second = animated(secondBoundary);
+
+    expect(counts.canvases).toBe(1);
+    expect(counts.imageData).toBe(1);
+    expect(second.canvas).toBe(first.canvas);
+    expect(second.coverage).toBe(first.coverage);
+    expect(second.imageData).toBe(first.imageData);
+    expect(counts.clears).toBe(1);
+
+    // The donor is retired: nothing advances or repaints it any more.
+    expect(first.complete).toBe(true);
+    expect(first.edgeIndices.length).toBe(0);
+    expect(advanceSelectionBoundary({ kind: 'animated-raster', state: first })).toBe(false);
+
+    // A fresh build over a copied plane (no donor) is the reference output.
+    const fresh = animated(selectionBoundary({ ...selection, data: selection.data.slice() }, vp2, size, 'committed'));
+    expect(fresh.canvas).not.toBe(first.canvas);
+    expect(second.complete).toBe(fresh.complete);
+    expect(Array.from(second.coverage)).toEqual(Array.from(fresh.coverage));
+    expect(Array.from(second.edgeIndices)).toEqual(Array.from(fresh.edgeIndices));
+    expect(Array.from(second.edgePhase)).toEqual(Array.from(fresh.edgePhase));
+    expect([second.dirtyMinX, second.dirtyMinY, second.dirtyMaxX, second.dirtyMaxY])
+      .toEqual([fresh.dirtyMinX, fresh.dirtyMinY, fresh.dirtyMaxX, fresh.dirtyMaxY]);
+    const context = { drawImage: () => {}, restore: () => {}, save: () => {}, imageSmoothingEnabled: true } as unknown as CanvasRenderingContext2D;
+    drawMarchingAnts(context, secondBoundary, 3);
+    drawMarchingAnts(context, { kind: 'animated-raster', state: fresh }, 3);
+    expect(Buffer.from(second.imageData.data).equals(Buffer.from(fresh.imageData.data))).toBe(true);
+  }));
+
+  it('panning back rebuilds rather than returning the retired boundary', () => withStubDocument(() => {
+    const selection = largeSelection();
+    const firstBoundary = selectionBoundary(selection, vp1, size, 'committed');
+    selectionBoundary(selection, vp2, size, 'committed');
+    const back = selectionBoundary(selection, vp1, size, 'committed');
+    expect(back).not.toBe(firstBoundary);
+    const backState = animated(back);
+    const fresh = animated(selectionBoundary({ ...selection, data: selection.data.slice() }, vp1, size, 'committed'));
+    expect(Array.from(backState.edgeIndices)).toEqual(Array.from(fresh.edgeIndices));
+    expect(counts.canvases).toBe(2);
+  }));
+
+  it('never shares buffers between the committed outline and a preview of the same plane', () => withStubDocument(() => {
+    const selection = largeSelection();
+    const committed = animated(selectionBoundary(selection, vp1, size, 'committed'));
+    const preview = animated(selectionBoundary(selection, vp2, size, 'preview'));
+    expect(preview.canvas).not.toBe(committed.canvas);
+    expect(committed.complete).toBe(true);
+    expect(committed.edgeIndices.length).toBeGreaterThan(0);
+  }));
 });
 
 describe('RulerOverlay canvas strip rendering', () => {

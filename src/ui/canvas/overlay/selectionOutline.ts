@@ -1016,6 +1016,40 @@ export function advanceSelectionBoundary(
   return true;
 }
 
+/**
+ * Hands a superseded outline's canvas and pixel buffers to the next pan or zoom frame instead of
+ * allocating several megabytes again. The donor is retired (complete, no edges, empty dirty rect)
+ * so a caller still holding it can neither advance it nor repaint the new frame's pixels from it.
+ * Returns null when the raster size differs, leaving the donor untouched.
+ */
+function takeAnimatedRasterBuffers(
+  donor: AnimatedSelectionRasterState,
+  width: number,
+  height: number,
+): Pick<AnimatedSelectionRasterState, 'canvas' | 'context' | 'coverage' | 'imageData'> | null {
+  if (
+    donor.width !== width
+    || donor.height !== height
+    || donor.coverage.length !== width * height
+    || donor.imageData.data.length !== width * height * 4
+  ) {
+    return null;
+  }
+  // Only the donor's current edge pixels are non-zero in its ImageData, so zeroing them leaves it blank.
+  clearPreviousEdgesInImageData(donor);
+  donor.coverage.fill(0);
+  donor.context.clearRect(0, 0, width, height);
+  donor.edgeIndices = new Uint32Array(0);
+  donor.edgePhase = new Uint8Array(0);
+  donor.dirtyMinX = 0;
+  donor.dirtyMinY = 0;
+  donor.dirtyMaxX = -1;
+  donor.dirtyMaxY = -1;
+  donor.summaryBuilder = null;
+  donor.complete = true;
+  return { canvas: donor.canvas, context: donor.context, coverage: donor.coverage, imageData: donor.imageData };
+}
+
 function createAnimatedRasterBoundary(options: {
   readonly selection: Selection | null;
   readonly sourceWidth: number;
@@ -1030,6 +1064,8 @@ function createAnimatedRasterBoundary(options: {
   readonly appearance: 'committed' | 'preview';
   readonly budgetMs?: number;
   readonly now?: () => number;
+  /** A superseded outline of the same plane and look whose buffers this build may take over. */
+  readonly donor?: AnimatedSelectionRasterState | null;
 }): SelectionBoundary {
   const drawWidth = Math.max(1, options.canvasSize.width);
   const drawHeight = Math.max(1, options.canvasSize.height);
@@ -1058,22 +1094,27 @@ function createAnimatedRasterBoundary(options: {
     return { kind: 'path', path: createPath2D() };
   }
 
-  const raster = globalThis.document?.createElement('canvas');
-  if (!raster) {
-    return { kind: 'path', path: createPath2D() };
-  }
-  raster.width = width;
-  raster.height = height;
-  const rasterContext = raster.getContext('2d');
-  if (!rasterContext) {
-    return { kind: 'path', path: createPath2D() };
+  const buffers = options.donor ? takeAnimatedRasterBuffers(options.donor, width, height) : null;
+  let raster = buffers?.canvas;
+  let rasterContext = buffers?.context;
+  if (!raster || !rasterContext) {
+    raster = globalThis.document?.createElement('canvas');
+    if (!raster) {
+      return { kind: 'path', path: createPath2D() };
+    }
+    raster.width = width;
+    raster.height = height;
+    rasterContext = raster.getContext('2d') ?? undefined;
+    if (!rasterContext) {
+      return { kind: 'path', path: createPath2D() };
+    }
   }
 
   const now = options.now ?? (() => performance.now());
   const budgetMs = options.budgetMs ?? BOUNDARY_INITIAL_BUDGET_MS;
   const start = now();
-  const coverage = new Uint8Array(width * height);
-  const imageData = rasterContext.createImageData(width, height);
+  const coverage = buffers?.coverage ?? new Uint8Array(width * height);
+  const imageData = buffers?.imageData ?? rasterContext.createImageData(width, height);
 
   let summary = options.selection ? getSelectionBlockSummary(options.selection) : null;
   let summaryBuilder: IncrementalSelectionBlockSummaryBuilder | null = null;
@@ -1654,7 +1695,16 @@ export function selectionBoundary(
     selectionBoundaryCache.unshift(entry!);
     return entry!.boundary;
   }
-  const boundary = buildSelectionBoundary(selection, viewport, canvasSize, appearance);
+  // The most recent zoomed-out outline of this plane and look lends its buffers to the new view.
+  const donorIndex = selectionBoundaryCache.findIndex(entry => entry.plane.deref() === selection.data
+    && entry.boundary.kind === 'animated-raster' && entry.boundary.state.appearance === appearance);
+  const donorEntry = donorIndex >= 0 ? selectionBoundaryCache[donorIndex]! : null;
+  const donor = donorEntry?.boundary.kind === 'animated-raster' ? donorEntry.boundary.state : null;
+  const boundary = buildSelectionBoundary(selection, viewport, canvasSize, appearance, donor);
+  if (donor && boundary.kind === 'animated-raster' && boundary.state.canvas === donor.canvas) {
+    // The donor's buffers now belong to this view, so its entry may never be served again.
+    selectionBoundaryCache.splice(selectionBoundaryCache.indexOf(donorEntry!), 1);
+  }
   // Selection planes are immutable. Four recent views reuse their edges without retaining photo-sized masks.
   selectionBoundaryCache.unshift({ plane: new WeakRef(selection.data), key, boundary });
   if (selectionBoundaryCache.length > 4) selectionBoundaryCache.pop();
@@ -1666,6 +1716,7 @@ function buildSelectionBoundary(
   viewport: { zoom: number; panX: number; panY: number },
   canvasSize: SelectionCanvasSize,
   appearance: 'committed' | 'preview',
+  donor: AnimatedSelectionRasterState | null,
 ): SelectionBoundary {
   const path = createPath2D();
   const bounds = selection.bounds;
@@ -1697,6 +1748,7 @@ function buildSelectionBoundary(
       panY: viewport.panY,
       canvasSize,
       appearance,
+      donor,
     });
   }
 
