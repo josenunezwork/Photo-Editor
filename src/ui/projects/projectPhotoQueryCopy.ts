@@ -6,7 +6,7 @@ import {
 } from './projectSourceDiscoveryCopy';
 
 export const PROJECT_PHOTO_QUERY_COPY = {
-  titleLabel: 'Filter document titles', titlePlaceholder: 'Find a document in this project…',
+  titleLabel: 'Filter document titles', titlePlaceholder: 'Find a photo in this project…',
   photoTitlePlaceholder: 'Find a photo…',
   filters: 'Filters', clear: 'Clear Filters', group: 'Project photo filters',
   quickFilters: 'Common photo filters', moreFilters: 'More Filters',
@@ -23,7 +23,7 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   metadataHelp: (photosOnly = false) => `Unrated and unflagged describe stored metadata; they do not mean a ${photosOnly ? 'photo' : 'document'} has never been reviewed.`,
   invalidDates: (photosOnly = false) => `Enter valid dates to show matching ${photosOnly ? 'photos' : 'documents'}.`,
   invertedDates: 'The From date must be on or before the To date.',
-  empty: 'No documents match these filters.',
+  empty: 'No photos match these filters.',
   removeRejects: 'Remove All Project Rejects',
   removeRejectsScope: 'Remove all rejects in this project, including those hidden by filters',
   removeRejectsHelp: 'Removes every reject in this project, including ones the filters hide.',

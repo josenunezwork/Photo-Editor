@@ -4,7 +4,7 @@ export const ASK_KEPT_PILL_COPY = Object.freeze({
   undo: 'Undo',
   /** After Undo on the pill: the Keep is out of History, and one press puts it back. */
   undone: 'Undone',
-  keepAgain: 'Keep Again',
+  keepAgain: 'Redo',
   discarded: 'Discarded',
   bringBack: 'Bring Back',
 });

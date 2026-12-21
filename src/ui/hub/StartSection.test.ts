@@ -314,12 +314,16 @@ describe('StartSection', () => {
     await userEvent.setup().click(disclosure());
     const panel = moreOptions(container);
     const groups = [...panel.querySelectorAll<HTMLElement>('section[aria-label]')];
-    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Blank canvas', 'Catalogue tools', 'Samples']);
+    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Without a project', 'Catalogue tools', 'Samples']);
     const labels = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => (button.getAttribute('aria-label') ?? button.textContent));
     expect(groups[0]!.textContent).toContain(START_SECTION_COPY.newProject);
-    expect(groups[0]!.textContent).toContain(START_SECTION_COPY.openFolderInTabs);
+    // Open Folder in Tabs makes no project, so it sits after Quick Canvas under "Without a project", not under Projects.
+    expect(groups[0]!.textContent).not.toContain(START_SECTION_COPY.openFolderInTabs);
     expect(groups[1]!.textContent).toContain('New Canvas');
     expect(groups[1]!.textContent).toContain(START_SECTION_COPY.quickCanvas);
+    const blankButtons = [...groups[1]!.querySelectorAll('button')];
+    const quickIndex = blankButtons.findIndex((button) => button.textContent?.includes(START_SECTION_COPY.quickCanvas));
+    expect(blankButtons[quickIndex + 1]?.getAttribute('aria-label')).toBe(START_SECTION_COPY.openFolderInTabsAria);
     expect(groups[1]!.textContent).toContain('Paste Image');
     expect(groups[1]!.textContent).toContain('Letter Print');
     const catalogue = [...groups[2]!.querySelectorAll('button')];

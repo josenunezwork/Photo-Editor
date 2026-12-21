@@ -74,7 +74,7 @@ describe('readAskProjectNextStep', () => {
       decisions: () => [{ jobId: 'run', ordinal: 1 }], fixes: () => [{ jobId: 'run', ordinal: 3 }, { jobId: 'old', ordinal: 4 }],
     }));
     expect(result).toEqual({
-      projectId: PROJECT.id, refId: 'r2', step: { label: '2 more photos in this run are held for size.', jobId: 'run', remaining: 2, reason: SIZE },
+      projectId: PROJECT.id, refId: 'r2', step: { label: '2 more photos in this run need you for size.', jobId: 'run', remaining: 2, reason: SIZE },
       // Every other unsettled photo of the run, with its reason; the repeat plan picks the same-reason ones.
       held: [{ refId: 'r0', reason: SIZE }, { refId: 'r4', reason: SIZE }, { refId: 'r5', reason: 'not-separated' }],
     });
@@ -106,7 +106,7 @@ describe('readAskProjectNextStep', () => {
     const result = await readAskProjectNextStep('doc', new AbortController().signal,
       { database: s.database, decisions: () => [], fixes: () => [] });
     expect(result).toEqual({ projectId: s.project.id, refId: refIds[2],
-      step: { label: '4 more photos in this run are held for size.', jobId: 'method-job', remaining: 4, reason: SIZE },
+      step: { label: '4 more photos in this run need you for size.', jobId: 'method-job', remaining: 4, reason: SIZE },
       held: [0, 1, 3, 4].map(ordinal => ({ refId: refIds[ordinal], reason: SIZE })) });
   }, 60_000);
 
@@ -155,7 +155,7 @@ describe('readAskProjectNextStep', () => {
     });
     expect(result).toEqual({
       projectId: PROJECT.id, refId: 'r2',
-      step: { label: '1 more photo in this run is held for size.', jobId: 'run', remaining: 1, reason: SIZE },
+      step: { label: '1 more photo in this run needs you for size.', jobId: 'run', remaining: 1, reason: SIZE },
       held: [{ refId: 'r1', reason: SIZE }],
     });
   });
@@ -188,7 +188,7 @@ describe('readAskProjectNextStep', () => {
     });
     expect(result).toEqual({
       projectId: PROJECT.id, refId: 'r2',
-      step: { label: '2 more photos in this run are held for a changed photo.', jobId: 'run', remaining: 2, reason: 'stale-source' },
+      step: { label: '2 more photos in this run need you for a changed photo.', jobId: 'run', remaining: 2, reason: 'stale-source' },
       held: [{ refId: 'r0', reason: 'stale-source' }, { refId: 'r3', reason: 'stale-source' }],
     });
   });
@@ -198,7 +198,7 @@ describe('AskProjectNextStep', () => {
   it('shows the line and goes back to the project grid, not to Review, then closes Ask', async () => {
     const onLeave = vi.fn();
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={onLeave} sources={sources()} />);
-    expect(await screen.findByText('4 more photos in this run are held for size.')).toBeTruthy();
+    expect(await screen.findByText('4 more photos in this run need you for size.')).toBeTruthy();
     // The same return arrow as the arrival row's Back, so the two read as one control; the words carry the name.
     const back = screen.getByRole('button', { name: 'Back to project' });
     expect(back.querySelector('svg[data-ask-glyph="return"]')?.getAttribute('aria-hidden')).toBe('true');
@@ -216,9 +216,9 @@ describe('AskProjectNextStep', () => {
     const onLeave = vi.fn();
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={onLeave} sources={sources()}
       keptRequest={{ words: 'make it bigger', madeBy: 'device' }} onRepeat={onRepeat} />);
-    const offer = await screen.findByRole('button', { name: 'Try the same on the other 4 held for size' });
+    const offer = await screen.findByRole('button', { name: 'Try the same on the other 4 photos that need you for size' });
     // The offer replaces the count line; the quiet way back stays.
-    expect(screen.queryByText('4 more photos in this run are held for size.')).toBeNull();
+    expect(screen.queryByText('4 more photos in this run need you for size.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Back to project' })).toBeTruthy();
     await userEvent.dblClick(offer);
     expect(onRepeat).toHaveBeenCalledTimes(1);
@@ -233,7 +233,7 @@ describe('AskProjectNextStep', () => {
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined}
       sources={sources({ fixes: () => [{ jobId: 'run', ordinal: 0 }] })} perPhotoCostMicros={50_000}
       keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} />);
-    const offer = await screen.findByRole('button', { name: 'Try the same on the other 3 held for size with the image engine' });
+    const offer = await screen.findByRole('button', { name: 'Try the same on the other 3 photos that need you for size with the image engine' });
     await userEvent.click(offer);
     expect(onRepeat).toHaveBeenCalledTimes(1);
     expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 3, total: 150_000, refIds: ['r1', 'r3', 'r4'] });
@@ -264,7 +264,7 @@ describe('AskProjectNextStep', () => {
       sources={{ database: database([jobWithHeads]), notes: () => [{ jobId: 'run', notes: refs.map((_, ordinal) => note('run', ordinal, SIZE)) }],
         decisions: () => [], fixes: () => [] }}
       perPhotoCostMicros={50_000} keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} />);
-    const offer = await screen.findByRole('button', { name: 'Try the same on the other 3 held for size with the image engine' });
+    const offer = await screen.findByRole('button', { name: 'Try the same on the other 3 photos that need you for size with the image engine' });
     await userEvent.click(offer);
     expect(onRepeat).toHaveBeenCalledTimes(1);
     expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 3, total: 150_000, refIds: ['r1', 'r3', 'r4'] });
@@ -273,7 +273,7 @@ describe('AskProjectNextStep', () => {
   it('says it was the last one, with no offer, when every other photo is settled', async () => {
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined} keptRequest={{ words: 'bigger', madeBy: 'device' }}
       onRepeat={vi.fn()} sources={sources({ fixes: () => [0, 1, 3, 4].map(ordinal => ({ jobId: 'run', ordinal })) })} />);
-    expect(await screen.findByText('That was the last photo held for size in this run.')).toBeTruthy();
+    expect(await screen.findByText('That was the last photo that needed you for size in this run.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Try the same/u })).toBeNull();
   });
 
@@ -336,7 +336,7 @@ describe('askConversationNote (the host slot)', () => {
     const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
     vi.spyOn(automationJobsDatabase, 'list').mockResolvedValue({ jobs: [job('run', 5, REFS)] } as never);
     render(<>{askConversationNote({ savedNote: saved, documentId: 'doc', kept: true, undone: false, onLeave: () => undefined })}</>);
-    expect(await screen.findByText('2 more photos in this run are held for size.')).toBeTruthy();
+    expect(await screen.findByText('2 more photos in this run need you for size.')).toBeTruthy();
     vi.restoreAllMocks();
   });
 
@@ -347,7 +347,7 @@ describe('askConversationNote (the host slot)', () => {
     const onRepeat = vi.fn();
     render(<>{askConversationNote({ savedNote: saved, documentId: 'doc', kept: true, undone: false, onLeave: () => undefined,
       keptRequest: { words: 'bigger', madeBy: 'device' }, onRepeat })}</>);
-    await userEvent.click(await screen.findByRole('button', { name: 'Try the same on the other 2 held for size' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Try the same on the other 2 photos that need you for size' }));
     expect(onRepeat).toHaveBeenCalledWith(expect.objectContaining({ refIds: ['r0', 'r1'], count: 2 }));
     vi.restoreAllMocks();
   });

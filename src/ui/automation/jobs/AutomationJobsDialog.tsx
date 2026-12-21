@@ -546,7 +546,7 @@ export function automationJobsRefreshFeedback(
       : {
           id,
           kind: 'failure',
-          text: 'Jobs could not refresh. The last saved local snapshot remains shown.',
+          text: 'Activity could not refresh. The last saved local snapshot remains shown.',
         };
 }
 

@@ -84,13 +84,13 @@ describe('Start has one door', () => {
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
   });
 
-  it('groups More under Projects, Blank canvas and Samples, in that order, with the trigger reading "More ways to start"', async () => {
+  it('groups More under Projects, Without a project and Samples, in that order, with the trigger reading "More ways to start"', async () => {
     renderEntry();
     expect(moreButton().textContent).toBe('More ways to start');
     await userEvent.setup().click(moreButton());
     const panel = document.getElementById(moreButton().getAttribute('aria-controls')!)!;
     const groups = [...panel.querySelectorAll<HTMLElement>('section[aria-label]')];
-    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Blank canvas', 'Samples']);
+    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Without a project', 'Samples']);
     const names = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => button.textContent);
     expect(names(groups[0]!)).toEqual([START_SECTION_COPY.newProject]);
     expect(names(groups[1]!)).toEqual([emptyCanvasActionMeta('new').label, emptyCanvasActionMeta('paste').label]);

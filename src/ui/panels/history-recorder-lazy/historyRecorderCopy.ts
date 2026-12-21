@@ -4,7 +4,7 @@ export const HISTORY_RECORDER_COPY = {
   title: 'Save These Steps as a Recipe',
   body: 'Pick the first and last step to save. Steps that can’t be repeated stop the save; none are skipped.',
   boundary: 'Layer steps repeat on each target’s active layer. Whole-image adjustments add an adjustment layer. Saving doesn’t run the recipe.',
-  libraryBoundary: 'Recipes are saved on this Mac.',
+  libraryBoundary: 'Recipes are saved on this device.',
   from: 'From',
   through: 'Through',
   fromLabel: 'From history step',
@@ -38,7 +38,7 @@ export const HISTORY_RECORDER_COPY = {
   refresh: 'Review Current History',
   close: 'Close',
   save: 'Save Recipe',
-  saved: 'Recipe saved on this Mac.',
+  saved: 'Recipe saved on this device.',
   check: 'Check Saved Recipe',
   retry: 'Retry This Save',
   unreadable: 'Your recipes can’t be read, so nothing was saved. Fix the storage problem and try again.',
@@ -60,7 +60,7 @@ export function historyRecorderCounts(selected: number, emitted: number): string
 }
 export function historyRecorderRangeRow(index: number, label: string): string { return (index + 1).toString() + '. ' + label; }
 export function historyRecorderSaved(name: string, id: string, steps: number): string {
-  return 'Saved “' + name + '” on this Mac. Recipe ID: “' + id + '” · ' + countNoun(steps, 'step') + '.';
+  return 'Saved “' + name + '” on this device. Recipe ID: “' + id + '” · ' + countNoun(steps, 'step') + '.';
 }
 export function historyRecorderAttempt(name: string, id: string, steps: number): string {
   return 'Attempted recipe: “' + name + '” · ID: “' + id + '” · ' + countNoun(steps, 'step');

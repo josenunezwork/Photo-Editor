@@ -194,7 +194,7 @@ other operating systems and runtime configurations need their own qualification.
 ### Run a request
 
 1. Open the link printed by `npm run engine` to open Ask connected to that engine. Alternatively,
-   open **Ask** and choose **Set Up the Engine** (**Open Engine** once configured), then
+   open **Ask** and choose **Image Engine…**, then
    **Enter Address**, paste the pairing address, and choose **Connect**. Connecting does not share images.
 2. Describe the change in Ask. The first engine send card shows the photo, named provider and
    spending limit. Choose **Send with photo** or **Send only words to the planner** to
@@ -732,7 +732,7 @@ With no jobs yet, **No Automation Jobs Yet** points to **Looks…** and
 ### Sections and summary
 
 Jobs are grouped into **Needs Attention**, **Running**, **Queued**, **Saved**, and **History**, and
-a summary row counts *N running*, *N queued*, *N need attention*.
+a summary row counts *N running*, *N queued*, *N need you*.
 
 ### Controls on a job row
 
@@ -843,7 +843,7 @@ or omitted, and their capture is separate from the job read. They are not assign
 no such identity was stored. **Refresh** rereads the job and only reloads events if you already
 requested them; a failed part keeps its prior capture with failure feedback.
 
-Inspection performs no Resume, retry, cancellation or export. **Return to Jobs** returns to the
+Inspection performs no Resume, retry, cancellation or export. **Return to Activity** returns to the
 existing controls. The record does not certify that Resume is safe or that downloads reached disk.
 
 ### Health badges

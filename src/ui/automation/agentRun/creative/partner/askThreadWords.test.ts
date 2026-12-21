@@ -32,11 +32,11 @@ describe('Ask thread says Discarded, as the pill does', () => {
   });
 });
 
-// One action, one name: both routes to the other photos read the same. "Open in the Engine" keeps its own name: with a
+// One action, one name: both routes to the other photos read the same. "Open in Image Engine" keeps its own name: with a
 // remembered setup it starts the engine without the Send card, so "Review and Send…" would promise a review it skips.
 describe('Ask names each action once', () => {
   it('matches the other-photos route to its twin and keeps the engine hand-off distinct from the review-only one', () => {
-    expect(ASK_COPY.openInEngine).toBe('Open in the Engine');
+    expect(ASK_COPY.openInEngine).toBe('Open in Image Engine');
     expect(ASK_COPY.openInEngine).not.toBe(ASK_OFFER_COPY.reviewInEngine);
     expect(ASK_NEXT_WORDS_COPY.sameOnOtherPhotos).toBe(ASK_OFFER_COPY.applyToOthers);
     expect(ASK_NEXT_WORDS_COPY.sameOnOtherPhotos).toBe('Apply to Other Photos…');

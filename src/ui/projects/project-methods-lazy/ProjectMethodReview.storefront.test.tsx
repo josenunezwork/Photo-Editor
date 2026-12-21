@@ -86,7 +86,7 @@ it('shows Ready as a dense After-only storefront grid with one tab stop, and H s
   expect(document.activeElement).toBe(cards[1]);
   expect(cards.filter(card => card.tabIndex === 0)).toEqual([cards[1]]);
   fireEvent.keyDown(cards[1]!, { key: 'h' });
-  expect(await nav.findByRole('link', { name: 'Ready (2) · 1 held' })).toBeTruthy();
+  expect(await nav.findByRole('link', { name: 'Ready (2) · 1 set aside' })).toBeTruthy();
   // The badge and the pressed Held button now share a word; the badge is the one that is not a button.
   expect(within(cards[1]!).getAllByText(REVIEW_COPY.heldBadge).filter(node => !node.closest('button'))).toHaveLength(1);
   // The choice belongs to the section and switches back.

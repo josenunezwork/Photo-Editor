@@ -41,7 +41,7 @@ export type EngineFailureView = Readonly<{
 
 export type EngineFailureViewOptions = Readonly<{
   now: number;
-  /** A door is mounted, so "Engine…" can be offered as the quiet second action. */
+  /** A door is mounted, so "Image Engine…" can be offered as the quiet second action. */
   door?: boolean;
   /** The request's words have an on-device way to do them. */
   onDevice?: boolean;

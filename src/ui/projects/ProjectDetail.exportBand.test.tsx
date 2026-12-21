@@ -72,7 +72,7 @@ const show = async (patch: Partial<ProjectBatchExportView>, text: string) => {
   mount();
   await waitFor(() => expect(band()).toContain(text));
   expect(band()).not.toContain('download request');
-  expect(band()).not.toContain('documents processed');
+  expect(band()).not.toContain('photos processed');
 };
 
 describe.each([['downloads', undefined], ['delivery', 'folder' as const]])('band label on the %s route', (_name, delivery) => {

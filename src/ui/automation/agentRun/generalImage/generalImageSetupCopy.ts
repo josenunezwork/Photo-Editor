@@ -43,6 +43,8 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   useCurrentPhoto: 'Use Current Photo',
   addReference: 'Add Reference',
   addMask: 'Add Mask',
+  /** Folds Add Reference, Add Mask and the edit area once Ask's request and the photo are both in. */
+  moreOptions: 'More options',
   currentPhotoMeaning: 'Select to capture the current composite.',
   selectionChoice: 'Use current selection',
   selectionEditable: 'Edit inside it',

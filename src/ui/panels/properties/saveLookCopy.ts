@@ -3,29 +3,29 @@ import type { LookCaptureRow } from '@/lib/effect/lookPresetCapture';
 import type { LookPresetWriteReason } from '@/state/slices/presetSlices';
 
 export const SAVE_LOOK_COPY = {
-  title: 'Save Look', name: 'Name', save: 'Save', nameFirst: 'Name the Look to save it.', retry: 'Retry Save', cancel: 'Cancel', done: 'Done',
-  show: 'Show Saved Look', refresh: 'Refresh', custom: 'Custom Look',
+  title: 'Save Effect Preset', name: 'Name', save: 'Save', nameFirst: 'Name the preset to save it.', retry: 'Retry Save', cancel: 'Cancel', done: 'Done',
+  show: 'Show Saved Preset', refresh: 'Refresh', custom: 'Custom Effect Preset',
   description: 'Choose the effects to save, in their current order. Saving does not change this layer.',
   stale: 'This layer changed. Refresh to see its current effects.',
   admissionRefused: 'Finish or cancel the current adjustment or document task before saving.',
   refreshed: 'Updated to the current effects, with all of them chosen.',
   uncertainRefresh: 'The earlier save may have gone through. Refresh starts a new save.',
   empty: 'Choose at least one effect to save.',
-  refused: 'The Look was not saved. Your choices are kept for Retry Save.',
-  uncertain: 'Could not confirm the save. The Look may already be saved; Retry Save will not make a second copy.',
-  showUnavailable: 'This Look is no longer in the list.',
-  applyUnconfirmed: 'Could not confirm the Look was applied. Check the effect stack before applying it again.',
-  deleteTitle: 'Delete Custom Look', deleteAction: 'Delete Look',
-  deleteRefused: 'The Look was not deleted. Try again or cancel.',
-  deleteUncertain: 'Could not confirm the Look was deleted. Check the list before trying again.',
+  refused: 'The preset was not saved. Your choices are kept for Retry Save.',
+  uncertain: 'Could not confirm the save. The preset may already be saved; Retry Save will not make a second copy.',
+  showUnavailable: 'This preset is no longer in the list.',
+  applyUnconfirmed: 'Could not confirm the preset was applied. Check the effect stack before applying it again.',
+  deleteTitle: 'Delete Custom Effect Preset', deleteAction: 'Delete Effect Preset',
+  deleteRefused: 'The preset was not deleted. Try again or cancel.',
+  deleteUncertain: 'Could not confirm the preset was deleted. Check the list before trying again.',
 } as const;
 
 export const LOOK_WRITE_REASON_COPY: Readonly<Record<LookPresetWriteReason, string>> = {
   'storage-unavailable': 'Browser storage is unavailable.',
   'storage-write-failed': 'The browser would not save it.',
   'invalid-candidate': 'Nothing in this capture can be saved.',
-  'identity-conflict': 'Another saved Look already uses this ID.',
-  'publication-changed': 'The list of saved Looks changed while saving.',
+  'identity-conflict': 'Another saved preset already uses this ID.',
+  'publication-changed': 'The list of saved presets changed while saving.',
   'save-unconfirmed': 'The save did not confirm.',
 };
 
@@ -47,5 +47,5 @@ export function lookAppliedText(label: string, count: number): string {
 }
 export function lookUndoLabel(label: string): string { return `Apply “${label}”`; }
 export function deleteLookText(label: string | undefined): string {
-  return label ? `Delete “${label}”?` : 'Delete this Look?';
+  return label ? `Delete “${label}”?` : 'Delete this preset?';
 }

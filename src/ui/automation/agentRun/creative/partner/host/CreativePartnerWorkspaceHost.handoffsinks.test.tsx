@@ -589,7 +589,7 @@ describe('engine copy changes only for a request that is held (round 5)', () => 
   }
 });
 
-describe('Connect Engine is the person\'s own click (round 5)', () => {
+describe('Connect Image Engine is the person\'s own click (round 5)', () => {
   async function connectWithWords(paused: boolean) {
     effects.connection = { phase: 'found', worker: null, needsReconnect: false };
     await run({ name: 'connect', engine: 'remembered', words: [] }, false);
@@ -603,7 +603,7 @@ describe('Connect Engine is the person\'s own click (round 5)', () => {
     // Until the host gives Ask the engine's door, Image Engine… shows the engine's status, with Connect, in place.
     fireEvent.click(screen.getByRole('button', { name: 'Image Engine…' }));
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Connect Engine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect Image Engine' }));
     await settle();
   }
   it('paused or not, the words waiting in the composer go where the click sends them, never held', async () => {

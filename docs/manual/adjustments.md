@@ -732,12 +732,12 @@ restores"*.
 - **Save outcome.** If the Look was not saved, your choices are kept for **Retry Save**, which will
   not make a second copy. If the save could not be confirmed, the Look may already be saved;
   Refresh after that starts a new save. Successful saving shows the actual name
-  even when the current Looks search hides it. **Show Saved Look** clears that search, opens Looks,
+  even when the current Looks search hides it. **Show Saved Preset** clears that search, opens Looks,
   and reaches the saved item without auditioning or applying anything. Focus follows only while
   the closing action still owns it.
-- **Delete.** Custom chips carry an **×**. Confirming shows *Delete Custom Look* with the body
+- **Delete.** Custom chips carry an **×**. Confirming shows *Delete Custom Effect Preset* with the body
   *Delete “{Name}” from this browser’s saved Looks?* and the button
-  **Delete Preset**. If the Look was not deleted, the confirmation stays open for retry or
+  **Delete Effect Preset**. If the Look was not deleted, the confirmation stays open for retry or
   Cancel. If the delete could not be confirmed, check the list before trying again. Deleting a saved Look leaves
   already-applied document effects intact.
 

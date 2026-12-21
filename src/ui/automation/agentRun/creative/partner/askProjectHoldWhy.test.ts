@@ -59,7 +59,7 @@ describe('askHoldWhyAnswer', () => {
     expect(askHoldWhyAnswer({ ...withScene({ scene: { backdrop: 'textured', lighting: 'dim' } }), earlierLine: null })).toBe('It was held for size.');
   });
   it('adds the earlier-choices line after the scene', () => {
-    const earlier = 'Earlier in this project you chose Keep Size for 4 of 4 photos held for size.';
+    const earlier = 'Earlier in this project you chose Keep Size for 4 of 4 photos that needed you for size.';
     expect(askHoldWhyAnswer({ ...withScene({ holdReason: 'not-separated', scene: { backdrop: 'textured', lighting: 'even' } }), earlierLine: earlier }))
       .toBe(`It was held for the cutout. ${PROJECT_CONTEXT_SCENE_COPY.textured} ${earlier}`);
     expect(askHoldWhyAnswer({ note: note(), sceneLine: null, earlierLine: earlier })).toBe(`It was held for size. ${earlier}`);
@@ -117,7 +117,7 @@ describe('readAskHoldWhyAnswer', () => {
     expect(read?.photoNote).toMatchObject({ jobId: 'job-new', ordinal: 1, holdReason: 'source-enlargement-required' });
     expect(read?.photoNote.scene).toBeUndefined();
     expect(await readAskHoldWhyAnswer('doc-a', s.value))
-      .toBe('It was held for size. Earlier in this project you chose Keep Size for 4 of 4 photos held for size.');
+      .toBe('It was held for size. Earlier in this project you chose Keep Size for 4 of 4 photos that needed you for size.');
   });
 
   it('never gives another photo its reason: a photo in no recent run, or not held there, is "not held"', async () => {

@@ -23,24 +23,24 @@ describe('AskKeptPill', () => {
     expect(onUndo).toHaveBeenCalledTimes(1);
   });
 
-  it('after Undo it reads Undone with Keep again, which calls onRedo once and reads Kept again', () => {
+  it('after Undo it reads Undone with Redo, which calls onRedo once and reads Kept again', () => {
     const onUndo = vi.fn(); const onRedo = vi.fn();
     render(<AskKeptPill kind="kept" onUndo={onUndo} onRedo={onRedo} />);
     fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.undo }));
     expect(pill()?.dataset.askKeptPill).toBe('undone');
     expect(screen.getByRole('status').textContent).toBe(ASK_KEPT_PILL_COPY.undone);
     expect(screen.queryByRole('button', { name: ASK_KEPT_PILL_COPY.undo })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep Again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
     expect(onRedo).toHaveBeenCalledTimes(1);
     expect(onUndo).toHaveBeenCalledTimes(1);
     expect(pill()?.dataset.askKeptPill).toBe('kept');
   });
 
-  it('a pill mounted on a Keep already undone elsewhere reads Undone with Keep again', () => {
+  it('a pill mounted on a Keep already undone elsewhere reads Undone with Redo', () => {
     const onRedo = vi.fn();
     const rendered = render(<AskKeptPill kind="kept" undone onUndo={vi.fn()} onRedo={onRedo} />);
     expect(pill()?.dataset.askKeptPill).toBe('undone');
-    fireEvent.click(screen.getByRole('button', { name: 'Keep Again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
     expect(onRedo).toHaveBeenCalledTimes(1);
     rendered.rerender(<AskKeptPill kind="kept" undone={false} onUndo={vi.fn()} onRedo={onRedo} />);
     expect(pill()?.dataset.askKeptPill).toBe('kept');
@@ -140,4 +140,10 @@ describe('AskKeptPill', () => {
     expect(document.querySelector('[data-ask-kept-pill-seat]')).toBeNull();
     expect(pill()).not.toBeNull();
   });
+});
+
+it('names the pill\'s second press Redo, as the Edit menu and History do, and says Undo takes a Keep back', async () => {
+  const { ASK_ANNOUNCEMENT_COPY } = await import('./askCopy');
+  expect(ASK_KEPT_PILL_COPY.keepAgain).toBe('Redo');
+  expect(ASK_ANNOUNCEMENT_COPY.committed).toBe('The edit was kept. Undo takes it back.');
 });

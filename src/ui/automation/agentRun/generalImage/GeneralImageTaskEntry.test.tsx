@@ -205,8 +205,9 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
   it('says whether the engine is connected and lets the person disconnect', () => {
     const view = render(<GeneralImageTaskEntry {...base} />);
     expect(view.container.querySelector('[data-general-image-engine]')).toBeNull();
-    expect(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: COPY.launch })).toBeNull();
+    // The door entry and the setup launch share the name "Image Engine…"; only one of them shows.
+    expect(COPY.launch).toBe(ENGINE_DOOR_COPY.entry);
+    expect(screen.getAllByRole('button', { name: ENGINE_DOOR_COPY.entry })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: COPY.engineDisconnect })).toBeNull();
     act(() => generalImageSessionSetup.set(setup));
     // How long and how much, from the limits chosen at setup, before anything is sent.
@@ -229,8 +230,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     window.history.replaceState(null, '', '/#engine=' + 'ab'.repeat(32));
     act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
     render(<GeneralImageTaskEntry {...base} />);
-    expect(screen.getByRole('button', { name: COPY.launch })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: ENGINE_DOOR_COPY.entry })).toBeNull();
+    expect(screen.getAllByRole('button', { name: COPY.launch })).toHaveLength(1);
   });
 
   it('opens the ordinary panel from its button and an express one for each new request from Ask', async () => {

@@ -113,7 +113,7 @@ touch the document, and it does not delete presets or saved colours.
 
 In the desktop app, Preferences has one more section, **Accounts**, with an **Accounts…** button. It
 closes Preferences and opens the Accounts dialog, the same one **Settings…** opens, where you save,
-test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
+test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this device?*
 Choose **Forget** to confirm or **Keep** (or press **Esc**) to leave the key as it is.
 
 ### What Preferences persists, and what it does not

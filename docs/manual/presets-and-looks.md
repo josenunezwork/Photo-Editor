@@ -337,12 +337,12 @@ Edit effect values on the layer before opening the dialog.
 1. Build the effect stack you want on a layer.
 2. Click **+ Save look** at the end of the Looks chip row.
 3. Check the effects, listed in their current order. The name starts as the layer's name plus
-   ` Look` (or `Custom Look`). Each row shows its strength and on/off state. Effects that can be
+   ` Look` (or `Custom Effect Preset`). Each row shows its strength and on/off state. Effects that can be
    saved start chosen; clear the ones you want to leave out. A LUT that needs a file on this device
    and unavailable effects are excluded, with the reason shown.
 4. Choose **Save**. The result stays in the dialog and names the actual saved Look, including
    any suffix needed to avoid a duplicate custom name.
-5. Choose **Show Saved Look** to clear the Looks search, open the row, and reach that saved
+5. Choose **Show Saved Preset** to clear the Looks search, open the row, and reach that saved
    result without auditioning or applying it. **Done** simply closes the dialog.
 
 Included effects retain their captured parameters, order, strength, and enabled state. Choosing a
@@ -401,7 +401,7 @@ confirmation dialog rather than deleting immediately:
 
 | Family | Dialog title | Body |
 | --- | --- | --- |
-| Looks | **Delete Custom Look** | `Delete “Warm Look” from this browser’s saved Looks?` |
+| Looks | **Delete Custom Effect Preset** | `Delete “Warm Look” from this browser’s saved Looks?` |
 | Layer Styles | **Delete Layer Styles Preset** | `Delete “Card FX” from browser storage? Applied document settings stay.` |
 | Type Styles | **Delete Type Style** | `Delete “Caption Alt” from browser storage? Applied document settings stay.` |
 

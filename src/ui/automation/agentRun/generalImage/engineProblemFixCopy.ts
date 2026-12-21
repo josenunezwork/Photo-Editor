@@ -55,7 +55,7 @@ export const ENGINE_FAILURE_COPY = Object.freeze({
   actions: Object.freeze({
     tryAgain: 'Try Again',
     fixInEngine: 'Fix in Engine…',
-    engine: 'Engine…',
+    engine: 'Image Engine…',
     sendAgain: 'Send Again',
     onDevice: 'Do it on this device',
     reword: 'Reword It',

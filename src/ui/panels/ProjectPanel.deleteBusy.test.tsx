@@ -281,7 +281,7 @@ describe('ProjectPanel Delete project while busy', () => {
     render(<ProjectPanel />);
     const trigger = screen.getByRole('button', { name: 'More actions for Campaign' });
 
-    await chooseFromMenu(user, 'Export all documents in Campaign');
+    await chooseFromMenu(user, 'Export all photos in Campaign');
     await waitFor(() => expect(mocks.projectDocumentToFile).toHaveBeenCalledTimes(1));
 
     await user.click(trigger);

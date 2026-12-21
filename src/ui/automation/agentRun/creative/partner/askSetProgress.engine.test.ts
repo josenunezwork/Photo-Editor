@@ -18,11 +18,11 @@ describe('set progress with photos still at the image engine', () => {
   it('names the photos still running when drafts are already ready', () => {
     const line = askSetProgress({ ...idle, tiles: set(5, 3), engineRunning: true });
     expect(line).toContain('3 still with the image engine');
-    expect(line).toBe('5 drafts · 5 in Keep All · 3 still with the image engine');
+    expect(line).toBe('5 drafts · 5 ticked to keep · 3 still with the image engine');
   });
   it('says waiting when the engine is idle', () => {
     const line = askSetProgress({ ...idle, tiles: set(5, 3), engineRunning: false });
-    expect(line).toBe('5 drafts · 5 in Keep All · 3 waiting for the image engine');
+    expect(line).toBe('5 drafts · 5 ticked to keep · 3 waiting for the image engine');
   });
   it('reads running when the engine started and these tiles hold an open task', () => {
     const line = askSetProgress({ ...idle, tiles: set(5, 3, { engineTaskOpen: true }), engineRunning: false, engineStarted: true });
@@ -34,12 +34,12 @@ describe('set progress with photos still at the image engine', () => {
     expect(askSetProgress({ ...idle, tiles, engineRunning: true })).toContain('2 still with the image engine');
   });
   it('reads the singular correctly', () => {
-    expect(askSetProgress({ ...idle, tiles: set(2, 1), engineRunning: true })).toBe('2 drafts · 2 in Keep All · 1 still with the image engine');
+    expect(askSetProgress({ ...idle, tiles: set(2, 1), engineRunning: true })).toBe('2 drafts · 2 ticked to keep · 1 still with the image engine');
   });
   it('is byte-identical to the old line when no tile needs the engine', () => {
     const cases: [Status[], string][] = [
-      [['ready', 'ready', 'ready'], '3 drafts · 3 in Keep All'],
-      [['ready', 'error'], '1 draft · 1 in Keep All · 1 unavailable'],
+      [['ready', 'ready', 'ready'], '3 drafts · 3 ticked to keep'],
+      [['ready', 'error'], '1 draft · 1 ticked to keep · 1 unavailable'],
     ];
     for (const [statuses, expected] of cases) {
       const tiles = statuses.map(status => tile(status));
@@ -47,7 +47,7 @@ describe('set progress with photos still at the image engine', () => {
       expect(askSetProgress({ ...idle, tiles })).toBe(expected);
     }
     expect(COPY.outcomeCounts({ total: 3, drafts: 3, eligible: 3, edgeChecks: 0, subjectChoices: 0, scenes: 0,
-      skipped: 0, kept: 0, unchanged: 0, unavailable: 0 }, true)).toBe('3 drafts · 3 in Keep All');
+      skipped: 0, kept: 0, unchanged: 0, unavailable: 0 }, true)).toBe('3 drafts · 3 ticked to keep');
   });
   it('leaves the no-drafts lines alone', () => {
     expect(askSetProgress({ ...idle, tiles: set(0, 3), engineRunning: true })).toBe(COPY.enginePreparingDrafts);
@@ -98,8 +98,8 @@ describe('set progress with photos still at the image engine', () => {
       tile('needs-engine'),
     ];
     expect(askSetProgress({ ...idle, tiles: draftsAndAsking, engineRunning: false, engineStarted: true }))
-      .toBe('2 drafts · 2 in Keep All · 1 waiting on your answer · 2 waiting for the image engine');
+      .toBe('2 drafts · 2 ticked to keep · 1 waiting on your answer · 2 waiting for the image engine');
     expect(askSetProgress({ ...idle, tiles: draftsAndAsking, engineRunning: true, engineStarted: true }))
-      .toBe('2 drafts · 2 in Keep All · 1 waiting on your answer · 2 still with the image engine');
+      .toBe('2 drafts · 2 ticked to keep · 1 waiting on your answer · 2 still with the image engine');
   });
 });

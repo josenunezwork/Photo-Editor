@@ -52,7 +52,7 @@ export const BRAND_KITS_COPY = Object.freeze({
   deleteBody: (name: string) => `“${name}” will be removed from this device. Projects that already use its look keep it. This can’t be undone.`,
   deleteConfirm: 'Delete Brand Kit',
   /* Shown in Looks. */
-  startTitle: 'Start from a brand kit',
+  startTitle: 'Start from a Brand Kit',
   startHelp: 'Copies the kit’s look. Try it on this project’s samples before you apply it.',
   startKit: (name: string) => `Start from ${name}`,
   startFailed: 'That brand kit’s look can’t be used here.',

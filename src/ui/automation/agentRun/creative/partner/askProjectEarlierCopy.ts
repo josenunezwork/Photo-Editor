@@ -1,5 +1,5 @@
 /**
- * Ask's one muted line about the project's earlier choices for photos held for the same reason. Plain words, the
+ * Ask's one muted line about the project's earlier choices for photos that need you for the same reason. Plain words, the
  * person's own names for the choices; it says what they chose, never that anything was applied.
  */
 import type { ContextOutcomeKind } from '@/lib/automation/project/context/contextTypes';
@@ -21,6 +21,6 @@ export const ASK_PROJECT_EARLIER_COPY = {
   },
   /** `chosen` of `decisions` count decisions (events), never distinct photos.  */
   line(choice: string, chosen: number, decisions: number, reasonPhrase: string): string {
-    return `Earlier in this project you chose ${choice} for ${chosen} of ${countNoun(decisions, 'photo')} held for ${reasonPhrase}.`;
+    return `Earlier in this project you chose ${choice} for ${chosen} of ${countNoun(decisions, 'photo')} that needed you for ${reasonPhrase}.`;
   },
 } as const;

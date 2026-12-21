@@ -86,7 +86,7 @@ function AskNote({ documentId }: { readonly documentId: string }) {
     {surface}
   </>;
 }
-const OFFER = 'Try the same on the other 4 held for size with the image engine';
+const OFFER = 'Try the same on the other 4 photos that need you for size with the image engine';
 const card = () => document.querySelector('[data-group-engine-card]');
 
 /** Shows `doc` in the editor as the app does: the active document tab holds it. */

@@ -2629,6 +2629,9 @@ describe('Export for Web in Essentials', () => {
     expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toBeTruthy();
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.privacySimple)).toBeTruthy();
     expect(screen.queryByText(EXPORT_FLOW_COPY.privacy)).toBeNull();
+    // The privacy line points at the control on this dialog, More export options, not at a workspace not yet met.
+    expect(EXPORT_WORKSPACE_COPY.privacySimple).toBe(`Location and camera details are always removed. To add an author or copyright, choose ${EXPORT_MORE_OPTIONS_LABEL}.`);
+    expect(screen.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Author and copyright/u })).toBeNull();
     // One file: the footer names it alone and the primary says Export, never the counts.
     expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export Image');

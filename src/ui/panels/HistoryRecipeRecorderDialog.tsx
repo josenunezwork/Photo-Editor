@@ -66,7 +66,7 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
   const status = save.outcome?.status;
   const savedComplete = status === 'saved' || status === 'readable';
   const savedSummary = status === 'saved' && save.outcome?.name
-    ? `Saved “${save.outcome.name}” on this Mac · ${countNoun(save.outcome.stepCount, 'step')}.`
+    ? `Saved “${save.outcome.name}” on this device · ${countNoun(save.outcome.stepCount, 'step')}.`
     : null;
   const notice = status === 'saved' && save.outcome?.name && save.outcome.id
     ? historyRecorderSaved(save.outcome.name, save.outcome.id, save.outcome.stepCount)
