@@ -2,7 +2,7 @@ import { colorManagementGLSL, premultipliedMixGLSL } from '@/engine/shaders/comm
 import { bilinearGLSL } from './shared';
 
 // Unsharp Mask and per-channel Sharpen: never darker than zero (or than an already-negative input) and alpha-0
-// pixels keep their hidden RGB; every other pixel is the older arithmetic unchanged (unsharpAlpha.test.ts).
+// pixels keep their hidden RGB; every other pixel is the older arithmetic unchanged (unsharpAlpha.browser.test.ts).
 export const unsharpFragmentShader = [
   '#version 300 es',
   'precision highp float;',
