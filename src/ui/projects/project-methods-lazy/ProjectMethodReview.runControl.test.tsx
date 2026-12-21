@@ -183,7 +183,7 @@ it('shows the running view instead of result cards while the run is live, and of
   expect(readMethodCandidate).not.toHaveBeenCalled();
 });
 
-it('lays the live footer out as Cancel Run at the left, then Pause and the one primary Run in Background at the right', async () => {
+it('lays the live footer out as Stop Run at the left, then Pause and the one primary Run in Background at the right', async () => {
   const footer = renderReview(job());
   const background = await footer.findByRole('button', { name: RUNNING_COPY.runInBackground });
   const pause = footer.getByRole('button', { name: CONTROL_COPY.pause });
@@ -194,6 +194,9 @@ it('lays the live footer out as Cancel Run at the left, then Pause and the one p
   expect(buttons.at(-1)).toBe(background);
   expect(buttons.at(-2)).toBe(pause);
   expect(cancel.dataset.projectMethodRunCancel).toBe('true');
+  // One word for stopping a run everywhere: the results it reports say "stopped".
+  expect(cancel.textContent).toBe('Stop Run');
+  expect(CONTROL_COPY.cancelling).toBe('Stopping…');
   expect(cancel.className).toContain('text-ai-error-raised');
   expect(cancel.className).not.toContain('bg-input');
   expect(background.className).toContain('bg-action');

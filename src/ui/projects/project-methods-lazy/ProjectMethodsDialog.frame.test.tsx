@@ -91,3 +91,21 @@ it('keeps one fixed frame, and trades the repeated description for a step trail 
   await screen.findByRole('button', { name: COPY.newMethod });
   expect(screen.getByRole('dialog', { name: COPY.title }).className).toBe(compact);
 });
+
+it('opens Apply from Saved Looks in the compact list frame with Back and the title but no step trail', async () => {
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  const dialog = screen.getByRole('dialog', { name: COPY.title });
+  await screen.findByText('White look');
+  const compact = dialog.className;
+  await user.click(screen.getByRole('button', { name: COPY.apply }));
+  await screen.findByRole('heading', { name: COPY.runTitle });
+  // The frame does not jump from the 720 px list to the full workspace sheet for a few lines.
+  expect(dialog.className).toBe(compact);
+  expect(dialog.className).not.toContain('w-[min(1120px,calc(100vw-32px))]');
+  const header = document.querySelector<HTMLElement>('[data-project-method-step-header]')!;
+  expect(within(header).getByRole('button', { name: COPY.back })).toBeTruthy();
+  expect(within(header).getByText(COPY.runTitle)).toBeTruthy();
+  expect(document.querySelector('[data-project-method-step-trail]')).toBeNull();
+  expect(within(header).queryByRole('list', { name: COPY.stepTrailLabel })).toBeNull();
+});

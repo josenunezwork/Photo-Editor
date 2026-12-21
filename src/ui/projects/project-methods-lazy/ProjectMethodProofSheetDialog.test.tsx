@@ -15,6 +15,16 @@ import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHand
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
 import { proofSheetRingArcs } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as COPY } from './projectMethodProofSheetCopy';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+
+/** Review's Proof Sheet… is the first item in its footer's More menu; Enter opens More as a keyboard user would. */
+async function openFromReviewMore(footer: HTMLElement): Promise<HTMLElement> {
+  fireEvent.keyDown(await within(footer).findByRole('button', { name: REVIEW_COPY.moreLabel }), { key: 'Enter' });
+  const launch = await screen.findByRole('menuitem', { name: COPY.launch });
+  expect(screen.getAllByRole('menuitem')[0]).toBe(launch);
+  expect(within(footer).queryByRole('button', { name: COPY.launch })).toBeNull();
+  return launch;
+}
 
 const mocks = vi.hoisted(() => ({
   items: [] as AutomationJobItem[],
@@ -236,8 +246,7 @@ describe('ProjectMethodProofSheetDialog', () => {
       />,
     );
 
-    const launch = await within(footer).findByRole('button', { name: COPY.launch });
-    fireEvent.click(launch);
+    fireEvent.click(await openFromReviewMore(footer));
 
     const dialog = await screen.findByRole('dialog', { name: COPY.title });
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
@@ -325,7 +334,7 @@ describe('ProjectMethodProofSheetDialog', () => {
       />,
     );
 
-    fireEvent.click(await within(footer).findByRole('button', { name: COPY.launch }));
+    fireEvent.click(await openFromReviewMore(footer));
     const dialog = await screen.findByRole('dialog', { name: COPY.title });
     await within(dialog).findByText(COPY.summaryPdf(4));
 
@@ -392,7 +401,7 @@ describe('ProjectMethodProofSheetDialog results summary', () => {
     render(
       <ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job-review" onDone={vi.fn()} project={project} />,
     );
-    fireEvent.click(await within(footer).findByRole('button', { name: COPY.launch }));
+    fireEvent.click(await openFromReviewMore(footer));
     return screen.findByRole('dialog', { name: COPY.title });
   }
 

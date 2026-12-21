@@ -230,7 +230,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   stepProvenInProject: (samples: number) => `Checked on ${countNoun(samples, 'sample')} in this project`,
   stepUpdatedRelative: (relative: string) => `Changed ${relative.toLowerCase()}`,
   stepAddedInVersion: (version: number) => `Added in version ${version}`,
-  lookUpdatedRelative: (relative: string) => `Updated ${relative.toLowerCase()}`,
   updatingStep: 'Updating step…',
   updateStepFailed: 'Couldn’t update this step right now.',
   stepTurnedOffNotice: (step: string, look: string, version: number) =>
@@ -412,7 +411,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   saveRefused: 'The look or samples changed. Try the samples again before saving.',
   saveFailed: 'The look couldn’t be saved on this device. Try saving again.',
   saveQuota: 'There’s no room for another version of this look. Delete an old version first.',
-  manageVersions: 'Manage Versions…',
+  manageVersions: 'Show Versions',
   manageVersionsHide: 'Hide Versions',
   versionSlotWarning: (limit: number) =>
     `This look has ${limit} saved versions, and every older one is still used by a past run, so a new version can’t be saved yet. Delete an older version first.`,
@@ -431,7 +430,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
   runWaiting: (count: number) => `${countNoun(count, 'photo')} waiting to try this look`,
   run: 'Apply Look',
-  runScopeLabel: 'Photos to apply the Look to',
+  runScopeLabel: 'Apply to',
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',
   preparing: (done: number, total: number) => `Preparing results… ${done} of ${total}`,
@@ -629,24 +628,27 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   version: (n: number) => `Version ${n}`,
   versions: 'Versions',
   provenOn: (count: number) => `Checked on ${countNoun(count, 'sample')}`,
-  coverage: (kept: number, total: number, prepared: number, fresh: number, waiting = 0) =>
-    [`Kept on ${kept} of ${countNoun(total, 'photo')}`, prepared ? `${prepared} prepared` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
+  /** `prepared` counts results ready to keep only (photos that need a check are not in it), the same photos Review calls Ready. */
+  coverage: (kept: number, total: number, prepared: number, fresh = 0, waiting = 0) =>
+    [`${kept} of ${total} kept`, prepared ? `${prepared} ready` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
   apply: 'Apply…',
   applySelected: 'Apply to Selection',
-  applyNew: (count: number) => `Apply to ${countNoun(count, 'New Photo')}`,
+  applyNew: PROJECT_CARD_COPY.applyToNewPhotos,
   applyWaiting: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   checkingLookCoverage: 'Checking which photos need this look…',
   alreadyCoversNewPhotos: 'Already covers these photos',
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
-  rerun: 'Apply…',
-  chooseSamplesToRename: 'Choose 3–5 sample photos to confirm the new name.',
+  /** An older version's run action; the newest version is applied from the row's own Apply…. */
+  applyVersion: (n: number) => `Apply Version ${n}…`,
+  currentVersion: 'Current',
+  chooseSamplesToRename: 'Try the look on these samples to save the new name.',
   rename: 'Rename…',
-  renameHelp: 'A new name makes a new version. Check the same samples before saving it.',
+  renameHelp: 'Renaming saves a new version, so the look is checked on samples first.',
   renameUnavailable: 'This look was removed. You can copy the name you entered.',
   renameTo: 'New name',
-  renameContinue: 'Check Samples and Rename',
-  deleteVersion: 'Delete Version…',
-  deleteTitle: 'Delete Look Version',
+  renameContinue: 'Continue to Samples',
+  deleteVersion: 'Delete…',
+  deleteTitle: 'Delete Version',
   deleteAction: 'Delete Version',
   cancel: 'Cancel',
   loadFailed: 'The editor couldn’t read your saved looks on this device. A look may have been saved by a newer version of the editor—reload this tab to use it.',
@@ -1074,6 +1076,6 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
 /** The words under the engine steps' three nodes (ProjectMethodEngineSteps). */
 export const PROJECT_ENGINE_STEP_WORDS = Object.freeze({
   preparing: 'Read samples',
-  writing: 'Write the Look',
+  writing: 'Write the look',
   trial: 'Try on samples',
 });

@@ -133,7 +133,7 @@ it('surfaces only the five arrivals beside earlier checks and leaves review reac
   const notice = await screen.findByRole('group', { name: COPY.newPhotos(5, looks[0].name) });
   expect(within(notice).getByText(COPY.checks(16))).toBeTruthy();
 
-  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(5) }));
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToNewPhotos(5) }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: freshIds } });
 
   fireEvent.click(within(notice).getByRole('button', { name: COPY.reviewWaiting, description: COPY.checks(16) }));
@@ -141,12 +141,12 @@ it('surfaces only the five arrivals beside earlier checks and leaves review reac
 
   fireEvent.click(within(notice).getByRole('button', { name: COPY.dismissNewPhotos }));
   expect(await screen.findByRole('group', { name: COPY.checks(16) })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: COPY.applyToPhotos(5) })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.applyToNewPhotos(5) })).toBeNull();
 
   unmount();
   render(<LiveNotice onOpen={onOpen} />);
   expect(await screen.findByRole('group', { name: COPY.checks(16) })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: COPY.applyToPhotos(5) })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.applyToNewPhotos(5) })).toBeNull();
 });
 
 it('opens a confirmation for exactly the uncovered photos and remembers when their reminder was dismissed', async () => {
@@ -158,7 +158,7 @@ it('opens a confirmation for exactly the uncovered photos and remembers when the
   expect(screen.queryByRole('button')).toBeNull();
   rerender(show());
   const notice = await screen.findByRole('group', { name: COPY.newPhotos(2, looks[0].name) });
-  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(2) }));
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToNewPhotos(2) }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['fresh', 'fresh-2'] } });
   fireEvent.click(screen.getByRole('button', { name: COPY.dismissNewPhotos }));
   expect(screen.queryByRole('button')).toBeNull();
@@ -172,6 +172,9 @@ it('offers to try a saved look on first-run photos without calling them new', as
   render(<Notice inputs={{ looks }} onOpen={onOpen} />);
   const notice = await screen.findByRole('group', { name: COPY.photosToTry(3, looks[0].name) });
   expect(screen.queryByRole('group', { name: COPY.newPhotos(3, looks[0].name) })).toBeNull();
+  // Not arrivals, so the strip button does not say New; arrivals read "Apply to N New Photos" like the Looks dialog.
+  expect(within(notice).queryByRole('button', { name: COPY.applyToNewPhotos(3) })).toBeNull();
+  expect(COPY.applyToNewPhotos(5)).toBe('Apply to 5 New Photos');
   await userEvent.setup().click(within(notice).getByRole('button', { name: COPY.applyToPhotos(3) }));
   expect(onOpen).toHaveBeenCalledExactlyOnceWith({ reviewJobId: null, newPhotos: {
     methodId: 'white', photoIds: ['old', 'fresh', 'fresh-2'], waitingToTry: true,
@@ -333,7 +336,7 @@ it('offers the saved look again when a previously kept photo gets a replaced hea
   };
   rerender(<DynamicNotice current={upgraded} onOpen={onOpen} />);
   const notice = await screen.findByRole('group', { name: COPY.newPhotos(1, looks[0].name) });
-  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(1) }));
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToNewPhotos(1) }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'] } });
 });
 
@@ -453,7 +456,7 @@ it('offers Apply to N new photos for replaced originals even while an earlier fi
   };
   rerender(<DynamicNotice current={afterReplace} onOpen={onOpen} />);
   const notice = await screen.findByRole('group', { name: COPY.newPhotos(1, looks[0].name) });
-  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(1) }));
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToNewPhotos(1) }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['small-1'] } });
 
   // Dismissing the replaced-photos reminder falls back to the waiting review.

@@ -9,6 +9,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
@@ -147,14 +148,27 @@ it('shows no What It Has Learned list under the saved looks (the Remembered list
   expect(screen.queryByText('What It Has Learned')).toBeNull();
 });
 
-it('names the open list Versions, offers Hide Versions for it, and calls a version’s run action Apply…', async () => {
-  const { user } = await openDelete(Promise.resolve(new Map()));
+it('names the open list Versions, offers Hide Versions for it, marks the newest Current and names each older Apply by its version', async () => {
+  const { user, version } = await openDelete(Promise.resolve(new Map()), true);
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   const list = document.querySelector('[data-project-method-versions-list]')!;
   expect(list.firstElementChild?.textContent).toBe(COPY.versions);
   expect(list.firstElementChild?.className).toContain('text-[11px]');
-  expect(within(list as HTMLElement).getByRole('button', { name: COPY.rerun }).textContent).toBe(COPY.apply);
+  const [older, newest] = Array.from(list.querySelectorAll('li'));
+  // Same name as the look: the line starts at the version number.
+  expect(older!.firstElementChild?.textContent).toBe(`${COPY.version(version.version)} · ${COPY.provenOn(5)}`);
+  expect(within(older!).getByRole('button', { name: COPY.applyVersion(version.version) })).toBeTruthy();
+  expect(within(newest!).getByText(COPY.currentVersion).className).toContain('text-secondary');
+  expect(within(newest!).queryByRole('button', { name: /^Apply/ })).toBeNull();
+  expect(within(list as HTMLElement).queryByRole('button', { name: COPY.apply })).toBeNull();
+  for (const remove of within(list as HTMLElement).getAllByRole('button', { name: COPY.deleteVersion })) {
+    expect(remove.className).toBe(DANGER_GHOST);
+  }
+  expect(COPY.manageVersions).toBe('Show Versions');
+  expect(COPY.deleteVersion).toBe('Delete…');
+  expect(COPY.deleteTitle).toBe('Delete Version');
+  expect(COPY.deleteAction).toBe('Delete Version');
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   expect(await screen.findByRole('menuitem', { name: COPY.manageVersionsHide })).toBeTruthy();
   expect(screen.queryByRole('menuitem', { name: COPY.manageVersions })).toBeNull();

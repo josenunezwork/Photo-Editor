@@ -23,6 +23,7 @@ import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTes
 import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
+import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { createProjectMethodGroupDecisions, captureGroupDecision } from './projectMethodGroupDecisions';
@@ -945,10 +946,16 @@ it('gives the screen to the photos: one header row and one footer row with a sin
   }
   for (const hold of within(readyRegion).getAllByRole('button', { name: REVIEW_COPY.hold })) expect(hold.className).toBe(GHOST_TOGGLE);
   expect(readyRegion.querySelectorAll('.bg-action')).toHaveLength(0);
-  // The footer's right group is never more than four controls: More, Proof Sheet, Close and the primary.
-  expect(buttons.filter(button => !button.closest('[data-project-method-keep-progress]'))).toHaveLength(4);
+  // The footer's right group is exactly three controls: More, Done or Close Review, and the primary.
+  expect(buttons.filter(button => !button.closest('[data-project-method-keep-progress]'))).toHaveLength(3);
   expect(buttons[0]?.getAttribute('data-project-method-review-more')).toBe('true');
-  expect(buttons[1]?.getAttribute('data-project-method-proof-sheet')).toBe('true');
+  expect(footer.queryByRole('button', { name: PROOF_SHEET_COPY.launch })).toBeNull();
+  // Proof Sheet… is More's first item.
+  // More is still open from the Change Settings check above.
+  const proofSheet = await screen.findByRole('menuitem', { name: PROOF_SHEET_COPY.launch });
+  expect(screen.getAllByRole('menuitem')[0]).toBe(proofSheet);
+  expect(proofSheet.getAttribute('data-project-method-proof-sheet')).toBe('true');
+  fireEvent.keyDown(proofSheet, { key: 'Escape' });
   // The status line reads at 12 px and full contrast.
   const status = document.getElementById('method-review-keep-status')!;
   expect(status.className).toContain('text-[12px]');
@@ -1102,7 +1109,7 @@ it('offers Open in Editor on the card and settings and Close Review in the foote
   expect(document.getElementById(rerun.getAttribute('aria-describedby')!)?.textContent).toBe(COPY.changeSettingsHelp);
   fireEvent.click(rerun);
   expect(settings).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('button', { name: COPY.rerun })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
   fireEvent.click(footer.getByRole('button', { name: REVIEW_COPY.closeReview }));
   expect(done).toHaveBeenCalledTimes(1);
   expect(keep).not.toHaveBeenCalled();
@@ -1188,7 +1195,7 @@ it('releases a comparison after its card scrolls away and reads the next visible
   expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2]]);
 });
 
-it('offers Pause and Cancel Run and waits for the store to acknowledge just one Pause', async () => {
+it('offers Pause and Stop Run and waits for the store to acknowledge just one Pause', async () => {
   const job = await capacityJob([0, 2]);
   const running = { ...job, status: 'running' } as AutomationJobRecord;
   useAutomationJobsStore.setState({ jobs: [running] });
@@ -1291,7 +1298,7 @@ it('reopens a paused run with waiting photos, no new-run actions, and Keep still
     'ready-only', expect.any(AbortSignal), expect.any(Function)));
 });
 
-it('requests Cancel Run in the open Review and leaves its completed results available', async () => {
+it('requests Stop Run in the open Review and leaves its completed results available', async () => {
   const job = await capacityJob([0, 2]);
   items.value[1] = item(1, 'pending', { startedAt: null, endedAt: null });
   useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running' } as AutomationJobRecord] });

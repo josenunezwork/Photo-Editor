@@ -30,8 +30,8 @@ export const PROJECT_METHOD_RUN_CONTROL_COPY = {
   /** After the live progress line once one photo has been in a worker for a while. */
   stillWorking: (photo: string) => `Still working on ${photo}…`,
   resuming: 'Resuming…',
-  cancelRun: 'Cancel Run',
-  cancelling: 'Cancelling…',
+  cancelRun: 'Stop Run',
+  cancelling: 'Stopping…',
   pausedProgress: (done: number, total: number, waiting: number) =>
     `Paused. ${done} of ${countNoun(total, 'photo')} prepared or checked. ${countNoun(waiting, 'photo')} waiting.`,
   invalidTransition: 'This run can’t accept that request right now.',
