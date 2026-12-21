@@ -14,6 +14,7 @@ import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selec
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
+import { repeatLastFilter } from './repeatLastFilter';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
@@ -460,6 +461,15 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           }
 
           event.preventDefault();
+          return;
+        }
+
+        // Filter ▸ Repeat. With a document open the chord never reaches the browser's Find bar.
+        if (key === 'f') {
+          if (hasDocument) {
+            if (admitEdit()) repeatLastFilter(actions?.showToast);
+            event.preventDefault();
+          }
           return;
         }
 

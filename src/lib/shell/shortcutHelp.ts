@@ -53,6 +53,7 @@ const PRIMARY_SHORTCUT_KEYS = [
   'colorBalance',
   'invertColors',
   'desaturate',
+  'repeatLastFilter',
   'fit',
   'actualSize',
   'zoomIn',
@@ -239,6 +240,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Color Balance adjustment', shortcut: SHORTCUTS.colorBalance },
       { action: 'Invert colors', shortcut: SHORTCUTS.invertColors },
       { action: 'Desaturate', shortcut: SHORTCUTS.desaturate },
+      { action: 'Repeat last filter with the same settings', shortcut: SHORTCUTS.repeatLastFilter },
     ],
   },
   {

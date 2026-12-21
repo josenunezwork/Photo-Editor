@@ -2213,6 +2213,16 @@
       {
         "items": [
           {
+            "label": "Repeat Last Filter",
+            "shortcut": "Ctrl+F",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.filter.repeat-last-filter"
+          },
+          {
+            "label": "-"
+          },
+          {
             "label": "Blur",
             "children": [
               {
@@ -5070,6 +5080,16 @@
       {
         "items": [
           {
+            "label": "Repeat Last Filter",
+            "shortcut": "Ctrl+F",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.filter.repeat-last-filter"
+          },
+          {
+            "label": "-"
+          },
+          {
             "label": "Blur",
             "children": [
               {
@@ -7873,6 +7893,16 @@
       },
       {
         "items": [
+          {
+            "label": "Repeat Last Filter",
+            "shortcut": "Ctrl+F",
+            "disabled": true,
+            "disabledReason": "Pick a layer that is not a group",
+            "commandId": "editor.filter.repeat-last-filter"
+          },
+          {
+            "label": "-"
+          },
           {
             "label": "Blur",
             "children": [

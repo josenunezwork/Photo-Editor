@@ -1444,9 +1444,12 @@ describe('menu information architecture', () => {
 
     const filter = capturedMenu('Filter');
 
-    expect(filter.map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']));
-    // The submenu boundary is the grouping now, so no separator survives.
-    expect(filter.some((item) => item.label === '-')).toBe(false);
+    // Filter ▸ Repeat sits on top, above the one separator.
+    expect(filter[0]?.label).toMatch(/^Repeat /);
+    expect(filter[1]?.label).toBe('-');
+    expect(filter.slice(2).map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']));
+    // Between categories the submenu boundary is the grouping, so no separator survives.
+    expect(filter.slice(2).some((item) => item.label === '-')).toBe(false);
   });
 
   it('gives Denoise and Dither one menu home each and keeps the other reachable from the palette', () => {

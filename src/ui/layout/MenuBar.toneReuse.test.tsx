@@ -2,9 +2,11 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
+import { REPEAT_LAST_FILTER_COPY } from '@/lib/shell/repeatLastFilter';
+import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import { useEditorStore } from '@/state/editorStore';
 
-interface Item { label: string; disabled?: boolean; children?: Item[]; onSelect?: () => void }
+interface Item { label: string; disabled?: boolean; disabledReason?: string; shortcut?: string; children?: Item[]; onSelect?: () => void }
 const menus = new Map<string, Item[]>();
 vi.mock('@/ui/canvas/overlay/ContextualActionBarMount', () => ({ ContextualActionBarMount: () => null }));
 vi.mock('@/ui/primitives', async (original) => ({
@@ -84,5 +86,27 @@ describe('Layer > New Adjustment Layer reveals the new adjustment', () => {
     expect(store().zenMode).toBe(false);
     expect(store().collapsedPanels.properties).toBe(false);
     expect(store().panelDockFocusRequest).toMatchObject({ panel: 'properties', target: { kind: 'effect', layerId: layer.id, nodeId: layer.effects[0]!.id } });
+  });
+});
+
+describe('Filter > Repeat', () => {
+  it('is disabled with a reason until a filter runs, then repeats it with its settings as one History step', () => {
+    render(<MenuBar />);
+    const top = () => menus.get('Filter')![0]!;
+    expect(top()).toMatchObject({ label: 'Repeat Last Filter', disabled: true, disabledReason: REPEAT_LAST_FILTER_COPY.noFilter, shortcut: SHORTCUTS.repeatLastFilter });
+    expect(menus.get('Filter')![1]!.label).toBe('-');
+
+    act(() => store().addEffectToActiveLayer('gaussian-blur'));
+    const layerId = store().document!.activeLayerId!;
+    act(() => store().setEffectParam(layerId, effects()[0]!.id, 'stdDevX', 6));
+    const steps = store().history.undoStack.length;
+    expect(top()).toMatchObject({ label: 'Repeat Gaussian Blur', disabled: false });
+
+    act(() => top().onSelect!());
+
+    expect(effects().map((node) => [node.type, node.params.stdDevX])).toEqual([['gaussian-blur', 6], ['gaussian-blur', 6]]);
+    expect(store().history.undoStack).toHaveLength(steps + 1);
+    act(() => store().undo('press'));
+    expect(effects()).toHaveLength(1);
   });
 });
