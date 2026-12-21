@@ -1933,12 +1933,12 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
       {/* The group card draws no frame of its own; this strip gives it the fill, rule and inset the other strips have,
           over the canvas and in Ask's column alike. It is not the cost strip, which doubled them. */}
-      {groupCard ? <div data-ask-set-group-strip="true" className="shrink-0 border-b border-border bg-panel-raised px-3 py-2 empty:hidden">{groupCard}</div> : null}
+      {groupCard ? <div data-ask-set-group-strip="true" className={`shrink-0 border-b border-border bg-panel-raised px-3 py-2 empty:hidden${inline ? ' max-h-[45%] overflow-y-auto' : ''}`}>{groupCard}</div> : null}
       {/* The live spend line shows whenever there is spend; only the pre-run notice, estimate and Run need engineWords. */}
       {(!groupCard && engineWords && !view.engineStarted) || view.engineSpend || view.engineSpendUnavailable ? (
         <div
           data-ask-set-engine-cost="true"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2 text-[12px]"
+          className={`flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2 text-[12px]${inline ? ' max-h-[45%] overflow-y-auto' : ''}`}
         >
           {!groupCard && engineWords && !view.engineStarted ? <div className="grid gap-0.5">
             <p className="text-primary">{engineStatus ? <>

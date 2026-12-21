@@ -486,3 +486,17 @@ it('offers Keep inside 100% view for ready engineDraft tiles, disables it on Bef
     HTMLElement.prototype.scrollTo = originalScroll;
   }
 });
+
+it('in Ask\'s column the approval strips scroll within 45% of the review so the photo list keeps its rows', () => {
+  const none = () => undefined;
+  const props = { view: view(), engineCost, onToggleChecked: none, onKeepTile: none, onKeepAll: none, onToggleSkipTile: none, onUndoTile: none,
+    onInspectTile100: none, onCloseInspection: none, onChangeScope: none, onChangeFidelity: none, onStop: none, onClose: none } as const;
+  const inline = render(<AskSetReviewSurface {...props} inline groupCard={<div data-testid="group-card" />} />);
+  expect(inline.container.querySelector('[data-ask-set-group-strip]')!.className).toContain('max-h-[45%] overflow-y-auto');
+  cleanup();
+  const overCanvas = render(<AskSetReviewSurface {...props} groupCard={<div data-testid="group-card" />} />);
+  expect(overCanvas.container.querySelector('[data-ask-set-group-strip]')!.className).not.toContain('max-h-[45%]');
+  cleanup();
+  const cost = render(<AskSetReviewSurface {...props} inline />);
+  expect(cost.container.querySelector('[data-ask-set-engine-cost]')!.className).toContain('max-h-[45%] overflow-y-auto');
+});
