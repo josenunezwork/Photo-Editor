@@ -103,7 +103,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { flushPendingRasterCommit, hasPendingRasterCommit, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
 import {
   allStrokeDabs,
   beginBrushStroke,
@@ -6476,7 +6476,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [cloneRef, convolveRef, healStrokeRef, liquifyRef, quickMaskStrokeRef, smudgeRef, strokeRef]);
 
   // Escape rolls the live stroke back exactly as a pointercancel would.
-  const cancelLiveStroke = useCallback((): boolean => {
+  const cancelLiveStroke = useCallback((keepPointerCapture = false): boolean => {
     const pointerId = liveStrokePointerId();
     if (pointerId === null) return false;
     straightPaintGesture?.retire();
@@ -6506,9 +6506,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     finishQuickMaskPaint(pointerId, true);
     dirtyRef.current = true;
     const container = containerRef.current;
-    if (container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
+    if (!keepPointerCapture && container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
     return true;
   }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, straightPaintGesture, strokeRef]);
+
+  // The store rolls a live stroke back before History moves or a command runs under it. A release is
+  // exempt: its finish* calls commit the stroke themselves while the session ref is still set, and a
+  // roll-back there would discard the pixels being committed.
+  const releasingStrokeRef = useRef(false);
+  // The pointer of a stroke the store rolled back is still down. Remembering its layer lets the next
+  // move or the release still explain a layer that was hidden under the stroke.
+  const rolledBackStrokeRef = useRef<{ readonly pointerId: number; readonly layerId: string } | null>(null);
+  useEffect(() => registerLiveRasterGesture(() => {
+    if (releasingStrokeRef.current) return;
+    const stroke = strokeRef.current ?? healStrokeRef.current ?? cloneRef.current
+      ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current;
+    // Capture stays with the canvas so the release still arrives and ends the gesture here.
+    if (cancelLiveStroke(true) && stroke) rolledBackStrokeRef.current = { pointerId: stroke.pointerId, layerId: stroke.layerId };
+  }), [cancelLiveStroke, cloneRef, convolveRef, healStrokeRef, liquifyRef, smudgeRef, strokeRef]);
 
   const cancelActiveMutationForTouchGesture = () => {
     if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);
@@ -6593,7 +6608,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current
   );
   const drawableStrokeIsHidden = (pointerId: number): boolean => {
-    const stroke = activeDrawableStroke();
+    const stroke = activeDrawableStroke() ?? rolledBackStrokeRef.current;
     if (!stroke || stroke.pointerId !== pointerId) return false;
     const live = useEditorStore.getState().document;
     return live === document && stroke.layerId === document?.activeLayerId
@@ -8272,6 +8287,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       return;
     }
+    if (rolledBackStrokeRef.current?.pointerId === event.pointerId) rolledBackStrokeRef.current = null;
+    releasingStrokeRef.current = !cancelled;
+    // Cleared in a microtask as well, so a finish that throws cannot leave releases exempt for good.
+    queueMicrotask(() => { releasingStrokeRef.current = false; });
     if (cancelled) {
       if (healStrokeRef.current?.pointerId === event.pointerId) cancelHealStroke();
       straightPaintGesture?.retire();
@@ -8370,6 +8389,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (finishSmudge(event.pointerId)) dirtyRef.current = true;
       if (finishLiquify(event.pointerId)) dirtyRef.current = true;
     }
+    releasingStrokeRef.current = false;
 
     const move = moveRef.current;
 

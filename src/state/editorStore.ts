@@ -1002,7 +1002,12 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
    */
   undoExpectedCommand: (expectedCommand: Command, options?: { readonly refusePendingEdits?: boolean }) => ExpectedCommandUndoOutcome;
   redo: (request?: HistoryRequest) => void;
-  jumpToHistory: (entryIndex: number) => void;
+  /**
+   * Returns 'loading' when steps on the path are still on disk: the cursor has not moved, and the jump
+   * runs once they are read. `whenLoaded` is then called exactly once, after that deferred jump ran or
+   * was dropped (a failed read, a newer edit); it is never called for a jump that returns 'ran'.
+   */
+  jumpToHistory: (entryIndex: number, whenLoaded?: () => void) => 'ran' | 'loading';
   clearHistory: () => void;
   dismissHistoryMemoryWarning: () => void;
   dismissDocumentByteAdmissionWarning: () => void;
@@ -1409,6 +1414,48 @@ export function flushPendingRasterCommit(): void {
 
 export function hasPendingRasterCommit(): boolean {
   return pendingRasterCommitFlush !== null;
+}
+
+let liveRasterGestureRollBack: (() => void) | null = null;
+
+/**
+ * The canvas registers how to roll back a stroke whose pointer is still down. Such a stroke has
+ * written pixels that no History step owns yet, so a command that captures the layer under it
+ * (Delete layer keeps a copy for Undo) would retain the half-made stroke, and Undo would later
+ * restore pixels History cannot account for. The pending-commit registry above cannot cover this:
+ * it holds only a stroke that was already released.
+ */
+export function registerLiveRasterGesture(rollBack: () => void): () => void {
+  liveRasterGestureRollBack = rollBack;
+  return () => {
+    if (liveRasterGestureRollBack === rollBack) liveRasterGestureRollBack = null;
+  };
+}
+
+/**
+ * Rolls a live stroke back, as Escape does; it writes no History. For code that reads layer pixels
+ * for a command before the store sees that command (the merges read the composite first).
+ */
+export function rollBackLiveRasterGesture(): void {
+  const rollBack = liveRasterGestureRollBack;
+  if (!rollBack || flushingPendingRasterCommit || isHistoryTransactionBusy()) return;
+  // Cleared for the call: the roll-back is the gesture's end, and anything it triggers must not re-enter it.
+  liveRasterGestureRollBack = null;
+  try {
+    rollBack();
+  } finally {
+    if (liveRasterGestureRollBack === null) liveRasterGestureRollBack = rollBack;
+  }
+}
+
+/**
+ * Called wherever History is about to move or a command is about to run: rolls a live stroke back
+ * and then settles a released one. Not for session capture, autosave or layer selection, which must
+ * leave a stroke in progress alone, nor for a completed command, whose pixels are already written.
+ */
+function settleRasterEditsBeforeHistoryMoves(): void {
+  rollBackLiveRasterGesture();
+  flushPendingRasterCommit();
 }
 
 let isMaskPropertiesDraftActive: () => boolean = () => false;
@@ -2756,7 +2803,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   // the queue each new request superseded the last, so several presses during one load collapsed into one step.
   // Only presses join a waiting queue (see HistoryRequest): code that checked the top step expects its undo or
   // redo to act on that step now, not after steps it never saw.
-  type QueuedHistoryStep = 'undo' | 'redo' | { readonly jumpTo: number };
+  type QueuedHistoryStep = 'undo' | 'redo' | { readonly jumpTo: number; readonly whenLoaded?: () => void };
   interface QueuedHistorySteps { readonly steps: QueuedHistoryStep[]; readonly isCurrent: () => boolean }
   let queuedHistorySteps: QueuedHistorySteps | null = null;
 
@@ -2776,6 +2823,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       (releaseUnreplayed) => {
         if (queue === null || queuedHistorySteps !== queue) {
           releaseUnreplayed();
+          reportDroppedJumps(steps);
           return;
         }
         queuedHistorySteps = null;
@@ -2783,10 +2831,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       },
       () => {
         if (queuedHistorySteps === queue) queuedHistorySteps = null;
+        reportDroppedJumps(steps);
       },
     );
     queue = { steps, isCurrent };
     queuedHistorySteps = queue;
+  };
+
+  // A caller told 'loading' is owed one call however the wait ends; a throwing caller must not strand the rest.
+  const reportDroppedJumps = (steps: readonly QueuedHistoryStep[]): void => {
+    for (const step of steps) {
+      if (typeof step === 'object') try { step.whenLoaded?.(); } catch { /* The caller's own failure. */ }
+    }
   };
 
   const runQueuedHistorySteps = (steps: readonly QueuedHistoryStep[]): void => {
@@ -2794,7 +2850,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const step = steps[index]!;
       if (step === 'undo') get().undo();
       else if (step === 'redo') get().redo();
-      else get().jumpToHistory(step.jumpTo);
+      else {
+        let outcome: 'ran' | 'loading' | 'threw' = 'threw';
+        try {
+          // Still waiting on a load of its own: that wait now owes the caller its call.
+          outcome = get().jumpToHistory(step.jumpTo, step.whenLoaded);
+        } finally {
+          if (outcome === 'ran') reportDroppedJumps([step]);
+          else if (outcome === 'threw') reportDroppedJumps(steps.slice(index));
+        }
+      }
       const next = queuedHistorySteps;
       if (next !== null) {
         // That step is now waiting on a load of its own; the rest of the queue waits behind it.
@@ -2955,7 +3020,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     assertHistoryTransactionIdle();
-    flushPendingRasterCommit();
+    settleRasterEditsBeforeHistoryMoves();
     retireActiveMaskPropertiesDraftToBefore();
     assertDocumentMutationAllowed(options?.isolationToken);
     const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
@@ -3524,7 +3589,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     retainReplayWitness = false,
     editTargetAfter?: ActiveEditTarget,
   ) => {
-    flushPendingRasterCommit();
+    settleRasterEditsBeforeHistoryMoves();
     retireActiveMaskPropertiesDraftToBefore();
     const beforeState = get();
     const before = beforeState.document;
@@ -3599,7 +3664,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     options?: DocumentMutationOptions & { preserveTextSourceSize?: boolean },
     onResourceEntry?: () => void,
   ) => {
-    flushPendingRasterCommit();
+    settleRasterEditsBeforeHistoryMoves();
     options = resolveGestureUndoOptions(options);
     const source = get();
     const layer = findLayerById(source.document?.layers, layerId);
@@ -3791,7 +3856,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   const appendConfiguredNode = (node: AdjustmentNode, label: string) => {
-    flushPendingRasterCommit();
+    settleRasterEditsBeforeHistoryMoves();
     const before = get().document;
     const layer = activeLayerOf(before);
 
@@ -3818,7 +3883,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   const buildAutoNode = (label: AutoEnhanceCommandLabel, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode) => {
-    flushPendingRasterCommit();
+    settleRasterEditsBeforeHistoryMoves();
     const document = get().document;
     const layer = activeLayerOf(document);
 
@@ -4103,7 +4168,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
   const undoExpectedCommandAfterPendingEdits = (expectedCommand: Command, allowHydration: boolean,
     refusePendingEdits: boolean): ExpectedCommandUndoOutcome => {
-    flushPendingRasterCommit();
+    settleRasterEditsBeforeHistoryMoves();
     try {
       assertDocumentMutationAllowed();
     } catch {
@@ -5559,7 +5624,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const replay = request === 'press' ? undefined : request;
       assertHistoryTransactionIdle();
       if (replay) assertIsolatedHistoryReplay(replay, get().history.undoStack.at(-1));
-      flushPendingRasterCommit();
+      settleRasterEditsBeforeHistoryMoves();
       assertDocumentMutationAllowed(replay?.token);
       const maskDraft = activeMaskPropertiesDraft;
       if (maskDraft) {
@@ -5617,7 +5682,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const replay = request === 'press' ? undefined : request;
       assertHistoryTransactionIdle();
       if (replay) assertIsolatedHistoryReplay(replay, get().history.redoStack.at(-1));
-      flushPendingRasterCommit();
+      settleRasterEditsBeforeHistoryMoves();
       assertDocumentMutationAllowed(replay?.token);
       if (get().effectDraft || get().opacityDraft || activeMaskPropertiesDraft) return;
       sanitizeTombstonedHistory();
@@ -5784,14 +5849,27 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
       }
     },
-    jumpToHistory: (entryIndex) => {
+    jumpToHistory: (entryIndex, whenLoaded) => {
       assertHistoryTransactionIdle();
-      flushPendingRasterCommit();
+      settleRasterEditsBeforeHistoryMoves();
       assertDocumentMutationAllowed();
       sanitizeTombstonedHistory();
       // A jump names where History ends up, so presses still waiting on a load before it no longer matter.
       queuedHistorySteps = null;
       const targetUndoLength = Math.max(0, entryIndex + 1);
+      // Load every step on the path before moving at all. Stepping as far as the first step still on
+      // disk and waiting there left the photo on a state the person never chose for the length of the load.
+      {
+        const { undoStack, redoStack } = get().history;
+        const path = targetUndoLength <= undoStack.length
+          ? undoStack.slice(targetUndoLength)
+          : redoStack.slice(Math.max(0, redoStack.length - (targetUndoLength - undoStack.length)));
+        const needed = path.filter((entry) => entry.spill?.needsHydration());
+        if (needed.length > 0 && !get().effectDraft && !get().opacityDraft && !activeMaskPropertiesDraft) {
+          waitForSpilledHistorySteps({ jumpTo: entryIndex, whenLoaded }, needed);
+          return 'loading';
+        }
+      }
       // Route every step through the same publication/reconciliation boundary
       // as ordinary Undo/Redo. Holding a stale local history while command
       // closures notify subscribers can otherwise double-apply an inverse or
@@ -5805,8 +5883,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const needed = currentUndo
             .slice(targetUndoLength)
             .filter((entry) => entry.spill?.needsHydration());
-          waitForSpilledHistorySteps({ jumpTo: entryIndex }, needed);
-          return;
+          waitForSpilledHistorySteps({ jumpTo: entryIndex, whenLoaded }, needed);
+          return 'loading';
         }
         const before = get().history;
         get().undo();
@@ -5825,8 +5903,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const needed = currentRedo
             .slice(Math.max(0, currentRedo.length - remainingRedo))
             .filter((entry) => entry.spill?.needsHydration());
-          waitForSpilledHistorySteps({ jumpTo: get().history.undoStack.length + remainingRedo - 1 }, needed);
-          return;
+          waitForSpilledHistorySteps({ jumpTo: get().history.undoStack.length + remainingRedo - 1, whenLoaded }, needed);
+          return 'loading';
         }
         const before = get().history;
         get().redo();
@@ -5835,6 +5913,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
         remainingRedo -= 1;
       }
+      return 'ran';
       } finally {
         historyJumpDepth -= 1;
         if (historyJumpDepth === 0) {
@@ -5844,7 +5923,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     clearHistory: () => {
       assertHistoryTransactionIdle();
-      flushPendingRasterCommit();
+      settleRasterEditsBeforeHistoryMoves();
       assertDocumentMutationAllowed();
       activeHistoryTransaction = historyTransactionSentinel;
       try {
@@ -5899,7 +5978,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     flipLayer: (layerId, axis) => {
       // A pending stroke must capture its postimage before the flip changes it.
-      flushPendingRasterCommit();
+      settleRasterEditsBeforeHistoryMoves();
       const document = get().document;
       const bridge = get().resourceBridge;
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
@@ -5988,7 +6067,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get().commitCompletedResourceCommand(label, runFlip, runFlip);
     },
     cropLayerToBounds: (layerId, target = 'canvas') => {
-      flushPendingRasterCommit();
+      settleRasterEditsBeforeHistoryMoves();
       const document = get().document;
       const bridge = get().resourceBridge;
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
@@ -7960,7 +8039,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       set,
       get,
       settlePendingStroke: () => {
-        flushPendingRasterCommit();
+        settleRasterEditsBeforeHistoryMoves();
         retireActiveMaskPropertiesDraftToBefore();
       },
       commitDocumentChange: (label, buildNext, resourceDo, resourceUndo, backupIds, memoryBytes) => runDocumentCommand(
@@ -8096,7 +8175,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }), createLayerStackSlice({
       get,
       settlePendingStroke: () => {
-        flushPendingRasterCommit();
+        settleRasterEditsBeforeHistoryMoves();
         retireActiveMaskPropertiesDraftToBefore();
       },
       runDocumentCommand,

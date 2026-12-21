@@ -83,7 +83,7 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
   // currentHistoryIndex !== index, and flashes a "refused" error notice
   // (HISTORY_TIMELINE_RETURN_REFUSED) even though hydration succeeds milliseconds
   // later and completes the jump.
-  it.fails('does not flash a refused error when jumping to a History row whose step is loading from disk', async () => {
+  it('does not flash a refused error when jumping to a History row whose step is loading from disk', async () => {
     const step1 = spilledStep();
     const step2 = spilledStep();
     const store = useEditorStore.getState();
@@ -117,7 +117,7 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
   // `final.entryIndex !== currentHistoryIndex(after.history)`. Because hydration
   // is async, it immediately shows HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE even
   // though the jump finishes right after hydration resolves.
-  it.fails('does not report a Bookmark jump as refused when the target step is loading from disk', async () => {
+  it('does not report a Bookmark jump as refused when the target step is loading from disk', async () => {
     const step1 = spilledStep();
     const step2 = spilledStep();
     const store = useEditorStore.getState();

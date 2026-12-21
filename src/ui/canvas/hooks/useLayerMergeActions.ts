@@ -33,7 +33,7 @@ import { replaceLayers, type Document as EditorDocument } from '@/model/Document
 import { createRasterLayer, findLayerById, isDefaultBlendIf } from '@/model/Layer';
 import { layerCanBeClippingBase } from '@/model/LayerClipping';
 import type { RectShape } from '@/model/Selection';
-import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayerOperationIds, useEditorStore, type CompletedDocumentResourceCommandOptions, type DocumentCommitWitness } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayerOperationIds, rollBackLiveRasterGesture, useEditorStore, type CompletedDocumentResourceCommandOptions, type DocumentCommitWitness } from '@/state/editorStore';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { MultiLayerMergeWorkerHost } from '@/ui/canvas/pixelOps/multiLayerMergeWorkerHost';
@@ -475,6 +475,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     readTarget: EditorDocument,
     commitWithPixels: (pixels: ReadbackPixels) => void,
   ) => {
+    // The readback below would bake a stroke still in progress into the merged pixels.
+    rollBackLiveRasterGesture();
     if (beforeDocument.width * beforeDocument.height <= ASYNC_LAYER_MERGE_MIN_PIXELS) {
       compositor.invalidate();
       const pixels = withExactMergeReadback(compositor, () =>
@@ -800,6 +802,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       return;
     }
 
+    rollBackLiveRasterGesture();
     const normalizedIds = normalizeLayerOperationIds(currentDocument, currentState.selectedLayerIds, 'property');
     const summary = multiLayerMergeSummary(currentDocument, normalizedIds, kind);
 
