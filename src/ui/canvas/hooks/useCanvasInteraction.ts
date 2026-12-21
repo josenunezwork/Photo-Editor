@@ -6517,13 +6517,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // The pointer of a stroke the store rolled back is still down. Remembering its layer lets the next
   // move or the release still explain a layer that was hidden under the stroke.
   const rolledBackStrokeRef = useRef<{ readonly pointerId: number; readonly layerId: string } | null>(null);
-  useEffect(() => registerLiveRasterGesture(() => {
+  // Read through a ref: a host that passes a new showToast each render must not re-register, or a
+  // canvas that is going away could take the registration back from the one on screen.
+  const strokeNoticeRef = useRef(showToast);
+  strokeNoticeRef.current = showToast;
+  useEffect(() => registerLiveRasterGesture((cause) => {
     if (releasingStrokeRef.current) return;
     const stroke = strokeRef.current ?? healStrokeRef.current ?? cloneRef.current
       ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current;
     // Capture stays with the canvas so the release still arrives and ends the gesture here.
-    if (cancelLiveStroke(true) && stroke) rolledBackStrokeRef.current = { pointerId: stroke.pointerId, layerId: stroke.layerId };
-  }), [cancelLiveStroke, cloneRef, convolveRef, healStrokeRef, liquifyRef, smudgeRef, strokeRef]);
+    if (!cancelLiveStroke(true)) return;
+    if (stroke) rolledBackStrokeRef.current = { pointerId: stroke.pointerId, layerId: stroke.layerId };
+    // Said only when the person's own command did not end the stroke; theirs needs no explaining.
+    if (cause === 'arrival') strokeNoticeRef.current(EDITOR_ERROR.strokeCancelledByArrival, 'info');
+  }, () => !releasingStrokeRef.current && liveStrokePointerId() !== null), [cancelLiveStroke, cloneRef, convolveRef, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, strokeRef]);
 
   const cancelActiveMutationForTouchGesture = () => {
     if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);

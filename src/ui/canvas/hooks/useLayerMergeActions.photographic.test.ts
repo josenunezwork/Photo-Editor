@@ -9,7 +9,7 @@ import { estimateMultiLayerMergeBytes, MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, 
 import { createPerfAccumulator } from '@/lib/platform/perfStats';
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
-import { commandPublishedForDocument, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { commandPublishedForDocument, registerLiveRasterGesture, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useLayerMergeActions, type LayerMergeActionsPorts } from './useLayerMergeActions';
 
 // Only GPU I/O is substituted; native store publication, History and photographic kernels execute.
@@ -305,5 +305,51 @@ describe('reviewed photographic merge native publication', () => {
     expect(useEditorStore.getState().activeTool).toBe('move');
     expect(fixture.compositor.disposeLayerResource).not.toHaveBeenCalled();
     expect(fixture.ports.commitCompletedDocumentResourceCommand).toHaveBeenCalledOnce();
+  });
+});
+
+// A reviewed merge lands on its own schedule, so it is a background command to a stroke in progress.
+describe('reviewed photographic merge and a stroke still in progress', () => {
+  it('waits for the pointer to lift before it reads its inputs, and rolls nothing back', async () => {
+    const fixture = mount();
+    const read = vi.mocked(fixture.compositor.readCompositePixelsSrgb);
+    let live = true;
+    const rollBack = vi.fn();
+    const unregister = registerLiveRasterGesture(rollBack, () => live);
+    try {
+      const running = fixture.actions.runReviewedMultiLayerMerge(fixture.request);
+      await new Promise((resolve) => { setTimeout(resolve, 80); });
+      expect(read).not.toHaveBeenCalled();
+
+      live = false;
+      expect((await running).kind).toBe('confirmed');
+    } finally {
+      unregister();
+    }
+    expect(read).toHaveBeenCalled();
+    expect(rollBack).not.toHaveBeenCalled();
+  });
+
+  it('rolls back a stroke begun after its inputs were read, as an arrival, before it publishes', async () => {
+    const fixture = mount();
+    const order: string[] = [];
+    let unregister: () => void = () => undefined;
+    vi.mocked(fixture.compositor.readCompositePixelsSrgb).mockImplementation((source: EditorDocument) => {
+      // The stroke begins once the reads are under way: too late to be waited for.
+      let live = true;
+      unregister();
+      unregister = registerLiveRasterGesture((cause) => { live = false; order.push(`roll back ${cause}`); }, () => live);
+      return { width: source.width, height: source.height, data: new Uint8Array(source.width * source.height * 4).fill(128) };
+    });
+    vi.mocked(fixture.ports.commitCompletedDocumentResourceCommand).mockImplementation((...args) => {
+      order.push('publish');
+      return useEditorStore.getState().commitCompletedDocumentResourceCommand(...args);
+    });
+    try {
+      expect((await fixture.actions.runReviewedMultiLayerMerge(fixture.request)).kind).toBe('confirmed');
+    } finally {
+      unregister();
+    }
+    expect(order).toEqual(['roll back arrival', 'publish']);
   });
 });
