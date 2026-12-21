@@ -100,7 +100,7 @@ describe('layerListEmptyState', () => {
     expect(layerListEmptyState({ hasDocument: false })).toEqual({
       body: FIRST_RUN_EMPTY_COPY.layersPhotoBody,
       kind: 'no-document',
-      title: 'No document',
+      title: 'No photo open',
     });
   });
 

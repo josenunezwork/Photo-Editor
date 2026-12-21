@@ -449,7 +449,7 @@ describe('LayersPanel document and row presentation', () => {
     const user = userEvent.setup();
     renderPanel();
 
-    expect(screen.getByText('No document')).toBeTruthy();
+    expect(screen.getByText('No photo open')).toBeTruthy();
     expect(screen.getByText(FIRST_RUN_EMPTY_COPY.layersPhotoBody)).toBeTruthy();
     // With no document the find tools wait behind Find Layers, which carries the search's refusal.
     expect(screen.queryByRole('searchbox')).toBeNull();

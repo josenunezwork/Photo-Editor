@@ -225,9 +225,9 @@ describe('history timeline filtering', () => {
 describe('history panel empty state', () => {
   it('explains the document requirement before a timeline exists', () => {
     expect(historyPanelEmptyState({ filtering: false, hasDocument: false })).toEqual({
-      body: 'Open or create a document, then edits will appear as undoable states.',
+      body: 'Open a photo. Your edits will appear here so you can go back.',
       kind: 'no-document',
-      title: 'No document',
+      title: 'No photo open',
     });
   });
 

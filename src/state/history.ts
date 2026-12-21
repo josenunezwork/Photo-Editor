@@ -1069,9 +1069,9 @@ export function historyPanelEmptyState({
 }): HistoryPanelEmptyState | null {
   if (!hasDocument) {
     return {
-      body: 'Open or create a document, then edits will appear as undoable states.',
+      body: 'Open a photo. Your edits will appear here so you can go back.',
       kind: 'no-document',
-      title: 'No document',
+      title: 'No photo open',
     };
   }
 
