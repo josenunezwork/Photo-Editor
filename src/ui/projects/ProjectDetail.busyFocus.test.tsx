@@ -131,6 +131,8 @@ describe('Photo controls while another photo exports', () => {
     });
     const review = q('[data-doc-versions-review="ref-1"]');
     expect(review).not.toBeNull();
+    // RotateCcw means Reset only: restoring a version draws the History clock.
+    expect(restore.querySelector('svg')?.getAttribute('class')).toMatch(/lucide-history/);
     await startExport();
     expectRefused(restore);
     expectRefused(review);

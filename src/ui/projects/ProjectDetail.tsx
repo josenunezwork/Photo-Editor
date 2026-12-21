@@ -60,7 +60,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Images, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Images, Pin, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -3582,7 +3582,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                   onClick={() => { if (!working) beginRestoreVersion(ref, version, description); }}
                                   type="button"
                                 >
-                                  <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                                  <History aria-hidden="true" className="h-3.5 w-3.5" />
                                 </button>
                               </Tooltip>
                             </li>

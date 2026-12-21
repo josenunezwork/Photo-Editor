@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Box, Clock, FileUp, RotateCcw, Search } from 'lucide-react';
+import { Box, Clock, FileUp, FolderOpen, Search } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
@@ -280,7 +280,7 @@ export function RecentFilesDialog({
                     <span className="inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro group-hover:text-primary">
                       {canReopen ? (
                         <>
-                          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                          <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
                           {retry ? recentFileReopenCopy.retry : recentFileReopenCopy.reopen}
                         </>
                       ) : (
