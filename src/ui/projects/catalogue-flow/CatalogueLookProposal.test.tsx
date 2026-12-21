@@ -127,9 +127,17 @@ it('puts the pairs and the 300 px action column in one strip: primary at full wi
   expect(column.style.width).toBe('300px');
   const use = screen.getByRole('button', { name: 'Use This Look on All 14' });
   expect(use.classList.contains('w-full')).toBe(true);
-  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you keep.');
+  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you Keep.');
   const notNow = screen.getByRole('button', { name: COPY.notNow });
   expect(notNow.className).not.toMatch(/\bbg-|\bborder\b/);
+  // One quiet row under the primary: Change with Ask, Adjust, then Not Now pushed to the right end.
+  const quietRow = notNow.parentElement!;
+  expect(quietRow.contains(use)).toBe(false);
+  expect(use.nextElementSibling!.nextElementSibling).toBe(quietRow);
+  expect([...quietRow.querySelectorAll('button')].map(button => button.getAttribute('data-catalogue-look-proposal-change-with-ask') !== null ? 'ask'
+    : button.hasAttribute('data-catalogue-look-adjust') ? 'adjust' : button.hasAttribute('data-catalogue-look-proposal-dismiss') ? 'not-now' : 'other')).toEqual(['ask', 'adjust', 'not-now']);
+  expect(notNow.classList.contains('ml-auto')).toBe(true);
+  expect(document.querySelector('[data-catalogue-look-proposal-summary-line] [data-catalogue-look-adjust]')).toBeNull();
 });
 
 it('caps the strip\'s height only while the panel is wide enough for one row, so a wrapped strip never clips Use This Look', () => {
@@ -237,7 +245,7 @@ it('counts only the photos the look runs on once some are left alone, and says A
   strip({ runCount: 164 });
   render(panel({ leftAloneCount: 36 }));
   const use = screen.getByRole('button', { name: 'Use This Look on 164' });
-  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you keep.');
+  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you Keep.');
   expect(screen.queryByRole('button', { name: /Use This Look on All/ })).toBeNull();
   // Ask is given the same two numbers, so its button says the same words.
   expect(askProjectStanding('shop')!.look).toMatchObject({ photoCount: 164, photoTotal: 200 });
@@ -280,7 +288,7 @@ it('draws the left-alone line in place of the small line only when the page asks
   render(panel({ inStripLine: { ...line, leftAlone: 0 } }));
   expect(document.querySelector('[data-left-alone-line]')).toBeNull();
   const untilKept = document.querySelector<HTMLElement>('[data-catalogue-look-proposal-until-kept]')!;
-  expect(untilKept.textContent).toBe('Nothing changes until you keep.');
+  expect(untilKept.textContent).toBe('Nothing changes until you Keep.');
   // Both forms of the small line start at the column's left edge, so it does not jump when a photo is left alone.
   expect(untilKept.className).not.toMatch(/text-(center|right)/);
 });
