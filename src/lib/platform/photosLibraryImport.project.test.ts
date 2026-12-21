@@ -253,7 +253,7 @@ describe('Import from Photos on the hub photo entry', () => {
     renderEntryOpen();
     const button = document.querySelector('button[data-start-import-photos]') as HTMLButtonElement;
     expect(document.querySelector('[data-hub-drop-hint="true"]')!.contains(button)).toBe(false);
-    expect(button.closest('[data-start-more-group="Projects"]')).not.toBeNull();
+    expect(button.closest('section[aria-label="Projects"]')).not.toBeNull();
   });
 
   it('a trusted click sends the picks to the editor as one drop; not taken gives one notice', async () => {

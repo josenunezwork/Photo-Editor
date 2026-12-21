@@ -48,7 +48,7 @@ export const HUB_QUIET_BUTTON = 'btn btn-ghost focus-ring mo-press inline-flex h
 /** One titled group in the More drawer: the heading style Start already uses, a wrapping row, then anything that sits under the row. */
 function MoreGroup({ title, children, after }: { title: string; children: ReactNode; after?: ReactNode }) {
   return (
-    <section aria-label={title} data-start-more-group={title}>
+    <section aria-label={title}>
       <h3 className="mb-2 text-[11px] font-medium uppercase tracking-normal text-secondary">{title}</h3>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
       {after}

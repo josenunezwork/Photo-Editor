@@ -313,7 +313,7 @@ describe('StartSection', () => {
     const { container } = renderStart();
     await userEvent.setup().click(disclosure());
     const panel = moreOptions(container);
-    const groups = [...panel.querySelectorAll<HTMLElement>('[data-start-more-group]')];
+    const groups = [...panel.querySelectorAll<HTMLElement>('section[aria-label]')];
     expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Blank canvas', 'Catalogue tools', 'Samples']);
     const labels = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => (button.getAttribute('aria-label') ?? button.textContent));
     expect(groups[0]!.textContent).toContain(START_SECTION_COPY.newProject);

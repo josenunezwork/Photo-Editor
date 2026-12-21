@@ -89,7 +89,7 @@ describe('Start has one door', () => {
     expect(moreButton().textContent).toBe('More ways to start');
     await userEvent.setup().click(moreButton());
     const panel = document.getElementById(moreButton().getAttribute('aria-controls')!)!;
-    const groups = [...panel.querySelectorAll<HTMLElement>('[data-start-more-group]')];
+    const groups = [...panel.querySelectorAll<HTMLElement>('section[aria-label]')];
     expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Blank canvas', 'Samples']);
     const names = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => button.textContent);
     expect(names(groups[0]!)).toEqual([START_SECTION_COPY.newProject]);
