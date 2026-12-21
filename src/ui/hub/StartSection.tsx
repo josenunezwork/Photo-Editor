@@ -136,14 +136,6 @@ export function StartSection({
 
         <HubPhotoEntry onImportFolderAsProject={canImportFolder ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
           onCreateSample={onCreateSample} moreOpen={moreOpen} onMoreOpenChange={toggleMore} moreGroups={{
-          projects: <>
-            <Tooltip content={folderMeta.tooltip} side="top">
-              <button aria-label={folderMeta.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onImportFolder} type="button" {...WARM_EDITOR_ENTRY}>
-                <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
-                <span>{folderMeta.actionLabel}</span>
-              </button>
-            </Tooltip>
-          </>,
           blank: <>
             <button
               aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
@@ -156,6 +148,13 @@ export function StartSection({
               <span>{START_SECTION_COPY.quickCanvas}</span>
               <span className="numeric text-[11px] font-normal text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
             </button>
+            {/* Opens tabs and makes no project, so it sits with the other ways to start without one. */}
+            <Tooltip content={folderMeta.tooltip} side="top">
+              <button aria-label={folderMeta.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onImportFolder} type="button" {...WARM_EDITOR_ENTRY}>
+                <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>{folderMeta.actionLabel}</span>
+              </button>
+            </Tooltip>
           </>,
           presets: (
           <div className="mt-2">

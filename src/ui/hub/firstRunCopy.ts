@@ -8,7 +8,7 @@ export const FIRST_RUN_COPY = Object.freeze({
   sampleProject: 'A project of six photos',
   more: 'More ways to start',
   groupProjects: 'Projects',
-  groupBlankCanvas: 'Blank canvas',
+  groupBlankCanvas: 'Without a project',
   groupCatalogueTools: 'Catalogue tools',
   groupSamples: 'Samples',
   trySamples: 'Try Sample Photos',
