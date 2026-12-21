@@ -388,11 +388,11 @@ function InspectionOverlay({
           className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5"
         >
           <AskTip content={COPY.inspectTop}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectTop}
-            onClick={() => jumpToRegion('top')}><ArrowUpToLine size={16} aria-hidden="true" /></button></AskTip>
+            onClick={() => jumpToRegion('top')}><ArrowUpToLine size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
           <AskTip content={COPY.inspectCenter}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectCenter}
-            onClick={() => jumpToRegion('center')}><AlignVerticalJustifyCenter size={16} aria-hidden="true" /></button></AskTip>
+            onClick={() => jumpToRegion('center')}><AlignVerticalJustifyCenter size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
           <AskTip content={COPY.inspectBottom}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectBottom}
-            onClick={() => jumpToRegion('bottom')}><ArrowDownToLine size={16} aria-hidden="true" /></button></AskTip>
+            onClick={() => jumpToRegion('bottom')}><ArrowDownToLine size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
         </div>
         {inspection.width > 0 ? (
           <span className="rounded bg-control-fill px-2 py-0.5 text-[11px] leading-4 text-secondary">
@@ -404,10 +404,10 @@ function InspectionOverlay({
               renders, and the section's arrow and Escape keys go with it. */}
           <AskTip content={askKeyTitle(COPY.inspectPrevious, '←')}><button type="button" className={INSPECT_ICON_CLASS}
             aria-label={COPY.inspectPrevious} aria-keyshortcuts="ArrowLeft" aria-disabled={previousRefused || undefined}
-            onClick={() => { if (!previousRefused && previous) onInspect(previous.id); }}><ChevronLeft size={16} aria-hidden="true" /></button></AskTip>
+            onClick={() => { if (!previousRefused && previous) onInspect(previous.id); }}><ChevronLeft size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
           <AskTip content={askKeyTitle(COPY.inspectNext, '→')}><button type="button" className={INSPECT_ICON_CLASS}
             aria-label={COPY.inspectNext} aria-keyshortcuts="ArrowRight" aria-disabled={nextRefused || undefined}
-            onClick={() => { if (!nextRefused && next) onInspect(next.id); }}><ChevronRight size={16} aria-hidden="true" /></button></AskTip>
+            onClick={() => { if (!nextRefused && next) onInspect(next.id); }}><ChevronRight size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
           {inspection.afterUrl ? <button
             type="button"
             className={INSPECT_BEFORE_CLASS}
