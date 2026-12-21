@@ -1596,6 +1596,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               </AskTip>
             )}
           {view.toneReviewLine ? <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p> : null}
+          {/* Keep flattens while One layer is chosen, so the warning stays in sight with Options closed. */}
+          {showFidelitySelect && view.fidelity === 'flattened'
+            ? <p data-ask-set-flatten-note="true" className="text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedHeaderNote}</p> : null}
         </div>
 
         <div data-ask-set-toolbar="true" className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">

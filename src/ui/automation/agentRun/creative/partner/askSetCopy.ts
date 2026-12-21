@@ -21,6 +21,8 @@ export const ASK_SET_COPY = {
   projectMeaning: 'Keep saves each changed photo as a version of its project item. Original files and existing versions stay available.',
   fidelity: 'Save project results as', editable: 'With layers', rendered: 'One layer',
   renderedMeaning: 'One-layer versions bake layers, masks and effects into the pixels; they are no longer separately editable.',
+  /** The set header's always-visible reminder while One layer is chosen; the full sentence stays under the select. */
+  renderedHeaderNote: 'Keep flattens each photo to one layer.',
   saveFailed: 'The project version couldn’t be saved. Open this sheet again to retry.',
   savedSummary: (saved: number, changed: number, skipped: number) => `${countNoun(saved, 'version')} saved; ${countNoun(changed, 'photo')} kept in tabs; ${countNoun(skipped, 'photo')} skipped.`,
   preparing: 'Preparing previews…',

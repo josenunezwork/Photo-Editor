@@ -148,6 +148,7 @@ describe('AskSetReviewSurface', () => {
     expect(workspace.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
     expect(screen.getByText('3 photos · Catalogue')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
+    expect(document.querySelector('[data-ask-set-flatten-note]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
     const fidelity = screen.getByRole('combobox', { name: ASK_SET_COPY.fidelity });
     expect(fidelity.textContent).toContain(ASK_SET_COPY.editable);
@@ -1095,6 +1096,12 @@ describe('Close Review and Escape guard for live image engine work', () => {
     // between the header and the photos.
     mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({ fidelity: 'flattened' }))} onClose={onClose} />);
     expect(screen.queryByText(ASK_SET_COPY.renderedMeaning)).toBeNull();
+    // With Options closed, one compact header line still says Keep flattens to one layer.
+    const headerNote = document.querySelector<HTMLElement>('[data-ask-set-flatten-note="true"]')!;
+    expect(headerNote.textContent).toBe(ASK_SET_COPY.renderedHeaderNote);
+    expect(headerNote.textContent).toMatch(/Keep flattens .*one layer/u);
+    expect(headerNote.className).toContain('text-[11px]');
+    expect(headerNote.closest('header')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
     const flattenedSelect = screen.getByRole('combobox', { name: ASK_SET_COPY.fidelity });
     const fidelityNote = screen.getByText(ASK_SET_COPY.renderedMeaning);
