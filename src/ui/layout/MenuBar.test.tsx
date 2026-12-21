@@ -2420,7 +2420,7 @@ describe('File and View task regrouping', () => {
     ]);
 
     const viewSections = splitSections(capturedMenu('View'));
-    expect(viewSections).toHaveLength(4);
+    expect(viewSections).toHaveLength(3);
     expect(viewSections[0]).toEqual([
       'Zoom In',
       'Zoom Out',
@@ -2443,12 +2443,13 @@ describe('File and View task regrouping', () => {
       'Performance HUD',
       'Inspect Pixel Provenance',
       'Copy Navigator View Summary',
-    ]);
-    expect(viewSections[3]).toEqual([
-      'Use Essentials Workspace',
-      'Use Pro Workspace',
       'Appearance',
     ]);
+    // The bar toggle and Preferences switch workspaces; the commands stay registered for the palette and recipes.
+    expect(capturedMenu('View').some((item) => item.label.startsWith('Use '))).toBe(false);
+    for (const id of ['editor.view.use-essentials-workspace', 'editor.view.use-pro-workspace']) {
+      expect(registeredCommands.current.some((command) => command.id === id), id).toBe(true);
+    }
   });
 });
 

@@ -4103,7 +4103,18 @@ export function MenuBar() {
             onSelect: () => actions?.beginPixelProvenanceInspection(),
           },
           { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
-          { label: '-' },
+          {
+            label: APPEARANCE_COPY.menu,
+            children: APPEARANCE_CHOICES.map(({ value, label }) => ({
+              humanOnly: true,
+              label,
+              checked: appearance.theme === value,
+              onSelect: () => setAppearanceTheme(value),
+            })),
+          },
+        ],
+        paletteOnly: [
+          // The bar's Essentials | Pro toggle and Preferences ▸ Workspace are the workspace controls.
           {
             checked: experienceMode === 'essentials',
             label: 'Use Essentials Workspace',
@@ -4118,17 +4129,6 @@ export function MenuBar() {
             disabledReason: 'Pro workspace is already active',
             onSelect: () => changeExperienceMode('pro'),
           },
-          {
-            label: APPEARANCE_COPY.menu,
-            children: APPEARANCE_CHOICES.map(({ value, label }) => ({
-              humanOnly: true,
-              label,
-              checked: appearance.theme === value,
-              onSelect: () => setAppearanceTheme(value),
-            })),
-          },
-        ],
-        paletteOnly: [
           // Appearance above is the one theme control in the menu; this quick
           // flip stays for the palette and recipes.
           {

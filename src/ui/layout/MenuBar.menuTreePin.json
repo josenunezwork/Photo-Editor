@@ -2454,21 +2454,6 @@
             "commandId": "editor.view.toggle-zen-mode"
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Use Essentials Workspace",
-            "checked": true,
-            "disabled": true,
-            "disabledReason": "Essentials workspace is already active"
-          },
-          {
-            "label": "Use Pro Workspace",
-            "checked": false,
-            "disabled": false,
-            "disabledReason": "Pro workspace is already active"
-          },
-          {
             "label": "Appearance",
             "children": [
               {
@@ -2491,6 +2476,16 @@
         ],
         "label": "View",
         "paletteOnly": [
+          {
+            "label": "Use Essentials Workspace",
+            "disabled": true,
+            "disabledReason": "Essentials workspace is already active",
+            "commandId": "editor.view.use-essentials-workspace"
+          },
+          {
+            "label": "Use Pro Workspace",
+            "commandId": "editor.view.use-pro-workspace"
+          },
           {
             "label": "Switch to Light Theme",
             "commandId": "editor.view.toggle-theme"
@@ -5237,21 +5232,6 @@
             "sideEffect": "external"
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Use Essentials Workspace",
-            "checked": false,
-            "disabled": false,
-            "disabledReason": "Essentials workspace is already active"
-          },
-          {
-            "label": "Use Pro Workspace",
-            "checked": true,
-            "disabled": true,
-            "disabledReason": "Pro workspace is already active"
-          },
-          {
             "label": "Appearance",
             "children": [
               {
@@ -5274,6 +5254,16 @@
         ],
         "label": "View",
         "paletteOnly": [
+          {
+            "label": "Use Essentials Workspace",
+            "commandId": "editor.view.use-essentials-workspace"
+          },
+          {
+            "label": "Use Pro Workspace",
+            "disabled": true,
+            "disabledReason": "Pro workspace is already active",
+            "commandId": "editor.view.use-pro-workspace"
+          },
           {
             "label": "Switch to Light Theme",
             "commandId": "editor.view.toggle-theme"
@@ -7951,21 +7941,6 @@
             "sideEffect": "external"
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Use Essentials Workspace",
-            "checked": false,
-            "disabled": false,
-            "disabledReason": "Essentials workspace is already active"
-          },
-          {
-            "label": "Use Pro Workspace",
-            "checked": true,
-            "disabled": true,
-            "disabledReason": "Pro workspace is already active"
-          },
-          {
             "label": "Appearance",
             "children": [
               {
@@ -7988,6 +7963,16 @@
         ],
         "label": "View",
         "paletteOnly": [
+          {
+            "label": "Use Essentials Workspace",
+            "commandId": "editor.view.use-essentials-workspace"
+          },
+          {
+            "label": "Use Pro Workspace",
+            "disabled": true,
+            "disabledReason": "Pro workspace is already active",
+            "commandId": "editor.view.use-pro-workspace"
+          },
           {
             "label": "Switch to Light Theme",
             "commandId": "editor.view.toggle-theme"
