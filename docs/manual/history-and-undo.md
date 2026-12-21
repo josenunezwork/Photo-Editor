@@ -315,7 +315,7 @@ raises the toast *History bookmark limit reached.* An empty name raises *Enter a
 - **Show State in Timeline**: focus and reveal the bookmark’s step in the current timeline without
   returning to it or changing the document. Use the focused row’s Enter/Space action for a separate
   return. If that target is no longer available in the current timeline, the panel explains it.
-- **Review Return**: inspect the intended command interval before making a separate native return,
+- **Preview the return**: inspect the intended command interval before making a separate native return,
   as described below. The ordinary row-click return remains available.
 - **Rename**: the pencil button opens **Rename History Bookmark**; the submit button reads **Save
   Name**. Toast: *Renamed history bookmark to “Before regrade”.*
@@ -327,12 +327,12 @@ Newest bookmarks are listed first. With none created, the section reads *No book
 
 ### Reviewing a named return
 
-Choose **Review Return** beside a bookmark to see **Reviewed current state**, **Named destination**
+Choose **Preview the return** from a bookmark's menu to see **Reviewed current state**, **Named destination**
 and **Commands in return order**. Undo lists newest commands first; Redo lists them in the order they will be redone.
 Pages show at most 50 command labels. An already-current destination needs no steps. This is an
 intended sequence, not an image comparison or a guarantee that every command can complete.
 
-**Return to This State** issues one existing native return. Finish an active effect draft first.
+**Return to this step** issues one existing native return. Finish an active effect draft first.
 Native History can refuse or stop before the destination; the outcome shown distinguishes reaching
 the named state from a refused/stopped or unconfirmed return. No automatic retry or compensating
 Undo follows uncertainty. Inspect the actual state before reviewing another return.

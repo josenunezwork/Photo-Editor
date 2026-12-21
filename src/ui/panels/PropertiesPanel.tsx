@@ -26,7 +26,6 @@ import {
   Bold,
   CaseUpper,
   Copy,
-  Crop,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -43,7 +42,6 @@ import {
   RotateCcw,
   RotateCw,
   Ruler,
-  Scissors,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -1041,7 +1039,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       id="source-provenance"
       onOpenChange={(open) => setInspectorDisclosureOpen('source-provenance', open)}
       open={inspectorDisclosures['source-provenance']}
-      summary={activeLayer.sourceProvenance ? 'From file' : 'No file details'}
+      summary={activeLayer.sourceProvenance ? 'From file' : 'Not from a file'}
       title="Source file"
     >
       <RasterSourceDetails layer={activeLayer} />
@@ -1621,7 +1619,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         id="histogram"
         onOpenChange={(open) => setInspectorDisclosureOpen('histogram', open)}
         open={inspectorDisclosures.histogram}
-        summary={histogramUnavailable?.summary ?? (histogram ? histogram.sampleCount.toLocaleString() + ' samples' : 'Tone readout')}
+        summary={histogramUnavailable?.summary ?? (histogram ? histogram.sampleCount.toLocaleString() + ' samples' : '')}
         title={HISTOGRAM_COPY.title}
       >
         {histogramUnavailable ? (
@@ -1697,12 +1695,8 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
   if (!provenance) {
     return (
       <div aria-label="Raster source provenance" data-source-link-state="not-linked" role="group">
-        <div className="flex items-center gap-1.5 px-3 pt-2 text-[11px] uppercase tracking-normal text-muted">
-          <FileImage aria-hidden="true" className="h-3.5 w-3.5" />
-          No original-file metadata
-        </div>
         <p className="px-3 py-2 text-[11px] leading-4 text-muted">
-          Not linked to a file on disk, so it cannot reload from one.
+          This layer was not opened from a file.
         </p>
       </div>
     );
@@ -1719,11 +1713,6 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
       data-source-link-state={provenance.capabilities.linkedFile}
       role="group"
     >
-      <div className="flex items-center gap-1 px-3 pt-2">
-        <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[11px] uppercase tracking-normal text-primary">
-          Embedded pixels
-        </span>
-      </div>
       <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1.5 px-3 py-2 text-[11px] leading-4">
         <dt className="text-muted">Imported</dt>
         <dd className="text-secondary">{provenance.importMode === 'open' ? 'Opened as document' : 'Placed as layer'}</dd>
@@ -1748,7 +1737,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
         </dd>
       </dl>
       <p className="border-t border-border bg-panel px-3 py-2 text-[11px] leading-4 text-muted">
-        The decoded pixels travel with this document. The original encoded file bytes and a live file handle are not retained; updating from disk requires reimporting the file.
+        The picture is saved inside this document. To pick up changes to the file, open it again.
       </p>
     </div>
   );
@@ -1810,55 +1799,41 @@ function LayerPositionSection({
   const nudgeLayer = (axis: 'x' | 'y', delta: number) => {
     runInspectorEdit(() => setLayerPosition(layer.id, axis, layerTransformPosition(layer)[axis] + delta));
   };
-  const centerButton = (target: LayerAlignTarget, label: string, disabledReason: string | null) => (
+  // One "Relative to" choice drives Fit, Fill, Crop, Center, Anchor and Align. It lives here only: the buttons call
+  // the same store actions the canvas and selection twins called, so one press is still one History command.
+  const [placeTarget, setPlaceTarget] = useState<LayerAlignTarget>('canvas');
+  const target: LayerAlignTarget = placeTarget === 'selection' && hasSelection ? 'selection' : 'canvas';
+  const onSelection = target === 'selection';
+  const targetWord = onSelection ? 'selection' : 'canvas';
+  const placeFitReason = onSelection ? fitSelectionDisabledReason : fitCanvasDisabledReason;
+  const placeFillReason = onSelection ? fillSelectionDisabledReason : fillCanvasDisabledReason;
+  const placeCropReason = onSelection ? cropSelectionDisabledReason : cropCanvasDisabledReason;
+  const placeReason = onSelection ? selectionDisabledReason : canvasDisabledReason;
+  const placeButton = (
+    text: string,
+    label: string,
+    tooltip: string,
+    disabledReason: string | null,
+    run: () => void,
+  ) => (
     <TooltipButton
-      className="focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+      className="focus-ring inline-flex h-7 min-h-7 min-w-0 items-center justify-center rounded bg-control-fill px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
       disabled={Boolean(disabledReason)}
       label={label}
-      onClick={() => runInspectorEdit(() => centerLayer(layer.id, target))}
-      tooltip={disabledReason ?? label}
+      onClick={() => runInspectorEdit(run)}
+      tooltip={disabledReason ?? tooltip}
     >
-      <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />
-      {target === 'selection' ? 'Selection' : 'Canvas'}
+      {text}
     </TooltipButton>
   );
-  const alignButton = (
-    kind: LayerAlignKind,
-    target: LayerAlignTarget,
-    label: string,
-    icon: ReactNode,
-    disabledReason: string | null,
-  ) => (
+  const alignButton = (kind: LayerAlignKind, word: string, icon: ReactNode) => (
     <TextActionButton
-      disabled={Boolean(disabledReason)}
+      disabled={Boolean(placeReason)}
       icon={icon}
-      label={label}
+      label={onSelection ? 'Align layer to selection ' + word : 'Align layer ' + word}
       onClick={() => runInspectorEdit(() => alignLayer(layer.id, kind, target))}
-      tooltip={disabledReason ?? label}
+      tooltip={placeReason ?? (onSelection ? 'Align layer to selection ' + word : 'Align layer ' + word)}
     />
-  );
-  const anchorPad = (target: LayerAlignTarget, disabledReason: string | null) => (
-    <div className="min-w-0 rounded bg-inset p-1.5">
-      <div className="mb-1 truncate text-[11px] uppercase tracking-normal text-muted">
-        {target === 'selection' ? 'Selection Anchor' : 'Canvas Anchor'}
-      </div>
-      <div className="grid grid-cols-3 gap-1">
-        {LAYER_ANCHOR_OPTIONS.map((option) => {
-          const label = 'Snap layer to ' + (target === 'selection' ? 'selection ' : 'canvas ') + option.label.toLowerCase();
-
-          return (
-            <TextActionButton
-              disabled={Boolean(disabledReason)}
-              icon={<LayerAnchorGlyph anchor={option.anchor} />}
-              key={target + '-' + option.anchor}
-              label={label}
-              onClick={() => runInspectorEdit(() => snapLayerToAnchor(layer.id, option.anchor, target))}
-              tooltip={disabledReason ?? label}
-            />
-          );
-        })}
-      </div>
-    </div>
   );
 
   return (
@@ -1960,167 +1935,74 @@ function LayerPositionSection({
           Flip V
         </TooltipButton>
       </div>
-      <div className="grid grid-cols-2 gap-1">
-        <TooltipButton
-          className="focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-          disabled={Boolean(fitCanvasDisabledReason)}
-          label="Fit layer to canvas"
-          onClick={() => runInspectorEdit(() => fitLayerToBounds(layer.id))}
-          tooltip={fitCanvasDisabledReason ?? 'Fit pixel layer inside the canvas'}
-        >
-          <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
-          Fit Canvas
-        </TooltipButton>
-        <TooltipButton
-          className="focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-          disabled={Boolean(fitSelectionDisabledReason)}
-          label="Fit layer to selection"
-          onClick={() => runInspectorEdit(() => fitLayerToBounds(layer.id, 'selection'))}
-          tooltip={fitSelectionDisabledReason ?? 'Fit pixel layer inside the selection'}
-        >
-          <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
-          Fit Selection
-        </TooltipButton>
+      <div className="[&>div]:w-full">
+        <ToggleGroup
+          coarse="floor"
+          items={[
+            { label: 'Canvas', value: 'canvas' },
+            { label: 'Selection', value: 'selection', disabled: !hasSelection, disabledReason: hasSelection ? undefined : 'Make a selection first' },
+          ]}
+          label="Relative to"
+          onValueChange={(value) => setPlaceTarget(value === 'selection' ? 'selection' : 'canvas')}
+          value={target}
+        />
       </div>
-      <div className="grid grid-cols-2 gap-1">
-        <TooltipButton
-          className="focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-          disabled={Boolean(fillCanvasDisabledReason)}
-          label="Fill layer to canvas"
-          onClick={() => runInspectorEdit(() => fillLayerToBounds(layer.id))}
-          tooltip={fillCanvasDisabledReason ?? 'Fill canvas by cropping this pixel layer'}
-        >
-          <Crop aria-hidden="true" className="h-3.5 w-3.5" />
-          Fill Canvas
-        </TooltipButton>
-        <TooltipButton
-          className="focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-          disabled={Boolean(fillSelectionDisabledReason)}
-          label="Fill layer to selection"
-          onClick={() => runInspectorEdit(() => fillLayerToBounds(layer.id, 'selection'))}
-          tooltip={fillSelectionDisabledReason ?? 'Fill selection by cropping this pixel layer'}
-        >
-          <Crop aria-hidden="true" className="h-3.5 w-3.5" />
-          Fill Selection
-        </TooltipButton>
+      <div className="grid grid-cols-4 gap-1">
+        {placeButton(
+          'Fit',
+          'Fit layer to ' + targetWord,
+          onSelection ? 'Fit pixel layer inside the selection' : 'Fit pixel layer inside the canvas',
+          placeFitReason,
+          () => (onSelection ? fitLayerToBounds(layer.id, 'selection') : fitLayerToBounds(layer.id)),
+        )}
+        {placeButton(
+          'Fill',
+          'Fill layer to ' + targetWord,
+          onSelection ? 'Fill selection by cropping this pixel layer' : 'Fill canvas by cropping this pixel layer',
+          placeFillReason,
+          () => (onSelection ? fillLayerToBounds(layer.id, 'selection') : fillLayerToBounds(layer.id)),
+        )}
+        {placeButton(
+          'Crop',
+          'Crop layer to ' + targetWord,
+          onSelection ? 'Trim this pixel layer to the selection bounds' : 'Trim this pixel layer to the canvas bounds',
+          placeCropReason,
+          () => (onSelection ? cropLayerToBounds(layer.id, 'selection') : cropLayerToBounds(layer.id)),
+        )}
+        {placeButton(
+          'Center',
+          'Center layer in ' + targetWord,
+          'Center layer in ' + targetWord,
+          placeReason,
+          () => centerLayer(layer.id, target),
+        )}
       </div>
-      <div className="grid grid-cols-2 gap-1">
-        <TooltipButton
-          className="focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-          disabled={Boolean(cropCanvasDisabledReason)}
-          label="Crop layer to canvas"
-          onClick={() => runInspectorEdit(() => cropLayerToBounds(layer.id))}
-          tooltip={cropCanvasDisabledReason ?? 'Trim this pixel layer to the canvas bounds'}
-        >
-          <Scissors aria-hidden="true" className="h-3.5 w-3.5" />
-          Crop Canvas
-        </TooltipButton>
-        <TooltipButton
-          className="focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-          disabled={Boolean(cropSelectionDisabledReason)}
-          label="Crop layer to selection"
-          onClick={() => runInspectorEdit(() => cropLayerToBounds(layer.id, 'selection'))}
-          tooltip={cropSelectionDisabledReason ?? 'Trim this pixel layer to the selection bounds'}
-        >
-          <Scissors aria-hidden="true" className="h-3.5 w-3.5" />
-          Crop Selection
-        </TooltipButton>
-      </div>
-      <div className="grid grid-cols-2 gap-1">
-        {centerButton('canvas', 'Center layer in canvas', canvasDisabledReason)}
-        {centerButton('selection', 'Center layer in selection', selectionDisabledReason)}
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        {anchorPad('canvas', canvasDisabledReason)}
-        {anchorPad('selection', selectionDisabledReason)}
+      <div className="min-w-0 rounded bg-inset p-1.5">
+        <div className="mb-1 truncate text-[11px] uppercase tracking-normal text-muted">Anchor</div>
+        <div className="grid grid-cols-3 gap-1">
+          {LAYER_ANCHOR_OPTIONS.map((option) => {
+            const label = 'Snap layer to ' + (onSelection ? 'selection ' : 'canvas ') + option.label.toLowerCase();
+
+            return (
+              <TextActionButton
+                disabled={Boolean(placeReason)}
+                icon={<LayerAnchorGlyph anchor={option.anchor} />}
+                key={target + '-' + option.anchor}
+                label={label}
+                onClick={() => runInspectorEdit(() => snapLayerToAnchor(layer.id, option.anchor, target))}
+                tooltip={placeReason ?? label}
+              />
+            );
+          })}
+        </div>
       </div>
       <div className="grid grid-cols-6 gap-1">
-        {alignButton(
-          'left',
-          'canvas',
-          'Align layer left',
-          <AlignHorizontalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />,
-          canvasDisabledReason,
-        )}
-        {alignButton(
-          'horizontal-center',
-          'canvas',
-          'Align layer horizontal center',
-          <AlignHorizontalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />,
-          canvasDisabledReason,
-        )}
-        {alignButton(
-          'right',
-          'canvas',
-          'Align layer right',
-          <AlignHorizontalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />,
-          canvasDisabledReason,
-        )}
-        {alignButton(
-          'top',
-          'canvas',
-          'Align layer top',
-          <AlignVerticalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />,
-          canvasDisabledReason,
-        )}
-        {alignButton(
-          'vertical-center',
-          'canvas',
-          'Align layer vertical center',
-          <AlignVerticalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />,
-          canvasDisabledReason,
-        )}
-        {alignButton(
-          'bottom',
-          'canvas',
-          'Align layer bottom',
-          <AlignVerticalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />,
-          canvasDisabledReason,
-        )}
-      </div>
-      <div className="grid grid-cols-6 gap-1">
-        {alignButton(
-          'left',
-          'selection',
-          'Align layer to selection left',
-          <AlignHorizontalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />,
-          selectionDisabledReason,
-        )}
-        {alignButton(
-          'horizontal-center',
-          'selection',
-          'Align layer to selection horizontal center',
-          <AlignHorizontalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />,
-          selectionDisabledReason,
-        )}
-        {alignButton(
-          'right',
-          'selection',
-          'Align layer to selection right',
-          <AlignHorizontalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />,
-          selectionDisabledReason,
-        )}
-        {alignButton(
-          'top',
-          'selection',
-          'Align layer to selection top',
-          <AlignVerticalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />,
-          selectionDisabledReason,
-        )}
-        {alignButton(
-          'vertical-center',
-          'selection',
-          'Align layer to selection vertical center',
-          <AlignVerticalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />,
-          selectionDisabledReason,
-        )}
-        {alignButton(
-          'bottom',
-          'selection',
-          'Align layer to selection bottom',
-          <AlignVerticalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />,
-          selectionDisabledReason,
-        )}
+        {alignButton('left', 'left', <AlignHorizontalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('horizontal-center', 'horizontal center', <AlignHorizontalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('right', 'right', <AlignHorizontalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('top', 'top', <AlignVerticalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('vertical-center', 'vertical center', <AlignVerticalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('bottom', 'bottom', <AlignVerticalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />)}
       </div>
       <InspectorInlineDisclosure
         id="layer-handoff"

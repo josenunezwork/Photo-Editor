@@ -225,6 +225,8 @@ export const HISTORY_THUMBNAIL_PLACEHOLDER_LABEL = 'History thumbnail placeholde
 // ── Bookmark rows, dialog and toasts ────────────────────────────────────────
 
 export const HISTORY_BOOKMARK_NEW_BUTTON = 'Add';
+/** The bookmark count stays out of sight until it is worth watching: from this many used. */
+export const HISTORY_BOOKMARK_COUNT_SHOWN_FROM = 20;
 export const HISTORY_BOOKMARK_CURRENT_BADGE = 'Current';
 export const HISTORY_BOOKMARK_CURRENT_TOOLTIP = 'Current history step';
 export const HISTORY_BOOKMARK_LIMIT_TOAST = 'Bookmark limit reached. Delete one to add another.';
@@ -251,12 +253,12 @@ export function historyBookmarkDeleteLabel(name: string): string {
   return `Delete bookmark ${name}`;
 }
 
-export const HISTORY_BOOKMARK_CREATE_TITLE = 'Create history bookmark';
+export const HISTORY_BOOKMARK_CREATE_TITLE = 'Add bookmark';
 export const HISTORY_BOOKMARK_RENAME_TITLE = 'Rename history bookmark';
 export const HISTORY_BOOKMARK_NAME_HEADING = 'Name';
 export const HISTORY_BOOKMARK_NAME_INPUT_LABEL = 'History bookmark name';
 export const HISTORY_BOOKMARK_CANCEL = 'Cancel';
-export const HISTORY_BOOKMARK_CREATE_SUBMIT = 'Create bookmark';
+export const HISTORY_BOOKMARK_CREATE_SUBMIT = 'Add bookmark';
 export const HISTORY_BOOKMARK_RENAME_SUBMIT = 'Save name';
 
 /** Toast after the panel writes a new named bookmark of the current state. */

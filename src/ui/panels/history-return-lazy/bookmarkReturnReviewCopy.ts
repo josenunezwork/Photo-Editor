@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const BOOKMARK_RETURN_REVIEW_COPY = {
-  boundary: 'This is the intended command sequence, not an image comparison. Native History may refuse or stop before the destination.',
+  boundary: 'These steps will be undone or redone to reach the bookmark.',
   current: 'Reviewed current state',
   destination: 'Named destination',
   commands: 'Commands in return order',
@@ -11,7 +11,7 @@ export const BOOKMARK_RETURN_REVIEW_COPY = {
   stale: 'History or the named state changed. Review current History before returning.',
   missing: 'This named state is no longer available. Choose another bookmark to review.',
   refresh: 'Review Current History',
-  submit: 'Return to This State',
+  submit: 'Return to this step',
   previous: 'Previous Commands',
   next: 'Next Commands',
   confirmed: 'The named state was reached.',

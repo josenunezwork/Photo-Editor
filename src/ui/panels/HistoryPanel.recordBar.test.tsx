@@ -147,6 +147,10 @@ describe('History recording bar and bookmarks help', () => {
 
   it('turns the bookmarks explainer into a "?" tooltip that screen readers still hear', () => {
     renderPanel();
+    // The Bookmarks card waits for the first edit.
+    act(() => {
+      useEditorStore.getState().commitCompletedResourceCommand('Paint', () => undefined, () => undefined);
+    });
     const about = screen.getByRole('button', { name: HISTORY_BOOKMARKS_ABOUT_LABEL });
     const explainer = document.getElementById('history-snapshots-explainer');
     expect(explainer?.textContent).toBe(HISTORY_SNAPSHOT_EXPLAINER);

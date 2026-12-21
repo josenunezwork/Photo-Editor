@@ -714,7 +714,6 @@ export function HistogramStrip({ histogram }: { histogram: HistogramData | null 
         <Tooltip content={HISTOGRAM_SOURCE_TOOLTIP} side="bottom">
           <span className="focus-ring truncate rounded" tabIndex={0}>{HISTOGRAM_SOURCE_LABEL}</span>
         </Tooltip>
-        <span className="numeric">{histogram ? histogram.sampleCount.toLocaleString() + ' samples' : 'No sample'}</span>
       </div>
       <HistogramGraph channel={channel} histogram={histogram} logScale={logScale} solo={channel !== 'value'} />
     </div>

@@ -511,7 +511,7 @@ export function persistPanelDockLayoutPrefs(prefs: PanelDockLayoutPrefs): void {
 
 export function panelDockRestoreTooltip(mode: ExperienceMode = 'pro'): string {
   return mode === 'essentials'
-    ? 'Show the Essentials Focus Dock: Layers, Adjust, History, and Color'
+    ? 'Show the Essentials panels: Layers, Adjust, History and Color'
     : 'Show Layers, Adjust, History, Color, Automation, Scopes, and Navigator panels';
 }
 

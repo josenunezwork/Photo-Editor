@@ -321,3 +321,26 @@ describe('Blend If handle affordances', () => {
     expect(globalThis.document.querySelector('[data-blend-if-bubble]')).toBeNull();
   });
 });
+
+describe('Blend If section layout and words', () => {
+  it('pads the section, labels the channel row "Channel", and says the feather hint once', () => {
+    renderWidget();
+    const container = globalThis.document.body;
+    expect(globalThis.document.querySelector('[data-blend-if-stop]')?.closest('.space-y-3')?.className).toContain('p-3');
+    expect(screen.getByText('Channel')).toBeTruthy();
+    expect(screen.queryByText('Blend If')).toBeNull();
+    expect(screen.getByText('Drag the halves of a stop apart to soften the edge.')).toBeTruthy();
+    expect(container.textContent).not.toContain('Rec.709');
+  });
+
+  it('puts "Edit ranges…" and "Reset" in one two-column row', () => {
+    renderWidget();
+    const edit = screen.getByRole('button', { name: 'Edit ranges…' });
+    const reset = screen.getByRole('button', { name: 'Reset' });
+    expect(edit.parentElement).toBe(reset.parentElement);
+    expect(edit.parentElement?.className).toContain('grid-cols-2');
+    expect(edit.className).toContain('h-7');
+    expect(reset.className).toContain('h-7');
+    expect(screen.queryByRole('button', { name: 'Reset Blend If' })).toBeNull();
+  });
+});

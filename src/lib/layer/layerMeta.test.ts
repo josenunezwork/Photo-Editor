@@ -418,7 +418,6 @@ describe('layerRowMetaText', () => {
   });
 
   it('leaves adjustment scope, clipping, masks and group rows intact while omitting defaults', () => {
-    const clipped = createRasterLayer({ clipToBelow: true, height: 10, name: 'Color', width: 10 });
     const masked = createRasterLayer({ hasMask: true, height: 10, maskEnabled: false, name: 'Retouch', width: 10 });
     const scoped = createAdjustmentLayer({
       adjustmentScope: 'group',
@@ -430,10 +429,26 @@ describe('layerRowMetaText', () => {
     });
     const normalGroup = createGroupLayer({ blendMode: 'normal', height: 10, name: 'Effects', opacity: 0.5, width: 10 });
 
-    expect(layerRowMetaText(clipped, undefined, { omitDefaults: true })).toBe('Clipped');
     expect(layerRowMetaText(masked, undefined, { omitDefaults: true })).toBe('Mask off');
     expect(layerRowMetaText(scoped, undefined, { omitDefaults: true })).toBe('Adjustment · Parent group');
-    expect(layerRowMetaText(normalGroup, 2, { omitDefaults: true })).toBe('Group · 2 children · 50% · Normal');
+    expect(layerRowMetaText(normalGroup, 2, { omitDefaults: true })).toBe('2 children · 50% · Normal');
+  });
+
+  it('does not repeat the words the row\'s icons already say (Group, Clipped, Mask)', () => {
+    const clipped = createRasterLayer({ clipToBelow: true, height: 10, name: 'Color', opacity: 0.5, width: 10 });
+    const maskedOn = createRasterLayer({ hasMask: true, height: 10, maskEnabled: true, name: 'Retouch', opacity: 0.5, width: 10 });
+    const group = createGroupLayer({ blendMode: 'normal', height: 10, name: 'Effects', width: 10 });
+
+    expect(layerRowMetaText(clipped, undefined, { omitDefaults: true })).toBe('50%');
+    expect(layerRowMetaText(maskedOn, undefined, { omitDefaults: true })).toBe('50%');
+    expect(layerRowMetaText(group, 3, { omitDefaults: true })).toBe('3 children · Normal');
+    // Without omitDefaults (the copied summary, dialogs) every word stays.
+    expect(layerRowMetaText(clipped)).toBe('50% · Normal · Clipped');
+    expect(layerRowMetaText(maskedOn)).toBe('50% · Normal · Mask');
+    expect(layerRowMetaText(group, 3)).toBe('Group · 3 children · Normal');
+    // A surface that draws no icons (the status bar) opts back in to the words.
+    expect(layerRowMetaText(clipped, undefined, { omitDefaults: true, omitIconWords: false })).toBe('50% · Clipped');
+    expect(layerRowMetaText(group, 3, { omitDefaults: true, omitIconWords: false })).toBe('Group · 3 children · Normal');
   });
 });
 
@@ -448,7 +463,7 @@ describe('layer rows inside a group the compositor skips', () => {
   it('marks a nested group row without losing its own compositing sentence', () => {
     const nested = createGroupLayer({ height: 10, name: 'Retouch', width: 10 });
 
-    expect(layerRowMetaText(nested, 2, { blockedByGroup: true, omitDefaults: true })).toBe('Group off · Group · 2 children');
+    expect(layerRowMetaText(nested, 2, { blockedByGroup: true, omitDefaults: true })).toBe('Group off · 2 children');
     expect(layerRowMetaTooltip(nested, 2, { blockedByGroup: true })).toBe(
       'Group off. Contains 2 direct children. Pass-through group: child blend modes see the layers below the group.',
     );
