@@ -208,6 +208,18 @@ describe('Circle It candidate host — nothing runs without an explicit action',
 });
 
 describe('Circle It candidate host — choosing is not accepting', () => {
+  it('reads Cancel, Draw Again, then the filled Use Selected Region last, right-aligned', async () => {
+    const user = userEvent.setup();
+    render(<CircleItCandidateHost {...props({ createRuntime: () => fakeRuntime().runtime })} />);
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+    await screen.findByRole('radio', { name: new RegExp(CIRCLE_IT_SUBJECT_LABEL) });
+    const accept = screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL });
+    const footer = accept.parentElement!;
+    expect([...footer.querySelectorAll('button')].map(button => button.textContent)).toEqual([CIRCLE_IT_CANCEL_LABEL, CIRCLE_IT_DRAW_AGAIN_LABEL, CIRCLE_IT_ACCEPT_LABEL]);
+    expect(footer.classList.contains('justify-end')).toBe(true);
+    expect(screen.getByRole('button', { name: CIRCLE_IT_CANCEL_LABEL }).classList.contains('ml-auto')).toBe(false);
+  });
+
   it('pre-selects the ranked winner and publishes nothing until the labelled press', async () => {
     const user = userEvent.setup();
     const onAccept = vi.fn(() => true);

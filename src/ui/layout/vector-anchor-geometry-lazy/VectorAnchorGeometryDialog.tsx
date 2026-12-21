@@ -183,11 +183,11 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
         {message ? <p className="mt-3 text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
         </div>
         <div className={DIALOG_PINNED_FOOTER_CLASS + ' flex-wrap'}>
-          <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!editable} onClick={reset}>{COPY.reset}</button>
+          <button type="button" className={`${DIALOG_CANCEL_BUTTON_CLASS} mr-auto`} disabled={!editable} onClick={reset}>{COPY.reset}</button>
+          <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} aria-label={COPY.close} onClick={() => { if (!visit.busy && !composingRef.current) close(visit); }}>{COPY.done}</button>
           <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS + APPLY_REFUSED_CLASS} disabled={!editable}
             aria-disabled={editable && !valid ? 'true' : undefined} aria-describedby={editable && !valid ? id + '-invalid' : undefined}
             title={editable && !valid ? COPY.invalid : undefined} onClick={applyDraft}>{COPY.apply}</button>
-          <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} aria-label={COPY.close} onClick={() => { if (!visit.busy && !composingRef.current) close(visit); }}>{COPY.done}</button>
         </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
