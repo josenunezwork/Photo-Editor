@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c8e396ae5da199d01f193fb2b5ffe8caa10f0359",
-  "editorRevision": "c8e396ae5da199d01f193fb2b5ffe8caa10f0359",
+  "qualifiedBase": "8f96f8d3378e8084b395ef9b5de7e9118c99cd6d",
+  "editorRevision": "8f96f8d3378e8084b395ef9b5de7e9118c99cd6d",
   "files": [
     {
       "path": "index.html",
@@ -15076,8 +15076,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "4f791eebd5fd63fdba1a36b87a3dfac9cd10b4248aa3b066a2bfd419800adbc3",
-      "bytes": 610401
+      "sha256": "afacd367885552e7491203b0819a33357981aa321005b8ee4c4c3f95b7654766",
+      "bytes": 610530
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15546,8 +15546,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/contextRestoreSource.ts",
-      "sha256": "539e89988392dc82f358094b5bf0d4c2b4e7f988539db4f3e756a343a8eb717f",
-      "bytes": 7540
+      "sha256": "aa38422a2c131ab506040197bb5232ccc278b4cdbd82cb2144077ac995f93219",
+      "bytes": 16874
     },
     {
       "path": "src/ui/canvas/hooks/cropPreviewEntryCopy.ts",
@@ -15696,8 +15696,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "3e9063fa51e6f1480ea637ba95b8274a2872e5336fdd64e690bbf47562a85869",
-      "bytes": 242990
+      "sha256": "8bdd1a6a8aa155f86e7b9d6d45e67f35b9c94720dc4620477b633a4b5b65a240",
+      "bytes": 243339
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
