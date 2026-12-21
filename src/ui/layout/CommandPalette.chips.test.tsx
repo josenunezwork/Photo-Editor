@@ -167,7 +167,7 @@ describe('CommandPalette chip tooltips and consistent wording', () => {
     localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
     renderPalette([exportCmd]);
 
-    expect(screen.getByRole('group', { name: 'Favorite commands' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Pinned commands' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Recent commands' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Suggested searches' })).toBeTruthy();
 
@@ -202,8 +202,8 @@ describe('CommandPalette home with nothing typed', () => {
     localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
     localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
     renderPalette([exportCmd]);
-    const row = screen.getByRole('group', { name: 'Favorite commands' }).parentElement!;
-    expect(row.contains(screen.getByRole('group', { name: 'Favorite commands' }))).toBe(true);
+    const row = screen.getByRole('group', { name: 'Pinned commands' }).parentElement!;
+    expect(row.contains(screen.getByRole('group', { name: 'Pinned commands' }))).toBe(true);
     expect(row.contains(screen.getByRole('group', { name: 'Recent commands' }))).toBe(true);
     expect(row.firstElementChild!.firstElementChild!.textContent).toBe('Pinned');
     expect(screen.queryByText('Favorites')).toBeNull();
@@ -342,7 +342,7 @@ describe('CommandPalette home strips', () => {
     fireEvent.click(clear);
     expect(JSON.parse(localStorage.getItem(FAVORITE_COMMANDS_STORAGE_KEY) ?? '[]')).toEqual([exportCmd.id]);
     expect(screen.queryByRole('group', { name: 'Recent commands' })).toBeNull();
-    expect(screen.getByRole('group', { name: 'Favorite commands' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Pinned commands' })).toBeTruthy();
   });
 
   it('shows suggested-search chips without their counts and keeps the count in the title', () => {

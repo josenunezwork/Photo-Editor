@@ -753,7 +753,7 @@ export function CommandPalette({
             <div className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2">
               {favoriteQuickActions.length > 0 ? (
                 <div
-                  aria-label="Favorite commands"
+                  aria-label="Pinned commands"
                   className="contents"
                   role="group"
                 >
@@ -1073,7 +1073,7 @@ export function CommandPalette({
               {/* The rail maps the rows: the agent-offer row cannot be pinned,
                   so it keeps an empty seat (when it is last, it needs none) and
                   the star column stays index-aligned with the list. */}
-              <div aria-label="Command result favorite controls" className="relative z-10 w-8 shrink-0" role="group">
+              <div aria-label="Pin controls" className="relative z-10 w-8 shrink-0" role="group">
                 {(agentOfferInline ? displayMatches : matches).map((match, index) => {
                   if (match.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID) {
                     return <div aria-hidden="true" className="h-9 w-8" key={match.command.id} />;

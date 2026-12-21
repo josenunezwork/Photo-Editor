@@ -82,7 +82,7 @@ export const COMMAND_PALETTE_PAGE_COPY = {
 
 export function commandPaletteFavoriteCommandAriaLabel(command: PaletteCommand): string {
   const parts = [
-    (command.enabled ? 'Run favorite command ' : 'Favorite command ') + command.title,
+    (command.enabled ? 'Run pinned command ' : 'Pinned command ') + command.title,
     command.group,
   ];
 

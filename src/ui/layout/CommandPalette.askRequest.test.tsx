@@ -133,7 +133,7 @@ describe('Search Commands understands requests the device serves', () => {
     const options = screen.getAllByRole('option');
     expect(options.indexOf(servedRow()!)).toBe(1);
     expect(options[0].getAttribute('aria-label')).toContain('Exposure');
-    const rail = screen.getByRole('group', { name: 'Command result favorite controls' });
+    const rail = screen.getByRole('group', { name: 'Pin controls' });
     expect(rail.children).toHaveLength(options.length);
     expect(rail.children[1].tagName).toBe('DIV');
     expect(rail.children[0].getAttribute('data-command-palette-favorite-toggle')).toBe('image.exposure');

@@ -226,7 +226,7 @@ describe('CommandPalette Essentials contextual home', () => {
     renderEssentialsHome([runnable], [{ command: runnable, rationale: 'Pick up where you left off.' }]);
 
     expect(screen.getByRole('dialog').querySelector('[data-command-center-home]')).not.toBeNull();
-    expect(screen.getByLabelText('Favorite commands')).toBeTruthy();
+    expect(screen.getByLabelText('Pinned commands')).toBeTruthy();
     expect(screen.getByLabelText('Recent commands')).toBeTruthy();
   });
 
@@ -250,7 +250,7 @@ describe('CommandPalette Essentials contextual home', () => {
       </TooltipProvider>,
     );
 
-    expect(screen.queryByLabelText('Favorite commands')).toBeNull();
+    expect(screen.queryByLabelText('Pinned commands')).toBeNull();
     expect(screen.queryByLabelText('Recent commands')).toBeNull();
   });
 });
@@ -524,9 +524,9 @@ describe('CommandPalette accessible names', () => {
     renderPalette([runnable]);
 
     for (const name of [
-      'Favorite commands',
+      'Pinned commands',
       'Recent commands',
-      'Command result favorite controls',
+      'Pin controls',
     ]) {
       expect(screen.getByLabelText(name).getAttribute('role')).toBe('group');
     }
