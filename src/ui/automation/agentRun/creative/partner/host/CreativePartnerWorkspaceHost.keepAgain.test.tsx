@@ -264,14 +264,16 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
     const keep = useEditorStore.getState().history.undoStack.at(-1);
     await act(async () => { fireEvent.click(document.querySelector('[data-ask-step-undo]')!); });
     expect(useEditorStore.getState().history.redoStack.at(-1)).toBe(keep);
-    // The draft's turn was never kept: it never reads "Undone." or offers Keep again.
+    // The draft's turn was never kept: it never reads "Undone." or offers Keep Again on the reply or pill.
     expect(screen.queryByText(ASK_COPY.replyUndone)).toBeNull();
-    expect(screen.queryByRole('button', { name: ASK_KEPT_PILL_COPY.keepAgain })).toBeNull();
+    expect(document.querySelector('[data-ask-kept-redo], [data-ask-kept-pill-action="redo"]')).toBeNull();
     await waitFor(() => expect(live.dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: 'brighter' })));
     expect(screen.queryByText(ASK_COPY.replyUndone)).toBeNull();
-    expect(screen.queryByRole('button', { name: ASK_KEPT_PILL_COPY.keepAgain })).toBeNull();
-    // The undone row still offers its Redo.
-    expect(screen.getByRole('button', { name: ASK_STEP_COPY.redo })).toBeTruthy();
+    expect(document.querySelector('[data-ask-kept-redo], [data-ask-kept-pill-action="redo"]')).toBeNull();
+    // The undone row still offers its Keep Again.
+    const stepRedo = screen.getByRole('button', { name: ASK_STEP_COPY.redo });
+    expect(stepRedo.getAttribute('data-ask-step-redo')).toBe('true');
+    expect(stepRedo.textContent).toBe('Keep Again');
   });
 
   it('a step row\'s Redo while a draft is up puts the Keep back and drafts the words again, and the draft\'s turn stays a draft', async () => {

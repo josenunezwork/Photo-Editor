@@ -30,7 +30,7 @@ describe('AskKeptPill', () => {
     expect(pill()?.dataset.askKeptPill).toBe('undone');
     expect(screen.getByRole('status').textContent).toBe(ASK_KEPT_PILL_COPY.undone);
     expect(screen.queryByRole('button', { name: ASK_KEPT_PILL_COPY.undo })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.keepAgain }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Again' }));
     expect(onRedo).toHaveBeenCalledTimes(1);
     expect(onUndo).toHaveBeenCalledTimes(1);
     expect(pill()?.dataset.askKeptPill).toBe('kept');
@@ -40,7 +40,7 @@ describe('AskKeptPill', () => {
     const onRedo = vi.fn();
     const rendered = render(<AskKeptPill kind="kept" undone onUndo={vi.fn()} onRedo={onRedo} />);
     expect(pill()?.dataset.askKeptPill).toBe('undone');
-    fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.keepAgain }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Again' }));
     expect(onRedo).toHaveBeenCalledTimes(1);
     rendered.rerender(<AskKeptPill kind="kept" undone={false} onUndo={vi.fn()} onRedo={onRedo} />);
     expect(pill()?.dataset.askKeptPill).toBe('kept');
@@ -119,7 +119,7 @@ describe('AskKeptPill', () => {
   it('discarded: Bring back calls once and the pill goes at once', () => {
     const onBringBack = vi.fn(); const onLeave = vi.fn();
     render(<AskKeptPill kind="discarded" onBringBack={onBringBack} onLeave={onLeave} />);
-    fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.bringBack }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bring Back' }));
     expect(onBringBack).toHaveBeenCalledTimes(1);
     expect(pill()).toBeNull();
     pass(ASK_KEPT_PILL_MS.discarded);

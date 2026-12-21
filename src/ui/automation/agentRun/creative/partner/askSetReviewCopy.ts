@@ -132,7 +132,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteKeptProject: 'Saved as new project version',
   noteKeptTab: 'Kept in open tab (1 History step)',
   noteKeptTabUnconfirmed: 'Kept in open tab. To undo it, use Edit > Undo in that tab.',
-  noteUndone: 'Reverted to previous state',
+  noteUndone: 'Undone',
   noteUndoRefused: 'Not undone: this photo changed after it was kept. Its versions are in the project.',
   noteUndoFailed: 'This photo could not be undone. Check its versions in the project, then try again.',
   noteUndoNoSlot: 'Not undone: this photo has no free version slot. Remove a version in the project first.',
@@ -244,7 +244,7 @@ export const ASK_SET_REVIEW_COPY = {
   replySkippedForEngine: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} skipped and waiting for the image engine, so the words weren’t applied. Include ${ordinals.length === 1 ? 'it' : 'them'} to put ${ordinals.length === 1 ? 'it' : 'them'} back in the engine queue.`,
   replyUndoneTiles: (ordinals: readonly number[]) =>
-    `Reverted ${ordinals.map(n => `#${n}`).join(', ')} only.`,
+    `Undid ${ordinals.map(n => `#${n}`).join(', ')} only.`,
   replyClarifyOnce: (phrase: string, candidates: readonly number[], total: number) => {
     const shown = candidates.length > 0 && candidates.length < total
       ? `candidates ${candidates.map(n => `#${n}`).join(', ')} (out of #1–#${total})`
