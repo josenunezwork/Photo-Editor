@@ -3196,6 +3196,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
         return refuse(`Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`);
       }
+      // A progressively opened photo still shows its 2048 px preview. Wait for
+      // the full pixels (after the permission prompt, which needs the user
+      // gesture) so the archive never stores the upscaled preview.
+      if (fullResolutionBlockReason(initialDocument.id) !== null) {
+        try { await awaitPendingFullResolutionUpgrade(initialDocument.id); }
+        catch { return refuse(FULL_RESOLUTION_COPY.failed, 'error'); }
+      }
 
       // Freeze document replacement/mutation before taking the archive source
       // snapshot. This keeps an older encode from later overwriting newer
@@ -3422,6 +3429,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // This scope ends before review waits, releasing source and readback references.
   const prepareLayeredExport = useCallback(async (mode: LayeredExportMode, requestedFileName: string | undefined,
     reviewed: boolean, signal?: AbortSignal): Promise<Readonly<{ blob: Blob; details: LayeredExportDetails; warningSummary: string | null }>> => {
+    // Layered files read every layer back from the GPU: wait out a progressive
+    // open so its 2048 px preview is never written as the full-size layer.
+    const upgrading = useEditorStore.getState().document;
+    if (upgrading && fullResolutionBlockReason(upgrading.id) !== null) {
+      try { await awaitPendingFullResolutionUpgrade(upgrading.id); }
+      catch { throw new LayeredExportPreflightRefusal(FULL_RESOLUTION_COPY.failed, 'error'); }
+      if (useEditorStore.getState().document !== upgrading) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.changed, 'error');
+    }
     const compositor = compositorRef.current;
     const initial = useEditorStore.getState();
     const sourceDocument = initial.document;
@@ -4207,6 +4222,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
     if (!librarySnapshotIdentityMatches(currentDocument, capturedDocument, request)) {
       throw new Error('The active document changed before the Library snapshot could be captured. Review the document and try again.');
+    }
+    // Never store a progressive open's 2048 px preview as the full-size layer.
+    if (fullResolutionBlockReason(capturedDocument.id) !== null) {
+      try { await awaitPendingFullResolutionUpgrade(capturedDocument.id); }
+      catch { throw new Error(FULL_RESOLUTION_COPY.failed); }
     }
 
     const {

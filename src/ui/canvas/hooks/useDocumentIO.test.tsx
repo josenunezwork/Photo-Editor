@@ -2,7 +2,7 @@
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { imageResizeWarning } from '@/lib/image/imageOpenCopy';
-import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import * as photoshopLoader from '@/lib/project/photoshopLoader';
@@ -2764,5 +2764,119 @@ describe('hub drop of several photos', () => {
       { name: 'broken.jpg', reason: INGEST_SKIP_REASONS.permissionDenied },
       { name: 'shot.cr2', reason: INGEST_SKIP_REASONS.rawConvert },
     ]);
+  });
+});
+
+/**
+ * A photo opened progressively shows a 2048 px preview until its full pixels
+ * arrive. Every save path that reads layer pixels back from the GPU must wait
+ * for that upgrade, or refuse when it failed, instead of writing the
+ * upscaled preview into a full-size file.
+ */
+describe('saving while a photo is still upgrading to full resolution', () => {
+  function pendingUpgrade(documentId: string) {
+    let resolve!: () => void;
+    let reject!: (error: Error) => void;
+    registerPendingFullResolutionUpgrade(documentId, new Promise<void>((done, fail) => { resolve = done; reject = fail; }));
+    return { resolve, reject };
+  }
+  const settle = () => new Promise<void>((done) => { setTimeout(done, 0); });
+
+  beforeEach(() => {
+    resetTabAndEditorStores();
+    vi.mocked(createGimpshopArchive).mockReset();
+  });
+
+  it('waits for the full pixels before Save Project reads any layer', async () => {
+    const photo = createBlankDocument(4800, 3200, 'Upgrading');
+    useEditorStore.getState().setDocument(photo, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const upgrade = pendingUpgrade(photo.id);
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    const ports = lifecyclePorts(photo);
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      const save = result.current.saveProject('upgrading.gimpshop');
+      await settle();
+      expect(createGimpshopArchive).not.toHaveBeenCalled();
+      upgrade.resolve();
+      await expect(save).resolves.toBe(true);
+      expect(createGimpshopArchive).toHaveBeenCalledTimes(1);
+    } finally { forgetFullResolutionUpgrade(photo.id); }
+  });
+
+  it('refuses Save Project with the full-resolution failure instead of saving the preview', async () => {
+    const photo = createBlankDocument(4800, 3200, 'Failed upgrade');
+    useEditorStore.getState().setDocument(photo, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    pendingUpgrade(photo.id).reject(new Error('decode failed'));
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(photo, showToast);
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await expect(result.current.saveProject('failed.gimpshop')).resolves.toBe(false);
+      expect(createGimpshopArchive).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledWith(FULL_RESOLUTION_COPY.failed, 'error');
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      expect(ports.saveInFlightRef.current.size).toBe(0);
+    } finally { forgetFullResolutionUpgrade(photo.id); }
+  });
+
+  it('waits for the full pixels before a PSD export loads its writer, and refuses after a failed upgrade', async () => {
+    const photo = createBlankDocument(4800, 3200, 'Layered');
+    useEditorStore.getState().setDocument(photo, { dirty: false });
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(photo, showToast);
+    const readLayerPixelsSrgb = vi.fn();
+    ports.compositorRef.current = { isContextLost: () => false, readLayerPixelsSrgb } as never;
+    const load = vi.spyOn(photoshopLoader, 'loadPhotoshop').mockRejectedValue(
+      new photoshopLoader.PhotoshopSupportUnavailableError(new TypeError('offline')),
+    );
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      const upgrade = pendingUpgrade(photo.id);
+      const waiting = result.current.exportPhotoshop();
+      await settle();
+      expect(load).not.toHaveBeenCalled();
+      upgrade.resolve();
+      await waiting;
+      expect(load).toHaveBeenCalledTimes(1);
+
+      load.mockClear();
+      pendingUpgrade(photo.id).reject(new Error('decode failed'));
+      await expect(result.current.exportPhotoshop()).resolves.toMatchObject({ status: 'not-requested', reason: FULL_RESOLUTION_COPY.failed });
+      expect(showToast).toHaveBeenLastCalledWith(FULL_RESOLUTION_COPY.failed, 'error');
+      expect(load).not.toHaveBeenCalled();
+      expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+    } finally {
+      load.mockRestore();
+      forgetFullResolutionUpgrade(photo.id);
+    }
+  });
+
+  it('refuses a Library snapshot after a failed upgrade without reading pixels', async () => {
+    const photo = createBlankDocument(64, 48, 'Library');
+    useEditorStore.getState().setDocument(photo, { dirty: false });
+    pendingUpgrade(photo.id).reject(new Error('decode failed'));
+    const readCompositePixelsSrgb = vi.fn(() => ({ width: 64, height: 48, data: new Uint8Array(64 * 48 * 4) }));
+    const readLayerPixelsSrgb = vi.fn(() => ({ width: 64, height: 48, data: new Uint8Array(64 * 48 * 4) }));
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(),
+      compositorRef: { current: { readCompositePixelsSrgb, readLayerPixelsSrgb, readMaskPixelsSrgb: vi.fn() } } as never, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: () => true, isOpenableName: () => true, isPhotoshop: () => false, isProjectArchive: () => false,
+      librarySnapshotIdentityMatches: (live, expected) => live === expected, openImage: vi.fn(), openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast: vi.fn(),
+      snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+    try {
+      await expect(result.current.captureLibrarySnapshot('editable', photo.id)).rejects.toThrow(FULL_RESOLUTION_COPY.failed);
+      expect(readCompositePixelsSrgb).not.toHaveBeenCalled();
+      expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
+    } finally { forgetFullResolutionUpgrade(photo.id); }
   });
 });
