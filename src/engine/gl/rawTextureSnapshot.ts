@@ -781,6 +781,34 @@ export async function refreshRawTextureSnapshotRegionAsync(
   rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number },
   signal?: AbortSignal,
 ): Promise<number> {
+  const staged = await stageRawTextureSnapshotRegionAsync(gl, texture, snapshot, role, rect, signal);
+  staged?.apply();
+  return staged?.readBytes ?? 0;
+}
+
+/** A region read back for a snapshot but not yet written into it. */
+export interface StagedSnapshotRegion {
+  /** Bytes read back from the GPU. */
+  readonly readBytes: number;
+  /** The snapshot's `data.byteLength` once applied (its storage may change). */
+  readonly byteLength: number;
+  /** Writes the region into the snapshot. Synchronous; cannot fail. */
+  apply(): void;
+}
+
+/**
+ * The read half of {@link refreshRawTextureSnapshotRegionAsync}: every check,
+ * the GPU read and the 8-bit rescan run here, and the snapshot is not touched
+ * until `apply()`. Null when the clipped rectangle is empty (nothing to write).
+ */
+export async function stageRawTextureSnapshotRegionAsync(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  snapshot: CheckpointTextureSnapshot,
+  role: RawTextureSnapshotRole,
+  rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number },
+  signal?: AbortSignal,
+): Promise<StagedSnapshotRegion | null> {
   if (signal?.aborted) {
     throw new Error('Raw texture capture aborted.');
   }
@@ -795,7 +823,7 @@ export async function refreshRawTextureSnapshotRegionAsync(
   const top = Math.max(0, Math.floor(rect.y));
   const right = Math.min(texture.width, Math.ceil(rect.x + rect.w));
   const bottom = Math.min(texture.height, Math.ceil(rect.y + rect.h));
-  if (!(right > left) || !(bottom > top)) return 0;
+  if (!(right > left) || !(bottom > top)) return null;
   const width = right - left;
   const height = bottom - top;
   const glY = texture.height - bottom;
@@ -807,41 +835,83 @@ export async function refreshRawTextureSnapshotRegionAsync(
     region = await readRawTextureRectAsync(gl, texture, storage, transfer, left, glY, width, height, signal);
   }
   const readBytes = region.byteLength;
-  // A half snapshot whose edit left only 8-bit codes may now be exact as a whole (paint, then
-  // undo by region): rescanned after the patch, so it stays equal to a full capture.
-  const rescanForBytes = snapshot.storage === 'rgba16f-half' && role === 'resource-color'
-    && exactHalfColorAsBytes(region as Uint16Array) !== null;
-  if (heldAsBytes) {
-    const regionBytes = exactHalfColorAsBytes(region as Uint16Array);
-    if (regionBytes) {
-      region = regionBytes;
-    } else {
-      // The edit left a value no 8-bit code holds: the snapshot goes back to half bits, exactly.
-      const upgraded = snapshot as unknown as { storage: CheckpointTextureStorage; data: Uint8Array | Uint16Array };
-      upgraded.data = expandBytesToHalfBits(upgraded.data as Uint8Array);
-      upgraded.storage = 'rgba16f-half';
-    }
-  }
   const channels = rawStorageChannels(storage);
   const rowValues = width * channels;
-  const target = snapshot.data as Float32Array | Uint16Array | Uint8Array;
-  for (let row = 0; row < height; row += 1) {
-    (target as Uint8Array).set(
-      region.subarray(row * rowValues, (row + 1) * rowValues) as Uint8Array,
-      ((glY + row) * texture.width + left) * channels,
-    );
+  const writeRegion = (target: Float32Array | Uint16Array | Uint8Array, values: Float32Array | Uint16Array | Uint8Array) => {
+    for (let row = 0; row < height; row += 1) {
+      (target as Uint8Array).set(
+        values.subarray(row * rowValues, (row + 1) * rowValues) as Uint8Array,
+        ((glY + row) * texture.width + left) * channels,
+      );
+    }
+  };
+  const replaceData = (data: Uint8Array | Uint16Array, nextStorage: CheckpointTextureStorage): StagedSnapshotRegion => ({
+    readBytes,
+    byteLength: data.byteLength,
+    apply: () => {
+      const replaced = snapshot as unknown as { storage: CheckpointTextureStorage; data: Uint8Array | Uint16Array };
+      replaced.data = data;
+      replaced.storage = nextStorage;
+    },
+  });
+  const regionBytes = heldAsBytes || (snapshot.storage === 'rgba16f-half' && role === 'resource-color')
+    ? exactHalfColorAsBytes(region as Uint16Array)
+    : null;
+  if (heldAsBytes && !regionBytes) {
+    // The edit left a value no 8-bit code holds: the snapshot goes back to half bits, exactly.
+    const upgraded = expandBytesToHalfBits(snapshot.data as Uint8Array);
+    writeRegion(upgraded, region);
+    return replaceData(upgraded, 'rgba16f-half');
   }
-  if (rescanForBytes) {
-    // No signal: the patch is already in, so this scan must not end the call with a throw.
-    // A non-exact layer stops at its first non-code value; only a nearly exact one scans far.
-    const bytes = await exactHalfColorAsBytesAsync(snapshot.data as Uint16Array);
-    if (bytes) {
-      const downgraded = snapshot as unknown as { storage: CheckpointTextureStorage; data: Uint8Array | Uint16Array };
-      downgraded.data = bytes;
-      downgraded.storage = 'rgba16f-u8';
+  if (snapshot.storage === 'rgba16f-half' && regionBytes) {
+    // A half snapshot whose edit left only 8-bit codes may now be exact as a whole (paint, then
+    // undo by region): scanned as patched, so it stays equal to a full capture.
+    const bytes = await exactPatchedHalfAsBytesAsync(snapshot.data as Uint16Array, regionBytes,
+      { left, glY, width, height, rowValues: texture.width * channels, channels }, signal);
+    if (bytes) return replaceData(bytes, 'rgba16f-u8');
+  }
+  const values = heldAsBytes ? regionBytes! : region;
+  return { readBytes, byteLength: snapshot.data.byteLength, apply: () => writeRegion(snapshot.data, values) };
+}
+
+/**
+ * The 8-bit codes of `halfBits` with `regionBytes` written over the rectangle,
+ * when every value is exactly a code's half; otherwise null. `halfBits` is read only.
+ */
+async function exactPatchedHalfAsBytesAsync(
+  halfBits: Uint16Array,
+  regionBytes: Uint8Array,
+  at: { left: number; glY: number; width: number; height: number; rowValues: number; channels: number },
+  signal?: AbortSignal,
+): Promise<Uint8Array | null> {
+  const bytes = new Uint8Array(halfBits.length);
+  const rows = halfBits.length / at.rowValues;
+  const regionRowValues = at.width * at.channels;
+  const regionStart = at.left * at.channels;
+  const regionEnd = regionStart + regionRowValues;
+  let sliceStart = performance.now();
+  let sinceCheck = 0;
+  for (let row = 0; row < rows; row += 1) {
+    const rowStart = row * at.rowValues;
+    if (row >= at.glY && row < at.glY + at.height) {
+      if (!writeExactHalfAsBytes(halfBits, bytes, rowStart, rowStart + regionStart)) return null;
+      const regionRow = row - at.glY;
+      bytes.set(regionBytes.subarray(regionRow * regionRowValues, (regionRow + 1) * regionRowValues), rowStart + regionStart);
+      if (!writeExactHalfAsBytes(halfBits, bytes, rowStart + regionEnd, rowStart + at.rowValues)) return null;
+    } else if (!writeExactHalfAsBytes(halfBits, bytes, rowStart, rowStart + at.rowValues)) {
+      return null;
+    }
+    sinceCheck += at.rowValues;
+    if (sinceCheck >= DOWNGRADE_CHUNK_VALUES && row + 1 < rows) {
+      sinceCheck = 0;
+      if (performance.now() - sliceStart >= 3.5) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (signal?.aborted) throw new Error('Raw texture capture aborted.');
+        sliceStart = performance.now();
+      }
     }
   }
-  return readBytes;
+  return bytes;
 }
 
 /** Blocking rectangle read for contexts without fence sync; `y` is WebGL lower-left. */
