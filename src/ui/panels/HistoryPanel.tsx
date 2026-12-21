@@ -460,6 +460,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     thumbnailKey: string;
   } | null>(null);
   const historyTimelineRef = useRef<HTMLDivElement | null>(null);
+  const historyStatsRef = useRef<HTMLDivElement | null>(null);
   const historyScrollPositionsRef = useRef(new Map<HTMLElement, number>());
   const historyTimelineFollowRef = useRef<{
     documentId: string | null;
@@ -661,7 +662,12 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       } else if (currentBounds.bottom > viewport.bottom) {
         timeline.scrollTop += currentBounds.bottom - viewport.bottom;
       }
-      // The timeline can itself sit below a dock scrollport, especially in Pro.
+      // The timeline can itself sit below a dock scrollport, especially in Pro. The newest step
+      // brings the counters line below it into view first: the Pro dock reserves three rows and
+      // that line, so the view ends on it with whole rows above instead of a row cut at the top.
+      if (currentRow === [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')].at(-1)) {
+        historyStatsRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
       currentRow.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
     // Record layout-driven clamping before scroll events; only a later scroll changes follow intent.
@@ -1510,7 +1516,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
         )}
       </div>
       {hasDocument ? (
-        <div aria-label="History statistics" className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] text-muted" role="group">
+        <div aria-label="History statistics" className="flex scroll-mb-2 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] text-muted" ref={historyStatsRef} role="group">
           {/* Words name the two counters ("12 undo · 3 redo"); the glyphs read like the Undo and Redo buttons above. */}
           <span className="whitespace-nowrap">
             <span title={historyFooterUndoTitle(stats.undoCount)}>

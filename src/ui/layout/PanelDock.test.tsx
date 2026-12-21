@@ -121,18 +121,26 @@ describe('Pro dock content reveal', () => {
     expect(layers.parentElement?.className).toContain('min-h-[216px]');
   });
 
-  it('keeps three History rows below Layers at the default split, and shares the stack under a placed divider', () => {
+  it('keeps three History rows and its counters line below Layers at the default split and at both divider extremes', () => {
     localStorage.removeItem('gimpshop:proPanelDockSplit');
     useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
       layers: false, properties: false, history: false, color: true,
       scopes: true, navigator: true, channels: true, project: true,
     } });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
-    const section = screen.getByRole('region', { name: 'History' }).closest('section')!;
-    expect(section.style.height).toBe(proPanelDockHistoryHeight(40) + 'px');
-    expect(section.className).toContain('shrink-0');
-    fireEvent.keyDown(screen.getByRole('separator', { name: /^Resize panel groups/ }), { key: 'Home' });
-    expect(screen.getByRole('region', { name: 'History' }).closest('section')!.style.height).toBe('');
+    const reserve = proPanelDockHistoryHeight(40, 15);
+    const history = () => screen.getByRole('region', { name: 'History' }).closest('section')!;
+    expect(history().style.height).toBe(reserve + 'px');
+    expect(history().className).toContain('shrink-0');
+    const separator = screen.getByRole('separator', { name: /^Resize panel groups/ });
+    for (const key of ['Home', 'End']) {
+      fireEvent.keyDown(separator, { key });
+      // A placed divider moves Layers' rows, never History's: no 2:1 flex share of the stack.
+      expect(history().style.height, key).toBe(reserve + 'px');
+      expect(history().className, key).toContain('shrink-0');
+      const grid = history().closest<HTMLElement>('[data-pro-dock-group="stack"]')!.parentElement!;
+      expect(grid.style.gridTemplateRows, key).toMatch(new RegExp('^minmax\\(' + (216 + reserve + 37) + 'px, '));
+    }
     localStorage.removeItem('gimpshop:proPanelDockSplit');
   });
 
@@ -300,7 +308,8 @@ describe('Pro dock content reveal', () => {
     const dock = document.querySelector<HTMLElement>('[data-pro-panel-dock]')!;
     expect(dock.style.gridTemplateRows).toBe('minmax(290px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)');
     act(() => useEditorStore.setState({ collapsedPanels: { ...LOWER_TOOLS_COLLAPSED, history: false, color: false } }));
-    expect(dock.style.gridTemplateRows).toBe('minmax(384px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)');
+    // An open History beside Layers keeps its three rows and counters line: 216 + 192 + 84.
+    expect(dock.style.gridTemplateRows).toBe(`minmax(${216 + proPanelDockHistoryHeight(40, 15) + 84}px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)`);
     localStorage.removeItem('gimpshop:proPanelDockSplit');
   });
 

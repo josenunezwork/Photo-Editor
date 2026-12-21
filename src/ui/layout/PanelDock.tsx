@@ -52,9 +52,11 @@ import {
   PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
   PRO_PANEL_DOCK_PANEL_HEADER_PX,
+  PRO_PANEL_DOCK_HISTORY_FOOTER_PX,
   clampProPanelDockSplitPercent,
   proPanelDockStackHeight,
   proPanelDockHistoryHeight,
+  proPanelDockUserStackMinimum,
   proPanelDockColorHeight,
   hasSavedProPanelDockSplit,
   essentialPanelDockPanelLabel,
@@ -256,6 +258,7 @@ export function PanelDock({
   const [customProSplit, setCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [colorHeight, setColorHeight] = useState(232);
   const [historyRowHeight, setHistoryRowHeight] = useState(40);
+  const [historyFooterHeight, setHistoryFooterHeight] = useState(PRO_PANEL_DOCK_HISTORY_FOOTER_PX);
   const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
   const [defaultSplitPercent, setDefaultSplitPercent] = useState(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
   // The lower-group panel just opened, and the room `proPanelDockRoom` made for it.
@@ -269,12 +272,15 @@ export function PanelDock({
   // `proPanelDockStackHeight` decides how many layer rows stay beside it.
   const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
   const colorPriority = !customProSplit && !collapsedPanels.color;
-  // An open History below an open Layers keeps its rows at the default split; a placed divider shares the stack instead.
-  const historyReserve = !customProSplit && !collapsedPanels.layers && !collapsedPanels.history && !colorPriority ? proPanelDockHistoryHeight(historyRowHeight) : null;
+  // An open History below an open Layers keeps three whole rows and its counters line at the default
+  // split and under a placed divider alike: the divider moves Layers' rows, never History's.
+  const historyReserve = !collapsedPanels.layers && !collapsedPanels.history && !colorPriority ? proPanelDockHistoryHeight(historyRowHeight, historyFooterHeight) : null;
   const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : historyReserve ?? 84) + (collapsedPanels.color ? 37 : colorHeight);
   // A saved divider never hides an upper header or the Layers footer: the row keeps each panel's
-  // own minimum (Layers 216, an open History or Color 84, a closed header 37) and the lower group scrolls.
-  const userStackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history ? 37 : 84) + (collapsedPanels.color ? 37 : 84);
+  // own minimum and the lower group scrolls.
+  const userStackMinimum = proPanelDockUserStackMinimum({
+    layers: !collapsedPanels.layers, history: !collapsedPanels.history, color: !collapsedPanels.color, historyReserve,
+  });
   const effectiveSplitPercent = customProSplit ? proSplitPercent : defaultSplitPercent;
   const proDockRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -302,11 +308,11 @@ export function PanelDock({
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
       const rowHeight = row.getBoundingClientRect().height;
       const historyRow = dock.querySelector<HTMLElement>('[data-pro-dock-scroll][aria-label="History"] [data-history-key]')?.getBoundingClientRect().height;
-      if (historyRow) setHistoryRowHeight(Math.ceil(historyRow));
       const height = proPanelDockStackHeight({
         height: dock.clientHeight, handle, chrome, row: rowHeight, layerCount,
         floor: stackMinimum, colorOpen: !collapsedPanels.color, adjustmentSelected: prioritizeAdjustment, userSplit: customProSplit,
         historyRow: historyReserve === null ? undefined : historyRow || historyRowHeight,
+        historyFooter: historyFooterHeight,
       });
       if (height === null) return;
       setDefaultStackHeight(height);
@@ -325,7 +331,25 @@ export function PanelDock({
     const children = new MutationObserver(() => { observeChrome(); measure(); });
     children.observe(panel, { childList: true });
     return () => { observer.disconnect(); children.disconnect(); };
-  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, prioritizeAdjustment, collapsedPanels.color, historyReserve, historyRowHeight]);
+  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, prioritizeAdjustment, collapsedPanels.color, historyReserve, historyRowHeight, historyFooterHeight]);
+  // History's row and counters line, measured under a placed divider too: the line wraps in a narrow dock.
+  useLayoutEffect(() => {
+    const dock = proDockRef.current;
+    if (!dock || collapsedPanels.history) return;
+    const measure = () => {
+      const viewport = dock.querySelector<HTMLElement>('[data-pro-dock-scroll][aria-label="History"]');
+      const row = viewport?.querySelector<HTMLElement>('[data-history-key]')?.getBoundingClientRect().height;
+      const footer = viewport?.querySelector<HTMLElement>('[aria-label="History statistics"]')?.getBoundingClientRect().height;
+      if (row) setHistoryRowHeight(Math.ceil(row));
+      if (footer) setHistoryFooterHeight(Math.ceil(footer));
+    };
+    measure();
+    const footer = dock.querySelector<HTMLElement>('[data-pro-dock-scroll][aria-label="History"] [aria-label="History statistics"]');
+    if (!footer) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(footer);
+    return () => observer.disconnect();
+  }, [experienceMode, collapsedPanels.history, collapsedPanels.layers, hasDocument, layerCount]);
   // The Inspector never scrolls sideways: a focus scroll after an overflowing field cut every label's start.
   useEffect(() => {
     const dock = proDockRef.current;
