@@ -820,7 +820,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     rendered.rerender(<AskDraftBar {...base({ settled: { kind: 'discarded', key: 'd1', onBringBack } })} />);
     const discardedPill = workspace.querySelector<HTMLElement>('[data-ask-kept-pill="discarded"]')!;
     expect(discardedPill).not.toBeNull();
-    fireEvent.click(within(discardedPill).getByRole('button', { name: 'Bring back' }));
+    fireEvent.click(within(discardedPill).getByRole('button', { name: 'Bring Back' }));
     expect(onBringBack).toHaveBeenCalledTimes(1);
     expect(workspace.querySelector('[data-ask-draft-bar-ghost]')).toBeNull();
   });

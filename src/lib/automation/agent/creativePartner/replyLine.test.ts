@@ -103,7 +103,7 @@ describe('MAGIC1 L1/L4: a hint says what to ask instead', () => {
   });
   it('words each hint in one sentence', () => {
     expect(hint('less', 'unsupported', nothing)?.text).toBe('Nothing changed yet. Try “warmer” or “more contrast”.');
-    expect(hint('Make it lomo', 'unsupported', null)?.text).toBe('Choose Lomo in Looks; Ask can’t draft that look on the photo yet.');
+    expect(hint('Make it lomo', 'unsupported', null)?.text).toBe('Choose Lomo in Looks; I can’t draft that look on the photo yet.');
     expect(hint('go back', 'unsupported', kept)?.text).toBe('Already kept. Undo it in History.');
     expect(hint('yes', 'unsupported', null)?.text).toBe('Not possible here yet. Try “Make it warmer” or “More contrast”.');
   });

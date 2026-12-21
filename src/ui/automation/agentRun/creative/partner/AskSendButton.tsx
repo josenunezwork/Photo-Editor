@@ -85,17 +85,24 @@ export interface AskSendHeld {
  * The ring round a held send. It only shows the wait: it drains over the time the hold has left and never decides
  * when, or whether, the send goes. Under reduced motion it is a full, still ring.
  */
-function HeldRing({ held, still }: { readonly held: AskSendHeld; readonly still: boolean }) {
-  const ref = useRef<SVGCircleElement | null>(null);
+function HeldRing({ held, still, pill = false }: { readonly held: AskSendHeld; readonly still: boolean; readonly pill?: boolean }) {
+  const ref = useRef<SVGCircleElement & SVGRectElement | null>(null);
   const { sinceMs, forMs } = held;
   useLayoutEffect(() => {
     if (still || forMs <= 0) return;
     const spent = Math.min(1, Math.max(0, (Date.now() - sinceMs) / forMs));
-    const circle = ref.current;
-    if (!circle || typeof circle.animate !== 'function') return;
-    const drain = circle.animate([{ strokeDashoffset: spent }, { strokeDashoffset: 1 }], { duration: Math.max(1, (1 - spent) * forMs), easing: 'linear', fill: 'forwards' });
+    const shape = ref.current;
+    if (!shape || typeof shape.animate !== 'function') return;
+    const drain = shape.animate([{ strokeDashoffset: spent }, { strokeDashoffset: 1 }], { duration: Math.max(1, (1 - spent) * forMs), easing: 'linear', fill: 'forwards' });
     return () => drain.cancel?.();
   }, [sinceMs, forMs, still]);
+  if (pill) {
+    return <svg data-ask-send-held-ring={still ? 'still' : 'draining'} fill="none" stroke="var(--ask-action)" strokeWidth="1.5" aria-hidden="true" focusable="false"
+      className="pointer-events-none absolute -left-px -top-px h-[calc(100%+2px)] w-[calc(100%+2px)] overflow-visible">
+      <rect x="0" y="0" width="100%" height="100%" rx="15" strokeOpacity="0.25" />
+      <rect ref={ref} x="0" y="0" width="100%" height="100%" rx="15" pathLength={1} strokeDasharray="1" strokeDashoffset="0" strokeLinecap="round" />
+    </svg>;
+  }
   return <svg data-ask-send-held-ring={still ? 'still' : 'draining'} viewBox="0 0 30 30" fill="none" stroke="var(--ask-action)" strokeWidth="1.5" aria-hidden="true" focusable="false"
     className="pointer-events-none absolute -left-px -top-px h-[calc(100%+2px)] w-[calc(100%+2px)]">
     <circle cx="15" cy="15" r="13" strokeOpacity="0.25" />
@@ -217,13 +224,18 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
   }, []);
 
   // Stop keeps the disc but not the action colour: waiting is calm, and the one filled accent is kept for a result's Keep.
+  // The engine send becomes a pill naming the image engine before the click; the other three sends stay icon discs.
+  const enginePill = !stopping && kind === 'engine';
   const filled = lit || stopping;
   const tone = stopping ? 'text-primary before:bg-active hover:before:bg-hover [&[aria-disabled=true]]:text-secondary [&[aria-disabled=true]]:hover:before:bg-active'
     : !lit ? 'text-muted' : primary ? 'text-on-ask-action before:bg-ask-action enabled:hover:before:bg-ask-action-hover' : 'text-primary before:bg-active enabled:hover:before:bg-hover';
-  // The fill is a disc behind the glyph. It grows in only on the readiness edge (armed); otherwise it just fades.
+  // The fill is behind the glyph (and the engine label). It grows in only on the readiness edge (armed); otherwise it just fades.
   const disc = filled ? 'before:scale-100 before:opacity-100 before:transition-[transform,opacity,background-color] before:duration-[var(--mo-swap)] before:ease-pro'
     : `before:opacity-0 before:transition-opacity before:duration-[var(--mo-exit)] before:ease-[var(--ease-in)] ${armed ? 'before:scale-[0.6] motion-reduce:before:scale-100' : 'before:scale-100'}`;
-  const sendClass = `group focus-ring ask-focus-ring relative isolate inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-transparent mo-press disabled:cursor-not-allowed enabled:hover:-translate-y-px motion-reduce:enabled:hover:translate-y-0 [&[aria-disabled=true]]:cursor-default [&[aria-disabled=true]]:hover:translate-y-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 before:absolute before:inset-0 before:-z-10 before:rounded-full before:content-[''] motion-reduce:before:transition-none ${disc} ${tone}`;
+  const shape = enginePill
+    ? 'h-7 w-auto gap-1.5 whitespace-nowrap pl-2.5 pr-1.5 text-[12px] font-medium leading-4 [@media(pointer:coarse)]:h-11'
+    : 'h-7 w-7 justify-center [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+  const sendClass = `group focus-ring ask-focus-ring relative isolate inline-flex shrink-0 items-center rounded-full bg-transparent mo-press disabled:cursor-not-allowed enabled:hover:-translate-y-px motion-reduce:enabled:hover:translate-y-0 [&[aria-disabled=true]]:cursor-default [&[aria-disabled=true]]:hover:translate-y-0 before:absolute before:inset-0 before:-z-10 before:rounded-full before:content-[''] motion-reduce:before:transition-none ${shape} ${disc} ${tone}`;
   const stopName = stop.locked ? ASK_LIVE_LINE_COPY.stopping : ASK_LIVE_LINE_COPY.stop;
   const glyphs = <span ref={liftRef} data-ask-send-lift="true" className="relative inline-flex items-center justify-center">
     <span ref={currentRef} key={face} className="inline-flex"><SendGlyph kind={face} glyphRef={stopping ? undefined : glyphRef} pressed={stop.locked} still={reduced} /></span>
@@ -238,14 +250,15 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
     </span></Tooltip>;
   }
   return <Tooltip content={heldWords ?? reason ?? tooltip} side="top"><span
-    className="focus-ring ask-focus-ring relative inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" tabIndex={reason ? 0 : -1}
+    className={`focus-ring ask-focus-ring relative inline-flex h-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 ${enginePill ? 'w-auto' : 'w-7 [@media(pointer:coarse)]:w-11'}`} tabIndex={reason ? 0 : -1}
     role={reason ? 'group' : undefined} aria-label={reason ?? undefined} aria-describedby={describedBy ?? undefined}
     onPointerDown={() => { if (!sendable && !composing && !empty && !holding) setPressed(count => count + 1); }}>
     <button ref={buttonRef} className={sendClass} data-testid="drive-ask-send" data-ask-send-kind={kind} data-ask-send-face={face} data-mo-ready={ready ? 'true' : undefined} data-mo-nudge={nudging ?? undefined}
       type="submit" aria-label={heldWords ? `${label}. ${heldWords}` : label} aria-keyshortcuts="Enter Meta+Enter Control+Enter" aria-describedby={describedBy ?? undefined} disabled={!sendable || composing}>
+      {enginePill ? <span aria-hidden="true">{ASK_SEND_COPY.enginePill}</span> : null}
       {glyphs}
     </button>
-    {holding ? <HeldRing held={held} still={reduced} /> : null}
+    {holding ? <HeldRing held={held} still={reduced} pill={enginePill} /> : null}
     {/* Spoken once when a hold begins; the ring and the tooltip say the same to the eye. A live region without the
         status role, so Ask's own status line stays the panel's one status. */}
     <span id={heldId} data-ask-send-held-words="true" aria-live="polite" aria-atomic="true" className="sr-only">{heldWords}</span>

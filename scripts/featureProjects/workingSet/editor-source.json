@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7fb7fae3f6e955f0ba78ec5a1bf6412f50813fb3",
-  "editorRevision": "7fb7fae3f6e955f0ba78ec5a1bf6412f50813fb3",
+  "qualifiedBase": "7f6597350f879bd61f570252b3570cdc35e498cf",
+  "editorRevision": "7f6597350f879bd61f570252b3570cdc35e498cf",
   "files": [
     {
       "path": "index.html",
@@ -4236,8 +4236,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
-      "sha256": "9ff6e54e52e0136e61d20b4f9be8a33588998a22c05e8558a3106e334c6e4965",
-      "bytes": 75129
+      "sha256": "901fa1a8ccf3a9d7ec09872c0834a46d122d15d15cda9720bdc90c1161efbd42",
+      "bytes": 75125
     },
     {
       "path": "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
@@ -12266,8 +12266,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
-      "sha256": "3bc374b87a7ecd0aaac2f89c957b408860a8eb1fd49dd203090ead3c7191066b",
-      "bytes": 40017
+      "sha256": "2e36943fc2533227030a29f61fa905548cf328b76d2b247281077e8aa2ea7197",
+      "bytes": 40598
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
@@ -12426,8 +12426,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSendButton.tsx",
-      "sha256": "7615409a54a4bdd74f85877ea0bcdad75310f816b51d453775ee061155c9ba1f",
-      "bytes": 17320
+      "sha256": "ebe29afb80b706d1c41a9a09d1091b6ea64d7748d82ead1248abc6b45feab00f",
+      "bytes": 18410
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx",
@@ -12441,8 +12441,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
-      "sha256": "5f264417fb18a5a48020f6e6a0d535f8b8fe7a87558f2c292f9523eb1a287132",
-      "bytes": 90368
+      "sha256": "b66c58141f834e4df5e039ffa85d4ae5c18be99fd6f8ec6faa185264cb66e928",
+      "bytes": 90912
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx",
@@ -12586,8 +12586,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
-      "sha256": "26f6dc65a9fd1d20bdfd26329343ae235e6d87d6f20ed726538bc3619c5d036e",
-      "bytes": 15035
+      "sha256": "acf6b8f526928dcbe12500b4df18ea8993e936d400cb66cac8c47afaa15c394d",
+      "bytes": 15391
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaCursor.tsx",
@@ -12736,8 +12736,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "b839985a97db24024412257344081bd63d72129290b40b96a17d1c9e16f97874",
-      "bytes": 42786
+      "sha256": "f1c2b30058f5204f2d53ef1b9b9a611bf35b5b6765f0d0572661ee9728c7c535",
+      "bytes": 42736
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -12746,8 +12746,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askDraftBarCopy.ts",
-      "sha256": "7b5a78d384334207382cb51e0bfff86cb5ceead0d5d8967d54be68d4b686dc29",
-      "bytes": 5252
+      "sha256": "583bcfb866e45e79a663285c6ffe623af9283a4cd62462a9c9f78ed875ec95ae",
+      "bytes": 5250
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askDraftBarMotion.ts",
@@ -12811,7 +12811,7 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askKeptPillCopy.ts",
-      "sha256": "ab97e8648a65215ae5af3f8f14c3bf359c4557f21c7f32d15402563edf180452",
+      "sha256": "0458224f6d05d8608b157a28bc4e28571d3ea9afbe54d2ebc44efdc53595fa76",
       "bytes": 358
     },
     {
@@ -12956,8 +12956,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSendCopy.ts",
-      "sha256": "cc18ce1de9e624b0fd9258c97d0564c4ab1b32d15be655a112be23b3bf71b6eb",
-      "bytes": 221
+      "sha256": "5f4b1e20c2f651610c1c75091c0043ba3a7adab915a71c8a2fd799450d0ce7af",
+      "bytes": 295
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSendKind.ts",
@@ -13061,8 +13061,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetReviewCopy.ts",
-      "sha256": "89edb665dfdafe27d6f406b2250e570ac68ebd15b6e588f7bece61f2f7769794",
-      "bytes": 20444
+      "sha256": "44b3652bc029bca0586a4003f0b5e873fca4e7729f5b3ffa67c37bad44a77c28",
+      "bytes": 20291
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetSourceRevision.ts",
@@ -13116,8 +13116,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askStepCopy.ts",
-      "sha256": "9c58ecffe051c44a0e02e1ecddcdf2db8d8a79ebf53cc73b53a663a33e0bc7be",
-      "bytes": 2528
+      "sha256": "3838a2ca9de9324c41e92c95f5c49b279532b6892379a92bbfff130967e41eec",
+      "bytes": 2534
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSubmitLabel.ts",
@@ -13151,8 +13151,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askTurnMarksCopy.ts",
-      "sha256": "4891f731108ba7626700b192099688644f055a1fb0065db06beba651fd0f5f7b",
-      "bytes": 323
+      "sha256": "807ec653fe8949da2e3c21a39522ad5a82bb5a8e795f8fa923f36efa8e3b31ee",
+      "bytes": 312
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askTurnSummary.ts",
@@ -13346,13 +13346,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/GroupEngineCard.tsx",
-      "sha256": "5410db22a6559494037c1074b52916ab455f73fafec0e429b9b4809200dccdd3",
-      "bytes": 19418
+      "sha256": "56560876bda8cb6ad7926fcd21d266a2517023dea246e5f8f12ffb31f88e3d4c",
+      "bytes": 19403
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy.ts",
-      "sha256": "cb91db17f2f98432ce342e4ce1594fff926ac427071c3c5c4244ba218e10a2a9",
-      "bytes": 6747
+      "sha256": "e41f4361abe0d070bff333e0a2996c2f2d14d8a88c6a32362abc5168c388d6f9",
+      "bytes": 6751
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/groupEngineFacts.ts",

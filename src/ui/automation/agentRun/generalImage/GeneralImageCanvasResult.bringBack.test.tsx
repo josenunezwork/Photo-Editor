@@ -81,7 +81,7 @@ describe('one Esc discards an engine result, and Bring back restores the same se
     });
     expect(task.controller.stop).not.toHaveBeenCalled();
 
-    fireEvent.click(within(pill).getByRole('button', { name: 'Bring back' }));
+    fireEvent.click(within(pill).getByRole('button', { name: 'Bring Back' }));
     await waitFor(() => expect(layer(first.id)).not.toBeNull());
     expect(workspace.querySelector('[data-ask-kept-pill="discarded"]')).toBeNull();
     // Nothing was re-selected or stopped on the way: the same draft, on the same version, is back unkept.

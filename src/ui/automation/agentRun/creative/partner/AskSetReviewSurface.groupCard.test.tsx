@@ -364,12 +364,16 @@ it('offers Keep inside 100% view for ready engineDraft tiles, disables it on Bef
     expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('tile-1');
 
     // Switching to Before refuses Keep with aria-disabled so the person cannot keep while inspecting Before.
-    fireEvent.click(within(overlay).getByRole('button', { name: COPY.afterTag }));
+    const beforeToggle = within(overlay).getByRole('button', { name: COPY.beforeTag });
+    expect(beforeToggle.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(beforeToggle);
+    expect(beforeToggle.getAttribute('aria-pressed')).toBe('true');
     expect(keepButton.disabled).toBe(false);
     expect(keepButton.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(keepButton);
     expect(onKeepTile).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(overlay).getByRole('button', { name: COPY.beforeTag }));
+    fireEvent.click(beforeToggle);
+    expect(beforeToggle.getAttribute('aria-pressed')).toBe('false');
     expect(keepButton.getAttribute('aria-disabled')).toBeNull();
 
     const none = () => undefined;
@@ -421,7 +425,7 @@ it('offers Keep inside 100% view for ready engineDraft tiles, disables it on Bef
     fireEvent.click(keepingButton);
     expect(onKeepTile).toHaveBeenCalledTimes(1);
 
-    // Once kept, Keep hides and Close 100% View leads as the primary action again.
+    // Once kept, Keep hides and Close stays quiet (never turns coral).
     mounted.rerender(<AskSetReviewSurface
       view={view({ tiles: [{ ...readyTile, status: 'kept', busyAction: null }], inspection })}
       engineCost={engineCost}
@@ -441,9 +445,9 @@ it('offers Keep inside 100% view for ready engineDraft tiles, disables it on Bef
       onStartEngine={vi.fn()}
     />);
     expect(overlay.querySelector('[data-ask-set-inspection-keep]')).toBeNull();
-    expect((overlay.querySelector('[data-ask-set-inspection-close]') as HTMLButtonElement).className).toBe(ASK_PRIMARY_CLASS);
+    expect((overlay.querySelector('[data-ask-set-inspection-close]') as HTMLButtonElement).className).toBe(ASK_CONTROL_CLASS);
 
-    // Skipped tiles also omit Keep and leave Close 100% View primary.
+    // Skipped tiles also omit Keep and leave Close quiet.
     mounted.rerender(<AskSetReviewSurface
       view={view({ tiles: [{ ...readyTile, skipped: true }], inspection })}
       engineCost={engineCost}
@@ -463,7 +467,7 @@ it('offers Keep inside 100% view for ready engineDraft tiles, disables it on Bef
       onStartEngine={vi.fn()}
     />);
     expect(overlay.querySelector('[data-ask-set-inspection-keep]')).toBeNull();
-    expect((overlay.querySelector('[data-ask-set-inspection-close]') as HTMLButtonElement).className).toBe(ASK_PRIMARY_CLASS);
+    expect((overlay.querySelector('[data-ask-set-inspection-close]') as HTMLButtonElement).className).toBe(ASK_CONTROL_CLASS);
   } finally {
     HTMLElement.prototype.scrollTo = originalScroll;
   }
