@@ -5,6 +5,7 @@ import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { SnapshotFidelity } from '@/lib/library/types';
+import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { ASK_ARIA_KEYS, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
@@ -207,6 +208,14 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
   return null;
 }
 
+/** A failed Keep or Undo leaves one of these notes; the row has no note line, so such a photo keeps the full tile. */
+const COMPACT_ROW_FAILURE_NOTES: ReadonlySet<string> = new Set([
+  COPY.noteSaveFailed, COPY.noteUndoFailed, COPY.noteCapacityFull, COPY.notePointNotFixed, COPY.engineBatchUnavailable,
+  ASK_SET_COPY.changed, ...Object.values(PROJECT_PHOTO_TAB_COPY),
+]);
+/** Every refused Undo ("Not undone: …", including the project revert's link-changed note) starts with this. */
+const UNDO_REFUSED_PREFIX = 'Not undone:';
+
 /**
  * True for a photo the hub's one-column review draws as a 56 px row: a plain ready draft or a kept photo. Every row
  * that needs the person (a badge, a question, an error, the engine), an image engine result (kept only by its own
@@ -214,6 +223,7 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
  */
 function isCompactSetRow(tile: AskSetTileView): boolean {
   if (tile.engineDraft || tile.skipped || tile.isReferenceSource || tile.noChange || tile.smallerVersionAvailable) return false;
+  if (COMPACT_ROW_FAILURE_NOTES.has(tile.note) || tile.note.startsWith(UNDO_REFUSED_PREFIX)) return false;
   if (tile.engineQuestion || tile.engineWholePhotoQuestion || !tile.afterUrl) return false;
   if (tile.status === 'kept') return true;
   return tile.status === 'ready' && !needsSetProductChoice(tile) && subjectReviewLabel(tile) === null;

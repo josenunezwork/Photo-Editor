@@ -184,6 +184,20 @@ describe('the hub one-column review (inline) draws plain photos as 56 px rows', 
     expect(tileArticle(3).querySelector<HTMLButtonElement>('[data-ask-set-keep="3"]')!.hidden).toBe(false);
   });
 
+  it('a failed Keep or Undo keeps the full tile so its note stays visible', () => {
+    const tiles = [
+      makeTile(0, { note: COPY.noteSaveFailed }),
+      makeTile(1, { status: 'kept', checked: false, canUndo: true, note: COPY.noteUndoFailed }),
+      makeTile(2, { status: 'kept', checked: false, canUndo: true, note: COPY.noteUndoRefused }),
+    ];
+    render(<AskSetReviewSurface {...makeProps(makeView(tiles), { inline: true })} />);
+    for (const ordinal of [1, 2, 3]) {
+      expect(tileArticle(ordinal).dataset.askSetRow).toBeUndefined();
+      expect(tileArticle(ordinal).querySelector(`[data-ask-set-note="${ordinal}"]`)).not.toBeNull();
+    }
+    expect(tileArticle(1).textContent).toContain(COPY.noteSaveFailed);
+  });
+
   it('the full review beside the canvas keeps full tiles', () => {
     render(<AskSetReviewSurface {...makeProps(makeView([makeTile(0)]))} />);
     expect(tileArticle(1).dataset.askSetRow).toBeUndefined();
