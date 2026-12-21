@@ -43,6 +43,9 @@ export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';
 /** Seat 1 — the view bar's own inset, the floor every seat above measures from. */
 export const VIEW_BAR_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
 
+/** A note that belongs to the view bar but must not widen it floats 40 px above the bar's seat, as a sibling. */
+export const VIEW_BAR_NOTE_STYLE = { bottom: `calc(${VIEW_BAR_BOTTOM_INSET_STYLE.bottom} + 40px)` } as const;
+
 /**
  * The view bar's own height, in the two pointer tiers, as the parts it is made
  * of: `p-1` twice and one control. Its hairline is an inset ring, which takes
