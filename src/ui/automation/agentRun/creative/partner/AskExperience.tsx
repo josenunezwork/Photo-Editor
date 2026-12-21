@@ -84,6 +84,7 @@ import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/m
 import { creativeAssignmentDraftCropFrameV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { AskBodyView, AskExperienceHostProps, AskInputMeta, AskRequestDraftResult, AskWaiting } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
+import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -706,6 +707,8 @@ export function AskExperience(props: AskExperienceProps) {
       setJobPhotos: targets.map(doc => doc.thumbnail).filter(hasLibraryThumbnail).slice(0, ASK_JOB_SET_STRIP_PHOTOS),
     };
   }, [canAdmitProjectSet, hasOpenPhoto, setHubProjectId, setOpenDocId, setProjects, setScopeId, setSelectionRevision]);
+  // A project request with no photo open covers every photo in scope, so the box and the Ideas tip say so.
+  const projectSetWords = canAdmitProjectSet && !view.source && setJobSize > 0;
   const starterThumbnails = photo?.starterThumbnails ?? null;
   const endStarterAudition = photo?.endAudition;
   useEffect(() => {
@@ -1884,7 +1887,9 @@ export function AskExperience(props: AskExperienceProps) {
         {jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
       </div> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
-      <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? onEngineFollowUp !== undefined && draft.text.trim().length > 0 : canSubmit}
+      <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null}
+        placeholder={projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize)) : undefined}
+        ideasTooltip={projectSetWords ? ASK_COMPOSER_COPY.ideasTooltipSet : undefined} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? onEngineFollowUp !== undefined && draft.text.trim().length > 0 : canSubmit}
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}

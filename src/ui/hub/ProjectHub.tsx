@@ -891,8 +891,12 @@ export function ProjectHub(props: ProjectHubProps) {
           <Tooltip
             content={(
               <span className="block max-w-[230px]">
-                <span className="block font-medium">{ASK_ENTRY_COPY.description}</span>
-                <span className="mt-1 block leading-4 text-secondary">{askDestination}</span>
+                {askProjectId !== null
+                  ? <span className="block font-medium">{askDestination}</span>
+                  : <>
+                    <span className="block font-medium">{ASK_ENTRY_COPY.description}</span>
+                    <span className="mt-1 block leading-4 text-secondary">{askDestination}</span>
+                  </>}
               </span>
             )}
             side="bottom"

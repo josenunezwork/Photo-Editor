@@ -12,7 +12,8 @@ export const ASK_ENTRY_COPY = Object.freeze({
   historyNew: ', new',
   hubDestination: 'Opens the editor with Ask beside your photo',
   hubEmptyDestination: 'Opens Ask — drop or choose a photo there to start',
-  hubProjectDestination: 'Opens Ask beside this project',
+  /** On a project page the Ask tip is this one line: a request there covers the project's photos. */
+  hubProjectDestination: 'Ask for a change across this project’s photos',
   offer: 'Continue in Ask…',
   draftKeyboardHint: 'Enter to draft in Ask',
   searchTitle: 'Search Commands',

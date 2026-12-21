@@ -12,6 +12,8 @@ export const ASK_SET_GRID_WINDOW_THRESHOLD = 48;
 export const ASK_SET_GRID_OVERSCAN_ROWS = 2;
 /** Matches `gap-3` (12 px) on the grid container. */
 export const ASK_SET_GRID_GAP = 12;
+/** Matches `gap-1` (4 px) on the inline (Ask column) list, whose 56 px rows read as one list. */
+export const ASK_SET_GRID_INLINE_GAP = 4;
 /** Matches `minmax(240px, 1fr)` on the non-inline grid container. */
 export const ASK_SET_GRID_MIN_TILE_WIDTH = 240;
 /** Default estimated tile height before a card measures via ResizeObserver: a 240 px tile's one 4:3 After picture is about 160 px. */

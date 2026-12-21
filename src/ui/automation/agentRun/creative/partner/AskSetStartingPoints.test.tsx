@@ -14,7 +14,7 @@ import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
-import { ASK_CLEAN_UP_TEXT_STARTER, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS } from './askCopy';
+import { ASK_CLEAN_UP_TEXT_STARTER, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, type AskStarter } from './askCopy';
 import { ASK_SET_START_COPY } from './askSetCopy';
 import { AskSetStartingPoints, askSetStartPhotos, type AskProjectRestActions } from './AskSetStartingPoints';
 import { askHeldPhotoAnswer, askHeldPhotoReason } from './askStartingPointsCopy';
@@ -96,10 +96,30 @@ describe('AskSetStartingPoints', () => {
     expect(view.queryByRole('button', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
     expect(view.container.querySelector('[data-ask-project-methods]')).toBeNull();
     expect(view.container.querySelector('[data-ask-set-tile]')).toBeNull();
-    for (const starter of [...ASK_SET_STARTERS, ...ASK_SHOP_SET_STARTERS]) {
+    // The three shop starters are the column's one row of next steps; the generic set starters stay behind Ideas.
+    const shopIds = new Set(ASK_SHOP_SET_STARTERS.map(starter => starter.id));
+    for (const starter of ASK_SET_STARTERS.filter(starter => !shopIds.has(starter.id))) {
       expect(view.queryByRole('button', { name: starter.label })).toBeNull();
     }
     expect(view.container.querySelector('[data-ask-set-strip]')).toBeNull();
+  });
+
+  it('ends the empty column with one row of the three shop starters, sent as the box would, and none with a held note or unsendable', () => {
+    const p = project(6);
+    useLibraryStore.setState({ projects: [p] });
+    const onChoose = vi.fn();
+    const pick = (starter: AskStarter) => <button key={starter.id} type="button" onClick={() => onChoose(starter)}>{starter.label}</button>;
+    const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={pick} band={{ ...baseBand, photoCount: 6 }} />);
+    const start = view.container.querySelector('[data-ask-set-start="true"]')!;
+    const row = start.lastElementChild as HTMLElement;
+    expect(row.getAttribute('data-ask-set-starters')).toBe('true');
+    expect(row.className).toBe('flex flex-wrap gap-1.5');
+    expect([...row.querySelectorAll('button')].map(button => button.textContent)).toEqual(['White background', 'Even out the lighting', 'Sharper']);
+    fireEvent.click(within(row).getByRole('button', { name: 'Sharper' }));
+    expect(onChoose).toHaveBeenCalledWith(ASK_SHOP_SET_STARTERS[2]);
+    cleanup();
+    expect(render(<AskSetStartingPoints label={null} sendable={false} onChoose={vi.fn()} renderChip={pick} />).container
+      .querySelector('[data-ask-set-starters]')).toBeNull();
   });
 
   it('no-look stage renders the look row with 48 px LookPreview, plain summary, primary button, and look-change chips', async () => {
