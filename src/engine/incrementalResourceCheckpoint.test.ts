@@ -412,12 +412,30 @@ describe('the previous checkpoint survives a capture that cannot start', () => {
     h.resources.set('b', { texture: fakeTexture(8, 6) });
     await h.capture();
     h.resources.set('c', { texture: fakeTexture(8, 6) });
+    const keeping = (maxBytes: number) => h.checkpoint.capture(h.gl, () => ({
+      byteLength: 0,
+      resources: [...h.resources].map(([id, resource]) => ({ id, texture: resource.texture as unknown as Texture, mask: undefined })),
+      selection: null,
+    }), h.revisionOf, maxBytes, undefined, () => undefined);
     // The third layer's readback learns its size; the total is then over and every later try is refused before readback.
-    await expect(h.capture(2 * LAYER_BYTES)).rejects.toThrow(/configured limit/);
+    await expect(keeping(2 * LAYER_BYTES)).rejects.toThrow(/configured limit/);
+    await expect(keeping(2 * LAYER_BYTES)).rejects.toThrow(/configured limit/);
+    h.resources.delete('c');
+    const next = await keeping(MAX_BYTES);
+    expect(next.stats).toEqual({ bytesRead: 0, texturesKept: 2, texturesPatched: 0, texturesRead: 0 });
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('drops its cache on a refusal when the caller did not opt in, as before', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6) });
+    await h.capture();
+    h.resources.set('c', { texture: fakeTexture(8, 6) });
     await expect(h.capture(2 * LAYER_BYTES)).rejects.toThrow(/configured limit/);
     h.resources.delete('c');
     const next = await h.capture();
-    expect(next.stats).toEqual({ bytesRead: 0, texturesKept: 2, texturesPatched: 0, texturesRead: 0 });
+    expect(next.stats).toEqual({ bytesRead: 2 * LAYER_BYTES, texturesKept: 0, texturesPatched: 0, texturesRead: 2 });
     h.expectEqualsFullCapture(next.snapshot);
   });
 
