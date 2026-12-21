@@ -67,6 +67,12 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
     const document = state.document;
     if (!document) return;
     const options = state.toolOptions;
+    // Text layers are canvas-sized and Commit clamps the origin onto the canvas, so the draft
+    // starts there too and its box ends at the canvas edge: it wraps exactly as Commit keeps it.
+    const x = Math.max(0, Math.min(document.width - 1, Math.round(rect.x)));
+    const y = Math.max(0, Math.min(document.height - 1, Math.round(rect.y)));
+    const boxWidth = Math.max(1, Math.min(Math.round(rect.w) - (x - Math.round(rect.x)), document.width - x));
+    const boxHeight = Math.max(1, Math.min(Math.round(rect.h) - (y - Math.round(rect.y)), document.height - y));
     const layer = createRasterLayer({ name: 'Text', width: document.width, height: document.height });
     const text: TextContent = {
       ...createTextContent(document.width, document.height),
@@ -75,8 +81,8 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
       fontSize: state.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : options.textFontSize,
       fontWeight: options.textBold ? 700 : 400,
       italic: options.textItalic, letterSpacing: options.textLetterSpacing, lineHeight: options.textLineHeight,
-      x: Math.round(rect.x), y: Math.round(rect.y),
-      ...(bounded ? { boxWidth: Math.max(1, Math.round(rect.w)), boxHeight: Math.max(1, Math.round(rect.h)), overflow: 'clip' as const } : {}),
+      x, y,
+      ...(bounded ? { boxWidth, boxHeight, overflow: 'clip' as const } : {}),
     };
     layer.text = text;
     sessionRef.current = createTextDraftSession(text, { start: 0, end: text.content.length, direction: 'forward' });
