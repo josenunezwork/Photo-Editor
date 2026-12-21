@@ -1894,6 +1894,18 @@ describe('disabled selection and mask commands name their own blocker', () => {
     }
   });
 
+  it('greys out Ungroup on a locked group with the plain reason', () => {
+    const group = createGroupLayer({ height: 12, id: 'locked-group', locked: true, name: 'Group', width: 16 });
+    const child = createRasterLayer({ height: 12, id: 'child', name: 'Child', parentId: group.id, width: 16 });
+    useEditorStore.setState({ activeLayerId: group.id, hubOpen: false,
+      document: createDocument({ activeLayerId: group.id, height: 12, layers: [group, child], name: 'Locked', width: 16 }) });
+    render(<MenuBar />);
+
+    const ungroup = menuRow('Layer', ['Groups', 'Ungroup Layer']);
+    expect(ungroup.disabled).toBe(true);
+    expect(ungroup.disabledReason).toBe('Unlock the group first');
+  });
+
   it('names the real blocker on every disabled Layer row, never the generic fallback', () => {
     // Swept across the layer states the Layer menu changes with; the fallback sentence lives at the
     // end of `paletteDisabledReason` and should only ever answer a row nobody has described.

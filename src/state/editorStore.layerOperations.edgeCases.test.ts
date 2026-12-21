@@ -604,6 +604,12 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
     expect(layerById(groupId)).toMatchObject({ locked: true, visible: false });
     record();
 
+    // A locked group refuses Ungroup; unlocking is its own History step.
+    state().ungroupLayer(groupId);
+    expect(layerById(groupId)?.type).toBe('group');
+    state().setLayerLocked(groupId, false);
+    record();
+
     state().ungroupLayer(groupId);
     expect(layerById(groupId)).toBeUndefined();
     record();
@@ -613,7 +619,7 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
 
     // Unwind all the way back to the initial document and replay all the way forward.
     const totalSteps = state().history.undoStack.length;
-    expect(totalSteps).toBe(9);
+    expect(totalSteps).toBe(10);
     for (let step = 0; step < totalSteps; step += 1) {
       state().undo();
     }

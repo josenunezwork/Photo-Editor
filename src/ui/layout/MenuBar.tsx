@@ -68,6 +68,7 @@ import { layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
+import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -2617,6 +2618,7 @@ export function MenuBar() {
     // A lock on the layer or on a group it sits in refuses every mask edit;
     // view and read rows (Show Mask, Mask to Selection, Copy Mask) stay open.
     const maskLockedReason = layerMaskEditLockedReason(document, activeLayer);
+    const ungroupLockedReason = layerUngroupLockedReason(document, activeLayer);
     const maskEditReason = !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : maskLockedReason;
     const maskEditDisabled = !activeLayer?.hasMask || maskLockedReason !== undefined;
     const maskItem = (label: string, fillMode: MaskFill): DropdownItem => {
@@ -3713,7 +3715,8 @@ export function MenuBar() {
                 disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => groupActiveLayer(),
               },
-              { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
+              { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: activeLayer?.type !== 'group' || ungroupLockedReason !== undefined,
+                ...(activeLayer?.type === 'group' && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
               {
                 label: collapseAllGroupsMeta.label,
                 disabled: collapseAllGroupsMeta.disabled,

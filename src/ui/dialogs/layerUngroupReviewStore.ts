@@ -4,7 +4,7 @@ import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import { isDefaultBlendIf, type Layer } from '@/model/Layer';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
-import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
+import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import { blendModeOptionGroupsForLayerType } from '@/lib/shell/blendModeOptions';
 import { percentText } from '@/lib/shell/copyFormat';
@@ -145,7 +145,7 @@ function impactFor(document: Document, group: Layer): Impact {
 export function requestLayerUngroupReview(groupId: string, origin: UngroupOrigin | null = null): void {
   const state = useEditorStore.getState(), document = state.document;
   const group = document?.layers.find((layer) => layer.id === groupId);
-  if (!document || group?.type !== 'group') {
+  if (!document || group?.type !== 'group' || layerUngroupLockedReason(document, group)) {
     const review = useLayerUngroupReviewStore.getState().review;
     if (review?.phase === 'refused' && review.groupId === groupId) useLayerUngroupReviewStore.setState({ review: { ...review, message: COPY.unavailable } });
     return;
@@ -196,7 +196,8 @@ export function confirmLayerUngroupReview(): void {
   try { before.ungroupLayer(review.groupId); } catch { threw = true; }
   const after = useEditorStore.getState(), document = after.document;
   const newest = after.history.undoStack.at(-1), prefix = after.history.undoStack.slice(0, -1);
-  const expectedSelection = normalizeSelectedLayerIds(projected, normalizeSelectedLayerIds(before.document, before.selectedLayerIds).filter((id) => projected.layers.some((layer) => layer.id === id)));
+  const expectedSelection = normalizeSelectedLayerIds(projected,
+    ungroupSelectionIds(before.document, projected, review.groupId, normalizeSelectedLayerIds(before.document, before.selectedLayerIds)));
   const target = projected.layers.find((layer) => layer.id === before.activeEditTarget?.layerId);
   const expectedTarget = target && (before.activeEditTarget?.kind === 'layer' || target.hasMask) ? before.activeEditTarget
     : projected.activeLayerId ? { kind: 'layer', layerId: projected.activeLayerId } : null;

@@ -10,7 +10,7 @@ import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
 import { createTextSourceHistory } from './textSourceHistory';
-import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
+import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
@@ -8001,7 +8001,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     ungroupLayer: (layerId) => {
       const before = get().document;
       const group = before ? findLayerById(before.layers, layerId) : null;
-      if (!before || !group || group.type !== 'group') return;
+      if (!before || !group || group.type !== 'group' || layerUngroupLockedReason(before, group)) return;
       const maskBackup = group.hasMask ? createId('ungroup-mask-backup') : null;
       let maskCaptured = false;
       const resourceBridge = () => {
@@ -8042,9 +8042,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         maskBackup ? [maskBackup] : undefined,
         maskBackup ? layerSourceSize(group).w * layerSourceSize(group).h * 8 : undefined,
         undefined,
-        (_before, after, selectedLayerIds) => selectedLayerIds.filter((selectedId) => (
-          after.layers.some((layer) => layer.id === selectedId)
-        )),
+        (beforeDocument, after, selectedLayerIds) => ungroupSelectionIds(beforeDocument, after, layerId, selectedLayerIds),
       );
     },
   };

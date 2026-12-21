@@ -53,8 +53,9 @@ describe('exact Ungroup review publication', () => {
     const after = useEditorStore.getState();
     expect(phase()).toBe('applied');
     expect(after.document).toEqual(expected);
-    expect(after.selectedLayerIds).toEqual([before.child.id, before.other.id]);
-    expect(after.activeLayerId).toBe(before.other.id);
+    // The selected top-level group hands its selection to the layers it released, topmost active.
+    expect(after.selectedLayerIds).toEqual([before.child.id, before.adjustment.id, before.other.id]);
+    expect(after.activeLayerId).toBe(before.adjustment.id);
     expect(after.history.undoStack).toHaveLength(1);
     expect(commandPublishedForDocument(after.document)).toBe(after.history.undoStack[0]);
     expect(ungroupFocusPublicationIsCurrent()).toBe(true);
