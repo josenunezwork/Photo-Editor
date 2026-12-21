@@ -135,6 +135,14 @@ function installStandardDocument(options?: { collapsed?: boolean }): StandardFix
   return fixture;
 }
 
+// The standard hero is locked, and a lock refuses every mask edit; mask-edit cases unlock it first.
+function installUnlockedHeroDocument(): StandardFixture {
+  const fixture = standardDocument();
+  const hero = { ...fixture.hero, locked: false };
+  installDocument({ ...fixture.document, layers: fixture.document.layers.map((layer) => (layer.id === hero.id ? hero : layer)) });
+  return { ...fixture, hero };
+}
+
 function renderPanel(actions?: Partial<CanvasActions>) {
   const panel = <TooltipProvider><LayersPanel /><LayerMaskReviewDialogHost /></TooltipProvider>;
 
@@ -1071,7 +1079,7 @@ describe('LayersPanel selection and direct row actions', () => {
   });
 
   it('switches between layer pixels and its mask, while Shift-click toggles mask enablement', async () => {
-    const { base, hero } = installStandardDocument();
+    const { base, hero } = installUnlockedHeroDocument();
     const user = userEvent.setup();
     renderPanel();
 
@@ -1855,7 +1863,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
   });
 
   it('deletes a simple layer mask immediately from the context menu with an Undo notice', async () => {
-    const { hero } = installStandardDocument();
+    const { hero } = installUnlockedHeroDocument();
     const copyMask = vi.fn();
     const deleteMask = vi.fn();
     const showToast = vi.fn<ShowNotification>();
@@ -1891,6 +1899,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const fixture = standardDocument();
     const heroWithEffect: Layer = {
       ...fixture.hero,
+      locked: false,
       effects: [{ id: 'fx-1', type: 'gaussian-blur', enabled: true, params: { radius: 4 } }],
     };
     installDocument({

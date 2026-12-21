@@ -1,3 +1,5 @@
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
+import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { MaskFill } from '@/model/EditorValueTypes';
 
@@ -60,13 +62,33 @@ export function layerMaskApplyDisabledReason(layer: Layer | null | undefined): s
   return undefined;
 }
 
+export const LAYER_MASK_GROUP_LOCKED_REASON = 'Unlock the group first';
+
+/**
+ * Why a mask edit on `layer` is refused by a lock, or undefined when it is
+ * free: the layer itself or a group it sits in may be locked.
+ */
+export function layerMaskEditLockedReason(
+  document: Pick<Document, 'layers'> | null | undefined,
+  layer: Pick<Layer, 'id' | 'locked' | 'parentId'> | null | undefined,
+): string | undefined {
+  if (!layer) return undefined;
+  if (layer.locked) return LAYER_MASK_APPLY_LOCKED_REASON;
+  if (document && layerHasLockedAncestry(document, layer)) return LAYER_MASK_GROUP_LOCKED_REASON;
+  return undefined;
+}
+
 export function layerMaskCreateOptions(
-  layer: Pick<Layer, 'hasMask'> | null,
+  layer: Pick<Layer, 'hasMask' | 'id' | 'locked' | 'parentId'> | null,
   hasSelection: boolean,
+  document?: Pick<Document, 'layers'> | null,
 ): LayerMaskCreateOption[] {
+  const lockedReason = layerMaskEditLockedReason(document, layer);
   const baseDisabledReason = !layer
     ? 'Select a layer first'
-    : layer.hasMask
+    : lockedReason
+      ? lockedReason
+      : layer.hasMask
       ? 'Active layer already has a mask'
       : undefined;
   const option = (fill: MaskFill, label: string, disabledReason: string | undefined): LayerMaskCreateOption => ({

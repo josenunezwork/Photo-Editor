@@ -1874,6 +1874,26 @@ describe('disabled selection and mask commands name their own blocker', () => {
     expect(fromSelection.disabledReason).toBe(expected?.disabledReason);
   });
 
+  it.each([
+    ['a locked layer', false, 'Unlock the layer first'],
+    ['a layer inside a locked group', true, 'Unlock the group first'],
+  ] as const)('refuses every mask edit on %s and keeps view and read rows open', (_name, lockGroup, reason) => {
+    const group = createGroupLayer({ height: 12, id: 'locked-group', locked: lockGroup, name: 'Group', width: 16 });
+    const masked = createRasterLayer({ hasMask: true, height: 12, id: 'masked', locked: !lockGroup, name: 'Masked', parentId: group.id, width: 16 });
+    useEditorStore.setState({ activeLayerId: masked.id, hubOpen: false,
+      document: createDocument({ activeLayerId: masked.id, height: 12, layers: [group, masked], name: 'Locked', width: 16 }) });
+    render(<MenuBar />);
+
+    for (const label of ['Feather Mask…', 'Mask Density…', 'Disable Layer Mask', 'Invert Mask', 'Unlink Mask', 'Delete Layer Mask', 'Add Mask']) {
+      const row = menuRow('Layer', ['Masks', label]);
+      expect(row.disabled, label).toBe(true);
+      expect(row.disabledReason, label).toBe(reason);
+    }
+    for (const label of ['Mask to Selection', 'Copy Mask', 'Show Mask Alone', 'Show Mask Overlay']) {
+      expect(menuRow('Layer', ['Masks', label]).disabled, label).toBe(false);
+    }
+  });
+
   it('names the real blocker on every disabled Layer row, never the generic fallback', () => {
     // Swept across the layer states the Layer menu changes with; the fallback sentence lives at the
     // end of `paletteDisabledReason` and should only ever answer a row nobody has described.
