@@ -3756,7 +3756,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const docPoint = screenToDocument(point);
     const target = getDrawableTarget();
-    const sourcePoint = options.healAutomatic === false ? cloneSourcePoint(live.cloneSource, document.id) : null;
+    const picked = options.healAutomatic === false ? cloneSourcePoint(live.cloneSource, document.id) : null;
+    const offset = picked && cloneSampleOffset(picked, docPoint, cloneAlignedOffsetRef.current, options.cloneAligned).offset;
+    const sourcePoint = offset ? { x: docPoint.x + offset.x, y: docPoint.y + offset.y } : null;
     if (!target || target.kind !== 'layer' || !spotHealLayerIsEligible(target.layer)
       || target.layer.text || target.layer.vector || target.layer.smartObject
       || (options.healAutomatic === false && !sourcePoint)
@@ -3781,7 +3783,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     readout.style.left = `clamp(6px, ${beside}px, calc(100% - 8rem - 6px))`;
     readout.style.top = above >= 6 ? `${above}px` : `min(${point.y + screenRadius + 8}px, calc(100% - 32px))`;
     readout.hidden = false;
-  }, [activeTool, document, getDrawableTarget, healPausedForQuickMask, modifierKeys.altKey, screenToDocument, spacePanning, viewport.zoom]);
+  }, [activeTool, cloneAlignedOffsetRef, document, getDrawableTarget, healPausedForQuickMask, modifierKeys.altKey, screenToDocument, spacePanning, viewport.zoom]);
 
   const clearHealEdgeReadout = useCallback(() => {
     if (healHoverPointRef.current) updateHealEdgeReadout(null);

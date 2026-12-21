@@ -96,3 +96,15 @@ describe('Sampled healing Aligned / Fixed', () => {
     expect(write).toBeGreaterThan(firstDab);
   });
 });
+
+describe('Sampled healing preview shows the pixels the stroke uses', () => {
+  it('the hover swatch follows a Healing stroke in progress, Fixed or Aligned', () => {
+    const preview = canvasSource.slice(canvasSource.indexOf('const previewSource = clonePreviewSourcePoint('), canvasSource.indexOf('const sourceIsValid ='));
+    expect(preview).toContain("activeStrokeOffset: strokeSamples ? stroke.sampleOffset : activeTool === 'heal' ? healStrokeRef.current?.sourceOffset ?? null : null,");
+  });
+
+  it('the edge readout measures the source the next press would sample', () => {
+    const readout = source.slice(source.indexOf('const updateHealEdgeReadout'), source.indexOf('const clearHealEdgeReadout'));
+    expect(readout).toContain('cloneSampleOffset(picked, docPoint, cloneAlignedOffsetRef.current, options.cloneAligned)');
+  });
+});
