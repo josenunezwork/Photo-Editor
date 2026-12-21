@@ -727,7 +727,7 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   const user = userEvent.setup();
   await user.click(within(savedRow).getByRole('button', { name: COPY.reviewMore }));
   const mixedMenu = await screen.findAllByRole('menuitem');
-  expect(mixedMenu.slice(0, 2).map(item => item.textContent)).toEqual([EDIT_COPY.editLook, TEACH.teachStepAction]);
+  expect(mixedMenu.slice(0, 4).map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.rename, TEACH.teachStepAction, COPY.manageVersions]);
   await user.keyboard('{Escape}');
   fireEvent.click(within(savedRow).getByRole('button', { name: COPY.apply }));
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(43, 1000, 1000) }))).toBe(true);
@@ -759,13 +759,14 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   expect(meta.className.split(/\s+/)).toContain('truncate');
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const items = await screen.findAllByRole('menuitem');
+  // Look changes first (Edit, Rename, teach a step, versions), then outputs.
   expect(items.map(item => item.textContent)).toEqual([
     EDIT_COPY.editLook,
+    COPY.rename,
     COPY.manageVersions,
     PROOF_SHEET_COPY.launch,
     COPY.exportKept,
     COPY.saveLookFile,
-    COPY.rename,
   ]);
   expect(items[0]?.getAttribute('title')).toBe(EDIT_COPY.editLookHelp);
   expect(items.every(item => !item.hasAttribute('data-disabled'))).toBe(true);
@@ -779,7 +780,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const minimalItems = await screen.findAllByRole('menuitem');
-  expect(minimalItems.map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.manageVersions, COPY.saveLookFile, COPY.rename]);
+  expect(minimalItems.map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.rename, COPY.manageVersions, COPY.saveLookFile]);
   second.unmount();
   readKept.mockRestore();
 });

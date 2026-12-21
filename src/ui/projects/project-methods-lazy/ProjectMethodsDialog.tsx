@@ -1572,6 +1572,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 dataAttribute: 'data-project-method-edit-look',
                 onSelect: () => editLookSettings(method, latest, true),
               }] : []),
+              ...(!latest.stale ? [{
+                key: 'rename',
+                label: COPY.rename,
+                dataAttribute: 'data-project-method-rename',
+                opensDialog: false,
+                onSelect: () => setRenaming({ method, name: method.name }),
+              }] : []),
               ...(!latest.stale && __AGENTIC_PROVIDERS__ && projectPhotoIds.length >= 6 && latest.version.definition.schema === 'general-image-method-v6' ? [{
                 key: 'teach-step',
                 label: TEACH_COPY.teachStepAction,
@@ -1622,13 +1629,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 opensDialog: false,
                 onSelect: () => void saveLookToFile(method, latest),
               },
-              ...(!latest.stale ? [{
-                key: 'rename',
-                label: COPY.rename,
-                dataAttribute: 'data-project-method-rename',
-                opensDialog: false,
-                onSelect: () => setRenaming({ method, name: method.name }),
-              }] : []),
             ] : [];
             // An "Apply to N …" button already says how many photos are new or waiting, so the status line leaves them out.
             const rowApplyCounts = !latest.stale && !fixedScope
