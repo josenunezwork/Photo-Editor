@@ -714,7 +714,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         {recipeRows.length && !running ? <SummaryChips full={COPY.summary(recipeReady.length, recipeHeld.length)} /> : null}
         {/* Stays mounted (aria-disabled) while it exports, so keyboard focus stays on it. */}
         {recipeReady.length && !running ? <button className={`${BUTTON} ml-auto`} type="button" aria-disabled={busy || undefined}
-          onClick={() => { if (!busy) void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded)); }}><FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{EXPORT_ALL_READY}</button> : null}
+          onClick={() => { if (!busy) void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded)); }}><Download {...GLYPH} className={`${GLYPH.className} mr-1`} />{EXPORT_ALL_READY}</button> : null}
       </div>
       {recipeHeld.length ? <div className="grid gap-1">
         <h4 className="sr-only">{COPY.held}</h4>
@@ -989,7 +989,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       </details> : null}
       {ready.length ? <div><button className={BUTTON} type="button" disabled={busy}
         onClick={() => void exportReady(rows, row => reproduceApprovedRoleOutput(method, row, read), EDITED_PHOTOS_FOLDER)}>
-        <FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{COPY.exportReady}</button></div> : null}
+        <Download {...GLYPH} className={`${GLYPH.className} mr-1`} />{COPY.exportReady}</button></div> : null}
       {held.length ? <div className="grid gap-2">
         <h4 className="flex items-center gap-1 text-[12px] font-medium text-warn"><CirclePause data-glyph="held" {...GLYPH} /><Short full={COPY.held}>{SHORT.heldTitle} · {held.length}</Short></h4>
         <WindowedRoleList

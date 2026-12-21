@@ -40,6 +40,12 @@ describe('Export Photos dialog language', () => {
     expect(formats.map(card => card.textContent)).toEqual((['jpeg', 'png', 'webp'] as const)
       .map(format => COPY.formats[format] + EXPORT_LAYOUT_COPY.formatHints[format]));
     expect(formats.filter(card => card.getAttribute('aria-checked') === 'true')).toHaveLength(1);
+    // Label and hint only: a file, font or globe icon says nothing true about a format. The one icon a card may
+    // carry is the selection tick on the chosen card.
+    for (const card of formats) {
+      expect(card.querySelectorAll('svg')).toHaveLength(card.getAttribute('aria-checked') === 'true' ? 1 : 0);
+      expect(card.querySelector('svg')?.getAttribute('class') ?? 'lucide-check').toMatch(/lucide-check/);
+    }
   });
 
   it('moves the size helpers under Details and keeps the file-size help tied to its field', () => {
