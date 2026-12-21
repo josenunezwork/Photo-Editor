@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "accbadcadd68b769e92cdfc0c25b23b176fb816a",
-  "editorRevision": "accbadcadd68b769e92cdfc0c25b23b176fb816a",
+  "qualifiedBase": "0dc69ead8bf2d73c79ce416616184f9a094befc6",
+  "editorRevision": "0dc69ead8bf2d73c79ce416616184f9a094befc6",
   "files": [
     {
       "path": "index.html",
@@ -15716,8 +15716,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useInlineTextBox.ts",
-      "sha256": "eb0658255684812fd38ea738b974b17f0db78e0388842388ac19e230307c31da",
-      "bytes": 9333
+      "sha256": "e12352bcca2c27372fadd0713ca37155db8d60879c97a8372d4e31df1d9047b0",
+      "bytes": 9656
     },
     {
       "path": "src/ui/canvas/hooks/useLayerMergeActions.ts",
@@ -15846,8 +15846,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditor.tsx",
-      "sha256": "347a2ada87f6936cdec369dce063c7a7f70bb8ee555ba4733962a7efcefd253e",
-      "bytes": 30562
+      "sha256": "c0861f15d47b13093d00be2ad0f784adf0413413ed0ba29f33177b50205df4b8",
+      "bytes": 30985
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditorPlane.tsx",
@@ -16721,8 +16721,8 @@
     },
     {
       "path": "src/ui/dialogs/MaskCommandDialog.tsx",
-      "sha256": "fef3267fc3b1e6cfed47fb39040c27ebcbe076f28fad98e02b7e087e8ccd2d8f",
-      "bytes": 15612
+      "sha256": "72f0212c5fda3020bc3529c42124c56a7b3be0f7fe49488ee61bf74cdcece4da",
+      "bytes": 15859
     },
     {
       "path": "src/ui/dialogs/NewGroupDialog.tsx",
@@ -17066,13 +17066,13 @@
     },
     {
       "path": "src/ui/dialogs/maskCommandCopy.ts",
-      "sha256": "e3813eee9222d437fb525a52e97a30272e404e04bde966909ef480e6cc82ccf3",
-      "bytes": 946
+      "sha256": "769daad3df7fa0146b89354c02ad601c2533659b1858134fc55318056b136f57",
+      "bytes": 1041
     },
     {
       "path": "src/ui/dialogs/maskCommandStore.ts",
-      "sha256": "75ea4425575f36321151d181aa08f1b4af18ca148ad42dba6385a3de71cc9f05",
-      "bytes": 2103
+      "sha256": "fbeeaf08799bb2c2ad532f6694a421eeed6f621e68db3f711ff39b58df35f0c9",
+      "bytes": 2596
     },
     {
       "path": "src/ui/dialogs/menuBarDialogs.ts",
