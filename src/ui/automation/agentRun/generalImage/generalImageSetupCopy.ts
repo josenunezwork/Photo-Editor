@@ -11,9 +11,9 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   stepConnect: 'Connect the Engine',
   stepRequest: 'Your Request',
   stepShare: 'Sharing',
-  /** The one sentence before Start; every fact in it is stated in full under **What Is Shared**. */
+  /** The one sentence before Start; every fact in it is stated in full under **What leaves this device**. */
   sharingSummary: (recipient: string | null) => `Start sends your request and the photo’s name and size to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. The photo and previews of it stay on this computer unless you turn on a choice below.`,
-  whatIsShared: 'What Is Shared',
+  whatIsShared: 'What leaves this device',
   engineNotRunning: 'The engine is not running.',
   engineNotRunningDesktop: 'The image engine isn’t running.',
   engineStartDesktop: 'Restart GIMPshop to start it.',
@@ -37,7 +37,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   pairingMeaning: 'Printed by the engine when it starts. Connecting does not share images.',
   checkWorker: 'Connect',
   checkingWorker: 'Checking…',
-  workerReady: 'Engine connected.',
+  workerReady: 'Engine on.',
   workerUnavailable: 'The engine is not connected.',
   photoAndAssets: 'Photo and Assets',
   useCurrentPhoto: 'Use Current Photo',
@@ -82,10 +82,10 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   hideSetup: 'Hide Setup',
   summary: 'Request setup',
   noPhoto: 'No photo selected',
-  visualEvidenceOn: 'Sharing previews of your photo is on.',
-  visualEvidenceOff: 'Sharing previews of your photo is off.',
-  imageServicesOn: 'Optional image services are allowed.',
-  imageServicesOff: 'Optional image services are off.',
+  visualEvidenceOn: 'Previews shared',
+  visualEvidenceOff: 'Previews off',
+  imageServicesOn: 'Image service on',
+  imageServicesOff: 'Image service off',
   heldBeforePlanner: 'Paused before planning the next step.',
   heldBeforeCritic: 'Paused before the draft is checked.',
   heldBeforeImageEdit: 'Paused before the image service is called.',
@@ -102,13 +102,13 @@ export const GENERAL_IMAGE_ESTIMATE_COPY = Object.freeze({
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   progress: 'Request Progress',
   stage: Object.freeze({
-    preparing: 'Reading your photo',
+    preparing: 'Opening your photo',
     retiring: 'Closing the earlier request',
-    planning: 'Planning the steps',
+    planning: 'Working out the steps',
     findingArea: 'Finding area',
-    draftingLocally: 'Drafting on this device',
+    draftingLocally: 'Editing on this device',
     waitingForService: 'Waiting for the image service',
-    checking: 'Checking the draft against your request',
+    checking: 'Comparing it with your request',
     saving: 'Saving to your document',
     paused: 'Paused',
   } satisfies Record<GeneralImageLiveStage, string>),
@@ -122,7 +122,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   stepDone: (step: string, duration: string | null) => duration ? `${step}, done in ${duration}` : `${step}, done`,
   stepLive: (step: string) => `${step}, running now`,
   stepTodo: (step: string) => `${step}, still to come`,
-  repairRound: (round: number) => `round ${String(round)}`,
+  repairRound: (round: number) => `draft ${String(round)}`,
   pauseAfterDraft: 'Pause After This Draft',
   cancelPause: 'Cancel Pause',
   pausing: 'Pausing after this draft…',
@@ -130,7 +130,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   tryChecking: 'Checking',
   tryPassed: 'Passed',
   tryFlagged: 'Flagged',
-  tryDrafting: 'Drafting…',
+  tryDrafting: 'In progress',
   tryLabel: (number: number, state: string) => `Draft ${String(number)} · ${state}`,
   pendingRequest: 'Your request',
   /** Pinned on the photo over the area a repair round is fixing, so no hover is needed to see where it works. */
@@ -152,9 +152,9 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   modelCall: 'model call',
   experiment: 'experiment',
   inspection: 'inspection request',
-  attempts: (count: number) => `Local attempts (${count})`,
-  attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'attempt')} since the latest accepted verdict or the request’s start.` : ''}`,
-  attemptEntry: (sequence: number, kind: GeneralImageAttempt['kind'], outcome: GeneralImageAttempt['outcome']) => `Attempt ${sequence} · ${kind === 'image-edit' ? 'image service' : 'local edit'} · ${attemptOutcome[outcome]}`,
+  attempts: (count: number) => `Work log (${count})`,
+  attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'step')} recorded on this device.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'step')} since the latest accepted verdict or the request’s start.` : ''}`,
+  attemptEntry: (sequence: number, kind: GeneralImageAttempt['kind'], outcome: GeneralImageAttempt['outcome']) => `Step ${sequence} · ${kind === 'image-edit' ? 'image service' : 'local edit'} · ${attemptOutcome[outcome]}`,
   attemptDraft: (number: string | undefined) => number ? `Draft ${number}` : 'Draft produced',
   attemptRequirements: (requirementIds: readonly string[]) => `Attempted: ${requirementIds.join(', ') || 'none'}`,
   attemptReview: (review: string | null) => `Check: ${review ?? 'not reviewed'}`,
@@ -312,7 +312,7 @@ export function formatSeconds(value: number): string {
   const seconds = Math.max(0, Math.floor(value));
   const minutes = Math.floor(seconds / 60);
   const remainder = seconds % 60;
-  return minutes > 0 ? `${minutes}m ${remainder}s` : `${remainder}s`;
+  return `${String(minutes)}:${String(remainder).padStart(2, '0')}`;
 }
 
 function formatMoney(value: number): string {

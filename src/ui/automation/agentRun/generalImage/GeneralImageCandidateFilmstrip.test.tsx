@@ -121,6 +121,9 @@ describe('tries strip while a run is active', () => {
     expect(container.querySelector('[data-general-image-try="drafting"]')).toBeTruthy();
     expect(container.querySelector('[data-general-image-try-reason]')?.textContent).toBe('Area 2 shows a coloured edge');
     expect(screen.getByRole('group', { name: 'Drafts' })).toBeTruthy();
+    // The strip's visible noun, so Passed and Flagged say what they describe; the section's name already reads it aloud.
+    const noun = container.querySelector('[data-general-image-tries="true"]')!.firstElementChild!;
+    expect([noun.tagName, noun.textContent, noun.getAttribute('aria-hidden'), noun.className]).toEqual(['P', 'Drafts', 'true', 'text-[11px] leading-4 text-secondary']);
     fireEvent.click(screen.getByRole('button', { name: 'Draft 1 · Flagged' }));
     expect(onSelect).toHaveBeenCalledWith('candidate-1');
   });

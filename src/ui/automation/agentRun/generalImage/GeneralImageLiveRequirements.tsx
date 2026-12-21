@@ -85,7 +85,7 @@ export function GeneralImageLiveRequirements({ requirements, activeRequirementId
   const shown = rows.length > MAX_ROWS ? rows.filter(row => kept.has(row.id)) : rows;
   const hidden = rows.length - shown.length;
   return <section aria-labelledby={headingId} data-general-image-live-requirements="true" className="grid gap-1">
-    <h4 id={headingId} className="sr-only">{COPY.heading}</h4>
+    <h4 id={headingId} className="text-[11px] leading-4 text-secondary">{COPY.heading}</h4>
     <ul role="list" className="grid gap-1">
       {shown.map(row => <RequirementRow key={row.id} row={row} still={still || reduced} />)}
       {hidden > 0 ? <li data-general-image-requirement-more="true" className="pl-6 text-[12px] leading-4 text-muted">{COPY.more(hidden)}</li> : null}

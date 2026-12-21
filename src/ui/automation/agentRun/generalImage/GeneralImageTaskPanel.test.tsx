@@ -111,10 +111,11 @@ it('shows the clean-source advisory and calls the paid override only on an expli
   expect(task.keep).not.toHaveBeenCalled();
 });
 
-it('heads the engine view as Ask, with the mark and an Image engine subtitle', () => {
+it('heads the engine view as Image Engine, with the Ask mark and no subtitle', () => {
   render(<GeneralImageTaskPanel initialGoal="" onClose={vi.fn()} pairWorker={vi.fn(async () => null)} readAsset={vi.fn(async () => null)}
     captureCurrentPhoto={vi.fn(async () => null)} />);
-  const heading = screen.getByRole('heading', { name: `${COPY.title} ${COPY.subtitle}` });
+  const heading = screen.getByRole('heading', { name: 'Image Engine' });
+  expect(heading.textContent).toBe('Image Engine');
   expect(heading.querySelector('[data-ask-mark="true"]')).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.backToAsk }).textContent).toBe('Back to Ask');
 });
@@ -128,7 +129,7 @@ it('names the on-device upscaler in the panel heading as soon as Ask opens it', 
       onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => null)}
       captureCurrentPhoto={vi.fn(async () => null)} createLocalUpscaleController={() => controller()} />);
     expect(screen.getByRole('heading', { name: `${COPY.title} ${UPSCALE_COPY.start}` })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: `${COPY.title} ${COPY.subtitle}` })).toBeNull();
+    expect(screen.queryByRole('heading', { name: COPY.title })).toBeNull();
     expect(pairWorker).not.toHaveBeenCalled();
   } finally { act(() => useEditorStore.setState({ document: null })); }
 });
@@ -1971,6 +1972,8 @@ describe('GeneralImageTaskPanel', () => {
         open(vi.fn(async () => null));
         const more = document.querySelector<HTMLDetailsElement>('details[data-general-image-more-ways="true"]')!;
         expect(more.open).toBe(false);
+        expect(more.className).toBe('border-t border-border');
+        expect(more.querySelector('summary')!.className).toBe(document.querySelector('details[data-general-image-shared="true"] > summary')!.className);
         expect(more.contains(screen.getByRole('button', { name: METHODS_COPY.open }))).toBe(true);
       } finally { sessionStorage.removeItem('gimpshop.generalImage.detailsOpen'); }
     });
