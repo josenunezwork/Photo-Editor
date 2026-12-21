@@ -12,6 +12,12 @@ export interface GeneralImageLiveTurn {
  */
 export interface GeneralImageThreadSeat {
   readonly onLiveTurn: (turn: GeneralImageLiveTurn | null) => void;
+  /**
+   * Ask's box holds words. The turn's one Stop in Ask's column is the send button's seat, which turns back into Send
+   * while words wait (AskExperience's `composerStop`); for exactly that time the rail draws a quiet Stop instead, so
+   * the column never has zero Stops or two.
+   */
+  readonly composerHoldsWords?: boolean;
 }
 /** Set by Ask's host around the engine entry; absent everywhere else, where the panel is unchanged. */
 export const GeneralImageThreadContext = createContext<GeneralImageThreadSeat | null>(null);

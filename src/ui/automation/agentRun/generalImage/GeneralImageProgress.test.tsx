@@ -121,6 +121,28 @@ describe('GeneralImageProgress', () => {
     expect(progressClass(false)).toEqual(expect.arrayContaining(['sticky', 'top-0', '-mx-3', 'border-b', 'px-3', 'bg-panel']));
   });
 
+  it('in Ask\u2019s thread draws no Stop while the send seat is Stop, and one small Stop while Ask\u2019s box holds words', () => {
+    const onStop = vi.fn();
+    const rendered = render(<ProgressLine view={view()} worker={null} now={() => 31_000} onStop={onStop} inThread />);
+    expect(screen.queryByRole('button', { name: RESULT_COPY.stop })).toBeNull();
+    rendered.rerender(<ProgressLine view={view()} worker={null} now={() => 31_000} onStop={onStop} inThread composerHoldsWords />);
+    const stops = screen.getAllByRole('button', { name: RESULT_COPY.stop });
+    expect(stops).toHaveLength(1);
+    expect(stops[0]!.className.split(/\s+/)).toContain('text-[11px]');
+    // One press sends one stop; the control then says it is stopping and ignores later presses.
+    fireEvent.click(stops[0]!);
+    fireEvent.click(stops[0]!);
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(stops[0]!.getAttribute('aria-disabled')).toBe('true');
+    // Paused or ended, the rail draws no Stop even with words in the box.
+    rendered.rerender(<ProgressLine view={view({ phase: 'stopped', activeRequest: null })} worker={null} now={() => 31_000} onStop={onStop} inThread composerHoldsWords />);
+    expect(screen.queryByRole('button', { name: RESULT_COPY.stop })).toBeNull();
+    // The standalone panel keeps its full-size Stop whatever Ask's box holds.
+    cleanup();
+    render(<ProgressLine view={view()} worker={null} now={() => 31_000} onStop={vi.fn()} />);
+    expect(screen.getByRole('button', { name: RESULT_COPY.stop }).className.split(/\s+/)).not.toContain('text-[11px]');
+  });
+
   it('draws the rail as a connected timeline: spine fills to the live step, rings for todo, still under reduced motion', () => {
     resetGeneralImageStepTracks();
     vi.useFakeTimers();

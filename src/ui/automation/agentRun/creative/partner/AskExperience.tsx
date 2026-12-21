@@ -1450,7 +1450,8 @@ export function AskExperience(props: AskExperienceProps) {
     && view.publication !== 'committing' && view.publication !== 'uncertain' ? stageLine : null;
   const shownWorkingLine = useAskWorkingLine(workingLine);
   // The turn's one Stop is the send button's seat (live-line): an engine turn's own, an acknowledged request's, or the
-  // runtime's while a request runs or waits to run. Nothing else in the panel draws a Stop.
+  // runtime's while a request runs or waits to run. Nothing else in the panel draws a Stop, except while an engine turn's
+  // box holds words: the seat is Send then, and the thread's rail draws the turn's Stop (`composerHoldsWords`).
   // The seat turns into Stop only a moment after a send, so a double-click on Send never stops what it just sent
   // (Esc stops at once, as before).
   // In the engine's open turn, words in the box make the seat Send again (they join the engine's queue).

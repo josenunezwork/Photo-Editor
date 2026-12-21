@@ -611,7 +611,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [localUpscaleOpen, setLocalUpscaleOpen] = useState(false);
   // The engine's turn sits in Ask's thread; while its run is live it lends the box its queue and the send seat its Stop.
   const [engineLiveTurn, setEngineLiveTurn] = useState<GeneralImageLiveTurn | null>(null);
-  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn }), []);
+  // Same test as AskExperience's `composerStop` (`draft.text.trim()`), so the rail's Stop shows exactly while the send seat's does not.
+  const composerHoldsWords = draft.text.trim().length > 0;
+  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, composerHoldsWords }), [composerHoldsWords]);
   const askAreaEngineOverlayActive = useAskAreaEngineOverlayActive();
   useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);

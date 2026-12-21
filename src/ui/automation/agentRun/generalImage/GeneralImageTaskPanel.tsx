@@ -1883,11 +1883,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     },
     stop: () => { revisionHandoff?.session.stop(); state.controller?.stop(); },
   };
+  // Keyed on the stable callback, not the seat object, which changes whenever Ask's box gains or loses words.
+  const onLiveTurn = threadSeat?.onLiveTurn;
   useEffect(() => {
-    if (!threadSeat || !runLive) return undefined;
-    threadSeat.onLiveTurn({ queue: text => liveTurnRef.current?.queue(text) ?? false, stop: () => liveTurnRef.current?.stop() });
-    return () => threadSeat.onLiveTurn(null);
-  }, [threadSeat, runLive]);
+    if (!onLiveTurn || !runLive) return undefined;
+    onLiveTurn({ queue: text => liveTurnRef.current?.queue(text) ?? false, stop: () => liveTurnRef.current?.stop() });
+    return () => onLiveTurn(null);
+  }, [onLiveTurn, runLive]);
   const latestVerdict = view?.layerProgramVerdict ?? null;
   const tryStates = useMemo(() => generalImageTryStates(view, latestVerdict), [view, latestVerdict]);
   const repairDoubt = runLive && latestVerdict && (latestVerdict.state === 'look' || latestVerdict.state === 'partial')
@@ -2528,7 +2530,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 </> : null} /> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
-                onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} inThread={inThread} />
+                onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} inThread={inThread} composerHoldsWords={threadSeat?.composerHoldsWords ?? false} />
               {runLive ? <GeneralImageLiveRequirements requirements={view.requirements} activeRequirementIds={view.activeRequirementIds} /> : null}
               {runLive ? <GeneralImageTriesStrip candidates={view.candidates} states={tryStates}
                 drafting={generalImageRailStep(view) === 'painting'} selectedId={presentedSelected?.id ?? null}
