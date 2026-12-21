@@ -184,7 +184,7 @@ describe('PropertiesPanel coarse-pointer targets', () => {
     const source = readFileSync('src/ui/panels/PropertiesPanel.tsx', 'utf8');
     const groups = source.split('<ToggleGroup').slice(1);
 
-    expect(groups.length).toBe(2);
+    expect(groups.length).toBe(3);
     for (const group of groups) {
       expect(group.slice(0, group.indexOf('/>'))).toContain('coarse="floor"');
     }
