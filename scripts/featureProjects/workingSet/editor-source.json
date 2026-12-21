@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d3814b4d39d51fa9e1ff374df6e36a8e8a02d03a",
-  "editorRevision": "d3814b4d39d51fa9e1ff374df6e36a8e8a02d03a",
+  "qualifiedBase": "accbadcadd68b769e92cdfc0c25b23b176fb816a",
+  "editorRevision": "accbadcadd68b769e92cdfc0c25b23b176fb816a",
   "files": [
     {
       "path": "index.html",
@@ -3506,8 +3506,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentCommandParityDecisions.ts",
-      "sha256": "e3f32e91d690e9cdc6068293e045d85f43d62389a253ec5935a63cb3e511b1dc",
-      "bytes": 97768
+      "sha256": "f11dd7641084b1d8f32b61e806eacc39e5bfab0203cc9bd6329e5d7887de5f9e",
+      "bytes": 98135
     },
     {
       "path": "src/lib/automation/agent/agentDocumentGraph.ts",
@@ -7956,8 +7956,8 @@
     },
     {
       "path": "src/lib/automation/recipe/editorCommandCatalogPin.ts",
-      "sha256": "02ad94c04ab042d3a8dd522eb948a0c84c4319a27b0d36c2fd6cf5edfee22cc5",
-      "bytes": 80835
+      "sha256": "329fdf3df7ca24a8091af62a21f14092666b5c572f8916b125791eec740fad9b",
+      "bytes": 81173
     },
     {
       "path": "src/lib/automation/recipe/editorCommands.ts",
@@ -11301,8 +11301,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "0f4b2c4a0c6b049294e14ac79e1285d7cffbd39af921140da1037c4a869a4687",
-      "bytes": 38995
+      "sha256": "12a1d5de8c7db6f216a2777e17719a969f361355659cae25480d64331257705b",
+      "bytes": 39349
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -11420,6 +11420,11 @@
       "bytes": 4774
     },
     {
+      "path": "src/lib/shell/repeatLastFilter.ts",
+      "sha256": "9bfb1a0b867c4b90778ad47b27597920e16db51157d1211344aabb6e78c824f8",
+      "bytes": 6946
+    },
+    {
       "path": "src/lib/shell/rulers.ts",
       "sha256": "ea490478aa62164bb58d5a3f7783f0b5d344d75dd0959721b502df989ece5c4a",
       "bytes": 2509
@@ -11451,13 +11456,13 @@
     },
     {
       "path": "src/lib/shell/shortcutHelp.ts",
-      "sha256": "d4f204b37ac2d26cb3014e30657d632651bb929139469ebc7557d114cbe7df5e",
-      "bytes": 21622
+      "sha256": "2cc6b200bc8f7401a1026080b5f5e27b8d488d0d2dcde9b0983d6acd54239147",
+      "bytes": 21796
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
-      "sha256": "11a5da0089478bd844ddae29806a5090dd89e5786c93c9129b507b3dcb338e1a",
-      "bytes": 9018
+      "sha256": "56c178f159b0b75fe6c11feb85553e776daa35103508d3ad33e351302afdc51c",
+      "bytes": 9064
     },
     {
       "path": "src/lib/shell/statusBar.ts",
@@ -11466,8 +11471,8 @@
     },
     {
       "path": "src/lib/shell/toneAdjustmentEntry.ts",
-      "sha256": "09fec7dc83e27e2ca380b91dc7c3554c317aba6d0112f3c0429ede56c87bb1d1",
-      "bytes": 2431
+      "sha256": "5aa5099b13c6c672ee77c58c3a2014a86122f8e33957f1e9bf1846ebe2421f8a",
+      "bytes": 2631
     },
     {
       "path": "src/lib/shell/toolHints.ts",
@@ -17571,13 +17576,13 @@
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
-      "sha256": "4a885bc11c68d9207b7d3b98f41b0137225f71422c8ce218919eeca4a943e957",
-      "bytes": 295644
+      "sha256": "f312c8e8d727c7958e0ca99cc0b6ece11b7369506741b4d7abc5af22786d0528",
+      "bytes": 297197
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "c8900ba37d31559e211871d7fafa61ba09fcc8864099a5a44541799d4e6194ca",
-      "bytes": 276922
+      "sha256": "2f74bb1179711067640e0186ed9ee20a83b0bff576e5ec1f90728605ea04363b",
+      "bytes": 278395
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -17691,8 +17696,8 @@
     },
     {
       "path": "src/ui/layout/menuBar/useLayerDuplicateWorkflow.ts",
-      "sha256": "6e89321d7c235a83c6da0bea8339e82a5741e2a8ae08e4859a786e9eeb33e55e",
-      "bytes": 20372
+      "sha256": "edd0b5119973048cef18a6b46a49aea0ca4646b46b10e5f2eb0b8839b7f5018a",
+      "bytes": 20514
     },
     {
       "path": "src/ui/layout/menuBarCopy.ts",
@@ -21791,8 +21796,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "1f1386f953f02854c63fd3ec0f13a42682cb73e6420cdffb48cb6d99ae4e9453",
-      "bytes": 202548
+      "sha256": "f1d948a68cecf380cc4fad2894a0e787658c0e807e171a1d402e6d11020bf2f1",
+      "bytes": 202635
     }
   ]
 }
