@@ -616,3 +616,50 @@ describe('hub search popover closes on navigation', () => {
     expect(useLibraryStore.getState().hubProjectId).toBe('proj-alpha');
   });
 });
+
+describe('hub search notes-only projects and kind-only recents', () => {
+  function notesAndPhoto(): LibraryProject[] {
+    return [
+      { ...sunsets(1)[0]!, id: 'by-notes', name: 'Spring catalogue', notes: 'Reshoot the harbor lockers', updatedAt: 9_000 },
+      {
+        ...sunsets(1)[0]!,
+        id: 'holder',
+        name: 'Holder',
+        documents: [{ id: 'doc', title: 'Harbor', width: 1, height: 1, layerCount: 1, thumbnail: null, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-doc' }, addedAt: 0 }],
+      },
+    ];
+  }
+
+  it('lists notes-only projects last under their own heading and opens the photo match on Enter', () => {
+    useLibraryStore.setState({ hydrated: true, projects: notesAndPhoto(), hubSection: 'projects', hubProjectId: null });
+    const recentEntry: RecentFileEntry = { id: 'image:harbor.png', name: 'harbor.png', kind: 'image', timestamp: 1 };
+    render(<TooltipProvider><ProjectHub {...props()} recentPreview={[recentEntry]} /></TooltipProvider>);
+    const search = typeQuery('harbor');
+
+    expect(screen.queryByRole('group', { name: PROJECT_HUB_SEARCH_COPY.projectsGroup })).toBeNull();
+    const groups = [...screen.getByRole('listbox').querySelectorAll('[role="group"]')].map((group) => group.getAttribute('aria-label'));
+    expect(groups).toEqual([PROJECT_HUB_SEARCH_COPY.documentsGroup, PROJECT_HUB_SEARCH_COPY.recentsGroup, 'In project notes']);
+    const options = screen.getAllByRole('option');
+    expect(options.map((option) => option.id)).toEqual(options.map((_, index) => `${options[0]!.id.replace(/-0$/, '')}-${index.toString()}`));
+    expect(options[2]!.textContent).toContain('Spring catalogue');
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(search.getAttribute('aria-activedescendant')).toBe(options[2]!.id);
+    fireEvent.keyDown(search, { key: 'ArrowUp' });
+    fireEvent.keyDown(search, { key: 'ArrowUp' });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(useLibraryStore.getState().hubProjectId).toBe('holder');
+  });
+
+  it('bolds the kind word on a recent listed for its kind alone, and lists none on a prefix', () => {
+    useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'projects', hubProjectId: null });
+    const recentEntry: RecentFileEntry = { id: 'export:final.webp', name: 'final.webp', kind: 'export', timestamp: 1 };
+    render(<TooltipProvider><ProjectHub {...props()} recentPreview={[recentEntry]} /></TooltipProvider>);
+    typeQuery('exp');
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    typeQuery('export');
+    const [option] = screen.getAllByRole('option');
+    expect(option!.textContent).toContain('recent export');
+    expect([...option!.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['export']);
+  });
+});

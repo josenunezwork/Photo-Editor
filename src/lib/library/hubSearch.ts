@@ -30,6 +30,8 @@ export interface HubSearchProjectResult extends HubSearchResultBase {
   /** Owning project id — the detail or Archive jump target. */
   projectId: string;
   archived?: true;
+  /** Found through its notes alone; the hub lists these last, under their own heading, not with name hits. */
+  notesOnly?: true;
 }
 
 export interface HubSearchDocumentResult extends HubSearchResultBase {
@@ -47,6 +49,8 @@ export interface HubSearchRecentResult extends HubSearchResultBase {
   recentEntry: RecentFileEntry;
   /** Recent file kind, rendered as context for same-name entries. */
   recentKind: RecentFileEntry['kind'];
+  /** Listed only because the query is its whole kind word ("export"), so the kind word is the highlight. */
+  kindOnly?: true;
 }
 
 export type HubSearchResult = HubSearchProjectResult | HubSearchDocumentResult | HubSearchRecentResult;
@@ -221,6 +225,7 @@ function scoreLibrary(
             snippet,
             snippetRanges,
             score: TIER_PROJECT_NOTES + notesMatch.score,
+            notesOnly: true,
             ...(archived ? { archived: true as const } : {}),
           },
           updatedAt: project.updatedAt,
@@ -281,7 +286,9 @@ function scoreLibrary(
   // a Library document with the same name have different opening destinations.
   for (const entry of recentEntries) {
     const nameMatch = fuzzyMatch(trimmed, entry.name);
-    const kindMatch = entry.kind.toLowerCase().startsWith(trimmed.toLowerCase())
+    // The kind word is hidden from the row's title, so only the whole word counts:
+    // a prefix ("e", "exp") listed every recent export with nothing highlighted.
+    const kindMatch = entry.kind.toLowerCase() === trimmed.toLowerCase()
       ? fuzzyMatch(trimmed, entry.kind)
       : null;
     const match = nameMatch && kindMatch
@@ -297,6 +304,7 @@ function scoreLibrary(
           recentEntry: entry,
           recentKind: entry.kind,
           score: TIER_RECENT + match.score,
+          ...(nameMatch ? {} : { kindOnly: true as const }),
         },
         updatedAt: entry.timestamp,
         index: index++,
