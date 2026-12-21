@@ -404,7 +404,7 @@ describe('the mark on each reply', () => {
     expect(rows.map(row => row.dataset.askStep)).toEqual(['kept', 'draft', 'not-kept', 'earlier', 'no-change']);
     expect(rows.map(row => row.querySelector('[data-ask-turn-glyph]')!.getAttribute('data-ask-turn-glyph'))).toEqual(['kept', 'draft', 'discarded', 'said', 'said']);
     expect(rows.map(row => row.querySelector('[data-ask-step-primary]')!.textContent)).toEqual(['Warmer, +38 %', 'Blurred, 7.2 px', 'Crop it', 'From last week', 'Make it nicer']);
-    expect(rows.map(row => row.querySelector('[data-ask-step-state]')?.textContent ?? '')).toEqual(['Kept', 'Draft', 'Not kept', '', 'No change']);
+    expect(rows.map(row => row.querySelector('[data-ask-step-state]')?.textContent ?? '')).toEqual(['Kept', 'Draft', 'Discarded', '', 'No change']);
     expect(screen.getByText('Warmer, +38 %').className).toContain('text-primary');
     expect(screen.getByText('Crop it').className).toContain('text-muted');
     expect(screen.getByRole('heading', { name: ASK_STEP_COPY.heading })).toBeTruthy();

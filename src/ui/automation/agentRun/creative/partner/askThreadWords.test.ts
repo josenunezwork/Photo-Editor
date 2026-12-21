@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_AREA_COPY } from './area/askAreaCopy';
 import { ASK_THREAD_COPY } from './askCopy';
+import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { askHeldPhotoAnswer } from './askStartingPointsCopy';
+import { ASK_STEP_COPY } from './askStepCopy';
 
 // Ask's thread names only controls that are on screen: there is no Point button, so no line tells the person to use one.
 describe('Ask thread words name real controls', () => {
@@ -13,5 +15,14 @@ describe('Ask thread words name real controls', () => {
     expect(askHeldPhotoAnswer('multiple-products').line).toBe('Click the one product to keep on the photo.');
     expect(ASK_THREAD_COPY.pointCannot).toBe('I can’t tell which part you mean yet. Click it on the photo, or start from one of these.');
     expect(ASK_THREAD_COPY.point).toBe('Click It on the Photo');
+  });
+});
+
+// The thread and the pill on the photo name a discarded draft the same way, after the button that was pressed.
+describe('Ask thread says Discarded, as the pill does', () => {
+  it('names one discarded step and a fold of them', () => {
+    expect(ASK_STEP_COPY.state['not-kept']).toBe(ASK_KEPT_PILL_COPY.discarded);
+    expect(ASK_STEP_COPY.foldNotKept(2)).toBe('2 drafts discarded');
+    expect(ASK_STEP_COPY.foldNotKept(1)).toBe('1 draft discarded');
   });
 });
