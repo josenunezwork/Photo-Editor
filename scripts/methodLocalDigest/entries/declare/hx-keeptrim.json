@@ -1,0 +1,6 @@
+{
+  "lane": "hx-keeptrim",
+  "files": ["src/lib/automation/project/jobs/database.ts"],
+  "kind": "equivalent",
+  "reason": "Import moves only: the library reads import the same three functions through a re-export leaf, and the memory and mask store sweep moved from AutomationJobsDatabase.garbageCollect to its only production caller, the coordinator, just before garbageCollect. No pixel, Look or method code changes, so no saved Look can change."
+}
