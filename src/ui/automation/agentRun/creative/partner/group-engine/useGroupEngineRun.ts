@@ -54,6 +54,13 @@ export interface GroupEngineRun {
   /** The card's picture of the first result loaded on screen. Call only from that image's load handler. */
   readonly firstShown: (url: string) => void;
   readonly stopHere: (cause: 'person' | 'not-right') => void;
+  /**
+   * The stopped card's "Send the Other N": back to the offer for the photos never sent, a new approval with the cost and
+   * recipients shown again. It sends nothing; only the offer's own Approve can, through `approve`. Undefined unless the
+   * run stopped with photos never sent and the set has nothing out or held, so the stopped run's `spent` row is
+   * written before its approval is dropped.
+   */
+  readonly offerAgain: (() => void) | undefined;
   /** Leaves the photos queued and unsent; the card closes. Acts before approval and after the run ended. */
   readonly notNow: () => void;
   /** Opens the first member's result at 100%. */
@@ -84,10 +91,13 @@ interface Box {
   readonly dispatched: ReadonlySet<string>;
   /** The set's assignment spend when the person approved, so the group's own cost is told apart from earlier runs'. */
   readonly spendBase: SpendSnapshot | null;
+  /** Set by `offerAgain`: the offer names only these photos (the ones a stopped run never sent); null is the whole plan. */
+  readonly only: ReadonlySet<string> | null;
 }
 
 type BoxEvent =
   | { readonly type: 'reset'; readonly plan: AskProjectRepeatPlan | null }
+  | { readonly type: 'offer-again'; readonly only: ReadonlySet<string> }
   | { readonly type: 'run'; readonly event: GroupRunEvent }
   | { readonly type: 'refused'; readonly refusal: GroupApprovalRefusal }
   | { readonly type: 'shown'; readonly url: string }
@@ -95,14 +105,17 @@ type BoxEvent =
   | { readonly type: 'spend-base'; readonly spend: SpendSnapshot | null }
   | { readonly type: 'close' };
 
-function startBox(plan: AskProjectRepeatPlan | null): Box {
-  return { plan, run: GROUP_RUN_START, refusal: null, closed: false, shownUrl: null, dispatched: new Set(), spendBase: null };
+function startBox(plan: AskProjectRepeatPlan | null, only: ReadonlySet<string> | null = null): Box {
+  return { plan, run: GROUP_RUN_START, refusal: null, closed: false, shownUrl: null, dispatched: new Set(), spendBase: null, only };
 }
 
 function boxReducer(box: Box, event: BoxEvent): Box {
   switch (event.type) {
     case 'reset':
       return startBox(event.plan);
+    case 'offer-again':
+      // A fresh offer: the stopped run's approval is dropped with it, so nothing can be sent under it again.
+      return box.run.phase === 'stopped' ? startBox(box.plan, event.only) : box;
     case 'run': {
       const run = groupRunReducer(box.run, event.event);
       return run === box.run ? box : { ...box, run, refusal: event.event.type === 'approved' ? null : box.refusal };
@@ -148,8 +161,9 @@ function offeredMembers(
   plan: AskProjectRepeatPlan,
   tiles: readonly AskSetTileView[],
   headKeyOf: (refId: string) => string | null,
+  only: ReadonlySet<string> | null = null,
 ): readonly { readonly tile: AskSetTileView; readonly refId: string; readonly headKey: string }[] {
-  const wanted = new Set(plan.refIds);
+  const wanted = new Set(only === null ? plan.refIds : plan.refIds.filter(refId => only.has(refId)));
   const seen = new Set<string>();
   const members: { tile: AskSetTileView; refId: string; headKey: string }[] = [];
   for (const tile of tiles) {
@@ -271,8 +285,8 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const governing = plan?.needsConsent === true;
   const [tick, setTick] = useState(0);
 
-  const latest = useRef({ input, run, tick, shownUrl: box.shownUrl });
-  useLayoutEffect(() => { latest.current = { input, run, tick, shownUrl: box.shownUrl }; });
+  const latest = useRef({ input, run, tick, shownUrl: box.shownUrl, only: box.only, dispatched: box.dispatched });
+  useLayoutEffect(() => { latest.current = { input, run, tick, shownUrl: box.shownUrl, only: box.only, dispatched: box.dispatched }; });
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -290,10 +304,10 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     mounted.current && latest.current.input.plan === asked && latest.current.run.phase === 'offered', []);
 
   const approve = useCallback((drawn?: readonly string[]) => {
-    const { input: now, run: current } = latest.current;
+    const { input: now, run: current, only } = latest.current;
     const asked = now.plan;
     if (asked?.needsConsent !== true || current.phase !== 'offered' || busy.current) return;
-    const members = offeredMembers(asked, now.set.view.tiles, now.headKeyOf);
+    const members = offeredMembers(asked, now.set.view.tiles, now.headKeyOf, only);
     if (drawn && (drawn.length !== members.length || members.some((member, index) => member.refId !== drawn[index]))) return;
     const facts = groupEngineFacts({ plan: asked, members, engineCost: now.engineCost });
     if (!facts) {
@@ -346,6 +360,20 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
 
   const stopHere = useCallback((cause: 'person' | 'not-right') => {
     dispatch({ type: 'run', event: { type: 'stop', cause } });
+  }, []);
+
+  const offerAgain = useCallback(() => {
+    const { input: now, run: current, dispatched: sent } = latest.current;
+    const approval = current.approval;
+    const asked = now.plan;
+    if (asked?.needsConsent !== true || current.phase !== 'stopped' || !approval || busy.current) return;
+    if (now.set.view.engineRunning === true || (now.set.view.engineSpend?.heldMicros ?? 0) > 0) return;
+    // The photos the card counts as not sent: never dispatched by the set. A photo stopped while with the image engine,
+    // or one that came back, is not offered again; `offeredMembers` also drops any no longer queued as it was.
+    const projectId = approval.facts.projectId;
+    const unsent = new Set(current.order.filter(refId => !sent.has(refId) && !dispatchedTile(tileOf(now.set.view.tiles, projectId, refId))));
+    if (offeredMembers(asked, now.set.view.tiles, now.headKeyOf, unsent).length === 0) return;
+    dispatch({ type: 'offer-again', only: unsent });
   }, []);
 
   const notNow = useCallback(() => {
@@ -503,7 +531,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const cardProject = approval?.facts.projectId ?? plan?.projectId ?? '';
   const members: readonly GroupEngineMemberView[] = !governing || !plan ? []
     : approval ? approval.facts.members.map(member => memberView(tiles, cardProject, member.refId))
-      : offeredMembers(plan, tiles, headKeyOf).map(member => memberView(tiles, cardProject, member.refId));
+      : offeredMembers(plan, tiles, headKeyOf, box.only).map(member => memberView(tiles, cardProject, member.refId));
   const outcomes = [...run.outcomes.values()];
   const isDispatched = (refId: string) => dispatched.has(refId)
     || ((run.inFlight.includes(refId) || run.outcomes.has(refId)) && dispatchedTile(tileOf(tiles, cardProject, refId)));
@@ -632,6 +660,8 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     release,
     firstShown,
     stopHere,
+    offerAgain: run.phase === 'stopped' && stoppedPartition.notSentCount > 0 && !engineRunning && (engineSpend?.heldMicros ?? 0) === 0
+      ? offerAgain : undefined,
     notNow,
     openFirst,
   };

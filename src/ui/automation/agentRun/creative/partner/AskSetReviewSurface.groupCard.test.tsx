@@ -291,8 +291,8 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
   expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 1 stopped · 2 not sent');
   expect(shortStatus(container)).toBe('3 need you · 2 ready');
   expect(container.querySelector('[data-ask-set-note="3"]')?.textContent).toBe(COPY.noteStoppedWithEngine);
-  expect(container.querySelector('[data-ask-set-note="4"]')?.textContent).toBe(COPY.noteNotSentYet);
-  expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteNotSentYet);
+  expect(container.querySelector('[data-ask-set-note="4"]')?.textContent).toBe(COPY.noteGroupNotSent);
+  expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteGroupNotSent);
 
   // Skipping one not-sent tile decrements "not sent" and increments "skipped".
   const afterSkip = stoppedTiles.map(item => (item.id === 'tile-5' ? { ...item, skipped: true, note: COPY.noteSkippedManual } : item));

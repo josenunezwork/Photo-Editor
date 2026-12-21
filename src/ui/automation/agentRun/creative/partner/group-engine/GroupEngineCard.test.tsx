@@ -715,6 +715,30 @@ describe('GroupEngineCard: marks and motion around the words', () => {
   });
 });
 
+describe('GroupEngineCard: a stopped group offers the unsent photos again', () => {
+  it('draws one filled "Send the Other N" that only calls onOfferAgain, with Open the First beside it', () => {
+    const onOfferAgain = vi.fn();
+    const { handlers } = mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 3, stoppedWithEngine: 1, notSent: 4 }), { onOfferAgain });
+    const send = screen.getByRole('button', { name: 'Send the Other 4' });
+    expect(primaries()).toEqual([send]);
+    expect(send.hasAttribute('data-group-engine-hold')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Open the First' }).hasAttribute('data-group-engine-hold')).toBe(true);
+    fireEvent.click(send);
+    expect(onOfferAgain).toHaveBeenCalledTimes(1);
+    expect(handlers.onApprove).not.toHaveBeenCalled();
+    expect(handlers.onRelease).not.toHaveBeenCalled();
+  });
+
+  it('offers no send when nothing is unsent or the run cannot offer again yet', () => {
+    mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 2, stoppedWithEngine: 1, notSent: 0 }), { onOfferAgain: vi.fn() });
+    expect(screen.queryByRole('button', { name: /^Send the Other/ })).toBeNull();
+    cleanup();
+    mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 2, notSent: 3 }));
+    expect(screen.queryByRole('button', { name: /^Send the Other/ })).toBeNull();
+    expect(primaries().map(button => button.textContent)).toEqual(['Open the First']);
+  });
+});
+
 describe('GroupEngineCard: the keyboard keeps its place', () => {
   const first = members(12)[0]!;
   const sending = makeView({ phase: 'first-sending', notSent: 11 });
