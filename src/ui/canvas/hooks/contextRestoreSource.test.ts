@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { initializeCanvas, writePsdUint8Array } from 'ag-psd';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 
 import {
   clearContextReopenSources,
@@ -9,11 +10,21 @@ import {
   contextReopenSourceFor,
   forgetContextReopenSources,
   installPreparedReopen,
+  prepareContextReopen,
   pruneContextReopenSources,
   recordContextReopenSource,
+  releasePreparedContextReopen,
   type ContextReopenGpu,
   type PreparedContextReopen,
+  type PreparedReopenLayer,
 } from './contextRestoreSource';
+
+beforeAll(() => {
+  initializeCanvas(
+    () => { throw new Error('Unexpected canvas request in raw-image-data PSD test.'); },
+    (width, height) => ({ colorSpace: 'srgb', data: new Uint8ClampedArray(width * height * 4), height, width } as ImageData),
+  );
+});
 
 afterEach(() => clearContextReopenSources());
 
@@ -29,9 +40,11 @@ function fakeGpu() {
       createLayerSourceTexture: (layer: { id: string }) => { calls.push(`source:${layer.id}`); },
       createLayerTexture: (id: string, w: number, h: number) => { calls.push(`texture:${id}:${w}x${h}`); },
       uploadMaskData: (id: string) => { calls.push(`mask:${id}`); },
+      uploadMaskDataTopDown: (id: string, w: number, h: number) => { calls.push(`mask:${id}:${w}x${h}`); },
     } as never,
     uploadImageToLayer: (id) => { calls.push(`upload:${id}`); },
     clearLayer: (id, color) => { calls.push(`clear:${id}:${color.join(',')}`); },
+    uploadPixelsToLayer: (id, w, h) => { calls.push(`pixels:${id}:${w}x${h}`); },
   };
   return { gpu, calls };
 }
@@ -106,3 +119,124 @@ describe('sample re-open', () => {
     expect(uploaded.every((entry) => live.document.layers.some((layer) => entry.endsWith(layer.id)))).toBe(true);
   });
 });
+
+/** The tab's document after an open: the same layers with fresh runtime ids, as `remapImportedProjectIds` leaves them. */
+function remapped(layers: readonly Layer[]) {
+  const live = layers.map((layer) => ({ ...layer, id: `live-${layer.id}` }));
+  return createDocument({ name: 'Layered', width: 4, height: 3, layers: live, activeLayerId: live[0]!.id });
+}
+
+function fakeBitmap(width: number, height: number, closed: string[], name: string): ImageBitmap {
+  return { width, height, close: () => { closed.push(name); } } as unknown as ImageBitmap;
+}
+
+describe('layered file re-open', () => {
+  function layeredDecode(closed: string[]) {
+    const base = createRasterLayer({ name: 'Base', width: 4, height: 3 });
+    const masked = { ...createRasterLayer({ name: 'Masked', width: 4, height: 3 }), hasMask: true };
+    const empty = createRasterLayer({ name: 'Empty', width: 4, height: 3 });
+    const group = createGroupLayer({ name: 'Group', width: 4, height: 3 });
+    const layers: PreparedReopenLayer[] = [
+      { model: base, pixels: { kind: 'bitmap', bitmap: fakeBitmap(4, 3, closed, 'base') }, mask: null },
+      { model: masked, pixels: { kind: 'rgba', width: 4, height: 3, data: new Uint8Array(48) }, mask: { width: 4, height: 3, data: new Float32Array(12) } },
+      { model: empty, pixels: { kind: 'clear' }, mask: null },
+      { model: group, pixels: null, mask: null },
+    ];
+    return { models: [base, masked, empty, group], layers };
+  }
+
+  it('uploads every layer and mask under the live (remapped) layer ids, by position', () => {
+    const closed: string[] = [];
+    const { models, layers } = layeredDecode(closed);
+    const document = remapped(models);
+    const { gpu, calls } = fakeGpu();
+    installPreparedReopen({ kind: 'layers', layers, close: () => {} }, document, gpu);
+    const [base, masked, empty] = document.layers.map((layer) => layer.id);
+    expect(calls).toEqual([
+      `source:${base}`, `upload:${base}`,
+      `pixels:${masked}:4x3`, `mask:${masked}:4x3`,
+      `source:${empty}`, `clear:${empty}:0,0,0,0`,
+    ]);
+    expect(calls.some((call) => models.some((model) => call.endsWith(`:${model.id}`) || call.includes(`:${model.id}:`)))).toBe(false);
+  });
+
+  it('refuses before any upload when the file no longer matches the open document', () => {
+    const closed: string[] = [];
+    const { models, layers } = layeredDecode(closed);
+    const { gpu, calls } = fakeGpu();
+    const prepared: PreparedContextReopen = { kind: 'layers', layers, close: () => {} };
+    expect(() => installPreparedReopen(prepared, remapped(models.slice(0, 3)), gpu)).toThrow();
+    expect(() => installPreparedReopen(prepared, remapped([models[0]!, { ...models[1]!, hasMask: false }, models[2]!, models[3]!]), gpu)).toThrow();
+    expect(() => installPreparedReopen(prepared, remapped([models[0]!, models[1]!, models[2]!, createRasterLayer({ name: 'Swap', width: 4, height: 3 })]), gpu)).toThrow();
+    expect(() => installPreparedReopen(prepared, remapped([createRasterLayer({ name: 'Big', width: 5, height: 3 }), ...models.slice(1)]), gpu)).toThrow();
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses, before any upload, a raster without pixels, a masked layer without its mask, or a mask without a layer texture', () => {
+    const base = createRasterLayer({ name: 'Base', width: 4, height: 3 });
+    const masked = { ...createRasterLayer({ name: 'Masked', width: 4, height: 3 }), hasMask: true };
+    const maskedGroup = { ...createGroupLayer({ name: 'Group', width: 4, height: 3 }), hasMask: true };
+    const validBase: PreparedReopenLayer = { model: base, pixels: { kind: 'rgba', width: 4, height: 3, data: new Uint8Array(48) }, mask: null };
+    const mask = { width: 4, height: 3, data: new Float32Array(12) };
+    const cases: PreparedReopenLayer[][] = [
+      [{ model: base, pixels: null, mask: null }],
+      [{ model: masked, pixels: { kind: 'rgba', width: 4, height: 3, data: new Uint8Array(48) }, mask: null }],
+      [validBase, { model: maskedGroup, pixels: null, mask }],
+    ];
+    for (const layers of cases) {
+      const { gpu, calls } = fakeGpu();
+      expect(() => installPreparedReopen({ kind: 'layers', layers, close: () => {} }, remapped(layers.map((layer) => layer.model)), gpu)).toThrow();
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it('closes every decoded bitmap on release', () => {
+    const closed: string[] = [];
+    const { layers } = layeredDecode(closed);
+    const prepared: PreparedContextReopen = { kind: 'layers', layers, close: () => layers.forEach((layer) => { if (layer.pixels?.kind === 'bitmap') layer.pixels.bitmap.close(); }) };
+    releasePreparedContextReopen(prepared);
+    expect(closed).toEqual(['base']);
+  });
+
+  it('re-reads a PSD from its recorded file and uploads its layers under the live ids', async () => {
+    const pixels = (seed: number) => {
+      const data = new Uint8ClampedArray(4 * 3 * 4);
+      for (let index = 0; index < data.length; index += 1) data[index] = (seed + index) % 256;
+      for (let index = 3; index < data.length; index += 4) data[index] = 255;
+      return { colorSpace: 'srgb', data, width: 4, height: 3 } as ImageData;
+    };
+    const bytes = writePsdUint8Array({
+      width: 4,
+      height: 3,
+      imageData: pixels(0),
+      children: [
+        { name: 'One', left: 0, top: 0, imageData: pixels(10) },
+        { name: 'Two', left: 0, top: 0, imageData: pixels(90) },
+      ],
+    }, { noBackground: true });
+    const file = new File([bytes.slice().buffer as ArrayBuffer], 'layers.psd');
+    const prepared = await prepareContextReopen({ kind: 'photoshop', file, layeredTiff: false }, { maxTextureSize: 4096 });
+    expect(prepared.kind).toBe('layers');
+    if (prepared.kind !== 'layers') return;
+    const document = remapped(prepared.layers.map((layer) => layer.model));
+    const { gpu, calls } = fakeGpu();
+    installPreparedReopen(prepared, document, gpu);
+    const rasterIds = document.layers.filter((layer) => layer.type === 'raster').map((layer) => layer.id);
+    expect(rasterIds.length).toBeGreaterThanOrEqual(2);
+    expect(calls.filter((call) => call.startsWith('pixels:'))).toEqual(rasterIds.map((id) => `pixels:${id}:${layerSize(document, id)}`));
+    releasePreparedContextReopen(prepared);
+  });
+  it('refuses a PSD whose layers exceed the restored renderer texture limit', async () => {
+    const data = new Uint8ClampedArray(4 * 3 * 4).fill(255);
+    const image = { colorSpace: 'srgb', data, width: 4, height: 3 } as ImageData;
+    const bytes = writePsdUint8Array({ width: 4, height: 3, imageData: image, children: [{ name: 'One', left: 0, top: 0, imageData: image }] }, { noBackground: true });
+    const file = new File([bytes.slice().buffer as ArrayBuffer], 'layers.psd');
+    await expect(prepareContextReopen({ kind: 'photoshop', file, layeredTiff: false }, { maxTextureSize: 2 })).rejects.toThrow();
+    await expect(prepareContextReopen({ kind: 'photoshop', file, layeredTiff: false }, { maxTextureSize: 4 })).resolves.toMatchObject({ kind: 'layers' });
+  });
+});
+
+function layerSize(document: ReturnType<typeof remapped>, id: string): string {
+  const size = layerSourceSize(document.layers.find((entry) => entry.id === id)!);
+  return `${size.w}x${size.h}`;
+}

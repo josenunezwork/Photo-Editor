@@ -105,7 +105,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, recentAccessFallbackMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -1037,6 +1037,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             startContext: runtimeOptions.startContext ?? null,
             transitionToken: runtimeOptions.transitionToken,
             initialSavedSelections: project.savedSelections,
+            reopenSource: { kind: 'project', file },
           },
         );
         setViewport(project.viewport);
@@ -1133,7 +1134,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
         }
 
-        setLoadedDocument(runtimeProject.document, { dirty: false, savedProjectName: null, transitionToken });
+        setLoadedDocument(runtimeProject.document, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'openraster', file } });
         const warningSummary = openRasterWarningSummary(project.warnings);
         deferOpenPublication(options, () => {
           if (options.recordRecent !== false) {
@@ -1253,7 +1254,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
         }
 
-        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
+        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'photoshop', file, layeredTiff: Boolean(layeredTiff) } });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
           compositor.disposeLayerResource(resourceId);
@@ -3778,7 +3779,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           return createOpenFileResult(opened === true);
         }
         if (options.onOpenFailure) options.onOpenFailure(new UnsupportedOpenFile(file.name));
-        else showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+        else showToast(unsupportedOpenFileMessage(file), 'error');
         return createOpenFileResult(false);
       } catch (error) {
         if (options.onOpenFailure) options.onOpenFailure(error);
@@ -4148,7 +4149,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       } else if ((files.length > 0 || folderCount > 0) && (unsupported.length > 0 || skippedDirectoriesAtMaxDepth === 0)) {
         // A folder whose photos all sat too deep already has its depth notice.
         showToast(
-          UNSUPPORTED_OPEN_FILE_MESSAGE,
+          files.length === 1 && folderCount === 0 ? unsupportedOpenFileMessage(files[0]!) : UNSUPPORTED_OPEN_FILE_MESSAGE,
           'error',
         );
       }
@@ -4745,7 +4746,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const openable = files.filter(isOpenableFile);
     const [first] = openable;
     if (!first) {
-      if (files.length > 0) showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+      if (files.length > 0) showToast(files.length === 1 ? unsupportedOpenFileMessage(files[0]!) : UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
       return;
     }
 
