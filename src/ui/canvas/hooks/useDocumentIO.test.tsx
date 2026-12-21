@@ -2720,6 +2720,30 @@ describe('hub drop of several photos', () => {
     expect(showToast.mock.calls).toEqual([[folderScanDepthNotice(1, 6), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY]]);
   });
 
+  describe('placing several picked files', () => {
+    const pngs = (...names: string[]) => names.map((name) => new File(['x'], name, { type: 'image/png' }));
+
+    it('opens them as tabs when no document is open to place into', async () => {
+      const { result, openImage, showToast } = renderDropHook();
+      expect(useEditorStore.getState().document).toBeNull();
+      await result.current.openPickedFiles(pngs('a.png', 'b.png'), 'place');
+      expect(openImage.mock.calls.map(([file, mode]) => [file.name, mode])).toEqual([['a.png', 'open'], ['b.png', 'open']]);
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('refuses the whole batch once while the document is still loading its full pixels', async () => {
+      const photo = createBlankDocument(8, 8, 'Upgrading');
+      useEditorStore.getState().setDocument(photo);
+      registerPendingFullResolutionUpgrade(photo.id, new Promise<void>(() => {}));
+      try {
+        const { result, openImage, showToast } = renderDropHook();
+        await result.current.openPickedFiles(pngs('a.png', 'b.png', 'c.png'), 'place');
+        expect(openImage).not.toHaveBeenCalled();
+        expect(showToast.mock.calls).toEqual([[FULL_RESOLUTION_COPY.pending, 'info']]);
+      } finally { forgetFullResolutionUpgrade(photo.id); }
+    });
+  });
+
   describe('a folder deeper than the tab scan reaches', () => {
     const nestedShoot = () => {
       const top = new File(['png'], 'top.png', { type: 'image/png' });
@@ -2760,6 +2784,17 @@ describe('hub drop of several photos', () => {
       expect(openImage).not.toHaveBeenCalled();
       expect(showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
       expect(showToast).not.toHaveBeenCalledWith('No supported images found in that folder.', 'info');
+    });
+
+    it('shows only the depth notice when every photo of a folder dropped on the editor sits too deep', async () => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Open work'));
+      useEditorStore.getState().setHubOpen(false);
+      const { result, openImage, showToast } = renderDropHook();
+      const deep = { kind: 'directory', name: 'deep', values: vi.fn() };
+      const root = { kind: 'directory', name: 'Client', async *values() { yield { kind: 'directory', name: 'shoot', async *values() { yield deep; } }; } };
+      await result.current.handleCanvasDrop([new File([], 'Client')], [Promise.resolve(root as unknown as FileSystemDirectoryHandle)]);
+      expect(openImage).not.toHaveBeenCalled();
+      expect(showToast.mock.calls).toEqual([[folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY]]);
     });
 
     it('says how many subfolders a folder dropped on the editor skipped', async () => {
@@ -2978,6 +3013,22 @@ describe('saving while a photo is still upgrading to full resolution', () => {
       load.mockRestore();
       forgetFullResolutionUpgrade(photo.id);
     }
+  });
+
+  it('lets a cancelled PSD export go at once instead of holding the export slot until the upgrade finishes', async () => {
+    const photo = createBlankDocument(4800, 3200, 'Cancelled');
+    useEditorStore.getState().setDocument(photo, { dirty: false });
+    const ports = lifecyclePorts(photo);
+    ports.compositorRef.current = { isContextLost: () => false, readLayerPixelsSrgb: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    pendingUpgrade(photo.id);
+    try {
+      const controller = new AbortController();
+      const first = result.current.exportPhotoshop(undefined, { signal: controller.signal });
+      controller.abort();
+      const outcome = await Promise.race([first, new Promise((done) => { setTimeout(() => done('still waiting'), 50); })]);
+      expect(outcome).toEqual({ status: 'discarded' });
+    } finally { forgetFullResolutionUpgrade(photo.id); }
   });
 
   it('refuses a Library snapshot after a failed upgrade without reading pixels', async () => {

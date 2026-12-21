@@ -3450,8 +3450,23 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     // open so its 2048 px preview is never written as the full-size layer.
     const upgrading = useEditorStore.getState().document;
     if (upgrading && fullResolutionBlockReason(upgrading.id) !== null) {
-      try { await awaitPendingFullResolutionUpgrade(upgrading.id); }
-      catch { throw new LayeredExportPreflightRefusal(FULL_RESOLUTION_COPY.failed, 'error'); }
+      // Cancelling stops the wait at once, so the export slot frees for another tab.
+      let stopWaiting = (): void => {};
+      const cancelled = new Promise<'cancelled'>((done) => {
+        stopWaiting = () => { done('cancelled'); };
+        if (signal?.aborted) stopWaiting();
+        else signal?.addEventListener('abort', stopWaiting, { once: true });
+      });
+      try {
+        const waited = await Promise.race([awaitPendingFullResolutionUpgrade(upgrading.id), cancelled]);
+        if (waited === 'cancelled' || signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
+      } catch (error) {
+        if (signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
+        if (error instanceof LayeredExportPreflightRefusal) throw error;
+        throw new LayeredExportPreflightRefusal(FULL_RESOLUTION_COPY.failed, 'error');
+      } finally {
+        signal?.removeEventListener('abort', stopWaiting);
+      }
       if (useEditorStore.getState().document !== upgrading) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.changed, 'error');
     }
     const compositor = compositorRef.current;
