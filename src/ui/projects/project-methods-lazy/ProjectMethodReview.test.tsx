@@ -676,7 +676,7 @@ it.each(['older receipts', 'resumed job'])('shows one retry action for a stale r
   const onRetryStaleLook = vi.fn();
   renderReview({ onRetryStaleLook });
   await screen.findByRole('region', { name: COPY.readySection(1) });
-  expect(screen.getAllByText(COPY.staleLook)).toHaveLength(1);
+  expect(screen.getAllByText(COPY.editorUpdatedLook)).toHaveLength(1);
   expect(screen.queryByText('Photo b')).toBeNull();
   expect(screen.queryByText('Photo c')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.retryStaleLook }));
@@ -698,7 +698,7 @@ it('shows the stale-run message when an interrupted run failed to resume under a
   ];
   renderReview();
   await screen.findByRole('region', { name: COPY.keptSection(1) });
-  expect(screen.getAllByText(COPY.staleRun)).toHaveLength(1);
+  expect(screen.getAllByText(COPY.editorUpdatedRun)).toHaveLength(1);
   expect(screen.queryByText('Photo b')).toBeNull();
   expect(screen.queryByText('Photo c')).toBeNull();
 });
@@ -1732,7 +1732,7 @@ it('blocks Keep and shows the stale-look message when a finished job was compute
   await capacityJob([0, 2], staleRuntimeVersion);
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   const footer1 = renderReview();
-  expect(await screen.findByText(COPY.staleLook)).toBeTruthy();
+  expect(await screen.findByText(COPY.editorUpdatedLook)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(footer1.queryByRole('button', { name: COPY.keepPassing(2) })).toBeNull();
   expect(keep).not.toHaveBeenCalled();

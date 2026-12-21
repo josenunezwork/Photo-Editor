@@ -31,6 +31,8 @@ function formatPercent(percent: number): string {
   return `${normalized.toFixed(1).replace(/\.0$/, '')}%`;
 }
 
+const EDITOR_UPDATED_LOOK = 'The editor was updated after this look was saved. Try it on samples again to keep using it.';
+
 export const PROJECT_METHODS_COPY = Object.freeze({
   title: 'Looks',
   description: 'Try a look on a few photos, then apply it to the rest. Nothing changes until you keep it.',
@@ -44,6 +46,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   /** Above the cards after such a refusal: why, and the button that runs the newest version of the look. */
   earlierLookBanner: 'Some drafts were made with an earlier version of the look, so they were not kept. Apply the updated look to make them again.',
   staleRun: STALE_PROJECT_RUN_MESSAGE,
+  /** Shown in place of `staleLook`/`staleRun`: those stay as stored run errors are matched against them, while these
+   * say the editor changed, not the person's own look (that case is `keptWithEarlierLookOne`). */
+  editorUpdatedLook: EDITOR_UPDATED_LOOK,
+  editorUpdatedRun: 'The editor was updated after this run. Apply the look again.',
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   retrySavedSettings: (name: string) => `Using the saved settings for “${name}”.`,
   retryUnavailable: 'This version of the look is no longer in Saved Looks.',
@@ -588,7 +594,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   editorConflictNext: 'Open the photo in the editor and choose Reload Latest or Save as New Version.',
   peerBusy: 'Being changed in another tab…',
   redoneCanKeep: 'This result is redone in the editor but not saved. Keep it here to save it, or undo it in the editor.',
-  keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'This photo changed since this result was made. Apply the look again to keep it.', 'stale-look': STALE_PROJECT_LOOK_MESSAGE, 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'not-kept': 'Keep could not finish on this device, so nothing changed. You can try again.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.', 'editor-busy': 'Nothing was changed. Try again when the editor is free.',
+  keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'This photo changed since this result was made. Apply the look again to keep it.', 'stale-look': EDITOR_UPDATED_LOOK, 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'not-kept': 'Keep could not finish on this device, so nothing changed. You can try again.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.', 'editor-busy': 'Nothing was changed. Try again when the editor is free.',
     'editor-conflict-local': projectPhotoConflictMessage('local'),
     'editor-conflict-peer': projectPhotoConflictMessage('peer'),
     'rekeep-fresh': 'Close this photo in the editor, then apply the look again.',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_SUBJECT_REASONS, projectMethodReasonText } from './projectMethodsCopy';
 import { PROJECT_METHOD_INSPECTOR_COPY } from './projectMethodInspectorCopy';
+import { isStaleProjectLookOrRunError } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 
 describe('PROJECT_METHODS_COPY percent formatting', () => {
   it('rounds floating-point noise and drops trailing .0 in fixSampleMargin', () => {
@@ -83,6 +84,18 @@ describe('projectMethodReasonText refusal sentences', () => {
 
 it('says Apply, not Use, when a draft made with an earlier look must be made again', () => {
   expect(COPY.keptWithEarlierLookOne).toBe('Made with an earlier version of the look. Apply the look again to keep it.');
+});
+
+it('says the editor was updated, not the look, for a stale look or run, while stored run errors keep their old wording', () => {
+  expect(COPY.editorUpdatedLook).toBe('The editor was updated after this look was saved. Try it on samples again to keep using it.');
+  expect(COPY.editorUpdatedRun).toBe('The editor was updated after this run. Apply the look again.');
+  expect(COPY.keepOutcome['stale-look']).toBe(COPY.editorUpdatedLook);
+  // Saved run errors hold the old sentences; they must still be recognised as stale.
+  expect(COPY.staleLook).toBe('This look was made with an earlier version of the editor. Try it on samples again to keep using it.');
+  expect(COPY.staleRun).toBe('This run was made with an earlier version of the editor. Run the look again.');
+  expect(isStaleProjectLookOrRunError(COPY.staleLook)).toBe(true);
+  expect(isStaleProjectLookOrRunError(COPY.staleRun)).toBe(true);
+  expect(isStaleProjectLookOrRunError(COPY.editorUpdatedLook)).toBe(false);
 });
 
 it('writes "version N" in lower case inside a sentence, and Rename\'s confirm says Rename', () => {
