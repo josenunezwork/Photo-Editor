@@ -4,7 +4,7 @@ import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { currentHistoryIndex, type Command, type HistoryState } from '@/state/history';
+import { currentHistoryIndex, historyJumpAwaitsLoad, type Command, type HistoryState } from '@/state/history';
 import {
   HISTORY_TIMELINE_RETURN_CONFIRMED,
   HISTORY_TIMELINE_RETURN_DRAFT_REFUSED,
@@ -245,6 +245,8 @@ export function useHistoryTimelineReturn(
     const after = useEditorStore.getState();
     if (ownerRef.current !== owner) return;
     if (!after.document || !presented(owner, after)) { retire(); return; }
+    // The step is loading from disk and the store will finish the jump: nothing was refused, so nothing is said.
+    if (admitted && !threw && historyJumpAwaitsLoad(after.history, index)) { retire(); return; }
     const intact = !owner.divergent && sameTimeline(before.history, after.history);
     const arrived = intact && currentHistoryIndex(after.history) === index
       && (command === null || commandAt(after.history, index) === command);

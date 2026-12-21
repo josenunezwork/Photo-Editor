@@ -4,6 +4,7 @@ import {
   batchExportBaseName,
   decollideExportStems,
   exportNameKey,
+  fitExportFileName,
   reserveExportFileName,
   sanitizeBatchExportStem,
   type BatchExportPlanEntry,
@@ -47,7 +48,7 @@ function escapeWindowsReservedStem(stem: string): string {
 export function batchExportSkuStem(raw: string): string {
   const cleaned = raw
     .trim()
-    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f\s]+/gu, '-')
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\s]+/gu, '-')
     .replace(/-+/gu, '-')
     .replace(/^[._-]+|[._-]+$/gu, '')
     .slice(0, 120);
@@ -63,7 +64,7 @@ function reserveUnderscoreSuffixedName(
   minimumSuffix = 2,
 ): string {
   if (allowPrimary) {
-    const primary = `${stem}${extension}`;
+    const primary = fitExportFileName(stem, '', extension);
     const key = exportNameKey(primary);
     if (!usedKeys.has(key)) {
       usedKeys.add(key);
@@ -71,7 +72,7 @@ function reserveUnderscoreSuffixedName(
     }
   }
   if (preferredPosition !== undefined && preferredPosition >= 2) {
-    const positioned = `${stem}_${preferredPosition.toString()}${extension}`;
+    const positioned = fitExportFileName(stem, `_${preferredPosition.toString()}`, extension);
     const key = exportNameKey(positioned);
     if (!usedKeys.has(key)) {
       usedKeys.add(key);
@@ -79,7 +80,7 @@ function reserveUnderscoreSuffixedName(
     }
   }
   for (let suffix = minimumSuffix; ; suffix += 1) {
-    const candidate = `${stem}_${suffix.toString()}${extension}`;
+    const candidate = fitExportFileName(stem, `_${suffix.toString()}`, extension);
     const key = exportNameKey(candidate);
     if (!usedKeys.has(key)) {
       usedKeys.add(key);
@@ -157,7 +158,7 @@ function planSkuBatchExportNames(
   // Reserve every SKU's primary name before a numbered photo or title fallback can take it.
   for (const [key, members] of groups) {
     const first = members[0]!;
-    const primary = `${first.stem}${extension}`;
+    const primary = fitExportFileName(first.stem, '', extension);
     usedKeys.add(exportNameKey(primary));
     if (first.position === 1 || first.position === undefined) fileNames[first.index] = primary;
     const { gaps, nextPosition } = skuPositionCoverage(members);
@@ -188,7 +189,7 @@ function planSkuBatchExportNames(
   return subjects.map((subject, index) => ({
     id: subject.id,
     title: subject.title,
-    fileName: fileNames[index] ?? `${batchExportBaseName(subject.title)}${extension}`,
+    fileName: fileNames[index] ?? fitExportFileName(batchExportBaseName(subject.title), '', extension),
   }));
 }
 

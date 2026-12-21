@@ -12,14 +12,13 @@ function singlePixel(r: number, g: number, b: number, a = 255) {
 }
 
 describe('CPU/batch adjustment parity against WebGL2 editor shaders', () => {
-  it.fails('Defect: Levels applies per-channel red/green/blue before master value to match levelsFragmentShader (tone.ts:265-267)', () => {
+  it('Levels applies per-channel red/green/blue before master value to match levelsFragmentShader (tone.ts:265-267)', () => {
     // src/engine/shaders/ops/tone.ts:265-267 evaluates `mapLevel(mapLevel(color.r, 1), 0)`
     // (per-channel first, master value second).
-    // src/lib/automation/generalImage/layerProgramAdjustments.ts:557-560 evaluates master value
-    // FIRST (`v1 = evaluateLevelsChannel(value, v0)`) and per-channel SECOND (`red(v1)`).
+    // The CPU path used to evaluate master value FIRST and per-channel SECOND.
     // On black input (0), setting red.lowOutput=0.5 and value.highInput=0.5 yields:
     //   - Editor shader: 0 -> Red: 0.5 -> Value (0..0.5 -> 0..1): 1.0 (255)
-    //   - CPU batch:     0 -> Value: 0 -> Red (lowOutput=0.5): 0.5 (128) — a 127-level error!
+    //   - CPU batch before the fix: 0 -> Value: 0 -> Red (lowOutput=0.5): 0.5 (128)
     const levels = defaultLevelsMap();
     levels.red = { ...levels.red, lowOutput: 0.5, highOutput: 1 };
     levels.value = { ...levels.value, lowInput: 0, highInput: 0.5 };
@@ -36,13 +35,12 @@ describe('CPU/batch adjustment parity against WebGL2 editor shaders', () => {
     expect(out.data[0]).toBeGreaterThanOrEqual(253);
   });
 
-  it.fails('Defect: Exposure with non-zero blackLevel preserves white point using GEGL gain = 1/(2^-exposure - blackLevel) (tone.ts:154-158)', () => {
+  it('Exposure with non-zero blackLevel preserves white point using GEGL gain = 1/(2^-exposure - blackLevel) (tone.ts:154-158)', () => {
     // src/engine/shaders/ops/tone.ts:154-158 computes:
     //   white = exp2(-uExposure); gain = 1.0 / max(white - uBlackLevel, 1e-6);
     //   out = (src - uBlackLevel) * gain
     // At exposure=0, blackLevel=0.5, white input (1.0 linear) stays 1.0 (255 sRGB).
-    // src/lib/automation/generalImage/layerProgramAdjustments.ts:505-507 computes
-    // `(lin - blackLevel) * 2^exposure` = (1 - 0.5) * 1 = 0.5 linear (~188 sRGB), darkening white!
+    // The CPU path used to compute `(lin - blackLevel) * 2^exposure` = 0.5 linear (~188 sRGB), darkening white.
     const out = applyAdjustmentNodeToRaster(
       singlePixel(255, 255, 255),
       { x: 0, y: 0, width: 1, height: 1 },

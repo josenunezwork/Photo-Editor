@@ -1231,13 +1231,25 @@ function formatNumber(value: number): string {
   return Number(value.toFixed(6)).toString();
 }
 
+/**
+ * An attribute value for stack.xml. XML 1.0 cannot hold NUL, the other C0 controls, U+FFFE/U+FFFF or a lone
+ * surrogate even as a character reference, so those are dropped; tab, line feed and carriage return are written as
+ * references, because a parser turns the raw characters in an attribute into spaces.
+ */
 function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+  let out = '';
+  for (const char of value) {
+    const code = char.codePointAt(0)!;
+    if (!isValidXml10CodePoint(code)) continue;
+    if (char === '&') out += '&amp;';
+    else if (char === '<') out += '&lt;';
+    else if (char === '>') out += '&gt;';
+    else if (char === '"') out += '&quot;';
+    else if (char === "'") out += '&apos;';
+    else if (code === 0x09 || code === 0x0a || code === 0x0d) out += `&#${code.toString()};`;
+    else out += char;
+  }
+  return out;
 }
 
 function safeFlattenedMetadataBaseName(value: string): string {

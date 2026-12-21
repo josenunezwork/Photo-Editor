@@ -74,10 +74,9 @@ const subject = (id: string, title: string, sku?: string): NamedExportSubject =>
 });
 
 describe('batch export naming edge cases and folder-writer contract', () => {
-  // Product defect: batchExportNames.ts:15-16 (UNSAFE_FILENAME_CHARS / EDGE_UNSAFE_OR_DOT_SPACE)
-  // and batchExportNamePlanner.ts:45 (batchExportSkuStem) strip only C0 (\u0000-\u001f) and DEL (\u007f),
-  // leaving C1 controls (\u0080-\u009f, e.g. \u0085 NEL) intact while folderConflictWriter.ts:44 rejects them.
-  it.fails('strips C1 control characters from titles, SKUs and subfolder templates so folder export succeeds', async () => {
+  // batchExportSkuStem used to strip only C0 and DEL, leaving C1 controls (\u0080-\u009f, e.g. \u0085 NEL) that
+  // the folder writer refuses.
+  it('strips C1 control characters from titles, SKUs and subfolder templates so folder export succeeds', async () => {
     const subjects = [
       subject('p1', 'Mug\u0085Blue.png', 'SKU\u0090-1'),
       subject('p2', 'Cup\u0080Red.png'),
@@ -98,10 +97,9 @@ describe('batch export naming edge cases and folder-writer contract', () => {
     expect(batchExportSkuStem('SKU\u0085-1')).not.toMatch(/[\u0080-\u009f]/u);
   });
 
-  // Product defect: batchExportNames.ts:27 (batchExportBaseName), batchExportNamePlanner.ts:45 (batchExportSkuStem
-  // slices 120 UTF-16 units = up to 480 UTF-8 bytes) and planConfiguredBatchExportNames never cap filenames
-  // to the 255-UTF-8-byte limit enforced by folderConflictWriter.ts:41,54.
-  it.fails('bounds planned filenames to 255 UTF-8 bytes for long ASCII, CJK, emoji and template names', async () => {
+  // The SKU pattern joined stem and extension itself (120 UTF-16 units = up to 480 UTF-8 bytes) instead of going
+  // through fitExportFileName, so its names could pass the folder writer's 255-byte limit.
+  it('bounds planned filenames to 255 UTF-8 bytes for long ASCII, CJK, emoji and template names', async () => {
     const longAscii = `${'a'.repeat(280)}.jpg`;
     const longCjk = `${'商'.repeat(95)}.png`; // 285 UTF-8 bytes
     const longEmoji = `${'📸'.repeat(70)}.png`; // 280 UTF-8 bytes
