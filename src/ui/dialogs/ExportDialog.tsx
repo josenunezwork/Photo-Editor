@@ -1943,8 +1943,6 @@ export function ExportDialog({
               <div className="min-w-0 space-y-5">
                 {successfulCompletion ? <div className="space-y-2 text-[11px] text-secondary">
                   <p>{EXPORT_COMPLETION_COPY.browserLimit}</p>
-                  <button className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
-                    onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button>
                 </div> : null}
                 {essentials ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <button
@@ -2432,6 +2430,9 @@ export function ExportDialog({
                     </button>
                   </Tooltip>
                 ) : null}
+                {successfulCompletion ? <button
+                  className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
+                  onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.exportAgain}</button> : null}
                 <Tooltip open={!settledComplete && primaryTooltipOpen} onOpenChange={setPrimaryTooltipOpen} content={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : primaryDisabledReason ?? exportPrimaryLabel} side="top">
                   <button
                     ref={primaryActionRef}
