@@ -167,6 +167,27 @@ describe('CanvasView transient-document preview wiring', () => {
     expect(chip).not.toContain('<button');
   });
 
+  it('draws the effect-solo notice with Eye, so Scan stays the fit icon', () => {
+    const notice = source.slice(
+      source.indexOf('data-effect-solo-hud="true"'),
+      source.indexOf('{effectSoloPreviewHudCopy}') + 30,
+    );
+    expect(notice).toContain('<Eye ');
+    expect(notice).not.toContain('<Scan');
+  });
+
+  // AskMark is the Ask spark glyph drawn the same (askGlyphs' `spark` is AskMark itself); askGlyphs lives in a lazy
+  // Ask chunk, so importing it here would pull that chunk into boot.
+  it('draws the Ask preview chip with the Ask spark, keeping Sparkles for Looks', () => {
+    const chip = source.slice(
+      source.indexOf('{transientDocumentPreviewState ? ('),
+      source.indexOf('data-transient-document-preview-chip="true"') + 400,
+    );
+    expect(chip).toContain('<AskMark size={14} tone="ask" />');
+    expect(source).not.toContain("from '@/ui/primitives/askGlyphs'");
+    expect(chip).not.toContain('<Sparkles');
+  });
+
   it('keeps exactly five always-mounted announcement channels', () => {
     const persistentBlock = source.slice(
       source.indexOf('id="canvas-guide-instructions"'),

@@ -2,6 +2,7 @@ import { Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalS
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
 import { MOTION_MS, motionStill, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import {
@@ -158,7 +159,7 @@ function StatusGlyph({ tone, stage }: Readonly<{ tone: GlyphTone; stage: Catalog
     <svg viewBox="0 0 16 16" width="14" height="14" focusable="false">
       <circle cx="8" cy="8" r="6.25" {...stroke} />
       {tone === 'attention' ? <path d="M8 4.75V8.5M8 11V11.01" {...stroke} />
-        : CHECK_STAGES.has(stage) ? <path d="M5.25 8.25L7.25 10.25L10.75 6" {...stroke} />
+        : CHECK_STAGES.has(stage) ? <path d={ASK_TICK_PATH} {...stroke} />
           : <circle cx="8" cy="8" r="1.75" style={{ fill: ink }} />}
     </svg>
   </span>;

@@ -83,6 +83,8 @@ describe('Open Recent reopens Library-linked photos', () => {
     const button = reopenButton();
     expect(button).not.toBeNull();
     expect(document.body.querySelector('[data-recent-action="pick"]')).toBeNull();
+    // RotateCcw means Reset only: Reopen draws an open folder.
+    expect([...button!.querySelectorAll('svg')].pop()?.getAttribute('class')).toMatch(/lucide-folder-open/);
     fireEvent.click(button!);
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));

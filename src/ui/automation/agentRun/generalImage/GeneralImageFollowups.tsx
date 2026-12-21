@@ -5,6 +5,7 @@ import type { GeneralImageFollowupState, GeneralImageFollowups as Followups } fr
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { ASK_CHIP_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { GENERAL_IMAGE_COPY as ENGINE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FOLLOWUP_CAUSE_COPY as CAUSE_COPY, generalImageFollowupCauseLine, isGeneralImageFollowupRouteCause } from './generalImageFollowupCauseCopy';
@@ -53,7 +54,7 @@ export function GeneralImageFollowups({
       <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary ? ENGINE_COPY.possibleFollowupHold(paidHoldSummary) : null} />
       <div data-general-image-followup-chips="true" className="flex flex-wrap gap-1.5">
         {chips.map(text => <button key={text} type="button" className={`${ASK_CHIP_CLASS} group gap-1.5${text === COPY.retry || text === COPY.undo ? ' pl-2.5' : ''}`} disabled={state.busy} onClick={() => void session.send(text)}>
-          {text === COPY.retry ? <AgainArcGlyph /> : text === COPY.undo ? <ReturnArrowGlyph /> : null}{text}</button>)}
+          {text === COPY.retry ? <AskGlyph name="retry" size={12} motion="twinkle" /> : text === COPY.undo ? <ReturnArrowGlyph /> : null}{text}</button>)}
       </div>
       <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingModelCostMicros, 'left'), generalImageModelMoney(state.remainingImageCostMicros, 'left'))}
         {imageSpentMicros === null ? null : <span data-general-image-spent="true">{imageSpentMicros > 0 ? ` · ${generalImageMoney(imageSpentMicros)} charged so far` : ' · nothing charged yet'}</span>}</p>
@@ -64,16 +65,6 @@ export function GeneralImageFollowups({
 
 /** 12 px glyph stroke on the 16-unit grid: 1.25 screen px. */
 const GLYPH_12_STROKE = 1.25 * 16 / 12;
-
-/** "Try again": the shared again arc with the corner spark as its head; the spark turns on hover or focus of the chip. */
-function AgainArcGlyph() {
-  return <svg data-ask-glyph="again" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={GLYPH_12_STROKE}
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="shrink-0">
-    <path d="M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41" />
-    <path d="M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z" fill="currentColor" strokeWidth={0.75}
-      className="origin-center transition-transform duration-[240ms] ease-[var(--ease-out)] [transform-box:fill-box] motion-reduce:transition-none motion-safe:group-hover:rotate-45 motion-safe:group-focus-visible:rotate-45" />
-  </svg>;
-}
 
 /** "Undo that": the shared return arrow. */
 function ReturnArrowGlyph() {

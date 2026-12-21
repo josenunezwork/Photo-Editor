@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip } from './GeneralImageCandidateFilmstrip';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
@@ -32,6 +33,7 @@ describe('candidate filmstrip', () => {
     expect(screen.getByRole('button', { name: COPY.option(2) }).getAttribute('data-glide-target')).toBe('candidate-2');
     expect(container.querySelectorAll('[data-general-image-selected-check]').length).toBe(1);
     expect(screen.getByRole('button', { name: COPY.option(2) }).querySelector('[data-general-image-selected-check]')).toBeTruthy();
+    expect(container.querySelector('[data-general-image-selected-check] path')!.getAttribute('d')).toBe(ASK_TICK_PATH);
   });
   it('fills each thumbnail with the photo and keeps the number bottom right in both sizes', () => {
     for (const compact of [false, true]) {

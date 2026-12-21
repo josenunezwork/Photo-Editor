@@ -1,7 +1,7 @@
 import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { Clipboard, ClipboardPaste, Code2, Copy, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
+import { Clipboard, ClipboardPaste, Code2, Contrast, Copy, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Trash2, Undo2, X } from 'lucide-react';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
@@ -1557,7 +1557,7 @@ function ContrastReadout({
           size="sm"
           tooltip={readableForegroundSuggestion.tooltip}
         >
-          <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+          <Contrast aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
       </div>
     </div>
@@ -1883,7 +1883,7 @@ function SavedColorGrid({
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const moreTrigger = useMemo(() => (
     <IconButton label="More palette actions" ref={moreTriggerRef} size="sm">
-      <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+      <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
     </IconButton>
   ), []);
   const moreItems: DropdownItem[] = [
@@ -1951,7 +1951,7 @@ function SavedColorGrid({
           ref={undoButtonRef}
           type="button"
         >
-          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <Undo2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           {SAVED_PALETTE_UNDO_COPY.action}
         </button>
       </Tooltip>}

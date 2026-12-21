@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { AskSelectedCheck } from '@/ui/primitives/askStatusGlyphs';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 import { ASK_VERSIONS_COPY as COPY } from './askVersionsCopy';
 import { ASK_VERSION_ORIGINAL_ID, askVersionsVisibleIds } from './askVersionsSelection';
@@ -34,10 +35,7 @@ const THUMB_IMAGE = 'h-full w-full object-cover checkerboard';
 
 /** Selected is shape as well as colour: the gliding Ask ring and this small check in the corner. */
 function SelectedCheck() {
-  return <svg aria-hidden="true" data-ask-version-check="true" viewBox="0 0 16 16" className="absolute right-0.5 top-0.5 h-3 w-3">
-    <circle cx="8" cy="8" r="7.25" fill="var(--ask)" stroke="var(--bg-panel)" strokeWidth="1.5" />
-    <path d="M5.2 8.3l2 2 3.6-4" fill="none" stroke="var(--bg-panel)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>;
+  return <AskSelectedCheck className="absolute right-0.5 top-0.5" dataAttribute="data-ask-version-check" />;
 }
 
 /** A try that is still improving: a clock in the corner, so the tile is keepable now and visibly not final. */

@@ -252,6 +252,8 @@ describe('Inspector text quick actions', () => {
   it('names each framing icon in its accessible name and labels the destructive action on screen', () => {
     renderInspectorWithTextLayer();
 
+    // Scan means fit; Maximize2 is kept for "open larger".
+    expect(quickAction('Fit text to canvas').querySelector('svg')?.getAttribute('class')).toMatch(/lucide-scan\b(?!-)/);
     for (const name of FRAMING_ACTIONS) {
       const control = quickAction(name);
       expect(control.getAttribute('aria-label')).toBe(name);

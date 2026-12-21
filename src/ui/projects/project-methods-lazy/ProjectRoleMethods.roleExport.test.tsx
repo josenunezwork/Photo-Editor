@@ -102,6 +102,8 @@ describe('Export Ready Photos… on the role route', () => {
       getDirectoryHandle: async (name: string, options?: { create?: boolean }) => { folders.push(`${name}:${options?.create}`); return inner; },
     });
     await run(3);
+    // Export is Download everywhere, not a folder-down arrow.
+    expect(screen.getByRole('button', { name: COPY.exportReady }).querySelector('svg')?.getAttribute('class')).toMatch(/lucide-download/);
     fireEvent.click(screen.getByRole('button', { name: COPY.exportReady }));
     await screen.findByText('Exported 2 photos to the folder. 1 skipped because it changed since the run.');
     expect(folders).toEqual(['Edited Photos:true']);

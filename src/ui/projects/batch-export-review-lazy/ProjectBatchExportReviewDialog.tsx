@@ -66,7 +66,7 @@ import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { Download, FileImage, FileType2, Globe } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
@@ -149,7 +149,6 @@ export const EXPORT_LAYOUT_COPY = {
   namingDetails: 'Name details',
 } as const;
 
-const FORMAT_ICONS = { jpeg: FileImage, png: FileType2, webp: Globe } as const;
 const PREVIEW_STRIP_MAX = 6;
 
 function ExportPreviewThumb({ photo }: { photo: LibraryDocumentRef }) {
@@ -1056,7 +1055,7 @@ export function ProjectBatchExportReviewDialog({
   }, [keptScope, scopeId, scopeOptions]);
 
   const formatChoices: DialogChoice<BatchExportFormat>[] = (Object.keys(COPY.formats) as BatchExportFormat[]).map(format => ({
-    value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format], icon: FORMAT_ICONS[format],
+    value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format],
   }));
 
   const showConflictOutside = canPickFolder && where === 'folder';

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronLeft, ChevronRight, Columns2, Flag, Keyboard, Pin, Star, X, ZoomIn } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Columns2, Keyboard, Pin, Star, X, ZoomIn } from 'lucide-react';
 
 import { countNoun } from '@/lib/shell/copyFormat';
 import { cullActionAdvances, cullKeyAction, cullShortcutRows, type CullAction } from '@/lib/shell/cullKeys';
@@ -1514,7 +1514,7 @@ export function CullMode() {
                   onClick={() => { if (!headerControlsBlocked) applyRating(rating === star ? null : star, false); }}
                   type="button"
                 >
-                  <Star aria-hidden="true" className={'h-4 w-4 ' + (filled ? 'fill-warn text-warn' : '')} />
+                  <Star aria-hidden="true" className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')} />
                 </button>
               </Tooltip>
             );
@@ -1540,7 +1540,7 @@ export function CullMode() {
               onClick={() => { if (!headerControlsBlocked) applyFlag(flag === 'pick' ? null : 'pick', false); }}
               type="button"
             >
-              <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'pick' ? 'fill-accent text-accent' : '')} />
+              <Check aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'pick' ? 'text-accent' : '')} />
               Pick
             </button>
           </Tooltip>
@@ -1560,7 +1560,7 @@ export function CullMode() {
               onClick={() => { if (!headerControlsBlocked) applyFlag(flag === 'reject' ? null : 'reject', false); }}
               type="button"
             >
-              <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'reject' ? 'fill-danger text-danger' : '')} />
+              <X aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'reject' ? 'text-danger' : '')} />
               Reject
             </button>
           </Tooltip>

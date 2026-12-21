@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 
-import { ArrowLeftRight, Ellipsis, Pipette } from 'lucide-react';
+import { ArrowLeftRight, MoreHorizontal, Pipette } from 'lucide-react';
 
 import { colorContrastSummary } from '@/lib/color/colorContrast';
 import type { ColorSamplerTarget } from '@/lib/color/colorSamplers';
@@ -184,7 +184,7 @@ export function CapturedColorComparison() {
       <div className="flex w-full items-center justify-between gap-1">
         <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.roles[role]}</h3>
         {color ? <Dropdown align="end" items={slotMenu(role, color)} trigger={
-          <IconButton className="-my-1" label={COPY.slotMenuLabel(role)} size="sm"><Ellipsis aria-hidden="true" className="h-4 w-4" /></IconButton>
+          <IconButton className="-my-1" label={COPY.slotMenuLabel(role)} size="sm"><MoreHorizontal aria-hidden="true" className="h-4 w-4" /></IconButton>
         } /> : <span aria-hidden="true" className="h-7 w-7" />}
       </div>
       {/* The swatch is the role's button: it opens the capture choices, and focus comes back to it. */}

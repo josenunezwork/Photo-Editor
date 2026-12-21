@@ -103,6 +103,14 @@ describe('a missing font on the project run (rec-fontmissing)', () => {
     expect(screen.queryByText(new RegExp(RUN_COPY.heldNeedsEditor))).toBeNull();
     const other = await screen.findByText(RUN_COPY.heldGroup("Couldn't find the product", 1), {}, { timeout: 10_000 });
     expect(other.querySelector('[data-glyph]')?.getAttribute('data-glyph')).toBe('outline');
+    // Open in editor: the one ExternalLink icon and the app tooltip, not a native title.
+    const openButtons = screen.getAllByRole('button', { name: RUN_COPY.openInEditor });
+    for (const button of openButtons) {
+      expect(button.hasAttribute('title')).toBe(false);
+      expect(button.querySelector('svg')?.getAttribute('class')).toMatch(/lucide-external-link/);
+    }
+    fireEvent.focus(openButtons[0]!);
+    expect((await screen.findAllByText(RUN_COPY.openInEditor)).some(node => node.closest('[data-gimpshop-tooltip]'))).toBe(true);
   }, 30_000);
 });
 

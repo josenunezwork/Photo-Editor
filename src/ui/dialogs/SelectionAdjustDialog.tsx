@@ -1,4 +1,4 @@
-import { BoxSelect, Maximize2, Minimize2, Sparkles } from 'lucide-react';
+import { BoxSelect, Feather, Maximize2, Minimize2 } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 
 import {
@@ -14,7 +14,7 @@ import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selectio
 import { SELECTION_REFINEMENT_COPY as COPY, refinementSelectionText } from '@/ui/canvas/selectionRefinementCopy';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
 
-const selectionAdjustIcons = { feather: Sparkles, grow: Maximize2, shrink: Minimize2, border: BoxSelect } as const;
+const selectionAdjustIcons = { feather: Feather, grow: Maximize2, shrink: Minimize2, border: BoxSelect } as const;
 
 const selectionAdjustLabels: Record<SelectionAdjustKind, string> = {
   feather: 'Feather Selection',

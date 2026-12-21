@@ -166,7 +166,7 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
         event.preventDefault();
         event.stopPropagation();
         setOpen(false);
-      }}><ZoomIn size={14} aria-hidden="true" /></button></AskTip>
+      }}><ZoomIn size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
     {/* `hidden` alone loses to the `grid` utility, which left the closed loupe showing; the class hides it too. */}
     <div id={id} hidden={!presence.mounted} role="region" aria-label={ASK_COPY.seamLoupeRegion} data-ask-seam-loupe="true"
       aria-hidden={presence.leaving || undefined}

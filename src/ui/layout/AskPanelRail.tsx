@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { History, Layers3, Palette, SlidersHorizontal } from 'lucide-react';
+import { History, Layers, Palette, SlidersHorizontal } from 'lucide-react';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY, askEntryStateLine } from '@/lib/shell/askEntryCopy';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
@@ -10,7 +10,7 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
 
 export const ASK_PANEL_RAIL_WIDTH = 48;
-const ICONS = { layers: Layers3, properties: SlidersHorizontal, history: History, color: Palette };
+const ICONS = { layers: Layers, properties: SlidersHorizontal, history: History, color: Palette };
 
 /**
  * Ask's own seat at the head of the rail: it brings the cursor back to the Ask box. The spark answers hover and

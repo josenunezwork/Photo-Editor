@@ -762,7 +762,10 @@ describe('ColorPanel contrast and external color actions', () => {
     expect(useEditorStore.getState().savedColors).toEqual(['#777777', '#ffffff']);
     expect(actions.showToast).toHaveBeenCalledWith('Saved 2 colors; 2 saved colors now.', 'success');
 
-    await user.click(screen.getByRole('button', { name: /^Set foreground to readable #000000/ }));
+    const readable = screen.getByRole('button', { name: /^Set foreground to readable #000000/ });
+    // Sparkles means Looks only: a readable-colour suggestion draws the contrast half-moon.
+    expect(readable.querySelector('svg')?.getAttribute('class')).toMatch(/lucide-contrast/);
+    await user.click(readable);
     expect(useEditorStore.getState().foregroundColor).toBe('#000000');
   });
 
