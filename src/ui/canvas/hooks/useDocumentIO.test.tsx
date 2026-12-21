@@ -40,7 +40,7 @@ import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/project/gimpshop')>(),
@@ -460,6 +460,39 @@ describe('useDocumentIO', () => {
     expect(Object.getPrototypeOf(outcome)).toBeNull();
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+  });
+
+  it('names the GIMP export route when a single .xcf is opened', async () => {
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: () => false, isOpenableName: () => false, isPhotoshop: () => false, isProjectArchive: () => false, librarySnapshotIdentityMatches: () => true,
+      openImage: vi.fn(), openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() }, latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn(), setLoadedDocument: vi.fn(), showToast, snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+    const file = new File(['gimp xcf v011'], 'edit.xcf', { type: '' });
+    await expect(result.current.openFileByMode(file, 'open')).resolves.toEqual({ opened: false });
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage(file), 'error');
+    expect(showToast.mock.lastCall?.[0]).toContain('OpenRaster (.ora)');
+  });
+
+  it.each(['picker', 'drop'] as const)('names the GIMP export route for a single .xcf from the %s', async (route) => {
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: () => false, isOpenableName: () => false, isPhotoshop: () => false, isProjectArchive: () => false, librarySnapshotIdentityMatches: () => true,
+      openImage: vi.fn(), openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() }, latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast, snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+    const file = new File(['gimp xcf v011'], 'edit.xcf', { type: '' });
+    if (route === 'picker') await result.current.openPickedFiles([file], 'open');
+    else await result.current.handleCanvasDrop([file], []);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.lastCall?.[0]).toBe(unsupportedOpenFileMessage(file));
+    expect(showToast.mock.lastCall?.[1]).toBe('error');
   });
 
   it('reports an all-unsupported picker selection instead of silently returning', async () => {
