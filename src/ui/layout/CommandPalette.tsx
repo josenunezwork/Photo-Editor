@@ -12,9 +12,11 @@ import {
   COMMAND_PALETTE_EFFECT_COPY,
   commandPaletteDisplayTitle,
   commandPaletteFavoriteCommandAriaLabel,
+  commandPaletteHiddenReasonLine,
   commandPaletteSharedReasonLine,
 } from '@/lib/command/commandPaletteCopy';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
+import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription, commandSearchPlaceholder } from '@/lib/shell/askEntryCopy';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
@@ -116,17 +118,8 @@ export function commandPaletteAnnouncement(
     : activeGroupFilter + ': ' + queryInsight.resultSummary;
 }
 
-/**
- * `ranges` index the catalogue title; when the row prints a display name
- * instead, only ranges inside the prefix both names share stay lit.
- */
-function highlightTitle(title: string, catalogueRanges: MatchRange[], catalogueTitle: string = title) {
-  let shared = 0;
-  while (shared < title.length && title[shared] === catalogueTitle[shared]) {
-    shared += 1;
-  }
-  const ranges = catalogueRanges.filter(([, end]) => end <= shared);
-
+/** `ranges` index the printed (display) title: the palette ranks on the words it shows. */
+function highlightTitle(title: string, ranges: MatchRange[]) {
   if (ranges.length === 0) {
     return title;
   }
@@ -191,10 +184,25 @@ export function CommandPalette({
 
   // Ranking retains the whole corpus. The page cap is presentation-only: group
   // counts and filters must describe every match, including commands past page one.
-  const fullRankedMatches = useMemo(
-    () => rankPaletteCommands(commands, query, commands.length, recentCommandIds),
+  const rankedMatches = useMemo(
+    () => rankPaletteCommands(commands, query, commands.length, recentCommandIds, commandPaletteDisplayTitle),
     [commands, query, recentCommandIds],
   );
+  // Opened with nothing typed and no group chosen, where commands wait on a document or the editor (the Project
+  // Hub), the list holds only what runs here; the reason line counts the rest, and any typed word finds them.
+  // "Open or create a document first" counts only with no document: a few editor rows say it with one open, and
+  // hiding every unavailable editor row behind a sentence that is not true there would be wrong.
+  const homeHiddenReason = query.trim().length === 0 && groupFilter === null
+    ? rankedMatches.map((match) => commandPaletteDisabledReasonLabel(match.command))
+      .find((reason) => commandPaletteSharedReasonLine(reason) !== null && (!hasDocument || reason !== menuCommandsCopy.openOrCreateDocument)) ?? null
+    : null;
+  const fullRankedMatches = useMemo(
+    () => homeHiddenReason !== null ? rankedMatches.filter((match) => match.command.enabled) : rankedMatches,
+    [homeHiddenReason, rankedMatches],
+  );
+  const homeHiddenLine = homeHiddenReason !== null
+    ? commandPaletteHiddenReasonLine(rankedMatches.length - fullRankedMatches.length, homeHiddenReason)
+    : null;
   const groupFilterItems = commandPaletteGroupFilterItems(fullRankedMatches, groupFilter);
   const activeGroupFilter = groupFilter;
   const missingGroup = groupFilter !== null && groupFilterItems.some((item) => item.group === groupFilter && item.count === 0);
@@ -307,9 +315,8 @@ export function CommandPalette({
   // The listbox popup is only in the DOM when we are not showing the empty
   // state; aria-expanded / aria-controls must reflect that to stay valid.
   const listRendered = !showContextualHome && !(displayMatches.length === 0 && emptyState);
-  const sharedReasonLine = listRendered
-    ? scopedMatches.reduce<string | null>((line, match) => line ?? commandPaletteSharedReasonLine(commandPaletteDisabledReasonLabel(match.command)), null)
-    : null;
+  const sharedReasonLine = !listRendered ? null : homeHiddenLine ?? (
+    scopedMatches.reduce<string | null>((line, match) => line ?? commandPaletteSharedReasonLine(commandPaletteDisabledReasonLabel(match.command)), null));
   const selectionMissing = reconciledNavigation.navigation.missing;
   const missingSelectionNotice = missingGroup
     ? COMMAND_PALETTE_CONTINUITY_COPY.selectionMissingGroup
@@ -1069,7 +1076,7 @@ export function CommandPalette({
                       )}
                     >
                       <span className="flex min-w-0 items-baseline gap-1.5">
-                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges, command.title)}</span>
+                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges)}</span>
                         {keywordCue ? (
                           // Shrinks to nothing before the title gives up a letter.
                           <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>

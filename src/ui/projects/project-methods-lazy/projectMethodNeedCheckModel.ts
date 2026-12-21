@@ -21,7 +21,10 @@ import { photoMeasurementSourceKey, reusablePhotoMeasurements } from '@/lib/libr
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodNumberBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
-import { isProjectMethodStorageLimitReason, PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
+import {
+  isProjectMethodStaleSourceReason, isProjectMethodStorageLimitReason, isProjectMethodStorageRefusedReason, PROJECT_METHOD_COPY,
+  PROJECT_METHOD_LEGACY_REASONS,
+} from '@/lib/automation/project/jobs/projectMethodCopy';
 import type { Size } from '@/lib/marketplace/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import {
@@ -200,6 +203,7 @@ function getRedundantGroupCardReasons(): RedundantGroupCardReasons {
       projectMethodReasonText(['stale-subject-evidence']),
       projectMethodReasonText(['stale-sample']),
       PROJECT_METHOD_COPY.staleSource,
+      PROJECT_METHOD_LEGACY_REASONS.staleSource,
       PROJECT_METHODS_COPY.checkFailed,
       'Needs check',
     ]),
@@ -463,10 +467,10 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
     if (/multiple|several|ambiguous/.test(failure)) return 'multiple-products';
   }
 
-  if (row.reason === PROJECT_METHOD_COPY.staleSource) return 'source-changed';
+  if (isProjectMethodStaleSourceReason(row.reason)) return 'source-changed';
   if (isProjectMethodStorageLimitReason(row.reason)) return 'storage-full';
   if (row.reason === PROJECT_METHOD_COPY.markCheckFailed) return 'logo-check';
-  if (row.reason === PROJECT_METHOD_COPY.unavailableSource || row.reason === PROJECT_METHOD_COPY.storageRefused) {
+  if (row.reason === PROJECT_METHOD_COPY.unavailableSource || isProjectMethodStorageRefusedReason(row.reason)) {
     return 'source-unreadable';
   }
   return 'other-check';

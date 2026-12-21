@@ -16,6 +16,8 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   projectsGroup: KIND_WORDS.project,
   documentsGroup: KIND_WORDS.document,
   recentsGroup: KIND_WORDS.recent,
+  /** Projects found only through their notes, listed after Recent because they rank below every name hit. */
+  notesGroup: 'In project notes',
   recentContext: (kind: 'image' | 'project' | 'export') => `recent ${kind}`,
   /** The empty-result row and its announcement, so both render one string. */
   noMatches: (query: string) => `No matches for “${query}”. Check the spelling.`,

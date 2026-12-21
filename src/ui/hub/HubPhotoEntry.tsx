@@ -68,7 +68,17 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
   const [ownMoreOpen, setOwnMoreOpen] = useState(false);
   const more = moreOpen ?? ownMoreOpen;
   const hasProjectsGroup = onNewProject !== undefined || moreGroups?.projects !== undefined || canImportFromPhotos();
+  // Set only by a click that opens the drawer, so a remembered-open first render never scrolls the page.
+  const revealOnOpen = useRef(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!more || !revealOnOpen.current) return;
+    revealOnOpen.current = false;
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    drawerRef.current?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+  }, [more]);
   const toggleMore = () => {
+    revealOnOpen.current = !more;
     setOwnMoreOpen(!more);
     onMoreOpenChange?.(!more);
   };
@@ -188,7 +198,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         <span>{FIRST_RUN_COPY.more}</span>
         <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-150 ease-pro motion-reduce:transition-none ${more ? 'rotate-180' : ''}`} />
       </button></div>
-      <div className={more ? 'mx-auto mt-1 max-w-[480px]' : 'hidden'} id={HUB_ENTRY_MORE_ID}>
+      <div className={more ? 'mx-auto mt-1 max-w-[480px]' : 'hidden'} id={HUB_ENTRY_MORE_ID} ref={drawerRef}>
         <div className="mb-3 space-y-5" data-start-more-actions="true">
           {hasProjectsGroup ? (
             <MoreGroup title={FIRST_RUN_COPY.groupProjects}>
