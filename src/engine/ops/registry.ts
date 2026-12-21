@@ -79,6 +79,12 @@ export const LENS_FLARE_TOP_Y_PARAM = 'posYFromTop';
 export const LENS_CORRECTION_TOP_Y_PARAM = 'yShiftFromTop';
 
 /**
+ * Hidden versioned setting of Motion Blur and Radial Blur: `1` reads every tap with premultiplied bilinear sampling,
+ * so angled streaks and arcs are smooth; absent is the older nearest-texel reading, kept so stored blurs do not change.
+ */
+export const SMOOTH_BLUR_TAPS_PARAM = 'smoothTaps';
+
+/**
  * Hidden versioned setting of Selective Color: `1` selects the channel-bound rule (`selectiveColorChannelBoundPixel`
  * in `@/engine/shaders/ops/color`); absent is the older HSL-saturation rule, kept so stored edits do not change.
  */
@@ -455,6 +461,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'distance', label: 'Distance', kind: 'slider', min: 0, max: 100, step: 1, suffix: ' px', defaultValue: 20 },
       { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°', defaultValue: 0 },
     ],
+    versionedParams: { [SMOOTH_BLUR_TAPS_PARAM]: 1 },
   },
   'radial-blur': {
     label: 'Radial Blur',
@@ -927,6 +934,11 @@ export function usesChannelBoundSelectiveColor(params: Readonly<Record<string, u
 /** True when a Lens Flare node reads Position Y from the top (`LENS_FLARE_TOP_Y_PARAM`). */
 export function lensFlareReadsYFromTop(params: Readonly<Record<string, unknown>>): boolean {
   return opSelectsVersionedRule('lens-flare', params, LENS_FLARE_TOP_Y_PARAM);
+}
+
+/** True when a Motion Blur or Radial Blur node reads its taps bilinearly (`SMOOTH_BLUR_TAPS_PARAM`). */
+export function usesSmoothBlurTaps(type: string, params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule(type, params, SMOOTH_BLUR_TAPS_PARAM);
 }
 
 /** True when a Lens Correction node moves the centre down for a positive Y Shift (`LENS_CORRECTION_TOP_Y_PARAM`). */

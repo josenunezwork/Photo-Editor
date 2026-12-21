@@ -1,4 +1,5 @@
 import { colorManagementGLSL, premultipliedMixGLSL } from '@/engine/shaders/common';
+import { bilinearGLSL } from './shared';
 
 // Unsharp Mask and per-channel Sharpen: never darker than zero (or than an already-negative input) and alpha-0
 // pixels keep their hidden RGB; every other pixel is the older arithmetic unchanged (unsharpAlpha.test.ts).
@@ -194,16 +195,20 @@ uniform float uPhase;
 uniform int uTaps;
 uniform int uPremultiplyInput;
 uniform int uUnpremultiplyOutput;
+uniform int uSmooth;
+uniform vec2 uTexel;
 out vec4 outColor;
+${bilinearGLSL}
+vec4 tap(vec2 uv) { return uSmooth == 1 ? sampleBilinear(uSource, uv, uTexel) : texture(uSource, uv); }
 void main() {
-  vec4 centerColor = texture(uSource, vUv - uDelta * uPhase);
+  vec4 centerColor = tap(vUv - uDelta * uPhase);
   if (uPremultiplyInput == 1) centerColor.rgb *= centerColor.a;
   bvec4 constantChannels = bvec4(true);
   vec4 acc = vec4(0.0);
   float halfSpan = float(uTaps - 1) * 0.5 + uPhase;
   for (int i = 0; i < uTaps; i++) {
     float k = float(i) - halfSpan;
-    vec4 s = texture(uSource, vUv + uDelta * k);
+    vec4 s = tap(vUv + uDelta * k);
     if (uPremultiplyInput == 1) s.rgb *= s.a;
     constantChannels = bvec4(
       constantChannels.x && s.x == centerColor.x,
@@ -229,7 +234,11 @@ uniform vec2 uBorderMargin;
 uniform int uTaps;
 uniform int uSubHalf;
 uniform int uBlockCount;
+uniform int uSmooth;
+uniform vec2 uTexel;
 out vec4 outColor;
+${bilinearGLSL}
+vec4 tap(vec2 uv) { return uSmooth == 1 ? sampleBilinear(uOriginal, uv, uTexel) : texture(uOriginal, uv); }
 void main() {
   float halfSpan = float(uTaps - 1) * 0.5;
   int intHalf = (uTaps - 1) / 2;
@@ -241,12 +250,12 @@ void main() {
     uvLast.x < uBorderMargin.x || uvLast.x > 1.0 - uBorderMargin.x ||
     uvLast.y < uBorderMargin.y || uvLast.y > 1.0 - uBorderMargin.y;
   if (nearBorder) {
-    vec4 centerColor = texture(uOriginal, vUv);
+    vec4 centerColor = tap(vUv);
     centerColor.rgb *= centerColor.a;
     bvec4 constantChannels = bvec4(true);
     vec4 acc = vec4(0.0);
     for (int i = 0; i < uTaps; i++) {
-      vec4 s = texture(uOriginal, vUv + uDelta * (float(i) - halfSpan));
+      vec4 s = tap(vUv + uDelta * (float(i) - halfSpan));
       s.rgb *= s.a;
       constantChannels = bvec4(
         constantChannels.x && s.x == centerColor.x,
@@ -278,7 +287,7 @@ void main() {
     acc += b * blockWeight;
   }
   for (int i = uBlockCount * blockTaps; i < uTaps; i++) {
-    vec4 s = texture(uOriginal, vUv + uDelta * (float(i) - halfSpan));
+    vec4 s = tap(vUv + uDelta * (float(i) - halfSpan));
     s.rgb *= s.a;
     constantChannels = bvec4(
       constantChannels.x && s.x == refSample.x,

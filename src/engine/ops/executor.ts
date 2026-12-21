@@ -39,7 +39,7 @@ import {
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail } from './registry';
+import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesSmoothBlurTaps } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -1099,7 +1099,7 @@ export class OpExecutor {
       case 'box-blur':
         return this.applyBoxBlur(source, width, height, numberParam(node, 'radiusX', 4), numberParam(node, 'radiusY', 4));
       case 'motion-blur':
-        return this.applyMotionBlur(source, width, height, numberParam(node, 'distance', 20), numberParam(node, 'angle', 0));
+        return this.applyMotionBlur(source, width, height, numberParam(node, 'distance', 20), numberParam(node, 'angle', 0), usesSmoothBlurTaps(node.type, node.params));
       case 'radial-blur':
         return this.applyRadialBlur(node, source, width, height);
       case 'vignette':
@@ -1978,7 +1978,7 @@ export class OpExecutor {
     }
   }
 
-  private applyMotionBlur(source: Texture, width: number, height: number, distance: number, angle: number): Framebuffer {
+  private applyMotionBlur(source: Texture, width: number, height: number, distance: number, angle: number, smooth = false): Framebuffer {
     const dist = Math.max(0, distance);
 
     if (dist < 0.5) {
@@ -1998,6 +1998,8 @@ export class OpExecutor {
         source.bind(0);
         program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         program.setUniform('uDelta', delta);
+        program.setUniform('uSmooth', { kind: 'int', value: smooth ? 1 : 0 });
+        program.setUniform('uTexel', [1 / width, 1 / height]);
         program.setUniform('uPhase', 0);
         program.setUniform('uTaps', { kind: 'int', value: taps });
         program.setUniform('uPremultiplyInput', { kind: 'int', value: 1 });
@@ -2021,6 +2023,8 @@ export class OpExecutor {
       source.bind(0);
       fineProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       fineProgram.setUniform('uDelta', delta);
+      fineProgram.setUniform('uSmooth', { kind: 'int', value: smooth ? 1 : 0 });
+      fineProgram.setUniform('uTexel', [1 / width, 1 / height]);
       fineProgram.setUniform('uPhase', phase);
       fineProgram.setUniform('uTaps', { kind: 'int', value: blockTaps });
       fineProgram.setUniform('uPremultiplyInput', { kind: 'int', value: 1 });
@@ -2037,6 +2041,8 @@ export class OpExecutor {
       stridedProgram.setUniform('uBlockAvg', { kind: 'sampler2D', value: 0 });
       stridedProgram.setUniform('uOriginal', { kind: 'sampler2D', value: 1 });
       stridedProgram.setUniform('uDelta', delta);
+      stridedProgram.setUniform('uSmooth', { kind: 'int', value: smooth ? 1 : 0 });
+      stridedProgram.setUniform('uTexel', [1 / width, 1 / height]);
       stridedProgram.setUniform('uBorderMargin', [2 / width, 2 / height]);
       stridedProgram.setUniform('uTaps', { kind: 'int', value: taps });
       stridedProgram.setUniform('uSubHalf', { kind: 'int', value: subHalf });
