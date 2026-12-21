@@ -139,14 +139,21 @@ export interface RecordProjectMethodFixEntry {
   readonly photo: LibraryDocumentRef;
 }
 
+/** What one ledger write did: the records it wrote, and the earlier records of the same results it took the place of. */
+export interface RecordedProjectMethodFixes {
+  readonly records: readonly ProjectMethodFix[];
+  /** Exactly as they were saved. An undo of this write hands each back through `clearFixes`' `restore`. */
+  readonly replaced: readonly ProjectMethodFix[];
+}
+
 /**
  * Records that the person resolved several run results, in one read, one write and one listener round. All or
  * nothing: an entry whose photo has no saved head, or whose record would not be valid, writes nothing. A later fix
- * of the same result replaces the earlier one; past the bound, the oldest records are dropped. Returns the records
- * written (an empty list writes nothing), or null when nothing was written.
+ * of the same result replaces the earlier one; past the bound, the oldest records are dropped. Returns what was
+ * written and what it replaced (an empty list writes nothing), or null when nothing was written.
  */
-export function recordFixes(project: ProjectIdentity, entries: readonly RecordProjectMethodFixEntry[],
-  storage?: FixStorage, now: number = Date.now()): readonly ProjectMethodFix[] | null {
+export function recordFixesReplacing(project: ProjectIdentity, entries: readonly RecordProjectMethodFixEntry[],
+  storage?: FixStorage, now: number = Date.now()): RecordedProjectMethodFixes | null {
   const decidedAt = Math.floor(now);
   const written = new Map<string, ProjectMethodFix>();
   for (const { fix, photo } of entries) {
@@ -158,14 +165,23 @@ export function recordFixes(project: ProjectIdentity, entries: readonly RecordPr
     written.delete(slot);
     written.set(slot, record);
   }
-  if (written.size === 0) return [];
+  if (written.size === 0) return { records: [], replaced: [] };
   const records = [...written.values()];
+  let replaced: ProjectMethodFix[] = [];
   const ok = updateFixes(project, storage, fixes => {
-    const kept = fixes.filter(entry => !written.has(JSON.stringify([entry.jobId, entry.ordinal])));
+    // Read in the same pass that overwrites them: a second read could miss a record another tab wrote in between.
+    replaced = fixes.filter(entry => written.has(JSON.stringify([entry.jobId, entry.ordinal])));
+    const kept = fixes.filter(entry => !replaced.includes(entry));
     kept.push(...records);
     return kept.slice(Math.max(0, kept.length - MAX_PROJECT_METHOD_FIXES));
   });
-  return ok ? records : null;
+  return ok ? { records, replaced } : null;
+}
+
+/** `recordFixesReplacing` for callers with no undo: returns the records written, or null when nothing was written. */
+export function recordFixes(project: ProjectIdentity, entries: readonly RecordProjectMethodFixEntry[],
+  storage?: FixStorage, now: number = Date.now()): readonly ProjectMethodFix[] | null {
+  return recordFixesReplacing(project, entries, storage, now)?.records ?? null;
 }
 
 /**
@@ -183,6 +199,11 @@ export interface ClearProjectMethodFixMatch {
   readonly ordinal: number;
   readonly kind?: ProjectMethodFixKind;
   readonly decidedAt?: number;
+  /**
+   * The record the cleared one had replaced (`recordFixesReplacing`): it is put back in the same write, so undoing a
+   * fix leaves the result as it was decided before, not undecided. Never written when the match clears nothing.
+   */
+  readonly restore?: ProjectMethodFix;
 }
 
 /**
@@ -191,16 +212,19 @@ export interface ClearProjectMethodFixMatch {
  */
 export function clearFixes(project: ProjectIdentity, jobId: string, matches: readonly ClearProjectMethodFixMatch[],
   storage?: FixStorage): boolean {
-  if (!isId(jobId) || !matches.every(match => isCount(match.ordinal))) return false;
+  if (!isId(jobId) || !matches.every(match => isCount(match.ordinal) && (match.restore === undefined
+    || (isFix(match.restore) && match.restore.jobId === jobId && match.restore.ordinal === match.ordinal)))) return false;
   const byOrdinal = new Map(matches.map(match => [match.ordinal, match]));
   return updateFixes(project, storage, fixes => {
-    const kept = fixes.filter(entry => {
+    let changed = false;
+    const next = fixes.flatMap(entry => {
       const match = entry.jobId === jobId ? byOrdinal.get(entry.ordinal) : undefined;
-      if (!match) return true;
-      return (match.kind !== undefined && match.kind !== entry.kind)
-        || (match.decidedAt !== undefined && match.decidedAt !== entry.decidedAt);
+      if (!match || (match.kind !== undefined && match.kind !== entry.kind)
+        || (match.decidedAt !== undefined && match.decidedAt !== entry.decidedAt)) return [entry];
+      changed = true;
+      return match.restore ? [match.restore] : [];
     });
-    return kept.length === fixes.length ? null : kept;
+    return changed ? next : null;
   });
 }
 

@@ -39,7 +39,7 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { askSetStorageFit } from './askSetStorage';
-import { clearAskSetHeldFix, readAskSetHeldRun, recordAskSetHeldFix } from './askSetHeldFix';
+import { undoAskSetHeldFix, readAskSetHeldRun, recordAskSetHeldFix } from './askSetHeldFix';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
 import { ASK_SET_COPY } from './askSetCopy';
@@ -664,7 +664,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       }
 
       internal.undoReceipt = null;
-      if (internal.heldFix) clearAskSetHeldFix(internal.heldFix);
+      if (internal.heldFix) undoAskSetHeldFix(internal.heldFix);
       internal.heldFix = undefined;
       internal.keptSeq = undefined;
       internal.originalProjectPhoto = undefined;

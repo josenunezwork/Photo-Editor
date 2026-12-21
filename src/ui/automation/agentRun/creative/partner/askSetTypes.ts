@@ -166,7 +166,7 @@ export interface InternalTileData {
   /** The photo has an on-device draft that follow-up words apply to (not set aside, not waiting for a product). */
   drafted?: boolean;
   undoReceipt: AskSetUndoReceipt | null;
-  /** The "fixed with Ask" record this photo's Keep wrote (it was held by a run); its Undo clears it. */
+  /** The "fixed with Ask" record this photo's Keep wrote (it was held by a run), with the record it replaced; its Undo puts that back. */
   heldFix?: AskSetHeldFix;
   originalProjectPhoto?: AskSetProjectLookSample;
   keptProjectLook?: AskSetProjectLookSettings;
