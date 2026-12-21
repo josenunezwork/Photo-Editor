@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { deriveTextInputSplice, type TextInputBeforeInput, type TextInputSelection } from './textInputSplice';
+import { deriveTextInputSplice, nextCompositionRange, type TextInputBeforeInput, type TextInputSelection } from './textInputSplice';
 
 function before(value: string, inputType: string, start: number, end = start): TextInputBeforeInput {
   return { inputType, isComposing: false, selection: { start, end, direction: start === end ? 'none' : 'forward' }, value };
@@ -82,5 +82,46 @@ describe('deriveTextInputSplice', () => {
 
   it('refuses transpose because one replacement cannot preserve both source run styles', () => {
     expect(deriveTextInputSplice(before('ab', 'insertTranspose', 2), 'ba', selection(2))).toEqual({ ok: false, reason: 'unsupported-input-type', restoreSelection: selection(2), restoreValue: 'ab' });
+  });
+
+  it('replaces the live composition when a dead-key or IME step rewrites text before a collapsed caret', () => {
+    const deadKey = { ...before('Hello \u00b4', 'insertCompositionText', 7), isComposing: true, compositionRange: { start: 6, end: 7 } };
+    expect(deriveTextInputSplice(deadKey, 'Hello \u00e9', selection(7))).toMatchObject({ ok: true, mutation: { selectionBefore: selection(7), splice: { start: 6, end: 7, insert: '\u00e9' } } });
+    const conversion = { ...before('a\u306bb', 'insertCompositionText', 2), isComposing: true, compositionRange: { start: 1, end: 2 } };
+    expect(deriveTextInputSplice(conversion, 'a\u65e5\u672cb', selection(3))).toMatchObject({ ok: true, mutation: { splice: { start: 1, end: 2, insert: '\u65e5\u672c' } } });
+  });
+
+  it('accepts the WebKit composition commit and cancel input types', () => {
+    const commit = { ...before('a\u306bb', 'insertFromComposition', 2), compositionRange: { start: 1, end: 2 } };
+    expect(deriveTextInputSplice(commit, 'a\u65e5\u672cb', selection(3))).toMatchObject({ ok: true, mutation: { splice: { start: 1, end: 2, insert: '\u65e5\u672c' } } });
+    for (const inputType of ['deleteCompositionText', 'deleteByComposition']) {
+      const removal = { ...before('Hello \u00b4', inputType, 7), compositionRange: { start: 6, end: 7 } };
+      expect(deriveTextInputSplice(removal, 'Hello ', selection(6))).toMatchObject({ ok: true, mutation: { splice: { start: 6, end: 7, insert: '' } } });
+    }
+  });
+
+  it('cancels a composition whose emptied preedit sat before a collapsed caret', () => {
+    const cancel = { ...before('Hello \u00b4!', 'insertCompositionText', 7), data: '', isComposing: true, compositionRange: { start: 6, end: 7 } };
+    expect(deriveTextInputSplice(cancel, 'Hello !', selection(6))).toMatchObject({ ok: true, mutation: { splice: { start: 6, end: 7, insert: '' } } });
+  });
+
+  it('ignores a composition range outside composition input and refuses one that disagrees with the result', () => {
+    const typed = { ...before('Hello \u00b4', 'insertText', 7), compositionRange: { start: 6, end: 7 } };
+    expect(deriveTextInputSplice(typed, 'Hello \u00e9', selection(7))).toMatchObject({ ok: false, reason: 'unrepresentable-input' });
+    const stale = { ...before('Hello \u00b4', 'insertCompositionText', 7), isComposing: true, compositionRange: { start: 0, end: 1 } };
+    expect(deriveTextInputSplice(stale, 'Hello \u00e9', selection(7))).toMatchObject({ ok: false, reason: 'unrepresentable-input' });
+    const removalThatInserts = { ...before('Hello \u00b4', 'deleteCompositionText', 7), compositionRange: { start: 6, end: 7 } };
+    expect(deriveTextInputSplice(removalThatInserts, 'Hello x', selection(7))).toMatchObject({ ok: false, reason: 'unrepresentable-input' });
+    const malformed = { ...before('ab', 'insertCompositionText', 1), compositionRange: { start: 1, end: 9 } };
+    expect(deriveTextInputSplice(malformed, 'ab', selection(1))).toMatchObject({ ok: false, reason: 'invalid-selection' });
+  });
+});
+
+describe('nextCompositionRange', () => {
+  it('tracks the preedit span across a minimal splice and a full replacement', () => {
+    expect(nextCompositionRange({ start: 6, end: 6 }, { start: 6, end: 6, insert: '\u00b4' })).toEqual({ start: 6, end: 7 });
+    expect(nextCompositionRange({ start: 0, end: 1 }, { start: 1, end: 1, insert: 'h' })).toEqual({ start: 0, end: 2 });
+    expect(nextCompositionRange({ start: 1, end: 2 }, { start: 1, end: 2, insert: '\u65e5\u672c' })).toEqual({ start: 1, end: 3 });
+    expect(nextCompositionRange({ start: 6, end: 7 }, { start: 6, end: 7, insert: '' })).toEqual({ start: 6, end: 6 });
   });
 });

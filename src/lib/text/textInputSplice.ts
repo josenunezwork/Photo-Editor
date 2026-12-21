@@ -23,6 +23,12 @@ export interface TextInputBeforeInput {
   readonly value: string;
   /** A non-empty range supplied by the native event, when textarea exposes one. */
   readonly targetRange?: Pick<TextInputSelection, 'start' | 'end'>;
+  /**
+   * The live preedit span the caller has tracked since compositionstart. A
+   * textarea reports no target range and leaves the caret collapsed after the
+   * preedit, so a dead key or IME step that rewrites that text needs this span.
+   */
+  readonly compositionRange?: Pick<TextInputSelection, 'start' | 'end'>;
 }
 
 export interface TextInputMutation {
@@ -45,8 +51,17 @@ export type TextInputDerivation =
     readonly restoreValue: string;
   };
 
+/** Input types that rewrite or remove the live composition (preedit) text. */
+export const COMPOSITION_INPUT_TYPES: ReadonlySet<string> = new Set([
+  'deleteByComposition',
+  'deleteCompositionText',
+  'insertCompositionText',
+  'insertFromComposition',
+]);
+
 const INSERT_TYPES = new Set([
   'insertCompositionText',
+  'insertFromComposition',
   'insertFromDrop',
   'insertFromPaste',
   'insertFromPasteAsQuotation',
@@ -57,11 +72,13 @@ const INSERT_TYPES = new Set([
 ]);
 
 const DELETE_TYPES = new Set([
+  'deleteByComposition',
   'deleteByCut',
   'deleteByDrag',
   'deleteContent',
   'deleteContentBackward',
   'deleteContentForward',
+  'deleteCompositionText',
   'deleteEntireSoftLine',
   'deleteHardLineBackward',
   'deleteHardLineForward',
@@ -142,6 +159,16 @@ function replacementTextSplice(before: TextInputBeforeInput, afterValue: string,
 }
 
 /**
+ * The preedit span after an accepted composition splice: the union of the old
+ * span and the replaced range, shifted by the length the splice added.
+ */
+export function nextCompositionRange(range: Pick<TextInputSelection, 'start' | 'end'>, splice: TextSplice): Pick<TextInputSelection, 'start' | 'end'> {
+  const start = Math.min(range.start, splice.start);
+  const end = Math.max(range.end, splice.end) + splice.insert.length - (splice.end - splice.start);
+  return { start, end };
+}
+
+/**
  * Derive a single exact DOM edit from the captured pre-input value and the
  * textarea value after the browser mutation. Native `data` is non-authoritative
  * for IME, paste, and drag; only the separately verified
@@ -151,7 +178,8 @@ export function deriveTextInputSplice(before: TextInputBeforeInput, afterValue: 
   if (!isRangeInValue(before.selection, before.value) || !isRangeInValue(selectionAfter, afterValue)) {
     return { ok: false, reason: 'invalid-selection', restoreSelection: before.selection, restoreValue: before.value };
   }
-  if (before.targetRange && !isRangeInValue(before.targetRange, before.value)) {
+  const compositionRange = COMPOSITION_INPUT_TYPES.has(before.inputType) ? before.compositionRange : undefined;
+  if ((before.targetRange && !isRangeInValue(before.targetRange, before.value)) || (compositionRange && !isRangeInValue(compositionRange, before.value))) {
     return { ok: false, reason: 'invalid-selection', restoreSelection: before.selection, restoreValue: before.value };
   }
   const explicitRange = before.targetRange;
@@ -159,11 +187,14 @@ export function deriveTextInputSplice(before: TextInputBeforeInput, afterValue: 
 
   if (INSERT_TYPES.has(before.inputType)) {
     splice = selectionReplacement(before, afterValue, explicitRange ?? before.selection);
+    // A later preedit step rewrites text before the collapsed caret.
+    if (!splice && !explicitRange && compositionRange) splice = selectionReplacement(before, afterValue, compositionRange);
   } else if (before.inputType === 'insertReplacementText') {
     splice = explicitRange ? selectionReplacement(before, afterValue, explicitRange) : replacementTextSplice(before, afterValue, selectionAfter);
   } else if (DELETE_TYPES.has(before.inputType)) {
-    if (explicitRange || before.selection.start !== before.selection.end) {
-      splice = selectionReplacement(before, afterValue, explicitRange ?? before.selection);
+    const range = explicitRange ?? (before.selection.start !== before.selection.end ? before.selection : compositionRange);
+    if (range) {
+      splice = selectionReplacement(before, afterValue, range);
       if (splice?.insert !== '') splice = null;
     } else if (before.inputType.endsWith('Backward')) {
       splice = collapsedBackwardDeletion(before, afterValue);

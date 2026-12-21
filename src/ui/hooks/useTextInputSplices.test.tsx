@@ -27,6 +27,18 @@ function Harness({ mutationOutcome, mutationOutcomeFor, onMutation = vi.fn(), on
   return <textarea aria-label="Edit text" defaultValue={value} ref={ref} />;
 }
 
+function nativeInput(input: HTMLTextAreaElement, inputType: string, data: string | null, isComposing: boolean, after: string, caret: number) {
+  const before = new Event('beforeinput', { bubbles: true, cancelable: !isComposing }) as InputEvent;
+  Object.defineProperties(before, { data: { value: data }, inputType: { value: inputType }, isComposing: { value: isComposing } });
+  input.dispatchEvent(before);
+  if (isComposing && data !== null) input.dispatchEvent(new CompositionEvent('compositionupdate', { bubbles: true, data }));
+  input.value = after;
+  input.setSelectionRange(caret, caret);
+  const event = new Event('input', { bubbles: true }) as InputEvent;
+  Object.defineProperties(event, { data: { value: data }, inputType: { value: inputType }, isComposing: { value: isComposing } });
+  input.dispatchEvent(event);
+}
+
 afterEach(cleanup);
 
 describe('useTextInputSplices', () => {
@@ -174,5 +186,87 @@ describe('useTextInputSplices', () => {
     input.setSelectionRange(2, 2);
     fireEvent.input(input);
     expect(mutationCount).toBe(2);
+  });
+
+  it('keeps every step of a dead-key accent and settles it as one composition', async () => {
+    const onCompositionChange = vi.fn();
+    const onMutation = vi.fn();
+    const onRejected = vi.fn();
+    const { getByRole } = render(<Harness onCompositionChange={onCompositionChange} onMutation={onMutation} onRejected={onRejected} value="Hello " />);
+    const input = getByRole('textbox') as HTMLTextAreaElement;
+    input.setSelectionRange(6, 6);
+    fireEvent.compositionStart(input, { data: '' });
+    nativeInput(input, 'insertCompositionText', '\u00b4', true, 'Hello \u00b4', 7);
+    nativeInput(input, 'insertCompositionText', '\u00e9', true, 'Hello \u00e9', 7);
+    fireEvent.compositionEnd(input, { data: '\u00e9' });
+    await Promise.resolve();
+    expect(onRejected).not.toHaveBeenCalled();
+    expect(input.value).toBe('Hello \u00e9');
+    expect(onMutation.mock.calls.map(([mutation]) => mutation.splice)).toEqual([
+      { start: 6, end: 6, insert: '\u00b4' },
+      { start: 6, end: 7, insert: '\u00e9' },
+    ]);
+    expect(onCompositionChange.mock.calls.map(([change]) => change.phase)).toEqual(['start', 'end']);
+  });
+
+  it('keeps a Japanese conversion between existing text and survives a WebKit commit', async () => {
+    const onMutation = vi.fn();
+    const onRejected = vi.fn();
+    const onCompositionChange = vi.fn();
+    const { getByRole } = render(<Harness onCompositionChange={onCompositionChange} onMutation={onMutation} onRejected={onRejected} value="ab" />);
+    const input = getByRole('textbox') as HTMLTextAreaElement;
+    input.setSelectionRange(1, 1);
+    fireEvent.compositionStart(input, { data: '' });
+    nativeInput(input, 'insertCompositionText', 'n', true, 'anb', 2);
+    nativeInput(input, 'insertCompositionText', '\u306b', true, 'a\u306bb', 2);
+    nativeInput(input, 'insertCompositionText', '\u306bh', true, 'a\u306bhb', 3);
+    nativeInput(input, 'insertCompositionText', '\u306b\u307b', true, 'a\u306b\u307bb', 3);
+    nativeInput(input, 'insertCompositionText', '\u65e5\u672c', true, 'a\u65e5\u672cb', 3);
+    nativeInput(input, 'deleteCompositionText', null, false, 'ab', 1);
+    nativeInput(input, 'insertFromComposition', '\u65e5\u672c', false, 'a\u65e5\u672cb', 3);
+    fireEvent.compositionEnd(input, { data: '\u65e5\u672c' });
+    await Promise.resolve();
+    expect(onRejected).not.toHaveBeenCalled();
+    expect(input.value).toBe('a\u65e5\u672cb');
+    expect(onMutation.mock.calls.map(([mutation]) => mutation.splice)).toEqual([
+      { start: 1, end: 1, insert: 'n' },
+      { start: 1, end: 2, insert: '\u306b' },
+      { start: 2, end: 2, insert: 'h' },
+      { start: 1, end: 3, insert: '\u306b\u307b' },
+      { start: 1, end: 3, insert: '\u65e5\u672c' },
+      { start: 1, end: 3, insert: '' },
+      { start: 1, end: 1, insert: '\u65e5\u672c' },
+    ]);
+    expect(onCompositionChange.mock.calls.map(([change]) => change.phase)).toEqual(['start', 'end']);
+  });
+
+  it('removes a cancelled composition without restoring the preedit or reporting a refusal', async () => {
+    const onMutation = vi.fn();
+    const onRejected = vi.fn();
+    const { getByRole } = render(<Harness onMutation={onMutation} onRejected={onRejected} value="Hello !" />);
+    const input = getByRole('textbox') as HTMLTextAreaElement;
+    input.setSelectionRange(6, 6);
+    fireEvent.compositionStart(input, { data: '' });
+    nativeInput(input, 'insertCompositionText', '\u00b4', true, 'Hello \u00b4!', 7);
+    nativeInput(input, 'insertCompositionText', '', true, 'Hello !', 6);
+    fireEvent.compositionEnd(input, { data: '' });
+    await Promise.resolve();
+    expect(onRejected).not.toHaveBeenCalled();
+    expect(input.value).toBe('Hello !');
+    expect(onMutation.mock.calls.at(-1)?.[0].splice).toEqual({ start: 6, end: 7, insert: '' });
+  });
+
+  it('does not reuse a finished composition span for later typing', async () => {
+    const onRejected = vi.fn();
+    const { getByRole } = render(<Harness onRejected={onRejected} value="Hello " />);
+    const input = getByRole('textbox') as HTMLTextAreaElement;
+    input.setSelectionRange(6, 6);
+    fireEvent.compositionStart(input, { data: '' });
+    nativeInput(input, 'insertCompositionText', '\u00b4', true, 'Hello \u00b4', 7);
+    fireEvent.compositionEnd(input, { data: '\u00b4' });
+    await Promise.resolve();
+    nativeInput(input, 'insertText', 'x', false, 'Hello x', 7);
+    nativeInput(input, 'insertCompositionText', 'y', true, 'Hello y', 7);
+    expect(onRejected).toHaveBeenCalledTimes(2);
   });
 });
