@@ -43,12 +43,13 @@ export const toolOptionsBarCopy = {
     { value: 'off', label: 'Off' },
   ],
   /**
-   * More rows whose control is a SliderField or CompactNumber and so prints its own label: the left
-   * caption stays as an empty column so the controls stay aligned (the row keeps its aria-label).
+   * More rows whose control prints its own name (a SliderField, a CompactNumber, or the Reverse and Dither
+   * buttons): the left caption stays as an empty column so the controls stay aligned (the row keeps its aria-label).
    */
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
     'paint-smoothing', 'paint-spacing', 'paint-flow', 'paint-opacity', 'paint-hardness',
     'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
+    'gradient-reverse', 'gradient-dither',
   ]),
   /** The caption and group name each movable group carries inside More. */
   moreGroupLabels: {

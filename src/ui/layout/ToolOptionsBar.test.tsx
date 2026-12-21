@@ -534,6 +534,26 @@ describe('ToolOptionsBar overflow into More', () => {
     }
   });
 
+  it('names the Gradient Reverse and Dither rows once inside More: the button carries the word', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('gradient');
+    const rect = layOutRow(() => 0);
+
+    try {
+      act(() => ResizeObserverMock.notify());
+      await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.more }));
+      const popover = screen.getByRole('dialog', { name: toolOptionsBarCopy.moreLabel('Gradient') });
+      for (const [id, word] of [['gradient-reverse', 'Reverse'], ['gradient-dither', 'Dither']] as const) {
+        const row = popover.querySelector(`[data-options-group="${id}"]`);
+        expect(row?.getAttribute('aria-label')).toBe(word);
+        expect(row?.querySelector(':scope > span')?.textContent, id).toBe('');
+        expect(row?.querySelector('button')?.textContent).toBe(word);
+      }
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it('keeps active symmetry controls on the bar when selecting Radial widens the row', () => {
     let width = 950;
     renderReadyBar('brush');
