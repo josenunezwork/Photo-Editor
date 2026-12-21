@@ -566,7 +566,7 @@ export function GeneralImageCanvasProgress({
     </div> : null}
     {picks.length ? <div role="group" aria-label={COPY.groundingPicks} className="absolute" style={photoFrame}>
       {picks.map(({ pick, label, frame }) => <button key={pick} type="button" style={frame}
-        className="focus-ring pointer-events-auto absolute rounded-sm border-2 border-canvas-ink shadow-[0_0_0_1px_rgba(0,0,0,0.75)] hover:border-white focus-visible:ring-2"
+        className="focus-ring pointer-events-auto absolute rounded-sm border-2 border-canvas-ink shadow-[0_0_0_1px_rgba(0,0,0,0.75)] hover:border-white"
         aria-label={COPY.groundingPick(pick, label)} aria-describedby={groundingHoldSummary ? groundingDisclosureId : undefined}
         onPointerDown={event => event.stopPropagation()}
         onClick={() => onPickGrounding?.(pick)}>

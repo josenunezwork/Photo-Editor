@@ -192,7 +192,7 @@ function SwipeGrip({ value, onChange, label, valueText, candidateLabel, sourceLa
       onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
       onPointerEnter={() => setHovering(true)} onPointerLeave={() => setHovering(false)} onKeyDown={keys}>
       <span aria-hidden="true" data-comparison-grip-disc={state}
-        className="pointer-events-none flex size-7 items-center justify-center rounded-full text-[var(--ask)] shadow-[0_2px_8px_rgba(0,0,0,0.35)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--ask-hover)] group-focus-visible:ring-offset-1"
+        className="pointer-events-none flex size-7 items-center justify-center rounded-full text-[var(--ask)] shadow-[0_2px_8px_rgba(0,0,0,0.35)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--ask-hover)] group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app"
         style={{ background: dragging || hovering ? 'var(--ask-muted)' : 'var(--bg-panel-raised)',
           transform: still ? undefined : `scale(${String(GRIP_GROW[state])})`,
           transition: still ? undefined : `transform 160ms ${GRIP_EASING}, background-color 160ms ${GRIP_EASING}` }}>
