@@ -6,7 +6,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
-import { loadFixes, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
+import { loadFixes, MAX_PROJECT_METHOD_FIXES, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
@@ -65,6 +65,17 @@ function seedOtherFixes() {
   expect(recordFix(project, { jobId: 'job', ordinal: 900, kind: 'by-hand', recordedHead }, other, undefined, 3)).toBe(true);
   expect(recordFix(project, { jobId: 'older-job', ordinal: 0, kind: 'ask', recordedHead }, other, undefined, 4)).toBe(true);
 }
+/** A decision recorded for `ordinal` before the press (by hand, so the photo still needs a check on the page). */
+function fixByHandBefore(ordinal: number, decidedAt = 5) {
+  const recordedHead = { tileDocumentId: `t-${ordinal}`, revisionAtAdd: null, versionCount: 0 };
+  expect(recordFix(project, { jobId: 'job', ordinal, kind: 'by-hand', recordedHead }, project.documents[ordinal]!, undefined, decidedAt)).toBe(true);
+}
+/** A ledger at its bound with records of another run only, oldest first. */
+function fillLedger() {
+  const head = { tileDocumentId: 't-old', revisionAtAdd: null, versionCount: 0 };
+  localStorage.setItem(ledgerKey, JSON.stringify({ v: 1, fixes: Array.from({ length: MAX_PROJECT_METHOD_FIXES }, (_, ordinal) => ({
+    jobId: 'older-job', ordinal, documentRefId: 'old', kind: 'original', recordedHead: head, fixedHead: head, decidedAt: ordinal })) }));
+}
 /** Someone fixes `ordinal` by hand after the press: a new record under the same job + ordinal. */
 function fixByHandSince(ordinal: number) {
   act(() => {
@@ -92,7 +103,7 @@ describe('useCatalogueCheckQueue: the Fix ledger is written once per press and U
   it('a failed delivery write leaves the ledger byte-identical to before the press, other fixes included', async () => {
     await setup(['cropped', 'cropped', 'cropped', 'overlay'], [], 'p0');
     await waitFor(() => expect(shown()).toBe('p0'));
-    act(() => seedOtherFixes());
+    act(() => { seedOtherFixes(); fixByHandBefore(1); });
     const before = localStorage.getItem(ledgerKey);
     expect(before).toBeTruthy();
     const setItem = window.localStorage.setItem.bind(window.localStorage);
@@ -156,5 +167,74 @@ describe('useCatalogueCheckQueue: the Fix ledger is written once per press and U
     press('u');
     expect(decisions()).toEqual([]);
     expect(fixes()).toEqual([]);
+  });
+});
+
+describe('useCatalogueCheckQueue: Undo and rollback put back what the press replaced or dropped', () => {
+  it('one-photo U puts back the earlier decision of the same photo the press replaced', async () => {
+    await setup(['cropped', 'overlay'], [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    act(() => fixByHandBefore(0));
+    const before = localStorage.getItem(ledgerKey);
+    press('o');
+    expect(fixes()!.map(fix => [fix.ordinal, fix.kind])).toEqual([[0, 'original']]);
+    press('u');
+    expect(decisions()).toEqual([]);
+    expect(localStorage.getItem(ledgerKey)).toBe(before);
+  });
+
+  it('group U puts back only the replaced record, in one ledger write, and leaves other fixes alone', async () => {
+    await setup(['cropped', 'cropped', 'cropped', 'overlay'], [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    act(() => { seedOtherFixes(); fixByHandBefore(1); });
+    const before = localStorage.getItem(ledgerKey);
+    press('O', { shiftKey: true });
+    expect(ordinals(decisions())).toEqual([0, 1, 2]);
+    const setItem = vi.spyOn(window.localStorage, 'setItem');
+    press('u');
+    expect(ledgerWrites(setItem)).toBe(1);
+    expect(decisions()).toEqual([]);
+    expect(localStorage.getItem(ledgerKey)).toBe(before);
+  });
+
+  it('U of a press made at the bound puts back the records it dropped, so the ledger is exactly as before', async () => {
+    await setup(['cropped', 'cropped', 'cropped', 'overlay'], [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    act(() => fillLedger());
+    const before = localStorage.getItem(ledgerKey);
+    press('O', { shiftKey: true });
+    expect(fixes()).toHaveLength(MAX_PROJECT_METHOD_FIXES);
+    expect(fixes()!.filter(fix => fix.jobId === 'older-job').map(fix => fix.ordinal).slice(0, 2)).toEqual([3, 4]);
+    press('u');
+    expect(decisions()).toEqual([]);
+    expect(localStorage.getItem(ledgerKey)).toBe(before);
+  });
+
+  it('a failed delivery write at the bound rolls the ledger back to exactly as before', async () => {
+    await setup(['cropped', 'cropped', 'cropped', 'overlay'], [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    act(() => fillLedger());
+    const before = localStorage.getItem(ledgerKey);
+    const setItem = window.localStorage.setItem.bind(window.localStorage);
+    vi.spyOn(window.localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key.startsWith('gimpshop.projectMethodGroupDecisions:')) throw new Error('full');
+      setItem(key, value);
+    });
+    press('O', { shiftKey: true });
+    expect(localStorage.getItem(ledgerKey)).toBe(before);
+  });
+
+  it('after a later ledger write, U still clears its own records but cannot tell its dropped records from a clear, so leaves them out', async () => {
+    await setup(['cropped', 'cropped', 'cropped', 'overlay'], [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    act(() => fillLedger());
+    press('O', { shiftKey: true });
+    act(() => { expect(recordFix(project, { jobId: 'job', ordinal: 3, kind: 'by-hand',
+      recordedHead: { tileDocumentId: 't-3', revisionAtAdd: null, versionCount: 0 } }, project.documents[3]!, undefined, 7)).toBe(true); });
+    press('u');
+    expect(decisions()).toEqual([]);
+    const after = fixes()!;
+    expect(after.filter(fix => fix.jobId === 'job').map(fix => [fix.ordinal, fix.kind])).toEqual([[3, 'by-hand']]);
+    expect(after.filter(fix => fix.jobId === 'older-job').map(fix => fix.ordinal)[0]).toBe(4);
   });
 });

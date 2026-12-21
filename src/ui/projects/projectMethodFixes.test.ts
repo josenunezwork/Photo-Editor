@@ -106,6 +106,27 @@ describe('project method fix ledger', () => {
     expect(storage.setItem).not.toHaveBeenCalled();
   });
 
+  it('an undo of a write at the bound puts back the records it dropped only while the ledger is unchanged since', () => {
+    const storage = fixStorage();
+    const old = (ordinal: number) => ({ jobId: 'old', ordinal, documentRefId: 'o', kind: 'original' as const, recordedHead: runHead, fixedHead: runHead, decidedAt: ordinal });
+    const full = JSON.stringify({ v: 1, fixes: Array.from({ length: MAX_PROJECT_METHOD_FIXES }, (_, ordinal) => old(ordinal)) });
+    storage.values.set(key, full);
+    const write = () => recordFixesReplacing(project, [{ fix: { jobId: 'job', ordinal: 0, kind: 'ask', recordedHead: runHead }, photo: photo('a', 'kept-head') }], storage, 7)!;
+    const written = write();
+    expect(written.evicted).toEqual({ records: [old(0)], savedAs: storage.values.get(key) });
+    expect(clearFixes(project, 'job', [{ ordinal: 0, kind: 'ask', decidedAt: 7 }], storage, written.evicted)).toBe(true);
+    expect(storage.values.get(key)).toBe(full);
+    // A write since (here a clear and a new record elsewhere) means an empty slot may be a person's clear: nothing returns.
+    const again = write();
+    recordFix(project, { jobId: 'job', ordinal: 5, kind: 'by-hand', recordedHead: runHead }, photo('b', 'b-head'), storage, 8);
+    expect(clearFixes(project, 'job', [{ ordinal: 0, kind: 'ask', decidedAt: 7 }], storage, again.evicted)).toBe(true);
+    const after = loadFixes(project, storage);
+    expect(after.ok && after.fixes.map(fix => [fix.jobId, fix.ordinal])[0]).toEqual(['old', 2]);
+    expect(after.ok && after.fixes).toHaveLength(MAX_PROJECT_METHOD_FIXES - 1);
+    // A write with room drops nothing and carries no eviction.
+    expect(recordFixesReplacing(project, [{ fix: { jobId: 'job', ordinal: 9, kind: 'ask', recordedHead: runHead }, photo: photo('c', 'c-head') }], storage, 9)?.evicted).toBeUndefined();
+  });
+
   it('stores only opaque ids, heads and a time', () => {
     const storage = fixStorage();
     const edited = { ...photo('a', 'fixed-head'), title: 'Private title', product: { sku: 'X1' } } as unknown as LibraryDocumentRef;
