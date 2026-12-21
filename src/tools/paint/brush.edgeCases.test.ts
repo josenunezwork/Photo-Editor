@@ -122,6 +122,13 @@ describe('brush, pencil and eraser edge cases at document boundaries', () => {
     }
   });
 
+  it('does not shift a vertical thin image tip along its long axis', () => {
+    const tip: BrushTip = { id: 'thin-bar', name: 'Thin Bar', width: 40, height: 4, mask: new Float32Array(160).fill(1) };
+    const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 16.4, y: 16.05, pressure: 1 }, brushOptions({ size: 10, hardness: 50, tip, tipAngle: 90 }), null);
+    expect(strokeCoverageAt(stroke, 16, 21)).toBe(0);
+    expect(strokeCoverageAt(stroke, 16, 20)).toBe(1);
+  });
+
   it('handles a very large brush size at the document corner and clamps bounds to the drawable', () => {
     const stroke = beginBrushStroke(
       16,
