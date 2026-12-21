@@ -17,7 +17,7 @@ function batchExportLiveInput(view: ProjectBatchExportView | null): ThrottledLiv
     return { phase: 'stopping', text: `${COPY.stopping} · ${COPY.stoppingLine(view.processed, view.total)}`, progress, throttle: false };
   }
   if (view.phase === 'completed' && view.failed === 0 && view.unrequested === 0) {
-    return { phase: 'succeeded', text: COPY.requestedPhotos(view.requested), progress: 1, throttle: false };
+    return { phase: 'succeeded', text: COPY.requestedPhotos(view.requested, view.delivery), progress: 1, throttle: false };
   }
   if (view.phase === 'unconfirmed') {
     return { phase: 'unconfirmed', text: projectBatchExportUnconfirmedDetail(view.delivery), progress: null, throttle: false };
@@ -72,13 +72,13 @@ export function ProjectBatchExportStatus({
     if (detailsElsewhere) return null;
     return <section aria-label={COPY.status} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px] text-secondary">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="font-medium text-primary">{COPY.requestedPhotos(view.requested)}</p>
+        <p className="font-medium text-primary">{COPY.requestedPhotos(view.requested, view.delivery)}</p>
         <details className="min-w-0 flex-1">
           <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{COPY.details}</summary>
           <div className="mt-1.5 space-y-0.5 text-secondary">
             <p>{COPY.scope(view.projectName, view.scope, view.total)}</p>
             <p>{COPY.result(view.requested, view.failed, view.unrequested)}</p>
-            <p>{COPY.downloadsNotice}</p>
+            {view.delivery === 'folder' ? null : <p>{COPY.downloadsNotice}</p>}
           </div>
         </details>
         {onDismiss ? <button className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={onDismiss} type="button">{COPY.dismiss}</button> : null}

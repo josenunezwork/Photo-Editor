@@ -92,6 +92,18 @@ describe('ended export status', () => {
     expect(screen.getByRole('alert').textContent).toBe(reason);
   });
 
+  const done = { ...base, phase: 'completed' as const, processed: 10, requested: 10, unrequested: 0 };
+  it.each([
+    ['Downloads', undefined, '10 photos sent to Downloads', true],
+    ['the chosen folder', 'folder' as const, '10 photos saved to the chosen folder', false],
+    ['a ZIP', 'zip' as const, '10 photos in a ZIP sent to Downloads', true],
+  ])('a clean finish names %s as the place the files went', (_place, delivery, line, downloadsNotice) => {
+    render(<ProjectBatchExportStatus view={{ ...done, ...(delivery ? { delivery } : {}) }} onStop={vi.fn()} onDismiss={vi.fn()} />);
+    expect(screen.getAllByText(line).map((node) => node.tagName)).toEqual(['P', 'SPAN']);
+    expect(document.body.textContent?.includes(COPY.downloadsNotice)).toBe(downloadsNotice);
+    if (delivery === 'folder') expect(document.body.textContent).not.toContain('Downloads');
+  });
+
   it('uses destination-honest unconfirmed wording for folder and ZIP exports', () => {
     const { rerender } = render(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...base, delivery: 'folder', phase: 'unconfirmed' }} />);
     expect(document.body.textContent).toContain(COPY.unconfirmedFolderDetail);

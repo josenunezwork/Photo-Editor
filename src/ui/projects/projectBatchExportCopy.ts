@@ -13,7 +13,10 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   tooltip: 'Export all photos',
   label: (projectName: string) => 'Export all photos in ' + projectName,
   status: 'Project Export',
-  requestedPhotos: (count: number) => `${countNoun(count, 'photo')} ${savesGoStraightToDownloads() ? 'saved' : 'sent'} to Downloads`,
+  /** The clean-finish line names where the run delivered: one file each into Downloads (no delivery), the chosen folder, or one ZIP in Downloads. */
+  requestedPhotos: (count: number, delivery?: ProjectExportDeliveryKind) => delivery === 'folder'
+    ? `${countNoun(count, 'photo')} saved to the chosen folder`
+    : `${countNoun(count, 'photo')}${delivery === 'zip' ? ' in a ZIP' : ''} ${savesGoStraightToDownloads() ? 'saved' : 'sent'} to Downloads`,
   details: 'Export details',
   departure: {
     title: 'Stop the export and leave?',
