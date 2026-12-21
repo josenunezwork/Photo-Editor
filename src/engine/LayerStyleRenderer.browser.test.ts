@@ -360,4 +360,95 @@ describe('Gradient Overlay spans the visible pixels', () => {
       await page.close();
     }
   }, 180_000);
+
+  // Review finding: every content revision used to allocate a fresh 1 x 1 RGBA16UI box and check its framebuffer.
+  it('allocates no RGBA16UI bounds target per content revision', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const [{ Compositor }, { createDocument }, { createRasterLayer, createLayerStyle }] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer')];
+        const width = 200;
+        const height = 120;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false });
+        if (!gl) throw new Error('WebGL2 unavailable');
+        let allocations = 0;
+        let checks = 0;
+        let lastAttachedInteger = false;
+        const integerTextures = new Set<WebGLTexture>();
+        const texImage2D = gl.texImage2D.bind(gl) as (...args: unknown[]) => void;
+        (gl as unknown as { texImage2D: (...args: unknown[]) => void }).texImage2D = (...args: unknown[]) => {
+          if (args[2] === gl.RGBA16UI) {
+            allocations++;
+            const bound = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+            if (bound) integerTextures.add(bound);
+          }
+          texImage2D(...args);
+        };
+        const framebufferTexture2D = gl.framebufferTexture2D.bind(gl);
+        gl.framebufferTexture2D = (target, attachment, textarget, texture, level) => {
+          lastAttachedInteger = texture !== null && integerTextures.has(texture);
+          framebufferTexture2D(target, attachment, textarget, texture, level);
+        };
+        const checkFramebufferStatus = gl.checkFramebufferStatus.bind(gl);
+        gl.checkFramebufferStatus = (target: number) => {
+          if (lastAttachedInteger) checks++;
+          return checkFramebufferStatus(target);
+        };
+        const renderer = new Compositor(canvas);
+        const styles = (renderer as unknown as { layerStyles: { visibleBoundsMeasurements: number } }).layerStyles;
+        try {
+          const layer = createRasterLayer({ id: 'stroke-layer', name: 'Stroke', width, height, offset: { x: 0, y: 0 } });
+          const pixels = new Uint8Array(width * height * 4);
+          for (let py = 20; py < 60; py++) pixels.fill(255, (py * width + 20) * 4, (py * width + 60) * 4);
+          renderer.uploadPixelsToLayer(layer.id, width, height, pixels);
+          const style = createLayerStyle('gradient-overlay');
+          style.params = { ...style.params, color1: '#ff0000', color2: '#0000ff', angle: 0, opacity: 1 };
+          const doc = createDocument({ id: 'doc', name: 'Doc', width, height, layers: [{ ...layer, styles: [style] }] });
+          renderer.composite(doc);
+          const measuredBefore = styles.visibleBoundsMeasurements;
+          allocations = 0;
+          checks = 0;
+          for (let step = 0; step < 6; step++) {
+            for (let py = 20; py < 60; py++) pixels.fill(255, (py * width + 20) * 4, (py * width + 70 + step * 10) * 4);
+            renderer.uploadPixelsToLayer(layer.id, width, height, pixels);
+            renderer.composite(doc);
+          }
+          const upload = { allocations, checks };
+          renderer.resources.ensureLayerTexture('stroke-backup', width, height);
+          allocations = 0;
+          checks = 0;
+          for (let step = 0; step < 6; step++) {
+            const rect = { x: 20 + step * 10, y: 20, w: 16, h: 16 };
+            renderer.applyCoverageRegionToDrawable(
+              layer.id, 'layer', 'stroke-backup', width, height, rect,
+              new Uint8Array(rect.w * rect.h * 4).fill(255), [1, 1, 1, 1], 1,
+            );
+            renderer.composite(doc);
+          }
+          const paint = { allocations, checks };
+          return { upload, paint, measurements: styles.visibleBoundsMeasurements - measuredBefore, glError: gl.getError() };
+        } finally {
+          renderer.dispose();
+        }
+      });
+      console.info(`bounds targets per revision: ${JSON.stringify(result)}`);
+      expect(result.glError).toBe(0);
+      // Every revision still measures fresh (6 uploads + 6 paint dabs), into the same box target.
+      expect(result.measurements, 'measurements across 12 revisions').toBe(12);
+      expect(result.upload.allocations, 'RGBA16UI allocations per upload revision').toBe(0);
+      expect(result.upload.checks, 'RGBA16UI framebuffer checks per upload revision').toBe(0);
+      expect(result.paint.allocations, 'RGBA16UI allocations per paint dab').toBe(0);
+      expect(result.paint.checks, 'RGBA16UI framebuffer checks per paint dab').toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
 });

@@ -1171,3 +1171,33 @@ describe('LayerStyleRenderer cache & direct-to-target rendering', () => {
     }
   });
 });
+
+describe('Gradient Overlay unit-3 binding', () => {
+  it('restores TEXTURE3 when the gradient draw throws', () => {
+    const previousUnit3 = { tag: 'prev-float-tex' } as unknown as WebGLTexture;
+    const boundsHandle = { tag: 'rgba16ui-bounds' } as unknown as WebGLTexture;
+    let active = 0x84c0;
+    const bindings = new Map<number, WebGLTexture | null>([[0x84c3, previousUnit3]]);
+    const gl = {
+      TEXTURE0: 0x84c0, TEXTURE3: 0x84c3, TEXTURE_2D: 0x0de1, TEXTURE_BINDING_2D: 0x8069,
+      activeTexture: vi.fn((unit: number) => { active = unit; }),
+      bindTexture: vi.fn((_target: number, tex: WebGLTexture | null) => { bindings.set(active, tex); }),
+      getParameter: vi.fn((p: number) => (p === 0x8069 ? (bindings.get(active) ?? null) : null)),
+    };
+    const bindTex = (handle: WebGLTexture) => ({
+      width: 10, height: 10,
+      bind: (unit: number) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, handle); },
+    });
+    const styles = Object.assign(Object.create(LayerStyleRenderer.prototype) as object, {
+      gl,
+      styleGradientOverProgram: { use: vi.fn(), setUniform: vi.fn() },
+      quad: { drawFullscreen: vi.fn(() => { throw new Error('draw failed'); }) },
+    }) as unknown as { compositeGradientOver: (...args: unknown[]) => void };
+    const fb = { bind: vi.fn(), texture: bindTex({ tag: 'base' } as unknown as WebGLTexture) };
+    expect(() => styles.compositeGradientOver(
+      fb, fb, bindTex({ tag: 'style' } as unknown as WebGLTexture),
+      [1, 0, 0], [0, 0, 1], 0, 1, null, false, [0, 0, 1, 1], bindTex(boundsHandle),
+    )).toThrow('draw failed');
+    expect(bindings.get(gl.TEXTURE3)).toBe(previousUnit3);
+  });
+});
