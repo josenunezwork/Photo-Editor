@@ -122,48 +122,34 @@
             "commandId": "editor.file.make-marketplace-ready-images",
             "sideEffect": "external",
             "opensDialog": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Copy to Clipboard",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.file.copy-to-clipboard",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy to Clipboard at Scale",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "children": [
-              {
-                "label": "Copy to Clipboard at 75%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-75-percent",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy to Clipboard at 50%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-50-percent",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy to Clipboard at 25%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-25-percent",
-                "sideEffect": "external"
-              }
-            ]
           }
         ],
         "label": "File",
         "paletteOnly": [
+          {
+            "label": "Copy to Clipboard",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard"
+          },
+          {
+            "label": "Copy to Clipboard at 75%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-75-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 50%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-50-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 25%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-25-percent"
+          },
           {
             "label": "Export OpenRaster (.ora)",
             "disabled": true,
@@ -223,17 +209,6 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.redo"
-          },
-          {
-            "label": "Step Backward",
-            "disabled": true,
-            "disabledReason": "Nothing to undo"
-          },
-          {
-            "label": "Step Forward",
-            "shortcut": "Ctrl+Y",
-            "disabled": true,
-            "disabledReason": "Nothing to redo"
           },
           {
             "label": "Clear History",
@@ -537,6 +512,18 @@
         ],
         "label": "Edit",
         "paletteOnly": [
+          {
+            "label": "Step Backward",
+            "disabled": true,
+            "disabledReason": "Nothing to undo",
+            "commandId": "editor.edit.step-backward"
+          },
+          {
+            "label": "Step Forward",
+            "disabled": true,
+            "disabledReason": "Nothing to redo",
+            "commandId": "editor.edit.step-forward"
+          },
           {
             "label": "Copy Editor Handoff Pack",
             "commandId": "editor.edit.copy-editor-handoff-pack"
@@ -2903,48 +2890,34 @@
                 "menuOnly": true
               }
             ]
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Copy to Clipboard",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.file.copy-to-clipboard",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy to Clipboard at Scale",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "children": [
-              {
-                "label": "Copy to Clipboard at 75%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-75-percent",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy to Clipboard at 50%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-50-percent",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy to Clipboard at 25%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-25-percent",
-                "sideEffect": "external"
-              }
-            ]
           }
         ],
         "label": "File",
         "paletteOnly": [
+          {
+            "label": "Copy to Clipboard",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard"
+          },
+          {
+            "label": "Copy to Clipboard at 75%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-75-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 50%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-50-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 25%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-25-percent"
+          },
           {
             "label": "Try Sample: Handoff",
             "commandId": "editor.file.try-sample-handoff"
@@ -2974,17 +2947,6 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.redo"
-          },
-          {
-            "label": "Step Backward",
-            "disabled": true,
-            "disabledReason": "Nothing to undo"
-          },
-          {
-            "label": "Step Forward",
-            "shortcut": "Ctrl+Y",
-            "disabled": true,
-            "disabledReason": "Nothing to redo"
           },
           {
             "label": "Clear History",
@@ -3288,6 +3250,18 @@
         ],
         "label": "Edit",
         "paletteOnly": [
+          {
+            "label": "Step Backward",
+            "disabled": true,
+            "disabledReason": "Nothing to undo",
+            "commandId": "editor.edit.step-backward"
+          },
+          {
+            "label": "Step Forward",
+            "disabled": true,
+            "disabledReason": "Nothing to redo",
+            "commandId": "editor.edit.step-forward"
+          },
           {
             "label": "Copy Editor Handoff Pack",
             "commandId": "editor.edit.copy-editor-handoff-pack"
@@ -5671,44 +5645,26 @@
                 "menuOnly": true
               }
             ]
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Copy to Clipboard",
-            "disabled": false,
-            "commandId": "editor.file.copy-to-clipboard",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy to Clipboard at Scale",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
-            "children": [
-              {
-                "label": "Copy to Clipboard at 75%",
-                "disabled": false,
-                "commandId": "editor.file.copy-to-clipboard-at-75-percent",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy to Clipboard at 50%",
-                "disabled": false,
-                "commandId": "editor.file.copy-to-clipboard-at-50-percent",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy to Clipboard at 25%",
-                "disabled": false,
-                "commandId": "editor.file.copy-to-clipboard-at-25-percent",
-                "sideEffect": "external"
-              }
-            ]
           }
         ],
         "label": "File",
         "paletteOnly": [
+          {
+            "label": "Copy to Clipboard",
+            "commandId": "editor.file.copy-to-clipboard"
+          },
+          {
+            "label": "Copy to Clipboard at 75%",
+            "commandId": "editor.file.copy-to-clipboard-at-75-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 50%",
+            "commandId": "editor.file.copy-to-clipboard-at-50-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 25%",
+            "commandId": "editor.file.copy-to-clipboard-at-25-percent"
+          },
           {
             "label": "Try Sample: Handoff",
             "commandId": "editor.file.try-sample-handoff"
@@ -5738,17 +5694,6 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.redo"
-          },
-          {
-            "label": "Step Backward",
-            "disabled": true,
-            "disabledReason": "Nothing to undo"
-          },
-          {
-            "label": "Step Forward",
-            "shortcut": "Ctrl+Y",
-            "disabled": true,
-            "disabledReason": "Nothing to redo"
           },
           {
             "label": "Clear History",
@@ -6048,6 +5993,18 @@
         ],
         "label": "Edit",
         "paletteOnly": [
+          {
+            "label": "Step Backward",
+            "disabled": true,
+            "disabledReason": "Nothing to undo",
+            "commandId": "editor.edit.step-backward"
+          },
+          {
+            "label": "Step Forward",
+            "disabled": true,
+            "disabledReason": "Nothing to redo",
+            "commandId": "editor.edit.step-forward"
+          },
           {
             "label": "Copy Editor Handoff Pack",
             "commandId": "editor.edit.copy-editor-handoff-pack"

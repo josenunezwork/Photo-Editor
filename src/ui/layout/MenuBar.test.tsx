@@ -367,8 +367,11 @@ describe('image clipboard scale commands', () => {
     const user = userEvent.setup();
     render(<MenuBar />);
 
-    await user.click(screen.getByRole('button', { name: 'Copy to Clipboard' }));
-    await user.click(screen.getByRole('button', { name: 'Copy to Clipboard at 75%' }));
+    // File's copy rows are palette-only: Edit ▸ Copy Composite is the same action in the menus.
+    expect(capturedMenu('File').some((item) => item.label.startsWith('Copy to Clipboard'))).toBe(false);
+    const paletteRun = (id: string) => act(() => { void registeredCommands.current.find((command) => command.id === id)?.run(); });
+    paletteRun('editor.file.copy-to-clipboard');
+    paletteRun('editor.file.copy-to-clipboard-at-75-percent');
     await user.click(screen.getByRole('button', { name: 'Copy Composite at 50%' }));
     await user.click(screen.getByRole('button', { name: 'Cut Pixels' }));
     await user.click(screen.getByRole('button', { name: 'Cut Pixels at 25%' }));
@@ -405,12 +408,18 @@ describe('history commands', () => {
       for (const match of [
         (item: TestDropdownItem) => item.commandId === 'editor.edit.undo',
         (item: TestDropdownItem) => item.commandId === 'editor.edit.redo',
-        (item: TestDropdownItem) => item.label === 'Step Backward',
-        (item: TestDropdownItem) => item.label === 'Step Forward',
       ]) {
         const row = findRow(edit, match);
         expect(row?.onSelect).toBeTypeOf('function');
         act(() => { row?.onSelect?.(); });
+      }
+      // The two Step rows left the menu for the palette, same handlers, same command ids.
+      expect(findRow(edit, (item) => item.label === 'Step Backward')).toBeUndefined();
+      expect(findRow(edit, (item) => item.label === 'Step Forward')).toBeUndefined();
+      for (const id of ['editor.edit.step-backward', 'editor.edit.step-forward']) {
+        const command = registeredCommands.current.find((entry) => entry.id === id);
+        expect(command, id).toBeDefined();
+        act(() => { void command?.run(); });
       }
 
       expect(undo.mock.calls).toEqual([['press'], ['press']]);
@@ -1600,8 +1609,6 @@ describe('menu information architecture', () => {
       '-',
       'Undo',
       'Redo',
-      'Step Backward',
-      'Step Forward',
       'Clear History',
       '-',
       'Cut Pixels',
@@ -2381,7 +2388,7 @@ describe('File and View task regrouping', () => {
     };
 
     const fileSections = splitSections(capturedMenu('File'));
-    expect(fileSections).toHaveLength(5);
+    expect(fileSections).toHaveLength(4);
     expect(fileSections[0]).toEqual([
       'New…',
       'Open…',
@@ -2410,10 +2417,6 @@ describe('File and View task regrouping', () => {
       'Try Sample: Editable Type',
       'Try Sample: Live Stack',
       'Try Sample: Text as Code',
-    ]);
-    expect(fileSections[4]).toEqual([
-      'Copy to Clipboard',
-      'Copy to Clipboard at Scale',
     ]);
 
     const viewSections = splitSections(capturedMenu('View'));

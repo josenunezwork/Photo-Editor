@@ -2992,6 +2992,9 @@ export function MenuBar() {
               })),
             ],
           },
+        ],
+        // Copy Composite (Edit) is the same action under another name.
+        paletteOnly: [
           { label: '-' },
           {
             commandId: 'editor.file.copy-to-clipboard',
@@ -3026,8 +3029,6 @@ export function MenuBar() {
           { label: '-' },
           { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: () => undo('press') },
           { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
-          { label: 'Step Backward', disabled: !canUndo, onSelect: () => undo('press') },
-          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: () => redo('press') },
           { label: 'Clear History', sideEffect: 'destructive', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {
@@ -3197,6 +3198,11 @@ export function MenuBar() {
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: '-' },
           { label: 'Preferences…', opensDialog: true, shortcut: SHORTCUTS.preferences, onSelect: () => setPreferencesDialogOpen(true) },
+        ],
+        // Step Backward and Step Forward run the same handlers as Undo and Redo; Ctrl+Y is bound in keymap.ts.
+        paletteOnly: [
+          { label: 'Step Backward', disabled: !canUndo, onSelect: () => undo('press') },
+          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: () => redo('press') },
         ],
       },
       {

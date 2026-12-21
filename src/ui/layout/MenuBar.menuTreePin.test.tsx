@@ -367,6 +367,7 @@ describe('MenuBar menu tree', () => {
     expect(findItem(noDocMenus.get('Filter') ?? [], 'Gaussian Blur')?.disabledReason).toBe('Open or create a document first');
     expect(findItem(noDocMenus.get('Edit') ?? [], 'Cut Pixels at Scale')?.disabledReason).toBe('Open or create a document first');
     expect(findItem(noDocMenus.get('Edit') ?? [], 'Copy Composite at Scale')?.disabledReason).toBe('Open or create a document first');
-    expect(findItem(noDocMenus.get('File') ?? [], 'Copy to Clipboard at Scale')?.disabledReason).toBe('Open or create a document first');
+    // File's copy rows are palette-only now; Edit ▸ Copy Composite at Scale is the one menu row.
+    expect(findItem(noDocMenus.get('File') ?? [], 'Copy to Clipboard at Scale')).toBeUndefined();
   });
 });
