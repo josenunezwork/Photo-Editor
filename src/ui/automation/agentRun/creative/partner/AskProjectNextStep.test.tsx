@@ -362,4 +362,32 @@ describe('askConversationNote (the host slot)', () => {
     expect(onRepeat).toHaveBeenCalledWith(expect.objectContaining({ refIds: ['r0', 'r1'], count: 2 }));
     vi.restoreAllMocks();
   });
+  it('reports the repeat offer up to the host while it shows, and not when there is only the run line', async () => {
+    const onOfferShown = vi.fn();
+    const { rerender } = render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined} sources={sources()}
+      keptRequest={{ words: 'make it bigger', madeBy: 'device' }} onRepeat={vi.fn()} onOfferShown={onOfferShown} />);
+    await screen.findByRole('button', { name: 'Try the Same on 4 Photos' });
+    expect(onOfferShown).toHaveBeenLastCalledWith(true);
+    // Undo takes the offer away; the host hears it is gone so the Next row's Apply can come back.
+    rerender(<AskProjectNextStep documentId="doc" kept undone onLeave={() => undefined} sources={sources()}
+      keptRequest={{ words: 'make it bigger', madeBy: 'device' }} onRepeat={vi.fn()} onOfferShown={onOfferShown} />);
+    expect(onOfferShown).toHaveBeenLastCalledWith(false);
+    cleanup();
+    const lineOnly = vi.fn();
+    render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined} sources={sources()} onOfferShown={lineOnly} />);
+    await screen.findByText('4 more photos in this run need you for size.');
+    expect(lineOnly).not.toHaveBeenCalledWith(true);
+  });
+
+  it('passes onOfferShown through the slot', async () => {
+    for (let ordinal = 0; ordinal < 3; ordinal++) recordContextNote(PROJECT.id, note('run', ordinal, SIZE), 10);
+    const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+    vi.spyOn(automationJobsDatabase, 'list').mockResolvedValue({ jobs: [job('run', 5, REFS)] } as never);
+    const onOfferShown = vi.fn();
+    render(<>{askConversationNote({ savedNote: saved, documentId: 'doc', kept: true, undone: false, onLeave: () => undefined,
+      keptRequest: { words: 'bigger', madeBy: 'device' }, onRepeat: vi.fn(), onOfferShown })}</>);
+    await screen.findByRole('button', { name: 'Try the Same on 2 Photos' });
+    await waitFor(() => expect(onOfferShown).toHaveBeenLastCalledWith(true));
+    vi.restoreAllMocks();
+  });
 });

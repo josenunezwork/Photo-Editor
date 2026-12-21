@@ -115,6 +115,11 @@ interface AskProjectNextStepProps {
   readonly onRepeat?: (plan: AskProjectRepeatPlan) => void | Promise<boolean>;
   /** The image engine's estimate for one photo, for a consent plan's total. */
   readonly perPhotoCostMicros?: number | null;
+  /**
+   * Told whether the repeat offer is on screen (false again when it goes). The host withholds the Next row's "Apply to
+   * Other Photos…" while it is, so one kept fix never carries two offers for the same photos.
+   */
+  readonly onOfferShown?: (shown: boolean) => void;
 }
 
 const OFFER_CLASS = `${ASK_CONTROL_CLASS} text-left`;
@@ -125,7 +130,7 @@ const BACK_CLASS = `${ASK_QUIET_ACTION_CLASS} ml-auto gap-1`;
  * The line under a kept project photo: the offer to try the same fix on the other photos of its run held for the same
  * reason (or what is left, when there is nothing to offer), and a quiet way back to the project.
  */
-export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources, keptRequest, onRepeat, perPhotoCostMicros }: AskProjectNextStepProps) {
+export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources, keptRequest, onRepeat, perPhotoCostMicros, onOfferShown }: AskProjectNextStepProps) {
   const [shown, setShown] = useState<({ documentId: string } & AskProjectNextStepRead) | null>(null);
   // Which shown step the offer was pressed on: a second press (or a double click) never asks or drafts twice.
   const [pressedOn, setPressedOn] = useState<object | null>(null);
@@ -139,11 +144,18 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
     );
     return () => controller.abort();
   }, [active, documentId, sources]);
-  if (!active || !shown || shown.documentId !== documentId) return null;
-  const { step, projectId } = shown;
-  const plan = onRepeat ? askProjectRepeatFix({
-    projectId, jobId: step.jobId, kept: keptRequest ?? null, keptRefId: shown.refId, reason: step.reason, held: shown.held, perPhotoCostMicros,
+  const current = active && shown && shown.documentId === documentId ? shown : null;
+  const plan = current && onRepeat ? askProjectRepeatFix({
+    projectId: current.projectId, jobId: current.step.jobId, kept: keptRequest ?? null, keptRefId: current.refId, reason: current.step.reason,
+    held: current.held, perPhotoCostMicros,
   }) : null;
+  const offered = plan !== null;
+  useEffect(() => {
+    onOfferShown?.(offered);
+    return () => onOfferShown?.(false);
+  }, [offered, onOfferShown]);
+  if (!current) return null;
+  const { step, projectId } = current;
   const pressed = pressedOn === shown;
   return (
     <div data-ask-project-next-step={step.jobId} className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] leading-4 text-secondary">
@@ -175,11 +187,12 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
  * what is left in that run, with the way back to the project. The step shows only under the saved note's own kept
  * condition, and goes after Undo. The repeat fields are optional so a host that does not pass them gets the line.
  */
-export function askConversationNote({ savedNote, documentId, kept, undone, onLeave, keptRequest, onRepeat, perPhotoCostMicros }: {
+export function askConversationNote({ savedNote, documentId, kept, undone, onLeave, keptRequest, onRepeat, perPhotoCostMicros, onOfferShown }: {
   savedNote: ReactNode; documentId: string | null; kept: boolean; undone: boolean; onLeave: () => void;
   keptRequest?: AskProjectKeptRequest | null; onRepeat?: (plan: AskProjectRepeatPlan) => void | Promise<boolean>; perPhotoCostMicros?: number | null;
+  onOfferShown?: (shown: boolean) => void;
 }): ReactNode {
   const step = documentId && kept && !undone ? <AskProjectNextStep key={documentId} documentId={documentId} kept={kept} undone={undone}
-    onLeave={onLeave} keptRequest={keptRequest} onRepeat={onRepeat} perPhotoCostMicros={perPhotoCostMicros} /> : null;
+    onLeave={onLeave} keptRequest={keptRequest} onRepeat={onRepeat} perPhotoCostMicros={perPhotoCostMicros} onOfferShown={onOfferShown} /> : null;
   return savedNote || step ? <>{savedNote}{step}</> : null;
 }

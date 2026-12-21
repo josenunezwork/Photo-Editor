@@ -711,6 +711,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (message && !projectWorkspace?.thread) setDocumentMessages(current => [...current, message]);
     changeDraft({ text: '', context: null });
   };
+  // The project repeat offer under a kept photo is on screen (reported by AskProjectNextStep).
+  const [repeatOfferShown, setRepeatOfferShown] = useState(false);
   // "Why was this held?" on a photo opened from a project is answered from its held note, read on the device and
   // appended to the photo's thread; nothing reaches the runtime or the engine. A photo change mid-read drops it.
   const holdWhyLinked = currentDocumentId !== null && getProjectDocumentLink(currentDocumentId) !== undefined;
@@ -2995,7 +2997,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && connection.phase === 'connected' ? text => openEngine(text) : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
         onStartFresh={startFreshProjectThread}
-        onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
+        // While the project's repeat offer shows, it is the one offer for the other photos; Apply stays in More Options.
+        onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision && !repeatOfferShown ? askSetLook.open : undefined}
         exportQuiet={holdWhyLinked}
         onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
@@ -3060,6 +3063,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           documentId: currentDocumentId, kept: keptUndo.available, undone, onLeave: () => { askSet.close(); onClose?.(); },
           keptRequest: keptRepeat && keptRepeat.documentId === currentDocumentId ? keptRepeat.request : null,
           onRepeat: askSet.repeatKeptFix, perPhotoCostMicros: engineSetup?.allowImageServices ? null : estimate.costMicros,
+          onOfferShown: setRepeatOfferShown,
         }),
           project: projectWorkspace?.controls, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
