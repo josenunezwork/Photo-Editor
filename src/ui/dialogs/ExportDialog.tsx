@@ -108,8 +108,11 @@ import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/expo
 
 // ── 1. Scope and Preset Helpers ─────────────────────────────────────────────
 
-/** The format cards, in the order they show: the web formats first, then print and archive. */
-const EXPORT_FORMAT_CARD_ORDER = ['png', 'jpeg', 'webp', 'avif', 'tiff', 'bmp', 'pdf'] as const satisfies readonly ExportFormat[];
+/** The format cards, in the order they show: the four web formats. Print and archive formats sit in the Select under them. */
+const EXPORT_FORMAT_CARD_ORDER = ['png', 'jpeg', 'webp', 'avif'] as const satisfies readonly ExportFormat[];
+const EXPORT_OTHER_FORMATS = ['tiff', 'bmp', 'pdf'] as const satisfies readonly ExportFormat[];
+/** The Select's placeholder row: choosing it changes nothing. */
+const EXPORT_OTHER_FORMAT_PROMPT = 'choose';
 
 /** dialog-language.md: filled fields, no border, 13 px text. */
 const EXPORT_FIELD_CLASS =
@@ -1739,6 +1742,7 @@ export function ExportDialog({
   // Source pixels stand in for the file when it is too large or cannot be displayed; a square file still shows its bars.
   const squaredSourceStyle = displayedPreview.source === 'source' && !previewAt100 && previewOptions.squareSize !== undefined
     ? { aspectRatio: '1', height: '100%', backgroundColor: backgroundForFormat === 'transparent' ? undefined : backgroundForFormat } : undefined;
+  const otherFormat = EXPORT_OTHER_FORMATS.find((format) => format === exportFormat);
   const formatChoices: DialogChoice<ExportFormat>[] = EXPORT_FORMAT_CARD_ORDER
     .filter((format) => format !== 'avif' || avifSupported === true || avifSupportPending)
     .map((format) => ({ value: format, label: EXPORT_IMAGE_COPY.formatNames[format], hint: EXPORT_IMAGE_COPY.formatTraits[format] }));
@@ -2050,6 +2054,22 @@ export function ExportDialog({
                         onChange={(value) => chooseFormat(value)}
                         value={exportFormat}
                       />
+                      {otherFormat || !simple ? <div className="mt-2 flex items-center gap-x-3 text-[12px] text-secondary">
+                        <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'shrink-0')}>{EXPORT_IMAGE_COPY.otherFormat}</span>
+                        <Select
+                          className="min-w-0 flex-1"
+                          label={EXPORT_IMAGE_COPY.otherFormat}
+                          onChange={(next) => {
+                            const picked = EXPORT_OTHER_FORMATS.find((format) => format === next);
+                            if (picked) chooseFormat(picked);
+                          }}
+                          options={[
+                            { value: EXPORT_OTHER_FORMAT_PROMPT, label: EXPORT_IMAGE_COPY.otherFormatPrompt },
+                            ...EXPORT_OTHER_FORMATS.map((format) => ({ value: format, label: EXPORT_IMAGE_COPY.formatNames[format] })),
+                          ]}
+                          value={otherFormat ?? EXPORT_OTHER_FORMAT_PROMPT}
+                        />
+                      </div> : null}
                       {avifSupportPending ? <p className="mt-1.5 text-[11px] leading-4 text-muted" role="status">{EXPORT_AVIF_PENDING_COPY.formatNote}</p> : null}
                     </div>
                     {simple || matteHidden ? null : <div className="min-w-0">

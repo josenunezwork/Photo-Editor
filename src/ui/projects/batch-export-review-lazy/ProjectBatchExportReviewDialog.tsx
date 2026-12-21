@@ -141,7 +141,7 @@ export const EXPORT_LAYOUT_COPY = {
   previewLabel: 'Photos in this export',
   formatHints: {
     jpeg: 'Small · no transparency',
-    png: 'Exact colours · larger',
+    png: 'Exact colors · larger',
     webp: 'Smallest for the web',
   } satisfies Record<BatchExportFormat, string>,
   formatNames: { jpeg: 'JPEG', png: 'PNG', webp: 'WebP' } satisfies Record<BatchExportFormat, string>,

@@ -352,6 +352,8 @@ async function selectValue(
 ) {
   // Format is a set of choice cards (a radiogroup); every other choice here is a Select.
   if (label === 'Export format') {
+    // The print and archive formats are the "Other format" Select under the cards.
+    if (['tiff', 'bmp', 'pdf'].includes(value)) return selectValue(user, EXPORT_IMAGE_COPY.otherFormat, value);
     await user.click(formatCard(value));
     return;
   }
@@ -2843,11 +2845,15 @@ describe('Export Image real-app findings (2026-12-13)', () => {
   it('lays the format out as cards, each with its trait line, and shows the quality value on its label row', () => {
     renderExportDialog({ initialFormat: 'jpeg', initialQuality: 0.82 });
     const cards = within(formatCards()).getAllByRole('radio');
-    for (const format of ['png', 'jpeg', 'webp', 'tiff', 'bmp', 'pdf'] as const) {
+    for (const format of ['png', 'jpeg', 'webp'] as const) {
       const card = formatCard(format);
       expect(cards).toContain(card);
       expect(card.textContent).toBe(EXPORT_IMAGE_COPY.formatNames[format] + EXPORT_IMAGE_COPY.formatTraits[format]);
     }
+    expect(cards.map((card) => card.textContent!.replace(/[A-Z][a-z]+$/u, ''))).not.toContain('TIFF');
+    expect(formatCard('png').textContent).toBe('PNGExact');
+    expect(formatCard('jpeg').textContent).toBe('JPEGSmall');
+    expect(formatCard('webp').textContent).toBe('WebPWeb');
     expect(cards.filter((card) => card.getAttribute('aria-checked') === 'true')).toEqual([formatCard('jpeg')]);
     // One tab stop: the chosen card.
     expect(cards.filter((card) => card.tabIndex === 0)).toEqual([formatCard('jpeg')]);
@@ -3361,5 +3367,27 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
     const reason = card.querySelector('.numeric')!.nextElementSibling!.textContent!;
     expect(reason).toMatch(/^[A-Z][^:;]*\.$/u);
     expect(reason).not.toMatch(/snapshot|encoded size/iu);
+  });
+});
+
+describe('Export Image format cards and the Other format Select', () => {
+  const otherValue = () => {
+    const control = screen.getByRole('combobox', { name: EXPORT_IMAGE_COPY.otherFormat });
+    return (control instanceof HTMLSelectElement ? control : control.parentElement!.querySelector('select')!).value;
+  };
+
+  it('keeps TIFF, BMP and PDF out of the cards and in one Select that starts at its placeholder', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderExportDialog({ initialFormat: 'png', moreOptions: true });
+    const names = within(formatCards()).getAllByRole('radio').map((card) => card.textContent);
+    expect(names.some((name) => /TIFF|BMP|PDF/u.test(name ?? ''))).toBe(false);
+    expect(otherValue()).toBe('choose');
+    await selectValue(user, 'Export format', 'tiff');
+    expect(chosenFormat()).toBe('tiff');
+    expect(otherValue()).toBe('tiff');
+    expect(within(formatCards()).getAllByRole('radio').filter((card) => card.getAttribute('aria-checked') === 'true')).toEqual([]);
+    await user.click(formatCard('jpeg'));
+    expect(chosenFormat()).toBe('jpeg');
+    expect(otherValue()).toBe('choose');
   });
 });
