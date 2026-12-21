@@ -1309,7 +1309,7 @@ export function AskExperience(props: AskExperienceProps) {
     : nextWordsRow;
   // The discarded turn keeps a quiet Bring Back until the next request, a photo change or End Ask (the host holds the
   // draft in memory and releases it then); it restores the same draft, unkept, and writes nothing to History.
-  const bringBack = discardedTurn && props.discardedDraft ? <div className="flex px-1" data-ask-bring-back-row="true">
+  const bringBack = discardedTurn && props.discardedDraft ? <div className="flex shrink-0 px-1" data-ask-bring-back-row="true">
     <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
       // The button leaves with the discarded turn; focus goes on to the box, never to the page.
       const owned = document.activeElement === event.currentTarget;

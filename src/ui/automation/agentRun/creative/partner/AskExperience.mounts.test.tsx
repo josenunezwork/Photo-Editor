@@ -224,6 +224,11 @@ it('keeps a quiet Bring back on the discarded turn, and calls the host’s resto
   const view = { ...checked, currentDraft: null, presentation: 'live-document' as const };
   const mounted = render(<AskExperience {...props({ view, messages: [{ ...asked[0]!, discarded: true }], discardedDraft: { onBringBack } } as Partial<AskExperienceProps>)} />);
   const bringBack = screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.bringBack });
+  // One line: the discarded mark, "Discarded", and Bring Back at its right edge; never a second row under it.
+  const fateRow = document.querySelector('[data-ask-turn-fate="discarded"]')!;
+  expect(fateRow.contains(bringBack)).toBe(true);
+  expect(fateRow.lastElementChild!.contains(bringBack)).toBe(true);
+  expect(screen.getAllByText('Discarded')).toHaveLength(1);
   bringBack.focus();
   fireEvent.click(bringBack);
   expect(onBringBack).toHaveBeenCalledTimes(1);

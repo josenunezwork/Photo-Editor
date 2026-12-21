@@ -513,6 +513,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   let latestRequestAt = -1;
   listed.forEach((message, index) => { if (message.role === 'user') latestRequestAt = index; });
   const latestRequestId = latestRequestAt >= 0 ? listed[latestRequestAt]!.id : null;
+  const latestDiscarded = latestRequestAt >= 0 && listed[latestRequestAt]!.discarded === true;
   const hasLaterOutcome = listed.length > 0 && listed[listed.length - 1]!.id !== latestRequestId;
   // The record: every turn before the latest request, one line each. The turn in progress: the latest request and
   // whatever followed it, in full. A thread with no request yet has no record.
@@ -599,8 +600,10 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       </div> : null}
       {turnDetails(message)}
       {/* Once something followed the request, its reply is Ask's words under it, whole, at the left. */}
-      {message.discarded ? <div data-ask-turn-fate="discarded" className="flex min-w-0 items-start gap-1 justify-self-stretch">
-          <AskTurnMark fate="discarded" /><p className="min-w-0 flex-1 px-1 text-[11px] leading-5 text-muted">{ASK_STEP_COPY.state['not-kept']}</p></div>
+      {/* The latest discarded request carries its Bring Back (`nowBelow`) at the right edge of this same line. */}
+      {message.discarded ? <div data-ask-turn-fate="discarded" className="flex min-w-0 items-center gap-1 justify-self-stretch">
+          <AskTurnMark fate="discarded" /><p className="min-w-0 flex-1 px-1 text-[11px] leading-5 text-muted">{ASK_STEP_COPY.state['not-kept']}</p>
+          {message.id === latestRequestId && !waiting ? nowBelow : null}</div>
         : hasLaterOutcome && message.reply ? <div data-ask-turn-fate={fate ?? undefined} className="flex min-w-0 items-start gap-1 justify-self-stretch">
           {fate ? <AskTurnMark fate={fate} /> : null}
           <p className={`min-w-0 flex-1 whitespace-pre-wrap break-words px-1 text-left text-[13px] leading-5 ${fate === 'kept' ? 'text-primary' : 'text-secondary'}`}>{formatAskReplySentence(message.reply) ?? message.reply}</p></div> : null}
@@ -617,7 +620,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       : outcome ? <AskOutcome line={outcome.line} action={outcome.action} reveal={outcome.line !== spoken0.current.outcome} />
       : messages.length || view.brief ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
-    {waiting ? null : nowBelow}
+    {waiting || latestDiscarded ? null : nowBelow}
     <AskChangeList withdrawEnabled={view.actions['withdraw-clause'].enabled}
       onAnswer={onUseWordsAsDraft} answerDisabledReason={wordsDraftDisabledReason} open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: ASK_SUPPORT_COPY[clause.support],
         onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
