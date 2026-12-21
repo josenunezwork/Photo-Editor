@@ -12,7 +12,7 @@
 // The rule now has two halves, and both are pinned: a caller that declares
 // `active` gets the attribute in both states; a caller that does not stays a
 // plain button.
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { IconButton, iconButtonClassName } from './IconButton';
@@ -49,6 +49,19 @@ describe('IconButton toggle identity', () => {
 
     const button = screen.getByRole('button', { name: 'Close' });
     expect(button.hasAttribute('aria-pressed')).toBe(false);
+  });
+
+  it('shows a TooltipIconButton shortcut as the tooltip chip, not in the sentence', async () => {
+    render(
+      <TooltipProvider>
+        <TooltipIconButton label="Add layer" shortcut="⌘⇧N" tooltip="Add a new layer">
+          <span aria-hidden="true">+</span>
+        </TooltipIconButton>
+      </TooltipProvider>,
+    );
+    act(() => { screen.getByRole('button', { name: 'Add layer' }).focus(); });
+    await waitFor(() => { expect(document.querySelector('[role="tooltip"] kbd[data-tooltip-shortcut]')?.textContent).toBe('⌘⇧N'); });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).not.toContain('(');
   });
 
   it('carries the same rule onto the disabled TooltipIconButton span', () => {

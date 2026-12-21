@@ -3,11 +3,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const tooltipContentMock = vi.hoisted(() => ({ last: null as React.ReactNode }));
+const tooltipContentMock = vi.hoisted(() => ({ last: null as React.ReactNode, shortcut: undefined as string | undefined }));
 
 vi.mock('@/ui/primitives', () => ({
-  Tooltip: ({ children, content }: { children: React.ReactNode; content: React.ReactNode }) => {
+  Tooltip: ({ children, content, shortcut }: { children: React.ReactNode; content: React.ReactNode; shortcut?: string }) => {
     tooltipContentMock.last = content;
+    tooltipContentMock.shortcut = shortcut;
     return <>{children}</>;
   },
 }));
@@ -99,7 +100,10 @@ describe('LocalAgentRunShortcut', () => {
     expect(shortcut.getAttribute('data-agent-run-topbar-shortcut')).not.toBeNull();
     expect(shortcut.getAttribute('aria-keyshortcuts')).toBe('Meta+/ Control+/');
     const tip = render(<>{tooltipContentMock.last}</>);
-    expect(tip.container.textContent).toMatch(/Open Ask \((⌘\/|Ctrl\+\/)\)/);
+    // The key is the Tooltip's chip, not parentheses in the sentence.
+    expect(tip.container.textContent).toContain('Open Ask');
+    expect(tip.container.textContent).not.toContain('(');
+    expect(tooltipContentMock.shortcut).toMatch(/^(⌘\/|Ctrl\+\/)$/);
     tip.unmount();
     await user.click(shortcut);
 

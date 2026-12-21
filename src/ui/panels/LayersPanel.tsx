@@ -1014,9 +1014,9 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
 
 const LAYER_TOOLS_LABEL = 'Layer tools';
 
-/** A footer tooltip with its registry shortcut; a refusal reason stays bare. */
-function tooltipWithShortcut(tooltip: string, shortcut: string, available: boolean): string {
-  return available ? tooltip + ' (' + shortcutGlyphLabel(shortcut) + ')' : tooltip;
+/** A footer button's registry shortcut, shown as the tooltip's key chip; a refusal reason stays bare. */
+function tooltipShortcut(shortcut: string, available: boolean): string | undefined {
+  return available ? shortcutGlyphLabel(shortcut) : undefined;
 }
 
 export function LayersPanel() {
@@ -3027,7 +3027,7 @@ export function LayersPanel() {
       */}
       <div className={clsx('sticky bottom-0 z-10 mt-auto flex items-center justify-between border-t border-border pt-1', headerActions ? 'bg-panel' : 'bg-app')}>
         <div className="flex items-center gap-1">
-          <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} testId="drive-layers-add" tooltip={tooltipWithShortcut(addLayerMeta.tooltip, SHORTCUTS.newLayer, Boolean(document))} />
+          <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} testId="drive-layers-add" shortcut={tooltipShortcut(SHORTCUTS.newLayer, Boolean(document))} tooltip={addLayerMeta.tooltip} />
           <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
             {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip}>
               <DropdownMenu.Trigger asChild>
@@ -3083,7 +3083,7 @@ export function LayersPanel() {
             triggerDisabledLabel={addMaskMeta.ariaLabel}
             triggerTooltip={addMaskMeta.tooltip}
           />
-          <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} tooltip={tooltipWithShortcut(duplicateLayerMeta.tooltip, SHORTCUTS.duplicateLayer, Boolean(activeLayer))} />
+          <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} shortcut={tooltipShortcut(SHORTCUTS.duplicateLayer, Boolean(activeLayer))} tooltip={duplicateLayerMeta.tooltip} />
           <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
         </div>
         <div className="flex items-center gap-1">
@@ -3800,12 +3800,13 @@ interface PanelButtonProps {
   onClick: () => void;
   /** A stable hook for the page driver; an attribute only. */
   testId?: string;
+  shortcut?: string;
   tooltip?: string;
 }
 
-function PanelButton({ disabled = false, icon: Icon, label, onClick, testId, tooltip }: PanelButtonProps) {
+function PanelButton({ disabled = false, icon: Icon, label, onClick, shortcut, testId, tooltip }: PanelButtonProps) {
   return (
-    <TooltipIconButton data-testid={testId} disabled={disabled} label={label} onClick={onClick} side="bottom" size="sm" tooltip={tooltip ?? label}>
+    <TooltipIconButton data-testid={testId} disabled={disabled} label={label} onClick={onClick} shortcut={shortcut} side="bottom" size="sm" tooltip={tooltip ?? label}>
       <Icon aria-hidden="true" className="h-4 w-4" />
     </TooltipIconButton>
   );

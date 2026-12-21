@@ -262,7 +262,7 @@ const OPEN_MODAL_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdia
 const CULL_DESKTOP_QUERY = '(min-width: 1024px)';
 const CULL_SHORTCUTS_LABEL = 'Keyboard shortcuts';
 const CULL_SHORTCUTS_TIP = 'Keyboard shortcuts (?)';
-const CULL_CLOSE_TIP = 'Close (Esc)';
+const CULL_CLOSE_TIP = 'Close';
 const CULL_ICON_BUTTON_CLASS =
   'hover:bg-control-fill-hover [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
 // Previous/Next sit over the preview, 12 px in from its left and right edges, vertically centred: 32 px round,
@@ -1665,7 +1665,7 @@ export function CullMode() {
 
         <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
 
-        <Tooltip content={persistenceFailure !== null ? CULL_CLOSE_BLOCKED : CULL_CLOSE_TIP} side="bottom">
+        <Tooltip content={persistenceFailure !== null ? CULL_CLOSE_BLOCKED : CULL_CLOSE_TIP} shortcut={persistenceFailure !== null ? undefined : 'Esc'} side="bottom">
           {/* Omit aria-describedby when no save failed: an explicit undefined prop
               overwrites Tooltip's aria-describedby during Radix Slot prop merging. */}
           <IconButton
