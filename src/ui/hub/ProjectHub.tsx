@@ -193,8 +193,10 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
             <button aria-disabled={notice.busy} className={GHOST}
               onClick={() => { if (!notice.busy) notice.onReview?.(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.reviewCopy}</button>
           ) : null}
-          <button aria-disabled={notice.busy} aria-label={RECOVERY_STARTUP_NOTICE_COPY.dismiss} className={ICON_GHOST}
-            onClick={() => { if (!notice.busy) notice.onDismiss(); }} title={RECOVERY_STARTUP_NOTICE_COPY.dismiss} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          <Tooltip content={RECOVERY_STARTUP_NOTICE_COPY.dismissHint} side="bottom">
+            <button aria-disabled={notice.busy} aria-label={RECOVERY_STARTUP_NOTICE_COPY.dismiss} className={ICON_GHOST}
+              onClick={() => { if (!notice.busy) notice.onDismiss(); }} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          </Tooltip>
         </span>
       ) : null}
     </div>
@@ -1165,7 +1167,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <button className={clsx(GHOST, 'mx-3 my-1 self-start')}
               onClick={props.onReviewRecovery} type="button">
               <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-              {RECOVERY_REVIEW_LABEL}
+              {RECOVERY_REVIEW_LABEL + '…'}
             </button>
           ) : null}
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />

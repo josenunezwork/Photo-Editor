@@ -747,16 +747,16 @@ Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 While you have unsaved changes, the editor writes a private crash checkpoint to browser storage a
 couple of seconds after you pause editing. On the next load, when eligible checkpoints are waiting,
 a one-line notice at the top of the Hub (above the Start drop area) tells you — "Unsaved work on 3
-documents from an earlier session." — with **Restore** and **Not Now** (×). Nothing opens over the app, and the
-notice never takes focus. **Restore** opens **Review Recovery Copies**; with exactly one
-checkpoint the notice names it ("Unsaved work on “Tote bag” from 23 hr ago."), offers **Review…** beside **Restore**
+documents from an earlier session." — with **Review…** and **Not Now** (×). Nothing opens over the app, and the
+notice never takes focus. **Review…** opens **Review Recovery Copies**; with exactly one
+checkpoint the notice names it ("Unsaved work on “Tote bag” from 23 hr ago. Restore opens it in the editor; undo history starts empty."), offers **Review…** beside **Restore**
 and **Not Now**, and **Restore** restores that one
-directly, followed by the usual restore message. **Not Now** hides the notice for this session and
+directly, followed by the usual restore message. **Not Now** (its tooltip says nothing is deleted) hides the notice for this session and
 keeps every checkpoint. If the checkpoint list could not be read, the notice says so and offers
 **Review…**, where **Retry Reading** lives. If the editor is on screen when the list is
 read, the same line arrives as a notification. Open the review at any time from **File ▸ Review
 Recovery Copies…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
-the Project Hub's **Review Recovery Copies** button, including while another document is open.
+the Project Hub's **Review Recovery Copies…** button, including while another document is open.
 
 Each row names its saved document state and age. The footer is **Not Now · Delete… · Restore**;
 **Not Now** closes the review like the header ×. The review says that a restore brings back visible
