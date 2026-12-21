@@ -3355,7 +3355,8 @@ it('opens explicit engine setup for a compound perspective request without captu
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: words } });
-  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  // The press opens the engine's setup, not this device, so the button takes the neutral name, never Show Me.
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitUndecided }));
   expect(actions.generalImage.capture).not.toHaveBeenCalled();
   const connect = await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.connect });
   expect(dispatch).not.toHaveBeenCalled();

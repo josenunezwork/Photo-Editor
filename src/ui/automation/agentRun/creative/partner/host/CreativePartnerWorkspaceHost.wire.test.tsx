@@ -14,6 +14,7 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ENGINE_SEEN_STORAGE_KEY } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 import { AskProjectSave } from './AskProjectSave';
 import { provideAskProjectLook } from './askProjectLookPort';
@@ -433,6 +434,17 @@ describe('project Ask routes look words to the look on the page first', () => {
     await waitFor(() => expect(messages()).toHaveLength(1));
     expect(messages()[0]).toMatchObject({ role: 'user', text: 'Light grey background', reply: expect.stringContaining('Trying it on the 3 samples.') });
     expect(stub.dispatch).not.toHaveBeenCalled();
+  });
+
+  // The send button reads the look's own reading of the words while they are typed (Send revises the look before any
+  // engine step); typing must never revise it, and the button names this device for words the look takes.
+  it('typing look words names this device on the send button and never revises the look', async () => {
+    const revise = vi.fn(() => true);
+    await projectAsk('look-label');
+    withdraw = provideAskProjectLook({ projectId: 'look-label', route: words => lookRequestRoute({ words, look: { settings: look } }), revise });
+    act(() => { effects.props!.onDraftChange({ text: 'Light grey background', context: null }); });
+    await waitFor(() => expect(effects.props!.slots?.submitLabel).toBe(ASK_COPY.submit));
+    expect(revise).not.toHaveBeenCalled();
   });
 
   it('words the look cannot take go on to project Ask, and the look is untouched', async () => {
