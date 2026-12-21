@@ -31,6 +31,8 @@ import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScannin
 import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_LOOKS_LAUNCH } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
+import { HOT_FOLDER_COPY } from './hotFolderCopy';
+import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
 import { describe, expect, it, vi } from 'vitest';
 import { installProjectDetailHarness, chooseProjectOption, deferredHandle, dropOnDetail, versionedDocument, project, renderDetail, RoutedProjectDetail, controlledAnimationFrames, ingest, getHandle } from './ProjectDetail.interactions.harness';
@@ -775,6 +777,37 @@ describe('Project Detail title row and Options', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     }
     if (count === 3) expect(screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it.each([0, 2])('moves Watch Folder… and Schedule… into ⋯ after Project Activity… for %i photos and opens them from there', async (count) => {
+    installPlatformHost({ ...webPlatformHost, folders: { pick: vi.fn() } as never, background: { hold: vi.fn(), release: vi.fn() } as never });
+    try {
+      const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
+      renderDetail(project(`unattended-menu-${count}`, refs));
+      // Off and nothing waiting: neither shows in the header.
+      expect(screen.queryByRole('button', { name: HOT_FOLDER_COPY.launch })).toBeNull();
+      expect(screen.queryByRole('button', { name: SCHEDULE_RUN_COPY.launch })).toBeNull();
+      const user = userEvent.setup();
+      const options = screen.getByRole('button', { name: 'Project options' });
+      await user.click(options);
+      const watch = await screen.findByRole('menuitem', { name: HOT_FOLDER_COPY.launch });
+      const schedule = screen.getByRole('menuitem', { name: SCHEDULE_RUN_COPY.launch });
+      const history = screen.getByRole('menuitem', { name: PROJECT_DETAIL_COPY.recipeHistory });
+      expect(history.nextElementSibling?.getAttribute('role')).toBe('separator');
+      expect(history.nextElementSibling?.nextElementSibling).toBe(watch);
+      expect(watch.nextElementSibling).toBe(schedule);
+      await user.click(watch);
+      expect((await screen.findByRole('dialog', { name: HOT_FOLDER_COPY.title })).textContent).toContain(HOT_FOLDER_COPY.title);
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(document.activeElement).toBe(options));
+      await user.click(options);
+      await user.click(await screen.findByRole('menuitem', { name: SCHEDULE_RUN_COPY.launch }));
+      expect(await screen.findByRole('dialog', { name: SCHEDULE_RUN_COPY.title })).toBeTruthy();
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(document.activeElement).toBe(options));
+    } finally {
+      installPlatformHost(webPlatformHost);
+    }
   });
 
   it('opens recipes from the menu with only the selected photos', async () => {

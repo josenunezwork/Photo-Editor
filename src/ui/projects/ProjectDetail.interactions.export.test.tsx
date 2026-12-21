@@ -383,7 +383,13 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
   useLibraryStore.setState({ projects: [shown] });
   renderDetail(shown);
 
-  expect(screen.getByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue })).toBeTruthy();
+  // Continue This Project is always the first ⋯ item, never a header button.
+  expect(screen.queryByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Project options' }));
+  const firstOption = (await screen.findAllByRole('menuitem'))[0];
+  expect(firstOption?.getAttribute('aria-label')).toBe(PROJECT_CONTEXT_RETURN_COPY.continue);
+  expect(firstOption?.getAttribute('data-project-continue')).toBe('true');
+  await user.keyboard('{Escape}');
   // Find Outliers is retired on this page: the first row and the need-you lines took its place.
   expect(screen.queryByRole('button', { name: 'Find Outliers…' })).toBeNull();
 

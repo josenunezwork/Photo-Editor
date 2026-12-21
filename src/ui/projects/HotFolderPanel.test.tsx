@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { StrictMode } from 'react';
+import { StrictMode, createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,7 @@ import { startWatchRuntime, stopWatchRuntimeForTests } from './away/watchRuntime
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
+import type { ProjectMenuOpener } from './projectMenuOpener';
 
 const LOOK_DIGEST = 'a'.repeat(64);
 const fake = vi.hoisted(() => ({
@@ -458,5 +459,37 @@ describe('a watched folder\'s re-shot files and written files', () => {
     ]);
     expect(savedFor('p1', ['photo-0', 'photo-1'])).toHaveLength(2);
     expect(Object.keys(readProjectDeliveryHeads('p1', project.createdAt)?.heads ?? {})).toEqual(['photo-1']);
+  });
+
+  describe('opened from the project ⋯ menu', () => {
+    function renderWithMenu() {
+      localStorage.clear();
+      const menuTriggerRef = createRef<HTMLButtonElement>();
+      const opener: ProjectMenuOpener = { openRef: { current: null }, menuTriggerRef };
+      render(<><button ref={menuTriggerRef} type="button">Project options</button><HotFolderPanel opener={opener} project={project} /></>);
+      return { opener, menu: screen.getByRole('button', { name: 'Project options' }) };
+    }
+
+    it('leaves the header while off, opens from the menu and hands focus back to ⋯', async () => {
+      const { opener, menu } = renderWithMenu();
+      expect(screen.queryByRole('button', { name: COPY.launch })).toBeNull();
+      await act(async () => { opener.openRef.current?.(); });
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByRole('dialog').textContent).toContain(COPY.title);
+      await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+      await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await vi.waitFor(() => expect(document.activeElement).toBe(menu));
+    });
+
+    it.each([
+      ['watching', { kind: 'watching', ...counts }, COPY.launchWatching],
+      ['paused', { kind: 'paused', reason: 'too-many', ...counts }, COPY.launch],
+    ] as const)('keeps the header button with today’s label while %s', async (_name, status, label) => {
+      runAs(status);
+      renderWithMenu();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByRole('dialog').textContent).toContain(COPY.title);
+    });
   });
 });

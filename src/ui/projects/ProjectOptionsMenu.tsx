@@ -1,7 +1,7 @@
-import { useId, useRef, type RefObject } from 'react';
+import { Fragment, useId, useRef, type RefObject } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus, FolderOpen, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Workflow, Palette, Pencil, Play, Repeat, Terminal, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ArrowRight, CalendarClock, ChevronRight, Copy, Download, FilePlus, FolderOpen, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Workflow, Palette, Pencil, Play, Repeat, Terminal, Trash2, type LucideIcon } from 'lucide-react';
 
 import type { ProjectColorTag } from '@/lib/library/types';
 
@@ -22,6 +22,10 @@ export interface ProjectOptionsAction {
   detail?: string;
   refused?: boolean;
   dataAttribute: string;
+  /** A hairline above this item starts a group. */
+  separatorBefore?: boolean;
+  /** Runs once the menu has closed and given focus back to ⋯, so a popover it opens keeps focus (as Rename does). */
+  runsAfterClose?: boolean;
   onSelect: () => void;
 }
 
@@ -46,7 +50,7 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
   'add-folder': FolderPlus, export: Download, 'export-photos': Download, 'saved-context': History,
   'match-product-list': ListChecks, 'find-duplicates': Copy, 'run-recipe': Play, 'run-automation': Workflow, 'recipe-history': Repeat,
   // The same glyphs their dialogs lead with.
-  'command-line-copy': Terminal, 'command-line-results': FolderOpen,
+  'command-line-copy': Terminal, 'command-line-results': FolderOpen, 'watch-folder': FolderOpen, 'schedule-run': CalendarClock,
 };
 
 function IconSlot({ icon: Icon }: { icon?: LucideIcon }) {
@@ -63,6 +67,7 @@ function IconSlot({ icon: Icon }: { icon?: LucideIcon }) {
  */
 export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDelete, onOpenChange, triggerRef }: ProjectOptionsMenuProps) {
   const renameRequestedRef = useRef(false);
+  const afterCloseRef = useRef<ProjectOptionsAction | null>(null);
   const detailIdPrefix = useId();
 
   return (
@@ -84,6 +89,9 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
           align="end"
           className="z-50 min-w-[240px] max-w-[320px] rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
           onCloseAutoFocus={(event) => {
+            const afterClose = afterCloseRef.current;
+            afterCloseRef.current = null;
+            if (afterClose) { afterClose.onSelect(); return; }
             if (!renameRequestedRef.current) return;
             renameRequestedRef.current = false;
             event.preventDefault();
@@ -105,7 +113,8 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
                     event.preventDefault();
                     return;
                   }
-                  action.onSelect();
+                  if (action.runsAfterClose) afterCloseRef.current = action;
+                  else action.onSelect();
                 }}
                 {...{ [action.dataAttribute]: 'true' }}
               >
@@ -115,7 +124,10 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
               </DropdownMenu.Item>
             );
             // The description shows as a tooltip, so every row is one line and the list keeps its rhythm.
-            return action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
+            const row = action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
+            return action.separatorBefore
+              ? <Fragment key={action.key}><DropdownMenu.Separator className="my-1 h-px bg-hairline" />{row}</Fragment>
+              : row;
           })}
           <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
           <DropdownMenu.Item className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
