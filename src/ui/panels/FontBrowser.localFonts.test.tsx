@@ -197,3 +197,51 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
     expect(discoverLocalFonts).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('FontBrowser names a missing document font and the fallback in use', () => {
+  const missing = '"Missing Display", "Also Gone", "Zeta Local", sans-serif';
+
+  function renderMissing() {
+    render(<TooltipProvider><FontBrowser onChange={vi.fn()} value={missing} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Font: Missing Display' }));
+  }
+
+  async function loadWith(faces: LocalFontDiscoveryResult['faces']) {
+    const pending = deferred();
+    discoverLocalFonts.mockReturnValue(pending.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Load local fonts' }));
+    await act(async () => {
+      pending.resolve({ status: 'loaded', faces, message: 'Loaded.' } as LocalFontDiscoveryResult);
+      await pending.promise;
+    });
+  }
+
+  it('says nothing is missing before installed fonts are shared', () => {
+    renderMissing();
+    expect(screen.getByRole('option', { name: /Use Missing Display/ }).textContent).toContain('Stored with this document');
+    expect(screen.getByRole('button', { name: 'Font: Missing Display' }).getAttribute('title')).toBeNull();
+  });
+
+  it('does not call a font missing when the browser shared no installed fonts', async () => {
+    renderMissing();
+    await loadWith([]);
+    expect(screen.getByRole('option', { name: /Use Missing Display/ }).textContent).toContain('Stored with this document');
+  });
+
+  it('names the installed fallback the text is drawn with once installed fonts are loaded', async () => {
+    renderMissing();
+    await loadWith([{ family: 'Zeta Local', fullName: 'Zeta Local Regular', postscriptName: 'ZetaLocal-Regular', style: 'Regular' }]);
+    const option = screen.getByRole('option', { name: /Use Missing Display/ });
+    expect(option.textContent).toContain('Not installed · using Zeta Local');
+    const trigger = screen.getByRole('button', { name: 'Font: Missing Display' });
+    expect(trigger.getAttribute('title')).toBe('Missing Display is not installed on this device. The text is using Zeta Local instead.');
+    expect(trigger.querySelector('[data-font-missing]')).not.toBeNull();
+  });
+
+  it('names a generic fallback plainly when no listed family is installed', async () => {
+    render(<TooltipProvider><FontBrowser onChange={vi.fn()} value={'"Missing Display", serif'} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Font: Missing Display' }));
+    await loadWith([{ family: 'Zeta Local', fullName: 'Zeta Local Regular', postscriptName: 'ZetaLocal-Regular', style: 'Regular' }]);
+    expect(screen.getByRole('option', { name: /Use Missing Display/ }).textContent).toContain('Not installed · using the default serif font');
+  });
+});
