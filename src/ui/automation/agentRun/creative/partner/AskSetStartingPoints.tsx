@@ -14,7 +14,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import type { RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
-import { ASK_CLEAN_UP_TEXT_STARTER, type AskStarter } from './askCopy';
+import { ASK_CLEAN_UP_TEXT_STARTER, ASK_SHOP_SET_STARTERS, type AskStarter } from './askCopy';
 import { AskProjectArrival, useAskProjectArrival } from './AskProjectArrival';
 import {
   askProjectRestState,
@@ -322,5 +322,10 @@ export function AskSetStartingPoints({
     {lookRowSteps.length > 0 && !pageOnScreen ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
       onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}
       className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
+
+    {/* The next step in an empty column: the shop starters, sent as the box would send their words. */}
+    {sendable && !held ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5">
+      {ASK_SHOP_SET_STARTERS.map(starter => renderChip(starter))}
+    </div> : null}
   </div>;
 }
