@@ -633,7 +633,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     [`${kept} of ${total} kept`, prepared ? `${prepared} ready` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
   apply: 'Apply…',
   applySelected: 'Apply to Selection',
-  applyNew: (count: number) => `Apply to ${countNoun(count, 'New Photo')}`,
+  applyNew: PROJECT_CARD_COPY.applyToNewPhotos,
   applyWaiting: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   checkingLookCoverage: 'Checking which photos need this look…',
   alreadyCoversNewPhotos: 'Already covers these photos',
@@ -1076,6 +1076,6 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
 /** The words under the engine steps' three nodes (ProjectMethodEngineSteps). */
 export const PROJECT_ENGINE_STEP_WORDS = Object.freeze({
   preparing: 'Read samples',
-  writing: 'Write the Look',
+  writing: 'Write the look',
   trial: 'Try on samples',
 });

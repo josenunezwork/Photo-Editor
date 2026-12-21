@@ -62,6 +62,8 @@ export const PROJECT_CARD_COPY = {
   reviewWaitingFor: (status: string) => `Review · ${status}`,
   viewWaiting: 'View',
   applyToPhotos: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
+  /** Photos that arrived after the look last ran: the same words as the Looks dialog's row button. */
+  applyToNewPhotos: (count: number) => `Apply to ${countNoun(count, 'New Photo')}`,
   dismissNewPhotos: 'Dismiss new photos reminder',
   dismissPhotosToTry: 'Dismiss photos to try reminder',
   colorSaveFailed: (_name: string) => 'Could not confirm the color update. Check the project color before trying again.',

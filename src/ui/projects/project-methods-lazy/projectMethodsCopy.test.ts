@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_SUBJECT_REASONS, projectMethodReasonText } from './projectMethodsCopy';
+import { PROJECT_ENGINE_STEP_WORDS, PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_SUBJECT_REASONS, projectMethodReasonText } from './projectMethodsCopy';
+import { PROJECT_METHOD_EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHOD_INSPECTOR_COPY } from './projectMethodInspectorCopy';
 import { isStaleProjectLookOrRunError } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 
@@ -107,4 +108,11 @@ it('writes "version N" in lower case inside a sentence, and Rename says it goes 
   expect(COPY.renameContinue).toBe('Continue to Samples');
   expect(COPY.renameHelp).toBe('Renaming saves a new version, so the look is checked on samples first.');
   expect(COPY.chooseSamplesToRename).toBe('Try the look on these samples to save the new name.');
+});
+
+it('writes "look" in lower case inside a sentence, and the row and strip both say New for arrivals', () => {
+  expect(PROJECT_ENGINE_STEP_WORDS.writing).toBe('Write the look');
+  expect(PROJECT_METHOD_EDIT_COPY.editLookHelp).toBe('Change this look’s settings and try them on samples. Nothing runs or saves until you do.');
+  expect(COPY.runScopeLabel).toBe('Apply to');
+  expect(COPY.applyNew(5)).toBe('Apply to 5 New Photos');
 });
