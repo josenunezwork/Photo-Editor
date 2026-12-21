@@ -5,7 +5,6 @@ import { historyTimelineRowIsVisible, historyTimelineScrollports } from './histo
 import {
   Bookmark,
   BookmarkPlus,
-  CheckCircle2,
   CircleHelp,
   Eraser,
   FileText,
@@ -2399,7 +2398,6 @@ function HistoryPhaseBadge({ phase }: { phase: HistoryEntryPhase }) {
   if (phase === 'current') {
     return (
       <span className="inline-flex shrink-0 items-center text-accent" data-history-phase-badge="current">
-        <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
         <span className="sr-only">Current</span>
       </span>
     );
