@@ -29,6 +29,8 @@ const COMMANDS: PaletteCommand[] = [
     title: 'Delete Layer',
   },
   { enabled: true, group: 'File', id: 'file.open-layered', run: vi.fn(), title: 'Open Layered Sample' },
+  // A second File row: a group earns a filter chip only with two or more results.
+  { enabled: true, group: 'File', id: 'file.save-layered', run: vi.fn(), title: 'Save Layered Copy' },
 ];
 
 function renderPalette() {

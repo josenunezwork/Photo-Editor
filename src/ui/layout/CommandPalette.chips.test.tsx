@@ -369,9 +369,9 @@ describe('CommandPalette row meta', () => {
 });
 
 describe('CommandPalette group chip strip', () => {
-  it('is one 40 px non-wrapping line that scrolls sideways, with every chip kept at its width', () => {
+  it('is one 40 px non-wrapping line with All and at most the four largest groups, and no sideways scroll', () => {
     const groups = ['File', 'Edit', 'Layer', 'Filter', 'Select', 'View', 'Text', 'Tools', 'Window', 'Help'];
-    renderPalette(groups.map((group): PaletteCommand => ({ enabled: true, group, id: 'x.' + group, run: vi.fn(), title: 'Wide ' + group })));
+    renderPalette(groups.flatMap((group): PaletteCommand[] => [1, 2].map((n) => ({ enabled: true, group, id: 'x.' + group + n, run: vi.fn(), title: 'Wide ' + group + ' ' + n }))));
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'wide' } });
 
     const all = document.querySelector<HTMLElement>('[data-command-palette-filter-chip="all"]')!;
@@ -380,15 +380,21 @@ describe('CommandPalette group chip strip', () => {
     expect(line.className).toContain('h-10');
     expect(line.className).toContain('flex-nowrap');
     expect(strip.className).toContain('flex-nowrap');
-    expect(strip.className).toContain('overflow-x-auto');
+    expect(strip.className).not.toContain('overflow-x-auto');
     expect(strip.className).not.toContain('flex-wrap');
     const chips = Array.from(strip.querySelectorAll('button'));
     expect(chips[0]).toBe(all);
-    expect(chips.length).toBe(groups.length + 1);
+    expect(chips.length).toBe(5);
     for (const chip of chips) {
-      expect(chip.className).toContain('shrink-0');
+      expect(chip.className).toContain('min-w-0');
       expect(chip.className).toContain('max-w-[150px]');
     }
+  });
+
+  it('draws no chip strip when fewer than two groups hold two or more results', () => {
+    renderPalette(['File', 'Edit', 'Layer'].map((group): PaletteCommand => ({ enabled: true, group, id: 'x.' + group, run: vi.fn(), title: 'Wide ' + group })));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'wide' } });
+    expect(document.querySelector('[data-command-palette-filter-chip]')).toBeNull();
   });
 });
 

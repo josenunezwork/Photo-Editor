@@ -645,7 +645,18 @@ export function commandPaletteGroupFilterItems(
     return [];
   }
 
-  const groups = commandGroupBreakdown(matches);
+  // A chip for every group ran to eight for "exp" and slid off the 616 px strip
+  // unseen; only the four largest groups of two or more earn one. The active
+  // group always keeps its chip (even at 0) so the filter can be seen and
+  // cleared, and the palette reads that 0 to show its missing-group state.
+  const qualifying = new Set(
+    commandGroupBreakdown(matches).filter((item) => item.count >= 2).slice(0, 4).map((item) => item.group),
+  );
+  if (activeGroup === null && qualifying.size < 2) {
+    return [];
+  }
+
+  const groups = commandGroupBreakdown(matches).filter((item) => qualifying.has(item.group) || item.group === activeGroup);
   if (activeGroup !== null && !groups.some((item) => item.group === activeGroup)) {
     groups.push({ count: 0, group: activeGroup });
   }

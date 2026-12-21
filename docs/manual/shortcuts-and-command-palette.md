@@ -165,8 +165,9 @@ As soon as a query returns results, an insight strip appears above the list:
 
 - A badge naming why it matched: **Title match**, **Alias: <word>**, or **<Group> match**.
 - A count: the **All N** filter chip is the one visible count. Screen readers hear *N results* or *N results, M unavailable*.
-- **Filter chips**: **All** and every matching group, each with its own count. Click one to restrict
-  the list to that group. Typing anything new clears the filter.
+- **Filter chips**: **All** and up to the four largest matching groups that hold two or more results,
+  each with its own count (no chips when fewer than two groups do). Click one to restrict the list to
+  that group; its chip stays while it is chosen. Typing anything new clears the filter.
 
 If that group later has no matches, it stays selected with an empty result. Use **Show All** to
 broaden the search explicitly, or type a new query.
