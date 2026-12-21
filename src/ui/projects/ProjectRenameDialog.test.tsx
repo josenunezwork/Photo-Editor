@@ -215,7 +215,7 @@ describe('ProjectRenameDialog', () => {
     ['missing', null, [COPY.checkStoredName, COPY.close]],
     ['unreadable', null, [COPY.checkStoredName, COPY.close]],
     ['different', 'Stored Name', [COPY.renameAgain, COPY.useStoredName, COPY.close]],
-    ['matched', 'Requested Name', [COPY.close]],
+    ['matched', 'Requested Name', [COPY.checkStoredName, COPY.useStoredName, COPY.close]],
   ] as const)('shows only the recovery actions that still apply in %s', (phase, storedName, expected) => {
     useLibraryStore.setState({ projects: [makeProject('proj-1', 'Campaign', 2)] });
     const workflow = makeWorkflow({
