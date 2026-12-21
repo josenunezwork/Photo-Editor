@@ -62,3 +62,12 @@ it('closes from the footer Close button', async () => {
   await user.click(screen.getByRole('button', { name: COPY.close }));
   expect(onClosed).toHaveBeenCalledTimes(1);
 });
+
+it('lists the comparison modes Side by Side, then Split, matching the version review dialog', async () => {
+  render(<Harness onClosed={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Opener' }));
+  const group = screen.getByRole('group', { name: COPY.compareModeLabel });
+  const names = within(group).getAllByRole('button').map((button) => button.textContent);
+  expect(names.slice(0, 2)).toEqual([COPY.compareSideBySide, COPY.compareSplit]);
+});
