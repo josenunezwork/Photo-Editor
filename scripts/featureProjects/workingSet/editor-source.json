@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "29487055dc4c4b47b6cc14b3c4775849c10364a1",
-  "editorRevision": "29487055dc4c4b47b6cc14b3c4775849c10364a1",
+  "qualifiedBase": "f0367f863d15b05166e70bea2115219fe0dd4729",
+  "editorRevision": "f0367f863d15b05166e70bea2115219fe0dd4729",
   "files": [
     {
       "path": "index.html",
@@ -3266,8 +3266,8 @@
     },
     {
       "path": "src/engine/gl/subjectCutoutGpuRefine.ts",
-      "sha256": "6a239a6aa3187af1637f38a952d3be2ccb05c823ca2ba6f4fdad95aad38166f3",
-      "bytes": 32389
+      "sha256": "71b34a64e7c92731eb5387f3956bc000ff143fd1747348ac76b4cedc629df862",
+      "bytes": 35499
     },
     {
       "path": "src/engine/gl/texture.ts",
@@ -4216,8 +4216,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts",
-      "sha256": "26abaf10080fbb2d5cd0a84de7a64e645015549f0e7c287d5079a86fb03da54e",
-      "bytes": 44940
+      "sha256": "7a42265ae6e146c695671ab911e5e42e8572efa641405fcaaa302a8da01890e2",
+      "bytes": 46437
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectNouns.ts",
@@ -15741,8 +15741,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useSelectionRefinementWorkflow.ts",
-      "sha256": "effc534720a7e41aa419af72510d77d4ccc76b7a7e8596114b5f34cada88c82f",
-      "bytes": 23146
+      "sha256": "97907dd4c30db6a570befe1a053de6b64c8810af7750586a70ae49d59e8600e4",
+      "bytes": 23334
     },
     {
       "path": "src/ui/canvas/hooks/useStraightPaintGesture.ts",
@@ -16496,13 +16496,13 @@
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/SelectionRefinementPreview.tsx",
-      "sha256": "914d9b9215bafeb2e9ebfd36baa57d7a8b702f665e240bdeb1240e1670be84d2",
-      "bytes": 11925
+      "sha256": "6cde43da320f01ac1d708ba5112311a6cab543d1f94ac198ba4f7700855eae22",
+      "bytes": 11779
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/refinement.worker.ts",
-      "sha256": "20b26c37298001ee320d348d329ed4b5ae55d0accf05f7f4b1232e4ab0273c2e",
-      "bytes": 5380
+      "sha256": "9efa3dea06062832d6c0370141d213b456e3c1e88646396efaa7864625ca75b5",
+      "bytes": 3676
     },
     {
       "path": "src/ui/canvas/selectionRefinementCopy.ts",

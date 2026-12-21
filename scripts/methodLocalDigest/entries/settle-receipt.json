@@ -1,15 +1,14 @@
 {
-  "base": "f3a338cbc285cb1f92f3314cd9a0a65c0c1919f64c43d9269acfd37858ac97d0",
-  "accepted": "c10c2a66d070f5cb8580d79903ea9ff899f6e5b01dba19c4630c56e049e79f06",
+  "base": "c10c2a66d070f5cb8580d79903ea9ff899f6e5b01dba19c4630c56e049e79f06",
+  "accepted": "0617af2c6b57a5f977c80cb95a431a936249047e66a1dd8e7fed582be4dd3551",
   "declarations": [
     {
-      "lane": "hx-shadermaths",
+      "lane": "hx-refinezero",
       "files": [
-        "src/engine/ops/registry.ts",
-        "src/engine/ops/presets.ts"
+        "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds two hidden versioned settings: Lens Flare posYFromTop and Selective Color channelBound (registry versionedParams; only createNewAdjustmentNode adds them, createAdjustmentNode used by saved Looks does not). Sets posYFromTop on the built-in Cinematic Flare Look. Only the GPU executor reads either. The CPU renderer that writes saved-Look output (applyAdjustmentNodeToRaster) draws neither Lens Flare nor Selective Color: nodes with and without each setting return the source bytes unchanged (vite-node probes in the lane report), and hiddenOpSettings.routes.test.ts replays every route with identical CPU pixels."
+      "reason": "refineSubjectCutout gains an opt-in grid.hardCoverage used only by Refine Edge; without it every branch computes the same bytes (the per-pixel weight is computed but unused, the result loop is skipped). The existing GPU/CPU parity browser test and the subject cutout tests are unchanged and pass."
     }
   ],
   "legacyIdentity": []
