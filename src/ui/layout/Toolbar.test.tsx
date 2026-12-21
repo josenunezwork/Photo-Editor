@@ -191,6 +191,26 @@ describe('Toolbar', () => {
     expect(disabledTrigger?.getAttribute('aria-label')).toBe('More tools. ' + TOOLBAR_COPY.noDocument);
   });
 
+  it('fits the photo on a Hand double-click and shows 100 % on a Zoom double-click', () => {
+    const canvasSize = { width: 800, height: 600, dpr: 1 };
+    useEditorStore.setState({ canvasSize, viewport: { zoom: 3, panX: -40, panY: -30 }, viewportFollowsCanvas: false });
+    const { unmount } = render(<Toolbar />);
+    fireEvent.doubleClick(screen.getByRole('button', { name: /^Hand tool, shortcut H\./ }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: /^Zoom tool, shortcut Z\./ }));
+    expect(useEditorStore.getState().viewport).toEqual({ zoom: 3, panX: -40, panY: -30 });
+    unmount();
+
+    useEditorStore.setState({ document: createBlankDocument(400, 300, 'Toolbar view') });
+    render(<Toolbar />);
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Hand tool, shortcut H' }));
+    expect(useEditorStore.getState().viewportFollowsCanvas).toBe(true);
+    expect(useEditorStore.getState().viewport.zoom).not.toBe(3);
+    useEditorStore.setState({ viewport: { zoom: 3, panX: -40, panY: -30 }, viewportFollowsCanvas: false });
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Zoom tool, shortcut Z' }));
+    expect(useEditorStore.getState().viewport).toEqual({ zoom: 1, panX: 200, panY: 150 });
+    expect(useEditorStore.getState().activeTool).toBe('move');
+  });
+
   it('activates tools by click and by the vertical roving keyboard pattern', async () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar tools') });
     const user = userEvent.setup();

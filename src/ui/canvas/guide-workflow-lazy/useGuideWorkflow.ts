@@ -184,10 +184,14 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
       }
       return true;
     };
-    try { before.setViewport({ panX, panY }); } catch { /* Native viewport publication, rather than return, proves navigation. */ }
+    let threw = false;
+    try { before.setViewport({ panX, panY }); } catch { threw = true; /* Native viewport publication, rather than return, proves navigation. */ }
     finally { visit.busy = false; visit.publication = null; }
     const current = useEditorStore.getState();
-    if (!interrupted && !visit.retired && navigated && sameViewport(current) && current.canvasSize === before.canvasSize && available(visit)) {
+    // A view already on the guide keeps its viewport object, so no publication
+    // proves the move; an accepted (non-throwing) write that left it in place does.
+    const arrived = navigated || (!threw && current.viewport === before.viewport && sameViewport(before));
+    if (!interrupted && !visit.retired && arrived && sameViewport(current) && current.canvasSize === before.canvasSize && available(visit)) {
       close({ guide: { id: selected.id, orientation: selected.orientation, position: selected.position }, zoom, panX, panY, canvasWidth: width, canvasHeight: height });
     } else { retire(); feedback(COPY.locateFailed); }
   };
