@@ -55,6 +55,9 @@ describe('Ask conversation unmet-clause card', () => {
     expect(within(card).getByRole('heading', { name: ASK_STEP_COPY.notDone })).not.toBeNull();
     expect(within(card).getByText('Give it a vintage film look')).not.toBeNull();
     expect(within(card).getByText(ASK_SUPPORT_COPY.unsupported)).not.toBeNull();
+    // The second line says the next step in plain words, not an internal support state.
+    expect(ASK_SUPPORT_COPY).toEqual({ executable: '', 'needs-target': 'Brush the part to change', 'needs-clarification': 'Needs your answer',
+      guided: 'Use the editor’s tool for this', unsupported: 'Can’t do this yet', 'already-satisfied': 'Already done' });
   });
 
   it('heads the open parts the same way when the runtime reported a partial result: no Partial Draft heading', async () => {

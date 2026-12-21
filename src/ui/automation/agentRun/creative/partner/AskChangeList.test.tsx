@@ -25,6 +25,12 @@ describe('AskChangeList', () => {
     expect(container.innerHTML).not.toMatch(/warn-surface|warn-border/u);
   });
 
+  it('draws no second line for a part with no next step to name', () => {
+    render(<AskChangeList open={[{ ...openRow(), note: '' }]} withdrawEnabled />);
+    const item = within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).getByRole('listitem');
+    expect(item.querySelector('.text-\\[11px\\]')).toBeNull();
+  });
+
   it('renders no region when nothing is open', () => {
     render(<AskChangeList open={[]} withdrawEnabled />);
     expect(screen.queryByRole('region')).toBeNull();

@@ -28,7 +28,7 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
 import { MOTION_EASE, MOTION_MS, motionStill, playMotion, usePresence } from '@/ui/primitives/motion';
-import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, ASK_THREAD_COPY, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_COPY, ASK_SUPPORT_COPY, ASK_THREAD_COPY, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
 function normalizeUnmetWording(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
@@ -670,7 +670,7 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
       <button type="button" aria-expanded={understoodOpen} aria-controls={understoodId} onClick={() => setUnderstoodOpen(open => !open)}
         className={ASK_MENU_ROW_CLASS}>{ASK_COPY.interpretation}</button>
       <ul id={understoodId} hidden={!understoodOpen} className={`${understoodOpen ? 'grid' : 'hidden'} gap-2 rounded bg-panel-raised p-3`}>{view.brief.clauses.map(clause => <li key={clause.clauseId}>
-        <p className="break-words">{clause.wording}</p><p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]} · {ASK_ASSESSMENT_COPY[clause.assessment]}</p>
+        <p className="break-words">{clause.wording}</p><p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]}</p>
       </li>)}</ul>
     </div> : null}
   </div>;

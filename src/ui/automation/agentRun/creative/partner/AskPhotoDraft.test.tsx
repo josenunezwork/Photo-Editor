@@ -335,6 +335,9 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(understood.hidden).toBe(false);
     expect(understood.className.split(/\s+/)).toContain('grid');
     expect(understood.className.split(/\s+/)).not.toContain('hidden');
+    // Each clause shows only what to do next, never the support state paired with an internal assessment.
+    expect(understood.textContent).not.toContain(' · ');
+    expect(understood.textContent).not.toContain('Edit verified');
     // The request keeps its number as its name for assistive technology and Latest Request.
     expect(screen.getByRole('listitem', { name: 'Request 1' })).not.toBeNull();
   });

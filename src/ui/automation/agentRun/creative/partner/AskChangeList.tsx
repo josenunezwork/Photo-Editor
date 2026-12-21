@@ -108,7 +108,7 @@ export function AskChangeList({ open, withdrawEnabled, onAnswer, answerDisabledR
             onClick={event => onAnswer(row.wording, event.currentTarget)}
             className="focus-ring min-w-0 break-words rounded-sm text-left text-[13px] leading-5 text-primary disabled:cursor-not-allowed">{row.wording}</button>
             : <span className="min-w-0 break-words text-[13px] leading-5 text-primary">{row.wording}</span>}
-          <span className="min-w-0 break-words text-[11px] leading-4 text-secondary">{row.note}</span>
+          {row.note ? <span className="min-w-0 break-words text-[11px] leading-4 text-secondary">{row.note}</span> : null}
           </div>
           {/* CP1 §5: removes only this clause; the same correction a person could type, as one control. */}
           {withdraw ? <button type="button" title={ASK_COPY.withdraw} aria-label={askWithdrawLabel(row.wording)} disabled={!withdrawEnabled}
