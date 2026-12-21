@@ -1,7 +1,9 @@
 import { useCallback, useRef } from 'react';
 
 import {
+  COMPOSITION_INPUT_TYPES,
   deriveTextInputSplice,
+  nextCompositionRange,
   type TextInputBeforeInput,
   type TextInputMutation,
   type TextInputRejectionReason,
@@ -62,6 +64,9 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
   const endSequenceRef = useRef(0);
   const isComposingRef = useRef(false);
   const compositionValueRef = useRef<string | null>(null);
+  // The live preedit span. It outlives compositionend so a WebKit commit
+  // (deleteCompositionText, insertFromComposition) after it still resolves.
+  const compositionRangeRef = useRef<Pick<TextInputSelection, 'start' | 'end'> | null>(null);
   const latestRef = useRef({ onCompositionChange, onHistoryIntent, onMutation, onRejected, value });
   latestRef.current = { onCompositionChange, onHistoryIntent, onMutation, onRejected, value };
   if (renderedValueRef.current !== value) {
@@ -71,6 +76,7 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
 
   const reject = useCallback((node: HTMLTextAreaElement, rejection: TextInputRejected) => {
     node.value = rejection.restoreValue;
+    compositionRangeRef.current = null;
     const selection = rejection.restoreSelection ?? selectionFor(node);
     const restoreSelection: TextInputSelection = {
       start: Math.min(selection.start, rejection.restoreValue.length),
@@ -104,9 +110,15 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
       return;
     }
     const targetRange = targetRangeFor(event);
+    const isCompositionInput = COMPOSITION_INPUT_TYPES.has(event.inputType);
+    if (!isCompositionInput) compositionRangeRef.current = null;
+    const compositionRange = compositionRangeRef.current;
     beforeRef.current = {
       inputType: event.inputType,
-      isComposing: event.isComposing || isComposingRef.current,
+      // A WebKit commit removes the preedit before inserting the final text;
+      // the removal must not close the composition phase on its own.
+      isComposing: event.isComposing || isComposingRef.current || event.inputType === 'deleteCompositionText',
+      ...(compositionRange ? { compositionRange } : {}),
       selection: selectionFor(node),
       ...(targetRange ? { targetRange } : {}),
       data: event.data,
@@ -138,6 +150,8 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
     } else {
       acceptedValueRef.current = derived.mutation.afterValue;
       acceptedSelectionRef.current = derived.mutation.selectionAfter;
+      const range = compositionRangeRef.current;
+      if (range && COMPOSITION_INPUT_TYPES.has(before.inputType)) compositionRangeRef.current = nextCompositionRange(range, derived.mutation.splice);
     }
     if (!derived.mutation.isComposing && compositionValueRef.current !== null) {
       endSequenceRef.current += 1;
@@ -151,6 +165,7 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
     endSequenceRef.current += 1;
     isComposingRef.current = true;
     compositionValueRef.current = node.value;
+    compositionRangeRef.current = { start: node.selectionStart ?? 0, end: node.selectionEnd ?? 0 };
     latestRef.current.onCompositionChange?.({ phase: 'start', selection: selectionFor(node), value: node.value });
   }, []);
 
