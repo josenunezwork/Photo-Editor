@@ -249,6 +249,8 @@ export interface AskExperienceProps {
   readonly photo?: AskPhotoPorts;
   /** MAGIC1 A1: Undo of the one History command the last Keep added, while it is the newest. */
   readonly onApplyToOtherPhotos?: () => void;
+  /** A photo linked to a project: the Next row's Export stays quiet so the save row's button is the one filled step. */
+  readonly exportQuiet?: boolean;
   /**
    * More Options' one Apply to Other Photos row while a kept look exists, wherever the person is (the Next row after Keep
    * uses `onApplyToOtherPhotos`, which holds only on the photo just kept).

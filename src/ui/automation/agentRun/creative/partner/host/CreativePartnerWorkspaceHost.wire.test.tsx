@@ -139,6 +139,22 @@ describe('the project save line', () => {
     await mount();
     expect(elementTypes(effects.props!.slots?.conversationNote)).toContain(AskProjectSave);
   });
+
+  it('after a Keep on an unstored photo outside any project, says plainly the conversation is not saved, never "saved on this device"', async () => {
+    const { checked } = await draftedTurn();
+    await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
+    await waitFor(() => expect(effects.props?.slots?.conversationNote).toBeTruthy());
+    const note = render(<EditorCommandRegistryProvider><TooltipProvider>{effects.props!.slots!.conversationNote}</TooltipProvider></EditorCommandRegistryProvider>);
+    expect(note.container.textContent).not.toContain('Conversation saved on this device');
+    // One sentence about the conversation: no dash, no mention of projects.
+    expect(note.container.querySelector('[data-ask-conversation-note]')?.textContent).toBe('This conversation is not saved on this device.');
+  });
+
+  it('leaves Export filled on a photo outside any project', async () => {
+    stubSession(draftedView());
+    await mount();
+    expect(effects.props!.exportQuiet).toBe(false);
+  });
 });
 
 describe('a picked request is recorded as picked', () => {
@@ -484,6 +500,14 @@ describe('a project photo keeps the project in view', () => {
     act(() => { (row as HTMLButtonElement).click(); });
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
+  });
+
+  it('keeps Export quiet on a project photo, so the save row holds the one filled button', async () => {
+    await projectPhoto();
+    stubSession(draftedView());
+    render(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
+    await waitFor(() => expect(effects.props?.view?.assignmentId).toBeTruthy());
+    expect(effects.props!.exportQuiet).toBe(true);
   });
 
   it('a Keep on a project photo writes one kept-fix line into the project thread', async () => {

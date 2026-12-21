@@ -18,7 +18,7 @@ import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_QUIET_ACTION_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
@@ -27,7 +27,7 @@ const SECONDARY_SAVE_CLASS = `${ASK_QUIET_ACTION_CLASS} w-fit`;
 
 /**
  * Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. `otherwise` is
- * the thread's own note ("Conversation saved on this device"), drawn only while there is no save line: the note under
+ * the thread's own note ("This conversation is not saved on this device."), drawn only while there is no save line: the note under
  * a turn is one quiet line, never the save line plus a second note.
  */
 export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{ actions: CanvasActions | null; active: boolean; otherwise?: ReactNode }>) {
@@ -149,17 +149,20 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
       if (owner.current === ticket) setNoticeKey(key => key + 1); // Remount the status line so it is announced again.
     } finally { running.current = false; setBusy(false); setPressed(null); } // A successful open swaps the document and bumps owner; busy must still clear.
   };
-  // One quiet line in the thread's note: the sentence and its quiet actions share a row, and Ask's header never moves.
+  // The thread's note: a quiet sentence, then one filled step under it; Ask's header never moves.
   return <section data-ask-project-save="true" className="mt-1 grid min-w-0 gap-1 px-1 text-[11px] leading-4 text-muted">
     {stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
     {stale && noticeOnCanvas && canvasConflictTarget ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
       busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject
-      // One line that wraps as text: the sentence names the project once, so its Save is the one short word.
-      ? <p data-ask-project-save-line="true"><span>{COPY.keptDirty(project.name)}</span>{' '}
-        <button type="button" className={`${SECONDARY_SAVE_CLASS} inline`} aria-disabled={busy || undefined} aria-label={busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}
-          onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.save}</button>
-        {nextRef ? <>{' · '}<button type="button" className={`${SECONDARY_SAVE_CLASS} inline`} aria-disabled={busy || undefined} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{pressed === 'next' ? COPY.savingNext : COPY.saveAndNext}</button></> : null}
-      </p> : null}
+      // The sentence on its own line, then the step: Save & Next Photo filled with Save quiet beside it, or Save filled alone.
+      ? <div data-ask-project-save-line="true" className="grid gap-1">
+        <p>{COPY.keptDirty(project.name)}</p>
+        <div className="flex items-center gap-2">
+          {nextRef ? <button type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} aria-disabled={busy || undefined} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{pressed === 'next' ? COPY.savingNext : COPY.saveAndNext}</button> : null}
+          <button type="button" className={nextRef ? SECONDARY_SAVE_CLASS : `${ASK_PRIMARY_CLASS} w-fit`} aria-disabled={busy || undefined} aria-label={busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}
+            onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.save}</button>
+        </div>
+      </div> : null}
     {nextFailed ? <div data-ask-save-next-failed="true" className="flex flex-wrap items-center gap-1.5">
       <p key={noticeKey} ref={statusRef} tabIndex={-1} role="status">{notice}</p>
       <button type="button" className={SECONDARY_SAVE_CLASS} aria-disabled={busy || undefined} onClick={() => { void retryNext(nextFailed.refId); }}>{COPY.openNext}</button>
