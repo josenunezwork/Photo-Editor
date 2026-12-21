@@ -173,6 +173,20 @@ describe('Curves input source', () => {
     expect(h.createDraftThumbnailSampler).toHaveBeenCalledWith(expectedInput, 512);
   });
 
+  it('keeps a clear clipping base or group clear, as the composite skips it', () => {
+    const h = harness();
+    const subject = { ...createRasterLayer({ name: 'Subject', width: 600, height: 400 }), opacity: 0 };
+    const curve = createAdjustmentNode('curves');
+    const clipped = { ...createAdjustmentLayer({ name: 'Curves', width: 600, height: 400, effects: [], clipToBelow: true }), effects: [curve] };
+    h.compositor.captureCurveInput(createDocument({ name: 'Sample', width: 600, height: 400, layers: [subject, clipped] }), clipped.id, curve.id);
+    const group = { ...createGroupLayer({ name: 'Product', width: 600, height: 400 }), opacity: 0 };
+    const photo = { ...createRasterLayer({ name: 'Photo', width: 600, height: 400 }), parentId: group.id };
+    const scoped = { ...createAdjustmentLayer({ name: 'Curves', width: 600, height: 400, effects: [], parentId: group.id, adjustmentScope: 'group' }), effects: [curve] };
+    h.compositor.captureCurveInput(createDocument({ name: 'Sample', width: 600, height: 400, layers: [group, photo, scoped] }), scoped.id, curve.id);
+    const inputs = h.createDraftThumbnailSampler.mock.calls.map(call => (call as unknown as [{ layers: Layer[] }])[0].layers[0]!.opacity);
+    expect(inputs).toEqual([0, 0]);
+  });
+
   it('refuses a missing target without a composite readback', () => {
     const h = harness();
     h.compositor.captureCurveInput(createDocument({ name: 'Sample', width: 40, height: 30 }), 'missing', 'missing');

@@ -123,10 +123,14 @@ describe('Compositor sample downsampling on WebGL2', () => {
     expect(result.framebuffersLeft).toBe(0);
   }, 120_000);
 
-  it.each<[Reader, boolean]>([['layer', false], ['composite', false], ['composite', true]])('reads an opaque photo as exactly the old bytes (%s, stacked %s)', async (reader, stacked) => {
-    const result = await read({ reader, pattern: 'noise', width: 900, height: 600, maxEdge: 256, stacked });
+  // 1000 x 667 and 3000 x 2000 are the 3:2 sizes where a flipped-row sample differed from the old one by a float step.
+  it.each<[Reader, boolean, number, number, number, number]>([
+    ['layer', false, 900, 600, 256, 171], ['composite', false, 900, 600, 256, 171], ['composite', true, 900, 600, 256, 171],
+    ['layer', false, 1000, 667, 256, 171], ['composite', true, 1000, 667, 256, 171], ['layer', false, 3000, 2000, 640, 427],
+  ])('reads an opaque photo as exactly the old bytes (%s, stacked %s, %i x %i)', async (reader, stacked, width, height, maxEdge, sampleHeight) => {
+    const result = await read({ reader, pattern: 'noise', width, height, maxEdge, stacked });
     expect(result.taps).toBeGreaterThan(0);
-    expect(result.data.length).toBe(256 * 171 * 4);
+    expect(result.data.length).toBe(maxEdge * sampleHeight * 4);
     // Counted, not compared with toEqual: a diff of 175k numbers takes minutes to print.
     expect(result.data.filter((value, i) => value !== result.reference[i]).length).toBe(0);
   }, 120_000);

@@ -5731,7 +5731,9 @@ export class Compositor {
           texture.setFilter(this.gl.NEAREST);
         }
       }));
-      return this.readTextureSrgb(tapped.texture, width, height, false);
+      // The tap sampled each row exactly as the old read did, so undo the 1:1 read's own row flip.
+      const read = this.readTextureSrgb(tapped.texture, width, height, false);
+      return { ...read, data: this.flipRgbaRows(read.data, width, height) };
     } finally {
       tapped.destroy();
     }
@@ -6554,7 +6556,8 @@ export class Compositor {
 
   /**
    * A clipped or group-scoped adjustment reads only what `drawClippingRun` / `drawGroup` feed it: the isolated
-   * clipping base and earlier clipped siblings, or the layers below it inside its group. Null for backdrop scope.
+   * clipping base and earlier clipped siblings, or the layers below it inside its group. A base or group at opacity 0
+   * stays clear, since the composite skips it. Null for backdrop scope.
    */
   private scopedCurveInputLayers(document: Document, layer: Layer, inputLayer: Layer): Layer[] | null {
     const parentById = new Map(document.layers.map(entry => [entry.id, entry.parentId ?? null] as const));
@@ -6572,7 +6575,7 @@ export class Compositor {
       const layerIndex = document.layers.findIndex(entry => entry.id === layer.id);
       const run = new Set(document.layers.slice(baseIndex, layerIndex + 1).filter(entry => entry.parentId === layer.parentId).map(entry => entry.id));
       return document.layers.filter(entry => run.has(entry.id) || inside(entry, run)).map((entry): Layer => {
-        if (entry.id === base.id) return { ...base, parentId: null, clipToBelow: false, adjustmentScope: 'backdrop', blendMode: 'normal', opacity: 1, blendIf: undefined };
+        if (entry.id === base.id) return { ...base, parentId: null, clipToBelow: false, adjustmentScope: 'backdrop', blendMode: 'normal', opacity: base.opacity > 0 ? 1 : 0, blendIf: undefined };
         if (!run.has(entry.id)) return entry;
         return { ...(entry.id === layer.id ? inputLayer : entry), parentId: null };
       });
@@ -6583,7 +6586,7 @@ export class Compositor {
     const below = new Set(ordered.slice(ordered.findIndex(entry => entry.id === layer.id)).map(entry => entry.id));
     const roots = new Set([group.id]);
     return document.layers.filter(entry => entry.id === group.id || (below.has(entry.id) && inside(entry, roots))).map((entry): Layer => {
-      if (entry.id === group.id) return { ...group, parentId: null, clipToBelow: false, blendMode: 'normal', opacity: 1, blendIf: undefined, hasMask: false, effects: [], styles: [] };
+      if (entry.id === group.id) return { ...group, parentId: null, clipToBelow: false, blendMode: 'normal', opacity: group.opacity > 0 ? 1 : 0, blendIf: undefined, hasMask: false, effects: [], styles: [] };
       return entry.id === layer.id ? inputLayer : entry;
     });
   }
