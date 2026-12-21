@@ -212,7 +212,7 @@ export function askRefineRow(view: AskRefineRowView): readonly AskRefineChip[] {
   return [...specific.slice(0, ASK_REFINE_MAX_SPECIFIC_CHIPS), ...base].slice(0, ASK_REFINE_MAX_CHIPS);
 }
 
-/** The chips the row shows, and the rest, which sit behind one "More…" chip with the same handlers. */
+/** The chips the row shows, and the rest, which sit behind one "Refine…" chip with the same handlers. */
 export interface AskRefineRowSplit {
   readonly shown: readonly AskRefineChip[];
   readonly more: readonly AskRefineChip[];

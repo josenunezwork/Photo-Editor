@@ -4,6 +4,7 @@ import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY } from './askCopy';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
 import { ASK_OFFER_COPY } from './askOfferCopy';
+import { ASK_REFINE_ROW_COPY } from './askRefineRowCopy';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { askHeldPhotoAnswer } from './askStartingPointsCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
@@ -47,5 +48,15 @@ describe('Ask refusals name Ideas', () => {
     expect(ASK_COPY.quickEditsCan).toBe('Pick one of these, or describe another change.');
     expect(ASK_COPY.starters).toBe(ASK_COMPOSER_COPY.ideas);
     expect(ASK_COPY.moreMoods).toBe('More Ideas');
+  });
+});
+
+// The refine row's chips are title case like every other Ask action, and its menu is not named after one of its items.
+describe('Ask refine row words', () => {
+  it('names the menu Refine… and title-cases the chips', () => {
+    expect(ASK_REFINE_ROW_COPY.moreMenu).toBe('Refine…');
+    expect(ASK_REFINE_ROW_COPY.moreMenu).not.toBe(`${ASK_REFINE_ROW_COPY.more}…`);
+    expect(ASK_REFINE_ROW_COPY.tryAgain).toBe(ASK_COPY.tryAgain);
+    expect(ASK_REFINE_ROW_COPY.onlyHere).toBe('Only Here');
   });
 });
