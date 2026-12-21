@@ -88,7 +88,7 @@ describe('Project header menus: one place to add photos', () => {
     expect(describedBy && document.getElementById(describedBy)?.textContent).toBe(PROJECT_DETAIL_COPY.addFolderUnavailable);
   });
 
-  it('with no photos, Options keeps the same items as before (Add hidden)', async () => {
+  it('with no photos, Options leaves adding to the drop box (Add hidden)', async () => {
     vi.mocked(supportsDirectoryPicker).mockReturnValue(false);
     const user = userEvent.setup();
     renderDetail(project('project-1', []));
@@ -96,16 +96,18 @@ describe('Project header menus: one place to add photos', () => {
     expect(await optionsHooks(user)).toEqual([
       'data-project-match-product-list', 'data-project-find-duplicates',
       'data-project-command-line-copy', 'data-project-command-line-results', 'data-project-automation-open', 'data-project-run-automation',
-      'data-project-recipe-history', 'data-project-archive', 'data-project-ingest-add-files',
+      'data-project-recipe-history', 'data-project-archive',
       'data-project-ingest-add-folder-unavailable', 'data-project-export-archive',
-      'name:Rename Project…', 'name:Color Label', 'data-project-detail-delete',
+      'name:Rename', 'name:Color Label', 'data-project-detail-delete',
     ]);
-    // The empty project's Options item uses the same name as the header button: one action, one name.
+    // The drop box is the one place to add: Options carries no Add Photos… of its own.
     await user.click(screen.getByRole('button', { name: 'Project options' }));
-    const addItem = (await screen.findAllByRole('menuitem')).find(item => item.hasAttribute('data-project-ingest-add-files'))!;
-    expect(addItem.textContent).toContain(FIRST_RUN_EMPTY_COPY.addPhotos);
-    expect(addItem.textContent).not.toContain('Add Files');
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.some(item => item.textContent?.includes(FIRST_RUN_EMPTY_COPY.addPhotos))).toBe(false);
     await user.keyboard('{Escape}');
+    const empty = document.querySelector('[data-project-documents-empty]')!;
+    expect(empty.querySelector('[data-project-add-photos]')).not.toBeNull();
+    expect(empty.textContent).toContain('Add 3 or more and a look is suggested for them. Your original files stay where they are.');
   });
 
   it('choosing Add Photos… in Add opens the file picker once', async () => {
@@ -118,6 +120,29 @@ describe('Project header menus: one place to add photos', () => {
     const items = await addMenuItems(user);
     await user.click(items[0]!);
     expect(opened).toBe(1);
+  });
+
+  it('with 1 or 2 photos, one line above the grid says how many more photos a suggested look needs, with Add Photos… after it', async () => {
+    vi.mocked(supportsDirectoryPicker).mockReturnValue(false);
+    const user = userEvent.setup();
+    const doc = (id: string) => ({ ...versionedDocument(), id });
+    const one = renderDetail(project('project-1', [doc('a')]));
+    const line = screen.getByText('Add 2 more photos to get a suggested look.').parentElement!;
+    expect(line.tagName).toBe('P');
+    const add = within(line).getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    let opened = 0;
+    input.click = () => { opened += 1; };
+    await user.click(add);
+    expect(opened).toBe(1);
+    one.unmount();
+
+    const two = renderDetail(project('project-1', [doc('a'), doc('b')]));
+    expect(screen.getByText('Add 1 more photo to get a suggested look.')).toBeTruthy();
+    two.unmount();
+
+    renderDetail(project('project-1', [doc('a'), doc('b'), doc('c')]));
+    expect(screen.queryByText(/more photos? to get a suggested look/u)).toBeNull();
   });
 
   it('Copy the Command… and Open Command-Line Results… each open their own card from Options', async () => {

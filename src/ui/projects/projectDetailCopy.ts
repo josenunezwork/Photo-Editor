@@ -18,7 +18,7 @@ export const PROJECT_DETAIL_COPY = {
   showLook: 'Show Look',
   /** An empty project's page: the empty box is the drop target, so it says so first. */
   emptyDropTitle: 'Drop photos or a folder here',
-  emptyDropBody: 'Your original files stay where they are.',
+  emptyDropBody: 'Add 3 or more and a look is suggested for them. Your original files stay where they are.',
   /** While files hover the page: which project the drop adds to. */
   dropToAdd: (name: string) => `Drop to add to ${name}`,
   /** The header menu holding Add Photos… and Add Folder… once a project has photos. */
@@ -46,6 +46,8 @@ export const PROJECT_DETAIL_COPY = {
   recipeNeedsPhotos: 'Add photos before applying a recipe',
   recipeIngestBusy: 'Finish adding files before applying a recipe',
   methodsNeedsPhotos: 'Add at least 3 photos to use Looks',
+  /** The line above a 1- or 2-photo grid: how many more until a look is suggested. */
+  lookNeedsMore: (missing: number): string => `Add ${missing.toString()} more ${missing === 1 ? 'photo' : 'photos'} to get a suggested look.`,
   methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${ready} ready, ${kept} kept`,
   methodsIngestBusy: 'Finish adding files before making them consistent',
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,

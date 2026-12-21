@@ -50,7 +50,7 @@ export const START_SECTION_COPY = Object.freeze({
   sampleLoading: 'Opening sample…',
   recentProjects: 'Recent projects',
   projectsDescription: 'Projects keep your work organized on this device.',
-  newProject: 'New Project',
+  newProject: 'New Project…',
   importFolderAsProject: 'Import Folder…',
   openFolderInTabs: 'Open Folder in Tabs',
   openFolderInTabsAria: 'Open folder in tabs',

@@ -21,4 +21,19 @@ describe('Delete Project confirmation copy', () => {
       expect(source).not.toContain('Delete the project “');
     });
   }
+
+  // The card and the project page ask the same question the same way: one set of rows, one danger tone.
+  const SHARED_ROWS = [
+    ['src/ui/projects/ProjectDetail.tsx', new URL('./ProjectDetail.tsx', import.meta.url)],
+    ['src/ui/projects/ProjectCard.tsx', new URL('./ProjectCard.tsx', import.meta.url)],
+  ] as const;
+  for (const [label, url] of SHARED_ROWS) {
+    it(`passes the shared rows, icon and danger tone in ${label}`, () => {
+      const source = readFileSync(url, 'utf8');
+      expect(source).toContain('facts={PROJECT_DELETE_FACTS(');
+      expect(source).not.toMatch(/const DELETE_FACTS\b/);
+      expect(source).toContain('title={PROJECT_LIFECYCLE_COPY.deleteTitle} tone="danger"');
+      expect(source).not.toContain('title="Delete Project"');
+    });
+  }
 });

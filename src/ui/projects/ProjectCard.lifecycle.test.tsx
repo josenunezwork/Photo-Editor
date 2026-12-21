@@ -98,7 +98,10 @@ describe('Project card menu lifecycle rows', () => {
 
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain(projectDeleteConfirmationBody(project('b')));
-    expect(within(dialog).getByRole('list', { name: COPY.deleteTitle }).textContent).toContain('Original files and Cloud backups');
+    const facts = within(dialog).getByRole('list', { name: COPY.deleteTitle }).textContent;
+    expect(facts).toContain('Original files on disk and Cloud backups');
+    expect(facts).toContain('Saved versions');
+    expect(facts).toContain('Kept until you delete permanently');
     expect(within(dialog).getByText(project('b').name)).toBeTruthy();
     expect(remove).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: COPY.deleteConfirm }));

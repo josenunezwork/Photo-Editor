@@ -158,11 +158,17 @@ function stuckProposal(failure: string) {
 }
 const renderPanel = () => render(<CatalogueLookProposal onChange={vi.fn()} onNotNow={vi.fn()} onStarted={vi.fn()} project={project} />);
 
-it('offers Keep Logos As They Are beside Change… only when a stuck sample was refused for an unconfirmed logo', () => {
+it('offers Keep Logos As They Are after its reason only when a stuck sample was refused for an unconfirmed logo', () => {
   const revise = stuckProposal('logo-uncertain');
   const { unmount } = renderPanel();
-  expect(screen.getByText(COPY.keepLogosWhy)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: COPY.keepLogos }));
+  // The button follows its own reason sentence; the quiet row under the primary keeps only Change with Ask, Adjust and Not Now.
+  const why = document.querySelector('[data-catalogue-look-proposal-logo-why]')!;
+  expect(why.textContent).toBe(`${COPY.keepLogosWhy} ${COPY.keepLogos}`);
+  const keep = screen.getByRole('button', { name: COPY.keepLogos });
+  expect(why.contains(keep)).toBe(true);
+  const quietRow = document.querySelector('[data-catalogue-look-proposal-dismiss]')!.parentElement!;
+  expect(quietRow.contains(keep)).toBe(false);
+  fireEvent.click(keep);
   expect(revise).toHaveBeenCalledTimes(1);
   expect(revise.mock.calls[0]![0].logos).toEqual({ policy: 'keep' });
   // The long name takes the ellipsis; the reason has its own line, in full.
@@ -172,5 +178,5 @@ it('offers Keep Logos As They Are beside Change… only when a stuck sample was 
   stuckProposal('subject-clipped');
   renderPanel();
   expect(screen.queryByRole('button', { name: COPY.keepLogos })).toBeNull();
-  expect(screen.queryByText(COPY.keepLogosWhy)).toBeNull();
+  expect(document.querySelector('[data-catalogue-look-proposal-logo-why]')).toBeNull();
 });
