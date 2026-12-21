@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Checkbox, Select } from '@/ui/primitives';
-import { ChevronRight, CircleCheck, CirclePause, Download, FolderDown, GalleryThumbnails, Images, Info, Play, Scan, ScanSearch, SquareArrowOutUpRight, TriangleAlert, Type, User, X, type LucideIcon, type LucideProps } from 'lucide-react';
+import { Checkbox, Select, Tooltip } from '@/ui/primitives';
+import { ChevronRight, CircleCheck, CirclePause, Download, ExternalLink, FolderDown, GalleryThumbnails, Images, Info, Play, Scan, ScanSearch, TriangleAlert, Type, User, X, type LucideIcon, type LucideProps } from 'lucide-react';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
@@ -735,8 +735,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
               dataList="recipe-held"
               renderItem={photoId => <li key={photoId} className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate" title={title(photoId)}>{title(photoId)}</span>
-                {onOpenInEditor ? <button aria-label={RUN_COPY.openInEditor} className={ICON_BUTTON} type="button" disabled={busy} title={RUN_COPY.openInEditor}
-                  onClick={event => onOpenInEditor(photoId, event.currentTarget)}><SquareArrowOutUpRight {...GLYPH} /></button>
+                {onOpenInEditor ? <Tooltip content={RUN_COPY.openInEditor} side="top"><button aria-label={RUN_COPY.openInEditor} className={ICON_BUTTON} type="button" disabled={busy}
+                  onClick={event => onOpenInEditor(photoId, event.currentTarget)}><ExternalLink {...GLYPH} /></button></Tooltip>
                   : onOpenInAsk ? <button className={BUTTON} type="button" disabled={busy} title={PROJECT_METHODS_COPY.openInAskHelp}
                     onClick={() => onOpenInAsk(photoId)}>{PROJECT_METHODS_COPY.openInAsk}</button> : null}
               </li>}
@@ -758,8 +758,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           renderItem={row => <li key={row.photoId} className="grid gap-1 rounded bg-control-fill p-1.5">
             {rowThumbPair(row.photoId, recipeThumbs.current.get(row) ?? { before: null, after: null })}
             <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
-            <button aria-label={COPY.exportCopy} className={ICON_BUTTON} type="button" disabled={busy} title={COPY.exportCopy} onClick={() => void exportCopy(row.photoId,
-              () => reproduceRecordedProjectOutputV1(automation, row, readRecorded))}><Download {...GLYPH} /></button></span>
+            <Tooltip content={COPY.exportCopy} side="top"><button aria-label={COPY.exportCopy} className={ICON_BUTTON} type="button" disabled={busy} onClick={() => void exportCopy(row.photoId,
+              () => reproduceRecordedProjectOutputV1(automation, row, readRecorded))}><Download {...GLYPH} /></button></Tooltip></span>
           </li>}
         />
       </details> : null}
