@@ -43,8 +43,8 @@ export interface CommandPaletteShortcutHint {
 }
 
 /**
- * The palette's own keyboard model, published once so the footer strip, the
- * keyboard cheat sheet and the handler in `CommandPalette.tsx` cannot drift.
+ * The palette's own keyboard model, published once so the keyboard cheat sheet
+ * and the handler in `CommandPalette.tsx` cannot drift.
  *
  * Every row was checked against that handler: Arrow keys and Enter move and run
  * the active result, `Alt+S` toggles its pin, and Home/End jump only while a

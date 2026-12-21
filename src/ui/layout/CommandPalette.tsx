@@ -90,8 +90,8 @@ function loadRequestProbeOnce(): Promise<CommandPaletteRequestProbe | null> {
   return requestProbeLoad;
 }
 
-// The palette already computes its result state three times for sighted
-// readers — the insight strip, the active group chip, and the no-match panel.
+// The palette already shows its result state to sighted readers — the "All N"
+// chip, the active group chip, and the no-match panel.
 // This composes those same values into the one sentence the live region
 // speaks; it invents no copy of its own.
 export function commandPaletteAnnouncement(

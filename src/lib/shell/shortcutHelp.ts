@@ -177,9 +177,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
   {
     title: 'Search Commands',
     // Sourced from `COMMAND_PALETTE_SHORTCUT_HINTS` (src/lib/command/commandPaletteCopy.ts)
-    // so the cheat sheet, the palette's footer strip and its key handler share one
-    // source of truth: held only in that footer, these five keys are unreachable
-    // from the sheet's search. Chord text is spelled for the platform here,
+    // so the cheat sheet and the palette's key handler share one source of truth;
+    // the palette footer no longer lists them, so this sheet is where they are found. Chord text is spelled for the platform here,
     // exactly as every SHORTCUTS entry is.
     rows: [
       { action: 'Open Search Commands', shortcut: SHORTCUTS.commandPalette },
