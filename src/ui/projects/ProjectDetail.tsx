@@ -21,7 +21,7 @@ import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogueBandCopy';
 import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
 import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
-import { DANGER_GHOST, SECONDARY } from './projectButtonStyles';
+import { BAND_LINE_PACKED, DANGER_GHOST, SECONDARY, TEXT_LINK } from './projectButtonStyles';
 import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
@@ -182,7 +182,7 @@ import { PROJECT_PHOTO_QUERY_COPY, projectPhotoQueryEmptyMessage, projectPhotoRe
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
-import { projectDeleteConfirmationBody } from './projectDeleteCopy';
+import { PROJECT_DELETE_FACTS, projectDeleteConfirmationBody } from './projectDeleteCopy';
 import {
   DROP_SOURCE_READ_FAILED,
   PROJECT_FOLDER_SCAN_MAX_FILES,
@@ -3147,12 +3147,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: working ? PROJECT_BUSY_REFUSAL : undefined,
       refused: !canAddCurrent, dataAttribute: 'data-project-add-current', onSelect: () => void handleAddCurrent(),
     }] : []),
-    // Once the project has photos the header's Add ▾ menu is the one place to add them, so Options drops its copies.
-    ...(hasPhotos ? [] : [{
-      key: 'add-files', label: PROJECT_DETAIL_COPY.addFiles, ariaLabel: ingestBusy ? PROJECT_DETAIL_COPY.addFilesName : undefined,
-      detail: ingestBusy ? 'Finish adding files before adding more.' : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name),
-      refused: ingestBusy, dataAttribute: 'data-project-ingest-add-files', onSelect: () => void handleAddFiles(),
-    }, ...(!canPickFolder ? [refusedAddFolder] : [])]),
+    // Adding lives in one place: the empty project's drop box, then the header's Add ▾ menu once photos exist.
+    ...(hasPhotos ? [] : [...(!canPickFolder ? [refusedAddFolder] : [])]),
     {
       key: 'export', label: exportBusy ? PROJECT_DETAIL_COPY.backupProjectBusy : PROJECT_DETAIL_COPY.backupProject,
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.backupProjectName, exportRefusal),
@@ -4213,6 +4209,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ProjectTileCullStatus outcome={tileCull.outcome} onDismiss={tileCull.dismiss} />
       <ProjectOpenSessionStatus status={openSession.status} onDismiss={openSession.dismiss} />
 
+      {project.documents.length > 0 && project.documents.length < 3 && !ingestBusy ? (
+        <p className={`${BAND_LINE_PACKED} mt-2`}>
+          <span>{PROJECT_DETAIL_COPY.lookNeedsMore(3 - project.documents.length)}</span>
+          <button className={TEXT_LINK} onClick={() => void handleAddFiles()} type="button">{FIRST_RUN_EMPTY_COPY.addPhotos}</button>
+        </p>
+      ) : null}
       {project.documents.length === 0 ? (
         <div
           className={`relative mt-3 flex flex-col items-center rounded-panel border-2 border-dashed px-6 py-16 text-center transition-colors duration-150 ease-pro ${dragActive && !ingestBusy ? 'z-50 border-accent bg-panel-raised' : 'border-strong bg-panel'}`}
@@ -4605,8 +4607,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ExportDepartureConfirm delivery={batchExport.view?.delivery} onStop={batchExport.stop} running={batchExport.view?.phase === 'running'} />
 
       <ConfirmDialog
-        body={projectDeleteConfirmationBody(project)} confirmLabel="Delete Project" failureMessage={PROJECT_CLEANUP_COPY.deleteFailed}
-        onConfirm={confirmDelete} onOpenChange={setDeleteOpen} open={deleteOpen} title="Delete Project"
+        body={projectDeleteConfirmationBody(project)} confirmLabel={PROJECT_LIFECYCLE_COPY.deleteConfirm} facts={PROJECT_DELETE_FACTS(project.documents.length)}
+        failureMessage={PROJECT_CLEANUP_COPY.deleteFailed} icon={Trash2} onConfirm={confirmDelete} onOpenChange={setDeleteOpen} open={deleteOpen}
+        subtitle={project.name} title={PROJECT_LIFECYCLE_COPY.deleteTitle} tone="danger"
       />
 
       {removeTarget ? (

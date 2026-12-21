@@ -43,8 +43,8 @@ export interface CommandPaletteShortcutHint {
 }
 
 /**
- * The palette's own keyboard model, published once so the footer strip, the
- * keyboard cheat sheet and the handler in `CommandPalette.tsx` cannot drift.
+ * The palette's own keyboard model, published once so the keyboard cheat sheet
+ * and the handler in `CommandPalette.tsx` cannot drift.
  *
  * Every row was checked against that handler: Arrow keys and Enter move and run
  * the active result, `Alt+S` toggles its pin, and Home/End jump only while a
@@ -53,11 +53,11 @@ export interface CommandPaletteShortcutHint {
  * bare key.
  */
 export const COMMAND_PALETTE_SHORTCUT_HINTS: readonly CommandPaletteShortcutHint[] = [
-  { action: 'Move through results', footer: '↑↓ move', shortcut: '↑ ↓' },
+  { action: 'Move through results', footer: '↑↓ move', shortcut: '↑ / ↓' },
   { action: 'Run the active result', footer: 'Enter run', shortcut: 'Enter' },
   { action: 'Pin or unpin the active result', footer: 'Alt+S pin', shortcut: 'Alt+S' },
   { action: 'Jump to first or last result', footer: 'Cmd+Home/End jump', shortcut: 'Cmd+Home / Cmd+End' },
-  { action: 'Close the palette', footer: 'Esc close', shortcut: 'Esc' },
+  { action: 'Close Search Commands', footer: 'Esc close', shortcut: 'Esc' },
 ];
 
 /**
@@ -75,7 +75,6 @@ export const COMMAND_PALETTE_PAGE_COPY = {
   navigationAriaLabel: 'Command result pages',
   nextAriaLabel: 'Next command result page',
   nextLabel: 'Next',
-  pageLabel: (page: number, pageCount: number) => 'Page ' + page + ' of ' + pageCount,
   previousAriaLabel: 'Previous command result page',
   previousLabel: 'Previous',
   summary: (start: number, end: number, total: number) => 'Showing ' + start + '–' + end + ' of ' + total,
@@ -83,7 +82,7 @@ export const COMMAND_PALETTE_PAGE_COPY = {
 
 export function commandPaletteFavoriteCommandAriaLabel(command: PaletteCommand): string {
   const parts = [
-    (command.enabled ? 'Run favorite command ' : 'Favorite command ') + command.title,
+    (command.enabled ? 'Run pinned command ' : 'Pinned command ') + command.title,
     command.group,
   ];
 

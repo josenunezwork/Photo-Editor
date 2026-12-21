@@ -77,7 +77,7 @@ const show = async (patch: Partial<ProjectBatchExportView>, text: string) => {
 
 describe.each([['downloads', undefined], ['delivery', 'folder' as const]])('band label on the %s route', (_name, delivery) => {
   it('shows the count with pace and time left', async () => {
-    await show({ delivery, pace }, '12 of 300 photos · about 40 a minute · about 7 min left');
+    await show({ delivery, pace }, '12 of 300 photos · about 7 min left');
   });
   it('says it is working out the time without a pace', async () => {
     await show({ delivery, pace: null }, '12 of 300 photos · Working out the time left…');

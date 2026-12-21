@@ -128,7 +128,7 @@ describe('ShortcutsDialog search row', () => {
     const search = screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
 
     await user.type(search, 'no shortcut matches this');
-    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await user.click(screen.getByRole('button', { name: 'Clear Search' }));
 
     expect((search as HTMLInputElement).value).toBe('');
     expect(document.activeElement).toBe(search);
@@ -181,7 +181,7 @@ describe('ShortcutsDialog plain wording', () => {
     expect(dialog.textContent).toContain('No shortcuts match “zzzzqq”.');
     expect(dialog.textContent).not.toContain('Clear search to show');
     expect(dialog.querySelector('.bg-input')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Clear Search' })).toBeTruthy();
   });
 });
 

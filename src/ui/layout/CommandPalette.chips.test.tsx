@@ -7,6 +7,7 @@ import {
   type PaletteCommand,
 } from '@/lib/command/commandPalette';
 import { commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
+import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { type ExperienceMode } from '@/lib/shell/experienceMode';
 import { FAVORITE_COMMANDS_STORAGE_KEY } from '@/lib/shell/favoriteCommands';
@@ -166,7 +167,7 @@ describe('CommandPalette chip tooltips and consistent wording', () => {
     localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
     renderPalette([exportCmd]);
 
-    expect(screen.getByRole('group', { name: 'Favorite commands' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Pinned commands' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Recent commands' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Suggested searches' })).toBeTruthy();
 
@@ -187,9 +188,10 @@ describe('CommandPalette chip tooltips and consistent wording', () => {
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'zzz' } });
 
-    expect(screen.getByText('No matching commands')).toBeTruthy();
-    const body = screen.getByText(/No commands match “zzz”/);
+    expect(screen.getByText('No commands match “zzz”')).toBeTruthy();
+    const body = screen.getByText('Try a shorter word, such as “blur” or “export”.');
     expect(body.textContent).not.toMatch(/\bactions?\b/i);
+    expect(screen.getByRole('button', { name: 'Clear Search' })).toBeTruthy();
   });
 });
 
@@ -200,8 +202,8 @@ describe('CommandPalette home with nothing typed', () => {
     localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
     localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
     renderPalette([exportCmd]);
-    const row = screen.getByRole('group', { name: 'Favorite commands' }).parentElement!;
-    expect(row.contains(screen.getByRole('group', { name: 'Favorite commands' }))).toBe(true);
+    const row = screen.getByRole('group', { name: 'Pinned commands' }).parentElement!;
+    expect(row.contains(screen.getByRole('group', { name: 'Pinned commands' }))).toBe(true);
     expect(row.contains(screen.getByRole('group', { name: 'Recent commands' }))).toBe(true);
     expect(row.firstElementChild!.firstElementChild!.textContent).toBe('Pinned');
     expect(screen.queryByText('Favorites')).toBeNull();
@@ -255,7 +257,98 @@ describe('CommandPalette words with a query', () => {
     expect(pin.getAttribute('title')).toBe('Pin');
     const dialog = screen.getByRole('dialog');
     expect(dialog.textContent).not.toMatch(/\bBest\b/);
-    expect(dialog.textContent).toContain('2 results · 1 disabled');
+    expect(dialog.textContent).not.toContain('1 disabled');
     expect(dialog.textContent).not.toContain('results - ');
+  });
+});
+
+describe('CommandPalette row meta', () => {
+  const picker: PaletteCommand = { enabled: true, group: 'Tools', id: 'tool.picker', keywords: 'eyedropper', run: vi.fn(), shortcut: 'I', title: 'Color Picker' };
+  const sampler: PaletteCommand = { enabled: true, group: 'Tools', id: 'tool.sampler', keywords: 'eyedropper', run: vi.fn(), title: 'Color Sampler' };
+
+  it('shows the alias chip on the active row only, never the word "Recent", and the shortcut as a last key chip', () => {
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([picker.id]));
+    renderPalette([picker, sampler]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'eyedropper' } });
+
+    const rows = screen.getAllByRole('option');
+    const active = rows.find((row) => row.getAttribute('data-active') === 'true')!;
+    const others = rows.filter((row) => row !== active);
+    expect(active.textContent).toContain('Alias: eyedropper');
+    expect(others.length).toBeGreaterThan(0);
+    for (const row of others) expect(row.textContent).not.toContain('Alias:');
+    for (const row of rows) expect(row.textContent).not.toContain('Recent');
+
+    const pickerRow = rows.find((row) => row.textContent?.includes('Color Picker'))!;
+    const meta = pickerRow.querySelector('.max-w-\\[400px\\]')!;
+    const last = meta.lastElementChild as HTMLElement;
+    expect(last.textContent).toBe(shortcutGlyphLabel('I'));
+    expect(last.className).toContain('rounded bg-control-fill px-1.5 py-0.5 text-[11px]');
+  });
+
+  it('gives the unavailable reason room for about 200 px and the menu location 120 px', () => {
+    const dead: PaletteCommand = { disabledReason: 'Open or create a document first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
+    renderPalette([dead]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
+    const row = screen.getByRole('option');
+    expect(within(row).getByText('Open or create a document first').className).toContain('max-w-[200px]');
+    expect(within(row).getByText('File').className).toContain('max-w-[120px]');
+  });
+});
+
+describe('CommandPalette group chip strip', () => {
+  it('is one 40 px non-wrapping line that scrolls sideways, with every chip kept at its width', () => {
+    const groups = ['File', 'Edit', 'Layer', 'Filter', 'Select', 'View', 'Text', 'Tools', 'Window', 'Help'];
+    renderPalette(groups.map((group): PaletteCommand => ({ enabled: true, group, id: 'x.' + group, run: vi.fn(), title: 'Wide ' + group })));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'wide' } });
+
+    const all = document.querySelector<HTMLElement>('[data-command-palette-filter-chip="all"]')!;
+    const strip = all.parentElement!;
+    const line = strip.parentElement!;
+    expect(line.className).toContain('h-10');
+    expect(line.className).toContain('flex-nowrap');
+    expect(strip.className).toContain('flex-nowrap');
+    expect(strip.className).toContain('overflow-x-auto');
+    expect(strip.className).not.toContain('flex-wrap');
+    const chips = Array.from(strip.querySelectorAll('button'));
+    expect(chips[0]).toBe(all);
+    expect(chips.length).toBe(groups.length + 1);
+    for (const chip of chips) {
+      expect(chip.className).toContain('shrink-0');
+      expect(chip.className).toContain('max-w-[150px]');
+    }
+  });
+});
+
+describe('CommandPalette home strips', () => {
+  const exportCmd: PaletteCommand = { enabled: true, group: 'File', id: 'file.export', run: vi.fn(), title: 'Export As' };
+
+  it('labels the recent chips "Recent" like "Pinned", and "Clear Recent" has no icon and clears only the recents', () => {
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
+    renderPalette([exportCmd]);
+
+    const recentGroup = screen.getByRole('group', { name: 'Recent commands' });
+    const label = Array.from(recentGroup.children).find((child) => child.textContent === 'Recent')!;
+    expect(label.className).toContain('uppercase');
+    expect(label.querySelector('svg')).toBeNull();
+    const recentChip = recentGroup.querySelector('[data-command-palette-recent-command]')!;
+    expect(label.compareDocumentPosition(recentChip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const clear = recentGroup.querySelector<HTMLElement>('[data-command-palette-clear-recent="true"]')!;
+    expect(clear.textContent).toBe('Clear Recent');
+    expect(clear.querySelector('svg')).toBeNull();
+    expect(clear.getAttribute('aria-label')).toBe('Clear recent commands');
+    fireEvent.click(clear);
+    expect(JSON.parse(localStorage.getItem(FAVORITE_COMMANDS_STORAGE_KEY) ?? '[]')).toEqual([exportCmd.id]);
+    expect(screen.queryByRole('group', { name: 'Recent commands' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Pinned commands' })).toBeTruthy();
+  });
+
+  it('shows suggested-search chips without their counts and keeps the count in the title', () => {
+    renderPalette([exportCmd]);
+    const chip = document.querySelector<HTMLElement>('[data-command-palette-suggested-query]')!;
+    expect(chip.textContent).toMatch(/^\D+$/);
+    expect(chip.getAttribute('title')).toMatch(/\d/);
   });
 });

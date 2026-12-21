@@ -54,7 +54,7 @@ function backgroundName(settings: HandBuiltMethodSettings): string {
 
 /**
  * The look as a person would describe it, a word or two each: background, the frame's shape, the framing, then anything
- * not left at its default. Exact pixels, Original Size and the margin percentage stay in `lookSummary`, in the Adjust row.
+ * not left at its default. Size and margin are the Adjust row's chips; `lookSummary` keys the preview crossfade.
  */
 export function plainLookSummary(settings: HandBuiltMethodSettings): string {
   const { width, height } = settings.size ?? HAND_BUILT_DEFAULTS.size;
@@ -616,7 +616,11 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
             {COPY.smallerSize(sizeChipLabel(proposal.marginWhy.smallerSize.choice))}</button> : null}
         </p> : null}
         {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
-        {logoUncertain ? <p data-catalogue-look-proposal-logo-why>{COPY.keepLogosWhy}</p> : null}
+        {/* The way out sits after its own reason, so the quiet row under the primary keeps to one line. */}
+        {logoUncertain ? <p data-catalogue-look-proposal-logo-why>{COPY.keepLogosWhy}{' '}
+          <button className={GHOST} data-catalogue-look-proposal-keep-logos disabled={!proposal.canAdjust} onClick={keepLogos} type="button">
+            {COPY.keepLogos}
+          </button></p> : null}
       </div>
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
       {modelDownload ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
@@ -638,18 +642,12 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         {!nothingToShow && adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className="focus-ring inline-flex min-h-7 items-center gap-0.5 rounded px-1 text-[11px] text-secondary underline decoration-dotted underline-offset-2 hover:text-primary"
           data-catalogue-look-adjust onClick={() => setAdjustOpen(open => !open)} type="button">
           {COPY.adjust}<span aria-hidden="true" className={`inline-block transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`}>›</span></button> : null}
-        {logoUncertain ? <button className={GHOST} data-catalogue-look-proposal-keep-logos disabled={!proposal.canAdjust} onClick={keepLogos} type="button">
-          {COPY.keepLogos}
-        </button> : null}
         <button className={`${QUIET_TEXT} ml-auto`} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
       </div>
     </div>
     </div>
     {adjustable && adjustOpen ? <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2" data-catalogue-look-adjust-row id={adjustId}>
       <LookChips chips={chips} disabled={!proposal.canAdjust} onChip={chip => proposal.adjust(chip)} />
-      {/* The exact size and margin, for the person who needs the numbers. Words only: an unlabelled swatch and a second
-          percentage chip used to sit here and read as unfinished controls. */}
-      <span className="numeric text-[11px] text-secondary" data-catalogue-look-proposal-exact>{lookSummary(shown, ownSize)}</span>
     </div> : null}
   </section>;
 }

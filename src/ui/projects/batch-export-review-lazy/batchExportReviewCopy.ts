@@ -37,7 +37,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     updateLabel: (name: string) => `Update preset ${name}`,
     updateUnchanged: 'No changes to save',
     // Delete destroys: the stored preset is gone from this device, so it asks first and says what it did.
-    delete: 'Delete Preset',
+    delete: 'Delete',
     deleteLabel: (name: string) => `Delete preset ${name}`,
     deleteConfirmBody: (name: string) => `${name} will be deleted from this device. Exports already saved are not affected.`,
     deleteConfirm: 'Delete Preset',
@@ -96,7 +96,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   moreOptionsSummary: (conflict: string | null, list: boolean, audit: boolean) => {
     const on = [list ? 'list (CSV)' : '', audit ? 'audit (CSV)' : ''].filter(Boolean).join(' and ');
     const extra = on ? on.charAt(0).toUpperCase() + on.slice(1) : '';
-    const clash = conflict ? `If a name is taken: ${conflict.charAt(0).toLowerCase() + conflict.slice(1)}` : '';
+    const clash = conflict ? `If a file is already there: ${conflict.charAt(0).toLowerCase() + conflict.slice(1)}` : '';
     return [clash, extra].filter(Boolean).join(' · ') || 'Nothing extra';
   },
   includeFixedLabel: (count: number) => `Include ${countNoun(count, 'photo')} you fixed`,
@@ -162,7 +162,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     authorLabel: 'Author in each file',
     copyrightLabel: 'Copyright in each file',
     placeholder: 'None',
-    help: 'Written into every JPEG and PNG. Nothing else from the original photos is kept.',
+    help: 'Written into every JPEG and PNG.',
     webpNote: 'WebP files carry no author or copyright. Choose JPEG or PNG to include them.',
     altTextNote: 'Alt text, when set, is also written into each JPEG and PNG as its description.',
   },
@@ -174,18 +174,18 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   } satisfies Record<BatchExportBackground, string>,
   jpegBackgroundHelp: 'JPEG fills transparent areas with white by default.',
   alphaBackgroundHelp: 'Automatic keeps transparency.',
-  namingLabel: 'Naming pattern',
+  namingLabel: 'File names',
   namingPatterns: {
-    title: 'Photo name — name.ext',
-    sku: 'Name files by SKU — sku.ext',
-    'project-seq': 'Project + sequence — project_001.ext',
-    'title-seq': 'Photo name + sequence — name_001.ext',
-    'prefix-title': 'Custom prefix + photo name — prefix_name.ext',
-    'prefix-seq': 'Custom prefix + sequence — prefix_001.ext',
-    template: 'Custom — build your own name',
+    title: 'Photo name',
+    sku: 'SKU',
+    'project-seq': 'Project + number',
+    'title-seq': 'Photo name + number',
+    'prefix-title': 'Prefix + photo name',
+    'prefix-seq': 'Prefix + number',
+    template: 'Custom…',
   } satisfies Record<BatchExportNamingPattern, string>,
   template: {
-    label: 'Name pattern',
+    label: 'Pattern',
     defaultText: '{title}-{seq}',
     insertLabel: 'Insert',
     insertPrompt: 'Insert a part…',
@@ -200,7 +200,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       height: 'Height in pixels',
     } satisfies Record<NameTemplateToken, string>,
     help: 'Type text and insert parts. {seq:2} pads the number to 2 digits. {position} numbers each SKU’s images 1, 2, 3.',
-    firstNames: 'First names',
+    firstNames: 'File name preview',
     sameName: 'Every photo gets the same name, so a number is added: name (2), name (3)…',
     problem: (error: NameTemplateError) => {
       switch (error.kind) {
@@ -221,7 +221,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     placeholder: 'For example {sku}',
     insertLabel: 'Insert into subfolder',
     help: 'Puts each photo in a subfolder named from these parts, one level deep. Leave it empty to keep every file together.',
-    firstPaths: 'First files',
+    firstPaths: 'File name preview',
     downloadsRefused: 'Downloads (not with a subfolder)',
     problem: (error: FolderTemplateError) => {
       switch (error.kind) {
@@ -250,14 +250,16 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   includeExportAuditLabel: 'Also write an export audit (CSV)',
   includeExportAuditHelp: 'Lists every photo in this review, including any not exported. It stays on this device and is not a release approval.',
   prefixLabel: 'Custom prefix',
-  prefixPlaceholder: 'Enter a filename prefix…',
-  suffixLabel: 'Filename suffix (optional)',
-  previewLabel: 'Filename preview',
+  prefixPlaceholder: 'Text before each name',
+  suffixLabel: 'Text after each name (optional)',
+  previewLabel: 'File name preview',
   previewMore: (example: string, remaining: number) =>
     remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,
   cancel: 'Cancel',
   saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
   whereLabel: 'Save to',
+  /** Always shown under Save to: every export file is encoded again and carries only the typed fields. */
+  privacyLine: 'Location and camera details are always removed from exported photos.',
   whereOptions: {
     downloads: 'Downloads',
     zip: 'One ZIP file',
@@ -287,7 +289,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   couldNotDecode: 'This photo could not be read. Open it in the editor to check the file.',
   linkedCompositeMissing: 'The linked file has no saved flattened image.',
   zipWriteFailed: 'The ZIP could not be finished. Try again.',
-  zipFileNameTooLong: 'The filename is too long for the ZIP.',
+  zipFileNameTooLong: 'The file name is too long for the ZIP.',
   zipStorageUnavailable: 'This browser could not open temporary storage for the ZIP. Check site storage permissions and try again.',
 
   confirm: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,

@@ -39,6 +39,8 @@ describe('ProjectCreateDialog', () => {
     expect(COPY.startsEmpty).toBe('Starts empty. Add photos after it opens.');
     expect(within(dialog).getByText(COPY.startsEmpty).className).toContain('text-[12px]');
     expect(within(dialog).getByRole('button', { name: 'Create Project' })).toBeTruthy();
+    // The empty field asks for a name; it never reads like a default the person could keep.
+    expect(within(dialog).getByLabelText(COPY.name).getAttribute('placeholder')).toBe('Name this project');
     view.unmount();
     render(
       <TooltipProvider>
@@ -101,7 +103,7 @@ describe('ProjectCreateDialog', () => {
     expect(workflow.submit).toHaveBeenCalledWith(view);
   });
 
-  it('renders outcome states with warn tone, DialogDetails, and keeps project IDs out of visible text', () => {
+  it('renders outcome states with warn tone, says each once, and keeps project IDs out of visible text', () => {
     const unconfirmed = makeWorkflow({ phase: 'unconfirmed', name: 'Fall' });
     const { rerender } = render(
       <TooltipProvider>
@@ -111,8 +113,9 @@ describe('ProjectCreateDialog', () => {
 
     let dialog = screen.getByRole('dialog', { name: COPY.title });
     expect(dialog.querySelector('[data-dialog-icon-tile="warn"]')).not.toBeNull();
-    expect(dialog.textContent).toContain(COPY.unconfirmedBody('Fall'));
-    expect(dialog.querySelector('details summary')?.textContent).toContain(COPY.details);
+    const box = within(dialog).getByRole('status');
+    expect(box.textContent).toBe('Could not confirm “Fall” was createdIt may already be in Projects. Look there before you create it again.');
+    expect(box.querySelector('details')).toBeNull();
 
     const created = makeWorkflow({
       phase: 'created',
@@ -128,7 +131,17 @@ describe('ProjectCreateDialog', () => {
     dialog = screen.getByRole('dialog', { name: COPY.title });
     expect(dialog.querySelector('[data-project-created-id="proj-uuid-secret-99"]')).not.toBeNull();
     expect(dialog.textContent).not.toContain('proj-uuid-secret-99');
+    expect(within(dialog).getByRole('status').textContent).toBe('“Fall” was created but did not open.');
     expect(within(dialog).getByRole('button', { name: COPY.openProject })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: COPY.close })).toBeTruthy();
+
+    const gone = makeWorkflow({ phase: 'created', project: { id: 'proj-uuid-secret-99', name: 'Fall' }, canOpen: false });
+    rerender(
+      <TooltipProvider>
+        <ProjectCreateDialog nameId="project-create-name" workflow={gone} />
+      </TooltipProvider>,
+    );
+    dialog = screen.getByRole('dialog', { name: COPY.title });
+    expect(within(dialog).getByRole('status').textContent).toBe('“Fall” was created but did not open.It is no longer in Projects.');
   });
 });

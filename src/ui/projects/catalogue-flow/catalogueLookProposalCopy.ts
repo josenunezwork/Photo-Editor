@@ -3,7 +3,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 /** The look the project page proposes on its own, in the panel under the status band. */
 export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   region: 'Suggested look',
-  title: 'A look for these photos',
+  title: 'Suggested look',
   /**
    * The one primary: save the look and start it on the photos it covers. `count` is those photos and `total` every
    * photo it could cover; "All" is said only when nothing is left out, so the button never promises more than it runs.

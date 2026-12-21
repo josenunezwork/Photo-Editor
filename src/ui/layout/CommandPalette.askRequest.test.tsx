@@ -95,7 +95,9 @@ describe('Search Commands understands requests the device serves', () => {
     expect(servedRow()).toBeNull();
     const row = offerRow()!;
     expect(row.textContent).toContain(ASK_ENTRY_COPY.offer);
-    expect(row.textContent).toContain(ASK_ENTRY_COPY.draftOnly);
+    // The title already says it only fills Ask's box: no "Draft only" chip, and no chip at all.
+    expect(row.textContent).not.toContain('Draft');
+    expect(row.textContent).toContain('Ask');
     expect(row.getAttribute('data-command-palette-ask-served')).toBeNull();
     expect(row.querySelector('[data-command-palette-row-effect]')).toBeNull();
     const options = screen.getAllByRole('option');
@@ -131,7 +133,7 @@ describe('Search Commands understands requests the device serves', () => {
     const options = screen.getAllByRole('option');
     expect(options.indexOf(servedRow()!)).toBe(1);
     expect(options[0].getAttribute('aria-label')).toContain('Exposure');
-    const rail = screen.getByRole('group', { name: 'Command result favorite controls' });
+    const rail = screen.getByRole('group', { name: 'Pin controls' });
     expect(rail.children).toHaveLength(options.length);
     expect(rail.children[1].tagName).toBe('DIV');
     expect(rail.children[0].getAttribute('data-command-palette-favorite-toggle')).toBe('image.exposure');

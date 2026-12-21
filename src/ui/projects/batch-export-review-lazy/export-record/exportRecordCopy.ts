@@ -41,10 +41,10 @@ export const EXPORT_RECORD_COPY = Object.freeze({
   destinations: { downloads: 'Downloads', folder: 'Folder', zip: 'ZIP' },
   summary: (files: number, destination: string) => `${countNoun(files, 'file')} · ${destination}`,
   stopped: (writtenPhotos: number, askedPhotos: number) => `Stopped after ${writtenPhotos.toString()} of ${countNoun(askedPhotos, 'photo')}.`,
-  unconfirmed: 'The app could not confirm this export. These files were handed over before it lost track.',
+  unconfirmed: 'The app could not confirm this export. These files were sent before it lost track.',
   unhashed: (count: number) => `${countNoun(count, 'file')} could not be listed.`,
-  /** The whole body of a finished export that handed over no file. */
-  noFiles: 'No files were handed over in this export.',
+  /** The whole body of a finished export that sent no file. */
+  noFiles: 'No files were sent in this export.',
   find: 'Find',
   noMatch: 'No file or photo name matches.',
   listLabel: 'Files in the last export',

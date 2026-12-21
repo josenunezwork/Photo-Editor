@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Keyboard, Search } from 'lucide-react';
 
-import { countNoun } from '@/lib/shell/copyFormat';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import {
   countShortcutRows,
   currentPlatformLabel,
@@ -21,12 +21,13 @@ import { Dialog, SearchInput, ToggleGroup, type ToggleGroupItem } from '@/ui/pri
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
 
+import { displayShortcutSections, isDesktopAccountsHost } from './accounts/settingsEntry';
 import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 
 const BROWSE_CONTEXT_ITEMS: readonly ToggleGroupItem[] = [
   { value: 'editor', label: 'Editor' },
   { value: 'ask', label: 'Ask' },
-  { value: 'project', label: 'Projects' },
+  { value: 'project', label: 'Project photos' },
 ];
 
 /** A pure pointer or touch gesture with no keyboard key: shown as muted plain text rather than a key chip. */
@@ -78,7 +79,7 @@ function splitSectionsIntoColumns(
   return [sections.slice(0, bestSplit), sections.slice(bestSplit)];
 }
 
-const sheetSections = (context: ShortcutContext) => shortcutSectionsForContext(context).map((section) => (
+const sheetSections = (context: ShortcutContext) => displayShortcutSections(shortcutSectionsForContext(context), isDesktopAccountsHost(getPlatformHost())).map((section) => (
   section.title === 'Canvas and Pointer'
     ? {
       ...section,
@@ -228,7 +229,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       initialFocusRef={searchRef}
       onOpenChange={onOpenChange}
       open={open}
-      subtitle={`Showing the keys for ${SHORTCUT_CONTEXT_LABELS[context]} · ${countNoun(totalShortcutCount, 'shortcut')}`}
+      subtitle={`Keys for ${SHORTCUT_CONTEXT_LABELS[context]}`}
       surfaceWidthClass="w-[min(720px,calc(100vw-24px))]"
       title="Keyboard Shortcuts"
       tone="tool"

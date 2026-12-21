@@ -10,7 +10,11 @@ describe('making a project from a folder has one name', () => {
     expect(START_SECTION_COPY.dropProjectFailed.endsWith('Try again, or use Import Folder…')).toBe(true);
   });
 
-  it('calls the empty-page action "New Project", like the toolbar', () => {
+  it('calls the empty-page action "New Project…", like the toolbar, Start and the File menu', () => {
     expect(PROJECTS_SECTION_COPY.createFirstEmpty).toBe(PROJECTS_SECTION_COPY.newProject);
+    // It opens a dialog, so it carries the ellipsis everywhere, including browsers without a folder picker.
+    expect(PROJECTS_SECTION_COPY.newProject).toBe('New Project…');
+    expect(PROJECTS_SECTION_COPY.createFirst).toBe('New Project…');
+    expect(START_SECTION_COPY.newProject).toBe('New Project…');
   });
 });

@@ -234,11 +234,11 @@ the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
 view, and never over the empty state. It carries the project count (*"1 project"* /
-*"N projects"*), the colour-tag filter chips, a **Sort projects** control, **New project**,
-and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
+*"N projects"*), the colour-tag filter chips, a **Sort projects** control, **Brand Kits**, **New Project…**,
+**Import Folder…** (the one filled button) and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
 Once a colour filter narrows the grid the count follows it (*"2 of 12 projects"*), and a signed-in
 account with cloud-only projects sees them named too (*"2 of 12 projects · 3 in cloud"*). A **Keep on
-This Device** button appears beside **New project** when this browser has not agreed to keep your
+This Device** button appears just before **New Project…** when this browser has not agreed to keep your
 Library storage; pressing it asks the browser, and says what the browser answered.
 
 **Sorting** offers **Updated** (the default), **Name**, **Created**, and **Stored Size**. Updated
@@ -272,8 +272,8 @@ If completion is unconfirmed, review the projects before duplicating again: a co
 exist. A missing source is reported explicitly. An unavailable copied project keeps its historical
 result visible without opening another project with a similar name.
 
-**Creating a project.** **New project** (or **Create your first project** in the empty
-state) opens the **New Project** dialog with one **Name** field, placeholder *"Untitled
+**Creating a project.** **New Project…** (on the toolbar, in the empty
+state and in the File menu) opens the **New Project** dialog with one **Name** field, placeholder *"Name this
 project"*. **Create** submits the trimmed name once. The dialog keeps the name visible while
 creation is pending and prevents repeat submission or dismissal. When creation finishes during the
 same Hub visit, the exact returned project opens. Leaving that visit permanently retires its
@@ -344,10 +344,9 @@ its name:
 | **Project Activity…** | Opens Automation Jobs filtered to this project. |
 | **Archive Project** | Moves the project to the Archived view on this device. |
 | **Add “*document*”** | Shown when a document is open in the editor; captures that document into this project. |
-| **Add Photos…** | Shown here when the project is empty (moves to the header **Add** menu once photos are added); file picker that adds without opening tabs. |
 | **Add Folder…** | Chromium only; adds up to 200 images from a folder. Moves to the header **Add** menu once photos are added. Elsewhere it stays in the menu and says *"Folder import needs a Chromium browser"*. |
 | **Back Up Project…** | Writes a portable `.gimpshoproj` archive. Unavailable with no documents and while a backup is running. |
-| **Rename Project** | Puts the cursor in the title field. |
+| **Rename** | Puts the cursor in the title field (no dialog opens). |
 | **Color Label** | A submenu of the eight colours and **No Color Label**; the current one is checked. |
 | **Delete Project…** | Opens the confirmation described below. |
 
@@ -383,8 +382,11 @@ queue a deterministic recipe or run a recorded automation across the project, op
 ▸ Apply Recipe…** or **Project options ▸ Run Automation…** (both disabled while files are still
 being added).
 
-**An empty project** shows *"Drop photos or a folder here"* with the body *"Your original files stay
-where they are."* and buttons to add photos or a folder.
+**An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more and a look is
+suggested for them. Your original files stay where they are."* and buttons to add photos or a folder;
+this box is the one place to add (Options has no Add Photos… of its own). With 1 or 2 photos, one line
+above the grid reads *"Add 2 more photos to get a suggested look."* (or *"Add 1 more photo…"*) followed
+by a quiet **Add Photos…**.
 
 ## Adding files to a project
 

@@ -26,7 +26,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     onImagesOn: 'Engine on · paid images on',
     /** The engine names no image service: nothing to turn on, so it never says the person turned anything off. */
     onImagesOff: 'Engine on · no image service',
-    /** Only when the person turned "Allow paid image generation in Ask" off in Preferences. */
+    /** Only when the person turned "Allow paid images" off in Preferences. */
     onImagesTurnedOff: 'Engine on · paid images off',
     replay: 'Stand-in engine · replay',
   }),
@@ -72,8 +72,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   connected: 'Engine on',
   planner: (name: string) => `Planner: ${name}`,
   usualTime: (minutes: number) => `An edit usually takes about ${minutes <= 1 ? 'a minute' : `${String(minutes)} minutes`}.`,
-  spend: (spent: string, limit: string) => `Today: ${spent} of ${limit}`,
-  spendingLimits: 'Spending Limits…',
+  spend: (spent: string, limit: string) => `Last 24 hours: ${spent} of ${limit}`,
   accounts: 'Accounts…',
   disconnect: 'Disconnect',
   /** The engine address field, kept only inside a fix state of the door. */

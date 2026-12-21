@@ -9,7 +9,10 @@ export const PREFERENCES_COPY = Object.freeze({
   accent: 'Accent',
   accentNamed: (name: string) => `Accent ${name}`,
   customAccent: 'Custom accent color',
+  /** The pill's words beside the custom swatch; the hex it holds is the pill's tooltip. */
+  customAccentChip: 'Custom…',
   accentAdjusted: (hex: string) => `Adjusted to ${hex} for contrast.`,
+  askHeading: 'Ask',
   workspaceHeading: 'Editor',
   pixelGrid: 'Show pixel grid',
   pixelGridDescription: 'Visible at 800% zoom and higher.',
@@ -19,11 +22,13 @@ export const PREFERENCES_COPY = Object.freeze({
 });
 
 export const PAID_IMAGE_GENERATION_PREFERENCE_COPY = Object.freeze({
-  label: 'Allow paid image generation in Ask',
-  description: 'Ask shows which service may receive a photo or crop before you send a request.',
+  label: 'Allow paid images',
+  description: 'Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one.',
 });
 
 export const ACCOUNTS_PREFERENCE_COPY = Object.freeze({
   heading: 'Accounts',
+  /** What lives behind Accounts…, said beside the button on the same row. */
+  description: 'API keys, AI tool sign-ins and the AI that Ask plans with.',
   open: 'Accounts…',
 });

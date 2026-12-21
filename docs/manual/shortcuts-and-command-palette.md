@@ -23,9 +23,9 @@ the same enabled state, and the same reason when it cannot run.
 
 That has a practical consequence: **the total number of commands is not a fixed number.** It changes
 with your saved presets and with which surface is on screen. The app tells you the live figure in two
-places — the palette launcher's tooltip (*Search N commands, tools, filters, and menus (Cmd+K)*) and
-the palette itself, which states the count once: in the page bar (*Showing 1–60 of N*) when the
-results run past one page, otherwise in the footer.
+places — the palette launcher's spoken name (*Open Search Commands, N commands, shortcut Cmd+K*; its tooltip reads *Search Commands (Cmd+K)*) and
+the palette itself, which states the count once: the **All N** chip, and the page bar
+(*Showing 1–60 of N*) when the results run past one page.
 
 ---
 
@@ -61,7 +61,7 @@ Each card names the real command, gives a one-line reason, and shows the command
 shortcut when it has one.
 The badge on the right reads *N ready*. Use **Tab** and **Shift+Tab** to move between cards — arrow
 keys are not wired on this home — or start typing to switch straight to the full searchable list. The
-footer says so: *Tab through controls and actions* and *Type to search N commands*.
+footer says so: *Tab through controls and actions*.
 
 Favorites and Recents rows are hidden on this calm home. They still exist, and they still influence
 ranking as soon as you type.
@@ -125,7 +125,7 @@ selection has to be made first.
 Try “too dark”, “less yellow”, “pink tint”, “richer colours”, “lift the shadows” or “noir with
 vignette”. A supported on-device request offers a **Draft** row: choose it to open the draft in
 Ask, then decide with **Keep**. An exact command match can appear before that draft. Some
-requests instead offer **Continue in Ask…**, marked **Draft only**; that route fills Ask's
+requests instead offer **Continue in Ask…**, with no chip; that route fills Ask's
 composer for you to send. Existing unsent words or pending work are preserved.
 
 For a direct tool, try “rotate left”, “crop to square”, “crop 16:9”, “remove the background” or
@@ -141,10 +141,8 @@ Otherwise, results are sorted **runnable commands first**, then by score. Recent
 ranking bonus that decays with age. The visible list holds **60** rows per page, but the complete
 filtered corpus is retained: **Next** and **Previous** make results beyond the first page reachable.
 The count always covers the full filtered corpus, not merely the visible page, and appears once.
-When the results fit on one page, the footer counts them (*N results*, plus *- M disabled* when some
-cannot run; with an empty search box, the *N of M commands* form reports the full catalog). When they
-run past one page, the page bar above the list carries the count (*Showing 1–60 of N*) and the
-footer keeps only *M disabled* when some cannot run.
+The **All N** chip carries the count; the footer carries none. When the results run past one page,
+the page bar above the list adds *Showing 1–60 of N* with **Previous** and **Next**.
 
 If the available commands or aliases update while you browse, the highlighted command keeps its
 identity. An unavailable command remains inspectable with its reason. If it disappears, Enter stays
@@ -163,9 +161,8 @@ keep their normal review and consent steps.
 
 As soon as a query returns results, an insight strip appears above the list:
 
-- **Best <command title>** — the top runnable result.
 - A badge naming why it matched: **Title match**, **Alias: <word>**, or **<Group> match**.
-- A count: *N runnable results - M unavailable results*.
+- A count: the **All N** filter chip is the one visible count. Screen readers hear *N results* or *N results, M unavailable*.
 - **Filter chips**: **All** and every matching group, each with its own count. Click one to restrict
   the list to that group. Typing anything new clears the filter.
 
@@ -174,10 +171,8 @@ broaden the search explicitly, or type a new query.
 
 ### When nothing matches
 
-The list is replaced by **No matching commands** and a **Clear search** button. The body text differs
-by workspace. Pro: *No commands match “<query>”. Clear the search to browse all commands.* Essentials
-suggests concrete phrasings instead: *No commands match “<query>”. Try “remove object”, “brighten
-photo”, or “export for web”.*
+The list is replaced by **No commands match “<query>”**, the line *Try a shorter word, such as “blur” or
+“export”.* (the same in both workspaces) and a **Clear Search** button.
 
 ### Requests in Search Commands
 
@@ -187,8 +182,8 @@ required to change the document; the palette sends nothing to a provider. The ro
 unless a command directly matches the words, in which case it follows that command. On a paged
 list it stays at the end.
 
-Other request sentences can offer **Continue in Ask…**, with **Draft only** and *Enter to draft
-in Ask*. This opens Ask with the words in the composer, without sending. Existing unsent words
+Other request sentences can offer **Continue in Ask…**, with *Enter to draft
+in Ask* in the footer. This opens Ask with the words in the composer, without sending. Existing unsent words
 or a pending request are never replaced silently. Neither kind of Ask row can be pinned or
 enters command Recents.
 
@@ -220,7 +215,7 @@ Disabled commands stay in the results. They are dimmed, marked `aria-disabled`, 
 with the reason — sentences like *Open or create a document before aligning a layer* or *Unlock the
 active layer before aligning it*. A command with no stated reason reads **Unavailable**.
 
-You can still arrow onto a disabled row, and the footer explains it: *<title> unavailable - <reason>*.
+You can still arrow onto a disabled row, and the footer explains it by reading the reason alone (or *Unavailable* when none is stated).
 Enter does nothing there. A disabled command is not a queued command; nothing happens later.
 
 Unavailable Favorites and Recents also remain reachable with Tab so you can read their reason,
@@ -235,9 +230,9 @@ Pinning is the palette's persistent shortlist.
 
 - **Pointer:** click the star at the right edge of any result row.
 - **Keyboard:** press **Option+S** (macOS) / **Alt+S** (Windows, Linux) with a row highlighted. The
-  footer prints this as `⌥S pin`.
-- **Footer control:** the button beside the result summary toggles the active row and reads **Pin**
-  or **Pinned**.
+  footer's Pin button shows the same key.
+- **Footer control:** the button at the right of the footer toggles the active row and reads **Pin**
+  or **Pinned**, followed by its key (`⌥S` on macOS, `Alt+S` elsewhere).
 
 Pinned commands appear in the **Favorites** row at the top of the Pro palette when the search box is
 empty, newest pin first. Up to 24 pins are stored; up to 12 are shown in the row. Pins survive across
@@ -251,7 +246,7 @@ Up to 20 ids are kept (`gimpshop.recentCommands.v1`); the four most recent appea
 **Recent** row, each showing its shortcut or its group. Matching rows in search results also carry a
 **Recent** badge.
 
-**Clear** at the right end of the Recent row removes the history and returns focus to the search box.
+**Clear Recent** at the right end of the Recent row removes the history and returns focus to the search box.
 Its tooltip is *Clear recent commands*.
 
 ### Keys inside the palette
@@ -260,7 +255,7 @@ Its tooltip is *Clear recent commands*.
 | --- | --- |
 | Open or close the palette | Cmd/Ctrl+K |
 | Close | Esc |
-| Move through results | ↑ ↓ |
+| Move through results | ↑ / ↓ |
 | First / last result | Cmd/Ctrl+Home / Cmd/Ctrl+End |
 | Move between result pages | Next / Previous, or ↑ / ↓ at a page boundary |
 | Run the highlighted result | Enter |
@@ -282,7 +277,7 @@ Searching also accepts a key's spoken name: `escape` finds the rows the sheet pr
 `option` finds the ones it prints as **Alt**.
 
 With no match the dialog shows **No matching shortcuts** — *No shortcuts match “<query>”.* — with a
-**Clear search** button. Close it with **Done**, **Esc**, or the **×** button.
+**Clear Search** button. Close it with **Done**, **Esc**, or the **×** button.
 
 Chords are labelled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
 renders Apple modifier glyphs in the dialog chips). Assistive
@@ -302,9 +297,10 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | Preferences | Cmd/Ctrl+, |
 | Keyboard shortcuts | ? |
 | Keyboard shortcuts (alternate) | F1 |
-| Constrain move to axis | Shift+drag |
 
-Each shortcut is listed in one section: the command palette's chord is under **Command Palette** and
+In the desktop app the **Preferences** row reads **Accounts**: there **Cmd+,** opens Accounts.
+
+Each shortcut is listed in one section: the command palette's chord is under **Search Commands** and
 Project Hub's under **Project Hub**.
 
 ### Canvas and Pointer
@@ -312,6 +308,7 @@ Project Hub's under **Project Hub**.
 | Action | Shortcut |
 | --- | --- |
 | Hold to pan the canvas | Space+drag |
+| Constrain move to axis | Shift+drag |
 | Nudge the active layer or crop | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
 | Apply Free Transform | Release drag |
@@ -341,7 +338,7 @@ acceptance limits.
 | Open or close Project Hub | Cmd/Ctrl+Shift+P |
 | Move between hub sections | Arrow keys |
 | Jump to first or last section | Home / End |
-| Move through search results | ↑ ↓ |
+| Move through search results | ↑ / ↓ |
 | Open search result | Enter |
 | Clear or close search | Esc |
 
@@ -354,11 +351,11 @@ These bare keys apply while focus is inside the document tab strip:
 
 | Action | Shortcut |
 | --- | --- |
-| Switch to the previous or next document tab (wraps) | Left / Right Arrow |
+| Switch to the previous or next document tab (wraps) | ← / → |
 | Switch to the first or last document tab | Home / End |
 | Close the focused document tab | Delete / Backspace |
 
-### Command Palette
+### Search Commands
 
 Cmd/Ctrl+K opens the palette, which owns five keys of its own. Arrow keys walk the results and Enter runs the active one;
 Alt+S pins or unpins it without leaving the keyboard; Cmd/Ctrl+Home and Cmd/Ctrl+End jump to the first and last
@@ -366,12 +363,12 @@ result, while the bare keys stay with the text caret; Esc closes the palette.
 
 | Action | Shortcut |
 | --- | --- |
-| Search Commands | Cmd/Ctrl+K |
-| Move through results | ↑ ↓ |
+| Open Search Commands | Cmd/Ctrl+K |
+| Move through results | ↑ / ↓ |
 | Run the active result | Enter |
 | Pin or unpin the active result | Alt+S |
 | Jump to first or last result | Cmd/Ctrl+Home / Cmd/Ctrl+End |
-| Close the palette | Esc |
+| Close Search Commands | Esc |
 
 ### Cull Mode
 
@@ -526,7 +523,8 @@ chord that steals focus cannot strand you in it.
 ### Project, Quick Look, Checking, and Review contexts
 
 When you press **?** inside a project page, Quick Look, the check strip, or Review, the dialog shows
-the keys that work on that screen:
+the keys that work on that screen. Its subtitle reads *Keys for <screen>*, and the search field
+counts the rows once:
 
 - **Project photos**: Arrow keys (move), Home / End (first/last), Shift+Arrows (extend selection),
   Space (Quick Look), Enter (open in editor), F2 (rename), 1–5 (rate), P (pick), X (reject),
@@ -704,7 +702,7 @@ editable control — this is why Ask declares a keymap boundary around itself.
 **The command I searched for is greyed out.**
 Read the badge on the row. The reasons are specific sentences — *Open or create a document before …*,
 *Unlock the active layer before …*, *Make a selection before …*, *Automation is already focused*. The
-footer repeats it for the highlighted row: *<title> unavailable - <reason>*. A disabled command is not
+footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.
 
 **Every editor command in the palette says "Return to the editor to use this command".**
@@ -719,7 +717,7 @@ document.
 **My pins or recents disappeared.**
 Both live in this browser's local storage. Clearing site data removes them. If storage is unavailable,
 full, or blocked, writes are skipped silently on purpose — running a command is never allowed to fail
-because a pin could not be saved. **Clear** in the Recent row also removes recents deliberately.
+because a pin could not be saved. **Clear Recent** also removes recents deliberately.
 
 **I pressed a digit and the layer went semi-transparent.**
 Bare digits set the active layer's opacity. Use **Cmd/Ctrl+0** and **Cmd/Ctrl+1** for fit and actual

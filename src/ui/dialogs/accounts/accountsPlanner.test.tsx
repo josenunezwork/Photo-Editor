@@ -158,10 +158,10 @@ describe('DesktopAccountsDialog focus on open', () => {
     expect(notice()?.contains(active)).toBe(true);
   });
 
-  it('with a working planner, focus goes to the first key control', async () => {
+  it('with a working planner, focus goes to the planner menu, the first section\'s control', async () => {
     const f = fakeHost({ clis: [cli('claude', true, 'yes')] }, setupWith('claude-cli', ['claude-cli']));
     await mount(f);
-    expect(document.activeElement).toBe(within(document.querySelector('[data-key-row="openai"]') as HTMLElement).getByLabelText('OpenAI API key'));
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Ask plans with' }));
   });
 
   it('reopened with a slow tool list, focus still moves to the first useful control once the reads settle', async () => {

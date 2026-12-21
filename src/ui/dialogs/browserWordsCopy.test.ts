@@ -3,6 +3,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
 import { installPlatformHost, webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
@@ -43,10 +44,10 @@ describe('close, save-as and export words', () => {
       'Check that the file arrived in your browser downloads. The browser owns the copy, and the editor cannot confirm its arrival.',
       'Requested a browser download for “a.gimpshop”.',
       'The download request for “a.gimpshop” could not be confirmed. It may already have reached your browser.',
-      'Check browser downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.',
-      'The browser received the download request. Check browser downloads for its final location and status.',
-      'Download requested: a.png · 2.0 KB · Browser downloads',
-      'Downloads requested: 2 files · 2.0 KB · Browser downloads',
+      'Check your browser’s downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.',
+      'The browser received the download request. Check your browser’s downloads for its final location and status.',
+      'Sent to your browser’s downloads: a.png · 2.0 KB',
+      'Sent to your browser’s downloads: 2 files · 2.0 KB',
     ]);
   });
 
@@ -58,12 +59,16 @@ describe('close, save-as and export words', () => {
       'Saved to Downloads.',
       'Saved “a.gimpshop” to Downloads.',
       'Saving “a.gimpshop” to Downloads could not be confirmed. It may already be in your Downloads folder.',
-      'Check your Downloads folder before choosing a retry. This file may already have been saved; retrying can save a duplicate.',
-      'The file was sent to your Downloads folder. Check there that it arrived.',
-      'Saved: a.png · 2.0 KB · Downloads',
-      'Saved: 2 files · 2.0 KB · Downloads',
+      'Check Downloads before choosing a retry. This file may already have been saved; retrying can save a duplicate.',
+      'The file was sent to Downloads. Check there that it arrived.',
+      'Saved to Downloads: a.png · 2.0 KB',
+      'Saved to Downloads: 2 files · 2.0 KB',
     ]);
     for (const line of words) expect(line.toLowerCase()).not.toContain('browser');
+  });
+
+  it('keeps the export failure sentence free of browser words, since both hosts show the same one', () => {
+    expect(EXPORT_DELIVERY_COPY.failed).toBe('The export could not finish. Your photo is unchanged. Check your downloads before trying again.');
   });
 
   it('keeps the close notice comparable by value on each platform', () => {

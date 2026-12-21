@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { commandPaletteRecentCommandItems, type PaletteCommand } from '@/lib/command/commandPalette';
 import { type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
-import { COMMAND_PALETTE_PAGE_COPY, COMMAND_PALETTE_SHORTCUT_HINTS, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
-import { shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/keymap';
+import { COMMAND_PALETTE_PAGE_COPY, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
+import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { FAVORITE_COMMANDS_STORAGE_KEY } from '@/lib/shell/favoriteCommands';
 import { TooltipProvider } from '@/ui/primitives';
@@ -86,6 +86,8 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
+
+const footerText = (): string => document.querySelector('.bg-dialog-footer')?.textContent ?? '';
 
 describe('CommandPalette quick-action availability', () => {
   it('retains favorites and recents saved under an action alias without rewriting storage on open', () => {
@@ -224,7 +226,7 @@ describe('CommandPalette Essentials contextual home', () => {
     renderEssentialsHome([runnable], [{ command: runnable, rationale: 'Pick up where you left off.' }]);
 
     expect(screen.getByRole('dialog').querySelector('[data-command-center-home]')).not.toBeNull();
-    expect(screen.getByLabelText('Favorite commands')).toBeTruthy();
+    expect(screen.getByLabelText('Pinned commands')).toBeTruthy();
     expect(screen.getByLabelText('Recent commands')).toBeTruthy();
   });
 
@@ -248,7 +250,7 @@ describe('CommandPalette Essentials contextual home', () => {
       </TooltipProvider>,
     );
 
-    expect(screen.queryByLabelText('Favorite commands')).toBeNull();
+    expect(screen.queryByLabelText('Pinned commands')).toBeNull();
     expect(screen.queryByLabelText('Recent commands')).toBeNull();
   });
 });
@@ -263,7 +265,8 @@ describe('CommandPalette unavailable-reason chip', () => {
     renderPalette([disabled]);
 
     const row = screen.getByRole('option', { name: /Delete Layer/ });
-    const chip = screen.getByText(disabled.disabledReason ?? '');
+    // The footer reads the same reason for the active row; the chip is the one inside the row.
+    const chip = within(row).getByText(disabled.disabledReason ?? '');
     const title = screen.getByText(disabled.title);
     const group = screen.getByText(disabled.group);
     // Rows spell the chord through the sheet's formatter, so the cap reads the viewer's platform.
@@ -277,7 +280,7 @@ describe('CommandPalette unavailable-reason chip', () => {
     expect(chip.className).not.toContain('opacity-55');
     expect(chip.className).not.toContain('text-muted');
     expect(chip.className).toContain('text-secondary');
-    expect(chip.className).toContain('max-w-[156px]');
+    expect(chip.className).toContain('max-w-[200px]');
     expect(chip.className).toContain('truncate');
   });
 });
@@ -366,23 +369,20 @@ describe('CommandPalette complete result corpus', () => {
     renderPalette(commandsWithTrailingDisabled);
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'matching layer command' } });
-    // The page bar counts the matches; the footer adds only the disabled count,
-    // so the total is said once.
-    const footerSummary = () => screen.getByRole('dialog').querySelector('span.numeric.text-right')?.textContent ?? '';
+    // The page bar counts the matches; the footer carries no count at all.
     expect(screen.getByText('Showing 1–60 of 62')).toBeTruthy();
-    expect(footerSummary()).toMatch(/^2 disabled · /);
-    expect(footerSummary()).not.toContain('62');
+    expect(footerText()).not.toMatch(/disabled|62/);
     fireEvent.click(screen.getByRole('button', { name: 'Next command result page' }));
     expect(screen.getByText('Showing 61–62 of 62')).toBeTruthy();
-    expect(footerSummary()).toMatch(/^2 disabled · /);
+    expect(footerText()).not.toMatch(/disabled|62/);
   });
 
-  it('keeps the match count in the footer when every match fits one page', () => {
+  it('keeps the match count out of the footer when every match fits one page', () => {
     const { runnable } = commands();
     renderPalette([runnable]);
 
     expect(screen.queryByRole('navigation', { name: COMMAND_PALETTE_PAGE_COPY.navigationAriaLabel })).toBeNull();
-    expect(screen.getByRole('dialog').querySelector('span.numeric.text-right')?.textContent).toMatch(/^1 command · /);
+    expect(footerText()).not.toMatch(/\d+ commands?/);
   });
 
   it('lets keyboard users inspect a disabled result across pages without activating it', () => {
@@ -423,7 +423,7 @@ describe('CommandPalette complete result corpus', () => {
     expect(screen.getByRole('option', { name: /Matching Bravo/ }).getAttribute('data-active')).toBe('true');
 
     fireEvent.change(input, { target: { value: 'matching' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filter command palette to 1 result in Alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 result in Alpha' }));
     expect(input.getAttribute('aria-activedescendant')).toBe('command-option-0');
     expect(screen.getByRole('option', { name: /Matching Alpha/ }).getAttribute('data-active')).toBe('true');
   });
@@ -440,7 +440,7 @@ describe('CommandPalette complete result corpus', () => {
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'matching' } });
 
-    const delta = screen.getByRole('button', { name: 'Filter command palette to 1 result in Delta' });
+    const delta = screen.getByRole('button', { name: 'Show 1 result in Delta' });
     expect(delta).toBeTruthy();
     fireEvent.click(delta);
     expect(screen.getByRole('option', { name: /Matching Delta/ })).toBeTruthy();
@@ -450,31 +450,56 @@ describe('CommandPalette complete result corpus', () => {
   });
 });
 
-describe('CommandPalette footer key strip', () => {
-  // The strip used to be a hard-coded literal carrying two macOS glyphs, shown
-  // to every viewer: a Windows or Linux user was told `⌥S` for a chord their
-  // keyboard spells `Alt+S`. It now renders from the rows the cheat sheet
-  // publishes, spelled for the viewer's platform.
-  it('renders the footer key strip from the published palette hints', () => {
+describe('CommandPalette counts', () => {
+  const rows = (): PaletteCommand[] => Array.from({ length: 62 }, (_, index): PaletteCommand => ({
+    disabledReason: 'Needs a layer',
+    enabled: index !== 0,
+    group: 'Layer',
+    id: 'layer.count.' + index,
+    run: vi.fn(),
+    title: 'Counted Layer Command ' + index,
+  }));
+
+  it('shows the size of a search once: the All chip, with no summary strip and no "Page x of y"', () => {
+    renderPalette(rows());
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'counted layer command' } });
+
+    expect(screen.getByRole('button', { name: /^Show all 62 results/ }).textContent).toContain('62');
+    const dialog = screen.getByRole('dialog').textContent ?? '';
+    expect(dialog).not.toContain('runnable');
+    expect(dialog).not.toMatch(/Page \d+ of \d+/);
+    expect(dialog).not.toMatch(/disabled/i);
+    expect(screen.getByText('Showing 1–60 of 62')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Previous command result page' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Next command result page' })).toBeTruthy();
+  });
+
+  it('reads the reason alone in the footer when the active row is unavailable', () => {
+    renderPalette(rows());
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'counted layer command 0' } });
+
+    expect(footerText()).toContain('Needs a layer');
+    expect(footerText()).not.toContain('unavailable -');
+  });
+});
+
+describe('CommandPalette footer', () => {
+  // The footer is one non-wrapping line: the run hint on the left, the Pin button with its
+  // key chip on the right. No count and no key strip; the chord is spelled for the viewer.
+  it('is one line holding the run hint and the Pin button with its key chip, and nothing else', () => {
     const { runnable } = commands();
     renderPalette([runnable]);
 
-    const strip = screen.getByRole('dialog').querySelector('span.numeric.text-right');
-    expect(strip).not.toBeNull();
-
-    for (const hint of COMMAND_PALETTE_SHORTCUT_HINTS) {
-      if (hint.shortcut === 'Esc') {
-        // Said once, by the header's Esc key beside Close.
-        expect(strip?.textContent).not.toContain(shortcutDisplayLabel(hint.footer));
-      } else {
-        expect(strip?.textContent).toContain(shortcutDisplayLabel(hint.footer));
-      }
-    }
+    const footer = document.querySelector('.bg-dialog-footer')!;
+    expect(footer.className).toContain('flex-nowrap');
+    expect(footer.className).not.toContain('flex-wrap');
+    const pin = footer.querySelector('button')!;
+    expect(pin.textContent).toBe('Pin' + shortcutGlyphLabel('Alt+S'));
+    expect(footer.textContent).not.toContain('move');
+    expect(footer.textContent).not.toContain('jump');
+    expect(footer.textContent).not.toMatch(/\d+ (commands?|results?)/);
+    expect(footer.textContent?.match(/Enter/g) ?? []).toHaveLength(1);
     expect(screen.getByRole('dialog').textContent?.match(/Esc/g) ?? []).toHaveLength(1);
-
-    // The guard: this is what fails if someone re-hard-codes a platform glyph.
-    expect(strip?.textContent).not.toContain('⌥');
-    expect(strip?.textContent).not.toContain('⌘');
   });
 });
 
@@ -499,9 +524,9 @@ describe('CommandPalette accessible names', () => {
     renderPalette([runnable]);
 
     for (const name of [
-      'Favorite commands',
+      'Pinned commands',
       'Recent commands',
-      'Command result favorite controls',
+      'Pin controls',
     ]) {
       expect(screen.getByLabelText(name).getAttribute('role')).toBe('group');
     }

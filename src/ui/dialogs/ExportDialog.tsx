@@ -108,8 +108,11 @@ import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/expo
 
 // ── 1. Scope and Preset Helpers ─────────────────────────────────────────────
 
-/** The format cards, in the order they show: the web formats first, then print and archive. */
-const EXPORT_FORMAT_CARD_ORDER = ['png', 'jpeg', 'webp', 'avif', 'tiff', 'bmp', 'pdf'] as const satisfies readonly ExportFormat[];
+/** The format cards, in the order they show: the four web formats. Print and archive formats sit in the Select under them. */
+const EXPORT_FORMAT_CARD_ORDER = ['png', 'jpeg', 'webp', 'avif'] as const satisfies readonly ExportFormat[];
+const EXPORT_OTHER_FORMATS = ['tiff', 'bmp', 'pdf'] as const satisfies readonly ExportFormat[];
+/** The Select's placeholder row: choosing it changes nothing. */
+const EXPORT_OTHER_FORMAT_PROMPT = 'choose';
 
 /** dialog-language.md: filled fields, no border, 13 px text. */
 const EXPORT_FIELD_CLASS =
@@ -1739,6 +1742,7 @@ export function ExportDialog({
   // Source pixels stand in for the file when it is too large or cannot be displayed; a square file still shows its bars.
   const squaredSourceStyle = displayedPreview.source === 'source' && !previewAt100 && previewOptions.squareSize !== undefined
     ? { aspectRatio: '1', height: '100%', backgroundColor: backgroundForFormat === 'transparent' ? undefined : backgroundForFormat } : undefined;
+  const otherFormat = EXPORT_OTHER_FORMATS.find((format) => format === exportFormat);
   const formatChoices: DialogChoice<ExportFormat>[] = EXPORT_FORMAT_CARD_ORDER
     .filter((format) => format !== 'avif' || avifSupported === true || avifSupportPending)
     .map((format) => ({ value: format, label: EXPORT_IMAGE_COPY.formatNames[format], hint: EXPORT_IMAGE_COPY.formatTraits[format] }));
@@ -1882,7 +1886,7 @@ export function ExportDialog({
                 type="button"
               >{EXPORT_SOURCE_REVIEW_COPY.refresh}</button>}
             </section>}
-            {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
+            {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-3">
               <p className="min-w-0 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
               <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
                 className="btn btn-quiet focus-ring mo-press min-h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
@@ -1924,7 +1928,7 @@ export function ExportDialog({
               >
                 <header className="flex shrink-0 items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-primary">{documentName ?? 'Document'} preview</div>
+                    <div className="truncate text-[13px] font-medium text-primary">Preview</div>
                     {exportScope === 'active-layer' && activeLayerName ? (
                       <div className="flex min-w-0 text-[11px] text-muted" title={activeLayerName}>
                         <LayerName name={activeLayerName} />
@@ -1957,7 +1961,7 @@ export function ExportDialog({
                   <div className="text-[11px] text-muted" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   {displayedPreview.error ? <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
                   {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className={DIALOG_SECTION_LABEL_CLASS}>Preview backdrop</span>
+                    <span className={DIALOG_SECTION_LABEL_CLASS}>Show preview on</span>
                     <ToggleGroup
                       coarse="floor"
                       items={[
@@ -1966,7 +1970,7 @@ export function ExportDialog({
                         { value: 'white', label: 'White' },
                         { value: 'black', label: 'Black' },
                       ]}
-                      label="Preview backdrop"
+                      label="Show preview on"
                       onValueChange={(value) => setPreviewBackdrop(value as ExportPreviewBackdrop)}
                       value={previewBackdrop}
                     />
@@ -2050,6 +2054,22 @@ export function ExportDialog({
                         onChange={(value) => chooseFormat(value)}
                         value={exportFormat}
                       />
+                      {otherFormat || !simple ? <div className="mt-2 flex items-center gap-x-3 text-[12px] text-secondary">
+                        <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'shrink-0')}>{EXPORT_IMAGE_COPY.otherFormat}</span>
+                        <Select
+                          className="min-w-0 flex-1"
+                          label={EXPORT_IMAGE_COPY.otherFormat}
+                          onChange={(next) => {
+                            const picked = EXPORT_OTHER_FORMATS.find((format) => format === next);
+                            if (picked) chooseFormat(picked);
+                          }}
+                          options={[
+                            { value: EXPORT_OTHER_FORMAT_PROMPT, label: EXPORT_IMAGE_COPY.otherFormatPrompt },
+                            ...EXPORT_OTHER_FORMATS.map((format) => ({ value: format, label: EXPORT_IMAGE_COPY.formatNames[format] })),
+                          ]}
+                          value={otherFormat ?? EXPORT_OTHER_FORMAT_PROMPT}
+                        />
+                      </div> : null}
                       {avifSupportPending ? <p className="mt-1.5 text-[11px] leading-4 text-muted" role="status">{EXPORT_AVIF_PENDING_COPY.formatNote}</p> : null}
                     </div>
                     {simple || matteHidden ? null : <div className="min-w-0">
@@ -2057,9 +2077,9 @@ export function ExportDialog({
                       <ToggleGroup
                         coarse="floor"
                         items={[
-                          { value: 'transparent', label: EXPORT_FLOW_COPY.matteTransparent, tooltip: 'Keep transparency' },
-                          { value: 'white', label: EXPORT_FLOW_COPY.matteWhite, ariaLabel: 'White output matte', tooltip: 'Flatten alpha onto white' },
-                          { value: 'black', label: EXPORT_FLOW_COPY.matteBlack, ariaLabel: 'Black output matte', tooltip: 'Flatten alpha onto black' },
+                          { value: 'transparent', label: EXPORT_FLOW_COPY.matteTransparent, tooltip: 'Keeps transparent areas' },
+                          { value: 'white', label: EXPORT_FLOW_COPY.matteWhite, ariaLabel: 'White background', tooltip: 'Fills transparent areas with white' },
+                          { value: 'black', label: EXPORT_FLOW_COPY.matteBlack, ariaLabel: 'Black background', tooltip: 'Fills transparent areas with black' },
                         ]}
                         label="Export output matte"
                         onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
@@ -2145,7 +2165,8 @@ export function ExportDialog({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_FLOW_COPY.metadata}</span>
-                    <Select
+                    {/* The simple form has no author or copyright field, so it has nothing for this choice to govern; the stored policy is untouched. */}
+                    {simple ? null : <Select
                       label={EXPORT_FLOW_COPY.metadata}
                       onChange={(value) => setMetadataPolicy(value as ExportMetadataPolicy)}
                       options={[
@@ -2155,7 +2176,7 @@ export function ExportDialog({
                         { value: 'strip-all', label: EXPORT_FLOW_COPY.stripAll },
                       ]}
                       value={metadataPolicy}
-                    />
+                    />}
                   </div>
                   <p>{simple ? EXPORT_WORKSPACE_COPY.privacySimple : EXPORT_FLOW_COPY.privacy}</p>
                   {simple ? null : <div className="overflow-hidden rounded-floating bg-control-fill">
@@ -2198,7 +2219,7 @@ export function ExportDialog({
                           onClick={clearExportMetadata}
                           type="button"
                         >
-                          Clear metadata
+                          Clear Fields
                         </button>
                       </div>
                       <span aria-live="polite" className="sr-only">{metadataStatusMessage}</span>
@@ -2248,8 +2269,8 @@ export function ExportDialog({
                     <ToggleGroup
                       coarse="floor"
                       items={[
-                        { value: 'white', label: EXPORT_FLOW_COPY.matteWhite, ariaLabel: 'White output matte', tooltip: 'Flatten alpha onto white' },
-                        { value: 'black', label: EXPORT_FLOW_COPY.matteBlack, ariaLabel: 'Black output matte', tooltip: 'Flatten alpha onto black' },
+                        { value: 'white', label: EXPORT_FLOW_COPY.matteWhite, ariaLabel: 'White background', tooltip: 'Fills transparent areas with white' },
+                        { value: 'black', label: EXPORT_FLOW_COPY.matteBlack, ariaLabel: 'Black background', tooltip: 'Fills transparent areas with black' },
                       ]}
                       label="Export output matte"
                       onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
@@ -2376,7 +2397,7 @@ export function ExportDialog({
                   </div>
                   {footerReason ? <p className="mt-1 text-[11px] leading-4 text-primary" role="status">{footerReason}</p> : null}
                   {exportBatchProgress ? (
-                    <div className="mt-1 h-px w-full overflow-hidden rounded-full bg-control-track">
+                    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-control-track">
                       <div
                         className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
                         style={{ width: `${exportBatchProgress.percent}%` }}
@@ -2415,6 +2436,25 @@ export function ExportDialog({
                       ? remainingReason ?? EXPORT_REMAINING_REVISION_COPY.hint : partialBatchInvalid
                       ? EXPORT_WORKSPACE_COPY.changedHint
                       : remainingReason ?? EXPORT_WORKSPACE_COPY.remainingHint}
+                  </div>
+                ) : null}
+                {partialBatch && !settledComplete ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[12px]">
+                    <Tooltip content={exportDisabledReason ?? EXPORT_WORKSPACE_COPY.restartHint} side="top">
+                      <button
+                        aria-label={exportActionLabel(EXPORT_WORKSPACE_COPY.restart, exportDisabledReason)}
+                        className="focus-ring rounded text-primary underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={exportDisabledReason !== null}
+                        {...sizeGuard.press}
+                        onClick={(event) => { if (sizeGuard.admit(event)) void submit('restart'); }}
+                        type="button"
+                      >
+                        {EXPORT_WORKSPACE_COPY.restart}
+                      </button>
+                    </Tooltip>
+                    <button
+                      className="focus-ring rounded text-primary underline underline-offset-2"
+                      onClick={(event) => configureNewDelivery(event.currentTarget)} title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button>
                   </div>
                 ) : null}
                 {partialBatch && partialBatch.files.some((file) => file.status === 'download-requested' || file.hadUnconfirmedRequest)
@@ -2463,23 +2503,6 @@ export function ExportDialog({
                     {partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.label}
                   </button>
                 </Tooltip>}
-                {partialBatch && !settledComplete ? <button
-                  className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
-                  onClick={(event) => configureNewDelivery(event.currentTarget)} title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button> : null}
-                {partialBatch && !settledComplete ? (
-                  <Tooltip content={exportDisabledReason ?? EXPORT_WORKSPACE_COPY.restartHint} side="top">
-                    <button
-                      aria-label={exportActionLabel(EXPORT_WORKSPACE_COPY.restart, exportDisabledReason)}
-                      className={DIALOG_CANCEL_BUTTON_CLASS}
-                      disabled={exportDisabledReason !== null}
-                      {...sizeGuard.press}
-                      onClick={(event) => { if (sizeGuard.admit(event)) void submit('restart'); }}
-                      type="button"
-                    >
-                      {EXPORT_WORKSPACE_COPY.restart}
-                    </button>
-                  </Tooltip>
-                ) : null}
                 {successfulCompletion ? <button
                   className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
                   onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.exportAgain}</button> : null}

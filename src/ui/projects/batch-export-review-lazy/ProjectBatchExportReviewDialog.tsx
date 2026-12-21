@@ -141,7 +141,7 @@ export const EXPORT_LAYOUT_COPY = {
   previewLabel: 'Photos in this export',
   formatHints: {
     jpeg: 'Small · no transparency',
-    png: 'Exact colours · larger',
+    png: 'Exact colors · larger',
     webp: 'Smallest for the web',
   } satisfies Record<BatchExportFormat, string>,
   formatNames: { jpeg: 'JPEG', png: 'PNG', webp: 'WebP' } satisfies Record<BatchExportFormat, string>,
@@ -255,13 +255,15 @@ function startingSettings(resume: BatchExportResume | undefined, initial: BatchE
 // ── 3. Saved Presets ─────────────────────────────────────────────────────────────────────────────
 
 /** Named export set-ups, kept on this device. Choosing one fills the settings; where and how to handle clashes stay as they are. */
-function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabled = false }: {
+function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, linkSlotRef, disabled = false }: {
   readonly draft: BatchExportSettings;
   /** Whether this row ends in the "Save as preset…" link, which opens the name field below. */
   readonly showSaveLink: boolean;
   /** True while a folder is being picked. */
   readonly disabled?: boolean;
   readonly onApply: (preset: BatchExportPreset) => void;
+  /** The element at the row's right end where the several-presets link is drawn. */
+  readonly linkSlotRef?: (element: HTMLElement | null) => void;
   /** Every save, update and delete, after storage is written, so the dialog's ticked presets follow the list. */
   readonly onPresetsChange: (next: readonly BatchExportPreset[]) => void;
 }) {
@@ -327,22 +329,16 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
           triggerRef={selectRef}
           value={chosen ? chosen.id : noneValue}
         />
-        {chosen && canSave ? (
-          <>
-            {/* aria-disabled, not disabled: the button stays focusable and says why it does nothing. */}
-            <button
-              aria-describedby={changed ? undefined : `${id}-update-reason`}
-              aria-disabled={changed ? undefined : true}
-              aria-label={COPY.presets.updateLabel(chosen.name)}
-              className={SECONDARY}
-              onClick={() => { if (changed) { commit(updateBatchExportPreset(presets, chosen.id, draft)); setStatus(null); } }}
-              title={changed ? undefined : COPY.presets.updateUnchanged}
-              type="button"
-            >
-              {COPY.presets.update}
-            </button>
-            {changed ? null : <span className="sr-only" id={`${id}-update-reason`}>{COPY.presets.updateUnchanged}</span>}
-          </>
+        {/* Update appears only once the chosen preset differs from the settings; it writes only when clicked. */}
+        {chosen && canSave && changed ? (
+          <button
+            aria-label={COPY.presets.updateLabel(chosen.name)}
+            className={SECONDARY}
+            onClick={() => { commit(updateBatchExportPreset(presets, chosen.id, draft)); setStatus(null); }}
+            type="button"
+          >
+            {COPY.presets.update}
+          </button>
         ) : null}
         {chosen && !confirmingDelete ? (
           <button
@@ -361,6 +357,8 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
             {COPY.presets.save}
           </button>
         ) : null}
+        {/* The several-presets link is drawn here by ExportSeveralPresets; with no Save link it takes the right end itself. */}
+        <span className={showSaveLink && canSave ? 'flex items-center' : 'ml-auto flex items-center'} ref={linkSlotRef} />
       </div>
       {chosen && confirmingDelete ? (
         <div
@@ -766,6 +764,8 @@ export function ProjectBatchExportReviewDialog({
   const altTextTokens = batchExportAltTextTokens(altTextLook !== undefined);
   const [fileSizeInvalid, setFileSizeInvalid] = useState(false);
   const [editPresetOpen, setEditPresetOpen] = useState(false);
+  // The element on the preset row where the several-presets link is drawn; state, so the link follows it once mounted.
+  const [presetLinkSlot, setPresetLinkSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!open || !severalActive) setEditPresetOpen(false);
   }, [open, severalActive]);
@@ -1091,6 +1091,7 @@ export function ProjectBatchExportReviewDialog({
   // Save to sits in the body, directly above More options, so a Folder choice and the file-exists choice it brings are read together.
   // When the single-preset settings are collapsed it follows the edit-settings toggle instead, so it is always mounted once.
   const whereGroup = (
+    <>
     <div className={GROUP_CLASS} data-batch-export-where="true">
       <div className="grid gap-1">
         <span className="text-[11px] font-medium text-secondary">{COPY.whereLabel}</span>
@@ -1105,6 +1106,8 @@ export function ProjectBatchExportReviewDialog({
       </div>
       {showConflictOutside ? conflictControl : null}
     </div>
+    <p className={`${META_CLASS} -mt-2`} data-batch-export-privacy="true">{COPY.privacyLine}</p>
+    </>
   );
 
   // The label when nothing unfinished goes out; the button reserves its width so ticking photos does not move the footer.
@@ -1156,27 +1159,7 @@ export function ProjectBatchExportReviewDialog({
       <div className="mt-1 grid gap-4 text-[12px] text-primary">
         <div className="grid min-w-0 gap-2">
           <ExportPreviewStrip photos={activeDocuments} />
-          {lookOnlyMode || resume ? null : (
-            <ExportPresetRow
-              draft={draft}
-              onApply={(preset) => {
-                setDraft(current => applyPresetToDraft(current, preset));
-                if (severalActive) setEditPresetOpen(true);
-              }}
-              onPresetsChange={presetsChanged}
-              disabled={picking}
-              showSaveLink={showSingleSettings}
-            />
-          )}
         </div>
-        {resumedSeveral?.gone.length ? (
-          <p className={META_CLASS} data-batch-export-resume-presets-gone="true">
-            {COPY.presets.several.resumeGone(resumedSeveral.gone, resumedSeveral.ids.length > 0)}
-          </p>
-        ) : null}
-        {lookOnlyMode || (resume && !resumedSeveral?.ids.length) ? null : (
-          <ExportSeveralPresets downloadsChosen={whereChoice === 'downloads'} onChange={setSeveralIds} tickedIds={severalIds} />
-        )}
         <div aria-labelledby={`${formId}-group-photos`} className={GROUP_CLASS} role="group">
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-photos`}>{COPY.groups.photos}</span>
         {folderError ? <p role="alert" className="text-secondary">{folderError}</p> : null}
@@ -1249,6 +1232,32 @@ export function ProjectBatchExportReviewDialog({
           </div>
         )}
         </div>
+
+        {/* The preset row follows the Photos group: choose the photos first, then how they go out. */}
+        {lookOnlyMode || resume ? null : (
+          <ExportPresetRow
+            draft={draft}
+            linkSlotRef={setPresetLinkSlot}
+            onApply={(preset) => {
+              setDraft(current => applyPresetToDraft(current, preset));
+              if (severalActive) setEditPresetOpen(true);
+            }}
+            onPresetsChange={presetsChanged}
+            disabled={picking}
+            showSaveLink={showSingleSettings}
+          />
+        )}
+        {resumedSeveral?.gone.length ? (
+          <p className={META_CLASS} data-batch-export-resume-presets-gone="true">
+            {COPY.presets.several.resumeGone(resumedSeveral.gone, resumedSeveral.ids.length > 0)}
+          </p>
+        ) : null}
+        {lookOnlyMode || (resume && !resumedSeveral?.ids.length) ? null : (
+          <ExportSeveralPresets
+            downloadsChosen={whereChoice === 'downloads'} linkClassName={LINK_CLASS} linkSlot={presetLinkSlot}
+            onChange={setSeveralIds} tickedIds={severalIds}
+          />
+        )}
 
         {severalActive ? (
           <div className="grid gap-1.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-several-summary="true">
@@ -1425,7 +1434,7 @@ export function ProjectBatchExportReviewDialog({
 
         <div aria-labelledby={`${formId}-group-names`} className={GROUP_CLASS} role="group">
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-names`}>{COPY.groups.names}</span>
-        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-3">
           <div className="grid gap-1">
             <span className={FIELD_LABEL_CLASS}>
               {COPY.namingLabel}

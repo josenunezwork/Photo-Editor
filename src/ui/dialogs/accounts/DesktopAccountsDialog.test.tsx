@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopAccountList, DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import { ACCOUNTS_COPY as COPY, KEY_TEST_COPY, SANDBOX_COPY, type KeyTestResult } from './accountsCopy';
+import { ACCOUNTS_COPY as COPY, KEY_TEST_COPY, SANDBOX_COPY, plannerReadinessLine, type KeyTestResult } from './accountsCopy';
 import { DesktopAccountsDialog } from './DesktopAccountsDialog';
 import type { DesktopAccountsActions } from './desktopAccountsActions';
 import type { AccountsKeyStore } from './useDesktopAccounts';
@@ -76,6 +76,13 @@ const row = (selector: string) => document.querySelector(selector) as HTMLElemen
 afterEach(() => { cleanup(); current.host = null; vi.clearAllMocks(); });
 
 describe('DesktopAccountsDialog', () => {
+  it('orders the sections Image engine, AI command-line tools, API keys, and points a refused key below', async () => {
+    await mount(fakeHost());
+    expect([...document.querySelectorAll('[data-accounts-section]')].map(section => section.querySelector('h3')?.textContent))
+      .toEqual(['Image engine', 'AI command-line tools', 'API keys']);
+    expect(plannerReadinessLine({ kind: 'unconfirmed', planner: 'openai', reason: 'key-refused', cli: null, switchTo: null })).toContain('Save a new key below.');
+  });
+
   it('renders key, AI tool and engine rows from the shell', async () => {
     await mount(fakeHost());
     expect(within(row('[data-key-row="openai"]')).getByTitle('Saved · ends in 0000')).toBeTruthy();
@@ -93,6 +100,11 @@ describe('DesktopAccountsDialog', () => {
     expect(screen.getByRole('option', { name: 'OpenAI API key · costs per request' })).toBeTruthy();
     // The key-use switch shows the shell's value, off.
     expect(screen.getByRole('switch', { name: COPY.keyUse }).getAttribute('aria-checked')).toBe('false');
+    // The name is the label alone; the cost is the muted second line, read as the switch's description.
+    const keyUse = screen.getByRole('switch', { name: 'Let the image engine use this key' });
+    const spend = document.getElementById(keyUse.getAttribute('aria-describedby')!);
+    expect(spend?.textContent).toBe('It can then spend on image generation with this key.');
+    expect(spend?.className.split(' ')).toEqual(expect.arrayContaining(['block', 'text-muted']));
   });
 
   it('speaks plainly: no versions, a next step for Can’t tell, not-signed-in planners marked, no Terminal command by default', async () => {
@@ -106,7 +118,7 @@ describe('DesktopAccountsDialog', () => {
     expect(Object.values(SANDBOX_COPY).join(' ')).not.toMatch(/sandbox/i);
   });
 
-  it('a missing helper app explains itself and keeps the install command behind How to install', async () => {
+  it('a missing cut-out helper explains itself and keeps the install command behind How to install', async () => {
     const f = fakeHost();
     f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: 'not-installed' as const } });
     await mount(f);
@@ -117,7 +129,7 @@ describe('DesktopAccountsDialog', () => {
     expect(within(details).getByText(COPY.sandboxHowTo)).toBeTruthy();
   });
 
-  it('a missing helper app offers Check again, which re-reads only the engine setup and shows Start helper', async () => {
+  it('a missing cut-out helper offers Check again, which re-reads only the engine setup and shows Start Cut-out Helper', async () => {
     const f = fakeHost();
     f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: 'not-installed' as const } });
     await mount(f);
@@ -127,7 +139,7 @@ describe('DesktopAccountsDialog', () => {
     let answer = null as ((value: { ok: true; value: DesktopEngineSetup }) => void) | null;
     f.engine.setup.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
     const button = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checkAgain }) as HTMLButtonElement;
-    // Check again sits right of the sentence, as Start helper does; How to install stays full width below it.
+    // Check again sits right of the sentence, as Start Cut-out Helper does; How to install stays full width below it.
     expect(button.previousElementSibling?.textContent).toBe(SANDBOX_COPY['not-installed']);
     expect(button.nextElementSibling?.tagName).toBe('DETAILS');
     await act(async () => { fireEvent.click(button); });

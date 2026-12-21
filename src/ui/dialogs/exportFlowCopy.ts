@@ -18,10 +18,10 @@ export const EXPORT_FLOW_COPY = {
   presetFailed: 'Preset could not be saved on this device.',
   square: 'Square size',
   squareHint: 'Fits the whole photo inside a square without cropping.',
-  metadata: 'Metadata',
+  metadata: 'Privacy',
   keep: 'Keep',
-  stripLocation: 'Keep author and copyright',
-  stripAll: 'Strip all',
+  stripLocation: 'Include author and copyright',
+  stripAll: 'Leave them out',
   privacy: 'Location and camera details are always removed. Only the author and copyright below can be kept.',
   resampler: 'Resize keeps the proportions and uses high-quality smoothing.',
   longEdge: 'Long edge',
@@ -30,12 +30,12 @@ export const EXPORT_FLOW_COPY = {
   matteTransparent: 'Transparent',
   matteWhite: 'White',
   matteBlack: 'Black',
-  fill: 'Fill',
+  fill: 'Background',
   background: 'Background',
   authorship: 'Author and copyright',
 };
 
-/** Said under Fill when the format cannot keep transparency. */
+/** Said under Background when the format cannot keep transparency. */
 export function exportFillNote(format: string): string {
   return format.toUpperCase() + ' has no transparency; transparent areas are filled with this color.';
 }
@@ -53,6 +53,6 @@ export function exportQuickPresetLabel(preset: QuickExportPreset): string {
   const sizeLabel = size.kind === 'full' ? 'Full size' : size.kind === 'scale'
     ? new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 }).format(size.value)
     : size.kind === 'square' ? dimensionText(size.pixels, size.pixels) : size.pixels + ' px long edge';
-  const matte = preset.background === 'transparent' ? 'Transparency' : preset.background === 'white' ? 'White fill' : 'Black fill';
+  const matte = preset.background === 'transparent' ? 'Transparent background' : preset.background === 'white' ? 'White background' : 'Black background';
   return 'Custom ' + exportDeliveryFormatLabel(preset.format) + ' · ' + sizeLabel + ' · ' + matte;
 }

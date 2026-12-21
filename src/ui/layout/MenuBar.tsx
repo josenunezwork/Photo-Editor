@@ -2947,7 +2947,7 @@ export function MenuBar() {
         items: [
           // The Hub's own two actions, built only while it is open; they run the handlers Start's buttons run.
           ...(hubOpen && hubFileCommands ? [
-            { label: START_SECTION_COPY.newProject + '…', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => { rememberDialogOpener(null); hubFileCommands.newProject(); } },
+            { label: START_SECTION_COPY.newProject, humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => { rememberDialogOpener(null); hubFileCommands.newProject(); } },
             ...(hubFileCommands.importFolder ? [{ label: START_SECTION_COPY.importFolderAsProject, humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => { rememberDialogOpener(null); hubFileCommands.importFolder?.(); } } satisfies DropdownItem] : []),
           ] satisfies DropdownItem[] : []),
           { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },

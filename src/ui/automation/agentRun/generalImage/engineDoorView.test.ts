@@ -91,6 +91,7 @@ describe('engineDoorView', () => {
     expect(view.fix).toBe(false);
     expect(view.sentence).toBe(COPY.planner('Gemini'));
     expect(view.details).toEqual([COPY.usualTime(2), COPY.spend('$0.40', '$5.00')]);
+    expect(view.details[1]).toBe('Last 24 hours: $0.40 of $5.00');
     expect(engineDoorView({ ...input, imagesOn: false }).headline).toBe(COPY.headline.onImagesOff);
     // "paid images off" is the person's own choice; an engine with no image service says so instead, whatever the choice.
     expect(engineDoorView({ ...input, paidImagesTurnedOff: true }).headline).toBe(COPY.headline.onImagesTurnedOff);

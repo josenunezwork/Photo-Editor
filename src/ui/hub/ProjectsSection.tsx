@@ -3,6 +3,7 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
+import { PRIMARY } from '@/ui/projects/projectButtonStyles';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
@@ -1331,7 +1332,7 @@ export function ProjectsSection() {
   const hasNothing = projects.length === 0 && remoteProjects.length === 0 && !landingInFlight;
   const importFolderButton = (
     <Tooltip content={canImportFolder ? PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES) : PROJECTS_SECTION_COPY.importFolderUnavailable} side="bottom"><button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}
-      className="btn btn-solid focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:h-11"
+      className={PRIMARY}
       data-project-import-folder="true"
       onClick={() => void importFolder()}
       type="button">
@@ -1408,18 +1409,6 @@ export function ProjectsSection() {
               value={sortOrder}
             />
           </div>
-          <button
-            aria-busy={creation.pending}
-            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
-            data-project-create="true"
-            disabled={creation.busy}
-            onClick={event => creation.begin(event.currentTarget)}
-            type="button"
-          >
-            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
-          </button>
-          {importFolderButton}
           <BrandKitsButton />
           {/* Offered only when the browser has not granted persistence: on `true` there is nothing
               to ask for, and on `null` the API is absent so the request would fail silently. One
@@ -1437,6 +1426,18 @@ export function ProjectsSection() {
               </button>
             </Tooltip>
           ) : null}
+          <button
+            aria-busy={creation.pending}
+            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
+            data-project-create="true"
+            disabled={creation.busy}
+            onClick={event => creation.begin(event.currentTarget)}
+            type="button"
+          >
+            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
+          </button>
+          {importFolderButton}
           <BrowserRefreshButton />
         </div>
       ) : null}

@@ -39,10 +39,10 @@ describe('export record copy', () => {
     expect(COPY.summary(1, COPY.destinations.downloads)).toBe('1 file · Downloads');
     expect(COPY.destinations.folder).toBe('Folder');
     expect(COPY.stopped(80, 164)).toBe('Stopped after 80 of 164 photos.');
-    expect(COPY.unconfirmed).toBe('The app could not confirm this export. These files were handed over before it lost track.');
+    expect(COPY.unconfirmed).toBe('The app could not confirm this export. These files were sent before it lost track.');
     expect(COPY.unhashed(2)).toBe('2 files could not be listed.');
     expect(COPY.unhashed(1)).toBe('1 file could not be listed.');
-    expect(COPY.noFiles).toBe('No files were handed over in this export.');
+    expect(COPY.noFiles).toBe('No files were sent in this export.');
     expect(COPY.more(364)).toBe('and 364 more');
     expect(COPY.notInIt(36)).toBe('36 photos were not in it.');
     expect(COPY.notInIt(1)).toBe('1 photo was not in it.');

@@ -79,7 +79,7 @@ export const PROJECT_CARD_COPY = {
   importUnsupported: 'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
   importFailed: 'Could not add the dropped files.',
   stopPreparingTooltip: 'Stop before adding files',
-  renameAction: 'Rename Project…',
+  renameAction: 'Rename',
   /** The card menu is already named "Project actions": its rows drop the noun the shared copy repeats. */
   cardRename: 'Rename…',
   cardDuplicate: 'Duplicate',

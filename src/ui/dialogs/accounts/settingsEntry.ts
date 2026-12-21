@@ -36,8 +36,25 @@ export function useOpenSettingsEvent(onOpen: () => void, desktop: boolean): void
   }, [desktop]);
 }
 
-/** The Help item's shown text on desktop. Display only: the pinned label and command id stay "About GIMPshop Web". */
-export function displayMenuItems<T extends { label?: string }>(items: T[], desktop: boolean): T[] {
+/**
+ * Shown text on desktop. Display only: the pinned label and command id stay "About GIMPshop Web", and the Cmd+, binding
+ * stays. Preferences… shows no key there because Cmd+, opens Accounts on desktop (useOpenSettingsEvent).
+ */
+export function displayMenuItems<T extends { label?: string; shortcut?: string }>(items: T[], desktop: boolean): T[] {
   if (!desktop) return items;
-  return items.map(item => (item.label === 'About GIMPshop Web' ? { ...item, label: 'About GIMPshop' } : item));
+  return items.map(item => (
+    item.label === 'About GIMPshop Web' ? { ...item, label: 'About GIMPshop' }
+      : item.label === 'Preferences…' && item.shortcut ? { ...item, shortcut: undefined }
+        : item
+  ));
+}
+
+/** The Keyboard Shortcuts row for Cmd+, on desktop names the dialog the key opens there: Accounts, not Preferences. */
+export function displayShortcutSections<T extends { rows: readonly { action: string }[] }>(sections: T[], desktop: boolean): T[] {
+  if (!desktop) return sections;
+  return sections.map(section => (
+    section.rows.some(row => row.action === 'Preferences')
+      ? { ...section, rows: section.rows.map(row => (row.action === 'Preferences' ? { ...row, action: 'Accounts' } : row)) }
+      : section
+  ));
 }

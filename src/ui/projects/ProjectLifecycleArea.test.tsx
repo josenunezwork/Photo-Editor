@@ -5,6 +5,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { ProjectDeletionNotice, ProjectLifecycleList, ProjectLifecycleNavigation } from './ProjectLifecycleArea';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
+import { DANGER_GHOST, SECONDARY } from './projectButtonStyles';
 afterEach(cleanup);
 const project = { id: 'deleted', name: 'Campaign', documents: [], createdAt: 1, updatedAt: 1, deletedAt: 1 };
 it('names the active project view separately from the Hub section switch', () => {
@@ -20,8 +21,12 @@ it('keeps permanent removal behind its irreversible confirmation', async () => {
   const remove = vi.fn(async () => {});
   useLibraryStore.setState({ projects: [project], permanentlyDeleteProject: remove });
   render(<ProjectLifecycleList view="deleted" />);
+  // Delete Permanently… reads as the dangerous one beside a plain Restore.
+  expect(screen.getByRole('button', { name: COPY.permanent }).className).toBe(DANGER_GHOST);
+  expect(screen.getByRole('button', { name: COPY.restore }).className).toBe(SECONDARY);
   fireEvent.click(screen.getByRole('button', { name: COPY.permanent }));
   expect(remove).not.toHaveBeenCalled();
+  expect(COPY.permanentBody(project.name)).toBe('Permanently delete “Campaign”, with its stored photos and saved versions? This cannot be undone. Original files on disk stay where they are.');
   expect(screen.getByText(COPY.permanentBody(project.name))).toBeTruthy();
   expect(screen.getByRole('list', { name: COPY.permanentTitle }).textContent).toContain('This cannot be undone');
   fireEvent.click(screen.getByRole('button', { name: COPY.permanentConfirm }));

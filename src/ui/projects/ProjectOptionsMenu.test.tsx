@@ -62,7 +62,8 @@ describe('ProjectOptionsMenu', () => {
     setup();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Project options' }));
-    expect(PROJECT_CARD_COPY.renameAction).toBe('Rename Project…');
+    // No ellipsis: on the project page Rename edits the title in place, no dialog opens.
+    expect(PROJECT_CARD_COPY.renameAction).toBe('Rename');
     expect(PROJECT_LIFECYCLE_COPY.deleteProject).toBe('Delete Project…');
     expect((await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction })).textContent).toBe(PROJECT_CARD_COPY.renameAction);
     expect(screen.getByRole('menuitem', { name: PROJECT_CARD_COPY.colorLabel }).textContent).toBe(PROJECT_CARD_COPY.colorLabel);

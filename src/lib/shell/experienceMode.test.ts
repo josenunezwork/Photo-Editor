@@ -137,12 +137,12 @@ describe('experience mode document and UI metadata', () => {
   it('provides concise, complete selector options and summaries', () => {
     expect(EXPERIENCE_MODE_OPTIONS).toEqual([
       {
-        description: 'Focused tools, core panels, and guided workflows.',
+        description: 'Shows the core tools and panels. Your photos, history and shortcuts are the same in both.',
         label: 'Essentials',
         value: 'essentials',
       },
       {
-        description: 'Full tools, precision panels, and automation.',
+        description: 'Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.',
         label: 'Pro',
         value: 'pro',
       },

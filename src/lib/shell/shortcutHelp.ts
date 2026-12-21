@@ -122,7 +122,6 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       // `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would break
       // the invariant that every published chord is a real record value.
       { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
-      { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
     ],
   },
   {
@@ -133,6 +132,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Canvas and Pointer',
     rows: [
       { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
+      { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
       { action: 'Nudge the active layer or crop', shortcut: 'Arrow keys' },
       { action: 'Nudge by 10 px', shortcut: 'Shift+Arrows' },
       { action: 'Apply a crop, transform, or path', shortcut: 'Enter' },
@@ -159,7 +159,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Open or close Project Hub', shortcut: SHORTCUTS.projectHub },
       { action: 'Move between hub sections', shortcut: 'Arrow keys' },
       { action: 'Jump to first or last section', shortcut: 'Home / End' },
-      { action: 'Move through search results', shortcut: '↑ ↓' },
+      { action: 'Move through search results', shortcut: '↑ / ↓' },
       { action: 'Open search result', shortcut: 'Enter' },
       { action: 'Clear or close search', shortcut: 'Esc' },
     ],
@@ -169,20 +169,19 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     // The focused tablist handles these bare keys in documentTabStripKeyboardAction;
     // no modifier chord or global editor shortcut is registered for them.
     rows: [
-      { action: 'Switch to the previous or next document tab (wraps)', shortcut: 'Left / Right Arrow' },
+      { action: 'Switch to the previous or next document tab (wraps)', shortcut: '← / →' },
       { action: 'Switch to the first or last document tab', shortcut: 'Home / End' },
       { action: 'Close the focused document tab', shortcut: 'Delete / Backspace' },
     ],
   },
   {
-    title: 'Command Palette',
+    title: 'Search Commands',
     // Sourced from `COMMAND_PALETTE_SHORTCUT_HINTS` (src/lib/command/commandPaletteCopy.ts)
-    // so the cheat sheet, the palette's footer strip and its key handler share one
-    // source of truth: held only in that footer, these five keys are unreachable
-    // from the sheet's search. Chord text is spelled for the platform here,
+    // so the cheat sheet and the palette's key handler share one source of truth;
+    // the palette footer no longer lists them, so this sheet is where they are found. Chord text is spelled for the platform here,
     // exactly as every SHORTCUTS entry is.
     rows: [
-      { action: 'Search Commands', shortcut: SHORTCUTS.commandPalette },
+      { action: 'Open Search Commands', shortcut: SHORTCUTS.commandPalette },
       ...COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => ({
         action: hint.action,
         shortcut: shortcutDisplayLabel(hint.shortcut),
@@ -329,7 +328,7 @@ const sectionTitled = (title: string): ShortcutHelpSection[] => {
 };
 
 const SCREEN_ONLY_TITLES = new Set(['Cull Mode', 'Ask']);
-const EVERYWHERE_TITLES = ['General', 'Command Palette'];
+const EVERYWHERE_TITLES = ['General', 'Search Commands'];
 
 /**
  * The sections whose keys work on the given screen, first the screen's own and then what works everywhere.
@@ -392,6 +391,7 @@ const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   'resize canvas': 'canvas size',
   'export for web': EXPORT_IMAGE_COPY.title.toLowerCase(),
   'command palette': 'search commands',
+  palette: 'search commands',
   deselect: 'select none',
   'default colors': 'reset colors',
 };
@@ -470,7 +470,7 @@ export function shortcutSearchEmptyState(query: string): ShortcutSearchEmptyStat
   }
 
   return {
-    actionLabel: 'Clear search',
+    actionLabel: 'Clear Search',
     body: 'No shortcuts match “' + trimmed + '”.',
     title: 'No matching shortcuts',
   };
