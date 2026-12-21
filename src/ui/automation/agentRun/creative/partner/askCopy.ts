@@ -43,7 +43,7 @@ export const ASK_COPY = Object.freeze({
     // One whole sentence about what Ask cannot do here, then the engine's offer; the request is never quoted back.
     const fallback = describeImageEngineFallback(request);
     const next = 'The image engine can try it in a few minutes, and nothing is sent until you choose.';
-    return fallback ? `${fallback} ${next}` : `Ask can’t make this change on this device. ${next}`;
+    return fallback ? `${fallback} ${next}` : `I can’t make this change on this device. ${next}`;
   },
   engineOneLineLink: (request: string) => {
     const words = formatEngineRequest(request);
@@ -57,7 +57,7 @@ export const ASK_COPY = Object.freeze({
   onDeviceVersionUnavailable: 'Couldn’t do that on this photo. Nothing changed.',
   onDeviceVersionUnavailableNoEngine: 'Couldn’t do that on this photo. Nothing changed.',
   extended: 'Extended on this device: the new space is filled from the photo’s own edges. Undo takes it back.',
-  extendUnavailable: 'Ask could not extend this photo here. Canvas Size can enlarge it by hand.',
+  extendUnavailable: 'I couldn’t extend this photo on this device. Canvas Size can enlarge it by hand.',
   clickSpot: 'Click each spot you want to heal, then choose Keep.',
   spotsMarked: (count: number) => countNoun(count, 'spot') + ' marked.',
   spotLimitReached: (count: number) => countNoun(count, 'spot') + ' marked. Keep this draft or remove the last mark.',
@@ -180,7 +180,7 @@ export const ASK_COPY = Object.freeze({
     : 'Which requirement should this draft follow?',
   partsQuestion: (parts: readonly string[], starters: readonly string[]) => `This asks for ${parts.length.toString()} changes: ${parts.map(part => `“${part}”`).join(', ')}. ${starters.length === 0
     ? 'Say each one in a few words, one at a time.'
-    : starters.length === parts.length ? `Quick edits can make them as ${starters.join(' and ')}.` : `Quick edits can make ${starters.join(' and ')}; say the rest in a few words.`}`,
+    : starters.length === parts.length ? `I can make them on this device as ${starters.join(' and ')}.` : `I can make ${starters.join(' and ')} on this device; say the rest in a few words.`}`,
   partsBoth: (count: number) => count === 2 ? 'Do Both' : `Do All ${count.toString()}`,
   temperatureQuestion: 'Would you like the photo warmer or cooler?',
   warmerAnswer: { label: 'Warmer', words: 'Make it warmer' },
@@ -276,10 +276,10 @@ export const ASK_LAYER_FROM_AREA_REFUSAL_COPY: Readonly<Record<LayerFromAreaRefu
 
 export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {
   'invalid-input': 'I couldn’t read that request. Edit your words and send again.',
-  unsupported: 'Ask can’t make part of this change yet. Try a starting point.',
+  unsupported: 'I can’t make part of this change yet. Try a starting point.',
   'mark-removal-not-isolated': 'I couldn’t isolate the mark on a plain background.',
-  'mask-hides-photo': 'The mask on this photo hides part of it, so Ask can only change its look, crop it or turn it. Choose Apply Layer Mask, then ask again.',
-  'turn-hides-backdrop': 'Ask can’t turn a photo with a see-through background and add a vignette, grain or pixel pattern in one step. Turn it and Keep, then ask for the look.',
+  'mask-hides-photo': 'The mask on this photo hides part of it, so I can only change its look, crop it or turn it. Choose Apply Layer Mask, then ask again.',
+  'turn-hides-backdrop': 'I can’t turn a photo with a see-through background and add a vignette, grain or pixel pattern in one step. Turn it and Keep, then ask for the look.',
   'needs-source': ASK_COPY.noSource,
   'needs-target': 'Choose and review an area for this part of your request.',
   'needs-clarification': 'A detail in your request needs your answer.',
@@ -297,7 +297,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   busy: 'Still working. You can go on when this step finishes.',
   'permission-required': 'Review what will be shared before using a model.',
   'allowance-exhausted': 'This sharing agreement’s limits have been used. Review the retained result before continuing.',
-  'provider-unavailable': 'The model Ask uses isn’t responding. Your request and draft are saved; try again in a moment.',
+  'provider-unavailable': 'The model I use isn’t responding. Your request and draft are saved; try again in a moment.',
   'recovery-required': ASK_COPY.recovery,
   'publication-refused': 'This draft could not be kept. Review the current photo before continuing.',
   'invalid-plan': 'I couldn’t turn this request into an edit I can check. Try saying it another way.',
@@ -564,21 +564,21 @@ export const ASK_IMAGE_ROUTE_BLOCKED_COPY = Object.freeze({
 
 
 const ASK_LAYER_REASON_COPY = {
-  'layer-count': 'more layers than quick edits can handle',
-  'layer-topology': 'a layer structure quick edits cannot handle',
-  geometry: 'a layer transform quick edits cannot handle',
+  'layer-count': 'more layers than I can edit on this device',
+  'layer-topology': 'a layer structure I can’t edit on this device',
+  geometry: 'a layer transform I can’t edit on this device',
   'base-coverage': 'a base layer that does not cover the photo',
-  'effect-count': 'more effects than quick edits can handle',
-  'effect-type': 'an effect quick edits cannot handle',
-  'effect-parameters': 'effect settings quick edits cannot handle',
+  'effect-count': 'more effects than I can edit on this device',
+  'effect-type': 'an effect I can’t edit on this device',
+  'effect-parameters': 'effect settings I can’t edit on this device',
 } as const;
 
 /** Admission names the unsupported part; layer count alone never refuses a request. */
 export function askSourceRefusalCopy(result: { reason: CreativeAssignmentRefusalV1 } & Partial<CreativePartnerSourceRefusalDetailV1>): string {
   if (result.source === 'translucent') return ASK_COPY.quickEditsNeedOpaque;
-  if (result.reason === 'capacity' && !result.source) return 'This photo is too large for quick edits on this device.';
+  if (result.reason === 'capacity' && !result.source) return 'This photo is too large to edit on this device.';
   if (result.source !== 'layered') return ASK_REFUSAL_COPY[result.reason];
-  const reason = result.layerReason ? ASK_LAYER_REASON_COPY[result.layerReason] : 'a layer structure quick edits cannot handle';
+  const reason = result.layerReason ? ASK_LAYER_REASON_COPY[result.layerReason] : 'a layer structure I can’t edit on this device';
   const count = result.layers === undefined ? '' : ` with ${countNoun(result.layers, 'layer')}`;
   const editable = result.editableLayers ? ` Its ${countNoun(result.editableLayers, 'editable layer')} would lose editability if flattened.` : '';
   return `This document${count} has ${reason}.${editable}`;
@@ -593,7 +593,7 @@ export const ASK_THREAD_COPY = Object.freeze({
     ? `I can’t remove the ${target} on this device. Paint it out with the Healing Brush, or send it to the image engine.`
     : `I can’t remove the ${target} on this device. Paint it out with the Healing Brush.`,
   pointCannot: 'I can’t tell which part you mean yet. Point at it on the photo, or start from one of these.',
-  cannot: 'I can’t make that change with on-device edits yet.',
+  cannot: 'I can’t make that change on this device yet.',
   healingBrush: 'Healing Brush',
   point: 'Point',
   engineAbsentSummary: 'Engine not in this build',

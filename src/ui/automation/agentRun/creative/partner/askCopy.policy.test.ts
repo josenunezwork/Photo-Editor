@@ -81,7 +81,7 @@ describe('the cannot-do reply', () => {
     const reply = ASK_COPY.enginePromptForRequest('remove the leaf');
     expect(reply).not.toContain('remove the leaf');
     expect(reply).not.toMatch(/[“”"]/u);
-    expect(reply.startsWith('Ask can’t make this change on this device.')).toBe(true);
+    expect(reply.startsWith('I can’t make this change on this device.')).toBe(true);
     expect(ASK_COPY.connectEngine).toBe('Turn On Image Engine…');
     expect(ASK_COPY.connectEngine).not.toMatch(/\(/u);
   });
@@ -103,5 +103,20 @@ describe('refusal and recovery copy', () => {
     }
     const uncertain = creativeAssignmentViewFixtureV1({ publication: 'uncertain' });
     expect(askStageCopy(uncertain)).toBe(ASK_COPY.recovery);
+  });
+});
+
+describe('one voice across Ask replies', () => {
+  it('speaks as contracted "I" and says "on this device" instead of "quick edits" or "on-device edits"', () => {
+    expect(ASK_COPY.extendUnavailable).toBe('I couldn’t extend this photo on this device. Canvas Size can enlarge it by hand.');
+    expect(ASK_COPY.partsQuestion(['warmer', 'grain'], ['Warmer', 'Grain'])).toContain('I can make them on this device as Warmer and Grain.');
+    expect(ASK_COPY.partsQuestion(['warmer', 'balloon'], ['Warmer'])).toContain('I can make Warmer on this device; say the rest in a few words.');
+    for (const key of ['unsupported', 'mask-hides-photo', 'turn-hides-backdrop', 'provider-unavailable'] as const) {
+      expect(ASK_REFUSAL_COPY[key], key).not.toMatch(/\bAsk\b/u);
+      expect(ASK_REFUSAL_COPY[key], key).toMatch(/\bI\b/u);
+      expect(ASK_REFUSAL_COPY[key], key).not.toMatch(/\b(?:cannot|could not)\b/u);
+    }
+    expect(ASK_REFUSAL_COPY.unsupported).toMatch(/^I can’t /u);
+    expect(ASK_REFUSAL_COPY['turn-hides-backdrop']).toMatch(/^I can’t /u);
   });
 });

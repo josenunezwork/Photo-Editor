@@ -288,7 +288,7 @@ describe('MAGIC1 L2 item 4: "more" at the edge of a range says so instead of ask
     expect(steps).toEqual([720, 960, 1000]);
     f.review();
     const after = await sayNothing(f, 'more');
-    expect(after.reply).toEqual({ kind: 'hint', reason: 'at-limit', text: 'That’s as far as Ask can take warmth here.' });
+    expect(after.reply).toEqual({ kind: 'hint', reason: 'at-limit', text: 'That’s as far as I can take warmth here.' });
     expect(after.refusal).toBeNull();
     expect(after.actions.keep.enabled).toBe(true);
     // The step it would have recorded is not recorded: "undo that" still steps back the real "more".
@@ -302,7 +302,7 @@ describe('MAGIC1 L2 item 4: "more" at the edge of a range says so instead of ask
     for (let index = 0; index < 3; index += 1) await f.say('more');
     expect(f.warmth()).toBe(-1000);
     const after = await sayNothing(f, 'more');
-    expect(after.reply).toMatchObject({ reason: 'at-limit', text: 'That’s as far as Ask can take warmth here.' });
+    expect(after.reply).toMatchObject({ reason: 'at-limit', text: 'That’s as far as I can take warmth here.' });
   });
 
   it('says the draft already looks like that for a value it already has', async () => {
