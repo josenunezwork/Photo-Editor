@@ -4,7 +4,7 @@ type Storage = typeof import('./regionTileSpillStorage');
 let loaded: Storage | null = null;
 let nextSpillSequence = 0;
 let spillSessionStamp = newSessionStamp();
-let spillSessionOwner = null as string | null | undefined;
+let spillSessionOwner = undefined as string | null | undefined;
 let sweep = null as Promise<number> | null;
 
 /** Held for the life of the page by the session that owns `spill-<owner>-…` records. */

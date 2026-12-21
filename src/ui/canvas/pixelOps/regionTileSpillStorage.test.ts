@@ -181,3 +181,13 @@ it('a discarded page removes its IndexedDB records too', async () => {
   pagehide!({ persisted: false });
   await vi.waitFor(async () => expect(await keysOf(idb, 'gimpshop-undo-spill', 'spills')).toEqual([`spill-${LEGACY}-1`]));
 });
+
+it('a freshly loaded page takes its lock and names its first record with its owner', async () => {
+  vi.resetModules();
+  vi.stubGlobal('navigator', { storage: memoryOpfs().storage, locks: realLocks });
+  const fresh = await import('./regionTileSpillStore');
+  const owner = fresh.regionTileSpillOwner(fresh.createRegionTileSpillId());
+  expect(owner).toMatch(/^o-/);
+  const probe = await realLocks.request(REGION_TILE_SPILL_SESSION_LOCK + owner, { ifAvailable: true }, (lock) => lock);
+  expect(probe).toBeNull();
+});
