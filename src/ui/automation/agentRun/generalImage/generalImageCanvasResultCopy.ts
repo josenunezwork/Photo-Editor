@@ -6,6 +6,17 @@ export function generalImageRepairNote(note: string): string {
   return note.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '');
 }
 
+/** Every elapsed figure on an engine turn reads m:ss ('0:34', '1:05'), as the Ask live line and the pill's clock do. */
+function clockText(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
+}
+const NBSP = '\u00a0';
+
+/** The joins between the pill's clock and its estimate; the canvas pill splits on either to show the clock alone behind a draft. */
+export const PILL_OF = `${NBSP}of${NBSP}`;
+export const PILL_DOT = ' · ';
+
 /** Copy for the result layer shown over the photo. */
 export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   region: 'Result on your photo',
@@ -56,7 +67,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   checkedDraftAvailable: (number: number) => `Draft ${String(number)} passed its check.`,
   showCheckedDraft: (number: number) => `Show Draft ${String(number)}`,
   notFoundInPhoto: (noun: string) => `I couldn’t find “${noun}” in this photo. Mark it with a selection and ask again.`,
-  stageTiming: (times: Readonly<{ preparation: number; checking: number; waiting: number }>) => `Planning + editing ${Math.round(times.preparation / 1000)}s · Checking ${Math.round(times.checking / 1000)}s${times.waiting ? ` · Waiting for you ${Math.round(times.waiting / 1000)}s` : ''}`,
+  stageTiming: (times: Readonly<{ preparation: number; checking: number; waiting: number }>) => `Planning + editing ${clockText(times.preparation)} · Checking ${clockText(times.checking)}${times.waiting ? ` · Waiting for you ${clockText(times.waiting)}` : ''}`,
   stageTimingMeaning: 'Approximate recorded stages, including local work and waiting. Planning and editing have no separate recorded boundary.',
   groundingPicks: 'Choose the area you meant',
   groundingPick: (pick: number, label: string) => `Area ${String(pick)} · ${label}`,
@@ -73,13 +84,15 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   photoStepRefining: 'Refining',
   /** Without a timing history there is no estimate to name: the pill shows the clock alone. */
   expectedFirstRun: '',
-  expectedSeconds: (seconds: number) => `usually about ${String(seconds)}s`,
-  expectedMinutes: (minutes: number) => minutes === 1 ? 'usually about a minute' : `usually about ${String(minutes)} minutes`,
-  expectedMinutesSeconds: (minutes: number, seconds: number) => `usually about ${String(minutes)}m ${String(seconds)}s`,
+  // The same words as the Ask live line ("0:42 of about 2 min"); every space non-breaking, so the figure never loses its unit.
+  expectedSeconds: (seconds: number) => `about${NBSP}${String(seconds)}${NBSP}s`,
+  expectedMinutes: (minutes: number) => `about${NBSP}${String(minutes)}${NBSP}min`,
+  expectedMinutesSeconds: (minutes: number, seconds: number) => `about${NBSP}${String(minutes)}:${String(seconds).padStart(2, '0')}`,
   pillTiming: (elapsedMs: number, expectedLabel: string) => {
     const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
     const clock = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
-    return expectedLabel ? `${clock} · ${expectedLabel}` : clock;
+    // A measured estimate reads as "0:42 of about 2 min"; a worded one ("usually a few minutes", "taking longer than usual") follows a dot.
+    return !expectedLabel ? clock : expectedLabel.startsWith(`about${NBSP}`) ? `${clock}${PILL_OF}${expectedLabel}` : `${clock}${PILL_DOT}${expectedLabel}`;
   },
   partialAlt: 'Unfinished preview emerging on your photo',
   awayTitlePrefix: GENERAL_IMAGE_AWAY_TITLE_PREFIX,

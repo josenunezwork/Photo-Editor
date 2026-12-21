@@ -124,7 +124,7 @@ beside them. A failure, a refusal with its next step, and a question that needs 
 Details.
 
 When recorded stage boundaries are available, Details shows **Planning + editing** and
-**Checking** in seconds. These are approximate elapsed stages, including local work and
+**Checking** as minutes and seconds (0:34). These are approximate elapsed stages, including local work and
 waiting. Planning and editing have no separate recorded boundary, and the display does not
 claim a duration for each model call. **Usage and pace** holds the fuller counts and limits.
 

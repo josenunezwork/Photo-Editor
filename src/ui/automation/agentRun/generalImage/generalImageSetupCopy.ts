@@ -115,8 +115,9 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   /** The step rail: the canvas pill carries the one running clock; the rail shows finished steps' times and, past 10 s, the quiet seconds of the one call now running, which restart with each call. */
   rail: 'Steps',
   stepDuration: (ms: number) => {
+    // m:ss like every other elapsed figure on the turn: '0:34', '1:05'.
     const seconds = Math.max(1, Math.round(ms / 1000));
-    return seconds < 60 ? `${String(seconds)}s` : `${String(Math.floor(seconds / 60))}m ${String(seconds % 60).padStart(2, '0')}s`;
+    return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
   },
   stepDone: (step: string, duration: string | null) => duration ? `${step}, done in ${duration}` : `${step}, done`,
   stepLive: (step: string) => `${step}, running now`,
