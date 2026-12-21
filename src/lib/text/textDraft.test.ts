@@ -95,3 +95,15 @@ it('updates Bold, Italic, Align, and Font locally with fontWeight synced and ski
   expect(updateTextDraftLayout(styled, { bold: false, italic: true, align: 'center' })).toBe(styled);
   expect(undoTextDraft(styled).current).toBe(initial.current);
 });
+
+it('folds a continuous box resize into the frame before the drag, keeping typing history', () => {
+  const created = createTextDraftSession({ ...createTextContent(200, 100), content: '', boxWidth: 100, boxHeight: 40 }, selection(0));
+  const typed = applyTextDraftMutation(created, mutation(0, 0, 'Hi', 'Hi'));
+  if (!typed.ok) throw new Error('typing was refused');
+  let session = updateTextDraftLayout(typed.session, { boxWidth: 101 });
+  for (let step = 2; step <= 150; step += 1) session = updateTextDraftLayout(session, { boxWidth: 100 + step }, { coalesce: true });
+  expect(session.current.currentText.boxWidth).toBe(250);
+  expect(session.past).toHaveLength(2);
+  expect(undoTextDraft(session).current.currentText).toMatchObject({ content: 'Hi', boxWidth: 100 });
+  expect(undoTextDraft(undoTextDraft(session)).current.currentText.content).toBe('');
+});

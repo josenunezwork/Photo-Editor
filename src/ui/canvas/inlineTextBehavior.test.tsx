@@ -101,4 +101,28 @@ describe('inline text placement behaviours', () => {
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(before.document);
   });
+
+  // Text layers are canvas-sized, so Commit keeps only what lies on the canvas. The draft box
+  // starts inside the canvas so it wraps and shows exactly what Commit keeps.
+  it.each([
+    { name: 'past the right and bottom edges', rect: { x: 320, y: 240, w: 200, h: 120 }, geometry: { x: 320, y: 240, boxWidth: 80, boxHeight: 60 } },
+    { name: 'starting on the pasteboard', rect: { x: -30, y: -10, w: 120, h: 80 }, geometry: { x: 0, y: 0, boxWidth: 90, boxHeight: 70 } },
+    { name: 'wholly inside the canvas', rect: { x: 30.4, y: 40.4, w: 150.4, h: 60.4 }, geometry: { x: 30, y: 40, boxWidth: 150, boxHeight: 60 } },
+  ])('places a box dragged $name at the geometry Commit keeps', ({ rect, geometry }) => {
+    const context = harness();
+    context.result.current.beginPlacement(rect, true);
+    expect(context.editRef.current!.currentText).toMatchObject(geometry);
+    expect(context.editRef.current!.bounds).toEqual({ x: geometry.x, y: geometry.y, w: geometry.boxWidth, h: geometry.boxHeight });
+    expect(commitInlineTextPlacement(context.editRef.current!, { ...context.sessionRef.current!.current.currentText, content: 'Edge caption' })).toBe('committed');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.text)?.text).toMatchObject(geometry);
+  });
+
+  it('places point text clicked on the pasteboard at the canvas edge Commit uses, still auto-growing', () => {
+    const context = harness();
+    context.result.current.beginPlacement({ x: 450, y: -20, w: 0, h: 0 }, false);
+    expect(context.editRef.current!.currentText).toMatchObject({ x: 399, y: 0 });
+    expect(context.editRef.current!.currentText.boxWidth).toBeUndefined();
+    expect(commitInlineTextPlacement(context.editRef.current!, { ...context.sessionRef.current!.current.currentText, content: 'Tag' })).toBe('committed');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.text)?.text).toMatchObject({ x: 399, y: 0 });
+  });
 });

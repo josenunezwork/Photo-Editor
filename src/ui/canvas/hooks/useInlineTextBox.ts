@@ -16,14 +16,30 @@ interface Ports {
   setEdit: (edit: InlineTextEditState) => void;
 }
 
+/** Box-handle updates closer together than this belong to one drag, so one Undo step. */
+const BOX_RESIZE_DRAG_GAP_MS = 400;
+
+function isBoxResize(patch: TextDraftLayout): boolean {
+  const keys = Object.keys(patch);
+  return keys.length > 0 && keys.every(key => key === 'boxWidth' || key === 'boxHeight');
+}
+
 /** Box and type-size changes belong to the same local transaction as typing. */
 export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
+  // The session a box resize produced. Typing, Undo, Redo or a style change replaces the
+  // session object, so the next drag can never fold into a step it did not start.
+  const lastBoxResize = useRef<{ readonly at: number; readonly session: TextDraftSession } | null>(null);
   const changeLayout = useCallback((patch: TextDraftLayout) => {
     const edit = editRef.current;
     const session = sessionRef.current;
     if (!edit || !session || session.composition) return;
-    const next = updateTextDraftLayout(session, patch);
+    const now = performance.now();
+    const resize = isBoxResize(patch);
+    const previous = lastBoxResize.current;
+    const coalesce = resize && previous !== null && previous.session === session && now - previous.at <= BOX_RESIZE_DRAG_GAP_MS;
+    const next = updateTextDraftLayout(session, patch, { coalesce });
     if (next === session) return;
+    lastBoxResize.current = resize ? { at: now, session: next } : null;
     sessionRef.current = next;
     setEdit({ ...edit, currentText: next.current.currentText, draft: next.current.currentText.content });
   }, [editRef, sessionRef, setEdit]);
@@ -51,6 +67,12 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
     const document = state.document;
     if (!document) return;
     const options = state.toolOptions;
+    // Text layers are canvas-sized and Commit clamps the origin onto the canvas, so the draft
+    // starts there too and its box ends at the canvas edge: it wraps exactly as Commit keeps it.
+    const x = Math.max(0, Math.min(document.width - 1, Math.round(rect.x)));
+    const y = Math.max(0, Math.min(document.height - 1, Math.round(rect.y)));
+    const boxWidth = Math.max(1, Math.min(Math.round(rect.w) - (x - Math.round(rect.x)), document.width - x));
+    const boxHeight = Math.max(1, Math.min(Math.round(rect.h) - (y - Math.round(rect.y)), document.height - y));
     const layer = createRasterLayer({ name: 'Text', width: document.width, height: document.height });
     const text: TextContent = {
       ...createTextContent(document.width, document.height),
@@ -59,8 +81,8 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
       fontSize: state.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : options.textFontSize,
       fontWeight: options.textBold ? 700 : 400,
       italic: options.textItalic, letterSpacing: options.textLetterSpacing, lineHeight: options.textLineHeight,
-      x: Math.round(rect.x), y: Math.round(rect.y),
-      ...(bounded ? { boxWidth: Math.max(1, Math.round(rect.w)), boxHeight: Math.max(1, Math.round(rect.h)), overflow: 'clip' as const } : {}),
+      x, y,
+      ...(bounded ? { boxWidth, boxHeight, overflow: 'clip' as const } : {}),
     };
     layer.text = text;
     sessionRef.current = createTextDraftSession(text, { start: 0, end: text.content.length, direction: 'forward' });
