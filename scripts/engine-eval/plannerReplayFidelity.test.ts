@@ -8,8 +8,8 @@
  *
  * Fixed (q4-replyrecord): the recorder now also writes the plan turn's own reply as `programs/<turn>.reply.json`
  * (`replyFile`), and the replay uses it as the reference when present. The applied `programs/<turn>.json` keeps the
- * host's rewrite, so a capture without a reply file (every capture recorded before the fix) still compares against
- * the rewrite: the old pin below stays true for those. Synthetic programs only; no photo is read.
+ * host's rewrite by design, so a capture without a reply file (every capture recorded before the fix) still compares
+ * against the rewrite (plannerReplay.test.ts covers that fallback). Synthetic programs only; no photo is read.
  *
  * Fixed (q4-replyscore; found by q4-rerecord): the replay rebuilt every request with the image service on
  * (`imageServicesAllowed`, `scene.generativeEditAvailable`), so for a capture recorded with no image provider it
@@ -98,30 +98,6 @@ describe('planner replay reference = the live turn-1 planner reply', () => {
     expect(replySignature(saved)?.opKinds).toEqual(['patch:op:remove-mark']);
   });
 
-  // The applied program still holds the host's rewrite (that is what it is); captures without a reply file compare
-  // against it, so these old pins stay true for them. The cases below read the reply file instead.
-  it.fails('keeps the planner source on turn 1 after the host splices in its paid regional removal', async () => {
-    const asPlanned = program(planReply.pre[0].source, []);
-    const afterHostLadder = program(
-      { generative: { kind: 'remove', prompt: 'the surface continuing unbroken where the sticker was', refs: [] } },
-      [
-        { attemptId: 'att-1', layerId, rung: 'source:op:remove-mark', sourceKind: 'source:op:remove-mark', outcome: 'refused', reason: 'Patch synthesis is not offered when LaMa can inpaint the region.', costMicros: 0 },
-        { attemptId: 'att-2', layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0, replacementLayerIds: [layerId] },
-      ],
-    );
-    const saved = await recordedTurnOne([asPlanned, afterHostLadder]);
-    expect(replySignature(saved)?.opKinds).toEqual(['patch:op:remove-mark']);
-  });
-
-  it.fails('keeps the planner source on turn 1 after a host competition alternative replaces it', async () => {
-    const asPlanned = program(planReply.pre[0].source, []);
-    const afterAlternative = program({ inpaint: 'donor' }, [
-      { attemptId: 'att-1', layerId, rung: `host:competition-alternative:${layerId}:donor`, sourceKind: 'source:inpaint:donor', outcome: 'applied', costMicros: 0 },
-    ]);
-    const saved = await recordedTurnOne([asPlanned, afterAlternative]);
-    expect(replySignature(saved)?.opKinds).toEqual(['patch:op:remove-mark']);
-  });
-
   const hostRewrites = (): Readonly<Record<string, LayerProgram>> => ({
     regional: program(
       { generative: { kind: 'remove', prompt: 'the surface continuing unbroken where the sticker was', refs: [] } },
@@ -141,6 +117,9 @@ describe('planner replay reference = the live turn-1 planner reply', () => {
       const recorded = await recordTurnOne([asPlanned, rewrite]);
       expect(recorded.replyFile).toBe('runs/r/programs/1.reply.json');
       expect(replySignature(recorded.reply)?.opKinds).toEqual(['patch:op:remove-mark']);
+      // By design the applied program is what the host ran, rewrite and all; only the reply file is the planner's.
+      expect(replySignature(rewrite)?.opKinds.length).toBeGreaterThan(0);
+      expect(replySignature(recorded.applied)).toEqual(replySignature(rewrite));
       expect(replySignature(recorded.applied)?.opKinds).not.toEqual(['patch:op:remove-mark']);
       // The replay's reference choice on this capture: the reply, labelled as such.
       await writeCaptureRecord(recorded.root);
