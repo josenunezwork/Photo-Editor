@@ -428,14 +428,15 @@ function ProjectGridTileView({
     <div
       className={
         'group relative flex min-w-0 flex-col rounded-lg border border-transparent transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-panel-raised '
-        + (selected || searchHit ? 'ring-2 ring-accent' : '')
+        // Selected = the ring plus the accent fill on the whole tile; a search hit is the ring alone, so the two read apart.
+        + (selected ? 'bg-accent-surface ring-2 ring-accent hover:bg-accent-surface' : searchHit ? 'ring-2 ring-accent' : '')
       }
       data-doc-search-hit={searchHit ? 'true' : undefined}
       data-project-doc-tile={ref.id}
       data-project-doc-rating={(rating ?? 0).toString()}
       data-project-doc-flag={flag ?? 'none'}
     >
-      <div className={'relative w-full overflow-hidden rounded-lg bg-panel ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
+      <div className={'relative w-full overflow-hidden rounded-lg ' + (selected ? 'bg-accent-surface ' : 'bg-panel ') + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
         <button ref={target} aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined} title={draft ? TILE_DRAFT_COPY.holdHint : undefined}
