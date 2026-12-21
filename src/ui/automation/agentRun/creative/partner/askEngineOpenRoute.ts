@@ -19,9 +19,19 @@ export function askEngineOpenRoute(remembered: boolean, offered: boolean, opensR
 }
 
 /**
- * The engine button's name for a route: a press that starts at once says Send to Image Engine, one that opens the Send
- * card says Review and Send…. The setup route, and a host that does not say where the press goes, keep the neutral name.
+ * Where the press lands, in the host's own order: beside a project page a person's non-setup hand-off opens the page's
+ * photo first (`openHubAskPhotoForEngine`), so neither a send nor the Send card happens there.
  */
-export function askEngineOpenLabel(route: AskEngineOpenRoute | undefined): string {
+export type AskEngineOpenTarget = AskEngineOpenRoute | 'hub-photo';
+export function askEngineOpenTarget(route: AskEngineOpenRoute, hubTakes: () => boolean): AskEngineOpenTarget {
+  return route !== 'setup' && hubTakes() ? 'hub-photo' : route;
+}
+
+/**
+ * The engine button's name for a route: a press that starts at once says Send to Image Engine, one that opens the Send
+ * card says Review and Send…. The setup route, a press that opens a project page's photo, and a host that does not say
+ * where the press goes keep the neutral name.
+ */
+export function askEngineOpenLabel(route: AskEngineOpenTarget | undefined): string {
   return route === 'express' ? ASK_OFFER_COPY.sendToEngine : route === 'review' ? ASK_OFFER_COPY.reviewInEngine : ASK_COPY.openInEngine;
 }

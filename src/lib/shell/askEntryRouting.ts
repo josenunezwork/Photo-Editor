@@ -66,6 +66,14 @@ export function registerHubAskPhotoOpener(projectId: string, opener: HubAskPhoto
 }
 
 /**
+ * Whether `openHubAskPhotoForEngine` would answer these words for this project (a page is shown to open the photo),
+ * without opening or saying anything. Ask's engine button reads it so its name never promises a send the page takes.
+ */
+export function hubAskPhotoTakesEngine(projectId: string, words: string): boolean {
+  return hubPhotoOpeners.has(projectId) && words.trim().length > 0;
+}
+
+/**
  * An engine request the person sent by a click in Ask beside a project page. The engine sends the photo open in the
  * editor, and beside the page none is open (or another one is, behind the page), so its review there could only
  * dead-end or send the wrong photo. Instead the one photo Ask sits on opens in the editor as a double-click would, Ask
@@ -77,7 +85,7 @@ export function registerHubAskPhotoOpener(projectId: string, opener: HubAskPhoto
  */
 export function openHubAskPhotoForEngine(projectId: string, words: string): boolean {
   const page = hubPhotoOpeners.get(projectId);
-  if (!page || !words.trim()) return false;
+  if (!page || !hubAskPhotoTakesEngine(projectId, words)) return false;
   const photos = useLibraryStore.getState().projects.find(project => project.id === projectId)?.documents
     .filter(ref => ref.source.kind !== 'placeholder') ?? [];
   const selected = projectPhotoSelection(projectId);
