@@ -3312,9 +3312,7 @@ export function AutomationJobsDialog({
             ) : null}
             {!loading && !error && jobCount === 0 ? (
               <section className="flex min-h-44 flex-col items-center justify-center px-4 py-6 text-center">
-                <span aria-hidden="true" className="flex h-16 w-16 items-center justify-center rounded-full bg-accent-surface">
-                  <Clock3 className="h-7 w-7 text-accent" />
-                </span>
+                <Clock3 aria-hidden="true" className="h-6 w-6 text-muted" />
                 <h2
                   className="mt-3 text-[13px] font-semibold"
                   id="automation-jobs-empty-heading"
@@ -3327,7 +3325,7 @@ export function AutomationJobsDialog({
                 </p>
                 {activeProjectId === null ? (
                   <button
-                    className="btn btn-quiet focus-ring mo-press mt-4 inline-flex min-h-8 items-center rounded px-4 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                    className="btn btn-solid focus-ring mo-press mt-4 inline-flex min-h-7 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                     onClick={handleOpenProjects}
                     type="button"
                   >
