@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5b851847caec6ad4c2c332b89b07c58ea6cdb80d",
-  "editorRevision": "5b851847caec6ad4c2c332b89b07c58ea6cdb80d",
+  "qualifiedBase": "48ae544155d3f9cb5559454734319deef314ba93",
+  "editorRevision": "48ae544155d3f9cb5559454734319deef314ba93",
   "files": [
     {
       "path": "index.html",
@@ -11956,8 +11956,8 @@
     },
     {
       "path": "src/state/slices/viewportSlice.ts",
-      "sha256": "717bc804ba40c0d030d59fa932f0056ca15b344a8f31fa26d0d8896178849591",
-      "bytes": 10992
+      "sha256": "2e32edd0901cd15d35250c4faff7ef6197257babcd0340a1d085b3a047367dae",
+      "bytes": 11644
     },
     {
       "path": "src/state/slices/workspaceSlice.ts",
@@ -15526,8 +15526,8 @@
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/useGuideWorkflow.ts",
-      "sha256": "0fe04c728f2f531713215b14489348f6cd0cee768bb43e8db967277048755551",
-      "bytes": 13106
+      "sha256": "f7a6ad7b0d3cdbc732ef11aef75a7509456e994548d18a619b3a0fe02a60d62e",
+      "bytes": 13413
     },
     {
       "path": "src/ui/canvas/hooks/compositeExportActions.ts",
@@ -17601,8 +17601,8 @@
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
-      "sha256": "a36845188764c5bd615e6c5f1990cdc3bed5b4bad027d2f0560bdc8cec88b109",
-      "bytes": 35125
+      "sha256": "f3926fa587462b1cd7f5b1d1010ca19850b0daa4ac01d0229d2fb41c4540c51c",
+      "bytes": 35788
     },
     {
       "path": "src/ui/layout/VectorAnchorGeometryHost.tsx",
