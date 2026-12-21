@@ -47,10 +47,10 @@ To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to Hi
 command palette (**Cmd/Ctrl+K**), search `focus history panel` — the alias list also matches
 `dock`, `undo`, `timeline`, and `edits`.
 
-The panel header carries a **badge** reading `undo/redo` — for example `12/3` for twelve undo states
-and three redo states. Its tooltip spells the counts out and appends the history memory percentage,
-for example *12 undo states and 3 redo states; history memory 41%*. With no undo or redo states
-the badge is not drawn (no `0/0`); the tooltip and the accessible name still state the counts.
+The panel header carries a **badge** counting the undo states — for example `12 steps`. Its tooltip
+spells out both counts and appends the history memory percentage, for example *12 undo states and 3
+redo states; history memory 41%*. With no undo or redo states the badge is not drawn; the tooltip and
+the accessible name still state the counts.
 
 ---
 
