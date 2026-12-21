@@ -209,7 +209,7 @@ const removePhotoWarning = 'This can’t be undone. Photo files on your computer
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
   /** The floating bar's short labels; the buttons keep the full names as their accessible names. */
-  review: 'Review',
+  review: 'Selected Photos',
   exportShort: 'Export…',
   more: 'More',
   /** Shown beside the count, and as the title of the greyed buttons, while a photo action runs. */
@@ -230,6 +230,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
   selected: (total: number, hidden: number) => `${total} selected${hidden > 0 ? ` · ${hidden} hidden` : ''}`,
+  /** The More menu's first row while filters hide some selected photos: every action below reaches them too. */
+  appliesToHidden: (total: number, hidden: number) => `Applies to all ${total} selected, including ${hidden} hidden`,
   checkbox: (title: string) => `Select “${title}”`,
   cull: 'Cull Selected',
   export: 'Export Selected…',

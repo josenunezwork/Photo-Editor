@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_SELECTION_INSPECTOR_COPY = {
-  title: 'Review Selected',
+  title: 'Selected Photos',
   description: 'Review your current selection, including documents hidden by filters. Excluding a document changes only this selection.',
   empty: 'No documents are selected. Keep browsing to add documents to this working set.',
   shown: 'Shown',
