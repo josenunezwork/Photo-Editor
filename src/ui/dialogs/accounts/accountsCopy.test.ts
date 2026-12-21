@@ -4,11 +4,11 @@ import { ACCOUNTS_COPY } from './accountsCopy';
 describe('ACCOUNTS_COPY', () => {
   it('tells the person to choose Check again after installing Colima', () => {
     expect(ACCOUNTS_COPY.sandboxHowTo).toBe(
-      'The helper app is Colima. In Terminal, run: brew install colima docker, then choose Check again.',
+      'The cut-out helper runs on Colima. In Terminal, run: brew install colima docker, then choose Check again.',
     );
     expect(ACCOUNTS_COPY.sandboxHowTo).toContain(ACCOUNTS_COPY.checkAgain);
     expect(ACCOUNTS_COPY.sandboxHowTo).not.toContain('reopen');
-    expect(ACCOUNTS_COPY.sandboxCheckFailed).toBe('Couldn’t check for the helper app. Try again.');
+    expect(ACCOUNTS_COPY.sandboxCheckFailed).toBe('Couldn’t check for the cut-out helper. Try again.');
   });
 
   it('uses the Unicode ellipsis consistently: omitted on inline disclosure, kept on further-input and progress labels', () => {
@@ -48,5 +48,17 @@ describe('one name per tool', () => {
     expect(CLI_NAMES.claude).toBe('Claude Code');
     expect(CLI_NAMES.agy).toBe('Antigravity');
     expect(CLI_NAMES.agy).toBe(plannerBaseName('agy-cli'));
+  });
+});
+
+describe('one name for the cut-out helper', () => {
+  it('says "cut-out helper" in the button, the missing line, the install hint and the failed check', async () => {
+    const { SANDBOX_COPY } = await import('./sandboxCopy');
+    expect(ACCOUNTS_COPY.startSandbox).toBe('Start Cut-out Helper');
+    expect(SANDBOX_COPY['not-installed']).toBe('Cut-outs need the cut-out helper, which isn’t installed. Ask can still plan and adjust.');
+    for (const line of [ACCOUNTS_COPY.startSandbox, SANDBOX_COPY['not-installed'], ACCOUNTS_COPY.sandboxHowTo, ACCOUNTS_COPY.sandboxCheckFailed]) {
+      expect(line).toMatch(/cut-out helper/i);
+      expect(line).not.toMatch(/helper app|extra helper/i);
+    }
   });
 });

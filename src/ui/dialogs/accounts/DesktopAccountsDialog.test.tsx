@@ -118,7 +118,7 @@ describe('DesktopAccountsDialog', () => {
     expect(Object.values(SANDBOX_COPY).join(' ')).not.toMatch(/sandbox/i);
   });
 
-  it('a missing helper app explains itself and keeps the install command behind How to install', async () => {
+  it('a missing cut-out helper explains itself and keeps the install command behind How to install', async () => {
     const f = fakeHost();
     f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: 'not-installed' as const } });
     await mount(f);
@@ -129,7 +129,7 @@ describe('DesktopAccountsDialog', () => {
     expect(within(details).getByText(COPY.sandboxHowTo)).toBeTruthy();
   });
 
-  it('a missing helper app offers Check again, which re-reads only the engine setup and shows Start helper', async () => {
+  it('a missing cut-out helper offers Check again, which re-reads only the engine setup and shows Start Cut-out Helper', async () => {
     const f = fakeHost();
     f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: 'not-installed' as const } });
     await mount(f);
@@ -139,7 +139,7 @@ describe('DesktopAccountsDialog', () => {
     let answer = null as ((value: { ok: true; value: DesktopEngineSetup }) => void) | null;
     f.engine.setup.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
     const button = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checkAgain }) as HTMLButtonElement;
-    // Check again sits right of the sentence, as Start helper does; How to install stays full width below it.
+    // Check again sits right of the sentence, as Start Cut-out Helper does; How to install stays full width below it.
     expect(button.previousElementSibling?.textContent).toBe(SANDBOX_COPY['not-installed']);
     expect(button.nextElementSibling?.tagName).toBe('DETAILS');
     await act(async () => { fireEvent.click(button); });

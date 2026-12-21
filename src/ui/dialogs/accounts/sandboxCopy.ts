@@ -7,5 +7,5 @@ export const SANDBOX_COPY = Object.freeze({
   ready: 'Cut-out helper ready',
   stopped: 'Cut-out helper stopped',
   'image-missing': 'Cut-out helper is incomplete: the engine runs without it',
-  'not-installed': 'Cut-outs need an extra helper app, which isn’t installed. Ask can still plan and adjust.',
+  'not-installed': 'Cut-outs need the cut-out helper, which isn’t installed. Ask can still plan and adjust.',
 } satisfies Record<DesktopEngineSetup['sandbox'], string>);
