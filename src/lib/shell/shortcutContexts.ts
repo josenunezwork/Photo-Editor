@@ -27,8 +27,7 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 export const QUICK_LOOK_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Previous or next photo', shortcut: 'Arrow keys' },
   { action: 'Switch between before and after', shortcut: 'B' },
-  { action: 'Close Quick Look', shortcut: 'Space' },
-  { action: 'Close Quick Look', shortcut: 'Esc' },
+  { action: 'Close Quick Look', shortcut: 'Space / Esc' },
   { action: 'Keyboard shortcuts', shortcut: '?' },
 ];
 
@@ -46,7 +45,7 @@ export const CHECK_STRIP_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 
 /** Keys in Review's photo list (`ProjectMethodReview`, `ProjectMethodNeedCheckGroups`). */
 export const REVIEW_PHOTO_SHORTCUT_HINTS: readonly ShortcutHint[] = [
-  { action: 'Next and previous photo', shortcut: 'J / K' },
+  { action: 'Previous or next photo', shortcut: 'J / K' },
   { action: 'Open the photo to inspect it', shortcut: 'Enter' },
   { action: 'Hold or release the photo', shortcut: 'H' },
   { action: 'Open the fix menu', shortcut: 'X' },
@@ -61,7 +60,7 @@ export const REVIEW_INSPECTOR_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Split view', shortcut: 'S' },
   { action: 'Guides', shortcut: 'G' },
   { action: 'Move on after each Hold', shortcut: 'A' },
-  { action: 'Next and previous photo', shortcut: 'J / K' },
+  { action: 'Previous or next photo', shortcut: 'J / K' },
   { action: 'Hold or release the photo', shortcut: 'H' },
   { action: 'Swap sides with the pinned Reference', shortcut: 'R' },
   { action: 'Open in the editor', shortcut: 'E' },

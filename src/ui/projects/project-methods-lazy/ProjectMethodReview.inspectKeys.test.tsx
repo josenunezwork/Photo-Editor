@@ -370,17 +370,17 @@ it('opens Review shortcuts on ? inside the inspector, ignores text inputs, and r
   const input = document.createElement('input');
   inspectorDialog.append(input);
   expect(fireEvent.keyDown(input, { key: '?', shiftKey: true })).toBe(true);
-  expect(screen.queryByText(/Showing the keys for Review/)).toBeNull();
+  expect(screen.queryByText(/Keys for Review/)).toBeNull();
   input.remove();
 
   // Pressing ? on the inspector viewport opens ShortcutsDialog on the Review context.
   viewport.focus();
   expect(fireEvent.keyDown(viewport, { key: '?', shiftKey: true })).toBe(false);
-  expect(await screen.findByText(/Showing the keys for Review/)).toBeTruthy();
+  expect(await screen.findByText(/Keys for Review/)).toBeTruthy();
 
   // Closing the shortcut sheet keeps the inspector open and returns focus to its viewport.
   fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-  await waitFor(() => expect(screen.queryByText(/Showing the keys for Review/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/Keys for Review/)).toBeNull());
   expect(screen.getByRole('dialog', { name: INSPECT_COPY.title(title(0)) })).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(viewport));
 });

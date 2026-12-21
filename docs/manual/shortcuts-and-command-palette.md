@@ -255,7 +255,7 @@ Its tooltip is *Clear recent commands*.
 | --- | --- |
 | Open or close the palette | Cmd/Ctrl+K |
 | Close | Esc |
-| Move through results | ↑ ↓ |
+| Move through results | ↑ / ↓ |
 | First / last result | Cmd/Ctrl+Home / Cmd/Ctrl+End |
 | Move between result pages | Next / Previous, or ↑ / ↓ at a page boundary |
 | Run the highlighted result | Enter |
@@ -297,7 +297,6 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | Preferences | Cmd/Ctrl+, |
 | Keyboard shortcuts | ? |
 | Keyboard shortcuts (alternate) | F1 |
-| Constrain move to axis | Shift+drag |
 
 Each shortcut is listed in one section: the command palette's chord is under **Search Commands** and
 Project Hub's under **Project Hub**.
@@ -307,6 +306,7 @@ Project Hub's under **Project Hub**.
 | Action | Shortcut |
 | --- | --- |
 | Hold to pan the canvas | Space+drag |
+| Constrain move to axis | Shift+drag |
 | Nudge the active layer or crop | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
 | Apply Free Transform | Release drag |
@@ -336,7 +336,7 @@ acceptance limits.
 | Open or close Project Hub | Cmd/Ctrl+Shift+P |
 | Move between hub sections | Arrow keys |
 | Jump to first or last section | Home / End |
-| Move through search results | ↑ ↓ |
+| Move through search results | ↑ / ↓ |
 | Open search result | Enter |
 | Clear or close search | Esc |
 
@@ -349,7 +349,7 @@ These bare keys apply while focus is inside the document tab strip:
 
 | Action | Shortcut |
 | --- | --- |
-| Switch to the previous or next document tab (wraps) | Left / Right Arrow |
+| Switch to the previous or next document tab (wraps) | ← / → |
 | Switch to the first or last document tab | Home / End |
 | Close the focused document tab | Delete / Backspace |
 
@@ -362,7 +362,7 @@ result, while the bare keys stay with the text caret; Esc closes the palette.
 | Action | Shortcut |
 | --- | --- |
 | Open Search Commands | Cmd/Ctrl+K |
-| Move through results | ↑ ↓ |
+| Move through results | ↑ / ↓ |
 | Run the active result | Enter |
 | Pin or unpin the active result | Alt+S |
 | Jump to first or last result | Cmd/Ctrl+Home / Cmd/Ctrl+End |
@@ -521,7 +521,8 @@ chord that steals focus cannot strand you in it.
 ### Project, Quick Look, Checking, and Review contexts
 
 When you press **?** inside a project page, Quick Look, the check strip, or Review, the dialog shows
-the keys that work on that screen:
+the keys that work on that screen. Its subtitle reads *Keys for <screen>*, and the search field
+counts the rows once:
 
 - **Project photos**: Arrow keys (move), Home / End (first/last), Shift+Arrows (extend selection),
   Space (Quick Look), Enter (open in editor), F2 (rename), 1–5 (rate), P (pick), X (reject),

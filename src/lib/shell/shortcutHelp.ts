@@ -122,7 +122,6 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       // `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would break
       // the invariant that every published chord is a real record value.
       { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
-      { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
     ],
   },
   {
@@ -133,6 +132,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Canvas and Pointer',
     rows: [
       { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
+      { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
       { action: 'Nudge the active layer or crop', shortcut: 'Arrow keys' },
       { action: 'Nudge by 10 px', shortcut: 'Shift+Arrows' },
       { action: 'Apply a crop, transform, or path', shortcut: 'Enter' },
@@ -159,7 +159,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Open or close Project Hub', shortcut: SHORTCUTS.projectHub },
       { action: 'Move between hub sections', shortcut: 'Arrow keys' },
       { action: 'Jump to first or last section', shortcut: 'Home / End' },
-      { action: 'Move through search results', shortcut: '↑ ↓' },
+      { action: 'Move through search results', shortcut: '↑ / ↓' },
       { action: 'Open search result', shortcut: 'Enter' },
       { action: 'Clear or close search', shortcut: 'Esc' },
     ],
@@ -169,7 +169,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     // The focused tablist handles these bare keys in documentTabStripKeyboardAction;
     // no modifier chord or global editor shortcut is registered for them.
     rows: [
-      { action: 'Switch to the previous or next document tab (wraps)', shortcut: 'Left / Right Arrow' },
+      { action: 'Switch to the previous or next document tab (wraps)', shortcut: '← / →' },
       { action: 'Switch to the first or last document tab', shortcut: 'Home / End' },
       { action: 'Close the focused document tab', shortcut: 'Delete / Backspace' },
     ],

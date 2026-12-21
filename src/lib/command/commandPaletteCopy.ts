@@ -53,7 +53,7 @@ export interface CommandPaletteShortcutHint {
  * bare key.
  */
 export const COMMAND_PALETTE_SHORTCUT_HINTS: readonly CommandPaletteShortcutHint[] = [
-  { action: 'Move through results', footer: '↑↓ move', shortcut: '↑ ↓' },
+  { action: 'Move through results', footer: '↑↓ move', shortcut: '↑ / ↓' },
   { action: 'Run the active result', footer: 'Enter run', shortcut: 'Enter' },
   { action: 'Pin or unpin the active result', footer: 'Alt+S pin', shortcut: 'Alt+S' },
   { action: 'Jump to first or last result', footer: 'Cmd+Home/End jump', shortcut: 'Cmd+Home / Cmd+End' },

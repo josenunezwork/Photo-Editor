@@ -1416,3 +1416,14 @@ describe('adjacentLayerId', () => {
     expect(adjacentLayerId({ ...doc, activeLayerId: 'layer-3' }, 1)).toBeNull();
   });
 });
+
+describe('shortcut sheet rows spell arrows one way', () => {
+  it('uses "Arrow keys", "↑ / ↓" and "← / →" and keeps Shift+drag with the pointer rows', () => {
+    const allRows = KEYBOARD_SHORTCUT_SECTIONS.flatMap((section) => section.rows.map((row) => ({ ...row, section: section.title })));
+    expect(allRows.some((row) => row.shortcut === '↑ ↓' || row.shortcut === 'Left / Right Arrow')).toBe(false);
+    expect(allRows.find((row) => row.section === 'Document Tabs')?.shortcut).toBe('← / →');
+    expect(allRows.find((row) => row.action === 'Move through search results')?.shortcut).toBe('↑ / ↓');
+    expect(allRows.find((row) => row.action === 'Constrain move to axis')?.section).toBe('Canvas and Pointer');
+    expect(allRows.filter((row) => row.section === 'General' && row.action.startsWith('Keyboard shortcuts')).map((row) => row.action)).toEqual(['Keyboard shortcuts', 'Keyboard shortcuts (alternate)']);
+  });
+});

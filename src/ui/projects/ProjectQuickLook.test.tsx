@@ -222,11 +222,11 @@ describe('ProjectQuickLook before and after', () => {
     const input = document.createElement('input');
     screen.getByRole('dialog', { name: COPY.quickLook }).append(input);
     expect(fireEvent.keyDown(input, { key: '?', shiftKey: true })).toBe(true);
-    expect(screen.queryByText(/Showing the keys for Quick Look/)).toBeNull();
+    expect(screen.queryByText(/Keys for Quick Look/)).toBeNull();
     input.remove();
 
     expect(fireEvent.keyDown(close, { key: '?', shiftKey: true })).toBe(false);
-    expect(await screen.findByText(/Showing the keys for Quick Look/)).toBeTruthy();
+    expect(await screen.findByText(/Keys for Quick Look/)).toBeTruthy();
     await screen.findByText(COPY.previewUnavailable);
   });
 });
