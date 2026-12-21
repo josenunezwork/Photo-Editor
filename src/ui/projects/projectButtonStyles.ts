@@ -48,7 +48,7 @@ export const BAND_LINE = 'flex min-h-7 min-w-0 items-center justify-between gap-
 /** `BAND_LINE` packed from the left: the control sits right after the sentence (the remember and ask-again lines). */
 export const BAND_LINE_PACKED = 'flex min-h-7 min-w-0 items-center gap-x-3 text-[12px] leading-4 text-secondary';
 /** The small heading over a section of Details or of the page. The caller adds the margin. */
-export const SECTION_HEADING = 'text-[11px] font-medium uppercase tracking-wide text-secondary';
+export const SECTION_HEADING = 'text-[11px] font-semibold uppercase tracking-wide text-muted';
 /** On the `<span>` that holds a button's label, with `data-reserve` set to the other label it can show: the button is as wide as the wider of the two, so a label swap never moves its neighbours. */
 export const RESERVE_LABEL = 'inline-grid after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]';
 /** On a button that is `aria-busy` while its own press works: it keeps full strength, so the ring on it reads, and only the buttons it holds back dim. */

@@ -34,12 +34,12 @@ describe('FirstRow: the row', () => {
 
     const heading = screen.getByRole('heading');
     expect(heading.textContent).toBe('156 ready · look at the first row');
-    // The count wears the small uppercase heading style; the words after it stay in sentence case.
+    // The whole heading wears the one small uppercase heading style; the count's span carries no class of its own.
     const count = heading.querySelector('span')!;
     expect(count.textContent).toBe('156 ready');
-    expect(count.className).toBe(SECTION_HEADING);
-    expect(count.className).toContain('uppercase');
-    expect(heading.className).not.toContain('uppercase');
+    expect(count.getAttribute('class')).toBeNull();
+    expect(heading.className.split(' ')).toEqual(expect.arrayContaining(SECTION_HEADING.split(' ')));
+    expect(heading.className).toContain('uppercase');
 
     const boxes = all(section!, '[data-first-row-tile]');
     expect(boxes.map(box => box.dataset.firstRowTile)).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9']);

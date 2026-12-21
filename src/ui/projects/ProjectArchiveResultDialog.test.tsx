@@ -33,3 +33,19 @@ it('does not promise a backup that a failed build released, and explains why Rec
   expect(PROJECT_ARCHIVE_RECEIPT_COPY.recoveryUnavailable).toMatch(/Recover Sources/);
   expect(PROJECT_ARCHIVE_RECEIPT_COPY.recoveryUnavailable).toMatch(/not available here/);
 });
+
+it('lists added and skipped photos in one flat grouped list each, with every title and reason still shown', () => {
+  render(<ProjectArchiveResultDialog actionLabel="Continue" included={[{ title: 'Kept one', reason: 'Saved in full' }, { title: 'Kept two', reason: 'Saved in full' }]}
+    excluded={[{ title: 'Skipped one', reason: 'x' }]} includedCount={2} onAction={vi.fn()} onOpenChange={vi.fn()} open title="Backup" />);
+  const lists = screen.getAllByRole('list').filter(list => list.className.includes('divide-hairline'));
+  expect(lists).toHaveLength(2);
+  for (const list of lists) {
+    expect(list.className).toContain('max-h-32');
+    expect(list.className).toContain('bg-control-fill');
+    for (const item of list.querySelectorAll('li')) expect(item.className).not.toMatch(/bg-|rounded/);
+  }
+  expect(screen.getByText('Kept one')).toBeTruthy();
+  expect(screen.getByText('Kept two')).toBeTruthy();
+  expect(screen.getByText('Skipped one')).toBeTruthy();
+  expect(screen.getByText('Added').className).toContain('font-semibold');
+});

@@ -571,7 +571,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // Every photo left alone: no primary, because it would start a run on nothing.
   const nothingToRun = proposal.runCount === 0;
   const stuckHeld = !ready && step.kind === 'stuck';
-  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2 [container-type:inline-size]`}
+  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-2 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2 [container-type:inline-size]`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
     {/* One row while the panel itself is wide enough (LOOK_ONE_ROW_MIN_WIDTH), never taller than the layout's limit.
         Narrower, by the window or by Ask open beside the page, the column wraps under the pairs and nothing is capped. */}

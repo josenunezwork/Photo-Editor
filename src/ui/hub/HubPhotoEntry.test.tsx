@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
 import { clearHubOpenTransitionFrame, getHubOpenTransitionFrame, registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubPhotoEntry, type HubPhotoEntryProps } from './HubPhotoEntry';
@@ -38,6 +39,17 @@ const pendingFetch = () => {
   vi.stubGlobal('fetch', fetch);
   return { fetch, finish: (value: unknown) => finish(value) };
 };
+
+describe('Start headings use the house type scale', () => {
+  it('shows the sample row heading as a section label and the title at 20 px', () => {
+    renderEntry();
+    const sample = screen.getByRole('heading', { name: FIRST_RUN_COPY.sampleRow });
+    for (const token of DIALOG_SECTION_LABEL_CLASS.split(' ')) expect(sample.classList.contains(token)).toBe(true);
+    const title = screen.getByRole('heading', { name: FIRST_RUN_COPY.dropHere });
+    expect(title.classList.contains('text-[20px]')).toBe(true);
+    expect(title.classList.contains('tracking-tight')).toBe(false);
+  });
+});
 
 describe('Start has one door', () => {
   it('names the Choose Photos… tooltip in the same words as the button', async () => {

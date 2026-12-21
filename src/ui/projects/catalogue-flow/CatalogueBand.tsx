@@ -759,8 +759,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const column = below != null;
   return (
     <section aria-label={`${COPY.region}: ${line}`} tabIndex={-1}
-      className={column ? 'focus-ring mt-1 flex w-full min-w-0 flex-col rounded-panel bg-panel text-[13px] text-primary'
-        : 'focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary'}
+      className={column ? 'focus-ring mt-2 flex w-full min-w-0 flex-col rounded-panel bg-panel text-[13px] text-primary'
+        : 'focus-ring mt-2 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary'}
       data-catalogue-band={model.stage}
       data-project-method-band="true"
       data-project-waiting={waitingDestination ? '' : undefined}

@@ -109,7 +109,7 @@ describe('Project Hub header title', () => {
     const h1 = screen.getByRole('heading', { level: 1, name: 'Projects' });
     expect(header.contains(h1)).toBe(true);
     expect(h1.className).not.toContain('sr-only');
-    expect(h1.className).toContain('text-[14px]');
+    expect(h1.className).toContain('text-[15px]');
     expect(h1.className).toContain('font-semibold');
 
     const count = header.querySelector('[data-project-count]')!;
@@ -193,7 +193,7 @@ describe('Project Hub header title', () => {
       const h1 = screen.getByRole('heading', { level: 1, name: expectedLabel });
       expect(header.contains(h1)).toBe(true);
       expect(h1.className).not.toContain('sr-only');
-      expect(h1.className).toContain('text-[14px]');
+      expect(h1.className).toContain('text-[15px]');
       expect(h1.className).toContain('font-semibold');
       expect(header.querySelector('[data-project-count]')).toBeNull();
       unmount();

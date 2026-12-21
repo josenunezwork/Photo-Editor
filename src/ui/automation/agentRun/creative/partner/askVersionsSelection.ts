@@ -5,7 +5,7 @@ export const ASK_VERSION_ORIGINAL_ID = 'ask-version:original';
 export const ASK_VERSIONS_MAX_TILES = 5;
 
 /** The strip's outer height on the photo (padding, 48 px tile, caption line, border): canvas fit insets reserve this. */
-export const ASK_VERSIONS_STRIP_HEIGHT_PX = 76;
+export const ASK_VERSIONS_STRIP_HEIGHT_PX = 80;
 
 /**
  * Which version the photo shows and the bar keeps. `ids` are the versions that exist, oldest first; `newIds` are

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Scaling } from 'lucide-react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { exportScaleLabel } from '@/lib/export/workspace';
 import { sameExportWidthSetContext, type ExportWidthSetReviewProps } from '@/ui/dialogs/ExportWidthSetOwner';
 import type { ExportQueueDraft } from '@/ui/dialogs/exportWorkspaceModel';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, type DialogFact } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import {
   exportWidthSetPlanIsCurrent, reviewExportWidthSet, EXPORT_WIDTH_SET_TEXT_LIMIT, type ExportWidthSetPlan,
@@ -116,14 +115,13 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
   const upscaleRows = plan ? plan.rows.filter((row) => Boolean(row.note)) : [];
   const errorRows = plan ? plan.rows.filter((row) => Boolean(row.error)) : [];
 
-  // ExportOptionsDisclosure strips border/radius/padding from direct child <section> nodes, so the
-  // elevated surface and tinted footer band sit on an inner wrapper while <section> stays the landmark.
+  // ExportOptionsDisclosure strips border/radius/padding from direct child <section> nodes, so the content sits flat on
+  // an inner wrapper while <section> stays the landmark; its title is sr-only so aria-labelledby still names it.
   return <section aria-labelledby="export-width-set-title" id="export-width-set-review" ref={containerRef}>
-    <div className="overflow-hidden rounded-floating bg-elevated ring-1 ring-inset ring-hairline">
+    <div className="overflow-hidden">
       <div className="flex items-start gap-2.5 px-3.5 pb-2.5 pt-3.5">
-        <DialogIconTile icon={Scaling} tone="tool" />
         <div className="min-w-0 flex-1">
-          <h3 className="break-words text-[15px] font-semibold leading-5 text-primary" id="export-width-set-title">{COPY.title}</h3>
+          <h3 className="sr-only" id="export-width-set-title">{COPY.title}</h3>
           <p className="break-words text-[12px] leading-4 text-secondary" id="export-width-set-description" title={subtitle}>{subtitle}</p>
         </div>
       </div>

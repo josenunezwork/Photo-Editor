@@ -190,7 +190,7 @@ export const ASK_COPY = Object.freeze({
   requestSetAside: 'Set aside.',
   discardQuestionedDraft: 'Discard Draft',
   answerInAsk: 'Answer in Ask',
-  noChange: 'This request needs no change. Your photo stays as it is.',
+  noChange: 'Your photo stays as it is.',
   noChangeAction: 'Use Current Photo',
   pendingMode: 'Applies after this step', involvement: 'How Ask Works With You',
   finishMeaning: 'Prepares a draft; Keep applies it.',

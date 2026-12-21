@@ -217,7 +217,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
         (`TRACK_Y`) and the label takes the room above, inside the control's height: nothing overhangs the bar. */}
     <div className="pointer-events-none relative h-full w-full">
     {thumbLabel ? <span aria-hidden="true" data-ask-dose-label="true" style={{ left: `${percent.toString()}%` }}
-      className="numeric absolute top-0 -translate-x-1/2 whitespace-nowrap text-[10px] font-medium leading-3 tabular-nums text-primary">{thumbLabel}</span> : null}
+      className="numeric absolute top-0 -translate-x-1/2 whitespace-nowrap text-[11px] font-medium leading-3 tabular-nums text-primary">{thumbLabel}</span> : null}
     <svg ref={track} aria-hidden="true" focusable="false" width="100%" height="100%" overflow="visible" className="pointer-events-none block text-secondary">
       <svg y={TRACK_Y} width="100%" height="1" overflow="visible">
         <defs>

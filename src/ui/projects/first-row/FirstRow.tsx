@@ -39,8 +39,8 @@ export function FirstRow<T extends { readonly id: string }>({ view, renderTile, 
   }
   const heading = COPY.heading(view.ready);
   return <section aria-label={COPY.region} className="mt-2" data-first-row="row">
-    <h3 className="mb-1 px-0.5 text-[11px] leading-4 text-secondary tabular-nums" data-first-row-heading="true">
-      <span className={SECTION_HEADING}>{heading.count}</span>{heading.rest}
+    <h3 className={`mb-1 px-0.5 leading-4 tabular-nums ${SECTION_HEADING}`} data-first-row-heading="true">
+      <span>{heading.count}</span>{heading.rest}
     </h3>
     {/* The 2 px of padding (taken back by the margin) is room for a selected tile's ring inside the scrolling box. */}
     <div className="-m-0.5 grid items-start gap-2 overflow-x-auto overflow-y-hidden p-0.5" data-first-row-tiles="true"

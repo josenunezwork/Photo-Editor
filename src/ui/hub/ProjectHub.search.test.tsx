@@ -386,7 +386,11 @@ describe('hub search kind filter with no matches', () => {
   it('labels the result groups with the kind chip words', () => {
     renderHub(documentOnly());
     typeQuery('harbor');
-    expect(screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.kindDocument })).toBeTruthy();
+    const group = screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.kindDocument });
+    expect(group).toBeTruthy();
+    const heading = group.firstElementChild as HTMLElement;
+    expect(heading.className).toContain('text-muted');
+    expect(heading.className).not.toContain('text-secondary');
     expect(PROJECT_HUB_SEARCH_COPY.documentsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindDocument);
     expect(PROJECT_HUB_SEARCH_COPY.projectsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindProject);
   });

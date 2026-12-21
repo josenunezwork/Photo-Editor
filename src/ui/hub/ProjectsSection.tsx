@@ -3,7 +3,8 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
-import { GHOST, PRIMARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
@@ -1548,7 +1549,7 @@ export function ProjectsSection() {
             </p>
             {canRetryLoad ? (
               <button
-                className="btn btn-quiet focus-ring mo-press mt-4 inline-flex h-8 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                className={`${SECONDARY} mt-4`}
                 data-projects-retry="true"
                 onClick={() => void hydrateLibrary()}
                 type="button"
@@ -1757,7 +1758,7 @@ export function ProjectsSection() {
                     )
                     : 'No projects match the current filters.'}</p>
                   <button
-                    className="btn btn-quiet focus-ring mo-press mt-3 inline-flex h-8 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                    className={`${SECONDARY} mt-3`}
                     data-project-filter-reset="true"
                     onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
                     type="button"
@@ -1769,21 +1770,20 @@ export function ProjectsSection() {
 
               {remoteProjects.length > 0 ? (
                 <section aria-label="Projects in the cloud" data-remote-project-section="true">
-                  <h3 className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-secondary">
-                    <Cloud aria-hidden="true" className="h-3.5 w-3.5" />
+                  <h3 className={`${DIALOG_SECTION_LABEL_CLASS} mb-2`}>
                     In cloud
                   </h3>
                   <div
-                    className="grid gap-3"
-                    style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}
+                    className="grid gap-x-6 gap-y-8"
+                    style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
                   >
                     {remoteProjects.map((remote) => (
                       <div
-                        className="flex flex-col overflow-hidden rounded border border-dashed border-border bg-panel-raised opacity-70"
+                        className="flex flex-col overflow-hidden rounded opacity-70"
                         data-remote-project-card={remote.id}
                         key={remote.id}
                       >
-                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-inset">
+                        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset">
                           {remote.status === 'readable' && remote.thumbnail ? (
                             <img alt="" className="h-full w-full object-contain" src={remote.thumbnail} />
                           ) : (
@@ -1807,7 +1807,6 @@ export function ProjectsSection() {
                             <span>{remote.status === 'readable'
                               ? countNoun(remote.documentCount, 'document')
                               : CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL}</span>
-                            <span data-remote-project-badge="true">In cloud</span>
                           </div>
                           <RemoteProjectActions
                             onDialogOpenChange={setCloudDialogOpen}
