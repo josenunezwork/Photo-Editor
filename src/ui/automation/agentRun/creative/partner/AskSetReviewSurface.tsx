@@ -214,6 +214,12 @@ const INSPECT_SEGMENT_CLASS = 'control-segment focus-ring inline-flex h-6 w-6 sh
 /** Matches the draft bar's Before toggle: ghost at rest, tinted while pressed. */
 const INSPECT_BEFORE_CLASS = `${BUTTON_GHOST_WRAPPING} aria-pressed:bg-accent-surface aria-pressed:text-primary aria-pressed:hover:bg-accent-surface`;
 
+/** The photo after `index` (wrapping, never `index` itself) that the 100% view can open and still offers Keep. */
+function nextToKeep(tiles: readonly AskSetTileView[], index: number): AskSetTileView | undefined {
+  const ordered = [...tiles.slice(index + 1), ...tiles.slice(0, Math.max(0, index))];
+  return ordered.find(tile => Boolean(tile.beforeUrl) && isReadySetDraft(tile));
+}
+
 function InspectionOverlay({
   inspection,
   disabled,
@@ -295,7 +301,13 @@ function InspectionOverlay({
     keepWatchRef.current = { tileId: inspection.tileId, keeping };
     if (keeping || tile?.status === 'kept') setKeepFailedTileId(null);
     else if (watched.tileId === inspection.tileId && watched.keeping && tile?.note) setKeepFailedTileId(inspection.tileId);
-  }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note]);
+    // Only a Keep seen running on this photo moves on: a photo opened already kept stays put, and a failed Keep
+    // stays on the photo with its note. The step opens the next photo still to keep (wrapping) or closes the view.
+    if (watched.tileId === inspection.tileId && watched.keeping && !keeping && tile?.status === 'kept') {
+      const target = nextToKeep(tiles, index);
+      if (target) onInspect(target.id); else onClose();
+    }
+  }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note, tiles, index, onInspect, onClose]);
   // The review row below already says the tile's note for an edge or subject check; never say it twice.
   const reviewRowSaysNote = Boolean(reviewLabel && !tile?.skipped && (!needsCheck || tile?.busyAction === 'fixing'));
   const keepNote = keepFailedTileId === inspection.tileId && tile?.status !== 'kept' && !reviewRowSaysNote ? tile?.note ?? null : null;
@@ -340,6 +352,11 @@ function InspectionOverlay({
   );
 
   const keepRefused = disabled || !tile || !canKeepSetTile(tile) || showingBefore;
+  const heading = (
+    <h3 id={headingId} data-ask-set-inspection-heading="true" className="min-w-0 truncate text-[13px] font-semibold text-primary">
+      {COPY.inspectHeading(inspection.ordinal, tiles.length, inspection.name)}
+    </h3>
+  );
 
   return (
     <section
@@ -379,9 +396,8 @@ function InspectionOverlay({
       className="absolute inset-0 z-40 flex flex-col bg-app"
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2.5">
-        <h3 id={headingId} className="text-[13px] font-semibold text-primary">
-          #{inspection.ordinal} · {inspection.name}
-        </h3>
+        {/* The photo's size lives in the heading's tip, not a chip, so the header keeps room for its controls. */}
+        {inspection.width > 0 ? <AskTip content={COPY.inspectDimensions(imageWidth, imageHeight)}>{heading}</AskTip> : heading}
         <div
           role="group"
           aria-label={COPY.inspectRegions}
@@ -394,11 +410,6 @@ function InspectionOverlay({
           <AskTip content={COPY.inspectBottom}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectBottom}
             onClick={() => jumpToRegion('bottom')}><ArrowDownToLine size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
         </div>
-        {inspection.width > 0 ? (
-          <span className="rounded bg-control-fill px-2 py-0.5 text-[11px] leading-4 text-secondary">
-            {COPY.inspectDimensions(imageWidth, imageHeight)}
-          </span>
-        ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {/* aria-disabled, not disabled: a natively disabled button drops focus to <body> while the next photo
               renders, and the section's arrow and Escape keys go with it. */}

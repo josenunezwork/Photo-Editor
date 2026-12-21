@@ -414,3 +414,58 @@ it('draws the jump and pager icons at Ask’s 1.5 px stroke', () => {
     expect(Number(svg.getAttribute('stroke-width')), label).toBeCloseTo(1.5 * 24 / 16, 5);
   }
 });
+
+it('heads the 100% view "#2 of 3 · name" with the size in the heading\'s tip, not a chip', () => {
+  render(<AskSetReviewSurface {...props(inspection('t-2', 2, false), vi.fn(), vi.fn())} />);
+  const dialog = document.querySelector<HTMLElement>('[data-ask-set-inspection="true"]')!;
+  const heading = dialog.querySelector<HTMLElement>('[data-ask-set-inspection-heading="true"]')!;
+  expect(heading.textContent).toBe('#2 of 3 · Photo 2');
+  expect(screen.getByRole('dialog', { name: '#2 of 3 · Photo 2' })).toBe(dialog);
+  expect(dialog.textContent).not.toContain(COPY.inspectDimensions(4000, 3000));
+  fireEvent.focus(heading);
+  expect(screen.getAllByText(COPY.inspectDimensions(4000, 3000)).length).toBeGreaterThan(0);
+});
+
+it('after a Keep lands in the 100% view, opens the next photo still to keep, wrapping, and closes when none is left', () => {
+  const onKeepTile = vi.fn();
+  const onInspect = vi.fn();
+  const onClose = vi.fn();
+  const set = [tile('t-1', 1), { ...tile('t-2', 2), status: 'kept' as const }, tile('t-3', 3), { ...tile('t-4', 4), skipped: true }];
+  const at = (id: string, ordinal: number) => inspection(id, ordinal, false, { draftUrl: 'blob:after' });
+  const withTile = (tiles: readonly AskSetTileView[], id: string, patch: Partial<AskSetTileView>) =>
+    tiles.map(item => item.id === id ? { ...item, ...patch } : item);
+  const mounted = render(<AskSetReviewSurface {...props(at('t-3', 3), onInspect, onClose, set, { onKeepTile })} />);
+  fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-set-inspection-keep="true"]')!);
+  expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('t-3');
+  mounted.rerender(<AskSetReviewSurface {...props(at('t-3', 3), onInspect, onClose, withTile(set, 't-3', { busyAction: 'keeping' }), { onKeepTile })} />);
+  expect(onInspect).not.toHaveBeenCalled();
+  // Kept #3: #4 is skipped and #2 already kept, so the step wraps to #1.
+  const keptThree = withTile(set, 't-3', { status: 'kept' });
+  mounted.rerender(<AskSetReviewSurface {...props(at('t-3', 3), onInspect, onClose, keptThree, { onKeepTile })} />);
+  expect(onInspect).toHaveBeenCalledExactlyOnceWith('t-1');
+  expect(onClose).not.toHaveBeenCalled();
+  expect(onKeepTile).toHaveBeenCalledTimes(1);
+
+  // Keeping #1, the last one left, closes the view.
+  mounted.rerender(<AskSetReviewSurface {...props(at('t-1', 1), onInspect, onClose, withTile(keptThree, 't-1', { busyAction: 'keeping' }), { onKeepTile })} />);
+  mounted.rerender(<AskSetReviewSurface {...props(at('t-1', 1), onInspect, onClose, withTile(keptThree, 't-1', { status: 'kept' }), { onKeepTile })} />);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onInspect).toHaveBeenCalledTimes(1);
+});
+
+it('stays on the photo with its note when a Keep in the 100% view fails, and never moves for a photo opened already kept', () => {
+  const onInspect = vi.fn();
+  const onClose = vi.fn();
+  const current = inspection('t-2', 2, false, { draftUrl: 'blob:after' });
+  const withTile = (patch: Partial<AskSetTileView>) => TILES.map(item => item.id === 't-2' ? { ...item, ...patch } : item);
+  const mounted = render(<AskSetReviewSurface {...props(current, onInspect, onClose, withTile({ busyAction: 'keeping' }))} />);
+  mounted.rerender(<AskSetReviewSurface {...props(current, onInspect, onClose, withTile({ note: COPY.noteSaveFailed }))} />);
+  expect(document.querySelector('[data-ask-set-inspection-note="true"]')?.textContent).toBe(COPY.noteSaveFailed);
+  expect(onInspect).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  cleanup();
+
+  render(<AskSetReviewSurface {...props(current, onInspect, onClose, withTile({ status: 'kept' }))} />);
+  expect(onInspect).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+});
