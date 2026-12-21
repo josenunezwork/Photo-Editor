@@ -74,3 +74,25 @@ describe('Healing source overlay', () => {
     expect(canvasSource).toContain("if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {");
   });
 });
+
+describe('Sampled healing Aligned / Fixed', () => {
+  const typesSource = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'interactionTypes.ts'), 'utf8');
+  const healEntry = source.slice(source.indexOf("if (mode === 'heal') {", source.indexOf('const beginClone')), source.indexOf('return cloneSessionMachine.begin('));
+
+  it('keeps one source offset per stroke instead of a picked point and press origin', () => {
+    const healSession = typesSource.slice(typesSource.indexOf('export interface HealSession'), typesSource.indexOf('export interface CloneSession'));
+    expect(healSession).toContain('sourceOffset: LocalPoint | null;');
+    expect(healSession).not.toMatch(/\n\s+origin: LocalPoint;/);
+    expect(boundedSpot).toContain('const sourcePoint = session.sourceOffset ? {');
+    expect(boundedSpot).toContain('x: docPoint.x + session.sourceOffset.x');
+    expect(boundedSpot).not.toContain('session.origin');
+  });
+
+  it("takes Clone's Aligned offset and moves it only after the first dab lands", () => {
+    expect(healEntry).toContain('cloneSampleOffset(source, docPoint, cloneAlignedOffsetRef.current, toolOptions.cloneAligned)');
+    const firstDab = healEntry.indexOf('if (!applyBoundedSpotHeal(docPoint))');
+    const write = healEntry.indexOf('cloneAlignedOffsetRef.current = sampled.nextAlignedOffset');
+    expect(firstDab).toBeGreaterThan(-1);
+    expect(write).toBeGreaterThan(firstDab);
+  });
+});

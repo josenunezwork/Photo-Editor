@@ -3874,9 +3874,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const diameter = healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true);
     const radius = diameter / 2;
     const sampleMerged = toolOptions.cloneSampleMerged;
-    const sourcePoint = session.source ? {
-      x: session.source.x + docPoint.x - session.origin.x,
-      y: session.source.y + docPoint.y - session.origin.y,
+    const sourcePoint = session.sourceOffset ? {
+      x: docPoint.x + session.sourceOffset.x,
+      y: docPoint.y + session.sourceOffset.y,
     } : null;
     if (!sourcePoint && !spotHealAutomaticSearchPlan(radius)) {
       queueHealRefusal(toolOptionsBarCopy.healCheckedSourceRefusal);
@@ -4076,13 +4076,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const target = getDrawableTarget();
         if (!current.document || !current.resourceBridge || !target) return false;
         const source = toolOptions.healAutomatic === false ? cloneSourcePoint(current.cloneSource, current.document.id) : null;
+        // Clone's Aligned offset in document pixels, which on a healable (untransformed) layer equal its own.
+        const sampled = source ? cloneSampleOffset(source, docPoint, cloneAlignedOffsetRef.current, toolOptions.cloneAligned) : null;
         const doc = current.document;
         healStrokeRef.current = {
           pointerId: event.pointerId, layerId: target.layer.id, document: doc, target, bridge: current.resourceBridge,
           cancel: cancelHealStroke,
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
           dabs: new HealStrokeDabs(applyBoundedSpotHeal, cancelHealStroke),
-          tiles: new HealStrokeTiles(), origin: docPoint, source,
+          tiles: new HealStrokeTiles(), sourceOffset: sampled?.offset ?? null,
           pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(target.layer, rect) ?? null),
           mergedPixels: toolOptions.cloneSampleMerged
             ? new HealStrokePixels(doc.width, doc.height, (rect) => compositorRef.current?.readCompositeRegionPixelsSrgb(doc, rect) ?? null)
@@ -4101,6 +4103,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             return false;
           }
         } catch (error) { cancelHealStroke(); throw error; }
+        if (sampled) cloneAlignedOffsetRef.current = sampled.nextAlignedOffset;
         return true;
       }
       return cloneSessionMachine.begin(
