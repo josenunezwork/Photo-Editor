@@ -108,7 +108,7 @@ function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
             setVisit(destination);
           }
         }}>
-        {unsaved ? <span aria-hidden="true" className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" data-save-unsaved-dot="true" /> : null}
+        {unsaved ? <span aria-hidden="true" className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" /> : null}
         <span aria-hidden="true">{meta.label}</span>
       </button>
     </Tooltip>
