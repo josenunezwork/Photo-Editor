@@ -62,7 +62,7 @@ export const VIEW_BAR_HEIGHT_REM = {
  * The CSS custom property the view bar publishes on the root element: its own
  * border-box width in px, measured, `0px` while it is not laid out. The bell
  * and the bottom-centre action bar read it to stand clear of the bar's LEFT
- * end, which moves with the zoom field's notice and the guide controls.
+ * end, which moves with the guide workflow's Cancel button while Guides loads.
  */
 export const VIEW_BAR_WIDTH_VARIABLE = '--canvas-view-bar-w';
 
