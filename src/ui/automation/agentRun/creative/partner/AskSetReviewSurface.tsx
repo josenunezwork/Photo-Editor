@@ -619,6 +619,10 @@ const SetTileCard = memo(function SetTileCard({
   const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne;
+  // Ready and kept tiles show After alone at full width; Before covers it only while pointed at or while the tile
+  // holds focus. Check Edges and Choose the Product stay side by side: the person clicks their Before picture.
+  const onePicture = (tile.status === 'ready' || tile.status === 'kept') && !needsEngine && !originalOnly
+    && reviewLabel !== COPY.needsCheckBadge && reviewLabel !== COPY.chooseProductBadge;
   const inspectButton = tile.status === 'ready' || tile.status === 'kept' ? (
     <button
       type="button"
@@ -647,7 +651,7 @@ const SetTileCard = memo(function SetTileCard({
       data-ask-set-tile-status={tile.status}
       data-ask-set-needs-check={reviewLabel ? 'true' : undefined}
       data-ask-set-subject-review={tile.subjectReview ?? undefined}
-      className={`flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-3 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
+      className={`group/tile flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-3 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {/* One in/out control per tile: the checkbox while included, the Include button once skipped; an undone tile has none. */}
@@ -702,6 +706,41 @@ const SetTileCard = memo(function SetTileCard({
         ) : null}
       </div>
 
+      {onePicture ? (
+        <div className="group/pic relative aspect-[4/3] overflow-hidden rounded bg-panel-raised">
+          {tile.afterUrl ? (
+            <img
+              key={tile.enginePreviewCandidateId}
+              src={tile.afterUrl}
+              alt=""
+              decoding="async"
+              onLoad={() => {
+                if (canReportEnginePreview && tile.enginePreviewCandidateId && tile.afterUrl) {
+                  onEnginePreviewPresented?.(tile.id, tile.afterUrl, tile.enginePreviewCandidateId);
+                }
+              }}
+              className="h-full w-full object-contain"
+            />
+          ) : null}
+          {tile.beforeUrl ? (
+            <div className="pointer-events-none absolute inset-0 bg-panel-raised opacity-0 transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/pic:opacity-100 group-focus-within/tile:opacity-100">
+              <img
+                ref={beforeImageRef}
+                src={tile.beforeUrl}
+                alt=""
+                decoding="async"
+                onLoad={() => setLoadedBeforeUrl(tile.beforeUrl)}
+                onError={() => setLoadedBeforeUrl(null)}
+                className="h-full w-full object-contain"
+              />
+              <span className="absolute bottom-1 left-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm">
+                {COPY.beforeTag}
+              </span>
+            </div>
+          ) : null}
+          {inspectButton}
+        </div>
+      ) : (
       <div className={needsEngine || originalOnly ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
         <div className={`relative ${originalOnly ? 'aspect-[8/3]' : 'aspect-[4/3]'} overflow-hidden rounded bg-panel-raised`}>
           {tile.beforeUrl ? (
@@ -761,6 +800,7 @@ const SetTileCard = memo(function SetTileCard({
           {inspectButton}
         </div> : null}
       </div>
+      )}
 
       {displayNote ? <p
         data-ask-set-note={tile.ordinal}

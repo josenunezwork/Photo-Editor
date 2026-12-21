@@ -262,7 +262,9 @@ describe('AskSetReviewSurface', () => {
     const keepButtons = [...container.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep], [data-ask-set-keep-all]')];
     expect(keepButtons).toHaveLength(2);
     expect(keepButtons.every(button => button.disabled)).toBe(true);
-    expect(screen.getAllByText(ASK_SET_REVIEW_COPY.afterTag)).toHaveLength(1);
+    // Only the ready photo gets the After picture (with Before over it on hover); waiting photos show their original.
+    expect(container.querySelectorAll('.group\\/pic')).toHaveLength(1);
+    expect(screen.queryByText(ASK_SET_REVIEW_COPY.afterTag)).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_SET_COMPARE_COPY.compare })).toBeNull();
     expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions })).toBeNull();
@@ -1101,4 +1103,21 @@ describe('Close Review and Escape guard for live image engine work', () => {
     }))} onClose={onClose} />);
     expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions })).toBeNull();
   });
+});
+
+it('shows a ready tile as one After picture with Before over it only on hover or focus; Check Edges stays side by side', () => {
+  render(<AskSetReviewSurface {...surfaceProps(makeView())} />);
+  const ready = document.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
+  expect(within(ready).queryByText(ASK_SET_REVIEW_COPY.afterTag)).toBeNull();
+  const beforeChip = within(ready).getByText(ASK_SET_REVIEW_COPY.beforeTag);
+  const beforeLayer = beforeChip.parentElement!;
+  expect(beforeLayer.className).toContain('opacity-0');
+  expect(beforeLayer.className).toContain('group-hover/pic:opacity-100');
+  expect(beforeLayer.className).toContain('group-focus-within/tile:opacity-100');
+  expect(beforeLayer.parentElement!.className).toContain('aspect-[4/3]');
+  // The After picture stays mounted under the Before layer, so its onLoad still reports.
+  expect(beforeLayer.parentElement!.querySelector('img[src="blob:after"]')).not.toBeNull();
+  const check = document.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
+  expect(within(check).getByText(ASK_SET_REVIEW_COPY.afterTag)).toBeTruthy();
+  expect(within(check).getByText(ASK_SET_REVIEW_COPY.beforeTag).parentElement!.className).not.toContain('opacity-0');
 });
