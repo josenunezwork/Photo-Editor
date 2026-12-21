@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RecentFileEntry } from '@/lib/recent/recent';
 import { TooltipProvider } from '@/ui/primitives';
+import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { RecentFilesDialog } from './RecentFilesDialog';
 
@@ -127,6 +129,9 @@ describe('RecentFilesDialog dialogParts redesign', () => {
     const clearBtn = screen.getByRole('button', { name: 'Clear Recent' });
     expect(clearBtn.className).toContain('text-ai-error-raised');
     expect(clearBtn.className).not.toContain('bg-input');
+    // The shared left-hand danger ghost: red words, red wash on hover, never an underline.
+    expect(clearBtn.className).toBe(`${BUTTON_DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`);
+    expect(clearBtn.className).not.toContain('underline');
   });
 
   it('renders DialogEmptyState without a dashed bg-input box when there are no recents', () => {
