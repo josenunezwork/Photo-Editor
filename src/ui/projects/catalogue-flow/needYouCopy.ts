@@ -49,6 +49,8 @@ export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouRea
 export const NEED_YOU_COPY = {
   heading: (count: number) => count === 1 ? '1 needs you' : `${count} need you`,
   fixWithAsk: 'Fix with Ask',
+  /** A reason with several photos: the button opens only the first of them (the tooltip says how many). */
+  fixFirstWithAsk: 'Fix First with Ask',
   fixWithAskTitle: (count: number) => `Opens the first of ${count} in Ask`,
   originals: (count: number) => `Use Originals (${count})`,
   leaveOut: (count: number) => `Leave Out (${count})`,

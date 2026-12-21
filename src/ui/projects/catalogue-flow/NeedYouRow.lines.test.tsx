@@ -246,7 +246,7 @@ describe('NeedYouRow lines', () => {
     expect(screen.getAllByTestId('extra-below')).toHaveLength(1);
     // Another surface's buttons come before the reason's own, so a choice that settles the reason sits first.
     expect(within(lineOf('would-enlarge')).getAllByRole('button').map(button => button.textContent).slice(0, 4))
-      .toEqual(['Extra', 'Fix with Ask', 'Use Originals (3)', 'Leave Out (3)']);
+      .toEqual(['Extra', 'Fix First with Ask', 'Use Originals (3)', 'Leave Out (3)']);
   });
 
   it('refuses every decision on every line while one is applying, with the busy title, and leaves the chevrons live', () => {
@@ -276,7 +276,7 @@ describe('NeedYouRow lines', () => {
     mount({ held: EIGHT, setAside: [photo('aside-0')], onPutBack: vi.fn(), renderThumb: ref => <i data-testid={`thumb-${ref.id}`} /> });
     // The page's "go to what needs you": the first `[data-need-you-action]` inside the row.
     const first = document.querySelector<HTMLElement>('[data-need-you-row] [data-need-you-action]')!;
-    expect(first.textContent).toBe('Fix with Ask');
+    expect(first.textContent).toBe('Fix First with Ask');
     expect(lineOf('tone-check').contains(first)).toBe(true);
     expect(first.tabIndex).toBe(0);
     first.focus();

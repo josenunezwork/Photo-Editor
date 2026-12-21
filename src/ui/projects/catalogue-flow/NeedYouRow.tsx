@@ -316,7 +316,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   // Another surface's buttons for this reason come first: they settle the reason outright, Fix with Ask opens work.
   const reasonActions = (group: NeedYouGroup<T>, extra: ReactNode) => <>
     {extra}
-    <Act kind="fix-with-ask" label={COPY.fixWithAsk} className={ASK} busy={applying}
+    <Act kind="fix-with-ask" label={group.refs.length > 1 ? COPY.fixFirstWithAsk : COPY.fixWithAsk} className={ASK} busy={applying}
       title={group.refs.length > 1 ? COPY.fixWithAskTitle(group.refs.length) : undefined}
       onClick={() => onFixWithAsk(group.refs[0]!, group.reason)}>
       <AskMark size={14} tone="current" className="text-ask" />

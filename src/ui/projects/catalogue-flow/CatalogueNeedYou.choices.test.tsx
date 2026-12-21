@@ -84,7 +84,7 @@ const stored = () => {
 it('gives "Too small" Keep Own Size and Smaller Result before Fix with Ask, each with its own count, and no other reason', async () => {
   mount();
   await waitFor(async () => expect(buttons(await group('would-enlarge'))).toEqual(
-    ['Keep Own Size (1)', 'Smaller Result (2)', 'Fix with Ask', 'Use Originals (2)', 'Leave Out (2)']));
+    ['Keep Own Size (1)', 'Smaller Result (2)', 'Fix First with Ask', 'Use Originals (2)', 'Leave Out (2)']));
   expect(buttons(await group('overlay-text'))).toEqual(['Fix with Ask', 'Use Originals (1)', 'Leave Out (1)']);
 });
 
