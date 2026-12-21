@@ -224,7 +224,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
       : action.kind === 'open-page'
         ? <a className={`${ASK_PRIMARY_CLASS} w-fit`} href={action.href} data-engine-host-mismatch="true">{action.label}</a>
         : action.kind === 'done' && !onDone ? null
-          : <button type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} data-engine-door-action={action.kind}
+          : <button type="button" className={`${view.on && action.kind === 'done' ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} w-fit`} data-engine-door-action={action.kind}
             aria-disabled={action.busy || (action.kind === 'reconnect' && reconnect?.disabled) || undefined}
             onClick={event => run(action, event)}>{action.busy ? <BusyMark size={14} /> : null}{confirming ? DESKTOP_ENGINE_COPY.restartConfirm : action.label}</button>;
   const setupLines = desktopEngine && !view.on ? desktopSetupLines(desktopEngine) : null;
@@ -258,11 +258,11 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
       {pairingAddress ? <GeneralImageWorkerCaps pairingAddress={pairingAddress} /> : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {accounts ? <button type="button" className={quiet} onClick={() => setAccountsOpen(true)}>{COPY.accounts}</button> : null}
-        <button type="button" className={quiet} onClick={() => void generalImageConnection.disconnect()}>{COPY.disconnect}</button>
+        <button type="button" className={`${quiet} ml-auto`} onClick={() => void generalImageConnection.disconnect()}>{COPY.disconnect}</button>
       </div>
     </div> : setupLines && accounts && action.kind !== 'open-accounts'
       ? <button type="button" className={quiet} onClick={() => setAccountsOpen(true)}>{DESKTOP_ENGINE_COPY.setUpAccounts}</button> : null}
-    <p className="border-t border-border pt-2" data-engine-door-device="true">{COPY.withoutEngine}</p>
+    {!view.on ? <p className="border-t border-border pt-2" data-engine-door-device="true">{COPY.withoutEngine}</p> : null}
     {accountsOpen ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
       if (next) return;
       setAccountsOpen(false);

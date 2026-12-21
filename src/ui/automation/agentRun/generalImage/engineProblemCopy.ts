@@ -83,7 +83,7 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
         : `${name ?? 'The model service'} didn’t accept the engine’s key. Check the key, then restart the engine.`;
     case 'sandbox-down':
       return desktop
-        ? `The engine’s sandbox isn’t running. In ${ACCOUNTS}, choose Start helper, then send again.`
+        ? `The cut-out helper isn’t running. In ${ACCOUNTS}, choose Start helper, then send again.`
         : 'The engine’s sandbox isn’t running. Start Docker, then send again.';
     case 'offline':
       return `The engine couldn’t reach ${name ?? 'the model service'}. Check this computer’s internet connection, then try again.`;

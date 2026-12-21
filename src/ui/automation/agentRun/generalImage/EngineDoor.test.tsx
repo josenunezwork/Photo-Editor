@@ -4,10 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import type { EngineConnection } from './generalImageConnection';
-import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY, ENGINE_SPENDING_COPY } from './generalImageConnectionCopy';
 import { ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
 import { engineDoorDisplayedCommand } from './engineDoorView';
 import { ENGINE_DOOR_CONNECTED_CLOSE_MS, EngineDoorBody, closeEngineDoor, openEngineDoor } from './EngineDoor';
+import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
+import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
 type Connection = { phase: EngineConnection['phase']; worker: EngineConnection['worker']; needsReconnect?: boolean };
 const bus = vi.hoisted(() => ({ listeners: new Set<() => void>(), current: { phase: 'absent', worker: null } as Connection }));
@@ -68,7 +70,7 @@ describe('EngineDoorBody', () => {
     expect(generalImageConnection.connect).toHaveBeenCalledOnce();
   });
 
-  it('on: the details, the quiet links and the on-device line under a rule', async () => {
+  it('on: the details and the quiet links, with Disconnect at the right edge and no off-state advice', async () => {
     const { generalImageConnection } = await import('./generalImageConnection');
     bus.current = connected();
     render(<EngineDoorBody />, { wrapper: TooltipProvider });
@@ -76,7 +78,9 @@ describe('EngineDoorBody', () => {
     expect(screen.getByRole('button', { name: COPY.disconnect })).toBeTruthy();
     // No Done button without a place to close to, so an inline door has no button at all when the engine is on.
     expect(document.querySelector('[data-engine-door-action]')).toBeNull();
-    expect(screen.getByText(COPY.withoutEngine)).toBeTruthy();
+    // What Ask does without the engine is off-state advice; a working engine's door does not say it.
+    expect(screen.queryByText(COPY.withoutEngine)).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.disconnect }).className.split(' ')).toContain('ml-auto');
     fireEvent.click(screen.getByRole('button', { name: COPY.disconnect }));
     expect(generalImageConnection.disconnect).toHaveBeenCalledOnce();
   });
@@ -149,5 +153,24 @@ describe('the door\'s words', () => {
     const sentences = [...Object.values(COPY.sentence), COPY.waiting, COPY.withoutEngine];
     for (const sentence of sentences) expect(sentence, sentence).not.toMatch(/(^|[^e] )[Tt]he engine\b|^Without the engine\b/u);
     for (const sentence of sentences.filter(line => /engine/iu.test(line))) expect(sentence.toLowerCase(), sentence).toContain('image engine');
+  });
+});
+
+describe('engine door on state: one quiet set of controls', () => {
+  it('draws Done as a quiet control, not the filled one, while the engine is on', async () => {
+    bus.current = connected();
+    render(<EngineDoorBody onDone={vi.fn()} />, { wrapper: TooltipProvider });
+    const done = document.querySelector('[data-engine-door-action="done"]')!;
+    expect(done.className).toBe(`${ASK_CONTROL_CLASS} w-fit`);
+  });
+
+  it('opens the spending limits from a quiet link, not a boxed panel', () => {
+    const { container } = render(<GeneralImageWorkerCaps pairingAddress="http://127.0.0.1:1" />);
+    const details = container.querySelector('details')!;
+    for (const token of ['rounded', 'bg-panel', 'p-3']) expect(details.className.split(' ')).not.toContain(token);
+    const summary = details.querySelector('summary')!;
+    expect(summary.textContent).toBe('Spending limits…');
+    expect(summary.textContent).toBe(ENGINE_SPENDING_COPY.limitsLink);
+    expect(summary.className.split(' ')).toEqual(expect.arrayContaining(['text-[12px]', 'text-secondary', 'hover:underline']));
   });
 });

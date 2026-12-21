@@ -23,8 +23,8 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     full: 'Engine full',
     lost: 'Engine connection lost',
     working: 'Engine working',
-    onImagesOn: 'Engine on · images on',
-    onImagesOff: 'Engine on · images off',
+    onImagesOn: 'Engine on · image service ready',
+    onImagesOff: 'Engine on · no image service',
     replay: 'Stand-in engine · replay',
   }),
   sentence: Object.freeze({
@@ -37,7 +37,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     restartDesktop: 'Restart the image engine to connect it to this window again.',
     restartApp: 'The image engine isn’t running. Restart GIMPshop to start it.',
     signIn: 'The image engine is running and needs a model sign-in.',
-    sandbox: 'The image engine is running, but its sandbox isn’t ready.',
+    sandbox: 'The image engine is running, but its cut-out helper isn’t ready.',
     lost: 'The connection to the image engine was interrupted.',
     full: 'The image engine has too many open connections. Restart it to carry on.',
     working: 'Ask is using the image engine.',
@@ -75,7 +75,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   disconnect: 'Disconnect',
   /** The engine address field, kept only inside a fix state of the door. */
   address: 'Engine Address',
-  /** Always below a rule, whatever the state: what Ask does without the engine. */
+  /** Below a rule while the engine is not on: what Ask does without the engine. */
   withoutEngine: 'Without the image engine, Ask still edits on this device: colour, light, crop, white or blurred backgrounds.',
   close: 'Close',
 });

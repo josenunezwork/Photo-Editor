@@ -61,7 +61,7 @@ it('Try Again after a marked-area request names the same most-it-can-cost as the
   const task = makeController();
   render(<GeneralImageTaskPanel initialGoal="Remove the badge" confirmFromAsk onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task.controller, status: worker }))}
     readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => capture)} />);
-  await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.15 · $0.50 left'));
+  await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.15'));
   const send = screen.getByRole('button', { name: SEND_COPY.sendWithPhoto }) as HTMLButtonElement;
   await waitFor(() => expect(send.disabled).toBe(false));
   fireEvent.click(send);
