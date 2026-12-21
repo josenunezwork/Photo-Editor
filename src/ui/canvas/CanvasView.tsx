@@ -4890,9 +4890,11 @@ export function CanvasView() {
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
     const cloneLayer = activeTool === 'clone' ? activeRasterLayer(document) : null;
     const cloningMask = Boolean(cloneLayer?.hasMask && activeEditTarget?.layerId === cloneLayer.id && activeEditTarget.kind === 'mask');
-    const sourcePoint = activeTool === 'clone' && pickedSource
+    // Automatic healing finds its own source, so the picked Clone source is not drawn.
+    const sourcePoint = (activeTool === 'heal' && toolOptions.healAutomatic !== false)
+      || (activeTool === 'clone' && pickedSource
       && (!document || !clonePaintLayerIsEligible(cloneLayer, cloningMask)
-        || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged))
+        || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged)))
       ? null : pickedSource;
     const tracksCursor = overlayUsesLiveCursor(activeTool, interaction?.type ?? null);
 

@@ -59,3 +59,18 @@ describe('bounded Spot Heal wiring', () => {
     expect(toolOptionsBarCopy.healCheckedSourceRefusal).toContain(toolOptionsBarCopy.cloneSourceArm);
   });
 });
+
+describe('Healing source overlay', () => {
+  const overlaySource = canvasSource.slice(
+    canvasSource.indexOf('const pickedSource = cloneSourcePoint('),
+    canvasSource.indexOf('const tracksCursor = overlayUsesLiveCursor('),
+  );
+
+  it('draws no Clone source marker, badge, connector or swatch in Automatic healing', () => {
+    // `sourcePoint` gates the marker block, its swatch and the repaint signature
+    // together; null sends the draw to the branch that resets the swatch cache.
+    expect(overlaySource).toContain("(activeTool === 'heal' && toolOptions.healAutomatic !== false)");
+    expect(overlaySource).toMatch(/healAutomatic !== false\)\n\s+\|\| \(activeTool === 'clone'/);
+    expect(canvasSource).toContain("if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {");
+  });
+});
