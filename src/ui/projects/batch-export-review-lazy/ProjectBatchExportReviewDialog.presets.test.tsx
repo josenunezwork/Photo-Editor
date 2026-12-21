@@ -54,7 +54,8 @@ it('saves, chooses, marks changed, updates and deletes a preset by keyboard-reac
   await saveAs(user, 'Site');
   expect(readBatchExportPresets()).toHaveLength(1);
   expect(presetShown()).toBe('Site');
-  expect(screen.getByRole('button', { name: COPY.presets.updateLabel('Site') }).getAttribute('aria-disabled')).toBe('true');
+  // Nothing has changed, so there is no Update to press.
+  expect(screen.queryByRole('button', { name: COPY.presets.updateLabel('Site') })).toBeNull();
 
   // Edit the draft: the preset shows (changed) and Update turns on.
   const quality = screen.getAllByRole('slider')[0] ?? null;
@@ -62,7 +63,6 @@ it('saves, chooses, marks changed, updates and deletes a preset by keyboard-reac
   await user.click(screen.getByRole('checkbox', { name: /list/i }).closest('label') ? screen.getByRole('checkbox', { name: /list/i }) : document.body);
   expect(presetShown()).toBe(COPY.presets.changed('Site'));
   const update = screen.getByRole('button', { name: COPY.presets.updateLabel('Site') });
-  expect(update.getAttribute('aria-disabled')).toBeNull();
   await user.click(update);
   expect(readBatchExportPresets()[0]!.settings.includeExportListCsv).toBe(true);
   expect(presetShown()).toBe('Site');
@@ -100,18 +100,37 @@ it('after confirming, deletes the stored preset, says so and moves focus to the 
   expect(presetShown()).toBe(COPY.presets.none);
 });
 
-it('an unchanged preset\'s Update is aria-disabled with a reason and saves nothing', async () => {
+it('shows Update only for a changed preset, and writes only when it is clicked', async () => {
   const user = userEvent.setup();
   renderDialog();
   await saveAs(user, 'Site');
-  const update = screen.getByRole('button', { name: COPY.presets.updateLabel('Site') });
-  expect(update.getAttribute('aria-disabled')).toBe('true');
-  expect(update.hasAttribute('disabled')).toBe(false);
-  const reasonId = update.getAttribute('aria-describedby');
-  expect(reasonId && document.getElementById(reasonId)?.textContent).toBe(COPY.presets.updateUnchanged);
+  const update = () => screen.queryByRole('button', { name: COPY.presets.updateLabel('Site') });
+  expect(update()).toBeNull();
   const before = JSON.stringify(readBatchExportPresets());
-  await user.click(update);
+  await user.click(screen.getByRole('checkbox', { name: /list/i }));
+  expect(update()).not.toBeNull();
   expect(JSON.stringify(readBatchExportPresets())).toBe(before);
+  await user.click(update()!);
+  expect(JSON.stringify(readBatchExportPresets())).not.toBe(before);
+  expect(update()).toBeNull();
+});
+
+it('names the delete button Delete, keeps its full accessible name, and still asks first', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  await saveAs(user, 'Site');
+  const del = screen.getByRole('button', { name: COPY.presets.deleteLabel('Site') });
+  expect(del.textContent).toBe('Delete');
+  await user.click(del);
+  expect(readBatchExportPresets()).toHaveLength(1);
+  expect(screen.getByText(COPY.presets.deleteConfirmBody('Site'))).toBeTruthy();
+});
+
+it('puts the preset row after the Photos group', () => {
+  renderDialog();
+  const photosGroup = document.querySelector('[role="group"][aria-labelledby$="-group-photos"]')!;
+  const row = document.querySelector('[data-batch-export-presets="true"]')!;
+  expect(photosGroup.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('no visible text in the preset row says Remove', async () => {
@@ -183,4 +202,21 @@ it('lists a stored preset whose id looks like a placeholder as an ordinary prese
   renderDialog();
   await choosePreset(user, 'Legacy');
   expect(presetShown()).toBe('Legacy');
+});
+
+it('draws Export with Several Presets… as a quiet link on the preset row, right of Save as Preset…', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  await saveAs(user, 'Site');
+  await saveAs(user, 'Shop');
+  const link = screen.getByRole('button', { name: COPY.presets.several.open });
+  const row = document.querySelector('[data-batch-export-presets="true"]')!;
+  expect(row.contains(link)).toBe(true);
+  expect(link.className).toContain('text-[12px]');
+  expect(link.className).toContain('underline');
+  const save = screen.getByRole('button', { name: COPY.presets.save });
+  expect(save.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await user.click(link);
+  expect(screen.getByRole('button', { name: COPY.presets.several.close }).getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('group', { name: COPY.presets.several.legend })).toBeTruthy();
 });
