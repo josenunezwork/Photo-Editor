@@ -136,7 +136,7 @@ closing your last document does:
 
 While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** starts with the hub's own **New Project…** and **Import Folder…**, then offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Copies…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**. Every
 other command stays registered — the command palette still finds and describes them — but it holds
-them disabled with the reason "Return to the editor to use this command", and the global keymap
+them disabled with the reason "Return to the editor first" (said once above the results: "Dimmed commands work in the editor."), and the global keymap
 yields too: only **Cmd+K**, **Cmd+/**, **Cmd+,**, **Cmd+N**, **Cmd+O**, **Cmd+S** (when a project photo is open), **Cmd+Shift+P**, and **?** / **F1** still fire from the hub.
 
 ## Essentials and Pro workspaces

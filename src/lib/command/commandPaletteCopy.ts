@@ -1,8 +1,26 @@
 import { currentPlatformLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
+import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
+
 import type { PaletteCommand } from './commandPaletteCore';
 
 export const COMMAND_PALETTE_SHORTCUT_MATCH_COPY = 'Shortcut match';
+
+/**
+ * On the hub every unavailable row gives one of these two reasons. The palette
+ * says it once, on a line under the search field, instead of a chip per row; the
+ * row keeps the reason in its tooltip, its accessible name and the footer.
+ */
+export const COMMAND_PALETTE_SHARED_REASON_LINES: Readonly<Record<string, string>> = {
+  [menuCommandsCopy.openOrCreateDocument]: 'Dimmed commands need an open document.',
+  [menuCommandsCopy.returnToEditor]: 'Dimmed commands work in the editor.',
+};
+
+export function commandPaletteSharedReasonLine(reason: string | null): string | null {
+  return reason !== null && Object.hasOwn(COMMAND_PALETTE_SHARED_REASON_LINES, reason)
+    ? COMMAND_PALETTE_SHARED_REASON_LINES[reason] ?? null
+    : null;
+}
 
 export const COMMAND_PALETTE_CONTINUITY_COPY = {
   resume: 'Resume',

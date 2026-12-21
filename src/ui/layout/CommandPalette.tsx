@@ -11,6 +11,7 @@ import {
   COMMAND_PALETTE_CONTINUITY_COPY,
   COMMAND_PALETTE_EFFECT_COPY,
   commandPaletteFavoriteCommandAriaLabel,
+  commandPaletteSharedReasonLine,
 } from '@/lib/command/commandPaletteCopy';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription, commandSearchPlaceholder } from '@/lib/shell/askEntryCopy';
@@ -292,6 +293,9 @@ export function CommandPalette({
   // The listbox popup is only in the DOM when we are not showing the empty
   // state; aria-expanded / aria-controls must reflect that to stay valid.
   const listRendered = !showContextualHome && !(displayMatches.length === 0 && emptyState);
+  const sharedReasonLine = listRendered
+    ? scopedMatches.reduce<string | null>((line, match) => line ?? commandPaletteSharedReasonLine(commandPaletteDisabledReasonLabel(match.command)), null)
+    : null;
   const selectionMissing = reconciledNavigation.navigation.missing;
   const missingSelectionNotice = missingGroup
     ? COMMAND_PALETTE_CONTINUITY_COPY.selectionMissingGroup
@@ -633,6 +637,12 @@ export function CommandPalette({
               </DialogPrimitive.Close>
             </Tooltip>
           </div>
+
+          {sharedReasonLine ? (
+            <p className="flex h-7 items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary" data-command-palette-shared-reason="true">
+              <span className="min-w-0 flex-1 truncate">{sharedReasonLine}</span>
+            </p>
+          ) : null}
 
           {askDraftFailure ? <p role="status" className="border-b border-hairline px-3 py-2 text-[12px] leading-5 text-primary">{askDraftFailure}</p> : null}
 
@@ -1049,11 +1059,11 @@ export function CommandPalette({
                             Alias: {match.matchHint.label}
                           </span>
                         ) : null}
-                        {disabledReasonLabel ? (
+                        {disabledReasonLabel ? (commandPaletteSharedReasonLine(disabledReasonLabel) !== null ? null : (
                           <span className="max-w-[200px] truncate rounded-full bg-control-fill px-2 py-0.5 text-[11px] leading-none text-secondary">
                             {disabledReasonLabel}
                           </span>
-                        ) : commandPaletteRowAppliesAtOnce(command) ? (
+                        )) : commandPaletteRowAppliesAtOnce(command) ? (
                           <span
                             className="whitespace-nowrap text-[11px] leading-none text-muted"
                             data-command-palette-row-effect="applies"

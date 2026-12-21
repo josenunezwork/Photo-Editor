@@ -81,8 +81,8 @@ Marketplace-Ready Images…**. Every other command stays registered, so
 hub typing and navigation stay predictable — only the hub-safe global keys still fire:
 **Cmd/Ctrl+K**, **Cmd/Ctrl+/**, **Cmd/Ctrl+,**, **Cmd/Ctrl+N**, **Cmd/Ctrl+O**, **Cmd/Ctrl+S**
 (when an open document can be saved), **Shift+Cmd/Ctrl+P**, and **?** / **F1**. An editor command
-that would target a hidden document is disabled with the reason *"Return to the editor to use this
-command."*
+that would target a hidden document is disabled with the reason *"Return to the editor first"*; the palette says it once, above the
+results: *Dimmed commands work in the editor.*
 
 ## The hub layout
 

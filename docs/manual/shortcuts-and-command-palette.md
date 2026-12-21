@@ -642,8 +642,10 @@ mask) while keeping row navigation and opacity keys local.
 zen mode, swap colors, pick a tool, or set a layer's opacity behind the hub. Only a small allowlist
 stays live: **Cmd/Ctrl+K**, **Cmd/Ctrl+/**, **Cmd/Ctrl+,**, **Cmd/Ctrl+N** (without Shift),
 **Cmd/Ctrl+O**, **Cmd/Ctrl+S** (when a project photo is open), **Cmd/Ctrl+Shift+P**, and **?** /
-**F1**. Every other editor command remains listed in the palette so it stays discoverable, but shows
-the reason *Return to the editor to use this command*.
+**F1**. Every other editor command remains listed in the palette so it stays discoverable, but dimmed, with
+one line above the results: *Dimmed commands work in the editor.* The row's tooltip and the footer give
+its reason, *Return to the editor first*. With no document open the line reads *Dimmed commands need an
+open document.* and the reason *Open or create a document first*.
 
 **Automation or Ask has focus.** The Automation and Creative Studio workspaces are fenced off
 completely so keys there cannot mutate the editor behind them. While **Ask** is open, editable
@@ -705,7 +707,7 @@ Read the badge on the row. The reasons are specific sentences — *Open or creat
 footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.
 
-**Every editor command in the palette says "Return to the editor to use this command".**
+**The palette says "Dimmed commands work in the editor."**
 The Project Hub is open. Return to the editor with **Cmd/Ctrl+Shift+P**, or pick one of the hub-safe
 commands (New Project, Import Folder, New, Open, Open Recent, Review Recovery Copies, Open Folder in Tabs, Prepare Image Sizes, Make Marketplace-Ready Images, Preferences, Appearance, and Help).
 

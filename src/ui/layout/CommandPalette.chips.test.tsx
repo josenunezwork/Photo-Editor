@@ -8,6 +8,7 @@ import {
 } from '@/lib/command/commandPalette';
 import { commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
+import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { type ExperienceMode } from '@/lib/shell/experienceMode';
 import { FAVORITE_COMMANDS_STORAGE_KEY } from '@/lib/shell/favoriteCommands';
@@ -287,12 +288,42 @@ describe('CommandPalette row meta', () => {
   });
 
   it('gives the unavailable reason room for about 200 px and the menu location 120 px', () => {
-    const dead: PaletteCommand = { disabledReason: 'Open or create a document first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
+    const dead: PaletteCommand = { disabledReason: 'Select a layer first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
     renderPalette([dead]);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
     const row = screen.getByRole('option');
-    expect(within(row).getByText('Open or create a document first').className).toContain('max-w-[200px]');
+    expect(within(row).getByText('Select a layer first').className).toContain('max-w-[200px]');
     expect(within(row).getByText('File').className).toContain('max-w-[120px]');
+  });
+
+  it.each([
+    [menuCommandsCopy.openOrCreateDocument, 'Dimmed commands need an open document.'],
+    [menuCommandsCopy.returnToEditor, 'Dimmed commands work in the editor.'],
+  ])('says the hub reason %s once, on a 28 px line under the search field, not on each row', (reason, line) => {
+    const deadA: PaletteCommand = { disabledReason: reason, enabled: false, group: 'File', id: 'file.dead-a', run: vi.fn(), title: 'Dead Command A' };
+    const deadB: PaletteCommand = { disabledReason: reason, enabled: false, group: 'Layer', id: 'layer.dead-b', run: vi.fn(), title: 'Dead Command B' };
+    const other: PaletteCommand = { disabledReason: 'Select a layer first', enabled: false, group: 'Layer', id: 'layer.dead-c', run: vi.fn(), title: 'Dead Command C' };
+    renderPalette([deadA, deadB, other]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
+
+    const shared = document.querySelectorAll('[data-command-palette-shared-reason="true"]');
+    expect(shared).toHaveLength(1);
+    expect(shared[0]!.textContent).toBe(line);
+    expect(shared[0]!.className).toContain('h-7');
+    const [rowA, rowB, rowC] = screen.getAllByRole('option');
+    expect(rowA!.textContent).not.toContain(reason);
+    expect(rowB!.textContent).not.toContain(reason);
+    // The row keeps the reason in its tooltip and accessible name; other reasons keep their chip.
+    expect(rowA!.getAttribute('title')).toBe(reason);
+    expect(rowA!.getAttribute('aria-label')).toContain('unavailable: ' + reason);
+    expect(within(rowC!).getByText('Select a layer first').className).toContain('max-w-[200px]');
+  });
+
+  it('draws no shared reason line when no row gives a hub reason', () => {
+    const dead: PaletteCommand = { disabledReason: 'Select a layer first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
+    renderPalette([dead]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
+    expect(document.querySelector('[data-command-palette-shared-reason="true"]')).toBeNull();
   });
 });
 
