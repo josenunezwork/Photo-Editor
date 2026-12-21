@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7f6597350f879bd61f570252b3570cdc35e498cf",
-  "editorRevision": "7f6597350f879bd61f570252b3570cdc35e498cf",
+  "qualifiedBase": "71fae06c38c97bb4296d20974152002dc0e5c075",
+  "editorRevision": "71fae06c38c97bb4296d20974152002dc0e5c075",
   "files": [
     {
       "path": "index.html",
@@ -12836,8 +12836,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOnDevice.ts",
-      "sha256": "67e18b4b38ae01dec89294361e23946332fc3786335d795426ffaf00cc4e727f",
-      "bytes": 9510
+      "sha256": "201a49898ba42aa51c37aa057d0b482d39ad4be0d1a400f23a4c00f32c0c3bb2",
+      "bytes": 10500
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOpenPhotoCopy.ts",
@@ -13396,8 +13396,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "800a93a85e9ac36f45b5539dc418efcf7a6d1a63be9813c3fe8dd4f4f225aaab",
-      "bytes": 206947
+      "sha256": "bbd7993cba1ea914fbe67faac043120b3a6790777c33ac895b232068fb6d3db9",
+      "bytes": 207295
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
