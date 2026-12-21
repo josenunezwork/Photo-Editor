@@ -54,7 +54,7 @@ const SHADOW: AskJob = Object.freeze({ id: 'shadow', name: 'Add a shadow', text:
 const LOOKS: AskJob = Object.freeze({ id: ASK_JOB_LOOKS_ID, name: 'Styles', text: '', route: 'looks' as const,
   synonyms: ['look', 'looks', 'mood', 'moods', 'filter', 'filters', 'style', 'styles', 'presets'] });
 
-/** The six rows of an empty box on a fresh photo, in order. Looks is always last. */
+/** The six rows of an empty box on a fresh photo, in order. Styles is always last. */
 export const ASK_JOBS_DEFAULT: readonly AskJob[] = Object.freeze([CLEAN_UP, WHITE_BACKGROUND, REMOVE, BLUR_BACKGROUND, SHADOW, LOOKS]);
 
 /** Jobs found by typing, offered on a marked area, or filling a place a recent job left empty. */

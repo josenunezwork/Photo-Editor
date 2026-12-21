@@ -89,6 +89,7 @@ it('writes "version N" in lower case inside a sentence, and Rename\'s confirm sa
   expect(COPY.stepTurnedOffNotice('Shadow', 'White', 3)).toBe('Turned off “Shadow” in “White” (version 3).');
   expect(COPY.stepTurnedOnNotice('Shadow', 'White', 3)).toBe('Turned on “Shadow” in “White” (version 3).');
   expect(COPY.stepRemovedNotice('Shadow', 'White', 3)).toBe('Removed “Shadow” from “White” (version 3).');
+  expect(COPY.stepAddedInVersion(3)).toBe('Added in version 3');
   expect(COPY.version(3)).toBe('Version 3');
   expect(COPY.renameContinue).toBe('Check Samples and Rename');
 });

@@ -223,7 +223,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'unseen test photo')}`,
   stepProvenInProject: (samples: number) => `Checked on ${countNoun(samples, 'sample')} in this project`,
   stepUpdatedRelative: (relative: string) => `Changed ${relative.toLowerCase()}`,
-  stepAddedInVersion: (version: number) => `Added in Version ${version}`,
+  stepAddedInVersion: (version: number) => `Added in version ${version}`,
   lookUpdatedRelative: (relative: string) => `Updated ${relative.toLowerCase()}`,
   updatingStep: 'Updating step…',
   updateStepFailed: 'Couldn’t update this step right now.',
