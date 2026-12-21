@@ -201,3 +201,17 @@ describe('AskNextWords after Keep on a project photo (askKeptStep)', () => {
     expect(onExport).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('AskNextWords after Keep on a saved run photo with nothing to repeat', () => {
+  it('keeps the quiet Export and the edit chip, with the run sentence and the way back', () => {
+    const back = { label: 'Back to Project', onPress: vi.fn() };
+    render(<AskNextWords {...props({ moment: 'kept', onExport: vi.fn(), exportQuiet: true,
+      offers: { run: { sentence: 'All photos in this run are done.', repeat: null, back } } })} />);
+    const group = screen.getByRole('group', { name: ASK_NEXT_WORDS_COPY.group });
+    expect(group.querySelector('[data-ask-next-word]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto }).className).not.toContain('bg-ask-action');
+    expect(screen.getByText('All photos in this run are done.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Project' }));
+    expect(back.onPress).toHaveBeenCalledTimes(1);
+  });
+});

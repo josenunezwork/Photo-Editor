@@ -5,7 +5,7 @@ import { AskReturnArrow } from './AskProjectArrival';
 import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
 import { ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_CHIP_CLASS, ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
-import { askKeptStep, type AskKeptControl, type AskKeptOffers } from './askKeptStep';
+import { askKeptStep, type AskKeptControl, type AskKeptOffer, type AskKeptOffers } from './askKeptStep';
 import { askNextWords } from './askNextWordsChoice';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
 import type { AskSuggestionStack } from './askSuggestionFilter';
@@ -80,7 +80,9 @@ export function AskNextWords({
     ? Math.min(limit ?? ASK_KEPT_NEXT_EDIT_LIMIT, ASK_KEPT_NEXT_EDIT_LIMIT)
     : limit;
   // After Keep a project's handed offers lead: one filled control, at most one quiet one, one sentence (askKeptStep).
-  const project = kept && Boolean(offers.save || offers.run);
+  // A run with nothing to repeat keeps today's row (Export, Same on Other Photos, the edit chip), its sentence and way back.
+  const project = kept && Boolean(offers.save || offers.run?.repeat);
+  const runOnly = kept && !project ? offers.run ?? null : null;
   const step = project ? askKeptStep({ offers, exportOffered: Boolean(onExport), applyOffered: false, editOffered: false }) : null;
   const drawn = (kind: AskKeptControl['kind']) => step === null || step.primary?.kind === kind || step.secondary?.kind === kind;
   const showSameOnOtherPhotos = kept && Boolean(onSameOnOtherPhotos) && step === null;
@@ -95,7 +97,7 @@ export function AskNextWords({
       limit: editLimit,
     });
   const showExport = kept && Boolean(onExport) && drawn('export');
-  const hasKeptItems = chips.length > 0 || showSameOnOtherPhotos || showExport || step !== null;
+  const hasKeptItems = chips.length > 0 || showSameOnOtherPhotos || showExport || step !== null || runOnly !== null;
   const hasContent = moment !== 'draft' && hasKeptItems;
 
   const row = useRef<HTMLDivElement | null>(null);
@@ -132,6 +134,11 @@ export function AskNextWords({
       onClick={() => { if (!exportDisabled) onExport?.(); }}>
       {exportsPng ? ASK_NEXT_WORDS_COPY.exportPng : ASK_NEXT_WORDS_COPY.exportPhoto}
     </button> : null;
+  const backLine = (back: AskKeptOffer) => <div className="flex w-full">
+    <button type="button" className={`${ASK_QUIET_ACTION_CLASS} ml-auto gap-1`} data-ask-kept-back="true" onClick={back.onPress}>
+      <AskReturnArrow size={14} />{back.label}
+    </button>
+  </div>;
   if (step) {
     const back = offers.run?.back;
     return <div ref={row} data-ask-kept-step-row="true" className="grid min-w-0 gap-1 px-1">
@@ -140,14 +147,10 @@ export function AskNextWords({
         {step.primary?.kind === 'export' ? exportButton : offerButton(step.primary, true)}
         {step.secondary?.kind === 'export' ? exportButton : offerButton(step.secondary, false)}
       </div>
-      {back ? <div className="flex w-full">
-        <button type="button" className={`${ASK_QUIET_ACTION_CLASS} ml-auto gap-1`} data-ask-kept-back="true" onClick={back.onPress}>
-          <AskReturnArrow size={14} />{back.label}
-        </button>
-      </div> : null}
+      {back ? backLine(back) : null}
     </div>;
   }
-  return <div ref={row} role="group" aria-label={ASK_NEXT_WORDS_COPY.group} data-ask-next-words={moment} className="flex flex-wrap items-center gap-2 px-1">
+  const nextRow = <div ref={runOnly ? undefined : row} role="group" aria-label={ASK_NEXT_WORDS_COPY.group} data-ask-next-words={moment} className="flex flex-wrap items-center gap-2 px-1">
     {exportButton}
     {showSameOnOtherPhotos ? <button type="button" className={ASK_CHIP_CLASS}
       data-ask-next-action="same-on-other-photos" data-ask-apply-to-others="true"
@@ -162,5 +165,11 @@ export function AskNextWords({
       </span>
       {chip.label}
     </button>)}
+  </div>;
+  if (!runOnly) return nextRow;
+  return <div ref={row} data-ask-kept-step-row="true" className="grid min-w-0 gap-1">
+    <p data-ask-kept-step-note="true" className="px-1 text-[11px] leading-4 text-muted">{runOnly.sentence}</p>
+    {chips.length > 0 || showSameOnOtherPhotos || showExport ? nextRow : null}
+    <div className="px-1">{backLine(runOnly.back)}</div>
   </div>;
 }
