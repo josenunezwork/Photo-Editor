@@ -31,9 +31,9 @@ function withArticle(noun: string): string {
 
 export const ASK_COPY = Object.freeze({
   /** Chip title for engine starters while the image route is open: the engine may finish them without an image call. */
-  starterMayUsePaid: 'May use paid image generation',
+  starterMayUsePaid: 'May use paid images',
   /** Chip title for starters that always use the image service. */
-  starterUsesPaid: 'Uses paid image generation',
+  starterUsesPaid: 'Uses paid images',
   photoEditsOnly: 'I only edit photos. Try “brighter” or “white background”.',
   requestNotApplied: (reason: string) => `Not applied: ${reason} Your draft is unchanged.`,
   previousDraftStillReady: 'Couldn’t show that change. Your earlier draft is still on the photo.',
@@ -538,7 +538,7 @@ export const ASK_IMAGE_ROUTE_BLOCKED_COPY = Object.freeze({
   'consent-declined': 'Remove uses paid image generation, which your last request turned off. Type a request to allow it again.',
   'service-unavailable': 'This engine has no image service, so Remove is not offered.',
   'provider-error': 'The image service is refusing requests, so Remove is not offered.',
-  'no-headroom': 'The image allowance is too small for Remove. Raise it when you send a request.',
+  'no-headroom': 'The spending limit is too small for Remove. Raise it when you send a request.',
   'scope-refused': null,
   unknown: null,
 } as const);

@@ -128,3 +128,11 @@ describe('composer guidance and copy twins', () => {
     expect('areaStarters' in ASK_COPY).toBe(false);
   });
 });
+
+describe('two money nouns: paid images and spending limit', () => {
+  it('names the feature "paid images" and the cap "spending limit" on starter tips and the no-headroom note', () => {
+    expect(ASK_COPY.starterMayUsePaid).toBe('May use paid images');
+    expect(ASK_COPY.starterUsesPaid).toBe('Uses paid images');
+    expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['no-headroom']).toBe('The spending limit is too small for Remove. Raise it when you send a request.');
+  });
+});
