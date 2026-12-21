@@ -2,7 +2,7 @@
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { imageResizeWarning } from '@/lib/image/imageOpenCopy';
-import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import * as photoshopLoader from '@/lib/project/photoshopLoader';
@@ -20,6 +20,7 @@ import { ALL_CHANNELS_TARGETED, ALL_CHANNELS_VISIBLE, channelWriteMask } from '@
 import { createRasterLayer } from '@/model/Layer';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice } from '@/ui/projects/folderScanCopy';
@@ -479,8 +480,11 @@ describe('useDocumentIO', () => {
     expect(showToast.mock.lastCall?.[0]).toMatch(/\bJPEG\b.*\bPNG\b.*\bWebP\b/u);
   });
 
-  it('opens the first supported file in the requested mode and fans remaining files into tabs', async () => {
+  it('places every supported picked file as a layer and reports the refused one, without opening tabs', async () => {
     const openImage = vi.fn().mockResolvedValue(undefined);
+    const showToast = vi.fn();
+    const runAsNewDocumentTab = vi.fn().mockResolvedValue(true);
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Composite'));
     const accepted = new File(['x'], 'accepted.png', { type: 'image/png' });
     const rejected = new File(['x'], 'notes.txt', { type: 'text/plain' });
     const second = new File(['x'], 'second.png', { type: 'image/png' });
@@ -508,17 +512,54 @@ describe('useDocumentIO', () => {
       recentCapturePredecessorsRef: { current: new WeakMap() },
       recentCaptureStatesRef: { current: new Map() },
       remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }),
-      runAsNewDocumentTab: vi.fn().mockResolvedValue(true),
+      runAsNewDocumentTab,
       setLoadedDocument: vi.fn(),
-      showToast: vi.fn(),
+      showToast,
       snapshotRgbaToMask: () => new Float32Array(),
       withTransientDocumentLease: vi.fn(),
     }));
 
     await result.current.openPickedFiles([rejected, accepted, second], 'place');
 
+    expect(openImage).toHaveBeenCalledTimes(2);
     expect(openImage).toHaveBeenNthCalledWith(1, accepted, 'place', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
-    expect(openImage).toHaveBeenNthCalledWith(2, second, 'open', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
+    expect(openImage).toHaveBeenNthCalledWith(2, second, 'place', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
+    expect(runAsNewDocumentTab).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(openBatchFailureMessage([{ name: 'notes.txt', reason: 'unsupported' }]), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+
+    // Several photos picked with File > Open still open into tabs.
+    openImage.mockClear();
+    await result.current.openPickedFiles([accepted, second], 'open');
+    expect(openImage.mock.calls.map(([file, mode]) => [file.name, mode])).toEqual([['accepted.png', 'open'], ['second.png', 'open']]);
+    useEditorStore.getState().setDocument(null);
+  });
+
+  it('stops placing picked files once the document they were placed into is gone, naming the unplaced ones', async () => {
+    const showToast = vi.fn();
+    const files = ['a.png', 'b.png', 'c.png'].map((name) => new File(['x'], name, { type: 'image/png' }));
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Composite'));
+    const openImage = vi.fn(async (file: File) => {
+      if (file.name === 'a.png') useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Other'));
+      return true;
+    });
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'place' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: (file) => file.type === 'image/png', isOpenableName: (name) => name.endsWith('.png'), isPhotoshop: () => false, isProjectArchive: () => false,
+      librarySnapshotIdentityMatches: () => true, openImage, openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+      snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+
+    await result.current.openPickedFiles(files, 'place');
+
+    expect(openImage).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.lastCall?.[0]).toContain('b.png');
+    expect(showToast.mock.lastCall?.[0]).toContain('c.png');
+    useEditorStore.getState().setDocument(null);
   });
 
   it('opens several photos chosen in the native picker into tabs in picked order, each with its own handle', async () => {
@@ -1339,6 +1380,33 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Place image');
     expect(ports.captureRecentAssetRef.current).toHaveBeenCalledWith('placed.png', 'image', undefined);
     expect(ports.showToast).not.toHaveBeenCalledWith(expect.any(String), 'error');
+  });
+
+  it.each([
+    { name: 'fits a photo larger than the canvas inside it, keeping every source pixel', w: 4000, h: 2000,
+      size: { w: 1000, h: 500 }, offset: { x: 0, y: 250 } },
+    { name: 'fits a photo taller than the canvas inside it', w: 600, h: 3000,
+      size: { w: 200, h: 1000 }, offset: { x: 400, y: 0 } },
+    { name: 'keeps a photo that already fits at 1:1, centred', w: 400, h: 200,
+      size: { w: 400, h: 200 }, offset: { x: 300, y: 400 } },
+  ])('$name', async ({ w, h, size, offset }) => {
+    const source = createBlankDocument(1000, 1000, 'Canvas');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = lifecyclePorts(source);
+    const layer = createRasterLayer({ name: 'Placed', width: w, height: h });
+    ports.compositorRef.current = { caps: { maxTextureSize: 8192 }, resources: {}, disposeLayerResource: vi.fn() } as never;
+    const file = new File(['placed'], 'placed.png', { type: 'image/png' });
+    vi.mocked(probePlacedImageSourceSize).mockResolvedValueOnce({ file, width: w, height: h, source: { width: w, height: h } } as never);
+    vi.mocked(decodeToLayer).mockResolvedValueOnce({ layer, warning: null } as never);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.openImageInDocumentTab(file, 'place')).resolves.toBe(true);
+
+    const placed = useEditorStore.getState().document!.layers.find((candidate) => candidate.id === layer.id)!;
+    expect(placed.sourceSize).toEqual({ w, h });
+    expect(placed.size).toEqual(size);
+    expect(placed.offset).toEqual(offset);
   });
 
   it('places a pasted image without adding it to Open Recent', async () => {
@@ -2652,6 +2720,96 @@ describe('hub drop of several photos', () => {
     expect(showToast.mock.calls).toEqual([[folderScanDepthNotice(1, 6), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY]]);
   });
 
+  describe('placing several picked files', () => {
+    const pngs = (...names: string[]) => names.map((name) => new File(['x'], name, { type: 'image/png' }));
+
+    it('opens them as tabs when no document is open to place into', async () => {
+      const { result, openImage, showToast } = renderDropHook();
+      expect(useEditorStore.getState().document).toBeNull();
+      await result.current.openPickedFiles(pngs('a.png', 'b.png'), 'place');
+      expect(openImage.mock.calls.map(([file, mode]) => [file.name, mode])).toEqual([['a.png', 'open'], ['b.png', 'open']]);
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('refuses the whole batch once while the document is still loading its full pixels', async () => {
+      const photo = createBlankDocument(8, 8, 'Upgrading');
+      useEditorStore.getState().setDocument(photo);
+      registerPendingFullResolutionUpgrade(photo.id, new Promise<void>(() => {}));
+      try {
+        const { result, openImage, showToast } = renderDropHook();
+        await result.current.openPickedFiles(pngs('a.png', 'b.png', 'c.png'), 'place');
+        expect(openImage).not.toHaveBeenCalled();
+        expect(showToast.mock.calls).toEqual([[FULL_RESOLUTION_COPY.pending, 'info']]);
+      } finally { forgetFullResolutionUpgrade(photo.id); }
+    });
+  });
+
+  describe('a folder deeper than the tab scan reaches', () => {
+    const nestedShoot = () => {
+      const top = new File(['png'], 'top.png', { type: 'image/png' });
+      const readDeep = vi.fn();
+      const makeFolder = (name: string, entries: readonly unknown[]) => ({ kind: 'directory', name, async *values() { yield* entries; } });
+      const deep = { kind: 'directory', name: 'deep', values: readDeep };
+      const root = makeFolder('Shoot', [
+        { kind: 'file', name: top.name, getFile: async () => top },
+        makeFolder('sub', [deep]),
+      ]) as unknown as FileSystemDirectoryHandle;
+      return { root, readDeep };
+    };
+
+    it('says how many subfolders Open Folder in Tabs skipped', async () => {
+      const { result, openImage, showToast } = renderDropHook();
+      const { root, readDeep } = nestedShoot();
+      vi.stubGlobal('showDirectoryPicker', async () => root);
+      try {
+        await result.current.openFolderPicker();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(openImage).toHaveBeenCalledTimes(1);
+      expect(readDeep).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+    });
+
+    it('explains an empty result when every photo sits too deep', async () => {
+      const { result, openImage, showToast } = renderDropHook();
+      const deep = { kind: 'directory', name: 'deep', values: vi.fn() };
+      const root = { kind: 'directory', name: 'Client', async *values() { yield { kind: 'directory', name: 'shoot', async *values() { yield deep; } }; } };
+      vi.stubGlobal('showDirectoryPicker', async () => root);
+      try {
+        await result.current.openFolderPicker();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(openImage).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+      expect(showToast).not.toHaveBeenCalledWith('No supported images found in that folder.', 'info');
+    });
+
+    it('shows only the depth notice when every photo of a folder dropped on the editor sits too deep', async () => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Open work'));
+      useEditorStore.getState().setHubOpen(false);
+      const { result, openImage, showToast } = renderDropHook();
+      const deep = { kind: 'directory', name: 'deep', values: vi.fn() };
+      const root = { kind: 'directory', name: 'Client', async *values() { yield { kind: 'directory', name: 'shoot', async *values() { yield deep; } }; } };
+      await result.current.handleCanvasDrop([new File([], 'Client')], [Promise.resolve(root as unknown as FileSystemDirectoryHandle)]);
+      expect(openImage).not.toHaveBeenCalled();
+      expect(showToast.mock.calls).toEqual([[folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY]]);
+    });
+
+    it('says how many subfolders a folder dropped on the editor skipped', async () => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Open work'));
+      useEditorStore.getState().setHubOpen(false);
+      expect(useEditorStore.getState().hubOpen).toBe(false);
+      const { result, openImage, showToast } = renderDropHook();
+      const { root, readDeep } = nestedShoot();
+      await result.current.handleCanvasDrop([new File([], 'Shoot')], [Promise.resolve(root)]);
+      expect(openImage).toHaveBeenCalledTimes(1);
+      expect(readDeep).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+    });
+  });
+
   it('resolves dropped folders and loose files together before choosing the route and preserves every file handle', async () => {
     useEditorStore.getState().setHubOpen(true);
     const { result, openImage, openPhotoshop, showToast } = renderDropHook();
@@ -2764,5 +2922,135 @@ describe('hub drop of several photos', () => {
       { name: 'broken.jpg', reason: INGEST_SKIP_REASONS.permissionDenied },
       { name: 'shot.cr2', reason: INGEST_SKIP_REASONS.rawConvert },
     ]);
+  });
+});
+
+/**
+ * A photo opened progressively shows a 2048 px preview until its full pixels
+ * arrive. Every save path that reads layer pixels back from the GPU must wait
+ * for that upgrade, or refuse when it failed, instead of writing the
+ * upscaled preview into a full-size file.
+ */
+describe('saving while a photo is still upgrading to full resolution', () => {
+  function pendingUpgrade(documentId: string) {
+    let resolve!: () => void;
+    let reject!: (error: Error) => void;
+    registerPendingFullResolutionUpgrade(documentId, new Promise<void>((done, fail) => { resolve = done; reject = fail; }));
+    return { resolve, reject };
+  }
+  const settle = () => new Promise<void>((done) => { setTimeout(done, 0); });
+
+  beforeEach(() => {
+    resetTabAndEditorStores();
+    vi.mocked(createGimpshopArchive).mockReset();
+  });
+
+  it('waits for the full pixels before Save Project reads any layer', async () => {
+    const photo = createBlankDocument(4800, 3200, 'Upgrading');
+    useEditorStore.getState().setDocument(photo, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const upgrade = pendingUpgrade(photo.id);
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    const ports = lifecyclePorts(photo);
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      const save = result.current.saveProject('upgrading.gimpshop');
+      await settle();
+      expect(createGimpshopArchive).not.toHaveBeenCalled();
+      upgrade.resolve();
+      await expect(save).resolves.toBe(true);
+      expect(createGimpshopArchive).toHaveBeenCalledTimes(1);
+    } finally { forgetFullResolutionUpgrade(photo.id); }
+  });
+
+  it('refuses Save Project with the full-resolution failure instead of saving the preview', async () => {
+    const photo = createBlankDocument(4800, 3200, 'Failed upgrade');
+    useEditorStore.getState().setDocument(photo, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    pendingUpgrade(photo.id).reject(new Error('decode failed'));
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(photo, showToast);
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await expect(result.current.saveProject('failed.gimpshop')).resolves.toBe(false);
+      expect(createGimpshopArchive).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledWith(FULL_RESOLUTION_COPY.failed, 'error');
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      expect(ports.saveInFlightRef.current.size).toBe(0);
+    } finally { forgetFullResolutionUpgrade(photo.id); }
+  });
+
+  it('waits for the full pixels before a PSD export loads its writer, and refuses after a failed upgrade', async () => {
+    const photo = createBlankDocument(4800, 3200, 'Layered');
+    useEditorStore.getState().setDocument(photo, { dirty: false });
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(photo, showToast);
+    const readLayerPixelsSrgb = vi.fn();
+    ports.compositorRef.current = { isContextLost: () => false, readLayerPixelsSrgb } as never;
+    const load = vi.spyOn(photoshopLoader, 'loadPhotoshop').mockRejectedValue(
+      new photoshopLoader.PhotoshopSupportUnavailableError(new TypeError('offline')),
+    );
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      const upgrade = pendingUpgrade(photo.id);
+      const waiting = result.current.exportPhotoshop();
+      await settle();
+      expect(load).not.toHaveBeenCalled();
+      upgrade.resolve();
+      await waiting;
+      expect(load).toHaveBeenCalledTimes(1);
+
+      load.mockClear();
+      pendingUpgrade(photo.id).reject(new Error('decode failed'));
+      await expect(result.current.exportPhotoshop()).resolves.toMatchObject({ status: 'not-requested', reason: FULL_RESOLUTION_COPY.failed });
+      expect(showToast).toHaveBeenLastCalledWith(FULL_RESOLUTION_COPY.failed, 'error');
+      expect(load).not.toHaveBeenCalled();
+      expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+    } finally {
+      load.mockRestore();
+      forgetFullResolutionUpgrade(photo.id);
+    }
+  });
+
+  it('lets a cancelled PSD export go at once instead of holding the export slot until the upgrade finishes', async () => {
+    const photo = createBlankDocument(4800, 3200, 'Cancelled');
+    useEditorStore.getState().setDocument(photo, { dirty: false });
+    const ports = lifecyclePorts(photo);
+    ports.compositorRef.current = { isContextLost: () => false, readLayerPixelsSrgb: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    pendingUpgrade(photo.id);
+    try {
+      const controller = new AbortController();
+      const first = result.current.exportPhotoshop(undefined, { signal: controller.signal });
+      controller.abort();
+      const outcome = await Promise.race([first, new Promise((done) => { setTimeout(() => done('still waiting'), 50); })]);
+      expect(outcome).toEqual({ status: 'discarded' });
+    } finally { forgetFullResolutionUpgrade(photo.id); }
+  });
+
+  it('refuses a Library snapshot after a failed upgrade without reading pixels', async () => {
+    const photo = createBlankDocument(64, 48, 'Library');
+    useEditorStore.getState().setDocument(photo, { dirty: false });
+    pendingUpgrade(photo.id).reject(new Error('decode failed'));
+    const readCompositePixelsSrgb = vi.fn(() => ({ width: 64, height: 48, data: new Uint8Array(64 * 48 * 4) }));
+    const readLayerPixelsSrgb = vi.fn(() => ({ width: 64, height: 48, data: new Uint8Array(64 * 48 * 4) }));
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(),
+      compositorRef: { current: { readCompositePixelsSrgb, readLayerPixelsSrgb, readMaskPixelsSrgb: vi.fn() } } as never, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: () => true, isOpenableName: () => true, isPhotoshop: () => false, isProjectArchive: () => false,
+      librarySnapshotIdentityMatches: (live, expected) => live === expected, openImage: vi.fn(), openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast: vi.fn(),
+      snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+    try {
+      await expect(result.current.captureLibrarySnapshot('editable', photo.id)).rejects.toThrow(FULL_RESOLUTION_COPY.failed);
+      expect(readCompositePixelsSrgb).not.toHaveBeenCalled();
+      expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
+    } finally { forgetFullResolutionUpgrade(photo.id); }
   });
 });

@@ -39,6 +39,7 @@ import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNoti
 import {
   ensureReadPermission,
   ensureReadWritePermission,
+  DIRECTORY_SCAN_MAX_DEPTH,
   FileHandleWriteError,
   isFsAccessAbort,
   scanOpenableFilesInDirectory,
@@ -211,6 +212,13 @@ class UnsupportedOpenFile extends Error {}
  */
 function isStalledDecode(error: unknown): error is Error & { readonly fileName: string } {
   return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
+}
+
+/** A multi-file Place stops when its document is closed or replaced; name what was left out. */
+function placeBatchStoppedMessage(names: readonly string[]): string {
+  const shown = names.slice(0, 3).join(', ');
+  const more = names.length > 3 ? ` and ${(names.length - 3).toString()} more` : '';
+  return `${names.length.toString()} ${names.length === 1 ? 'file was' : 'files were'} not placed because the document changed: ${shown}${more}.`;
 }
 
 function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
@@ -837,13 +845,22 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const parentId = parentForNewLayer(currentDocument);
       const insertIndex = insertionIndexAboveActive(currentDocument, parentId);
       const layers = [...currentDocument.layers];
+      // Like Photoshop's Place, an image larger than the canvas is scaled to fit
+      // inside it. Only the display size changes: the source pixels stay at full
+      // resolution, so scaling the layer back up loses nothing.
+      const fit = Math.min(1, currentDocument.width / layer.size.w, currentDocument.height / layer.size.h);
+      const placedSize = fit < 1
+        ? { w: Math.max(1, Math.round(layer.size.w * fit)), h: Math.max(1, Math.round(layer.size.h * fit)) }
+        : layer.size;
       layers.splice(insertIndex, 0, {
         ...layer,
         parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
+        sourceSize: layerSourceSize(layer),
+        size: placedSize,
         offset: {
-          x: Math.round((currentDocument.width - layer.size.w) * 0.5),
-          y: Math.round((currentDocument.height - layer.size.h) * 0.5),
+          x: Math.round((currentDocument.width - placedSize.w) * 0.5),
+          y: Math.round((currentDocument.height - placedSize.h) * 0.5),
         },
       });
       const deferredPublication: OpenPublicationEffect[] = [];
@@ -3196,6 +3213,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
         return refuse(`Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`);
       }
+      // A progressively opened photo still shows its 2048 px preview. Wait for
+      // the full pixels (after the permission prompt, which needs the user
+      // gesture) so the archive never stores the upscaled preview.
+      if (fullResolutionBlockReason(initialDocument.id) !== null) {
+        try { await awaitPendingFullResolutionUpgrade(initialDocument.id); }
+        catch { return refuse(FULL_RESOLUTION_COPY.failed, 'error'); }
+      }
 
       // Freeze document replacement/mutation before taking the archive source
       // snapshot. This keeps an older encode from later overwriting newer
@@ -3422,6 +3446,29 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // This scope ends before review waits, releasing source and readback references.
   const prepareLayeredExport = useCallback(async (mode: LayeredExportMode, requestedFileName: string | undefined,
     reviewed: boolean, signal?: AbortSignal): Promise<Readonly<{ blob: Blob; details: LayeredExportDetails; warningSummary: string | null }>> => {
+    // Layered files read every layer back from the GPU: wait out a progressive
+    // open so its 2048 px preview is never written as the full-size layer.
+    const upgrading = useEditorStore.getState().document;
+    if (upgrading && fullResolutionBlockReason(upgrading.id) !== null) {
+      // Cancelling stops the wait at once, so the export slot frees for another tab.
+      let stopWaiting = (): void => {};
+      const cancelled = new Promise<'cancelled'>((done) => {
+        stopWaiting = () => { done('cancelled'); };
+        if (signal?.aborted) stopWaiting();
+        else signal?.addEventListener('abort', stopWaiting, { once: true });
+      });
+      try {
+        const waited = await Promise.race([awaitPendingFullResolutionUpgrade(upgrading.id), cancelled]);
+        if (waited === 'cancelled' || signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
+      } catch (error) {
+        if (signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
+        if (error instanceof LayeredExportPreflightRefusal) throw error;
+        throw new LayeredExportPreflightRefusal(FULL_RESOLUTION_COPY.failed, 'error');
+      } finally {
+        signal?.removeEventListener('abort', stopWaiting);
+      }
+      if (useEditorStore.getState().document !== upgrading) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.changed, 'error');
+    }
     const compositor = compositorRef.current;
     const initial = useEditorStore.getState();
     const sourceDocument = initial.document;
@@ -3831,8 +3878,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return;
       }
 
-      const { entries, unreadableFiles, unreadableDirectories } = await scanOpenableFilesInDirectory(directory, isOpenableFileName);
+      const { entries, unreadableFiles, unreadableDirectories, skippedDirectoriesAtMaxDepth } = await scanOpenableFilesInDirectory(directory, isOpenableFileName);
 
+      // Say so when subfolders sat past the scan depth, also when that is why
+      // nothing opened.
+      if (skippedDirectoriesAtMaxDepth > 0) {
+        showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+      }
       if (unreadableDirectories > 0) {
         showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
       }
@@ -3845,7 +3897,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (entries.length === 0) {
         if (unreadableFailures.length > 0) {
           showToast(openBatchFailureMessage(unreadableFailures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
-        } else {
+        } else if (skippedDirectoriesAtMaxDepth === 0) {
           showToast('No supported images found in that folder.', 'info');
         }
         return;
@@ -4075,7 +4127,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (scanTruncated) {
       showToast(folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
-    if (hubOpenAtDrop && skippedDirectoriesAtMaxDepth > 0) {
+    if (skippedDirectoriesAtMaxDepth > 0) {
       showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
     if (unreadableDirectories > 0) {
@@ -4093,7 +4145,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (openable.length === 0) {
       if (unreadableBatchFailures.length > 0) {
         showToast(openBatchFailureMessage(tabFailures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
-      } else if (files.length > 0 || folderCount > 0) {
+      } else if ((files.length > 0 || folderCount > 0) && (unsupported.length > 0 || skippedDirectoriesAtMaxDepth === 0)) {
+        // A folder whose photos all sat too deep already has its depth notice.
         showToast(
           UNSUPPORTED_OPEN_FILE_MESSAGE,
           'error',
@@ -4207,6 +4260,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
     if (!librarySnapshotIdentityMatches(currentDocument, capturedDocument, request)) {
       throw new Error('The active document changed before the Library snapshot could be captured. Review the document and try again.');
+    }
+    // Never store a progressive open's 2048 px preview as the full-size layer.
+    if (fullResolutionBlockReason(capturedDocument.id) !== null) {
+      try { await awaitPendingFullResolutionUpgrade(capturedDocument.id); }
+      catch { throw new Error(FULL_RESOLUTION_COPY.failed); }
     }
 
     const {
@@ -4685,7 +4743,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
   const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode) => {
     const openable = files.filter(isOpenableFile);
-    const [first, ...rest] = openable;
+    const [first] = openable;
     if (!first) {
       if (files.length > 0) showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
       return;
@@ -4714,11 +4772,38 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       }
       return;
     }
+    // With no document to place into, several files open as tabs, as File > Open would.
+    if (mode === 'place' && useEditorStore.getState().document) {
+      // Place as Layer with several files places each into the document that
+      // was active when they were picked, as its own History step, and never
+      // opens a tab. Refused and failed files share one notice at the end.
+      const targetId = useEditorStore.getState().document?.id;
+      // A photo still loading its full pixels refuses edits: say so once, not per file.
+      const blocked = fullResolutionBlockReason(targetId);
+      if (blocked) {
+        showToast(blocked, 'info');
+        return;
+      }
+      const failures = refused;
+      let index = 0;
+      for (; index < openable.length; index += 1) {
+        if (useEditorStore.getState().document?.id !== targetId) break;
+        const file = openable[index]!;
+        await openFileByMode(file, 'place', {
+          onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
+        });
+      }
+      const unplaced = openable.slice(index).map((file) => file.name);
+      const notice = [
+        ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
+        ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced)] : []),
+      ].join(' ');
+      if (notice) showToast(notice, 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+      return;
+    }
     // A multi-file pick reports every refused or failed file in one notice
-    // after the last tab opens. A placed first file keeps its own notice: it
-    // lands on the document that stays active.
-    if (mode === 'place') await openFileByMode(first, mode);
-    await openFileList(mode === 'place' ? rest : openable, {}, [], refused);
+    // after the last tab opens.
+    await openFileList(openable, {}, [], refused);
   }, [isOpenableFile, openFileByMode, openFileList, replaceLayerContents, showToast]);
 
   return {
