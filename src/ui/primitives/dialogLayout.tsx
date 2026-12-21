@@ -96,7 +96,7 @@ export const DIALOG_SCROLL_HINT_STYLE = {
 
 /** Buttons and cards press in; `--motion-fast` collapses under reduced motion. */
 const PRESS_CLASS =
-  'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98]';
+  'mo-press transition-[color,background-color,box-shadow] duration-[var(--motion-fast)] ease-pro';
 
 /*
  * Dialog action buttons are 44px for the hand the device actually has, and the

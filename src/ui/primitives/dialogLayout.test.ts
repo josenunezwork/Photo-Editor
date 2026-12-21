@@ -281,9 +281,18 @@ describe('dialog layout classes', () => {
     expect(DIALOG_PRIMARY_LIFT_CLASS).toContain('inset_0_1px_0');
     // The shared focus ring owns box-shadow while focus-visible; the lift must not replace it.
     expect(DIALOG_PRIMARY_LIFT_CLASS.startsWith('[&:not(:focus-visible)]:')).toBe(true);
-    expect(submit).toContain('active:scale-[.98]');
+    // One press: the shared `mo-press` class, never a per-button scale.
+    expect(submit).toContain('mo-press');
+    expect(DIALOG_SUBMIT_BUTTON_CLASS).not.toMatch(/active:scale|\btransform\b/);
     // Press motion runs on the motion token, which collapses under reduced motion.
     expect(submit).toContain('duration-[var(--motion-fast)]');
+  });
+
+  it('presses dialog buttons with the one shared mo-press class', () => {
+    for (const buttonClass of [DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS]) {
+      expect(buttonClass.split(' ')).toContain('mo-press');
+      expect(buttonClass).not.toContain('active:scale-[.98]');
+    }
   });
 
   it('uses the flat .btn contract and 13 px footer labels with no faded disabled overrides', () => {
