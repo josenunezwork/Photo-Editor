@@ -100,7 +100,7 @@ export const ASK_COPY = Object.freeze({
   quickEditsNeedOpaque: 'This photo has transparent areas. Add a filled background, choose Flatten Image, then ask again.',
   sendToEngine: 'Send to Image Engine', engineCanMeaning: 'The image engine edits the photo as you see it.',
   engineReply: 'The image engine can try this change from your words.',
-  openInEngine: 'Open in the Engine',
+  openInEngine: 'Review and Send…',
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
   markArea: 'Mark Area',
   brushAreaOnPhoto: 'Brush on Photo',

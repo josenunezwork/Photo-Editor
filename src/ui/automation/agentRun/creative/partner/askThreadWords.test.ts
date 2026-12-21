@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_AREA_COPY } from './area/askAreaCopy';
-import { ASK_THREAD_COPY } from './askCopy';
+import { ASK_COPY, ASK_THREAD_COPY } from './askCopy';
+import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
+import { ASK_OFFER_COPY } from './askOfferCopy';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { askHeldPhotoAnswer } from './askStartingPointsCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
@@ -24,5 +26,15 @@ describe('Ask thread says Discarded, as the pill does', () => {
     expect(ASK_STEP_COPY.state['not-kept']).toBe(ASK_KEPT_PILL_COPY.discarded);
     expect(ASK_STEP_COPY.foldNotKept(2)).toBe('2 drafts discarded');
     expect(ASK_STEP_COPY.foldNotKept(1)).toBe('1 draft discarded');
+  });
+});
+
+// One action, one name: both buttons that open the Send card, and both routes to the other photos, read the same.
+describe('Ask names each action once', () => {
+  it('matches the engine hand-off and the other-photos route to their twins', () => {
+    expect(ASK_COPY.openInEngine).toBe(ASK_OFFER_COPY.reviewInEngine);
+    expect(ASK_COPY.openInEngine).toBe('Review and Send…');
+    expect(ASK_NEXT_WORDS_COPY.sameOnOtherPhotos).toBe(ASK_OFFER_COPY.applyToOthers);
+    expect(ASK_NEXT_WORDS_COPY.sameOnOtherPhotos).toBe('Apply to Other Photos…');
   });
 });

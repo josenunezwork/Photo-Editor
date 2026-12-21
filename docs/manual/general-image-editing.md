@@ -7,7 +7,7 @@ This guide describes the isolated General Image Task implementation in GIMPshop 
 ### Set up a request
 
 Open a photo and **Ask**, then describe the change. A request that needs the engine can be
-carried into the engine view, with **Open in the Engine** available to reopen it. A layered-source
+carried into the engine view, with **Review and Send…** available to reopen it. A layered-source
 notice can also offer **Send to the Engine**. Connecting does not share images: open **Engine…** to
 check status, use **Start Engine** on desktop (or **Copy Start Command** in a browser to start
 `npm run engine` locally), and choose **Connect Engine** when a running engine is found. While
