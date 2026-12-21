@@ -5,10 +5,10 @@ import { ASK_OFFER_COPY } from './askOfferCopy';
 
 /**
  * Ask's whole answer to a request only the image engine can make: the sentence (never clamped), one primary, then what
- * works here as chips. Nothing here sends by itself: Turn On Engine opens the engine's door, Review in Engine (once
- * the engine is on without a tab setup yet) opens the Send card so the person can review sharing and limits, Send to
- * Engine sends the person's own words through the normal send with its consent and spend steps, and a chip sends its
- * words once, as the person's pick.
+ * works here as chips. Nothing here sends by itself: Turn On Image Engine… opens the engine's door, Review and Send…
+ * (once the engine is on without a tab setup yet) opens the Send card so the person can review sharing and limits, Send
+ * to Image Engine sends the person's own words through the normal send with its consent and spend steps, and a chip
+ * sends its words once, as the person's pick.
  */
 export function AskEngineNeededReply({ plan, engineOn, onTurnOnEngine, onSendToEngine, onReviewInEngine, onPick, pickDisabled = false, describedBy }: Readonly<{
   plan: ImageEngineFallbackPlan;

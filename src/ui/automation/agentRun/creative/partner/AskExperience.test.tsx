@@ -1607,7 +1607,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
     />,
   );
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
-  expect(screen.queryByText(/optional image engine/i)).toBeNull();
+  expect(screen.queryByText(/Turn on the image engine|Healing Brush or Clone, or/i)).toBeNull();
 
   // Even when an engine is offered, a non-generation refusal beside a live draft does not auto-open or offer the engine.
   mounted.rerender(
@@ -1845,7 +1845,7 @@ describe('starting point honesty', () => {
 });
 
 it('says what the engine does next before setup, as a secondary button', () => {
-  expect(ASK_COPY.connectEngine).toBe('Turn On Engine…');
+  expect(ASK_COPY.connectEngine).toBe('Turn On Image Engine…');
   expect(ASK_COPY.enginePromptForRequest('Add a red balloon')).toMatch(/^I can’t make this change on this device\..*few minutes/u);
   render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'x' } }),
     messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: vi.fn() })} />);

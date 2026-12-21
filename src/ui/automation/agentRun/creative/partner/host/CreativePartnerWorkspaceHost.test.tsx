@@ -3261,7 +3261,7 @@ it('opens and focuses Ask without discovery, then checks when More Options opens
   const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
   options.open = true;
   fireEvent(options, new Event('toggle'));
-  fireEvent.click(within(options).getByRole('button', { name: 'Engine…' }));
+  fireEvent.click(within(options).getByRole('button', { name: 'Image Engine…' }));
   await waitFor(() => expect(engineConnection.discover).toHaveBeenCalledOnce());
   // The row closed the menu and opened the door as its own popover; closing the door stops the checks.
   const door = await screen.findByRole('dialog', { name: ENGINE_DOOR_COPY.title });

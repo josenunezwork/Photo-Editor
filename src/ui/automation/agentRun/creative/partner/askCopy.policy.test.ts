@@ -82,7 +82,7 @@ describe('the cannot-do reply', () => {
     expect(reply).not.toContain('remove the leaf');
     expect(reply).not.toMatch(/[“”"]/u);
     expect(reply.startsWith('I can’t make this change on this device.')).toBe(true);
-    expect(ASK_COPY.connectEngine).toBe('Turn On Engine…');
+    expect(ASK_COPY.connectEngine).toBe('Turn On Image Engine…');
     expect(ASK_COPY.connectEngine).not.toMatch(/\(/u);
   });
 });
@@ -118,5 +118,27 @@ describe('one voice across Ask replies', () => {
     }
     expect(ASK_REFUSAL_COPY.unsupported).toMatch(/^I can’t /u);
     expect(ASK_REFUSAL_COPY['turn-hides-backdrop']).toMatch(/^I can’t /u);
+  });
+});
+
+describe('the engine hand-off names', () => {
+  it('names each button by what its click does, and says "the image engine" in sentences', async () => {
+    const { ASK_OFFER_COPY } = await import('./askOfferCopy');
+    const { ASK_SET_REVIEW_COPY } = await import('./askSetReviewCopy');
+    // Opens the engine door and sends nothing.
+    expect([ASK_COPY.connectEngine, ASK_OFFER_COPY.turnOnEngine]).toEqual(['Turn On Image Engine…', 'Turn On Image Engine…']);
+    // Opens the Send card or the set's confirm strip and sends nothing.
+    expect([ASK_OFFER_COPY.reviewInEngine, ASK_SET_REVIEW_COPY.openEngineButton, ASK_SET_REVIEW_COPY.runEngine])
+      .toEqual(['Review and Send…', 'Review and Send…', 'Review and Send…']);
+    // Sends now.
+    expect([ASK_COPY.sendToEngine, ASK_COPY.submitEngine, ASK_OFFER_COPY.sendToEngine])
+      .toEqual(['Send to Image Engine', 'Send to Image Engine', 'Send to Image Engine']);
+    expect(ASK_OFFER_COPY.engine).toBe('Image Engine…');
+    const sentences = [ASK_COPY.engineDisconnected, ASK_COPY.engineCanMeaning, ASK_COPY.retouchTools('sign', true), ASK_COPY.areaRetouchTools(true),
+      ASK_SET_REVIEW_COPY.engineNotice('x'), ASK_SET_REVIEW_COPY.noteEngineSourceUnreadable, ASK_SET_REVIEW_COPY.noteEngineStartFailed];
+    for (const sentence of sentences) {
+      expect(sentence).toMatch(/the image engine/iu);
+      expect(sentence).not.toMatch(/optional|connect|\bthe engine\b/iu);
+    }
   });
 });

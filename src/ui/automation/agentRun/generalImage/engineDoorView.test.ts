@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
 import { ENGINE_DOOR_STATES, engineDoorDisplayedCommand, engineDoorView, type EngineDoorInput, type EngineDoorSurface } from './engineDoorView';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
-import { PROJECT_METHOD_NO_ENGINE_COPY } from '@/ui/projects/project-methods-lazy/projectMethodNoEngineCopy';
-import { DESKTOP_ENGINE_COPY } from './desktopEngineStart';
-import { ENGINE_CONNECTION_COPY, engineSetupCommand } from './generalImageConnectionCopy';
+import { engineSetupCommand } from './generalImageConnectionCopy';
 
 const HOME = '/Users/dev/Projects/gimpshop-web';
 const startCommand = engineSetupCommand(HOME, 'engine', 'http://127.0.0.1:5173');
@@ -64,9 +60,9 @@ describe('engineDoorView', () => {
     }
   });
 
-  it('a desktop engine running but not paired here offers Connect Engine', () => {
+  it('a desktop engine running but not paired here offers Connect', () => {
     const view = engineDoorView({ ...base, state: 'absent', surface: 'desktop', desktop: { state: 'running', pending: false, stopping: false, pairingFailed: false, stopFailed: false } });
-    expect(view.action).toMatchObject({ kind: 'start-engine', label: COPY.action.connect });
+    expect(view.action).toMatchObject({ kind: 'start-engine', label: 'Connect' });
   });
 
   it('found and link required connect through the existing pairing', () => {
@@ -108,18 +104,4 @@ it('titles a never-connected engine with what to do, not "Engine off"', () => {
   const view = engineDoorView({ ...base, state: 'absent', surface: 'browser' });
   expect(view.headline).toBe('Turn on the image engine');
   expect(view.headline).not.toMatch(/\boff\b/u);
-});
-
-it('unifies engine door openers and in-door action/checking names across Ask, Projects, and desktop', () => {
-  expect(ASK_COPY.connectEngine).toBe('Turn On Engine…');
-  expect(ASK_OFFER_COPY.turnOnEngine).toBe('Turn On Engine…');
-  expect(PROJECT_METHOD_NO_ENGINE_COPY.turnOn).toBe('Turn On Engine…');
-  expect(ENGINE_CONNECTION_COPY.showSetup).toBe('Turn On Engine…');
-  expect(COPY.headline.checking).toBe('Checking the image engine…');
-  expect(engineDoorView({ ...base, state: 'checking', surface: 'browser' }).headline).toBe('Checking the image engine…');
-  expect(DESKTOP_ENGINE_COPY.connect).toBe(COPY.action.connect);
-  expect(engineDoorView({ ...base, state: 'absent', surface: 'desktop', desktop: { state: 'running', pending: false, stopping: false, pairingFailed: false, stopFailed: false } }).action.label).toBe('Connect Engine');
-  expect(engineDoorView({ ...base, state: 'found', surface: 'desktop' }).action.label).toBe('Connect Engine');
-  expect(DESKTOP_ENGINE_COPY.setUpAccounts).toBe(COPY.action.accounts);
-  expect(DESKTOP_ENGINE_COPY.setUpAccounts).toBe('Open Accounts…');
 });

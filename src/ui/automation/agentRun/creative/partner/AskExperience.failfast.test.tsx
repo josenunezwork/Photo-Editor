@@ -79,7 +79,7 @@ function DeclinedRemoval({ hold, open, onOpenEngine = vi.fn() }: Harness & { onO
   } })} />;
 }
 
-/** The editor-tools harness: the words match an editor command and a remembered setup offers Send to the Engine. */
+/** The editor-tools harness: the words match an editor command and a remembered setup offers Send to Image Engine. */
 function ToolsOffered({ held, onOpenEngine = vi.fn() }: { held: Held | null; onOpenEngine?: (text: string) => void }) {
   const tools = 'rotate left';
   const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
@@ -111,7 +111,7 @@ function expectOnePausedAnswer() {
   expect(visibleOccurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
   expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
   expect(occurrences(ASK_COPY.engineReply)).toBe(0);
-  expect(occurrences('optional image engine')).toBe(0);
+  expect(occurrences('Healing Brush or Clone, or')).toBe(0);
   // The paused hand-off is the engine failure card: without a door its Engine… makes the held hand-off.
   const buttons = screen.getAllByRole('button', { name: ENGINE_FAILURE_COPY.actions.engine });
   expect(buttons).toHaveLength(1);
