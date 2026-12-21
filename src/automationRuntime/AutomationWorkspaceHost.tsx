@@ -145,7 +145,7 @@ const ProjectAutomationWorkspace = retryableSurface(async () => ({
 }), 'Run Recipe', 'dialog');
 const AutomationJobsDialog = retryableSurface(async () => ({
   default: (await import('@/ui/automation/jobs/AutomationJobsDialog')).AutomationJobsDialog,
-}), 'Jobs', 'dialog');
+}), 'Activity', 'dialog');
 
 type ProjectOptionsReturn = { readonly projectId: string; readonly jobId?: string };
 

@@ -349,7 +349,7 @@ describe('Hub Activity', () => {
       expect(launcher).not.toBeNull();
 
       fireEvent.click(launcher!);
-      expect((await screen.findByRole('alert')).textContent).toBe(LAZY_SURFACE_COPY.message('Jobs'));
+      expect((await screen.findByRole('alert')).textContent).toBe(LAZY_SURFACE_COPY.message('Activity'));
       // The host stays mounted behind the contained dialog failure.
       expect(container.querySelector('[data-automation-workspace-host="true"]')).not.toBeNull();
 
