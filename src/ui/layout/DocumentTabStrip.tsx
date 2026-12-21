@@ -480,7 +480,7 @@ export function DocumentTabStrip() {
       </div>
       <div className="flex shrink-0 items-center gap-0.5 border-l border-strong px-1">
         <Tooltip content={DOCUMENT_NAVIGATOR_COPY.open} side="bottom">
-          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
             onClick={(event) => { rememberDialogOpener(event.currentTarget); recovery.dismiss(); navigator.openDocumentNavigator(); }} type="button">
             <Files aria-hidden="true" className="h-4 w-4" />
           </button>

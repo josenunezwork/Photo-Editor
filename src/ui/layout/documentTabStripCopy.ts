@@ -15,10 +15,10 @@ export const DOCUMENT_TAB_STRIP_COPY = {
   overflowHint: 'More open documents are available in this row.',
   previous: 'Show previous document tabs',
   next: 'Show more document tabs',
-  /** The New button: one accessible name, one tooltip, and at the cap the same sentence as the limit toast. */
-  newTabLabel: 'Create a new blank document tab',
-  newTab: 'New blank document tab',
-  newTabLimit: 'Document tab limit reached — close a tab before opening another.',
+  /** The New button: one name for its accessible name and tooltip (File's own word); at the cap the tooltip says what to do. */
+  newTabLabel: 'New Document',
+  newTab: 'New Document',
+  newTabLimit: 'Close a document before opening another.',
   /** The tab's close button uses the File menu's name for the same action ("Close Document"). */
   closeTab: (unsaved: boolean) => (unsaved ? 'Close Document (unsaved changes)' : 'Close Document'),
   busyStatus: 'Changing open documents.',
