@@ -305,6 +305,12 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).not.toContain('Standing Project Brief');
   });
 
+  it('sets Instructions for Ask, Notes and Versions in the one section heading', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain('<span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>\n            Instructions for Ask');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>Notes</span>');
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/\$\{SECTION_HEADING\}`\}>\s*<History[^>]*\/>\s*Versions/);
+  });
+
   it('includes HEIC/HEIF extensions in the Add Photos fallback file picker accept list', () => {
     const accepted = PROJECT_FILE_INPUT_ACCEPT.split(',');
     expect(accepted).toContain('.heic');
