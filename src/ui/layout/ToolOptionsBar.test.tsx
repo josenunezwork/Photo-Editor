@@ -1042,8 +1042,12 @@ describe('selection and fill controls', () => {
 
     setTool('gradient');
     expect(screen.getByRole('slider', { name: 'Fill opacity' }).getAttribute('aria-valuenow')).toBe('0');
-    await clickEnabled(user, 'Reverse gradient direction');
-    await clickEnabled(user, 'Use clean gradient ramp');
+    expect(screen.getByRole('button', { name: 'Reverse gradient' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Dither' }).getAttribute('aria-pressed')).toBe('true');
+    await clickEnabled(user, 'Reverse gradient');
+    await clickEnabled(user, 'Dither');
+    expect(screen.getByRole('button', { name: 'Reverse gradient' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Dither' }).getAttribute('aria-pressed')).toBe('false');
     expect(useEditorStore.getState().toolOptions).toMatchObject({
       bucketContiguous: false,
       gradientDither: false,
@@ -1248,6 +1252,22 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions[field]).toBe(max);
     fireEvent.keyDown(slider, { key: 'Home' });
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
+  });
+
+  // Gradient: Shape, Color, Opacity, Space, then Reverse and Dither as two on/off buttons.
+  it('orders the gradient bar Opacity before Space, with Reverse and Dither as pressed buttons', () => {
+    renderReadyBar('gradient');
+    const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Gradient') });
+    const at = (element: HTMLElement) => Array.from(region.querySelectorAll('*')).indexOf(element);
+    const opacity = screen.getByRole('slider', { name: 'Fill opacity' });
+    const space = screen.getByRole('radio', { name: 'Blend gradient colors in sRGB space' });
+    const reverse = screen.getByRole('button', { name: 'Reverse gradient' });
+    const dither = screen.getByRole('button', { name: 'Dither' });
+    expect(at(opacity)).toBeLessThan(at(space));
+    expect(at(space)).toBeLessThan(at(reverse));
+    expect(at(reverse)).toBeLessThan(at(dither));
+    expect(screen.getByRole('radio', { name: 'Blend gradient colors in linear light' }).textContent).toBe('Linear light');
+    expect(screen.queryByRole('radio', { name: 'Use normal gradient direction' })).toBeNull();
   });
 
   // One option, one name: the wand preview reads Preview / No preview and calls its number a threshold.

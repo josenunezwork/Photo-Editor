@@ -517,7 +517,7 @@ describe('gradient toggle metadata', () => {
       },
       {
         ariaLabel: 'Blend gradient colors in linear light',
-        label: 'Linear',
+        label: 'Linear light',
         tooltip: 'Interpolate gradient colors in linear-light RGB for smoother light ramps',
         value: 'linear',
       },

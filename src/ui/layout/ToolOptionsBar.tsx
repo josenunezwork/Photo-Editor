@@ -47,8 +47,6 @@ import {
   geometryToolGuideText,
   geometryToolGuideTooltip,
   gradientBlendSpaceToggleItems,
-  gradientDitherToggleItems,
-  gradientReverseToggleItems,
   lassoModeToggleItems,
   marqueeShapeToggleItems,
   marqueeStyleToggleItems,
@@ -942,6 +940,7 @@ export function ToolOptionsBar() {
               stops={options.gradientStops}
             />
           ) : null}
+          <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           {group('gradient-blend-space', <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Space</span>
             <ToggleGroup
@@ -951,19 +950,18 @@ export function ToolOptionsBar() {
               value={options.gradientBlendSpace}
             />
           </div>)}
-          {group('gradient-reverse', <ToggleGroup
-            items={gradientReverseToggleItems()}
-            label="Reverse gradient"
-            onValueChange={(value) => updateToolOptions({ gradientReverse: value === 'on' })}
-            value={options.gradientReverse ? 'on' : 'off'}
-          />)}
-          {group('gradient-dither', <ToggleGroup
-            items={gradientDitherToggleItems()}
-            label="Dither"
-            onValueChange={(value) => updateToolOptions({ gradientDither: value === 'on' })}
-            value={options.gradientDither ? 'on' : 'off'}
-          />)}
-          <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
+          {group('gradient-reverse', (
+            <Tooltip content={toolOptionsBarCopy.gradientReverseTooltip} side="bottom">
+              <button aria-label={toolOptionsBarCopy.gradientReverseAria} aria-pressed={options.gradientReverse} className={GHOST_OPTION_BUTTON_CLASS}
+                onClick={() => updateToolOptions({ gradientReverse: !options.gradientReverse })} type="button">{toolOptionsBarCopy.gradientReverseLabel}</button>
+            </Tooltip>
+          ))}
+          {group('gradient-dither', (
+            <Tooltip content={toolOptionsBarCopy.gradientDitherTooltip} side="bottom">
+              <button aria-label={toolOptionsBarCopy.gradientDitherLabel} aria-pressed={options.gradientDither} className={GHOST_OPTION_BUTTON_CLASS}
+                onClick={() => updateToolOptions({ gradientDither: !options.gradientDither })} type="button">{toolOptionsBarCopy.gradientDitherLabel}</button>
+            </Tooltip>
+          ))}
         </>
       ) : null}
 
