@@ -43,6 +43,9 @@ void main() {
   outColor = vec4(src.rgb * max(0.0, factor), src.a);
 }`;
 
+// Emboss, Edge Detect, Comic and Sketch on cut-outs: a neighbour under alpha 0 reads as the centre's
+// own luma (zero gradient, as `src/lib/pixelOps/normalMap.ts`), so hidden RGB never draws a false
+// rim, and alpha-0 pixels pass through untouched. Opaque layers are unchanged.
 export const embossFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -54,14 +57,18 @@ uniform float uElevation;
 uniform float uDepth;
 out vec4 outColor;
 ${colorManagementGLSL}
-float lumAt(vec2 uv) {
-  return dot(linear_to_srgb(clamp(texture(uSource, uv).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+float lumAt(vec2 uv, float centerLum) {
+  vec4 s = texture(uSource, uv);
+  if (s.a <= 0.000001) return centerLum;
+  return dot(linear_to_srgb(clamp(s.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
 }
 void main() {
   vec4 src = texture(uSource, vUv);
+  if (src.a <= 0.000001) { outColor = src; return; }
+  float centerLum = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
   float az = radians(uAzimuth);
   vec2 dir = vec2(cos(az), sin(az)) * uTexel * uDepth;
-  float g = lumAt(vUv - dir) - lumAt(vUv + dir);
+  float g = lumAt(vUv - dir, centerLum) - lumAt(vUv + dir, centerLum);
   float e = 0.5 + g * (0.5 + uElevation / 180.0);
   outColor = vec4(srgb_to_linear(vec3(clamp(e, 0.0, 1.0))), src.a);
 }`;
@@ -75,11 +82,16 @@ uniform vec2 uTexel;
 uniform float uAmount;
 out vec4 outColor;
 ${colorManagementGLSL}
+float centerLum;
 float l(vec2 o) {
-  return dot(linear_to_srgb(clamp(texture(uSource, vUv + o * uTexel).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+  vec4 s = texture(uSource, vUv + o * uTexel);
+  if (s.a <= 0.000001) return centerLum;
+  return dot(linear_to_srgb(clamp(s.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
 }
 void main() {
   vec4 src = texture(uSource, vUv);
+  if (src.a <= 0.000001) { outColor = src; return; }
+  centerLum = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
   float gx = l(vec2(-1.0, -1.0)) + 2.0 * l(vec2(-1.0, 0.0)) + l(vec2(-1.0, 1.0)) - l(vec2(1.0, -1.0)) - 2.0 * l(vec2(1.0, 0.0)) - l(vec2(1.0, 1.0));
   float gy = l(vec2(-1.0, -1.0)) + 2.0 * l(vec2(0.0, -1.0)) + l(vec2(1.0, -1.0)) - l(vec2(-1.0, 1.0)) - 2.0 * l(vec2(0.0, 1.0)) - l(vec2(1.0, 1.0));
   float mag = clamp(length(vec2(gx, gy)) * uAmount, 0.0, 1.0);
@@ -138,11 +150,16 @@ uniform float uLevels;
 uniform float uEdge;
 out vec4 outColor;
 ${colorManagementGLSL}
+float centerLum;
 float lumAt(vec2 o) {
-  return dot(linear_to_srgb(clamp(texture(uSource, vUv + o * uTexel).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+  vec4 s = texture(uSource, vUv + o * uTexel);
+  if (s.a <= 0.000001) return centerLum;
+  return dot(linear_to_srgb(clamp(s.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
 }
 void main() {
   vec4 src = texture(uSource, vUv);
+  if (src.a <= 0.000001) { outColor = src; return; }
+  centerLum = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
   vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
   vec3 q = floor(p * uLevels + 0.5) / uLevels;
   float gx = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(-1.0, 0.0)) + lumAt(vec2(-1.0, 1.0)) - lumAt(vec2(1.0, -1.0)) - 2.0 * lumAt(vec2(1.0, 0.0)) - lumAt(vec2(1.0, 1.0));
@@ -160,11 +177,16 @@ uniform vec2 uTexel;
 uniform float uStrength;
 out vec4 outColor;
 ${colorManagementGLSL}
+float centerLum;
 float lumAt(vec2 o) {
-  return dot(linear_to_srgb(clamp(texture(uSource, vUv + o * uTexel).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+  vec4 s = texture(uSource, vUv + o * uTexel);
+  if (s.a <= 0.000001) return centerLum;
+  return dot(linear_to_srgb(clamp(s.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
 }
 void main() {
   vec4 src = texture(uSource, vUv);
+  if (src.a <= 0.000001) { outColor = src; return; }
+  centerLum = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
   float gx = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(-1.0, 0.0)) + lumAt(vec2(-1.0, 1.0)) - lumAt(vec2(1.0, -1.0)) - 2.0 * lumAt(vec2(1.0, 0.0)) - lumAt(vec2(1.0, 1.0));
   float gy = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(0.0, -1.0)) + lumAt(vec2(1.0, -1.0)) - lumAt(vec2(-1.0, 1.0)) - 2.0 * lumAt(vec2(0.0, 1.0)) - lumAt(vec2(1.0, 1.0));
   float ink = smoothstep(0.0, 0.35, length(vec2(gx, gy)) * uStrength);
