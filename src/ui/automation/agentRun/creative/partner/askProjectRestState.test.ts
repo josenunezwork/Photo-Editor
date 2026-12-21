@@ -42,7 +42,7 @@ describe('askProjectRestState', () => {
     expect(state.bandStage).toEqual(catalogueStage(band));
     expect(state.group).toBe('no-look');
     expect(state.showThumbnailStrip).toBe(false);
-    expect(state.sentence).toBe('Suggested look for 200 photos');
+    expect(state.sentence).toBe('Suggested look for 200 photos. Nothing changes until you Keep.');
     expect(state.lookRow).toEqual({
       summary: 'White · Square · Roomy framing',
       primaryLabel: 'Use This Look on All 200',

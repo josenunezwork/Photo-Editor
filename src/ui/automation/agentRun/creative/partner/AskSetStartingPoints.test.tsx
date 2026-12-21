@@ -133,6 +133,9 @@ describe('AskSetStartingPoints', () => {
     expect(preview?.classList.contains('h-12')).toBe(true);
     expect(preview?.classList.contains('w-12')).toBe(true);
     expect(view.container.querySelector('[data-ask-project-look-summary]')?.textContent).toBe('White · Square · Roomy framing');
+    // Inside Ask the row says what it is, and that using it only makes drafts.
+    expect(view.getByRole('group', { name: 'Suggested look' })).toBeTruthy();
+    expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('Suggested look for 200 photos. Nothing changes until you Keep.');
 
     fireEvent.click(view.getByRole('button', { name: 'Use This Look on All 200' }));
     expect(actions.onApplyLook).toHaveBeenCalledTimes(1);

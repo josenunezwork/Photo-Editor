@@ -122,7 +122,7 @@ export const ASK_PROJECT_REST_COPY = {
   heldGroupScope: (count: number, reason: string) =>
     `1 of ${count} need you: ${reason.trim().toLowerCase()}. Fix this one, then Ask offers the rest.`,
   noLookStatus: (count: number) => `${countNoun(count, 'photo')} · no look yet`,
-  noLookSuggested: (count: number) => `Suggested look for ${countNoun(count, 'photo')}`,
+  noLookSuggested: (count: number) => `Suggested look for ${countNoun(count, 'photo')}. Nothing changes until you Keep.`,
   running: (done: number, total: number, held: number) => held > 0
     ? `${done} of ${total} done, ${held} ${held === 1 ? 'needs' : 'need'} you so far`
     : `${done} of ${total} done`,
@@ -141,7 +141,7 @@ export const ASK_PROJECT_REST_COPY = {
   exportChanged: (count: number) => `Export ${count} changed`,
   applyLookToNew: (count: number) => `Use the look on ${count} new`,
   changeLook: 'Looks…',
-  lookRowLabel: 'Look on the page',
+  lookRowLabel: 'Suggested look',
   lookChangesLabel: 'Changes to this look',
   /** Before the change chips, in their wrapping row: the primary above uses the look as it is. */
   lookChangesCaption: 'Change it first:',
