@@ -72,6 +72,26 @@ it('tries the default three, then reruns on the photos the person swapped in', a
   expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave }).getAttribute('aria-disabled')).toBe('true');
 });
 
+it('names one step, says saving changes no photo, and states the five-photo limit once', async () => {
+  const photos = ['a', 'b', 'c', 'd', 'e', 'f'].map(doc);
+  const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: photos } as unknown as LibraryProject;
+  const sample = (photo: (typeof photos)[number]) => ({ photo });
+  render(<TooltipProvider><AskSetProjectLookSave onClose={() => {}} onSaved={() => {}} offer={{
+    project, samples: photos.slice(0, 3).map(sample), candidates: photos.map(sample), isCurrent: () => true,
+    settings: { name: 'Look', request: 'r', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } },
+  }} /></TooltipProvider>);
+  const dialog = await screen.findByRole('dialog', { name: 'Save as Look' });
+  expect(screen.getByText('Tried on 3 photos from this project at 32 × 32 px. Saving adds a look to this project. No photo changes.')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Save Look' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'd' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'e' }));
+  const legend = dialog.querySelector('legend')!;
+  expect(legend.textContent).toBe('Sample photos 5 of 5');
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'f' }).disabled).toBe(true);
+  expect(dialog.textContent).not.toContain('Clear one to pick another');
+  expect(COPY.changed).toBe('The set or project changed. Open Save as Look again to review it.');
+});
+
 it('drops an old read error when a swapped sample reruns, and shows preparing until the trials land', async () => {
   const photos = ['a', 'b', 'c', 'd'].map(doc);
   const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: photos } as unknown as LibraryProject;

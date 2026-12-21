@@ -188,7 +188,6 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
               onChange={() => setPicked(current => toggleAskSetLookSample(current, photo.id))} />;
           })}
         </div>
-        {picked.length >= 5 ? <p className="text-secondary">{COPY.pickFull}</p> : null}
         {picked.length < ASK_SET_LOOK_MIN_SAMPLES ? <p role="status">{COPY.pickTooFew}</p> : null}
       </fieldset> : null}
       {message ? <div className="flex flex-wrap items-center gap-2">
