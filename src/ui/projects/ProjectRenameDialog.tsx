@@ -39,6 +39,10 @@ export function ProjectRenameOutcome({ workflow, id, returnFocusRef }: {
   if (!shown || shown.phase === 'draft') return null;
   const uncertain = shown.phase !== 'pending' && shown.phase !== 'saved' && shown.phase !== 'checking';
   const matched = shown.phase === 'matched';
+  // `matched` keeps both of its buttons: on the project page Close only drops the view, so the title would fall back to a
+  // cache that can still hold the old name, while Use Current Name puts the stored name there.
+  const checkable = shown.phase === 'unconfirmed' || shown.phase === 'checking' || shown.phase === 'missing'
+    || shown.phase === 'unreadable' || matched;
   const run = (action: () => void) => () => {
     if (workflow.busy) return;
     handRenameFocus(container.current, returnFocusRef);
@@ -108,7 +112,8 @@ export function ProjectRenameOutcome({ workflow, id, returnFocusRef }: {
           <p className="break-words text-secondary">{COPY.stored(shown.storedName)}</p>
         ) : null}
       </div>
-      {uncertain || shown.phase === 'checking' ? (
+      {/* Once a check has read a different name there is nothing left to check: `different` offers only its two answers. */}
+      {checkable ? (
         <div className="flex flex-wrap gap-2">
           <button
             aria-busy={workflow.busy || undefined}
@@ -119,18 +124,7 @@ export function ProjectRenameOutcome({ workflow, id, returnFocusRef }: {
           >
             {COPY.checkStoredName}
           </button>
-          {shown.phase === 'different' ? (
-            <button
-              aria-busy={workflow.busy || undefined}
-              aria-disabled={workflow.busy || undefined}
-              className={RECOVERY_BUTTON_CLASS}
-              onClick={run(workflow.renameAgain)}
-              type="button"
-            >
-              {COPY.renameAgain}
-            </button>
-          ) : null}
-          {shown.phase === 'matched' || shown.phase === 'different' ? (
+          {matched ? (
             <button
               aria-disabled={workflow.busy || undefined}
               className={RECOVERY_BUTTON_CLASS}
@@ -140,6 +134,26 @@ export function ProjectRenameOutcome({ workflow, id, returnFocusRef }: {
               {COPY.useStoredName}
             </button>
           ) : null}
+        </div>
+      ) : shown.phase === 'different' ? (
+        <div className="flex flex-wrap gap-2">
+          <button
+            aria-busy={workflow.busy || undefined}
+            aria-disabled={workflow.busy || undefined}
+            className={RECOVERY_BUTTON_CLASS}
+            onClick={run(workflow.renameAgain)}
+            type="button"
+          >
+            {COPY.renameAgain}
+          </button>
+          <button
+            aria-disabled={workflow.busy || undefined}
+            className={RECOVERY_BUTTON_CLASS}
+            onClick={run(workflow.useStoredName)}
+            type="button"
+          >
+            {COPY.useStoredName}
+          </button>
         </div>
       ) : null}
     </div>
