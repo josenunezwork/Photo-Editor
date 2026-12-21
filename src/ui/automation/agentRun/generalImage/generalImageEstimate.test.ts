@@ -16,7 +16,7 @@ it('omits a made-up price and learns time and price only from completed worker u
   expect(engineEstimate(worker).minutes).toBeNull();
   recordEngineEstimate(worker, view, 181000);
   expect(engineEstimate(worker)).toEqual({ minutes: 3, costMicros: 120000 });
-  expect(expectedEngineDurationLabel(worker)).toBe('usually about 3 minutes');
+  expect(expectedEngineDurationLabel(worker)).toBe('about\u00a03\u00a0min');
   expect(expectedEngineDurationLabel(null)).toBe(RESULT_COPY.expectedFirstRun);
   expect(COPY.estimate(3, 120000)).toBe('Image engine · about 3 minutes · about $0.12');
   recordEngineEstimate(worker, view, 999999);
@@ -49,12 +49,12 @@ it('formats rolling on-photo expected duration labels from the shared estimate r
   for (const [index, ms] of [32_000, 38_000, 78_000, 82_000, 86_000, 90_000, 94_000].entries()) {
     recordEngineEstimate(worker, { taskId: `task-${String(index)}`, phase: 'ready', startedAt: 1_000, imageCostMicros: 250_000, modelReceipts: [] }, 1_000 + ms);
   }
-  expect(expectedEngineDurationLabel(worker)).toBe('usually about 1m 20s');
+  expect(expectedEngineDurationLabel(worker)).toBe('about\u00a01:20');
   expect(expectedEngineDurationLabel(worker)).not.toContain('%');
   expect(localStorage.getItem(ENGINE_ESTIMATE_STORAGE_KEY)).toBeTruthy();
-  expect(formatExpectedEngineDuration([28_000, 32_000])).toBe('usually about 30s');
-  expect(formatExpectedEngineDuration([58_000, 64_000])).toBe('usually about a minute');
-  expect(formatExpectedEngineDuration([118_000, 122_000])).toBe('usually about 2 minutes');
+  expect(formatExpectedEngineDuration([28_000, 32_000])).toBe('about\u00a030\u00a0s');
+  expect(formatExpectedEngineDuration([58_000, 64_000])).toBe('about\u00a01\u00a0min');
+  expect(formatExpectedEngineDuration([118_000, 122_000])).toBe('about\u00a02\u00a0min');
   expect(formatExpectedEngineDuration([50, 9_999_999])).toBe(RESULT_COPY.expectedFirstRun);
 });
 it('maps live engine activity to plain on-photo step words', () => {
@@ -99,14 +99,14 @@ it('names a per-route usual time before this device has timed a request, and say
   expect(generalImageEstimate(worker, 'other', 900_000)).toBe(RESULT_COPY.expectedFirstRun);
   // This device's own timings replace the prior and set when "taking longer" starts.
   recordEngineEstimate(worker, { taskId: 'timed', phase: 'ready', startedAt: 1_000, imageCostMicros: 0, modelReceipts: [], goal: 'remove the cable' }, 41_000);
-  expect(generalImageEstimate(worker, 'removal', 10_000)).toBe('usually about 40s');
+  expect(generalImageEstimate(worker, 'removal', 10_000)).toBe('about\u00a040\u00a0s');
   expect(generalImageEstimate(worker, 'removal', 51_000)).toBe(ESTIMATE.overdue);
   // A removal's timing says nothing about an edit of another kind, and the reverse.
   expect(generalImageEstimate(worker, 'paid-edit', 10_000)).toBe(ESTIMATE.paidEditPrior);
   recordEngineEstimate(worker, { taskId: 'edit', phase: 'ready', startedAt: 1_000, imageCostMicros: 0, modelReceipts: [], goal: 'make the mug blue' }, 11_000);
-  expect(generalImageEstimate(worker, 'paid-edit', 5_000)).toBe('usually about 10s');
-  expect(generalImageEstimate(worker, 'removal', 10_000)).toBe('usually about 40s');
+  expect(generalImageEstimate(worker, 'paid-edit', 5_000)).toBe('about\u00a010\u00a0s');
+  expect(generalImageEstimate(worker, 'removal', 10_000)).toBe('about\u00a040\u00a0s');
   vi.resetModules();
   const reloaded = await import('./generalImageEstimate');
-  expect(reloaded.generalImageEstimate(worker, 'removal', 10_000)).toBe('usually about 40s');
+  expect(reloaded.generalImageEstimate(worker, 'removal', 10_000)).toBe('about\u00a040\u00a0s');
 });

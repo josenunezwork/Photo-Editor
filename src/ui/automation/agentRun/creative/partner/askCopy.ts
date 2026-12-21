@@ -153,7 +153,7 @@ export const ASK_COPY = Object.freeze({
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   withdraw: 'Remove',
   draftPreview: 'Draft Preview',
-  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking the draft…', readyNext: 'What next?',
+  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking the draft', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
   export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: `Export could not open. Try File → ${EXPORT_IMAGE_COPY.title}.`,
   kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
@@ -335,7 +335,7 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
   if (view.sourceStatus === 'unavailable') return ASK_COPY.sourceUnavailable;
   const phases: Readonly<Record<CreativeAssignmentViewV1['execution'], string>> = {
     idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
-    interpreting: 'Reading your request…', proposing: 'Choosing a direction…', rendering: 'Making your draft…',
+    interpreting: 'Reading your request', proposing: 'Planning the edit', rendering: 'Drafting the change',
     evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your choice is needed below.', 'pause-requested': 'Pausing after this step…',
     paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: ASK_COPY.stopping, stopped: `Stopped. ${ASK_COPY.resume}, or type a new request.`,
   };

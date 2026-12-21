@@ -327,14 +327,14 @@ describe('the spoken reveal', () => {
   it('crossfades a working sentence into the next, leaving the old one behind only while it fades', () => {
     reduce(false);
     const animate = spy();
-    const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Reading your request…', action: null }} />);
+    const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Reading your request', action: null }} />);
     expect(document.querySelector('[data-ask-working-leaving]')).toBeNull();
-    shown.rerender(<AskConversation view={view} messages={messages} working={{ line: 'Making your draft…', action: null }} />);
+    shown.rerender(<AskConversation view={view} messages={messages} working={{ line: 'Drafting the change', action: null }} />);
     const ghost = document.querySelector('[data-ask-working-leaving]')!;
-    expect(ghost.textContent).toBe('Reading your request…');
+    expect(ghost.textContent).toBe('Reading your request');
     expect(ghost.getAttribute('aria-hidden')).toBe('true');
     expect(animate.mock.calls.some(call => JSON.stringify((call as unknown as [Keyframe[]])[0]) === JSON.stringify([{ opacity: 1 }, { opacity: 0 }]))).toBe(true);
-    expect(screen.getByText('Making your draft…')).not.toBeNull();
+    expect(screen.getByText('Drafting the change')).not.toBeNull();
   });
 });
 
@@ -697,7 +697,7 @@ describe('Ask conversation: Ask Again and Copy on a settled latest turn', () => 
     expect(document.querySelector('[data-ask-row-id="r1"] [data-ask-turn-copy]')).not.toBeNull();
 
     rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={baseTurn}
-      working={{ line: 'Reading your request…', action: null }} onUseRequestAsDraft={onUseRequestAsDraft} />);
+      working={{ line: 'Reading your request', action: null }} onUseRequestAsDraft={onUseRequestAsDraft} />);
     expect(document.querySelector('[data-ask-latest-actions]')).toBeNull();
 
     rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={baseTurn}

@@ -6,15 +6,15 @@ import type { GeneralImageActiveRequest, GeneralImageActivityEvent } from '@/lib
  */
 export const GENERAL_IMAGE_LIVE_LINE_COPY = Object.freeze({
   request: Object.freeze({
-    capture: 'Looking at your photo',
+    capture: 'Reading your photo',
     'worker-status': 'Waking the engine',
     region: 'Finding the part you mean',
-    planner: 'Working out the steps',
-    experiment: 'Trying an edit on this device',
+    planner: 'Planning the steps',
+    experiment: 'Drafting on this device',
     compose: 'Putting the layers together',
     'image-edit': 'Waiting for the image service',
-    'image-variants-select': 'Comparing the draft with what you asked',
-    critic: 'Comparing the draft with what you asked',
+    'image-variants-select': 'Checking the draft against your request',
+    critic: 'Checking the draft against your request',
     'image-variants-finish': 'Finishing the chosen version',
   } satisfies Partial<Record<GeneralImageActiveRequest['kind'], string>>),
   /** The planner's first call, before it has named any part: the rail still says Reading, so the sentence reads too. */

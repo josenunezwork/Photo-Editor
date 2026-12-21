@@ -7,6 +7,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY } from './askCopy';
+import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_CROP_DRAFT_COPY } from './askCropDraftCopy';
 import { resetAskAreaState } from './area/askAreaState';
 import type { AskBeforeImage, AskMessage, AskPhotoPorts } from './askPresentationTypes';
@@ -171,7 +172,7 @@ describe('Escape stops a running request first', () => {
   it('Escape on a control while running stops; with nothing running it leaves as before', () => {
     const onInput = vi.fn();
     const mounted = render(<AskExperience {...props(working(), { onInput })} />);
-    const stop = screen.getAllByRole('button', { name: ASK_COPY.stop });
+    const stop = screen.getAllByRole('button', { name: ASK_LIVE_LINE_COPY.stopThisRequest });
     for (const button of stop) expect(button.getAttribute('aria-keyshortcuts')).toBe('Escape');
     stop[0]!.focus();
     fireEvent.keyDown(stop[0]!, { key: 'Escape' });

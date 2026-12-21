@@ -58,8 +58,8 @@ choose what to share.
 
 ### While it runs
 
-The panel shows the current stage, elapsed time, and **Stop**. Stages include **Preparing photo**,
-**Finding area**, **Drafting on this device**, **Waiting for image service**, and **Checking details**.
+The panel shows the current stage, elapsed time, and **Stop**. Stages include **Reading your photo**, **Planning the steps**,
+**Finding area**, **Drafting on this device**, **Waiting for the image service**, and **Checking the draft against your request**.
 Open **Details** to see exact allowances, reservations, and receipts. Reservations are upper bounds.
 Your provider determines the final charge.
 
@@ -73,7 +73,7 @@ These are the engine's reported regions, so inspect whether they identify the in
 Each model call reserves its ceiling before it runs; your provider determines the final charge.
 
 Type in **Direction for this request** and choose **Send** to correct it; a direction sent during work waits for the
-next safe point. **Pause** pauses between steps (the time limit continues); **Resume** or **Resume With Direction**
+next safe point. **Pause After This Draft** pauses between steps (the time limit keeps running); **Resume** or **Resume With Direction**
 carries on within the remaining limits.
 
 ### The result
@@ -124,7 +124,7 @@ beside them. A failure, a refusal with its next step, and a question that needs 
 Details.
 
 When recorded stage boundaries are available, Details shows **Planning + editing** and
-**Checking** in seconds. These are approximate elapsed stages, including local work and
+**Checking** as minutes and seconds (0:34). These are approximate elapsed stages, including local work and
 waiting. Planning and editing have no separate recorded boundary, and the display does not
 claim a duration for each model call. **Usage and pace** holds the fuller counts and limits.
 

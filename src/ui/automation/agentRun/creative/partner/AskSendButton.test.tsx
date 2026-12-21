@@ -319,7 +319,17 @@ describe('AskSendButton mounted in the composer', () => {
 });
 
 describe('AskSendButton as Stop while an engine turn runs', () => {
-  const stopButton = () => screen.getByRole('button', { name: ASK_LIVE_LINE_COPY.stop }) as HTMLButtonElement;
+  const stopButton = () => screen.getByRole('button', { name: ASK_LIVE_LINE_COPY.stopThisRequest }) as HTMLButtonElement;
+
+  it('names what it stops, with Esc, in its accessible name: this request on the device, the image engine’s request in an engine turn', () => {
+    const onStop = vi.fn();
+    const shown = render(props({ label: ASK_COPY.submitEngine, empty: false, sendable: true, onStop }));
+    expect(stopButton().getAttribute('aria-label')).toBe('Stop this request (Esc)');
+    shown.rerender(tree(props({ label: ASK_COPY.submitEngine, empty: false, sendable: true, onStop, stopsEngine: true })));
+    expect(screen.getByRole('button', { name: 'Stop the image engine’s request (Esc)' }).getAttribute('aria-keyshortcuts')).toBe('Escape');
+    expect(screen.queryByRole('button', { name: ASK_LIVE_LINE_COPY.stop })).toBeNull();
+  });
+
 
   it('is named Stop, sits in Send’s place, and a click stops instead of sending', () => {
     const onStop = vi.fn();

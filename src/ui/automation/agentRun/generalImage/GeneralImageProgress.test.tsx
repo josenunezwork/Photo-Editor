@@ -96,7 +96,8 @@ describe('GeneralImageProgress', () => {
     }
     expect(status('reading')).toBe('done');
     expect(rendered.container.querySelector('[data-general-image-rail-step="planning"]')?.textContent).toContain(COPY.stepDuration(12_000));
-    expect(rendered.container.querySelector('[data-general-image-rail-step="painting"]')?.textContent).toContain('8s');
+    expect([COPY.stepDuration(12_000), COPY.stepDuration(65_000)]).toEqual(['0:12', '1:05']);
+    expect(rendered.container.querySelector('[data-general-image-rail-step="painting"]')?.textContent).toContain('0:08');
     // One clock: the canvas pill's. The rail shows no running seconds and announces nothing on its own.
     expect(rendered.container.textContent).not.toMatch(/\d+ s\b|so far/);
     expect(rendered.container.querySelector('[aria-live="polite"], [role="status"]')).toBeNull();
@@ -106,6 +107,18 @@ describe('GeneralImageProgress', () => {
     expect(onStop).toHaveBeenCalledOnce();
     rendered.rerender(<ProgressLine {...props} view={view({ phase: 'stopped', activeRequest: null })} />);
     expect(screen.queryByRole('button', { name: RESULT_COPY.stop })).toBeNull();
+  });
+
+  it('in Ask\u2019s thread flows with the reply column: no sticky, no bleed past it, no rule, no background; the panel keeps its pinned block', () => {
+    const progressClass = (inThread: boolean) => {
+      const rendered = render(<ProgressLine view={view()} worker={null} now={() => 31_000} onStop={vi.fn()} inThread={inThread} />);
+      const section = rendered.container.querySelector<HTMLElement>('[data-general-image-progress]')!.className.split(/\s+/);
+      rendered.unmount();
+      return section;
+    };
+    const thread = progressClass(true);
+    for (const token of ['sticky', '-mx-3', 'px-3', 'border-b', 'bg-panel', 'bg-panel-raised']) expect(thread).not.toContain(token);
+    expect(progressClass(false)).toEqual(expect.arrayContaining(['sticky', 'top-0', '-mx-3', 'border-b', 'px-3', 'bg-panel']));
   });
 
   it('draws the rail as a connected timeline: spine fills to the live step, rings for todo, still under reduced motion', () => {
@@ -243,7 +256,7 @@ describe('GeneralImageProgress', () => {
     act(() => { vi.advanceTimersByTime(1_200); });
     expect(latest()).toBe('Draft 1 is on the photo');
     act(() => { vi.advanceTimersByTime(400); });
-    expect(latest()).toBe('Comparing the draft with what you asked');
+    expect(latest()).toBe('Checking the draft against your request');
   });
 
   it('says what is running in a person\u2019s words under the running step, changing at most once every 1.5 s', () => {
@@ -334,7 +347,17 @@ describe('GeneralImageProgress', () => {
     rendered.rerender(<GeneralImageProgress view={{ ...recorded, deadlineAt: 61_000 }} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />);
     expect(within(screen.getByRole('region', { name: COPY.progress })).getByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeTruthy();
   });
-  it('uses a non-live timer and shows held time semantics with or without a concrete boundary', () => { const rendered = render(<GeneralImageProgress view={view({ phase: 'held', activeRequest: null, holdPoint: 'before-planner' })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />); expect(within(screen.getByRole('region', { name: COPY.progress })).getByLabelText(COPY.timeLeft).getAttribute('aria-live')).toBe('off'); expect(screen.getByText(/Held before planning the next step/)).toBeTruthy(); expect(screen.getByText(COPY.taskTimeContinues, { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.stage.paused, { exact: true })).toBeTruthy(); rendered.rerender(<GeneralImageProgress view={view({ phase: 'held', activeRequest: null, holdPoint: null })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />); expect(screen.getByText(COPY.taskTimeContinues)).toBeTruthy(); });
+  it('names the paused state one way: Paused before the hold point, the time limit keeps running, and one Pause name in the rail and the action bar', () => {
+    for (const [holdPoint, sentence] of [['before-planner', 'Paused before planning the next step.'], ['before-critic', 'Paused before the draft is checked.'],
+      ['before-image-edit', 'Paused before the image service is called.']] as const) {
+      const rendered = render(<ProgressLine view={view({ phase: 'held', activeRequest: null, holdPoint })} worker={null} now={() => 31_000} />);
+      expect(screen.getByText(`${sentence} The time limit keeps running.`)).toBeTruthy();
+      expect(rendered.container.textContent).not.toMatch(/\bHeld\b|\bhold\b/);
+      rendered.unmount();
+    }
+    expect([GENERAL_IMAGE_COPY.holdAtNextStep, GENERAL_IMAGE_COPY.cancelHold]).toEqual([COPY.pauseAfterDraft, COPY.cancelPause]);
+  });
+  it('uses a non-live timer and shows held time semantics with or without a concrete boundary', () => { const rendered = render(<GeneralImageProgress view={view({ phase: 'held', activeRequest: null, holdPoint: 'before-planner' })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />); expect(within(screen.getByRole('region', { name: COPY.progress })).getByLabelText(COPY.timeLeft).getAttribute('aria-live')).toBe('off'); expect(screen.getByText('Paused before planning the next step. The time limit keeps running.')).toBeTruthy(); expect(screen.getByText(COPY.taskTimeContinues, { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.stage.paused, { exact: true })).toBeTruthy(); rendered.rerender(<GeneralImageProgress view={view({ phase: 'held', activeRequest: null, holdPoint: null })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />); expect(screen.getByText(COPY.taskTimeContinues)).toBeTruthy(); });
   it('refreshes the visible timer without requiring a task-view update', () => { vi.useFakeTimers(); let current = 31_000; render(<GeneralImageProgress view={view()} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => current} />); current = 32_000; act(() => { vi.advanceTimersByTime(1_000); }); expect(within(screen.getByRole('region', { name: COPY.progress })).getByLabelText(COPY.timeLeft).textContent).toBe('29s'); });
   it('keeps the final-minute warning visible before the disclosure opens only for a live task phase', () => { const rendered = render(<GeneralImageProgress view={view({ deadlineAt: 31_000 })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 1_000} />); expect(screen.getByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeTruthy(); expect(rendered.container.querySelector('.border-warn-border')).toBeTruthy(); rendered.rerender(<GeneralImageProgress view={view({ phase: 'published', activeRequest: null, deadlineAt: 31_000 })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 1_000} />); expect(screen.queryByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeNull(); expect(rendered.container.querySelector('.border-warn-border')).toBeNull(); });
   it.each(['published', 'stopped', 'expired', 'failed'] as const)('stops the clock at %s while retaining usage and pace', phase => {

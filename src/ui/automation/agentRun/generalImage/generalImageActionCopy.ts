@@ -5,9 +5,9 @@ export const GENERAL_IMAGE_ACTION_COPY = Object.freeze({
   directionPlaceholder: 'Tell it what to change',
   replaceQueuedDirection: 'Replace Queued Direction',
   /** The queued follow-up row: when the words will count, read from the step the request is in. */
-  queuedWaitingForDraft: 'Waiting for this draft to finish',
-  queuedWithFirstDraft: 'Goes in with the first draft',
-  queuedOnContinue: 'Goes in when you continue',
+  queuedWaitingForDraft: 'Next: after this draft',
+  queuedWithFirstDraft: 'Next: with the first draft',
+  queuedOnContinue: 'Next: when you resume',
   /** The row's last moment, once the request has taken the follow-up up. */
   queuedTaken: 'Using this now',
   variantsDraining: 'Waiting for the canceled image variants to finish before another request can start.',

@@ -33,7 +33,7 @@ import {
   useGeneralImageScaledPreview,
   useGeneralImageNativePreview,
 } from './generalImageAreaPreview';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep, PILL_DOT, PILL_OF } from './generalImageCanvasResultCopy';
 import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnergyMaskBounds, askEnergyOutlineUrl, askEnergyPillPlace, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
@@ -518,7 +518,7 @@ export function GeneralImageCanvasProgress({
   })() : null;
   const pillPlace = askEnergyPillPlace(markBox, visible, pillSize, toolbar, hostW > 0 && hostH > 0
     ? { minTop: 56, maxTop: hostH - 60 - pillSize.height, minCentre: pillSize.width / 2 + 8, maxCentre: hostW - pillSize.width / 2 - 8 } : null);
-  const clock = timingLabel ? timingLabel.split(' · ')[0] ?? null : null;
+  const clock = timingLabel ? timingLabel.split(PILL_OF)[0]!.split(PILL_DOT)[0] ?? null : null;
   const pillLabel = behindDraft
     ? draftNumber !== null ? COPY.attemptLabel(draftNumber) : COPY.photoStepRefining
     : photoStep === 'painting' && latest !== null ? COPY.attemptLabel(latest.number) : photoStep !== null ? COPY.photoStep[photoStep] : null;

@@ -6,6 +6,7 @@ import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip } from './GeneralImageCandidateFilmstrip';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
+import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY } from './generalImageSetupCopy';
 vi.mock('./useCandidateImageUrl', () => ({ useCandidateImageUrl: () => 'blob:photo' }));
 const candidates = [1, 2, 3].map(index => ({ id: `candidate-${index}`, pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' } })) as GeneralImageCandidate[];
 function Fixture() { const [selectedId, select] = useState('candidate-1'); return <GeneralImageCandidateFilmstrip candidates={candidates} selectedId={selectedId} busy={false} onSelect={select} />; }
@@ -111,7 +112,7 @@ describe('draft arrival and sheen ids', () => {
 });
 
 describe('tries strip while a run is active', () => {
-  const copy = { tries: 'Tries', drafting: 'Drafting…', label: (number: number, state: string) => `Try ${String(number)} · ${state}`, state: { checking: 'Checking', flagged: 'Flagged', passed: 'Passed' } };
+  const copy = { tries: PROGRESS_COPY.tries, drafting: PROGRESS_COPY.tryDrafting, label: PROGRESS_COPY.tryLabel, state: { checking: PROGRESS_COPY.tryChecking, flagged: PROGRESS_COPY.tryFlagged, passed: PROGRESS_COPY.tryPassed } };
   it('shows a single try with its state, the flagged reason as a muted line and a pulsing slot for the draft in progress', () => {
     const onSelect = vi.fn();
     const states = new Map([['candidate-1', { state: 'flagged' as const, reason: 'Area 2 shows a coloured edge' }]]);
@@ -119,7 +120,8 @@ describe('tries strip while a run is active', () => {
     expect(container.querySelector('[data-general-image-try="flagged"]')).toBeTruthy();
     expect(container.querySelector('[data-general-image-try="drafting"]')).toBeTruthy();
     expect(container.querySelector('[data-general-image-try-reason]')?.textContent).toBe('Area 2 shows a coloured edge');
-    fireEvent.click(screen.getByRole('button', { name: 'Try 1 · Flagged' }));
+    expect(screen.getByRole('group', { name: 'Drafts' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Draft 1 · Flagged' }));
     expect(onSelect).toHaveBeenCalledWith('candidate-1');
   });
   it('shows nothing before the first draft is being made', () => {
@@ -129,7 +131,7 @@ describe('tries strip while a run is active', () => {
 });
 
 describe('tries strip motion and selection', () => {
-  const copy = { tries: 'Tries', drafting: 'Drafting…', label: (number: number, state: string) => `Try ${String(number)} · ${state}`, state: { checking: 'Checking', flagged: 'Flagged', passed: 'Passed' } };
+  const copy = { tries: PROGRESS_COPY.tries, drafting: PROGRESS_COPY.tryDrafting, label: PROGRESS_COPY.tryLabel, state: { checking: PROGRESS_COPY.tryChecking, flagged: PROGRESS_COPY.tryFlagged, passed: PROGRESS_COPY.tryPassed } };
   const media = (reduce: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   const mount = (selectedId: string | null) => render(<GeneralImageTriesStrip candidates={candidates.slice(0, 2)} states={new Map()} drafting selectedId={selectedId} busy={false} onSelect={vi.fn()} copy={copy} />);
   afterEach(() => { vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; });

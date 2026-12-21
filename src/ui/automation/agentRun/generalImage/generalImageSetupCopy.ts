@@ -86,9 +86,9 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   visualEvidenceOff: 'Sharing previews of your photo is off.',
   imageServicesOn: 'Optional image services are allowed.',
   imageServicesOff: 'Optional image services are off.',
-  heldBeforePlanner: 'Held before planning the next step.',
-  heldBeforeCritic: 'Held before model review of the selected result.',
-  heldBeforeImageEdit: 'Held before an image-service request.',
+  heldBeforePlanner: 'Paused before planning the next step.',
+  heldBeforeCritic: 'Paused before the draft is checked.',
+  heldBeforeImageEdit: 'Paused before the image service is called.',
 });
 
 /** Expected time before this device has timed a request on the route: a prior, worded as usual rather than measured. */
@@ -102,21 +102,22 @@ export const GENERAL_IMAGE_ESTIMATE_COPY = Object.freeze({
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   progress: 'Request Progress',
   stage: Object.freeze({
-    preparing: 'Preparing photo',
+    preparing: 'Reading your photo',
     retiring: 'Closing the earlier request',
-    planning: 'Planning the edit',
+    planning: 'Planning the steps',
     findingArea: 'Finding area',
     draftingLocally: 'Drafting on this device',
-    waitingForService: 'Waiting for image service',
-    checking: 'Checking details',
+    waitingForService: 'Waiting for the image service',
+    checking: 'Checking the draft against your request',
     saving: 'Saving to your document',
     paused: 'Paused',
   } satisfies Record<GeneralImageLiveStage, string>),
   /** The step rail: the canvas pill carries the one running clock; the rail shows finished steps' times and, past 10 s, the quiet seconds of the one call now running, which restart with each call. */
   rail: 'Steps',
   stepDuration: (ms: number) => {
+    // m:ss like every other elapsed figure on the turn: '0:34', '1:05'.
     const seconds = Math.max(1, Math.round(ms / 1000));
-    return seconds < 60 ? `${String(seconds)}s` : `${String(Math.floor(seconds / 60))}m ${String(seconds % 60).padStart(2, '0')}s`;
+    return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
   },
   stepDone: (step: string, duration: string | null) => duration ? `${step}, done in ${duration}` : `${step}, done`,
   stepLive: (step: string) => `${step}, running now`,
@@ -125,12 +126,12 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   pauseAfterDraft: 'Pause After This Draft',
   cancelPause: 'Cancel Pause',
   pausing: 'Pausing after this draft…',
-  tries: 'Tries',
+  tries: 'Drafts',
   tryChecking: 'Checking',
   tryPassed: 'Passed',
   tryFlagged: 'Flagged',
   tryDrafting: 'Drafting…',
-  tryLabel: (number: number, state: string) => `Try ${String(number)} · ${state}`,
+  tryLabel: (number: number, state: string) => `Draft ${String(number)} · ${state}`,
   pendingRequest: 'Your request',
   /** Pinned on the photo over the area a repair round is fixing, so no hover is needed to see where it works. */
   fixing: (noun: string) => `Fixing: ${noun}`,
@@ -140,7 +141,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   timeLeft: 'Time left',
   reviewTimeLeft: 'Time left to review or continue',
   recordedOutcomeTime: 'Work on this request has ended; the time limit still applies to keeping a result or continuing.',
-  taskTimeContinues: 'The request’s time limit continues while paused.',
+  taskTimeContinues: 'The time limit keeps running.',
   pace: 'Request Pace',
   paceUntilAcceptedMeaning: 'Pauses after the first accepted result.',
   paceUntilCompleteMeaning: 'Continues while requirements remain and limits allow.',

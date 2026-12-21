@@ -997,7 +997,7 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
     expect(energy.querySelector<HTMLElement>('[data-energy-live]')!.dataset.energyShape).toBe('outline');
     expect(workspace.querySelector('[data-general-image-photo-pill]')!.textContent).toContain(COPY.photoStep.reading);
     // A draft is shown: the light stays on the mark, held low, and the pill names the draft with the clock alone.
-    view.rerender(<GeneralImageCanvasProgress step="editing" photoStep="painting" timingLabel="0:42 · usually about a minute" suppressWaitTreatment draftNumber={1}
+    view.rerender(<GeneralImageCanvasProgress step="editing" photoStep="painting" timingLabel={COPY.pillTiming(42_000, COPY.expectedMinutes(2))} suppressWaitTreatment draftNumber={1}
       latest={null} documentId={doc.id} sourceCapture={capture(doc.id)} />);
     const behind = workspace.querySelector<HTMLElement>('[data-general-image-photo-energy-behind="draft"]')!;
     expect(behind.dataset.generalImagePhotoEnergy).toBe('mark');
@@ -1015,7 +1015,10 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
 
   it('shows the clock alone without a timing history, and the shared stage words', () => {
     expect(COPY.pillTiming(42_000, COPY.expectedFirstRun)).toBe('0:42');
-    expect(COPY.pillTiming(42_000, 'usually about a minute')).toBe('0:42 · usually about a minute');
+    expect(COPY.pillTiming(42_000, COPY.expectedMinutes(2)).replaceAll('\u00a0', ' ')).toBe('0:42 of about 2 min');
+    expect(COPY.pillTiming(34_000, COPY.expectedSeconds(40)).replaceAll('\u00a0', ' ')).toBe('0:34 of about 40 s');
+    expect(COPY.pillTiming(42_000, 'usually a few minutes')).toBe('0:42 · usually a few minutes');
+    expect(COPY.stageTiming({ preparation: 34_000, checking: 65_000, waiting: 0 })).toBe('Planning + editing 0:34 · Checking 1:05');
     expect(Object.values(COPY.photoStep)).toEqual(['Reading', 'Planning', 'Drafting', 'Checking']);
     expect(COPY.photoStepRefining).toBe('Refining');
   });

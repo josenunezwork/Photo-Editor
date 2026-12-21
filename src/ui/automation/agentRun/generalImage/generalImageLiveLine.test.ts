@@ -16,16 +16,21 @@ const running = (kind: Kind, startedAt = 1_000, overrides: Partial<LineView> = {
 const ledger = new Set(Object.values(GENERAL_IMAGE_ACTIVITY_COPY));
 
 describe('the rail sentence for the running step', () => {
+  it('names each step with the same words as the sentence under it', () => {
+    expect(GENERAL_IMAGE_PROGRESS_COPY.stage).toMatchObject({ preparing: 'Reading your photo', planning: 'Planning the steps',
+      draftingLocally: 'Drafting on this device', waitingForService: 'Waiting for the image service', checking: 'Checking the draft against your request' });
+  });
+
   it.each<[Kind, string]>([
-    ['capture', 'Looking at your photo'],
+    ['capture', 'Reading your photo'],
     ['worker-status', 'Waking the engine'],
     ['region', 'Finding the part you mean'],
-    ['planner', 'Working out the steps'],
-    ['experiment', 'Trying an edit on this device'],
+    ['planner', 'Planning the steps'],
+    ['experiment', 'Drafting on this device'],
     ['compose', 'Putting the layers together'],
     ['image-edit', 'Waiting for the image service'],
-    ['image-variants-select', 'Comparing the draft with what you asked'],
-    ['critic', 'Comparing the draft with what you asked'],
+    ['image-variants-select', 'Checking the draft against your request'],
+    ['critic', 'Checking the draft against your request'],
     ['image-variants-finish', 'Finishing the chosen version'],
     ['retire', GENERAL_IMAGE_PROGRESS_COPY.stage.retiring],
     ['publish', GENERAL_IMAGE_PROGRESS_COPY.stage.saving],
@@ -36,7 +41,7 @@ describe('the rail sentence for the running step', () => {
 
   it('reads, as the rail step does, on the planner\u2019s first call before any part is named', () => {
     expect(generalImageLiveLine(running('planner', 1_000, { requirements: [] }), 2_000)?.text).toBe('Looking at your photo and your words');
-    expect(generalImageLiveLine(running('planner', 1_000, { requirements: [{}] }), 2_000)?.text).toBe('Working out the steps');
+    expect(generalImageLiveLine(running('planner', 1_000, { requirements: [{}] }), 2_000)?.text).toBe('Planning the steps');
     // A check that came back means the planner is revising, whatever the parts.
     expect(generalImageLiveLine(running('planner', 5_000, { requirements: [], journal: [entry(1, 'verdict', 4_000)] }), 9_000)?.text).toBe('Rethinking the steps');
   });
@@ -56,7 +61,7 @@ describe('the rail sentence for the running step', () => {
     const state = running('experiment', 1_000, { journal: [entry(4, event, 3_000)] });
     expect(generalImageLiveLine(state, 3_000)).toEqual({ key: 'event:task-1:4', text, quietSeconds: null });
     expect(generalImageLiveLine(state, 4_499)?.text).toBe(text);
-    expect(generalImageLiveLine(state, 4_500)?.text).toBe('Trying an edit on this device');
+    expect(generalImageLiveLine(state, 4_500)?.text).toBe('Drafting on this device');
   });
 
   it('numbers a new draft from the candidates the view holds', () => {
@@ -67,7 +72,7 @@ describe('the rail sentence for the running step', () => {
 
   it('lets a request that started after the event take the line at once', () => {
     const state = running('critic', 3_100, { journal: [entry(2, 'candidate', 3_000)] });
-    expect(generalImageLiveLine(state, 3_200)?.text).toBe('Comparing the draft with what you asked');
+    expect(generalImageLiveLine(state, 3_200)?.text).toBe('Checking the draft against your request');
   });
 
   it('ignores another task’s entries and events it has no words for', () => {

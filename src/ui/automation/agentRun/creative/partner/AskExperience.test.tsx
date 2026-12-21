@@ -20,6 +20,7 @@ import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
+import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnKey } from './askTurnFate';
 import { rememberAskKeepReceipt, type AskKeptUndoReceipt } from './host/askDocumentConversations';
@@ -799,19 +800,19 @@ describe('Ask controlled continuity and admission', () => {
     expect(opening.actions.stop.enabled).toBe(true);
     const input = props({ view: opening });
     const rendered = render(<AskExperience {...input} />);
-    expect(screen.queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Stop\b/ })).toBeNull();
 
     // A settled assignment is idle too: nothing runs, so Stop is not offered there either, in the column or in More
     // Options (Discard answers a draft waiting on the person).
     const settled = creativeAssignmentViewFixtureV1();
     expect(settled.brief).not.toBeNull();
     rendered.rerender(<AskExperience {...input} view={settled} />);
-    expect(screen.queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Stop\b/ })).toBeNull();
 
     rendered.rerender(<AskExperience {...input} view={{ ...opening, execution: 'rendering' }} />);
-    expect(screen.getAllByRole('button', { name: ASK_COPY.stop })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: ASK_COPY.stop }).closest('details[data-ask-advanced="true"]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.stop }));
+    expect(screen.getAllByRole('button', { name: ASK_LIVE_LINE_COPY.stopThisRequest })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: ASK_LIVE_LINE_COPY.stopThisRequest }).closest('details[data-ask-advanced="true"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_LIVE_LINE_COPY.stopThisRequest }));
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
   });
 
@@ -903,7 +904,7 @@ describe('Ask after a request (UX10)', () => {
     expect(within(options).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
     expect(within(options).getByRole('button', { name: ASK_COPY.latestRequest })).toBeTruthy();
     expect(within(options).getByRole('button', { name: 'Reviewed Areas…' })).toBeTruthy();
-    for (const name of [ASK_COPY.latestRequest, 'Reviewed Areas…', ASK_COPY.stop, ASK_COPY.markArea]) {
+    for (const name of [ASK_COPY.latestRequest, 'Reviewed Areas…', ASK_LIVE_LINE_COPY.stopThisRequest, ASK_COPY.stop, ASK_COPY.markArea]) {
       expect(screen.queryAllByRole('button', { name }).filter(outsideOptions)).toEqual([]);
     }
     // Standing state about the photo is not an option: it stays above the box.
@@ -919,8 +920,8 @@ describe('Ask after a request (UX10)', () => {
   it('shows the stage line when nothing outranks it', () => {
     render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ execution: 'rendering' }), messages })} />);
     // ASKTOUR: a running request is narrated under its words; the band keeps the sentence off the visible line.
-    expect(document.querySelector('[data-ask-working="true"]')!.textContent).toContain('Making your draft…');
-    expect(screen.getAllByText('Making your draft…').filter(element => !element.closest('.sr-only'))).toHaveLength(1);
+    expect(document.querySelector('[data-ask-working="true"]')!.textContent).toContain('Drafting the change');
+    expect(screen.getAllByText('Drafting the change').filter(element => !element.closest('.sr-only'))).toHaveLength(1);
     expect(screen.getByRole('status').className).toContain('sr-only');
   });
 

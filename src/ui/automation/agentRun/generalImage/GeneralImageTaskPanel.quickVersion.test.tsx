@@ -61,6 +61,8 @@ it('shows the on-device version, dimmed and labelled, at once, and replaces it w
   await waitFor(() => expect(quickLayer()).not.toBeNull());
   expect(quickLayer()!.querySelector('img')!.getAttribute('src')).toBe('data:image/jpeg;quick');
   expect(quickLayer()!.textContent).toBe(IMAGE_ENGINE_QUICK_PREVIEW_LABEL);
+  // One wording for the stand-in: the photo's label says what Ask's thread says.
+  expect(IMAGE_ENGINE_QUICK_PREVIEW_LABEL).toBe('Quick preview · the engine’s result will replace it');
   await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(1));
   expect(quickLayer()).not.toBeNull();
   // The stand-in is display only: nothing on the photo or in the panel can keep it.
