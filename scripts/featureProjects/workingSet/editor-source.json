@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "92f8ac03ca3da7d72662b3125b3b98ffaf551ad8",
-  "editorRevision": "92f8ac03ca3da7d72662b3125b3b98ffaf551ad8",
+  "qualifiedBase": "049fec35656d1bfab6791ecd9c39c5bf7934aad0",
+  "editorRevision": "049fec35656d1bfab6791ecd9c39c5bf7934aad0",
   "files": [
     {
       "path": "index.html",
@@ -19281,7 +19281,7 @@
     },
     {
       "path": "src/ui/projects/HotFolderPanel.tsx",
-      "sha256": "24b9924c76035aa68ecf4e30eef0c6e2af5c8ac52f440858f32ef3ed5d1b4548",
+      "sha256": "37f169eb6e74ffcb19d920196b15895d8cd82db8b60633166e67c9918a71a847",
       "bytes": 38870
     },
     {
@@ -19506,7 +19506,7 @@
     },
     {
       "path": "src/ui/projects/ScheduleRunDialog.tsx",
-      "sha256": "545600d8b1459be4933e62c1d3c243646272484284f95231f83143844d9d2644",
+      "sha256": "bf34740279722fe3c5eadcc92941e4f82c5c1a8c89522d94b9b84eff4b966939",
       "bytes": 32400
     },
     {
