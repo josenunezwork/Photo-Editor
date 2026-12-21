@@ -1030,6 +1030,13 @@
             "opensDialog": true
           },
           {
+            "label": "New Layer via Copy",
+            "shortcut": "Ctrl+J",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-layer-via-copy"
+          },
+          {
             "label": "Add Text Layer…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -1082,7 +1089,6 @@
           },
           {
             "label": "Duplicate Layer",
-            "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.duplicate-layer"
@@ -3870,6 +3876,13 @@
             "opensDialog": true
           },
           {
+            "label": "New Layer via Copy",
+            "shortcut": "Ctrl+J",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-layer-via-copy"
+          },
+          {
             "label": "Add Text Layer…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -3922,7 +3935,6 @@
           },
           {
             "label": "Duplicate Layer",
-            "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.duplicate-layer"
@@ -6704,6 +6716,13 @@
             "opensDialog": true
           },
           {
+            "label": "New Layer via Copy",
+            "shortcut": "Ctrl+J",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.new-layer-via-copy"
+          },
+          {
             "label": "Add Text Layer…",
             "disabled": false,
             "opensDialog": true
@@ -6750,7 +6769,6 @@
           },
           {
             "label": "Duplicate Layer",
-            "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Select a layer first",
             "commandId": "editor.layer.duplicate-layer"

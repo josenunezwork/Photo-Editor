@@ -330,7 +330,8 @@ export function useLayerDuplicateWorkflow() {
     if (owner.focusRetired) stopObserving(owner);
   }, [publish, retire, close, announceCopy]);
 
-  const begin = useCallback((options: { options?: boolean; includeSelection?: boolean } = {}) => {
+  /** `wholeLayer` is Layer ▸ Duplicate Layer: never Layer via Copy, even with a selection. */
+  const begin = useCallback((options: { options?: boolean; includeSelection?: boolean; wholeLayer?: boolean } = {}) => {
     rememberDialogOpener(null);
     if (ownerRef.current && !ownerRef.current.closing) return;
     const before = useEditorStore.getState();
@@ -345,7 +346,7 @@ export function useLayerDuplicateWorkflow() {
       return;
     }
     // Layer via Copy: a pixel selection on one raster layer copies just those pixels.
-    if (!options.options && document.selection?.bounds && layer.type === 'raster' && before.selectedLayerIds.length <= 1) {
+    if (!options.options && !options.wholeLayer && document.selection?.bounds && layer.type === 'raster' && before.selectedLayerIds.length <= 1) {
       const warningId = before.documentByteAdmissionWarning?.id ?? 0;
       before.duplicateActiveLayer({ fromSelection: true }, false);
       const after = useEditorStore.getState();

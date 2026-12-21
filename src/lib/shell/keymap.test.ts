@@ -498,11 +498,11 @@ describe('shortcut search helpers', () => {
 
   it('filters by action label, shortcut, and section title', () => {
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'duplicate').flatMap((section) => section.rows)).toEqual([
-      { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
+      { action: 'New layer via copy (duplicates the layer when nothing is selected)', shortcut: SHORTCUTS.duplicateLayer },
     ]);
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'cmd+j').flatMap((section) => section.rows)).toEqual([
-      { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
+      { action: 'New layer via copy (duplicates the layer when nothing is selected)', shortcut: SHORTCUTS.duplicateLayer },
     ]);
 
     // Ask's own Brush toggle is found alongside the paint brush.

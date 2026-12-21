@@ -1564,7 +1564,8 @@ export function MenuBar() {
   }, []);
 
   const beginLayerDuplicate = layerDuplicateWorkflow.begin;
-  const openDuplicateLayerDialog = useCallback(() => beginLayerDuplicate(), [beginLayerDuplicate]);
+  const openDuplicateLayerDialog = useCallback(() => beginLayerDuplicate({ wholeLayer: true }), [beginLayerDuplicate]);
+  const openLayerViaCopy = useCallback(() => beginLayerDuplicate(), [beginLayerDuplicate]);
   const openDuplicateLayerOptionsDialog = useCallback(() => beginLayerDuplicate({ options: true }), [beginLayerDuplicate]);
 
   const openDeleteLayerDialog = useCallback(() => {
@@ -3313,6 +3314,8 @@ export function MenuBar() {
         items: [
           { label: 'New Layer…', opensDialog: true, shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: openNewLayerDialog },
           { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
+          // Cmd/Ctrl+J: the selected pixels on a new layer, or the whole layer when nothing is selected.
+          { label: 'New Layer via Copy', commandId: 'editor.layer.new-layer-via-copy', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openLayerViaCopy },
           { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
           { label: CONTACT_SHADOW_COPY.menu, commandId: 'editor.layer.add-contact-shadow', sideEffect: 'reversible-edit',
             disabled: !canCutPixels || activeLayer.clipToBelow || !activeLayer.visible,
@@ -3329,7 +3332,7 @@ export function MenuBar() {
             ],
           },
           { label: '-' },
-          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
+          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
           { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
           { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
@@ -4319,7 +4322,7 @@ export function MenuBar() {
     goToPanel, invertSelection, isolateLayerVisibility, lastFilter, lastPickDisabledReason, lastPickedColor,
     layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
-    openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
+    openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,

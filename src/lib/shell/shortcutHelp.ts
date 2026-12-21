@@ -261,7 +261,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Layer',
     rows: [
       { action: 'New layer', shortcut: SHORTCUTS.newLayer },
-      { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
+      { action: 'New layer via copy (duplicates the layer when nothing is selected)', shortcut: SHORTCUTS.duplicateLayer },
       { action: 'Group selected layers', shortcut: SHORTCUTS.groupLayer },
       { action: 'Ungroup layer', shortcut: SHORTCUTS.ungroupLayer },
       { action: 'Move layer down', shortcut: SHORTCUTS.moveLayerDown },
