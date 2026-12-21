@@ -755,7 +755,7 @@ directly, followed by the usual restore message. **Dismiss** hides the notice fo
 keeps every checkpoint. If the checkpoint list could not be read, the notice says so and offers
 **Review…**, where **Retry Reading** lives. If the editor is on screen when the list is
 read, the same line arrives as a notification. Open the review at any time from **File ▸ Review
-Recovery Checkpoints…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
+Recovery Copies…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
 the Project Hub's **Review Recovery Copies** button, including while another document is open.
 
 Each row names its saved document state and age. The footer is **Not Now · Delete… · Restore**;
