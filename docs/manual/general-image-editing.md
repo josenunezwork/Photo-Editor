@@ -10,7 +10,7 @@ Open a photo and **Ask**, then describe the change. A request that needs the eng
 carried into the engine view, with **Open in Image Engine** available to reopen it. A layered-source
 notice can also offer **Send to the Engine**. Connecting does not share images: open **Image Engine…** to
 check status, use **Turn On Image Engine** on desktop (or **Copy Start Command** in a browser to start
-`npm run engine` locally), and choose **Turn On Image Engine** when a running engine is found. While
+`npm run engine` locally), and choose **Connect Image Engine** when a running engine is found. While
 disconnected, the **Engine Address** disclosure in Engine setup lets you enter a custom address.
 
 For a connected engine's first request, the **Send to the engine** card shows your words, a

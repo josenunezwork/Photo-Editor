@@ -55,7 +55,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     /** Shows the Terminal command beside a copy button; the door shows it unasked only when copying fails. */
     showCommand: 'Show Command',
     /** The pairing button's existing words. */
-    connect: 'Turn On Image Engine',
+    connect: 'Connect Image Engine',
     reconnect: 'Reconnect',
     restart: 'Restart Engine',
     accounts: 'Open Accounts…',

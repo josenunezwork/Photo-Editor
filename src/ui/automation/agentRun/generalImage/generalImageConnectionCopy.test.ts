@@ -157,7 +157,9 @@ describe('one name for the image engine', () => {
     const { ENGINE_FAILURE_COPY } = await import('./engineProblemFixCopy');
     const { ASK_COPY } = await import('@/ui/automation/agentRun/creative/partner/askCopy');
     expect([DOOR.title, DOOR.entry]).toEqual(['Image Engine', 'Image Engine…']);
-    expect([DOOR.action.start, DOOR.action.connect, ENGINE_CONNECTION_COPY.connect, DESKTOP_ENGINE_COPY.start]).toEqual(Array(4).fill('Turn On Image Engine'));
+    expect([DOOR.action.start, DESKTOP_ENGINE_COPY.start]).toEqual(Array(2).fill('Turn On Image Engine'));
+    // A found engine is already running: its button pairs, so it says Connect, never Turn On.
+    expect([DOOR.action.connect, ENGINE_CONNECTION_COPY.connect]).toEqual(Array(2).fill('Connect Image Engine'));
     expect([GENERAL_IMAGE_COPY.launch, ENGINE_CONNECTION_COPY.showSetup, GENERAL_IMAGE_COPY.engineOptions, ENGINE_FAILURE_COPY.actions.engine]).toEqual(Array(4).fill('Image Engine…'));
     expect(ASK_COPY.openInEngine).toBe('Open in Image Engine');
     expect([DOOR.headline.found, DOOR.headline.fix, DOOR.headline.paused, DOOR.headline.full, DOOR.headline.working])

@@ -71,7 +71,7 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   copyRestart: 'Copy Restart Command',
   copied: 'Copied',
   copyFailed: 'Could not copy. Type the command above in a terminal on this computer.',
-  connect: 'Turn On Image Engine',
+  connect: 'Connect Image Engine',
   found: 'The image engine was found on this computer.',
   checking: 'Checking…',
   methodChecking: 'Checking whether the image engine can set up your look…',
