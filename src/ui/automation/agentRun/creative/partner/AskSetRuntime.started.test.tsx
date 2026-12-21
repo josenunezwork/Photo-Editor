@@ -15,7 +15,7 @@ vi.mock('./useAskSetController', () => ({
     retire: () => undefined,
   }),
 }));
-vi.mock('./askSetProgress', () => ({ askSetProgress: () => '' }));
+vi.mock('./askSetProgress', async importOriginal => ({ ...await importOriginal<typeof import('./askSetProgress')>(), askSetProgress: () => '' }));
 vi.mock('@/ui/projects/catalogue-flow/useObjectModelDownload', () => ({ useObjectModelDownload: () => null }));
 
 const { AskSetRuntime } = await import('./AskSetRuntime');

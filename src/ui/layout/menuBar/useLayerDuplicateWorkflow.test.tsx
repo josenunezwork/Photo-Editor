@@ -7,6 +7,7 @@ import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, registe
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { inspectLayerDuplicateSettlement } from '@/ui/dialogs/layerDuplicateReviewModel';
 import { LAYER_DUPLICATE_COPY as COPY } from '@/ui/dialogs/layerDuplicateCopy';
@@ -129,6 +130,34 @@ describe('manual layer duplication', () => {
     expect(result.current.review).toBeNull();
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
     expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies only the selection to a new layer when pixels are selected, with an Undo toast', () => {
+    const { document, source } = setup();
+    const mask = new Float32Array(64);
+    mask[9] = 1;
+    const selected = { ...document, selection: createSelectionFromMask(8, 8, mask) };
+    act(() => useEditorStore.getState().setDocument(selected));
+    act(() => requestLayerDuplicate());
+    const after = useEditorStore.getState().document!;
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Layer via copy']);
+    expect(after.layers.map((layer) => layer.name)).toEqual([source.name, expect.stringMatching(/^Layer \d+$/)]);
+    expect(after.selection).toBe(selected.selection);
+    act(() => toastUndo().run());
+    expect(useEditorStore.getState().document).toBe(selected);
+  });
+
+  it('says so, and copies nothing, when the selection misses the layer', () => {
+    const { document } = setup();
+    const offset = { ...document.layers[0]!, offset: { x: 20, y: 20 } };
+    const mask = new Float32Array(64);
+    mask[0] = 1;
+    const missed = { ...document, layers: [offset], selection: createSelectionFromMask(8, 8, mask) };
+    act(() => useEditorStore.getState().setDocument(missed));
+    act(() => requestLayerDuplicate());
+    expect(useEditorStore.getState().document).toBe(missed);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(showToast).toHaveBeenLastCalledWith(COPY.selectionMissesLayer, 'info');
   });
 
   it('reviews clipping consequences, then closes automatically after one publication', () => {

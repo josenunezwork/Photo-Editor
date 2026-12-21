@@ -8,8 +8,8 @@ import {
 describe('runFinishNoticeContent', () => {
   it('reads a finished run as its counts', () => {
     expect(runFinishNoticeContent('job-1', { kind: 'finished', ready: 263, needsCheck: 37 }))
-      .toEqual({ title: COPY.finishedTitle, body: '263 ready, 37 need a check.', tag: 'gimpshop-run-job-1' });
-    expect(runFinishNoticeContent('job-1', { kind: 'finished', ready: 0, needsCheck: 1 }).body).toBe('1 needs a check.');
+      .toEqual({ title: COPY.finishedTitle, body: '263 ready, 37 need you.', tag: 'gimpshop-run-job-1' });
+    expect(runFinishNoticeContent('job-1', { kind: 'finished', ready: 0, needsCheck: 1 }).body).toBe('1 needs you.');
     expect(runFinishNoticeContent('job-1', { kind: 'finished', ready: 0, needsCheck: 0 }).body).toBe(COPY.noCounts);
   });
 
@@ -88,7 +88,7 @@ describe('createRunFinishNotifier', () => {
   it('sends one tagged notice while hidden; returning closes it and clears the title', () => {
     const fake = fakeEnvironment({ hidden: true, permission: 'granted' });
     createRunFinishNotifier(fake.environment).notify('job-1', FINISHED);
-    expect(fake.sent).toEqual([expect.objectContaining({ title: COPY.finishedTitle, body: '263 ready, 37 need a check.', tag: 'gimpshop-run-job-1' })]);
+    expect(fake.sent).toEqual([expect.objectContaining({ title: COPY.finishedTitle, body: '263 ready, 37 need you.', tag: 'gimpshop-run-job-1' })]);
     expect(fake.environment.document.title).toBe(`${RUN_DONE_TITLE_PREFIX}Photos`);
     fake.environment.document.title = `${RUN_DONE_TITLE_PREFIX}Edited`;
     fake.setHidden(false);

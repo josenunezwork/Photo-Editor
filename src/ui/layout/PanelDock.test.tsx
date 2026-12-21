@@ -30,7 +30,7 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({
 
 import { PanelDock } from './PanelDock';
 import * as dockReveal from './proPanelDockReveal';
-import { AUTOMATION_PANEL_COMMAND_EVENT, persistAutomationPanelCollapsed } from '@/lib/shell/panelDock';
+import { AUTOMATION_PANEL_COMMAND_EVENT, persistAutomationPanelCollapsed, proPanelDockHistoryHeight } from '@/lib/shell/panelDock';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
@@ -119,6 +119,41 @@ describe('Pro dock content reveal', () => {
     expect(history.className).toContain('overflow-y-auto');
     expect(layers.scrollTop).toBe(100);
     expect(layers.parentElement?.className).toContain('min-h-[216px]');
+  });
+
+  it('keeps three History rows below Layers at the default split, and shares the stack under a placed divider', () => {
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
+      layers: false, properties: false, history: false, color: true,
+      scopes: true, navigator: true, channels: true, project: true,
+    } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    const section = screen.getByRole('region', { name: 'History' }).closest('section')!;
+    expect(section.style.height).toBe(proPanelDockHistoryHeight(40) + 'px');
+    expect(section.className).toContain('shrink-0');
+    fireEvent.keyDown(screen.getByRole('separator', { name: /^Resize panel groups/ }), { key: 'Home' });
+    expect(screen.getByRole('region', { name: 'History' }).closest('section')!.style.height).toBe('');
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
+  });
+
+  it('never leaves the Inspector scrolled sideways', () => {
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
+      layers: false, properties: false, history: true, color: true,
+      scopes: true, navigator: true, channels: true, project: true,
+    } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    const viewport = screen.getByRole('region', { name: 'Inspector' });
+    const group = viewport.closest<HTMLElement>('[data-pro-dock-group="inspector"]')!;
+    expect(group.className).toContain('overflow-x-hidden');
+    for (const scroller of [viewport, group]) {
+      scroller.scrollLeft = 40;
+      fireEvent.scroll(scroller);
+      expect(scroller.scrollLeft).toBe(0);
+    }
+    const layers = screen.getByRole('region', { name: 'Layers' });
+    layers.scrollLeft = 40;
+    fireEvent.scroll(layers);
+    expect(layers.scrollLeft).toBe(40);
   });
 
   it('temporarily folds History for Color and lets its header reclaim the space', () => {

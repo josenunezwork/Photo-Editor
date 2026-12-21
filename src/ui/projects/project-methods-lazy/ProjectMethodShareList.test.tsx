@@ -93,6 +93,21 @@ async function seedCatalogues() {
   return { mailboxes, lockers, fresh, sources };
 }
 
+// Runs first: a menu opened by an earlier test leaves the body's pointer-events locked for the next one.
+it('keeps the Saved Looks header to Review Results, one Import… menu holding the two import items, and New Look', async () => {
+  const { fresh } = await seedCatalogues();
+  render(
+    <TooltipProvider>
+      <ProjectMethodsDialog actions={null} onClose={vi.fn()} project={fresh} selectedIds={[]} />
+    </TooltipProvider>,
+  );
+  const menu = await screen.findByRole('button', { name: COPY.importMenu });
+  expect(screen.queryByRole('button', { name: COPY.useOtherProjectLook })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.openLookFile })).toBeNull();
+  await userEvent.setup().click(menu);
+  expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual([COPY.useOtherProjectLook, COPY.openLookFile]);
+});
+
 it('uses a saved look from another project through sample trials and records From “Mailboxes Catalogue” on save', async () => {
   const canvasContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   try {
@@ -116,8 +131,8 @@ it('uses a saved look from another project through sample trials and records Fro
     );
 
     // Because another project has a saved look, Saved Looks opens instead of skipping it.
-    const otherButton = await screen.findByRole('button', { name: COPY.useOtherProjectLook });
-    fireEvent.click(otherButton);
+    await userEvent.setup().click(await screen.findByRole('button', { name: COPY.importMenu }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: COPY.useOtherProjectLook }));
 
     await screen.findByRole('heading', { name: COPY.otherProjectsTitle });
     expect(screen.getByText(COPY.otherProjectsHelp)).toBeTruthy();
@@ -203,7 +218,7 @@ it('saves a look to a file and opens that file in a fresh project for sample tri
         <ProjectMethodsDialog actions={null} onClose={vi.fn()} project={fresh} selectedIds={[]} />
       </TooltipProvider>,
     );
-    await screen.findByRole('button', { name: COPY.openLookFile });
+    await screen.findByRole('button', { name: COPY.importMenu });
     const input = document.querySelector<HTMLInputElement>('[data-project-method-file-input]')!;
 
     fireEvent.change(input, { target: { files: [new File(['not-json'], 'bad.json', { type: 'application/json' })] } });
@@ -261,7 +276,8 @@ it('shows a neutral placeholder tile with placeholder alt text instead of an ori
     </TooltipProvider>,
   );
 
-  fireEvent.click(await screen.findByRole('button', { name: COPY.useOtherProjectLook }));
+  await userEvent.setup().click(await screen.findByRole('button', { name: COPY.importMenu }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: COPY.useOtherProjectLook }));
   await screen.findByRole('heading', { name: COPY.otherProjectsTitle });
   const card = await screen.findByText('Unpreviewed Look');
   const row = card.closest('[data-project-method-other-look]') as HTMLElement;
@@ -291,7 +307,7 @@ it('visibly notes the 1.25x enlargement default when importing a look file that 
       <ProjectMethodsDialog actions={null} onClose={vi.fn()} project={fresh} selectedIds={[]} />
     </TooltipProvider>,
   );
-  await screen.findByRole('button', { name: COPY.openLookFile });
+  await screen.findByRole('button', { name: COPY.importMenu });
   const input = document.querySelector<HTMLInputElement>('[data-project-method-file-input]')!;
   fireEvent.change(input, { target: { files: [new File([legacyFileText], 'legacy.look.json', { type: 'application/json' })] } });
   await screen.findByRole('heading', { name: COPY.samplesTitle });

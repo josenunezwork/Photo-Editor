@@ -241,10 +241,9 @@ describe('OpenRaster (.ora) round-trip edge cases and defects', () => {
     expect(() => parseOpenRasterArchive(makeOra('Ctrl &#x0B; Char'))).toThrow();
   });
 
-  it.fails('createOpenRasterArchive escapes XML control/whitespace characters so stack.xml stays valid XML 1.0', async () => {
-    // Defect: src/lib/project/openRaster.ts:1232-1239 escapes only & < > " ', leaving raw NUL
-    // and C0 control characters (illegal in XML 1.0) and raw newlines/tabs (normalized to space
-    // by standard XML 1.0 attribute parsers) unescaped in stack.xml.
+  it('createOpenRasterArchive escapes XML control/whitespace characters so stack.xml stays valid XML 1.0', async () => {
+    // escapeXml used to escape only & < > " ', leaving raw NUL and C0 control characters (illegal in XML 1.0)
+    // and raw newlines/tabs (turned into spaces by XML 1.0 attribute parsers) in stack.xml.
     const layer = createRasterLayer({ id: 'l-ctrl', name: 'Bad\u0000Name\nLine2', width: 2, height: 2 });
     const doc = createDocument({ id: 'doc-ora-ctrl', name: 'Control', width: 2, height: 2, layers: [layer] });
     const exported = await createOpenRasterArchive({
@@ -255,6 +254,9 @@ describe('OpenRaster (.ora) round-trip edge cases and defects', () => {
 
     expect(exported.stackXml).not.toContain('\u0000');
     expect(exported.stackXml).not.toMatch(/name="[^"]*\n[^"]*"/);
+    // The line break survives as a character reference and the layer name reads back with it.
+    expect(exported.stackXml).toContain('name="BadName&#10;Line2"');
+    expect(parseOpenRasterArchive(exported.archive).document.layers[0]?.name).toBe('BadName\nLine2');
   });
 
   it('round-trips nested stacks, erase blend mode, zero opacity, negative offsets, XML special characters, and a second round-trip', async () => {

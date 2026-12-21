@@ -45,9 +45,9 @@ export const PROJECT_CARD_COPY = {
   resumeOrReview: 'Resume or Review',
   holdReasons: { 'storage-full': 'storage full' } as Readonly<Record<string, string>>,
   leftToProcess: (count: number) => `${countNoun(count, 'photo')} left to process`,
-  checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
+  checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
   reviewBatch: (name: string | undefined, count: number, total: number) => {
-    const scope = `${count} of ${countNoun(total, 'photo')} ${count === 1 ? 'needs' : 'need'} a check`;
+    const scope = `${count} of ${countNoun(total, 'photo')} ${count === 1 ? 'needs' : 'need'} you`;
     return name ? `“${name}” · ${scope}` : scope;
   },
   staleLook: (name: string) => `“${name}” was made with an earlier version of the editor`,
@@ -80,6 +80,11 @@ export const PROJECT_CARD_COPY = {
   importFailed: 'Could not add the dropped files.',
   stopPreparingTooltip: 'Stop before adding files',
   renameAction: 'Rename Project…',
+  /** The card menu is already named "Project actions": its rows drop the noun the shared copy repeats. */
+  cardRename: 'Rename…',
+  cardDuplicate: 'Duplicate',
+  cardArchive: 'Archive',
+  cardDelete: 'Delete…',
   renameFailed: (name: string) => `Could not rename “${name}”. Check the project name before trying again.`,
   duplicateAction: 'Duplicate Project',
   duplicateTitle: 'Duplicate Project',

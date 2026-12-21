@@ -198,6 +198,7 @@ import {
   historySnapshotRevealTooltip,
   historyStaleSnapshotNotice,
   historyTimelineRowTooltip,
+  HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
 } from './historyPanelCopy';
 import { historySnapshotDiscovery } from './historySnapshotDiscovery';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
@@ -952,7 +953,20 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   };
 
   const jumpToBookmark = (bookmark: HistoryBookmark, present = true): HistoryBookmarkReturnResult => {
-    const outcome = snapshotWorkflow.jump(bookmark, documentId);
+    // Only the row's own click waits for a load; the return review needs its answer at once.
+    const outcome = snapshotWorkflow.jump(bookmark, documentId, present ? (loaded) => {
+      // A photo switched to during the load has its own notices.
+      if (useEditorStore.getState().document?.id !== documentId) return;
+      if (loaded.status !== 'confirmed') { setBookmarkNotice(loaded.notice); return; }
+      setBookmarkNotice(null);
+      actions?.showToast(historySnapshotJumpedToast(loaded.name), 'success');
+    } : undefined);
+
+    if (outcome.status === 'loading') {
+      setBookmarkNotice(null);
+      // Not there yet. The row's caller ignores this value; the callback above reports the real outcome.
+      return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
+    }
 
     if (outcome.status === 'missing') {
       const reconciliation = reconcileHistoryBookmarks(activeBookmarks, outcome.history);
@@ -1401,51 +1415,6 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           ) : null}
         </div>
       ) : null}
-      {hasDocument ? (
-        <HistoryBookmarks
-          bookmarks={snapshotDiscovery.bookmarks}
-          createDisabled={activeBookmarks.length >= MAX_HISTORY_BOOKMARKS}
-          currentIndex={currentIndex}
-          filtering={filtering}
-          notice={bookmarkNotice}
-          retainedCount={resolvedBookmarks.length}
-          storageState={bookmarkStorageState}
-          onCreate={openCreateBookmarkDialog}
-          onDelete={removeBookmark}
-          onJump={jumpToBookmark}
-          onRename={openRenameBookmarkDialog}
-          onReveal={showBookmarkInTimeline}
-          onReview={reviewBookmarkReturn}
-        />
-      ) : null}
-      {bookmarkReturnReview.visit ? (
-        <section aria-label={HISTORY_BOOKMARK_RETURN_REVIEW_COPY.title}
-          className="space-y-2 rounded-floating bg-control-fill p-2.5" data-history-return-review="true"
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-              if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
-              return;
-            }
-            if (event.key === 'Escape' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-              event.preventDefault(); event.stopPropagation();
-              bookmarkReturnReview.close(event.target instanceof HTMLElement ? event.target : undefined);
-            }
-          }}>
-          {bookmarkReturnReview.visit.phase === 'loading' || bookmarkReturnReview.visit.phase === 'failed' ? <p className="text-[11px] text-secondary" role="status">
-            {bookmarkReturnReview.visit.phase === 'failed' ? HISTORY_BOOKMARK_RETURN_REVIEW_COPY.failed : HISTORY_BOOKMARK_RETURN_REVIEW_COPY.loading}
-          </p> : BookmarkReturnReview ? <BookmarkReturnReview
-            key={bookmarkReturnReview.visit.id}
-            workflow={bookmarkReturnReview}
-            jump={bookmark => jumpToBookmark(bookmark, false)}
-            timelineRef={historyTimelineRef}
-            clearPreview={clearHistoryPreview}
-            clearFilters={clearTimelineReturnFilters}
-            filtering={filtering}
-          /> : null}
-          <button className="focus-ring min-h-8 rounded bg-control-fill-hover px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-            onClick={event => bookmarkReturnReview.close(event.currentTarget)} type="button">{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.close}</button>
-        </section>
-      ) : null}
       {currentEntry ? (
         <div
           className={clsx(
@@ -1542,20 +1511,63 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       </div>
       {hasDocument ? (
         <div aria-label="History statistics" className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] text-muted" role="group">
-          {/* Icons name the two counters (the same glyphs as the Undo and Redo buttons), so the line
-              is two numbers and the memory figure, short enough to sit on one row of the dock. */}
-          <span className="inline-flex items-center gap-2 whitespace-nowrap">
-            <span className="inline-flex items-center gap-0.5" title={historyFooterUndoTitle(stats.undoCount)}>
-              <RotateCcw aria-label={HISTORY_FOOTER_UNDO_LABEL} className="h-3 w-3" role="img" />
-              <span className="numeric text-secondary">{stats.undoCount.toString()}</span>
+          {/* Words name the two counters ("12 undo · 3 redo"); the glyphs read like the Undo and Redo buttons above. */}
+          <span className="whitespace-nowrap">
+            <span title={historyFooterUndoTitle(stats.undoCount)}>
+              <span className="numeric text-secondary">{stats.undoCount.toString()}</span> {HISTORY_FOOTER_UNDO_LABEL}
             </span>
-            <span className="inline-flex items-center gap-0.5" title={historyFooterRedoTitle(stats.redoCount)}>
-              <RotateCw aria-label={HISTORY_FOOTER_REDO_LABEL} className="h-3 w-3" role="img" />
-              <span className="numeric text-secondary">{stats.redoCount.toString()}</span>
+            {' · '}
+            <span title={historyFooterRedoTitle(stats.redoCount)}>
+              <span className="numeric text-secondary">{stats.redoCount.toString()}</span> {HISTORY_FOOTER_REDO_LABEL}
             </span>
           </span>
           <HistoryMemoryStat meta={memoryMeta} />
         </div>
+      ) : null}
+      {hasDocument ? (
+        <HistoryBookmarks
+          bookmarks={snapshotDiscovery.bookmarks}
+          createDisabled={activeBookmarks.length >= MAX_HISTORY_BOOKMARKS}
+          currentIndex={currentIndex}
+          filtering={filtering}
+          notice={bookmarkNotice}
+          retainedCount={resolvedBookmarks.length}
+          storageState={bookmarkStorageState}
+          onCreate={openCreateBookmarkDialog}
+          onDelete={removeBookmark}
+          onJump={jumpToBookmark}
+          onRename={openRenameBookmarkDialog}
+          onReveal={showBookmarkInTimeline}
+          onReview={reviewBookmarkReturn}
+        />
+      ) : null}
+      {bookmarkReturnReview.visit ? (
+        <section aria-label={HISTORY_BOOKMARK_RETURN_REVIEW_COPY.title}
+          className="space-y-2 rounded-floating bg-control-fill p-2.5" data-history-return-review="true"
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+              if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+              return;
+            }
+            if (event.key === 'Escape' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+              event.preventDefault(); event.stopPropagation();
+              bookmarkReturnReview.close(event.target instanceof HTMLElement ? event.target : undefined);
+            }
+          }}>
+          {bookmarkReturnReview.visit.phase === 'loading' || bookmarkReturnReview.visit.phase === 'failed' ? <p className="text-[11px] text-secondary" role="status">
+            {bookmarkReturnReview.visit.phase === 'failed' ? HISTORY_BOOKMARK_RETURN_REVIEW_COPY.failed : HISTORY_BOOKMARK_RETURN_REVIEW_COPY.loading}
+          </p> : BookmarkReturnReview ? <BookmarkReturnReview
+            key={bookmarkReturnReview.visit.id}
+            workflow={bookmarkReturnReview}
+            jump={bookmark => jumpToBookmark(bookmark, false)}
+            timelineRef={historyTimelineRef}
+            clearPreview={clearHistoryPreview}
+            clearFilters={clearTimelineReturnFilters}
+            filtering={filtering}
+          /> : null}
+          <button className="focus-ring min-h-8 rounded bg-control-fill-hover px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            onClick={event => bookmarkReturnReview.close(event.currentTarget)} type="button">{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.close}</button>
+        </section>
       ) : null}
       {clearHistoryWorkflow.review ? (
         <div data-history-clear-visit={clearHistoryWorkflow.focusId}>
@@ -1710,11 +1722,11 @@ function HistoryBookmarks({
           {notice}
         </p>
       ) : null}
-      {bookmarks.length === 0 ? (
+      {bookmarks.length === 0 ? (retainedCount === 0 && !filtering ? null : (
         <div className="border-t border-hairline px-2.5 py-2 text-[11px] leading-4 text-muted">
           {retainedCount > 0 ? HISTORY_SNAPSHOT_NO_MATCHES_BODY : HISTORY_SNAPSHOT_EMPTY_BODY}
         </div>
-      ) : (
+      )) : (
         <ul aria-label="Named history bookmarks" className="divide-y divide-hairline border-t border-hairline pb-1">
           {[...bookmarks].reverse().map((bookmark) => (
             <HistoryBookmarkRow

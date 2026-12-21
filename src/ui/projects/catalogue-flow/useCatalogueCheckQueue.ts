@@ -3,11 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeHoldReason } from '@/lib/automation/project/context/contextTypes';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { parseStoredMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
-import type { ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useProjectMethodFixes } from '@/ui/projects/project-methods-lazy/ProjectMethodFixMenu';
+import type { RecordedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { deriveProjectMethodRowFreshness, projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { captureGroupDecision, decideOnePhoto, groupDecisionRowKey, holdFailureReason, useProjectMethodGroupDecisions, type GroupDecisionRecord } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
@@ -31,8 +31,11 @@ export interface CatalogueCheckDecision {
   readonly kind: 'original' | 'left-out';
   /** The saved delivery decision, when the row was eligible for one; Undo removes exactly this record. */
   readonly record: GroupDecisionRecord | null;
-  /** The Fix ledger record this decision wrote; Undo clears the photo's ledger record only while it is still this one. */
-  readonly fix?: ProjectMethodFix;
+  /**
+   * The press's whole Fix ledger write, shared by every decision of the press. Undo clears this photo's record from
+   * it only while it is still that record, and puts back the record it replaced, so an earlier decision returns.
+   */
+  readonly ledger?: RecordedProjectMethodFixes;
 }
 
 /** One press for a whole reason group: the photos it settled (one Undo takes them all back) and the ones it skipped. */
@@ -74,11 +77,6 @@ const isPrepared = ({ state }: ProjectMethodResultRow) => state === 'changed' ||
  * and open, the reason groups, the Fix ledger and the delivery-decision store are the ones Review uses, so a
  * photo settled here is settled there and the other way round.
  */
-function fixOf(written: readonly ProjectMethodFix[], row: ProjectMethodResultRow): { fix?: ProjectMethodFix } {
-  const fix = written.find(entry => entry.ordinal === row.ordinal);
-  return fix ? { fix } : {};
-}
-
 export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const scope = job?.plan.projectMethod;
@@ -149,7 +147,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     const saved = decideOnePhoto(store, jobId, { ...row, recordedHead: row.recordedHead }, kind);
     if (!saved.ok) { clearMany([row], written); return null; }
     const read = store.load(jobId);
-    return { row, kind, record: read.ok ? read.records.get(groupDecisionRowKey(row)) ?? null : null, ...fixOf(written, row) };
+    return { row, kind, record: read.ok ? read.records.get(groupDecisionRowKey(row)) ?? null : null, ledger: written };
   }, [clearMany, jobId, recordMany, store]);
   /**
    * The same two records for every decidable photo held for the entry's reason, all or nothing: every ledger record
@@ -167,7 +165,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     const read = store.load(jobId);
     return {
       ok: true, skipped,
-      decisions: rows.map(row => ({ row, kind, record: read.ok ? read.records.get(groupDecisionRowKey(row)) ?? null : null, ...fixOf(written, row) })),
+      decisions: rows.map(row => ({ row, kind, record: read.ok ? read.records.get(groupDecisionRowKey(row)) ?? null : null, ledger: written })),
     };
   }, [clearMany, jobId, recordMany, store]);
   const decideGroup = useCallback((entry: CatalogueCheckEntry, kind: 'original' | 'left-out'): CatalogueCheckGroupResult => {
@@ -189,7 +187,8 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
    * Only a photo whose saved decision is still the one the press wrote is taken back; a photo decided again since
    * (Review, another tab) keeps both of its records. A photo's ledger record is cleared only while it is still the
    * one the press wrote: a fix made since (by hand, with Ask) stays, and the photo reads as fixed, not as needing a
-   * check. Returns how many photos' decisions were taken back; 0 means none were.
+   * check. Where the press replaced an earlier record of the photo, that record is put back, not cleared with it.
+   * One ledger write per press undone. Returns how many photos' decisions were taken back; 0 means none were.
    */
   const undo = useCallback((decisions: readonly CatalogueCheckDecision[]): number => {
     const withRecord = decisions.filter(decision => decision.record);
@@ -205,10 +204,9 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
       if (unchanged.size === 0 || !store.undo({ jobId, entries: [...unchanged].map(({ record }) => record!) }).ok) return 0;
       current = decisions.filter(decision => !decision.record || unchanged.has(decision));
     }
-    const guarded = current.filter(decision => decision.fix);
-    const open = current.filter(decision => !decision.fix);
-    if (guarded.length > 0) clearMany(guarded.map(({ row }) => row), guarded.map(({ fix }) => fix!));
-    if (open.length > 0) clearMany(open.map(({ row }) => row));
+    const byWrite = new Map<RecordedProjectMethodFixes | undefined, CatalogueCheckDecision[]>();
+    for (const decision of current) byWrite.set(decision.ledger, [...byWrite.get(decision.ledger) ?? [], decision]);
+    for (const [ledger, made] of byWrite) clearMany(made.map(({ row }) => row), ledger);
     return current.length;
   }, [clearMany, jobId, store]);
   /** The menu's Ask on This Photo: the fix is recorded only once the photo has a new saved head. */

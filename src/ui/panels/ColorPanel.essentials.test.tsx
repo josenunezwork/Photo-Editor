@@ -91,6 +91,17 @@ describe('ColorPanel in Essentials', () => {
     expect(screen.queryByText(recentColorsEmptyState(FOREGROUND, 'foreground').title)).toBeNull();
   });
 
+  it('draws no overlapping swatch well in Essentials, and keeps it in Pro', () => {
+    const well = () => document.querySelector('button[data-color-swatch][aria-label^="Foreground color"]');
+    renderPanel();
+    expect(well()).toBeNull();
+    expect(screen.getByRole('group', { name: /Color spectrum/ }).closest('.grid')?.className).toContain('grid-cols-1');
+    cleanup();
+    setMode('pro');
+    renderPanel();
+    expect(well()).not.toBeNull();
+  });
+
   it('opens More from the keyboard, reveals every section in a named region, and remembers the choice', async () => {
     const user = userEvent.setup();
     renderPanel();

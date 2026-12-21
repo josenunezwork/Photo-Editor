@@ -1,5 +1,5 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodLibrary.ts",
-  "sha256": "f07cbcd8d3a5a93dbae113ab695d3e3fbfd657f9a77aff5bfa7c71abbf3cf41c",
-  "reason": "mb-shrink: Only Keep's check that the photo is unchanged was widened: a photo saved before small layers were averaged may also match its earlier drawing. The kept pixels still come from the stored candidate, and no Look step, matte, tone or hold reads this code."
+  "sha256": "8cdbffa3cbeaaa77381f1bb44c98b1b70f015d8dea7a08e99978eaa9382118f3",
+  "reason": "mb-wave19-midstroke: Lane cx/mb-c2-midstroke (e03f37c938) adds one import and one line in publish(): `await liveRasterGestureSettled()` before Keep's head-read and source checks. liveRasterGestureSettled (src/state/editorStore.ts) only polls hasLiveRasterGesture() and, after 4 s, rolls back the person's unfinished stroke; it returns at once when no stroke is live. It computes nothing for the Look: Keep still publishes request.candidate (pixels, mattes and tones computed beforehand by the method run), the source revision/pixel-digest checks, hold and refusal paths, and the recorded proof are unchanged, and a stroke that lands during the wait still fails those checks as changedSource. Ordering only. projectMethodLibrary*.test.ts and projectMethodKeep*.test.ts (191 tests, no live stroke) pass unchanged, and editorStore.liveStrokeAndJump.test.ts covers the wait."
 }

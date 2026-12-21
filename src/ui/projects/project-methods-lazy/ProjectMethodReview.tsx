@@ -2401,7 +2401,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     undone: useRovingResultSection(sectionRefIds('undone')),
   };
   const readyInHeader = navigationShown && !runBanner && shownPrepared.some(row => row.state === 'changed');
-  const sectionViewControls = (state: ProjectMethodResultRow['state'], sectionRows: readonly ProjectMethodResultRow[]) => {
+  // `split` is the sticky header: Logo Detail and Storefront Grid stay on its first row, and the controls that only
+  // exist while Storefront Grid is pressed go to a second row. A section's own toolbar keeps them in one row.
+  const sectionViewControls = (state: ProjectMethodResultRow['state'], sectionRows: readonly ProjectMethodResultRow[], split = false) => {
     const sectionView = sectionComparisonViews[state];
     const storefront = state === 'undone' ? undefined : storefrontSections[state];
     const differing = storefront?.mostDifferent ? differingToHold(state, sectionRows) : [];
@@ -2411,15 +2413,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       onClick={() => setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }))}>
       {REVIEW_COPY.storefrontGrid}
     </button>;
-    return <div className="ml-auto flex items-center gap-1">
-      {showLogoChoice ? <button aria-pressed={sectionView?.view === 'logo'} className={GHOST_TOGGLE}
-        onClick={() => setSectionComparisonViews(current => ({
-          ...current,
-          [state]: { view: current[state]?.view === 'logo' ? 'whole' : 'logo' },
-        }))}
-        type="button">{COPY.sectionLogoDetail}</button> : null}
-      {state !== 'undone' ? <>
-        {state === 'changed' ? <Tooltip content={KEYS_COPY.readyKeys} side="bottom">{storefrontToggle}</Tooltip> : storefrontToggle}
+    const logoButton = showLogoChoice ? <button aria-pressed={sectionView?.view === 'logo'} className={GHOST_TOGGLE}
+      onClick={() => setSectionComparisonViews(current => ({
+        ...current,
+        [state]: { view: current[state]?.view === 'logo' ? 'whole' : 'logo' },
+      }))}
+      type="button">{COPY.sectionLogoDetail}</button> : null;
+    const storefrontButton = state !== 'undone'
+      ? (state === 'changed' ? <Tooltip content={KEYS_COPY.readyKeys} side="bottom">{storefrontToggle}</Tooltip> : storefrontToggle) : null;
+    const extras = state !== 'undone' ? <>
         {storefront && lookGuides ? <button aria-pressed={storefront.guides} className={GHOST_TOGGLE} type="button"
           onClick={() => setStorefrontSections(current => ({ ...current, [state]: { ...current[state], guides: !current[state]?.guides } }))}>
           {REVIEW_COPY.guides}
@@ -2434,9 +2436,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           disabled={busy} onClick={() => holdDiffering(differing)}>{REVIEW_COPY.holdDiffering(differing.length)}</button> : null}
         {differingKept.length > 0 ? <button className={GHOST} type="button" data-project-method-undo-differing="true"
           disabled={busy} onClick={() => void undoAll(differingKept, { dialog: false })}>{REVIEW_COPY.undoDiffering(differingKept.length)}</button> : null}
-      </> : null}
-    </div>;
+      </> : null;
+    if (split) return {
+      main: <div className="ml-auto flex items-center gap-1">{logoButton}{storefrontButton}</div>,
+      extra: storefront ? <div className="flex h-7 basis-full items-center gap-1" data-project-method-review-header-extras="true">{extras}</div> : null,
+    };
+    return <div className="ml-auto flex items-center gap-1">{logoButton}{storefrontButton}{extras}</div>;
   };
+  const headerControls = readyInHeader ? sectionViewControls('changed', shownPrepared.filter(row => row.state === 'changed'), true) as { main: ReactNode; extra: ReactNode } : null;
   const renderPreparedSection = (section: typeof sections[number]) => {
     const { active: rovingActive, onFocus: trackActiveCard, tabIndex: cardTabIndex } = roving[section.state];
     const sectionRows = orderedSectionRows(section.state);
@@ -2451,7 +2458,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         <h4 className={`${inHeader ? 'sr-only ' : ''}scroll-mt-16 text-[13px] font-semibold text-primary`} id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
           {REVIEW_COPY.withHeld(section.heading(sectionRows.length - heldReady(sectionRows)), heldReady(sectionRows))}
         </h4>
-        {inHeader ? null : sectionViewControls(section.state, sectionRows)}
+        {inHeader ? null : sectionViewControls(section.state, sectionRows) as ReactNode}
       </div>
       {section.state === 'changed' ? <p className="text-[11px] text-secondary" id="method-review-ready-keys">{KEYS_COPY.readyKeys}</p> : null}
       <WindowedPreparedList
@@ -2548,8 +2555,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       hook: { 'data-project-method-show-unusual': 'true' }, onSelect: () => setShowOnly({ kind: 'unusual' }) }] : []),
     ...(showKeepAllReady && unseenPassing.length > 0 && !showingUnseen ? [{ key: 'unseen', label: REVIEW_COPY.showUnseen, help: REVIEW_COPY.notYetSeen(unseenPassing.length), disabled: busy, disabledReason,
       hook: { 'data-project-method-show-unseen': 'true' }, onSelect: () => setShowOnly({ kind: 'unseen', ordinals: new Set(unseenPassing) }) }] : []),
-    ...(held.size > 0 && !showingHeld ? [{ key: 'held', label: REVIEW_COPY.showHeld(held.size), disabled: busy, disabledReason,
-      hook: { 'data-project-method-show-held': 'true' }, onSelect: () => setShowOnly({ kind: 'held' }) }] : []),
     ...(terminal && heldIds.length > 0 && onSelectInProject ? [{ key: 'select-held', label: REVIEW_COPY.selectHeldInProject, disabled: busy, disabledReason,
       hook: { 'data-project-method-select-held': 'true' }, onSelect: () => onSelectInProject(heldIds) }] : []),
     ...(terminal && allowRerun && heldIds.length >= 3 && onTryGroupAgain ? [{ key: 'try-held', label: REVIEW_COPY.tryHeldAgain, disabled: busy, disabledReason,
@@ -2566,8 +2571,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       hook: { 'data-project-method-keep-again': 'true' }, onSelect: () => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, undefined) }] : []),
     ...(showingHeld || showingUnusual || showingUnseen ? [{ key: 'show-all', label: COPY.undoAllShowAll, disabled: busy, disabledReason,
       hook: { 'data-project-method-show-all': 'true' }, onSelect: () => setShowOnly(null) }] : []),
-    ...(runRestIds.length ? [{ key: 'run-rest', label: REVIEW_COPY.runRest(runRestIds.length), help: REVIEW_COPY.runRestHelp, disabled: busy, disabledReason,
-      hook: { 'data-project-method-run-rest-item': 'true' }, onSelect: () => onRunRest?.(runRestIds) }] : []),
     ...(allowRerun && terminal && !staleLook && onChangeSettings ? [{ key: 'rerun', label: COPY.changeSettings, help: COPY.changeSettingsHelp, disabled: busy, disabledReason,
       hook: { 'data-project-method-change-settings': 'true' }, onSelect: onChangeSettings }] : []),
   ];
@@ -2586,7 +2589,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       event.preventDefault();
       setShortcutsOpen(true);
     }}>
-    {/* One header row: title and size, the section strip, and Ready's view toggles. A paused or stopped run pins its status
+    {/* Header: title and size, the section strip, and Ready's view toggles on one row; Storefront Grid's own controls on a second. A paused or stopped run pins its status
         and Resume above the results instead, so opening at Ready never scrolls them away. The same elements stay mounted
         across Pause and Resume, which keeps the status element's focus. */}
     <div className={`${HEADER_FADE} ${runBanner ? 'sticky -top-4 z-10 grid gap-2 border-b border-border bg-panel py-2'
@@ -2627,10 +2630,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         focusSection(readySection.id);
       }}>{REVIEW_COPY.showHeld(held.size)}</a> : null}
     </nav> : null}
-    {readyInHeader ? sectionViewControls('changed', shownPrepared.filter(row => row.state === 'changed')) : null}
+    {headerControls?.main}
     {terminal && !runBanner ? <div className={readyInHeader ? undefined : 'ml-auto'}>
       <ProjectMethodReviewShortcuts onOpenChange={setShortcutsOpen} open={shortcutsOpen} />
     </div> : null}
+    {headerControls?.extra}
     </div>
     {stepActivityParts.length > 0 ? (
       <p className="text-[12px] text-secondary" data-project-method-step-activity="true">
@@ -2823,9 +2827,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {terminal ? <p className="focus-ring rounded text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>
           {keepStatus}
         </p> : null}
-        {terminal ? <><span aria-hidden="true" className="-mx-1.5 text-[12px] text-muted">·</span><p className="text-[12px] tabular-nums text-primary" role="status">
-          {REVIEW_COPY.unresolvedStatus(held.size, checks.length)}
-        </p></> : null}
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {holds.unreadable ? <p className="text-[12px] text-primary" role="status">{REVIEW_COPY.holdsUnreadable}</p> : null}
         {unsavedHolds.size > 0 ? <p className="text-[12px] text-primary" role="status">{REVIEW_COPY.holdNotSaved}</p> : null}

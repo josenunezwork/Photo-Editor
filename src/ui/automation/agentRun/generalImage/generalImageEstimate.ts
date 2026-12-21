@@ -75,10 +75,23 @@ export function recordEngineEstimate(worker: EstimateWorker | null, view: Estima
 }
 
 export function engineEstimate(worker: EstimateWorker | null): EngineEstimate {
-  const past = worker ? samples.filter(sample => sample.identity === identity(worker)) : [];
+  return estimateFrom(worker ? samples.filter(sample => sample.identity === identity(worker)) : []);
+}
+
+function estimateFrom(past: readonly Sample[]): EngineEstimate {
   const costs = past.flatMap(sample => sample.cost === null ? [] : [sample.cost]);
   return { minutes: past.length ? Math.max(1, Math.round(past.reduce((sum, sample) => sum + sample.elapsed, 0) / past.length / 60_000)) : null,
     costMicros: costs.length ? Math.round(costs.reduce((sum, cost) => sum + cost, 0) / costs.length) : null };
+}
+
+/**
+ * The estimate for the worker that ran the newest timing, for the moment before a status reply names the worker.
+ * It is the same number `engineEstimate` gives once that worker answers; a different worker's reply replaces it.
+ */
+export function lastWorkerEngineEstimate(): EngineEstimate {
+  const last = samples.at(-1)?.identity;
+  const past = last === undefined ? [] : samples.filter(sample => sample.identity === last);
+  return estimateFrom(past);
 }
 
 /** Formats prior run durations into honest plain words without percentages. */

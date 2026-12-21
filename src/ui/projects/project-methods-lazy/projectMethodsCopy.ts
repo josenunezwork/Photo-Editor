@@ -66,10 +66,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   suggested: 'Suggested',
   sampleChecking: 'Checking…',
   sampleCheckUnavailable: 'Couldn’t check the original here.',
-  sampleNeedsCheck: (reason: string) => `Will need a check. ${reason}`,
-  sampleNeedsCheckShort: 'Needs a check',
+  sampleNeedsCheck: (reason: string) => `Will need you. ${reason}`,
+  sampleNeedsCheckShort: 'Needs you',
   sampleCheckUnavailableShort: 'Not checked',
-  sampleSharedNeedsCheck: (count: number, reason: string) => `${countNoun(count, 'photo')} will need a check. ${reason}`,
+  sampleSharedNeedsCheck: (count: number, reason: string) => `${countNoun(count, 'photo')} will need you. ${reason}`,
   sampleNotesLabel: 'Things to know about these photos',
   samplePreviewUnavailable: 'Preview unavailable',
   fewFindableSamples: 'This device found a product in fewer than 3 photos.',
@@ -85,7 +85,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleSuggestionsProvisional: 'Suggestions may change as checks finish.',
   sampleSuggestionChanged: (previous: string, next: string) => `Suggested “${next}” in place of “${previous}” after checking the originals.`,
   sampleSuggestionsChanged: (count: number) => `Updated ${countNoun(count, 'suggestion')} after checking the originals.`,
-  sampleTooFewPassed: (count: number) => `Only ${countNoun(count, 'photo')} passed ${count === 1 ? 'its check' : 'their checks'}. Choose ${3 - count === 1 ? 'one more' : `${3 - count} more`}; ${3 - count === 1 ? 'it' : 'they'} will need a check.`,
+  sampleTooFewPassed: (count: number) => `Only ${countNoun(count, 'photo')} passed ${count === 1 ? 'its check' : 'their checks'}. Choose ${3 - count === 1 ? 'one more' : `${3 - count} more`}; ${3 - count === 1 ? 'it' : 'they'} will need you.`,
   sampleSubstituteChecking: 'Checking another photo on this device…',
   sampleSubstitute: (title: string) => `Try “${title}” Instead`,
   sampleSubstituteUsed: (previous: string, next: string) => `Replaced “${previous}” with “${next}”. Kept your other sample comparisons.`,
@@ -197,7 +197,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   marginTextSummaryApproved: (count: number) => `leaves out ${countNoun(count, 'approved mark')}`,
   resultSizeLabel: 'Result size',
   whenTooSmallTitle: 'If a photo is too small',
-  whenTooSmallAsk: 'Ask me (needs a check)',
+  whenTooSmallAsk: 'Ask me (needs you)',
   whenTooSmallKeepSize: 'Keep the product at its own size',
   approvedMarginMarksSummary: (count: number) => `Leaves out ${countNoun(count, 'approved mark')}`,
   approvedMarginMarkAlt: (index: number, width: number, height: number) => `Approved mark ${index + 1} (${dimensionText(width, height)})`,
@@ -220,7 +220,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   removeStep: 'Remove',
   removeStepLabel: (name: string) => `Remove step “${name}”`,
   stepProvenCounts: (samples: number, heldOut: number) =>
-    `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'held-out photo')}`,
+    `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'unseen test photo')}`,
   stepProvenInProject: (samples: number) => `Checked on ${countNoun(samples, 'sample')} in this project`,
   stepUpdatedRelative: (relative: string) => `Changed ${relative.toLowerCase()}`,
   stepAddedInVersion: (version: number) => `Added in Version ${version}`,
@@ -234,9 +234,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   stepRemovedNotice: (step: string, look: string, version: number) =>
     `Removed “${step}” from “${look}” (Version ${version}).`,
   stepToggleNeedsSampleCheck: (name: string, failedCount: number) =>
-    `Without “${name}”, ${countNoun(failedCount, 'sample')} ${failedCount === 1 ? 'needs' : 'need'} a check. Replace the sample or keep the step on.`,
+    `Without “${name}”, ${countNoun(failedCount, 'sample')} ${failedCount === 1 ? 'needs' : 'need'} you. Replace the sample or keep the step on.`,
   stepRemoveNeedsSampleCheck: (name: string, failedCount: number) =>
-    `Without “${name}”, ${countNoun(failedCount, 'sample')} ${failedCount === 1 ? 'needs' : 'need'} a check. Replace the sample or cancel.`,
+    `Without “${name}”, ${countNoun(failedCount, 'sample')} ${failedCount === 1 ? 'needs' : 'need'} you. Replace the sample or cancel.`,
   enlargementSummary: (cap: string) => `Products may be enlarged up to ${cap}`,
   enlargementAdjust: 'Adjust',
   enlargementSliderLabel: 'Maximum enlargement',
@@ -352,7 +352,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   trialStopped: 'Sample check stopped.',
   before: 'Before', after: 'After',
   whole: 'Whole Photo', actual: '100%', draftDetail: 'Detail', logoDetail: 'Logo Detail',
-  sectionLogoDetail: 'Logo Detail for This Section',
+  sectionLogoDetail: 'Logo Detail',
   actualDetailHelp: 'Detail shows pixels at 100%.',
   draftDetailHelp: 'Detail uses the smaller draft preview.',
   viewLabel: (title: string) => `${title} view`,
@@ -397,8 +397,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   saveChecking: 'Getting the look ready to save…',
   saveAcceptNeeded: 'Accept at least 3 samples, and every sample that passed, before you can save.',
   failedSamplesLeftOut: (count: number) => count === 1
-    ? 'The sample that didn’t pass is left out of the look. It will show under Needs a check when you apply it.'
-    : `The ${count} samples that didn’t pass are left out of the look. They will show under Needs a check when you apply it.`,
+    ? 'The sample that didn’t pass is left out of the look. It will show under Need you when you apply it.'
+    : `The ${count} samples that didn’t pass are left out of the look. They will show under Need you when you apply it.`,
   saveNameNeeded: 'Enter a name to save this look.',
   saveLook: 'Save Look',
   saveVersion: 'Save New Version',
@@ -447,10 +447,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   mixedResultSize: (width: number, height: number, smaller: number) =>
     `Look size ${dimensionText(width, height)} · ${countNoun(smaller, 'smaller result')}`,
   reviewNoSharedLogoLearned: 'Logos can be removed or replaced only when at least 3 photos share the same logo.',
-  readySection: (count: number) => `Ready to keep (${count})`,
+  readySection: (count: number) => `Ready (${count})`,
   keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,
-  checksSection: (count: number) => `Need a check (${count})`,
+  checksSection: (count: number) => `Need you (${count})`,
   original: 'Original',
   /** A Need a check card's Meta line when the card says nothing its group has not said: the photo's size. */
   checkPhotoSize: (width: number, height: number) => dimensionText(width, height),
@@ -470,10 +470,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   marginMarksScanFailed: 'Could not check the marks beside these photos.',
   marginMarksTryAgain: 'Try Again',
   noReviewableMarginMarks: 'No detachable marks could be grouped here. Open these photos in the editor to clean them up.',
-  marginMarksUnavailable: 'No complete set of marks is available to select for this photo. Its text still needs a check.',
+  marginMarksUnavailable: 'No complete set of marks is available to select for this photo. Its text still needs you.',
   marginMarksHeld: (count: number) => count === 1
-    ? 'One photo still needs a check because it has no complete set of marks to select.'
-    : `${countNoun(count, 'photo')} still need a check because they have no complete set of marks to select.`,
+    ? 'One photo still needs you because it has no complete set of marks to select.'
+    : `${countNoun(count, 'photo')} still need you because they have no complete set of marks to select.`,
   marginMarkOnPhotos: (count: number) => `on ${countNoun(count, 'photo')}`,
   cantSeparateMarginMark: 'Can’t separate this mark',
   marginMarkCropAlt: (index: number, count: number) => `Detached mark ${index + 1} found on ${countNoun(count, 'photo')}`,
@@ -513,7 +513,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   bulkKeepSummary: (requested: number, kept: number, notKept: number, movedToChecks: number) => [
     `Kept ${kept} of ${requested}`,
-    movedToChecks > 0 && `${movedToChecks} didn’t pass the full-size check and moved to Need a check`,
+    movedToChecks > 0 && `${movedToChecks} didn’t pass the full-size check and moved to Need you`,
     notKept > movedToChecks && `${notKept - movedToChecks} couldn’t be kept`,
     requested > kept + notKept && `${requested - kept - notKept} skipped`,
   ].filter(Boolean).join(' · '),
@@ -607,6 +607,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     uncertain: 'Undo was interrupted. Check this photo before continuing.', ...PROJECT_PHOTO_TAB_COPY },
   // Undo All Kept: the per-photo Undo for every kept result of one run
   reviewMore: 'More',
+  importMenu: 'Import…',
   undoAllKept: (count: number) => `Undo All Kept (${count})…`,
   undoAllTitle: 'Undo All Kept',
   undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep its draft again.'
@@ -631,7 +632,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   checkingLookCoverage: 'Checking which photos need this look…',
   alreadyCoversNewPhotos: 'Already covers these photos',
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
-  rerun: 'Run…',
+  rerun: 'Apply…',
   chooseSamplesToRename: 'Choose 3–5 sample photos to confirm the new name.',
   rename: 'Rename…',
   renameHelp: 'A new name makes a new version. Check the same samples before saving it.',
@@ -967,7 +968,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
     fix: 'Turn on Keep cut edges flush for transparent backgrounds, or adjust framing in the editor.',
   },
   'framing-check': {
-    title: 'Product framing needs a check',
+    title: 'Product framing needs you',
     fix: 'Try another margin or shape for these photos, or adjust framing in the editor.',
   },
   'background-check': {
@@ -1031,7 +1032,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
     fix: 'Open in the editor to clean up text or marks beside the product, or select in the project to set aside.',
   },
   'logo-check': {
-    title: 'Corner logo needs a check',
+    title: 'Corner logo needs you',
     fix: 'Change the corner logo or background setting, or open the photo in the editor.',
   },
   'source-changed': {

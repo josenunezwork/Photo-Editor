@@ -14,8 +14,12 @@ export interface ExportRecordSheetProps {
   readonly at: number;
   readonly destination: 'downloads' | 'folder' | 'zip';
   readonly outcome: 'completed' | 'stopped' | 'unconfirmed';
-  /** Files the export set out to write. */
+  /**
+   * Photos the export set out to write, and photos it finished: the record counts photos, and one photo is several
+   * files when the export had several sizes. The stopped line compares these two; never a file count against `asked`.
+   */
   readonly asked: number;
+  readonly writtenPhotos: number;
   /** Files handed over whose row could not be recorded: counted, and absent from `files`. */
   readonly unhashed: number;
   /**
@@ -51,7 +55,7 @@ const WARN_GLYPH = <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.
  * are kept on this device and nowhere else.
  */
 export function ExportRecordSheet({
-  open, at, destination, outcome, asked, unhashed, files, notInIt, onClose,
+  open, at, destination, outcome, asked, writtenPhotos, unhashed, files, notInIt, onClose,
 }: ExportRecordSheetProps): JSX.Element | null {
   const id = useId();
   const [query, setQuery] = useState('');
@@ -85,7 +89,7 @@ export function ExportRecordSheet({
       tone="tool"
     >
       <div className="grid gap-3 text-[12px] text-primary" data-export-record-sheet="true">
-        {outcome === 'stopped' ? <p className={CALLOUT_CLASS}>{WARN_GLYPH}<span>{COPY.stopped(written, asked)}</span></p> : null}
+        {outcome === 'stopped' ? <p className={CALLOUT_CLASS}>{WARN_GLYPH}<span>{COPY.stopped(writtenPhotos, asked)}</span></p> : null}
         {outcome === 'unconfirmed' ? <p className={CALLOUT_CLASS}>{WARN_GLYPH}<span>{COPY.unconfirmed}</span></p> : null}
         {unhashed > 0 ? <p className={CALLOUT_CLASS}>{WARN_GLYPH}<span>{COPY.unhashed(unhashed)}</span></p> : null}
         {sorted.length >= FIND_FROM_ROWS ? (

@@ -257,10 +257,10 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
       const widthInput = screen.getByRole('spinbutton', { name: cropActionStripCopy.width });
       fireEvent.change(widthInput, { target: { value: '-10' } });
 
-      // A negative typed width must clamp to minimum (1x1), never expand to 160x160 full-height square!
-      const [, , w, h] = (canvas.dataset.crop ?? '').split(',').map(Number);
-      expect(w).toBe(1);
-      expect(h).toBe(1);
+      // The field refuses a negative width (2026-12-20): the crop neither expands to the
+      // 160x160 full-height square nor collapses to 1x1; it stays the box the person drew.
+      expect(canvas.dataset.crop).toBe('20,20,80,80');
+      expect(screen.getByRole('status').textContent).toBe(cropActionStripCopy.belowMinimum(cropActionStripCopy.widthField, 1));
     },
   );
 

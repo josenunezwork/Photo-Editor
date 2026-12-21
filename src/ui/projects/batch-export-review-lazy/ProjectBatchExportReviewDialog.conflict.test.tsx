@@ -214,3 +214,18 @@ describe('export dialog: folder choices', () => {
     expect(screen.queryByText(COPY.conflictReplaceWarning)).toBeNull();
   });
 });
+
+it('puts Save to in the body above More options, with the file-exists choice directly under it, and not in the footer', async () => {
+  const user = userEvent.setup();
+  open(2);
+  const where = document.querySelector('[data-batch-export-where]')!;
+  const select = screen.getByRole('combobox', { name: COPY.whereLabel });
+  expect(where.contains(select)).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.cancel }).parentElement?.contains(select)).toBe(false);
+  expect(where.textContent).toContain(COPY.whereLabel);
+  const moreOptions = document.querySelector('[data-batch-export-also-write]')!;
+  expect(where.compareDocumentPosition(moreOptions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(where.querySelector('[data-batch-export-conflict]')).toBeNull();
+  await chooseWhere(user, COPY.whereOptions.folder);
+  expect(where.querySelector('[data-batch-export-conflict]')).not.toBeNull();
+});

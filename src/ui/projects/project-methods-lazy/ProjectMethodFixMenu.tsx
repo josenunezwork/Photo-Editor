@@ -4,7 +4,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { projectMethodFixHead, type ProjectMethodFix, type ProjectMethodFixHead, type ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { clearFix, clearFixes, loadFixes, recordFix, recordFixes, subscribeFixes, type RecordProjectMethodFixEntry } from '@/ui/projects/projectMethodFixes';
+import { clearFix, clearFixes, loadFixes, recordFix, recordFixesReplacing, subscribeFixes, type RecordedProjectMethodFixes, type RecordProjectMethodFixEntry } from '@/ui/projects/projectMethodFixes';
 import { projectAskFixHeadKey, rememberProjectAskFixNote } from '@/lib/library/projectAskFixNote';
 import { classifyNeedCheckRow } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
@@ -115,8 +115,8 @@ export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
     pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
     setFailedOrdinal(clearFix({ id, createdAt }, jobId, row.ordinal) ? null : row.ordinal);
   };
-  /** `record` for several photos in one ledger write, all or nothing. Returns the records written, or null. */
-  const recordMany = (rows: readonly ProjectMethodResultRow[], kind: 'original' | 'left-out'): readonly ProjectMethodFix[] | null => {
+  /** `record` for several photos in one ledger write, all or nothing. Returns what the write did (for `clearMany`), or null. */
+  const recordMany = (rows: readonly ProjectMethodResultRow[], kind: 'original' | 'left-out'): RecordedProjectMethodFixes | null => {
     const entries: RecordProjectMethodFixEntry[] = [];
     let unrecordable = null as number | null;
     for (const row of rows) {
@@ -126,22 +126,26 @@ export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
       if (photo && recordedHead) entries.push({ fix: { jobId, ordinal: row.ordinal, kind, recordedHead }, photo });
       else unrecordable ??= row.ordinal;
     }
-    const written = unrecordable === null ? recordFixes({ id, createdAt }, entries) : null;
+    const written = unrecordable === null ? recordFixesReplacing({ id, createdAt }, entries) : null;
     setFailedOrdinal(written ? null : unrecordable ?? rows[0]?.ordinal ?? null);
     return written;
   };
   /**
-   * `clear` for several photos in one ledger write. With `written`, only the records listed there are cleared, and
-   * each only while it is still that record (same kind and time); a fix made since under the same photo stays.
+   * `clear` for several photos in one ledger write. With `written` (a `recordMany` result) it undoes that write for
+   * these rows: each of its records is cleared only while it is still that record (same kind and time), and the
+   * record it replaced is put back in its place, so a fix made since under the same photo stays and an earlier
+   * decision is not lost.
    */
-  const clearMany = (rows: readonly ProjectMethodResultRow[], written?: readonly ProjectMethodFix[]): boolean => {
+  const clearMany = (rows: readonly ProjectMethodResultRow[], written?: RecordedProjectMethodFixes): boolean => {
     for (const row of rows) pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
+    const own = (entry: ProjectMethodFix, row: ProjectMethodResultRow) => entry.jobId === jobId && entry.ordinal === row.ordinal;
     const matches = rows.flatMap(row => {
       if (!written) return [{ ordinal: row.ordinal }];
-      const fix = written.find(entry => entry.jobId === jobId && entry.ordinal === row.ordinal);
-      return fix ? [{ ordinal: fix.ordinal, kind: fix.kind, decidedAt: fix.decidedAt }] : [];
+      const fix = written.records.find(entry => own(entry, row));
+      const restore = written.replaced.find(entry => own(entry, row));
+      return fix ? [{ ordinal: fix.ordinal, kind: fix.kind, decidedAt: fix.decidedAt, ...(restore ? { restore } : {}) }] : [];
     });
-    const ok = matches.length === 0 || clearFixes({ id, createdAt }, jobId, matches);
+    const ok = matches.length === 0 || clearFixes({ id, createdAt }, jobId, matches, undefined, written?.evicted);
     setFailedOrdinal(ok ? null : rows[0]?.ordinal ?? null);
     return ok;
   };

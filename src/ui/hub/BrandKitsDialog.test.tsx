@@ -336,3 +336,29 @@ it('passes hydrated library projects to readOtherProjectMethods instead of re-re
     useLibraryStore.setState({ hydrated: prev.hydrated, projects: prev.projects });
   }
 });
+
+it('with no saved looks the Look list gives way to the instruction, Save Brand Kit shows as unavailable, and the form words are plain', async () => {
+  render(<TooltipProvider><BrandKitsDialog onOpenChange={vi.fn()} open readLooks={async () => []} storage={memoryStorage()} /></TooltipProvider>);
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  const sentence = await screen.findByText(COPY.noLooks);
+  expect(sentence.className).toContain('text-[13px]');
+  expect(sentence.className).toContain('text-primary');
+  expect(screen.queryByRole('combobox', { name: COPY.lookFieldLabel })).toBeNull();
+  const save = screen.getByRole('button', { name: COPY.save });
+  expect(save.getAttribute('aria-disabled')).toBe('true');
+  expect(save.className).toContain('opacity-50');
+  expect(screen.getByRole('heading', { name: 'New Brand Kit' })).toBeTruthy();
+  expect(COPY.swatchesHint).toBe('Up to 8 hex colors, separated by commas');
+});
+
+it('with a saved look the Look list is drawn on the control fill and Save Brand Kit is not marked unavailable', async () => {
+  renderDialog(memoryStorage());
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  const list = await screen.findByRole('combobox', { name: COPY.lookFieldLabel });
+  expect(list.className).toContain('bg-control-fill');
+  expect(list.className).not.toContain('bg-input');
+  expect(screen.queryByText(COPY.noLooks)).toBeNull();
+  const save = screen.getByRole('button', { name: COPY.save });
+  expect(save.getAttribute('aria-disabled')).toBeNull();
+  expect(save.className).not.toContain('opacity-50');
+});

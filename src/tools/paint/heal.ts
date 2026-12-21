@@ -412,6 +412,10 @@ export function blendHealPixelOver(
  * the destination tone. The regional caller supplies an unpainted border.
  */
 function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<number>, mask: Uint8Array, width: number, height: number, multigrid: boolean): Uint8ClampedArray {
+  const total = width * height;
+  for (let i = 0; i < total; i++) {
+    if (destination[i * 4 + 3] === 0 && !mask[i]) return healRegionBesideTransparency(source, destination, mask, width, height);
+  }
   if (multigrid) {
     // "Not loaded yet" (no runtime, or the module still loading) is not a failure: this dab runs JS and no latch is
     // set, so later dabs use WASM once loading finishes (within 1/255 of JS). Only a real load failure latches JS.
@@ -420,7 +424,6 @@ function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<numb
       if (fast) return fast;
     }
   }
-  const total = width * height;
   const output = Uint8ClampedArray.from(source);
   const membrane = new Float32Array(total * 3);
   const mean = [0, 0, 0];
@@ -468,6 +471,36 @@ function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<numb
     }
     if (change < 0.000015) break;
   }
+  return healedFromMembrane(output, source, membrane, mask, total);
+}
+
+/**
+ * A fully transparent ring pixel has no visible colour, so its stored RGB (black
+ * or whatever was erased) must not pull the repair. Those pixels join the free
+ * set with a zero-flux edge, and only visible ring pixels fix the tone. The solve
+ * runs in linear light scaled to byte units, matching the byte solver's tolerance.
+ */
+function healRegionBesideTransparency(source: ArrayLike<number>, destination: ArrayLike<number>, mask: Uint8Array, width: number, height: number): Uint8ClampedArray {
+  const total = width * height;
+  const output = Uint8ClampedArray.from(source);
+  const free = new Uint8Array(total);
+  const values = new Float64Array(total * 3);
+  const mean = [0, 0, 0];
+  let visible = 0;
+  for (let i = 0; i < total; i++) {
+    if (mask[i] || destination[i * 4 + 3] === 0) { free[i] = 1; continue; }
+    visible++;
+    for (let c = 0; c < 3; c++) {
+      const correction = 255 * ((HEAL_LINEAR[destination[i * 4 + c] ?? 0] ?? 0) - (HEAL_LINEAR[source[i * 4 + c] ?? 0] ?? 0));
+      values[i * 3 + c] = correction;
+      mean[c] = (mean[c] ?? 0) + correction;
+    }
+  }
+  if (!visible) return output;
+  for (let i = 0; i < total; i++) if (free[i]) for (let c = 0; c < 3; c++) values[i * 3 + c] = (mean[c] ?? 0) / visible;
+  solveByteHealMembrane(values, free, width, height);
+  const membrane = new Float32Array(total * 3);
+  for (let k = 0; k < membrane.length; k++) membrane[k] = values[k]! / 255;
   return healedFromMembrane(output, source, membrane, mask, total);
 }
 

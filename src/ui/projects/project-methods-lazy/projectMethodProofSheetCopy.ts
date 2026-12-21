@@ -38,9 +38,9 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   sheetCounts: (kept: number, ready: number, checks: number) => [
     kept ? `${kept} kept` : '',
     ready ? `${ready} ready` : '',
-    checks ? (checks === 1 ? '1 needs a check' : `${checks} need a check`) : '',
+    checks ? (checks === 1 ? '1 needs you' : `${checks} need you`) : '',
   ].filter(Boolean).join(' · ') || '0 kept',
-  sheetChecksHeading: (count: number) => `Need a check (${count})`,
+  sheetChecksHeading: (count: number) => `Need you (${count})`,
   sheetPage: (page: number, total: number) => `Page ${page} of ${total}`,
   summaryPdf: (pages: number) => `${countNoun(pages, 'page')} · 150 DPI`,
   summaryContactSheet: (width: number, height: number) => `Single contact sheet · ${dimensionText(width, height)}`,

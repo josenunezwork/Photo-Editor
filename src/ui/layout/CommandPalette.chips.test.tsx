@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -14,7 +14,7 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { CommandPalette } from './CommandPalette';
 
-function renderPalette(commands: PaletteCommand[], experienceMode: ExperienceMode = 'pro') {
+function renderPalette(commands: PaletteCommand[], experienceMode: ExperienceMode = 'pro', extra: Partial<React.ComponentProps<typeof CommandPalette>> = {}) {
   const onOpenChange = vi.fn();
   render(
     <TooltipProvider>
@@ -26,6 +26,7 @@ function renderPalette(commands: PaletteCommand[], experienceMode: ExperienceMod
         isFreshBlankCanvas={false}
         onOpenChange={onOpenChange}
         open
+        {...extra}
       />
     </TooltipProvider>,
   );
@@ -189,5 +190,72 @@ describe('CommandPalette chip tooltips and consistent wording', () => {
     expect(screen.getByText('No matching commands')).toBeTruthy();
     const body = screen.getByText(/No commands match “zzz”/);
     expect(body.textContent).not.toMatch(/\bactions?\b/i);
+  });
+});
+
+describe('CommandPalette home with nothing typed', () => {
+  const exportCmd: PaletteCommand = { enabled: true, group: 'File', id: 'file.export', run: vi.fn(), title: 'Export As' };
+
+  it('puts pins and recents in one chip row: Pinned label first, a hairline before the recents, Clear last', () => {
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
+    renderPalette([exportCmd]);
+    const row = screen.getByRole('group', { name: 'Favorite commands' }).parentElement!;
+    expect(row.contains(screen.getByRole('group', { name: 'Favorite commands' }))).toBe(true);
+    expect(row.contains(screen.getByRole('group', { name: 'Recent commands' }))).toBe(true);
+    expect(row.firstElementChild!.firstElementChild!.textContent).toBe('Pinned');
+    expect(screen.queryByText('Favorites')).toBeNull();
+    const divider = screen.getByRole('group', { name: 'Recent commands' }).firstElementChild!;
+    expect(divider.getAttribute('aria-hidden')).toBe('true');
+    expect(divider.className).toContain('bg-hairline');
+    const recent = row.querySelector('[data-command-palette-recent-command]')!;
+    const clear = row.querySelector('[data-command-palette-clear-recent="true"]')!;
+    const favorite = row.querySelector('[data-command-palette-favorite-command]')!;
+    expect(favorite.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(divider.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(recent.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the previous search as one line with a text Resume and an icon-only Forget that keep their names', () => {
+    renderPalette([exportCmd], 'pro', { previousSearch: { query: 'crop', group: 'Image', page: 0, commandId: null } });
+    const line = screen.getByRole('button', { name: 'Resume Previous Search' }).parentElement!;
+    expect(line.firstElementChild!.textContent).toBe('Previous search: “crop”');
+    const resume = within(line).getByRole('button', { name: 'Resume Previous Search' });
+    expect(resume.textContent).toBe('Resume');
+    const forget = within(line).getByRole('button', { name: 'Forget Previous Search' });
+    expect(forget.textContent).toBe('');
+    act(() => forget.focus());
+    expect(screen.getByRole('tooltip').textContent).toBe('Forget');
+  });
+
+  it('shows the suggested-search row only when the suggestion block is not shown', () => {
+    renderPalette([exportCmd]);
+    expect(screen.queryByRole('group', { name: 'Suggested searches' })).not.toBeNull();
+    cleanup();
+    const suggestion = { command: exportCmd, rationale: 'Because' } as never;
+    renderPalette([exportCmd], 'essentials', { contextualSuggestions: [suggestion] });
+    expect(document.querySelector('[data-command-center-home="true"]')).not.toBeNull();
+    expect(screen.queryByRole('group', { name: 'Suggested searches' })).toBeNull();
+  });
+});
+
+describe('CommandPalette words with a query', () => {
+  const exportCmd: PaletteCommand = { enabled: true, group: 'File', id: 'file.export', run: vi.fn(), title: 'Export As' };
+  const hiddenCmd: PaletteCommand = { disabledReason: 'No photo', enabled: false, group: 'File', id: 'file.exportHidden', run: vi.fn(), title: 'Export Hidden' };
+
+  it('names the star "Pin <title>" / "Unpin <title>", prints no "Best …" line, and joins counts with a dot', () => {
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
+    renderPalette([exportCmd, hiddenCmd]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'export' } });
+    const unpin = document.querySelector<HTMLElement>('[data-command-palette-favorite-toggle="file.export"]')!;
+    expect(unpin.getAttribute('aria-label')).toBe('Unpin Export As');
+    expect(unpin.getAttribute('title')).toBe('Unpin');
+    const pin = document.querySelector<HTMLElement>('[data-command-palette-favorite-toggle="file.exportHidden"]')!;
+    expect(pin.getAttribute('aria-label')).toBe('Pin Export Hidden');
+    expect(pin.getAttribute('title')).toBe('Pin');
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).not.toMatch(/\bBest\b/);
+    expect(dialog.textContent).toContain('2 results · 1 disabled');
+    expect(dialog.textContent).not.toContain('results - ');
   });
 });

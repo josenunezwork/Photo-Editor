@@ -74,4 +74,46 @@ describe('CropActionStrip number fields', () => {
     fireEvent.change(width(), { target: { value: '1500' } });
     expect(status()).toBe(cropActionStripCopy.liveHint);
   });
+
+  it.each(['-10', '0'])('refuses a typed width of %s with one sentence and leaves the crop alone', (typed) => {
+    const rect = { x: 12, y: 18, w: 80, h: 60 };
+    const { onApply, onRectChange } = renderStrip(rect);
+    width().focus();
+    fireEvent.change(width(), { target: { value: typed } });
+
+    // The box never hears the number, the field keeps what was typed, and one line says why.
+    expect(onRectChange).not.toHaveBeenCalled();
+    expect(width().value).toBe(typed);
+    expect(status()).toBe('Width must be 1 px or more.');
+
+    // Enter must not crop to the old box while the refused number is still in the field.
+    fireEvent.keyDown(width(), { key: 'Enter' });
+    expect(onApply).not.toHaveBeenCalled();
+    expect(status()).toBe('Width must be 1 px or more.');
+
+    fireEvent.change(width(), { target: { value: '50' } });
+    expect(onRectChange).toHaveBeenCalledExactlyOnceWith({ ...rect, w: 50 }, 'width');
+    expect(status()).toBe(cropActionStripCopy.liveHint);
+  });
+
+  it('shows the box width again when a refused width loses focus, and Apply then works', () => {
+    const rect = { x: 12, y: 18, w: 80, h: 60 };
+    const { onApply } = renderStrip(rect);
+    width().focus();
+    fireEvent.change(width(), { target: { value: '-10' } });
+    fireEvent.blur(width());
+    expect(width().value).toBe('80');
+    expect(status()).toBe(cropActionStripCopy.liveHint);
+    fireEvent.keyDown(width(), { key: 'Enter' });
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(rect);
+  });
+
+  it('refuses a negative height and a negative position the same way', () => {
+    const { onRectChange } = renderStrip({ x: 12, y: 18, w: 80, h: 60 });
+    fireEvent.change(screen.getByRole('spinbutton', { name: cropActionStripCopy.height }), { target: { value: '-1' } });
+    expect(status()).toBe('Height must be 1 px or more.');
+    fireEvent.change(screen.getByRole('spinbutton', { name: cropActionStripCopy.x }), { target: { value: '-5' } });
+    expect(status()).toBe('X must be 0 px or more.');
+    expect(onRectChange).not.toHaveBeenCalled();
+  });
 });

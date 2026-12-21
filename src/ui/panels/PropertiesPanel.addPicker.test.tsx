@@ -65,7 +65,7 @@ describe('Inspector Add pickers', () => {
 
     fireEvent.click(within(effects).getByRole('button', { name: 'Add' }));
     expect(screen.getByRole('dialog', { name: 'Add adjustment' })).toBeTruthy();
-    const search = screen.getByRole('textbox', { name: 'Search filters and adjustments' });
+    const search = screen.getByRole('textbox', { name: 'Search adjustments' });
 
     expect(search.getAttribute('aria-describedby')).toBe(ADJUSTMENT_PICKER_ACTIVE_OPTION_ID);
     search.focus();
@@ -87,7 +87,30 @@ describe('Inspector Add pickers', () => {
     expect(screen.queryByRole('button', { name: 'Undo Vibrance' })).toBeNull();
     act(() => useEditorStore.getState().undo());
     expect(activeLayer().effects).toHaveLength(0);
-    expect(screen.queryByRole('textbox', { name: 'Search filters and adjustments' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Search adjustments' })).toBeNull();
+  });
+
+  it('names the picker for adjustments, keeps the three header controls at 28 px, and puts Import 3D LUT below the results', () => {
+    useEditorStore.getState().newDocument(160, 90, 'transparent');
+    renderInspector();
+    const effects = globalThis.document.querySelector('[data-inspector-primary="effects"]');
+    if (!(effects instanceof HTMLElement)) throw new Error('Expected the effects card.');
+
+    const add = within(effects).getByRole('button', { name: 'Add' });
+    expect(add.className).toContain('h-7');
+    expect(add.className).not.toContain('min-h-8');
+    expect(effects.querySelector('[data-effect-solo-control]')!.className).toContain('h-7');
+    expect(effects.querySelector('[data-effect-solo-control]')!.parentElement!.firstElementChild!.className).toContain('h-7');
+
+    fireEvent.click(add);
+    const search = screen.getByRole('textbox', { name: 'Search adjustments' });
+    expect(search.getAttribute('placeholder')).toBe('Search adjustments…');
+    fireEvent.change(search, { target: { value: 'Vib' } });
+    expect(within(search.parentElement!).getByRole('button', { name: 'Clear search' })).toBeTruthy();
+    const results = globalThis.document.querySelector('[data-add-picker-results="adjustments"]')!;
+    const importButton = screen.getByRole('button', { name: LUT_IMPORT_ACTION_LABEL });
+    expect(search.compareDocumentPosition(importButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(results.compareDocumentPosition(importButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('uses the same announced keyboard pattern for layer styles', () => {

@@ -9,8 +9,6 @@ export const ASK_RESULT_BAR_COPY = Object.freeze({
   keepWhileBefore: 'Click Before again to see the result, then keep it.',
   /** Keep's keys, for its tooltip. */
   keepKeys: (key: string, enter: boolean) => enter ? `Enter or ${key}` : key,
-  /** The small cap on Keep while Enter in an empty Ask box keeps. */
-  enterCap: '↵',
   /** Several unkept changes on one line, until each is drawn as its own part. */
   parts: (names: readonly string[]) => names.join(', '),
 });

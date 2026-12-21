@@ -7,5 +7,5 @@ export const ASK_ROUTE_LINE_COPY = Object.freeze({
     ? 'Image engine · usually a few minutes'
     : `Image engine · about ${minutes <= 1 ? 'a minute' : `${minutes.toString()} minutes`}`,
   /** Display only: the person's own per-request image cap, never a price this app invented. */
-  upTo: (micros: number): string => ` · up to ${generalImageMoney(micros)} in image generation`,
+  upTo: (micros: number): string => ` · up to ${generalImageMoney(micros)} for paid images`,
 });

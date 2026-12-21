@@ -51,6 +51,12 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
       cancel: () => { latchedMax.current = null; workflow.change(view.token, view.kind, start); return true; },
     };
   };
+  // Enter applies only a staged refinement, through the Apply button's own guard; it never re-applies after an apply.
+  const submit = () => {
+    if (view.applied || !view.ready || applyReasonId) return;
+    radiusInputRef.current?.blur();
+    workflow.apply(view.token, view.decision);
+  };
   const saveReason = !view.bounds ? COPY.saveEmpty : !view.ready ? COPY.saveReview : null;
   const previewStatus = view.previewBusy ? COPY.previewBusy : view.preview ? (view.applied ? COPY.appliedPreview : COPY.preview) : COPY.previewFailed;
   return (
@@ -68,10 +74,16 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
           </div>
         </div>
         <div className="space-y-1.5">
-          <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef}
+          <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef} onSubmit={submit}
             value={currentRadius} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
           {/* A row like the other bars: the glyph spans the useful range so 8 px reads bigger than 0; the field above takes any radius. */}
-          <div className="rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--border)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
+          <div className="rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--border)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent"
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing
+                || !(event.target instanceof Element) || event.target.getAttribute('role') !== 'slider') return;
+              event.preventDefault();
+              submit();
+            }}>
             <RadiusGlyph createGesture={radiusGesture} label={COPY.radius} min={0} max={glyphMax} step={1} suffix="px" variant="blur"
               onSet={(radius) => workflow.change(view.token, view.kind, radius)}
               value={Number.isFinite(currentRadius) ? Math.min(1024, Math.max(0, currentRadius)) : 0} />
@@ -113,9 +125,8 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
             aria-describedby={applyReasonId ?? undefined}
             onClick={() => {
               if (applyReasonId) return;
-              radiusInputRef.current?.blur();
-              if (view.applied) workflow.change(view.token, view.kind);
-              else workflow.apply(view.token, view.decision);
+              if (view.applied) { radiusInputRef.current?.blur(); workflow.change(view.token, view.kind); }
+              else submit();
             }}
           >{view.applied ? COPY.previewAgain : COPY.apply}</button>
         ) : (

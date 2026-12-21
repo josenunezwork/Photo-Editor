@@ -48,8 +48,9 @@ describe('closed Agent recipe action execution', () => {
     const document = createDocument({ name: 'Grouped', width: 80, height: 40, layers: [group, child, sibling], activeLayerId: group.id });
     const text = buildAgentTextLayerV1(document, { content: 'Text' }, group.id);
     const after = buildAddTextLayerDocumentV1(document, text);
-    expect(after.layers.map((layer) => layer.id)).toEqual([group.id, text.id, child.id, sibling.id]);
-    expect(after.layers[1]?.parentId).toBe(group.id);
+    // Text lands at the top of the active group, above its existing child.
+    expect(after.layers.map((layer) => layer.id)).toEqual([group.id, child.id, text.id, sibling.id]);
+    expect(after.layers[2]?.parentId).toBe(group.id);
   });
 
   it('builds exact bundled typography without changing the source document revision', () => {

@@ -101,3 +101,51 @@ describe('zero opacity says why nothing was painted', () => {
     expect(showToast.mock.calls.some((call) => call[0] === toolOptionsBarCopy.zeroOpacityNoPaint)).toBe(false);
   });
 });
+
+const RETOUCH = [
+  { tool: 'dodgeBurn', option: 'dodgeBurnExposure', copy: /Exposure is 0%/ },
+  { tool: 'sponge', option: 'spongeRate', copy: /Rate is 0%/ },
+] as const;
+
+describe('zero-strength Dodge/Burn and Sponge change nothing', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({ hubOpen: false, resourceBridge: null, viewport: { zoom: 1, panX: 0, panY: 0 } });
+  });
+  afterEach(() => useEditorStore.getState().setResourceBridge(null));
+
+  async function stroke(tool: (typeof RETOUCH)[number], strength: number) {
+    const bridge = bridgeRecorder();
+    useEditorStore.setState({
+      activeTool: tool.tool,
+      resourceBridge: bridge,
+      document: createBlankDocument(96, 96, 'zero-strength'),
+      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 8, brushOpacity: 100, [tool.option]: strength },
+    });
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(() => useHarness(showToast));
+    const historyBefore = useEditorStore.getState().history.undoStack.length;
+    act(() => result.current.onPointerDown(event('pointerdown', 20, 20)));
+    act(() => result.current.onPointerMove(event('pointermove', 60, 40)));
+    act(() => result.current.endPointer(event('pointerup', 60, 40)));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    const historyDelta = useEditorStore.getState().history.undoStack.length - historyBefore;
+    unmount();
+    return { bridge, showToast, historyDelta };
+  }
+
+  it.each(RETOUCH)('$tool at 0% restores the layer, says why, and adds no History entry', async (tool) => {
+    const { bridge, showToast, historyDelta } = await stroke(tool, 0);
+    expect(historyDelta).toBe(0);
+    expect(bridge.restoreLayer).toHaveBeenCalled();
+    expect(bridge.disposeBackup).toHaveBeenCalled();
+    const notices = showToast.mock.calls.filter((call) => tool.copy.test(String(call[0])));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.[1]).toBe('info');
+  });
+
+  it.each(RETOUCH)('$tool at 1% shows no zero-strength notice', async (tool) => {
+    const { showToast } = await stroke(tool, 1);
+    expect(showToast.mock.calls.some((call) => tool.copy.test(String(call[0])))).toBe(false);
+  });
+});

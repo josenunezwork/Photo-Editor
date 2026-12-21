@@ -147,7 +147,7 @@ describe('projectMethodProofSheet', () => {
 
     const allPlan = planProofSheetPages(dataset, 'all', 12, 'Nov 18, 2026');
     expect(allPlan.pages).toHaveLength(5);
-    expect(allPlan.pages[0]?.header.countsLine).toBe('42 kept · 3 need a check');
+    expect(allPlan.pages[0]?.header.countsLine).toBe('42 kept · 3 need you');
     expect(allPlan.pages.slice(0, 4).every((page) => page.kind === 'pairs')).toBe(true);
     expect(allPlan.pages[4]).toMatchObject({
       kind: 'checks',

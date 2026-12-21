@@ -86,6 +86,25 @@ describe('ProjectMethodInspector walk props', () => {
     expect(document.getElementById('method-inspector-help')?.textContent).toBe(labels.help);
   });
 
+  it('puts Previous and Next as icon-only chevrons by the position counter, and ends the right cell with Keep', async () => {
+    render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} onHold={vi.fn()} onKeep={vi.fn()} position="Spot check 4 of 13" />);
+    await screen.findByTestId('viewport');
+    const position = document.querySelector('[data-inspector-position]')!;
+    const left = position.parentElement!;
+    const previous = button(COPY.previous);
+    const next = button(COPY.next);
+    for (const control of [previous, next]) {
+      expect(left.contains(control)).toBe(true);
+      expect(control.textContent).toBe('');
+      expect(control.getAttribute('aria-label')).toBe(control === previous ? COPY.previous : COPY.next);
+    }
+    expect(position.compareDocumentPosition(previous) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(previous.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const right = button(COPY.keep).parentElement!;
+    expect(right.contains(previous)).toBe(false);
+    expect(right.lastElementChild).toBe(button(COPY.keep));
+  });
+
   it('keeps Previous, Next, Hold and Keep focusable when they cannot act, and refuses the press', async () => {
     const onHold = vi.fn(), onKeep = vi.fn(), previous = vi.fn(), next = vi.fn();
     // The Review dialog's inspector (no labels) at the first result, while nothing may be held or kept.

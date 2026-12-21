@@ -84,6 +84,8 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
 
 export const ENGINE_SPENDING_COPY = Object.freeze({
   limits: 'Engine Spending Limits',
+  /** The door's quiet link that opens the limits form (the form keeps `limits` as its name). */
+  limitsLink: 'Spending limits…',
   help: 'These limits cover planning, review and image edits. The session starts when the engine starts. The daily limit covers the last 24 hours.',
   session: 'Session limit (USD)',
   daily: '24-hour limit (USD)',

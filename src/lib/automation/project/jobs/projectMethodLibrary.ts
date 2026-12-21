@@ -15,7 +15,7 @@ import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryV
 import { discardFreshProjectDocumentSnapshotV1, freshProjectSnapshotProvisioning, ProjectSnapshotCapacityError, savePreparedLinkedProjectDocumentSnapshots, savePreparedProjectDocumentSnapshot,
   type AuthoritativeSavedProjectDocumentSnapshot, type PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { Document } from '@/model/Document';
-import { hasPendingRasterCommit, matchesDocumentResourceRedo, useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
+import { hasPendingRasterCommit, liveRasterGestureSettled, matchesDocumentResourceRedo, useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import type { PreparedProjectMethodKeep, ProjectMethodKeepRefusal, ProjectMethodPreparedPublication, ProjectMethodPublicationAuthority, ProjectMethodPublicationRequest, ProjectMethodStagedSnapshot, ProjectMethodUndoRefusal, ProjectMethodUndoRequest, StartPreparedProjectMethodKeep } from './projectMethodKeep';
@@ -341,6 +341,8 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       try {
       return await host.withPhoto(request.projectId, request.target.documentRefId, async context => {
         finishBorrow();
+        // Keep lands on its own schedule: a stroke in progress on the open photo finishes first, and the checks below judge the photo as it then is.
+        await liveRasterGestureSettled();
         const project = await measureProjectMethodTiming('keep.head-read', () => host.getProject(request.projectId));
         const ref = uniqueRef(project, request.target.documentRefId);
         const changedSource = () => new ProjectMethodNotPublishedError(COPY.changedDuringKeep, false, false, false, !!request.undoneOperationId);

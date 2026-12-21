@@ -1,6 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 
-import { Columns2, Maximize2, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
+import { Columns2, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
@@ -124,6 +124,33 @@ const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled
         type="button"
       >
         100%
+      </button>
+    </Tooltip>
+  );
+});
+
+/** Fit: the word `Fit`, set exactly as its sibling `100%` so the pair reads as two text zoom presets (an icon here read as full screen). */
+const ViewBarFitButton = memo(function ViewBarFitButton({ disabled, keyShortcut, label, onClick, tooltip }: {
+  disabled: boolean;
+  keyShortcut?: string;
+  label: string;
+  onClick: () => void;
+  tooltip: ReactNode;
+}) {
+  return (
+    <Tooltip content={tooltip} side="bottom">
+      <button
+        aria-disabled={disabled || undefined}
+        aria-keyshortcuts={keyShortcut}
+        aria-label={label}
+        className={clsx(
+          'focus-ring numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:h-11',
+          disabled && 'cursor-default text-[var(--button-disabled-text)] hover:bg-transparent hover:text-[var(--button-disabled-text)]',
+        )}
+        onClick={disabled ? undefined : onClick}
+        type="button"
+      >
+        Fit
       </button>
     </Tooltip>
   );
@@ -267,7 +294,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
       </Tooltip>
       <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomIn} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomIn) : undefined} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-      <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={Maximize2} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={fitToWindow} tooltip={fitMeta.tooltip} />
+      <ViewBarFitButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={fitToWindow} tooltip={fitMeta.tooltip} />
       {/*
         Actual size wears the Navigator's treatment — the literal `100%` — and
         not an icon. `Scan` already means "fit the selection in view" both in

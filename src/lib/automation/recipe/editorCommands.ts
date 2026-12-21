@@ -607,7 +607,8 @@ export function editorCommandDescriptor(source: EditorCommandSource): Automation
     : undefined;
 
   return {
-    ...(source.disabledReason ? { disabledReason: source.disabledReason } : {}),
+    // A reason belongs to a command that cannot run; sources other than the menu bar may still carry a stale one.
+    ...(!source.enabled && source.disabledReason ? { disabledReason: source.disabledReason } : {}),
     enabled: source.enabled,
     group: source.group,
     id: automation.id,

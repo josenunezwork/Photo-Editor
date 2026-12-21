@@ -55,6 +55,8 @@ export interface AnimatedSelectionRasterState {
   readonly panY: number;
   readonly selection: Selection | null;
   readonly coverage: Uint8Array;
+  /** Coverage of the one-pixel ring just outside the raster, so a selection running off screen draws no ants on the frame. */
+  readonly borderHalos: ScreenCoverageBorderHalos;
   readonly imageData: ImageData;
   edgeIndices: Uint32Array;
   edgePhase: Uint8Array;
@@ -82,6 +84,92 @@ export type SelectionBoundary =
   };
 
 // ── 2. Large-Selection Coverage and Animated Outline ─────────────────────────
+
+/** Selected flags for the cells one pixel past each raster edge: left/right per row, top/bottom per column. */
+export interface ScreenCoverageBorderHalos {
+  readonly left: Uint8Array;
+  readonly right: Uint8Array;
+  readonly top: Uint8Array;
+  readonly bottom: Uint8Array;
+}
+
+function sourceRangeSelected(
+  sourceData: Float32Array,
+  sourceWidth: number,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+): boolean {
+  for (let sourceY = minY; sourceY <= maxY; sourceY += 1) {
+    const row = sourceY * sourceWidth;
+    for (let sourceX = minX; sourceX <= maxX; sourceX += 1) {
+      if ((sourceData[row + sourceX] ?? 0) >= 0.5) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Evaluates the same any-selected-source-pixel rule as the coverage builders for the virtual cells at
+ * x = -1, x = width, y = -1 and y = height. A cell past the true document edge maps to an empty source
+ * range and stays 0, so the canvas border still gets ants when it is on screen.
+ */
+export function buildScreenCoverageBorderHalos(options: {
+  readonly width: number;
+  readonly height: number;
+  readonly screenMinX: number;
+  readonly screenMaxX: number;
+  readonly screenMinY: number;
+  readonly screenMaxY: number;
+  readonly rasterScaleX: number;
+  readonly rasterScaleY: number;
+  readonly panX: number;
+  readonly panY: number;
+  readonly zoomX: number;
+  readonly zoomY: number;
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
+  readonly sourceData: Float32Array;
+}): ScreenCoverageBorderHalos {
+  const { width, height, rasterScaleX, rasterScaleY, panX, panY, zoomX, zoomY, sourceWidth, sourceHeight, sourceData } = options;
+  const halos = {
+    left: new Uint8Array(height),
+    right: new Uint8Array(height),
+    top: new Uint8Array(width),
+    bottom: new Uint8Array(width),
+  };
+  const columnRange = (x: number): [number, number] => [
+    Math.max(0, Math.floor((x / rasterScaleX - panX) / zoomX)),
+    Math.min(sourceWidth - 1, Math.ceil(((x + 1) / rasterScaleX - panX) / zoomX) - 1),
+  ];
+  const rowRange = (y: number): [number, number] => [
+    Math.max(0, Math.floor((y / rasterScaleY - panY) / zoomY)),
+    Math.min(sourceHeight - 1, Math.ceil(((y + 1) / rasterScaleY - panY) / zoomY) - 1),
+  ];
+  const fillColumn = (target: Uint8Array, x: number) => {
+    const [minX, maxX] = columnRange(x);
+    if (maxX < minX) return;
+    for (let y = options.screenMinY; y <= options.screenMaxY; y += 1) {
+      const [minY, maxY] = rowRange(y);
+      if (maxY >= minY && sourceRangeSelected(sourceData, sourceWidth, minX, maxX, minY, maxY)) target[y] = 1;
+    }
+  };
+  const fillRow = (target: Uint8Array, y: number) => {
+    const [minY, maxY] = rowRange(y);
+    if (maxY < minY) return;
+    for (let x = options.screenMinX; x <= options.screenMaxX; x += 1) {
+      const [minX, maxX] = columnRange(x);
+      if (maxX >= minX && sourceRangeSelected(sourceData, sourceWidth, minX, maxX, minY, maxY)) target[x] = 1;
+    }
+  };
+  // Only a coverage range clamped to the raster edge can touch that edge's halo.
+  if (options.screenMinX === 0) fillColumn(halos.left, -1);
+  if (options.screenMaxX === width - 1) fillColumn(halos.right, width);
+  if (options.screenMinY === 0) fillRow(halos.top, -1);
+  if (options.screenMaxY === height - 1) fillRow(halos.bottom, height);
+  return halos;
+}
 
 function createPath2D(): Path2D {
   if (typeof Path2D === 'function') {
@@ -343,6 +431,7 @@ export function extractScreenCoverageBoundaryEdges(
   screenMaxX: number,
   screenMinY: number,
   maxValidY: number,
+  borderHalos?: ScreenCoverageBorderHalos,
 ): {
   readonly edgeIndices: Uint32Array;
   readonly edgePhase: Uint8Array;
@@ -368,10 +457,10 @@ export function extractScreenCoverageBoundaryEdges(
       const index = row + x;
       if (!coverage[index]) continue;
 
-      const left = x > 0 && coverage[index - 1] !== 0;
-      const right = x + 1 < width && coverage[index + 1] !== 0;
-      const up = y > 0 && coverage[index - width] !== 0;
-      const down = y + 1 < height && coverage[index + width] !== 0;
+      const left = x > 0 ? coverage[index - 1] !== 0 : borderHalos?.left[y] === 1;
+      const right = x + 1 < width ? coverage[index + 1] !== 0 : borderHalos?.right[y] === 1;
+      const up = y > 0 ? coverage[index - width] !== 0 : borderHalos?.top[x] === 1;
+      const down = y + 1 < height ? coverage[index + width] !== 0 : borderHalos?.bottom[x] === 1;
       if (!left || !right || !up || !down) {
         if (cursor === capacity) {
           capacity *= 2;
@@ -441,6 +530,7 @@ function rebuildAnimatedRasterEdges(state: AnimatedSelectionRasterState, maxVali
     state.screenMaxX,
     state.screenMinY,
     maxValidY,
+    state.borderHalos,
   );
   state.edgeIndices = extracted.edgeIndices;
   state.edgePhase = extracted.edgePhase;
@@ -519,6 +609,7 @@ function rebuildAnimatedRasterEdgesBand(
     state.screenMaxX,
     y0,
     y1,
+    state.borderHalos,
   );
 
   const tail = prevIndices.length - hi;
@@ -1019,6 +1110,23 @@ function createAnimatedRasterBoundary(options: {
     panY: options.panY,
     selection: options.selection,
     coverage,
+    borderHalos: buildScreenCoverageBorderHalos({
+      width,
+      height,
+      screenMinX,
+      screenMaxX,
+      screenMinY,
+      screenMaxY,
+      rasterScaleX,
+      rasterScaleY,
+      panX: options.panX,
+      panY: options.panY,
+      zoomX: options.zoomX,
+      zoomY: options.zoomY,
+      sourceWidth: options.sourceWidth,
+      sourceHeight: options.sourceHeight,
+      sourceData: options.sourceData,
+    }),
     imageData,
     edgeIndices: new Uint32Array(0),
     edgePhase: new Uint8Array(0),
@@ -1361,16 +1469,33 @@ function rasterSelectionBoundary(
     return { kind: 'path', path: new Path2D() };
   }
 
+  const halos = buildScreenCoverageBorderHalos({
+    width,
+    height,
+    screenMinX: 0,
+    screenMaxX: width - 1,
+    screenMinY: 0,
+    screenMaxY: height - 1,
+    rasterScaleX,
+    rasterScaleY,
+    panX: viewport.panX,
+    panY: viewport.panY,
+    zoomX: viewport.zoom,
+    zoomY: viewport.zoom,
+    sourceWidth: selection.width,
+    sourceHeight: selection.height,
+    sourceData: selection.data,
+  });
   const image = rasterContext.createImageData(width, height);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const index = y * width + x;
       if (!coverage[index]) continue;
 
-      const left = x > 0 && coverage[index - 1] !== 0;
-      const right = x + 1 < width && coverage[index + 1] !== 0;
-      const up = y > 0 && coverage[index - width] !== 0;
-      const down = y + 1 < height && coverage[index + width] !== 0;
+      const left = x > 0 ? coverage[index - 1] !== 0 : halos.left[y] === 1;
+      const right = x + 1 < width ? coverage[index + 1] !== 0 : halos.right[y] === 1;
+      const up = y > 0 ? coverage[index - width] !== 0 : halos.top[x] === 1;
+      const down = y + 1 < height ? coverage[index + width] !== 0 : halos.bottom[x] === 1;
       if (left && right && up && down) continue;
 
       const pixel = index * 4;

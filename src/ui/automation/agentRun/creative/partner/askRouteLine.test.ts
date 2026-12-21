@@ -17,8 +17,8 @@ describe('askRouteLine', () => {
     expect(askRouteLine({ ...base })).toBe('Image engine · usually a few minutes');
   });
   it('shows the image cap when paid images are on, with or without history (the dropped-cost bug)', () => {
-    expect(askRouteLine({ ...base, minutes: 3, imageCapMicros: 120_000 })).toBe('Image engine · about 3 minutes · up to $0.12 in image generation');
-    expect(askRouteLine({ ...base, imageCapMicros: 1_000_000 })).toBe('Image engine · usually a few minutes · up to $1.00 in image generation');
+    expect(askRouteLine({ ...base, minutes: 3, imageCapMicros: 120_000 })).toBe('Image engine · about 3 minutes · up to $0.12 for paid images');
+    expect(askRouteLine({ ...base, imageCapMicros: 1_000_000 })).toBe('Image engine · usually a few minutes · up to $1.00 for paid images');
   });
   it('omits the cost when the cap is unknown or zero', () => {
     expect(askRouteLine({ ...base, imageCapMicros: 0 })).toBe('Image engine · usually a few minutes');

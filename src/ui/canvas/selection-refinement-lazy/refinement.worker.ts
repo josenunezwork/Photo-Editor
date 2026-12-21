@@ -57,7 +57,8 @@ self.onmessage = (event: MessageEvent<RefinementWorkerRequest>) => {
       const { kind, radius } = request;
       computed = refinementMask(cachedSource, kind === 'edge' ? 'feather' : kind, radius);
       // Only the compositor needs the byte seed. The native float mask stays in the worker.
-      if (kind === 'edge' && radius > 0) {
+      // At 0 px the seed is the selection itself: Refine Edge still snaps it to the image, so Apply never repeats the source.
+      if (kind === 'edge') {
         const seed = edgeRefinementSeed(computed);
         self.postMessage({ type: 'edge-seed', requestId, seed } satisfies RefinementWorkerResponse, { transfer: [seed.buffer] });
         return;

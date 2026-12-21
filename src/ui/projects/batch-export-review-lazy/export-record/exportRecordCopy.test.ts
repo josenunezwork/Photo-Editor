@@ -38,7 +38,7 @@ describe('export record copy', () => {
     expect(COPY.summary(164, COPY.destinations.zip)).toBe('164 files · ZIP');
     expect(COPY.summary(1, COPY.destinations.downloads)).toBe('1 file · Downloads');
     expect(COPY.destinations.folder).toBe('Folder');
-    expect(COPY.stopped(80, 164)).toBe('Stopped after 80 of 164 files.');
+    expect(COPY.stopped(80, 164)).toBe('Stopped after 80 of 164 photos.');
     expect(COPY.unconfirmed).toBe('The app could not confirm this export. These files were handed over before it lost track.');
     expect(COPY.unhashed(2)).toBe('2 files could not be listed.');
     expect(COPY.unhashed(1)).toBe('1 file could not be listed.');

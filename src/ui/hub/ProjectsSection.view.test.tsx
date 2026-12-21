@@ -6,7 +6,7 @@
  * count that was not the count of the cards below it — so these assert the
  * rendered tree rather than the copy functions.
  */
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { useEditorStore } from '@/state/editorStore';
 import { requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
@@ -76,6 +76,7 @@ import { askToKeepProjectsAfterSave, resetKeepProjectsAskForTests } from '@/lib/
 
 import { ProjectCard } from '@/ui/projects/ProjectCard';
 
+import { HubProjectsCountContext } from './hubProjectsCountContext';
 import { ProjectsSection } from './ProjectsSection';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { rememberProjectHubBrowseState, resetProjectHubBrowseState } from './projectHubBrowseState';
@@ -101,11 +102,20 @@ function seed(projects: LibraryProject[]) {
 }
 
 function renderSection() {
-  return render(
-    <CanvasActionsProvider>
-      <TooltipProvider><ProjectsSection /></TooltipProvider>
-    </CanvasActionsProvider>,
-  );
+  function Harness() {
+    const [countLabel, setCountLabel] = useState<string | null | undefined>(undefined);
+    return (
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          {countLabel ? <span data-test-reported-project-count>{countLabel}</span> : null}
+          <HubProjectsCountContext.Provider value={setCountLabel}>
+            <ProjectsSection />
+          </HubProjectsCountContext.Provider>
+        </TooltipProvider>
+      </CanvasActionsProvider>
+    );
+  }
+  return render(<Harness />);
 }
 
 it('opens Archived and focuses the matching row when Hub search selects an archived project', async () => {
@@ -164,6 +174,22 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
     PROJECTS_SECTION_COPY.dropHint,
   );
   expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+});
+
+it('orders the Projects header select, New Project, Import Folder…, then icon buttons led by an icon-only Brand Kits', () => {
+  seed([project({ id: 'row', name: 'Catalogue' })]);
+  const { container } = renderSection();
+  const header = container.querySelector<HTMLElement>('[data-projects-header="true"]')!;
+  expect(header.textContent).not.toContain('Sort:');
+  expect(screen.getByRole('combobox', { name: 'Sort projects' })).toBeTruthy();
+  const create = header.querySelector('[data-project-create]')!;
+  const folder = header.querySelector('[data-project-import-folder]')!;
+  const kits = screen.getByRole('button', { name: 'Brand Kits' });
+  expect(kits.textContent).toBe('');
+  expect(kits.className).toContain('w-7');
+  expect(create.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(folder.compareDocumentPosition(kits) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(PROJECTS_SECTION_COPY.dropHint).toBe('Drop photos here to start a project, or onto a project to add to it.');
 });
 
 it('opens the exact review from the waiting line and opens plain detail from the rest of the card', async () => {
@@ -260,7 +286,7 @@ describe('what the Projects pane shows while the library loads', () => {
     const { container } = renderSection();
 
     await waitFor(() => {
-      expect(container.querySelector('[data-project-count]')).not.toBeNull();
+      expect(container.querySelector('[data-project-grid="true"]')).not.toBeNull();
     });
     expect(container.querySelector('[data-projects-loading="true"]')).toBeNull();
   });
@@ -279,12 +305,13 @@ describe('what the Library says about its own storage', () => {
     expect(container.textContent).not.toMatch(/durable/iu);
   });
 
-  it('puts the title, count, scope and one primary action in a single header row', async () => {
+  it('puts the scope and one primary action in the Projects toolbar row without repeating the title or count', async () => {
     seed([project({ id: 'p1', name: 'Yosemite' }), project({ id: 'p2', name: 'Shelved', archivedAt: 5_000 })]);
     const { container } = renderSection();
-    await waitFor(() => expect(container.querySelector('[data-project-count]')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector('[data-projects-header]')).not.toBeNull());
     const header = container.querySelector('[data-projects-header]')!;
-    expect(header.querySelector('h2')?.textContent).toBe(PROJECTS_SECTION_COPY.title);
+    expect(header.querySelector('h2')).toBeNull();
+    expect(header.querySelector('[data-project-count]')).toBeNull();
     expect(header.querySelectorAll('nav[data-project-scope] button')).toHaveLength(3);
     expect(header.querySelectorAll('button.bg-action')).toHaveLength(1);
     expect(header.querySelector('button.bg-action')?.textContent).toBe(PROJECTS_SECTION_COPY.importFolder);
@@ -293,7 +320,7 @@ describe('what the Library says about its own storage', () => {
   it('hides the scope switch until a project is archived or deleted', async () => {
     seed([project({ id: 'p1', name: 'Yosemite' })]);
     const { container } = renderSection();
-    await waitFor(() => expect(container.querySelector('[data-project-count]')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector('[data-projects-header]')).not.toBeNull());
     expect(container.querySelector('nav[data-project-scope]')).toBeNull();
   });
 
@@ -302,7 +329,7 @@ describe('what the Library says about its own storage', () => {
     persistedMock.mockResolvedValue(true);
     const granted = renderSection();
     await waitFor(() => {
-      expect(granted.container.querySelector('[data-project-count]')).not.toBeNull();
+      expect(granted.container.querySelector('[data-projects-header]')).not.toBeNull();
     });
     expect(screen.queryByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel })).toBeNull();
     cleanup();
@@ -310,7 +337,7 @@ describe('what the Library says about its own storage', () => {
     persistedMock.mockResolvedValue(null);
     const unsupported = renderSection();
     await waitFor(() => {
-      expect(unsupported.container.querySelector('[data-project-count]')).not.toBeNull();
+      expect(unsupported.container.querySelector('[data-projects-header]')).not.toBeNull();
     });
     expect(screen.queryByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel })).toBeNull();
     cleanup();
@@ -373,7 +400,7 @@ describe('stopping a card ingest', () => {
     const { container } = renderSection();
 
     await waitFor(() => {
-      expect(container.querySelector('[data-project-count]')).not.toBeNull();
+      expect(container.querySelector('[data-project-grid="true"]')).not.toBeNull();
     });
     expect(container.querySelector('[data-ingest-stop="true"]')).toBeNull();
   });
@@ -418,9 +445,9 @@ describe('the Projects toolbar count', () => {
     const { container } = renderSection();
 
     await waitFor(() => {
-      expect(container.querySelector('[data-project-count]')).not.toBeNull();
+      expect(container.querySelector('[data-test-reported-project-count]')).not.toBeNull();
     });
-    expect(container.querySelector('[data-project-count]')?.textContent).toBe(
+    expect(container.querySelector('[data-test-reported-project-count]')?.textContent).toBe(
       PROJECTS_SECTION_COPY.projectCountLabel(3, 3, 0),
     );
     expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(3);
@@ -428,7 +455,7 @@ describe('the Projects toolbar count', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Filter by red' }));
 
     await waitFor(() => {
-      expect(container.querySelector('[data-project-count]')?.textContent).toBe(
+      expect(container.querySelector('[data-test-reported-project-count]')?.textContent).toBe(
         PROJECTS_SECTION_COPY.projectCountLabel(2, 3, 0),
       );
     });
@@ -549,7 +576,7 @@ describe('status rollup chips, Needs-you sort and folder-first empty state', () 
       await user.keyboard('{Enter}');
       expect(reviewChip.getAttribute('aria-pressed')).toBe('true');
       expect(cardIds(container)).toEqual(['p-rev']);
-      expect(container.querySelector('[data-project-count]')?.textContent).toBe(
+      expect(container.querySelector('[data-test-reported-project-count]')?.textContent).toBe(
         PROJECTS_SECTION_COPY.projectCountLabel(1, 4, 0),
       );
       expect(screen.getByRole('button', { name: `${PROJECTS_SECTION_COPY.statusChipLabel('running')} 1` })).toBeTruthy();

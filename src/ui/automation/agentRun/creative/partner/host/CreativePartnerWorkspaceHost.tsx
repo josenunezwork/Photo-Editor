@@ -19,7 +19,7 @@ import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectCo
 import { askProjectConversationKey, askProjectThreadForDisplay, useAskProjectConversation, withAskProjectKeptFix } from './askProjectConversations';
 import { AskProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/AskProjectPinnedRow';
 import { askProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/askProjectPinnedRowModel';
-import { askProjectLookPort } from './askProjectLookPort';
+import { askProjectLookPort, askProjectLookRevision } from './askProjectLookPort';
 import { ASK_PROJECT_STORAGE_CLEAR, askProjectStorageFailed, recordAskProjectStorage, type AskProjectStorageFlag } from './askProjectStorageFlag';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
 import { isAskHoldWhyQuestion } from '@/ui/automation/agentRun/creative/partner/askProjectHoldWhy';
@@ -54,7 +54,7 @@ import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalIm
 import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
-import { engineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
+import { engineEstimate, lastWorkerEngineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
 import { askRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 import { askSubmitLabel } from '@/ui/automation/agentRun/creative/partner/askSubmitLabel';
 import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
@@ -1213,6 +1213,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [measuredEnhanceReader] = useState(() => createDeferredAskOnDeviceGraphCacheV1(() => settleMeasuredEnhance(count => count + 1)));
   useEffect(() => measuredEnhanceReader.dispose, [measuredEnhanceReader]);
   const measuredEnhance = currentPhoto ? measuredEnhanceReader.read('enhance', currentPhoto, measuredStatistics) : null;
+  // Scheduled after commit, never in render: StrictMode's discarded first mount render would orphan the timer.
+  // No deps: `request` is a no-op while the same reading is settled or pending, and StrictMode's remount re-arms it.
+  useEffect(() => { if (currentPhoto) measuredEnhanceReader.request('enhance', currentPhoto, measuredStatistics); });
   const selectedAreaView = session?.selectedArea?.getView();
   const areaStarters = view?.scope.kind === 'region' || (selectedAreaView !== undefined
     && (selectedAreaView.target === 'selected-area' || (selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything')));
@@ -2164,12 +2167,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * what changed. Anything else goes on to project Ask as before, words intact.
    */
   const reviseProjectLook = (text: string): boolean => {
-    const port = askProjectLookPort(currentAskProject()?.id);
-    const route = port?.route(text) ?? null;
-    if (!port || route?.kind !== 'revise' || !port.revise(route)) return false;
+    const look = askProjectLookRevision(currentAskProject()?.id, text);
+    if (!look || !look.port.revise(look.revision)) return false;
     setFailure(null);
     recordMessage(text);
-    setMessages(current => retainAskReply(current, route.line, false));
+    setMessages(current => retainAskReply(current, look.revision.line, false));
     changeDraft({ text: '', context: null });
     return true;
   };
@@ -2322,11 +2324,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return { code: 'accepted' as const };
     }
     const dispatchUsualRequest = () => {
-      if (generalImageTasksAvailable && input.type === 'submit' && (view?.brief === null || liveEngineKeep && view?.currentDraft === null) && !generalImageOpen && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
-        // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
-        && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
-        // Retouch starts on the device. The optional engine gets its own explicit send review.
-        && !readRetouchRemoveTarget(input.text)) {
+      if (input.type === 'submit' && usualRequestGoesToEngine(input.text)) {
         handOffToEngine(liveEngineKeep ? { sink: 'continue', goal: input.text } : engineHandOffFor(input.text), 'automatic');
         changeDraft({ text: '', context: null });
         return;
@@ -2614,27 +2612,55 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   } : undefined;
   const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
-  const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
+  // Until the first status reply names the worker, the line reads the last worker's timings so its minutes do not change under the person.
+  const estimate = generalImageTasksAvailable ? (connection.worker === null && connection.phase === 'checking' ? lastWorkerEngineEstimate() : engineEstimate(connection.worker)) : emptyEngineEstimate;
   const hasMarkedAskArea = isAskMarkedArea(useActiveAskArea(currentDocumentRevision));
   const hasProjectWorkspace = projectWorkspace !== null;
-  // Mirrors `askInput`'s explicit-engine branch so the route hint and send button agree with Send while typing.
-  const isExplicitEngineRoute = (text: string): boolean => {
-    if (!generalImageTasksAvailable || generalImageOpen || !currentDocumentId) return false;
-    if (!isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text)) return false;
+  const hasProjectThread = Boolean(projectWorkspace?.thread);
+  /**
+   * Whether `askInput`'s last step hands a first request to the engine. Send calls this itself, and the send button and
+   * route line read it through `engineSendFor`, so neither can name a route Send would not take. It reads the remembered
+   * pairing, never the loopback status check: gating the label on that check left it saying Show Me until the check
+   * returned, while a press already went to the engine.
+   */
+  const usualRequestGoesToEngine = (text: string): boolean => generalImageTasksAvailable
+    && (view?.brief === null || liveEngineKeep && view?.currentDraft === null) && !generalImageOpen
+    && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
+    // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
+    && !onDeviceServes(text) && imageEngineFallbackKind(text) !== 'extension'
+    // Retouch starts on the device. The optional engine gets its own explicit send review.
+    && !readRetouchRemoveTarget(text);
+  /**
+   * Which of `askInput`'s engine branches Send takes for these words with the engine's panel closed, or null when
+   * Ask answers them: its earlier branches are mirrored in order, so the route hint and send button agree with Send
+   * while typing. A project look revision is mirrored by its pure reading only; a page that then refuses it
+   * (`port.revise` false) lets the press fall through, which no label can know beforehand.
+   */
+  const engineSendFor = (text: string): 'explicit' | 'perspective' | 'usual' | null => {
+    if (!generalImageTasksAvailable || generalImageOpen) return null;
     if (parsePhotoTriageRequest(text) !== null || isHoldWhy(text)
       || (hasProjectWorkspace && askProjectExportRequest(text) !== null)
-      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text)) return false;
+      || (hasProjectThread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
+      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text)) return null;
     const reuse = askPhotoReuseRequest(text);
-    if (reuse === 'all' || reuse === 'others' || reuse === 'next') return false;
+    if (reuse === 'all' || reuse === 'others' || reuse === 'next') return null;
     const reference = readCreativeAssignmentEarlierReferenceV1(text);
     const ownEarlierKeep = reference?.thisPhoto === true
       || (reuse === 'previous' && !documentWorkspace.previousLook() && reference?.same === true && readEarlierKeep() !== null);
-    if (ownEarlierKeep) return true;
-    if (reuse === 'previous' || askSet.view.open) return false;
-    const effectiveSetCount = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
-    if (effectiveSetCount > 0 && readAskSetRequest(text, { hasOpenDocument: true, availableSetCount: effectiveSetCount }) !== null) return false;
-    return true;
+    if (!ownEarlierKeep) {
+      if (reuse === 'previous' || askSet.view.open) return null;
+      const effectiveSetCount = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
+      if (effectiveSetCount > 0 && readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount }) !== null) return null;
+    }
+    if (currentDocumentId && (isExplicitImageEngineRequest(text) || isGlassRealismEdit(text))) return 'explicit';
+    // `askInput`'s compound perspective step, behind its upscale step: the open photo, unmarked, goes to the engine's
+    // review (or its setup, unpaired) whatever this device could serve of it.
+    const source = useEditorStore.getState().document;
+    if (source && source.id === currentDocumentId && actions?.generalImage && !generalImageUpscaleRequestForSource(text, source)
+      && typeof (readPerspectiveStraightenRequest(text) ?? false) === 'object' && !resolveActiveAskArea(source).hasArea) return 'perspective';
+    return usualRequestGoesToEngine(text) ? 'usual' : null;
   };
+  const isExplicitEngineRoute = (text: string): boolean => engineSendFor(text) === 'explicit';
   // Area changes can give removal requests a target even when the draft words stay the same.
   const engineWordsPending = useMemo(
     () => generalImageTasksAvailable && draft.text.trim().length > 0 && !isNonPhotoRequest(draft.text) && (
@@ -2644,9 +2670,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `isExplicitEngineRoute` and `onDeviceServes` read current store/session refs for `draft.text`.
     [askSet.view.open, availableSet.availableCount, currentDocumentId, draft.text, generalImageOpen, hasMarkedAskArea, hasProjectWorkspace, holdWhyLinked, measuredStatistics],
   );
+  // With the engine's panel closed, the engine route is Send's own answer for these words; it never waits for the status check.
+  const engineSendPending = useMemo(
+    () => draft.text.trim().length > 0 && engineSendFor(draft.text) !== null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `engineSendFor` reads current store/session refs for `draft.text`.
+    [actions?.generalImage, askSet.view.open, availableSet.availableCount, currentDocumentId, draft.text, engineOffer, engineSetup, generalImageOpen, hasMarkedAskArea, hasProjectThread, hasProjectWorkspace, holdWhyLinked, liveEngineKeep, measuredStatistics, view?.brief, view?.currentDraft],
+  );
   const engineNeedsReconnect = generalImageTasksAvailable && !generalImageOpen && connection.needsReconnect === true;
-  // Where Send goes is read from the same two values Send reads: the engine words flag and the on-device check.
-  const engineRouteReady = generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && connection.phase === 'connected';
+  // With the panel open Ask's box reaches only the live run's queue: this is the one value it sends through, and the
+  // route line and send button read it, never the connection, so they name the engine exactly while a press joins it.
+  const engineFollowUp = generalImageOpen && engineLiveTurn ? (text: string) => engineLiveTurn.queue(text) : undefined;
   // The engine door (Ask's engineStatus popover) exists only with this slot; a failure card is handed the door only then,
   // so Fix in Engine… never becomes a dead click where it used to fall back to the card's own recovery.
   const engineStatusShown = generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen);
@@ -2658,8 +2691,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
     [localRouteOnly, currentDocumentId, draft.text, measuredStatistics],
   );
-  const routeLineEngine = engineWordsPending && engineRouteReady;
-  const sendRoute = routeLineEngine ? 'engine' : generalImageTasksAvailable ? (engineWordsPending ? null : 'device') : servedOnDeviceNoEngine ? 'device' : null;
+  // A remembered pairing whose first status reply is still out ('checking') already decides Send, so the route shows at
+  // once; a settled phase other than connected names no route, since the press then opens the engine's own door.
+  // A local upscale's run is this device's, so with it open the line names no route.
+  const routeLineEngine = generalImageOpen ? engineFollowUp !== undefined && !localUpscaleOpen
+    : engineSendPending && !engineNeedsReconnect && (liveEngineKeep || engineSetup !== null || engineOffer !== null)
+      && (connection.phase === 'connected' || connection.phase === 'checking');
+  // A press bound for the engine (the panel open, or one of Send's engine steps) never reaches this device: without an
+  // engine route to promise (not paired yet, the check settled on no engine, no live run) the line names none and the
+  // button takes the neutral name. Every other press reaches Ask here, so the button says Show Me even without a line.
+  const sendRoute = routeLineEngine ? 'engine' : generalImageOpen || engineSendPending ? null
+    : generalImageTasksAvailable ? (engineWordsPending ? null : 'device') : servedOnDeviceNoEngine ? 'device' : null;
+  const submitRoute = generalImageOpen || engineSendPending ? sendRoute : sendRoute ?? 'device';
   const routeLine = askRouteLine({
     hasWords: draftHasWords,
     route: sendRoute,
@@ -2918,7 +2961,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
-        onEngineFollowUp={generalImageOpen && engineLiveTurn ? text => engineLiveTurn.queue(text) : undefined}
+        onEngineFollowUp={engineFollowUp}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: null, onStop: engineLiveTurn.stop } : null}
         hideEditorPanels={hubOpen}
         onShowEditorPanels={() => {
@@ -2979,7 +3022,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }),
           project: projectWorkspace?.controls, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
-          submitLabel: draftHasWords ? askSubmitLabel({ route: sendRoute, needsAnswer: false, steer: false }) : undefined,
+          submitLabel: draftHasWords ? askSubmitLabel({ route: submitRoute, needsAnswer: false, steer: false }) : undefined,
           engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block pl-[13px] text-muted">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={input => onInput(input)} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="group mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden"><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-[var(--mo-exit)] ease-pro group-open:rotate-90 motion-reduce:transition-none"><path d="M6 3.75L10.25 8L6 12.25" /></svg>{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageThreadContext.Provider value={engineThreadSeat}><GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onOpenEngineDoor={engineStatusShown ? () => setEngineDoorOpenRequest(value => value + 1) : undefined} onKept={result => {
             const admitted = keptUndo.admit(result.before, result.layerId);

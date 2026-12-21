@@ -138,6 +138,26 @@ function scaledCenteredRect(
     return null;
   }
 
+  if (Math.abs(layer.rotation) > 1e-12) {
+    // A rotated layer is judged by the box the person sees. Rotation pivots on the layer centre, so
+    // centring the unrotated rect centres the visible box; sizes stay exact so no corner clips by rounding.
+    const visible = layerDocumentBounds(layer);
+    const turnedScale = visible.w > 0 && visible.h > 0 ? pick(bounds.w / visible.w, bounds.h / visible.h) : Number.NaN;
+
+    if (!Number.isFinite(turnedScale) || turnedScale <= 0) {
+      return null;
+    }
+
+    const turned = { w: layer.size.w * turnedScale, h: layer.size.h * turnedScale };
+    return {
+      offset: {
+        x: placeOnAxis('center', bounds.x, bounds.w, turned.w),
+        y: placeOnAxis('center', bounds.y, bounds.h, turned.h),
+      },
+      size: turned,
+    };
+  }
+
   const scale = pick(bounds.w / layer.size.w, bounds.h / layer.size.h);
 
   if (!Number.isFinite(scale) || scale <= 0) {

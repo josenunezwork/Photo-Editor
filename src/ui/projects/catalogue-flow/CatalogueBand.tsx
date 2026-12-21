@@ -119,7 +119,7 @@ function ExportFilesButton({ files }: Readonly<{ files: CatalogueExportFiles }>)
       aria-haspopup="dialog" onClick={() => setOpen(true)}>{COPY.showFiles}</button>
     {open && rows ? <Suspense fallback={null}>
       <ExportRecordSheet open at={files.last.at} destination={counts.destination} outcome={counts.outcome}
-        asked={counts.asked} unhashed={counts.unhashed} files={rows.files} notInIt={rows.notInIt} onClose={() => setOpen(false)} />
+        asked={counts.asked} writtenPhotos={counts.written} unhashed={counts.unhashed} files={rows.files} notInIt={rows.notInIt} onClose={() => setOpen(false)} />
     </Suspense> : null}
   </>;
 }

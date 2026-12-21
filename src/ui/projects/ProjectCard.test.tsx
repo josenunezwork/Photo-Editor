@@ -168,6 +168,56 @@ describe('ProjectCard summary', () => {
     expectMetaCount(PROJECT_CARD_COPY.itemCount(1, true));
   });
 
+  it('uses "need you" wording for checks and counts restored, non-JPEG, snapshot-filename and measured photos as photos', () => {
+    expect(PROJECT_CARD_COPY.checks(6)).toBe('6 need you');
+    expect(PROJECT_CARD_COPY.checks(1)).toBe('1 needs you');
+    expect(PROJECT_CARD_COPY.reviewBatch('White', 2, 9)).toBe('“White” · 2 of 9 photos need you');
+    expect(PROJECT_CARD_COPY.reviewBatch('White', 1, 9)).toBe('“White” · 1 of 9 photos needs you');
+
+    renderCard([
+      { ...photo(0), layerCount: 1, versions: [{ id: 'v1', tileDocumentId: 't-kept', savedAt: 2, estimatedBytes: 1, revisionAtSave: 1, layerCount: 2 }] },
+      { ...photo(1), layerCount: 2, originalHandle: { kind: 'file', name: 'shoe.heic' } as FileSystemFileHandle },
+      { ...photo(2), layerCount: 2, originalFolder: { grantId: 'a'.repeat(32), path: 'shop/shoe.avif' } },
+      {
+        ...photo(3),
+        layerCount: 2,
+        importedSnapshot: {
+          tileDocumentId: 'tile-3',
+          revision: 0,
+          sourceByteHash: '0'.repeat(64),
+          byteLength: 100,
+          compositeHash: '1'.repeat(64),
+          sourceFilename: 'shoe.jpg',
+        },
+      },
+      { ...photo(4), layerCount: 2, versions: [{ id: 'v0', tileDocumentId: 't0', savedAt: 1, estimatedBytes: 1, revisionAtSave: 0 }] },
+      {
+        ...photo(5),
+        layerCount: 2,
+        photoMeasurements: {
+          sourceKey: 's',
+          fileKey: 'f',
+          evidence: {
+            version: 1,
+            width: 4000,
+            height: 3000,
+            sharpness: 1,
+            sharpnessRegion: 'centre-weighted',
+            exposure: { mean: 128, median: 128, shadowsClipped: 0, highlightsClipped: 0 },
+            noise: 0,
+            colourCast: { red: 0, green: 0, blue: 0, strength: 0 },
+            hash: 'h',
+            subject: null,
+          },
+        },
+      },
+      photo(6),
+      photo(7),
+      photo(8),
+    ]);
+    expectMetaCount('9 photos');
+  });
+
   it('puts rejects to review ahead of unflagged photos', () => {
     const { container } = renderCard([{ ...photo(0), flag: 'pick' }, { ...photo(1), flag: 'reject' }, photo(2)]);
     const status = container.querySelectorAll('[data-project-card-status]');
@@ -288,7 +338,7 @@ describe('ProjectCard duplicate', () => {
 
     const opener = screen.getByRole('button', { name: 'Project actions for Summer campaign' });
     await user.click(opener);
-    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.duplicateAction }));
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardDuplicate }));
     expect(onDuplicate).toHaveBeenCalledTimes(1);
     expect(onDuplicate).toHaveBeenCalledWith(project.id, project.name, opener);
     expect(opener.isConnected).toBe(true);
@@ -306,7 +356,7 @@ describe('ProjectCard duplicate', () => {
       </CanvasActionsProvider>,
     );
     await user.click(screen.getByRole('button', { name: 'Project actions for Summer campaign' }));
-    const duplicate = await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.duplicateAction });
+    const duplicate = await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardDuplicate });
     expect(duplicate.getAttribute('aria-disabled')).toBe('true');
     await user.click(duplicate);
     expect(onDuplicate).not.toHaveBeenCalled();

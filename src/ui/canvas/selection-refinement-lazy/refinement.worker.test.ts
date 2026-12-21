@@ -45,8 +45,8 @@ it.each([null, { x: -0.25, y: 1.25, w: 10.5, h: 12 }])('prepares and finishes ex
 });
 
 it('keeps the cached source reusable after delivering zero-radius and ordinary refinements', () => {
-  for (const [kind, radius] of [['edge', 0], ['grow', 2]] as const) {
-    const expected = refinementMask(source, kind === 'edge' ? 'feather' : kind, radius);
+  for (const [kind, radius] of [['feather', 0], ['grow', 2]] as const) {
+    const expected = refinementMask(source, kind, radius);
     expect(send({ requestId: radius, sourceId: source.id, source: radius === 0 ? source : undefined, kind, radius })).toEqual({
       type: 'result', requestId: radius, result: { ...expected, id: expect.any(String) }, summary: ensureSelectionBlockSummary(expected),
     });
@@ -54,5 +54,17 @@ it('keeps the cached source reusable after delivering zero-radius and ordinary r
   send({ type: 'release' });
   expect(send({ type: 'finish-edge', requestId: 3, sourceId: source.id, alpha: new Uint8Array(source.data.length) })).toEqual({
     type: 'result', requestId: 3, result: null,
+  });
+});
+
+it('Refine Edge at 0 px still hands the unfeathered selection to the edge refiner', () => {
+  expect(send({ requestId: 4, sourceId: source.id, source, kind: 'edge', radius: 0 })).toEqual({
+    type: 'edge-seed', requestId: 4, seed: edgeRefinementSeed(refinementMask(source, 'feather', 0)),
+  });
+  // The source stays cached for the finishing pass.
+  const alpha = new Uint8Array(source.data.length).fill(200);
+  const result = edgeRefinementMask(source, alpha, null);
+  expect(send({ type: 'finish-edge', requestId: 4, sourceId: source.id, alpha, area: null })).toEqual({
+    type: 'result', requestId: 4, result: { ...result, id: expect.any(String) }, summary: ensureSelectionBlockSummary(result),
   });
 });

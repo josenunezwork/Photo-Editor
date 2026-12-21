@@ -158,7 +158,8 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
     expect(props.onKeep).toHaveBeenCalledTimes(1);
     const row = screen.getByRole('group', { name: ASK_REFINE_ROW_COPY.group });
-    fireEvent.click(within(row).getByRole('button', { name: ASK_REFINE_ROW_COPY.less }));
+    fireEvent.keyDown(within(row).getByRole('button', { name: ASK_REFINE_ROW_COPY.moreMenuName }), { key: 'Enter' });
+    fireEvent.click(within(screen.getByRole('menu', { name: ASK_REFINE_ROW_COPY.moreMenuName })).getByRole('menuitem', { name: ASK_REFINE_ROW_COPY.less }));
     expect(props.onTryAgain).toHaveBeenCalledExactlyOnceWith(ASK_REFINE_ROW_COPY.lessText);
     // The old menu (Fix something…, five reasons, a text box) is gone: the request box is where new words go.
     expect(screen.queryByRole('button', { name: COPY.fixSomething })).toBeNull();
@@ -585,14 +586,17 @@ it('holds the refine row while the selected alternate decodes', async () => {
   const decode = vi.fn(() => new Promise<void>(resolve => { finishDecode = resolve; }));
   Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: decode });
   vi.mocked(URL.createObjectURL).mockReturnValueOnce('blob:alternate');
-  const less = () => within(screen.getByRole('group', { name: ASK_REFINE_ROW_COPY.group })).getByRole('button', { name: ASK_REFINE_ROW_COPY.less });
+  const less = () => within(screen.getByRole('group', { name: ASK_REFINE_ROW_COPY.group })).getByRole('button', { name: ASK_REFINE_ROW_COPY.tryAgain });
+  const more = () => within(screen.getByRole('group', { name: ASK_REFINE_ROW_COPY.group })).getByRole('button', { name: ASK_REFINE_ROW_COPY.moreMenuName });
   try {
     view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
     expect(less().getAttribute('aria-disabled')).toBe('true');
+    expect(more().getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(less());
     expect(props.onTryAgain).not.toHaveBeenCalled();
     await act(async () => finishDecode());
     expect(less().getAttribute('aria-disabled')).toBeNull();
+    expect(more().getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(less());
     expect(props.onTryAgain).toHaveBeenCalledOnce();
   } finally {

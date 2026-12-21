@@ -167,7 +167,7 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   // Outcomes
   provenTitle: 'Step Ready to Add',
   provenSummary: (samples: number, heldOut: number, spend: ProjectCapabilityAuthoringSpend) =>
-    `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'held-out photo')} · ${countNoun(spend.calls, 'model call')} · reported spend ${formatTeachStepDollars(spend.actualMicros)}`,
+    `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'unseen test photo')} · ${countNoun(spend.calls, 'model call')} · reported spend ${formatTeachStepDollars(spend.actualMicros)}`,
   provenPreviewViewLabel: 'Step preview view',
   viewOriginal: 'Original',
   viewStepMask: 'Step Mask',

@@ -15,6 +15,7 @@ import {
   type BlendIf,
   type Layer,
 } from '@/model/Layer';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
@@ -645,5 +646,59 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
 
     state().redo();
     expect(layerById(top.id)?.clipToBelow).toBe(false);
+  });
+});
+
+describe('Flip Layer on a layer that is already warped or turned', () => {
+  // Flip mirrors the source pixels in place, so a source point (u, v) now holds what (W - u, v) held.
+  // The picture stays consistent only if the layer's geometry is mirrored with it: every source
+  // point must land on the mirror image of where its content stood, inside the same bounding box.
+  const SIZE = { w: 80, h: 40 };
+  const probes = [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 40 }, { x: 0, y: 40 }, { x: 20, y: 10 }, { x: 61, y: 33 }];
+  const box = (layer: Layer) => {
+    const points = [probes[0]!, probes[1]!, probes[2]!, probes[3]!].map((point) => sourceToDocumentPoint(layer, point));
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  };
+  const shapes: readonly { readonly name: string; readonly geometry: Partial<Layer> }[] = [
+    { name: 'a perspective warp', geometry: { quad: { corners: [{ x: 30, y: 20 }, { x: 150, y: 35 }, { x: 140, y: 95 }, { x: 22, y: 70 }] } } },
+    { name: 'a rotation', geometry: { rotation: Math.PI / 6, offset: { x: 40, y: 30 } } },
+    { name: 'a rotation and a stretch', geometry: { rotation: -0.4, offset: { x: 25, y: 35 }, size: { w: 120, h: 30 } } },
+  ];
+  const cases = shapes.flatMap((shape) => (['horizontal', 'vertical'] as const).map((axis) => ({ ...shape, axis })));
+
+  it.each(cases)('$axis flip of a layer with $name mirrors every point inside the same bounds, and Undo is exact', ({ axis, geometry }) => {
+    const layer = { ...createRasterLayer({ id: 'warped', name: 'Warped', width: SIZE.w, height: SIZE.h }), ...geometry } as Layer;
+    state().setDocument(createDocument({ name: 'Flip warped', width: 200, height: 120, layers: [layer], activeLayerId: layer.id }));
+    const bridge = makeBridge();
+    state().setResourceBridge(bridge);
+    const before = doc();
+    const beforeBox = box(layerById(layer.id)!);
+
+    state().flipLayer(layer.id, axis);
+
+    const horizontal = axis === 'horizontal';
+    expect(bridge.flipLayer).toHaveBeenCalledExactlyOnceWith(layer.id, horizontal, !horizontal);
+    expect(state().history.undoStack.map((command) => command.label)).toEqual([horizontal ? 'Flip Layer Horizontal' : 'Flip Layer Vertical']);
+    const flipped = layerById(layer.id)!;
+    const afterBox = box(flipped);
+    for (const edge of ['left', 'right', 'top', 'bottom'] as const) expect(afterBox[edge]).toBeCloseTo(beforeBox[edge], 6);
+    expect(flipped.sourceSize).toEqual(layer.sourceSize);
+    for (const probe of probes) {
+      const heldBefore = { x: horizontal ? SIZE.w - probe.x : probe.x, y: horizontal ? probe.y : SIZE.h - probe.y };
+      const stood = sourceToDocumentPoint(before.layers[0]!, heldBefore);
+      const stands = sourceToDocumentPoint(flipped, probe);
+      expect(stands.x).toBeCloseTo(horizontal ? beforeBox.left + beforeBox.right - stood.x : stood.x, 6);
+      expect(stands.y).toBeCloseTo(horizontal ? stood.y : beforeBox.top + beforeBox.bottom - stood.y, 6);
+    }
+
+    state().undo();
+    expect(doc().layers).toBe(before.layers);
+    expect(bridge.flipLayer).toHaveBeenCalledTimes(2);
+    expect(bridge.flipLayer).toHaveBeenLastCalledWith(layer.id, horizontal, !horizontal);
+    state().redo();
+    expect(layerById(layer.id)).toEqual(flipped);
+    expect(bridge.flipLayer).toHaveBeenCalledTimes(3);
   });
 });

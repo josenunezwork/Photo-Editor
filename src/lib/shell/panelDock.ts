@@ -29,6 +29,8 @@ export const PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX = PRO_PANEL_DOCK_PANEL_HEADE
 // From this dock height a selected adjustment leaves Layers four whole rows instead of two.
 // 1280 × 720 gives a 612 px dock and 1440 × 900 a 792 px one.
 export const PRO_PANEL_DOCK_TALL_HEIGHT_PX = 760;
+// An open History and the Layers list each keep this many whole rows on a default desktop split.
+export const PRO_PANEL_DOCK_STACK_MIN_ROWS = 3;
 export const PRO_PANEL_DOCK_KEYBOARD_STEP = 4;
 export const PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP = 12;
 
@@ -305,6 +307,11 @@ export function proPanelDockColorHeight(height: number): number {
   return Math.round(Math.min(264, Math.max(232, 232 + (height - 612) * 32 / 180)));
 }
 
+// History follows its current step to the bottom edge, past 16 px of its own padding.
+export function proPanelDockHistoryHeight(row: number): number {
+  return PRO_PANEL_DOCK_PANEL_HEADER_PX + PRO_PANEL_DOCK_STACK_MIN_ROWS * row + 16;
+}
+
 export interface ProPanelDockStackInput {
   /** The dock's own height and its divider's. */
   height: number;
@@ -321,6 +328,8 @@ export interface ProPanelDockStackInput {
   colorOpen?: boolean;
   /** The person has placed the divider. */
   userSplit: boolean;
+  /** History is open below Layers, with rows this tall; `chrome` counted only its header. */
+  historyRow?: number;
 }
 
 /**
@@ -330,11 +339,20 @@ export interface ProPanelDockStackInput {
 export function proPanelDockStackHeight(input: ProPanelDockStackInput): number | null {
   if (input.userSplit) return null;
   const { height, handle, row, layerCount, floor } = input;
-  const chrome = input.chrome + (input.colorOpen ? proPanelDockColorHeight(height) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0);
+  const chrome = input.chrome + (input.colorOpen ? proPanelDockColorHeight(height) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0)
+    + (input.historyRow ? proPanelDockHistoryHeight(input.historyRow) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0);
   // Whole pixels, rounded up: the Layers viewport reports an integer height, so a fractional
   // stack under fractional chrome would come up a hair short of its last row.
   const rowsFirst = Math.ceil(defaultProPanelDockStackHeight(height, handle, chrome, row, layerCount));
-  if (!input.adjustmentSelected || height < 600) return Math.max(floor, rowsFirst);
+  if (!input.adjustmentSelected || height < 600) {
+    // On a desktop dock Layers keeps its minimum rows even where that leaves the Inspector only its
+    // header: the Inspector scrolls, and the divider gives it more. An open Color keeps its own offer.
+    const minimum = height < 600 || input.colorOpen ? 0 : Math.min(
+      Math.max(0, height - handle - PRO_PANEL_DOCK_PANEL_HEADER_PX),
+      Math.ceil(chrome + Math.min(PRO_PANEL_DOCK_STACK_MIN_ROWS, layerCount) * row),
+    );
+    return Math.max(floor, rowsFirst, minimum);
+  }
   const available = Math.max(0, height - handle);
   const { ceiling, rows, rowsWithin } = desktopProPanelDockRows(available, chrome, row, layerCount);
   const kept = Math.max(

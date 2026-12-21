@@ -56,6 +56,7 @@ import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
   layerHasVisibleAncestry,
+  prepareSourceToDocumentPoint,
   sourceSelectionToDocumentOwned,
   sourceToDocumentPoint,
   tryDocumentToSourcePoint,
@@ -89,6 +90,7 @@ import {
   rasterizeEllipse,
   rasterizePolygon,
   rasterizeRectangle,
+  selectionValueAt,
   type PointShape,
   type Selection,
   type RectShape,
@@ -101,7 +103,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { flushPendingRasterCommit, hasPendingRasterCommit, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
 import {
   allStrokeDabs,
   beginBrushStroke,
@@ -136,7 +138,7 @@ import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSourc
 import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
 import { useHealWasmPreload } from './useHealWasmPreload';
 import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
-import { applyLiquifyDab, createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
+import { applyLiquifyPath as applyLiquifyFieldPath, createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyDirtyRegion } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import {
   beginSmudgeStroke,
@@ -1465,7 +1467,7 @@ type PlanTileHistoryPort = (
   beforeSourceId: string,
   rects: readonly TileCaptureRect[],
 ) => RegionTileHistoryPlan;
-type ApplyLiquifyPathPort = (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => void;
+type ApplyLiquifyPathPort = (session: LiquifySession, from: LocalPoint, to: LocalPoint) => LiquifyDirtyRegion | null;
 /** Composites one rect-packed sub-image over `sourceId`; see `applyImageRegion`. */
 type ApplyImageRegionPort = (
   target: DrawableTarget,
@@ -1779,6 +1781,7 @@ const convolveSessionMachine = createLayerSessionMachine<
     const point = documentToSourcePoint(target.layer, docPoint);
     if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
     const useGpu = canUseGpuConvolve(currentDocument, target);
+    const mode = event.altKey ? (ports.mode === 'blur' ? 'sharpen' : 'blur') : ports.mode;
     const backupId = createId('convolve-backup');
     ports.copyTarget(target, backupId);
     // The stroke-start pixels come from the backup a frame's footprint at a time;
@@ -1801,7 +1804,7 @@ const convolveSessionMachine = createLayerSessionMachine<
       height: target.height,
       backupId,
       stroke,
-      mode: ports.mode,
+      mode,
       rate: ports.rate,
       sourceSnapshot,
       sourcePixels,
@@ -1810,7 +1813,7 @@ const convolveSessionMachine = createLayerSessionMachine<
       lastRaw: initial,
       frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
-    if (useGpu) attachGpuConvolveSession(session, backupId, ports.mode, ports.rate, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
+    if (useGpu) attachGpuConvolveSession(session, backupId, mode, ports.rate, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
     return {
       kind: 'session',
       target,
@@ -1948,10 +1951,8 @@ const liquifySessionMachine = createLayerSessionMachine<
 
     const grid = liquifyGridSize(target.width, target.height);
     const field = createLiquifyField(grid.width, grid.height);
-    const gridScale = grid.width / target.width;
     const backupId = createId('liquify-backup');
     if (!bridge.beginLazyLayerBackup?.(target.layer.id, backupId)) bridge.copyLayer(target.layer.id, backupId);
-    ports.applyPath(field, layerPoint, layerPoint, gridScale);
     const session: LiquifySession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,
@@ -1959,15 +1960,17 @@ const liquifySessionMachine = createLayerSessionMachine<
       height: target.height,
       backupId,
       field,
-      gridScale,
+      gridScale: grid.width / target.width,
       lastLayerPoint: layerPoint,
+      ...liquifyStrokeOptions(target, grid, event.altKey),
     };
+    const initialDirty = ports.applyPath(session, layerPoint, layerPoint);
     return {
       kind: 'session',
       target,
       session,
       apply: () => bridge.applyDisplacementWarp(
-        target.layer.id, backupId, field.width, field.height, field.data,
+        target.layer.id, backupId, field.width, field.height, field.data, initialDirty,
       ),
       afterApply: () => {
         ports.dirtyRef.current = true;
@@ -1977,11 +1980,10 @@ const liquifySessionMachine = createLayerSessionMachine<
   motion: {
     kind: 'direct',
     advance: (ports, session, _target, layerPoint) => {
-      ports.applyPath(session.field, session.lastLayerPoint, layerPoint, session.gridScale);
+      const dirty = ports.applyPath(session, session.lastLayerPoint, layerPoint);
       session.lastLayerPoint = layerPoint;
-      useEditorStore
-        .getState()
-        .resourceBridge?.applyDisplacementWarp(session.layerId, session.backupId, session.field.width, session.field.height, session.field.data);
+      if (!dirty) return;
+      useEditorStore.getState().resourceBridge?.applyDisplacementWarp(session.layerId, session.backupId, session.field.width, session.field.height, session.field.data, dirty);
       ports.dirtyRef.current = true;
     },
   },
@@ -2165,6 +2167,67 @@ function snapshotRasterLayerGeometry(layer: Layer): RasterLayerGeometry {
     size: { w: layer.size.w, h: layer.size.h },
     sourceSize: layerSourceSize(layer),
     quad: layer.quad ?? null,
+  };
+}
+
+/**
+ * The per-stroke Liquify inputs read at the press: the brush scale that makes
+ * the warp cover the document-pixel ring on a resized layer, the selection
+ * weight, and Alt's flip of the mode.
+ */
+function liquifyStrokeOptions(
+  target: DrawableTarget,
+  grid: { width: number; height: number },
+  invertMode: boolean,
+): Pick<LiquifySession, 'brushScale' | 'selectionWeight' | 'invertMode'> {
+  const selection = useEditorStore.getState().document?.selection ?? null;
+  return {
+    brushScale: target.width / Math.max(1, target.layer.size.w),
+    selectionWeight: liquifySelectionWeight(selection, target.layer, target.width, target.height, grid),
+    invertMode,
+  };
+}
+
+/**
+ * The selection value of each Liquify grid cell, or `undefined` with no selection.
+ * The warp reads the grid bilinearly, so a cell's offset reaches every source
+ * pixel within one cell of its centre; a cell takes the least selection value
+ * over that span (centre and corners), so no unselected pixel moves on a grid
+ * coarser than the layer. Each cell is read once per stroke.
+ */
+function liquifySelectionWeight(
+  selection: Selection | null,
+  layer: Layer,
+  width: number,
+  height: number,
+  grid: { width: number; height: number },
+): ((gx: number, gy: number) => number) | undefined {
+  if (!selection) return undefined;
+  const toDocument = prepareSourceToDocumentPoint(snapshotRasterLayerGeometry(layer));
+  const cellW = width / grid.width;
+  const cellH = height / grid.height;
+  const reachX = Math.max(0, cellW - 0.501);
+  const reachY = Math.max(0, cellH - 0.501);
+  const cache = new Float32Array(grid.width * grid.height).fill(-1);
+  const point = { x: 0, y: 0 };
+  const valueAt = (x: number, y: number) => (
+    toDocument(Math.min(width - 0.5, Math.max(0.5, x)), Math.min(height - 0.5, Math.max(0.5, y)), point)
+      ? selectionValueAt(selection, point.x, point.y)
+      : 0
+  );
+  return (gx, gy) => {
+    const index = gy * grid.width + gx;
+    let value = cache[index]!;
+    if (value < 0) {
+      const cx = (gx + 0.5) * cellW;
+      const cy = (gy + 0.5) * cellH;
+      value = valueAt(cx, cy);
+      if (reachX > 0 || reachY > 0) {
+        value = Math.min(value, valueAt(cx - reachX, cy - reachY), valueAt(cx + reachX, cy - reachY), valueAt(cx - reachX, cy + reachY), valueAt(cx + reachX, cy + reachY));
+      }
+      cache[index] = value;
+    }
+    return value;
   };
 }
 
@@ -3004,6 +3067,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         target.layer,
       );
       const symmetryMode = activeTool === 'dodgeBurn' || activeTool === 'sponge' ? 'off' : toolOptions.symmetryMode;
+      const invertMode = event.altKey && (activeTool === 'dodgeBurn' || activeTool === 'sponge');
       const radialSymmetry = {
         mirror: toolOptions.symmetryMirror,
         segments: normalizeRadialSymmetrySegments(toolOptions.symmetrySegments),
@@ -3035,6 +3099,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         lastRaw: initialSample,
         gpuStrokeKey,
         pendingFrameFlush: false,
+        invertMode,
       };
       applyStrokeCoverage(
         target,
@@ -3043,7 +3108,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         activeTool === 'eraser',
         activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
         false,
-        coverageEffectForTool(activeTool, toolOptions),
+        coverageEffectForTool(activeTool, toolOptions, invertMode),
         gpuStrokeKey,
       );
       return true;
@@ -3136,7 +3201,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               activeTool === 'eraser',
               activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
               true,
-              coverageEffectForTool(activeTool, toolOptions),
+              coverageEffectForTool(activeTool, toolOptions, active.invertMode),
               active.gpuStrokeKey,
             );
           });
@@ -3151,7 +3216,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         activeTool === 'eraser',
         activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
         true,
-        coverageEffectForTool(activeTool, toolOptions),
+        coverageEffectForTool(activeTool, toolOptions, session.invertMode),
         session.gpuStrokeKey,
       );
       return true;
@@ -3221,7 +3286,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           activeTool === 'eraser',
           activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
           true,
-          coverageEffectForTool(activeTool, toolOptions),
+          coverageEffectForTool(activeTool, toolOptions, session.invertMode),
           session.gpuStrokeKey,
         );
       } else if (session.pendingFrameFlush) {
@@ -3233,7 +3298,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           activeTool === 'eraser',
           activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
           true,
-          coverageEffectForTool(activeTool, toolOptions),
+          coverageEffectForTool(activeTool, toolOptions, session.invertMode),
           session.gpuStrokeKey,
         );
       }
@@ -3246,6 +3311,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         straightPaintGesture?.settle(pointerId, null, endpoint);
         return;
       }
+      // 0% Exposure or Rate can change nothing; put back any colour round-trip the live preview made.
+      const zeroStrength = activeTool === 'dodgeBurn' ? toolOptions.dodgeBurnExposure <= 0 : activeTool === 'sponge' && toolOptions.spongeRate <= 0;
+      if (zeroStrength) {
+        const bridge = useEditorStore.getState().resourceBridge;
+        if (session.targetKind === 'mask') bridge?.restoreMask(session.backupId, session.layerId);
+        else bridge?.restoreLayer(session.backupId, session.layerId);
+        bridge?.disposeBackup(session.backupId);
+        dirtyRef.current = true;
+        showToast(activeTool === 'dodgeBurn'
+          ? 'Exposure is 0%, so nothing changed. Raise Exposure in the options bar.'
+          : 'Rate is 0%, so nothing changed. Raise Rate in the options bar.', 'info');
+        strokeRef.current = null;
+        straightPaintGesture?.settle(pointerId, null, endpoint);
+        return;
+      }
 
       const backupId = session.backupId;
       const label = activeTool === 'eraser'
@@ -3253,7 +3333,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         : activeTool === 'pencil'
           ? 'Pencil stroke'
           : activeTool === 'dodgeBurn'
-            ? `${toolOptions.dodgeBurnMode === 'dodge' ? 'Dodge' : 'Burn'} stroke`
+            ? `${(toolOptions.dodgeBurnMode === 'dodge') !== Boolean(session.invertMode) ? 'Dodge' : 'Burn'} stroke`
             : activeTool === 'sponge'
               ? 'Sponge stroke'
               : 'Brush stroke';
@@ -3916,6 +3996,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           changed = true;
         }
       } else {
+        // A fully transparent pixel shows nothing; its stored colour stays as it was.
+        if ((original.data[offset + 3] ?? 0) === 0) continue;
         for (let c = 0; c < 3; c += 1) {
           const before = original.data[offset + c] ?? 0;
           const value = blendHealChannel(before, healed[offset + c] ?? before, weight);
@@ -4117,27 +4199,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   ), [applyImageReplaceScoped, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions, smudgeRef]);
 
   const applyLiquifyPath = useCallback(
-    (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => {
+    (session: LiquifySession, from: LocalPoint, to: LocalPoint) => {
       const { liquifyMode, liquifySize, liquifyStrength } = useEditorStore.getState().toolOptions;
-      const radiusLayer = Math.max(1, liquifySize / 2);
-      const strength = liquifyStrength / 100;
-      const deltaX = to.x - from.x;
-      const deltaY = to.y - from.y;
-      const distance = Math.hypot(deltaX, deltaY);
-      const steps = Math.max(1, Math.ceil(distance / Math.max(1, radiusLayer * 0.25)));
-
-      for (let step = 1; step <= steps; step += 1) {
-        const t = step / steps;
-        applyLiquifyDab(field, {
-          x: (from.x + deltaX * t) * gridScale,
-          y: (from.y + deltaY * t) * gridScale,
-          dx: (deltaX / steps) * gridScale,
-          dy: (deltaY / steps) * gridScale,
-          radius: radiusLayer * gridScale,
-          strength,
-          mode: liquifyMode,
-        });
-      }
+      return applyLiquifyFieldPath(session.field, {
+        fromX: from.x,
+        fromY: from.y,
+        toX: to.x,
+        toY: to.y,
+        layerWidth: session.width,
+        layerHeight: session.height,
+        gridScale: session.gridScale,
+        // The ring is drawn in document pixels; the field works in source pixels.
+        brushSize: liquifySize * session.brushScale,
+        strength: liquifyStrength / 100,
+        mode: liquifyMode,
+        selectionWeight: session.selectionWeight,
+        reverse: session.invertMode,
+      });
     },
     [],
   );
@@ -6415,7 +6493,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [cloneRef, convolveRef, healStrokeRef, liquifyRef, quickMaskStrokeRef, smudgeRef, strokeRef]);
 
   // Escape rolls the live stroke back exactly as a pointercancel would.
-  const cancelLiveStroke = useCallback((): boolean => {
+  const cancelLiveStroke = useCallback((keepPointerCapture = false): boolean => {
     const pointerId = liveStrokePointerId();
     if (pointerId === null) return false;
     straightPaintGesture?.retire();
@@ -6445,9 +6523,31 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     finishQuickMaskPaint(pointerId, true);
     dirtyRef.current = true;
     const container = containerRef.current;
-    if (container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
+    if (!keepPointerCapture && container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
     return true;
   }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, straightPaintGesture, strokeRef]);
+
+  // The store rolls a live stroke back before History moves or a command runs under it. A release is
+  // exempt: its finish* calls commit the stroke themselves while the session ref is still set, and a
+  // roll-back there would discard the pixels being committed.
+  const releasingStrokeRef = useRef(false);
+  // The pointer of a stroke the store rolled back is still down. Remembering its layer lets the next
+  // move or the release still explain a layer that was hidden under the stroke.
+  const rolledBackStrokeRef = useRef<{ readonly pointerId: number; readonly layerId: string } | null>(null);
+  // Read through a ref: a host that passes a new showToast each render must not re-register, or a
+  // canvas that is going away could take the registration back from the one on screen.
+  const strokeNoticeRef = useRef(showToast);
+  strokeNoticeRef.current = showToast;
+  useEffect(() => registerLiveRasterGesture((cause) => {
+    if (releasingStrokeRef.current) return;
+    const stroke = strokeRef.current ?? healStrokeRef.current ?? cloneRef.current
+      ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current;
+    // Capture stays with the canvas so the release still arrives and ends the gesture here.
+    if (!cancelLiveStroke(true)) return;
+    if (stroke) rolledBackStrokeRef.current = { pointerId: stroke.pointerId, layerId: stroke.layerId };
+    // Said only when the person's own command did not end the stroke; theirs needs no explaining.
+    if (cause === 'arrival') strokeNoticeRef.current(EDITOR_ERROR.strokeCancelledByArrival, 'info');
+  }, () => !releasingStrokeRef.current && liveStrokePointerId() !== null), [cancelLiveStroke, cloneRef, convolveRef, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, strokeRef]);
 
   const cancelActiveMutationForTouchGesture = () => {
     if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);
@@ -6532,7 +6632,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current
   );
   const drawableStrokeIsHidden = (pointerId: number): boolean => {
-    const stroke = activeDrawableStroke();
+    const stroke = activeDrawableStroke() ?? rolledBackStrokeRef.current;
     if (!stroke || stroke.pointerId !== pointerId) return false;
     const live = useEditorStore.getState().document;
     return live === document && stroke.layerId === document?.activeLayerId
@@ -8211,6 +8311,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       return;
     }
+    if (rolledBackStrokeRef.current?.pointerId === event.pointerId) rolledBackStrokeRef.current = null;
+    releasingStrokeRef.current = !cancelled;
+    // Cleared in a microtask as well, so a finish that throws cannot leave releases exempt for good.
+    queueMicrotask(() => { releasingStrokeRef.current = false; });
     if (cancelled) {
       if (healStrokeRef.current?.pointerId === event.pointerId) cancelHealStroke();
       straightPaintGesture?.retire();
@@ -8309,6 +8413,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (finishSmudge(event.pointerId)) dirtyRef.current = true;
       if (finishLiquify(event.pointerId)) dirtyRef.current = true;
     }
+    releasingStrokeRef.current = false;
 
     const move = moveRef.current;
 

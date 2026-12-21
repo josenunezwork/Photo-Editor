@@ -24,7 +24,7 @@ export const ASK_PROJECT_NEXT_STEP_COPY = {
   },
   /** Beside Back to Review when a held photo arrives from Review's Fix > Ask; `reason` is `askHeldPhotoAnswer`'s phrase. */
   heldInReview(reason: string): string {
-    return `Held in Review: ${reason}`;
+    return `This photo needs you: ${reason}.`;
   },
   /** `remaining` more photos in the run are held for the same reason. */
   more(remaining: number, phrase: string | null): string {

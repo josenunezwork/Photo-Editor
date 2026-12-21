@@ -26,9 +26,9 @@ function makeProject(overrides: Partial<LibraryProject> & { id: string; name: st
 }
 
 describe('hubSearch edge cases and odd characters', () => {
-  // Defect: src/lib/command/commandPaletteCore.ts:126-176 computes highlight indices against text.toLowerCase()
-  // without mapping back to original UTF-16 indices; Turkish 'İ' expands to 'i\u0307' (+1 unit), shifting ranges.
-  it.fails('keeps highlight ranges aligned with original title indices when toLowerCase expands UTF-16 length (Turkish İ)', () => {
+  // fuzzyMatch scans a lower-cased copy; text.toLowerCase() turns Turkish 'İ' into 'i\u0307' (+1 unit), which used
+  // to shift every later range. lowerCaseSameLength keeps each character at its original index.
+  it('keeps highlight ranges aligned with original title indices when toLowerCase expands UTF-16 length (Turkish İ)', () => {
     const title = 'İstanbul Shoot';
     const projects = [makeProject({ id: 'tr', name: title })];
 

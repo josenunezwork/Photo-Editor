@@ -152,14 +152,24 @@ describe('NeedYouRow lines', () => {
     expect(document.querySelector<HTMLElement>('[data-need-you-row] [data-need-you-action]')?.textContent).toBe('Put Back');
   });
 
-  it('closes with "They wait. You can keep the 156 first." only while ready results exist', () => {
+  it('closes with one ready hint, and says nothing when nothing is ready (the heading already says the count)', () => {
     const ready = mount({ held: EIGHT, readyCount: 156 });
-    expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('They wait. You can keep the 156 first.');
+    expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('You can keep the ready ones now.');
     ready.unmount();
     const none = mount({ held: EIGHT, readyCount: 0 });
     expect(document.querySelector('[data-need-you-waits]')).toBeNull();
     none.unmount();
-    mount({ held: EIGHT });
+    const omitted = mount({ held: EIGHT });
+    expect(document.querySelector('[data-need-you-waits]')).toBeNull();
+    omitted.unmount();
+
+    for (const [waiting, readyCount] of [[6, 3], [1, 3], [6, 1], [1, 1]] as const) {
+      const view = mount({ held: heldOf('tone-check', waiting), readyCount });
+      expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('You can keep the ready ones now.');
+      view.unmount();
+    }
+
+    mount({ held: [], setAside: [photo('aside-0')], readyCount: 3 });
     expect(document.querySelector('[data-need-you-waits]')).toBeNull();
   });
 

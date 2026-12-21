@@ -154,18 +154,20 @@ const FRAME_SIZE_CLASS = 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100
 /** The Dialog body (its second child) fills the fixed frame, so the footer stays on the bottom edge and the body scrolls. */
 const FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-1 [overflow:clip]';
 /**
- * The list's frame: narrower, height from its content between a floor and the full frame's ceiling. Its body is
- * `flex-auto` (grow, shrink, content basis) rather than `flex-1`: a zero basis in a column whose height comes from
- * its content would collapse the body to nothing. Many looks make the body scroll inside the ceiling.
+ * The list's frame: narrower, sized by its content with no artificial floor so one row leaves no empty space.
+ * Its body is `flex-auto` (grow, shrink, content basis) rather than `flex-1`: a zero basis in a column whose height
+ * comes from its content would collapse the body to nothing. Many looks make the body scroll inside 70% of the window
+ * height. `min(70vh,calc(100vh-24px))` rather than bare `70vh` also sorts after `DIALOG_SURFACE_BASE`'s
+ * `max-h-[calc(100vh-24px)]` in Tailwind's utility order, so the 70% cap always wins.
  */
-const LIST_FRAME_SIZE_CLASS = 'w-[min(720px,calc(100vw-32px))] max-h-[min(820px,calc(100vh-24px))] min-h-[min(320px,calc(100vh-24px))]';
+const LIST_FRAME_SIZE_CLASS = 'w-[min(720px,calc(100vw-32px))] max-h-[min(70vh,calc(100vh-24px))]';
 const LIST_FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-auto [overflow:clip]';
 /** Review trims the body's vertical padding to 8 px; every pixel there is a pixel of photo. */
 const FRAME_BODY_TIGHT_CLASS = '[&>div:nth-child(2)]:py-2';
 /**
  * Short views centre one column instead of stretching a single row across the frame: Apply at 560 px; Saved Looks at
- * 720 px, because its four header actions and a look row's three buttons wrap into a second line at 560. Apply narrows
- * everything but its step header, so the stepper keeps the full width its four captions need.
+ * 720 px, so its header actions stay on one row and each look's full status line fits beside Apply… and More without
+ * wrapping. Apply narrows everything but its step header, so the stepper keeps the full width its four captions need.
  */
 const NARROW_COLUMN_CLASS: Partial<Record<View, string>> = { run: '[&>*:not([data-project-method-step-header])]:mx-auto [&>*:not([data-project-method-step-header])]:w-full [&>*:not([data-project-method-step-header])]:max-w-[560px]', list: 'mx-auto w-full max-w-[720px]' };
 /** Where each authoring view sits on the Samples · Look · Check · Apply trail. */
@@ -489,7 +491,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     });
     return () => window.cancelAnimationFrame(frame);
   }, [view]);
-  const openTeachFromSaved = (savedMethod: SavedProjectMethod, opener: HTMLButtonElement, capabilityId?: string) => {
+  const openTeachFromSaved = (savedMethod: SavedProjectMethod, opener: HTMLButtonElement | null, capabilityId?: string) => {
     const latest = savedMethod.versions.at(-1);
     if (!latest || latest.stale || projectPhotoIds.length < 6 || latest.version.definition.schema !== 'general-image-method-v6') return;
     const editingStep = latest.version.definition.artifact.capabilities?.find(step => step.capabilityId === capabilityId);
@@ -1507,8 +1509,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               if (!recentReviewId) return;
               setJobId(recentReviewId); setView('review'); onReviewJob?.(recentReviewId);
             }} type="button">{COPY.reviewTitle}</button> : null}
-            <button className={GHOST} onClick={openOtherProjects} type="button">{COPY.useOtherProjectLook}</button>
-            <button className={GHOST} onClick={pickLookFile} type="button">{COPY.openLookFile}</button>
+            <ProjectMethodReviewMenu side="bottom" triggerClassName={GHOST} triggerDataAttribute="data-project-method-import-menu" triggerLabel={COPY.importMenu} items={[
+              { key: 'other-projects', label: COPY.useOtherProjectLook, dataAttribute: 'data-project-method-other-projects', onSelect: openOtherProjects },
+              { key: 'look-file', label: COPY.openLookFile, dataAttribute: 'data-project-method-open-look-file', opensDialog: false, onSelect: pickLookFile },
+            ]} />
             <button className={primaryApplyId ? BUTTON : PRIMARY} disabled={!!fixedScope && fixedScope.length < 3} onClick={() => { setPendingCandidate(null); setImportedLook(null); setReproof(null); setBase(null); setAuthoredSettings(null); setInventory(null); setSizeChoice(null); handSettingsEdited.current = false; lookEdits.current = { knobs: false, margin: false }; setMarginEdited(false); setSettings(NEW_LOOK_SETTINGS); setManualSamples(null); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
           </div> : null}
         </div>
@@ -1533,10 +1537,33 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             const waitingCount = waitingPhotoIdsFor(method.methodId).length;
             const uncoveredInNotice = newPhotoLimit ? progress?.newPhotoIds.filter(id => newPhotoLimit.has(id)) : undefined;
             const titleId = `project-method-saved-title-${method.methodId}`;
+            const savedSettingsRaw = handBuiltSettingsOf(latest.version);
+            const proofMargin = latest.proof.parameters?.margin;
+            const savedSettings = savedSettingsRaw
+              ? (typeof proofMargin === 'number' ? { ...savedSettingsRaw, margin: proofMargin } : savedSettingsRaw)
+              : null;
             const rowMenuItems: ProjectMethodReviewMenuItem[] = !newPhotoLimit && !fixedScope ? [
+              ...(!latest.stale && savedSettings && latest.version.definition.schema === 'general-image-method-v6' ? [{
+                key: 'edit-look',
+                label: EDIT_COPY.editLook,
+                title: EDIT_COPY.editLookHelp,
+                dataAttribute: 'data-project-method-edit-look',
+                onSelect: () => editLookSettings(method, latest, true),
+              }] : []),
+              ...(!latest.stale && __AGENTIC_PROVIDERS__ && projectPhotoIds.length >= 6 && latest.version.definition.schema === 'general-image-method-v6' ? [{
+                key: 'teach-step',
+                label: TEACH_COPY.teachStepAction,
+                disabled: Boolean(updatingStep || removingMarginMark),
+                dataAttribute: 'data-project-method-teach-step',
+                onSelect: () => {
+                  const opener = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-method-saved-menu="true"]'))
+                    .find(trigger => trigger.closest('[data-project-method-saved]')?.getAttribute('data-project-method-saved') === method.methodId) ?? null;
+                  openTeachFromSaved(method, opener);
+                },
+              }] : []),
               {
                 key: 'versions',
-                label: COPY.versions,
+                label: expanded === method.methodId ? COPY.manageVersionsHide : COPY.manageVersions,
                 dataAttribute: 'data-project-method-versions',
                 opensDialog: false,
                 onSelect: () => setExpanded(expanded === method.methodId ? null : method.methodId),
@@ -1581,11 +1608,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 onSelect: () => setRenaming({ method, name: method.name }),
               }] : []),
             ] : [];
-            const savedSettingsRaw = handBuiltSettingsOf(latest.version);
-            const proofMargin = latest.proof.parameters?.margin;
-            const savedSettings = savedSettingsRaw
-              ? (typeof proofMargin === 'number' ? { ...savedSettingsRaw, margin: proofMargin } : savedSettingsRaw)
-              : null;
             const metaParts = [
               method.sourceProjectName ? COPY.fromProject(method.sourceProjectName) : '',
               COPY.version(latest.version.version),
@@ -1599,7 +1621,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded bg-input" />}
                 <div className="min-w-[12rem] flex-1">
                   <p className="truncate text-[13px] font-medium text-primary" id={titleId}>{method.name}</p>
-                  <p className="truncate text-[11px] tabular-nums text-secondary" data-project-method-saved-meta="true">
+                  <p className="text-[11px] tabular-nums text-secondary" data-project-method-saved-meta="true">
                     {metaParts.map((part, index) => <span key={part}>{index > 0 ? ' · ' : ''}<span>{part}</span></span>)}</p>
                   {/* The settings sentence appears on hover, on keyboard focus anywhere in the row, and when Versions is open. */}
                   <div className={`${expanded === method.methodId ? 'grid' : 'hidden group-focus-within:grid group-hover:grid'} gap-0.5`} data-project-method-saved-details="true">
@@ -1636,14 +1658,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                       {COPY.applyNew(newPhotoIds.length)}
                     </button> : null}
                     <button aria-describedby={titleId} className={newPhotoIds?.length ? BUTTON : applyIsPrimary ? PRIMARY : TINTED} onClick={() => openRun(method.methodId, latest)} type="button">{COPY.apply}</button>
-                    {savedSettings && latest.version.definition.schema === 'general-image-method-v6' ? (
-                      <button aria-describedby={titleId} className={GHOST} onClick={() => editLookSettings(method, latest, true)}
-                        title={EDIT_COPY.editLookHelp} type="button">{EDIT_COPY.editLook}</button>
-                    ) : null}
-                    {__AGENTIC_PROVIDERS__ && projectPhotoIds.length >= 6 && latest.version.definition.schema === 'general-image-method-v6' ? (
-                      <button aria-describedby={titleId} className={GHOST} disabled={Boolean(updatingStep || removingMarginMark)}
-                        onClick={event => openTeachFromSaved(method, event.currentTarget)} type="button">{TEACH_COPY.teachStepAction}</button>
-                    ) : null}
                   </>}
                   <ProjectMethodReviewMenu ariaDescribedBy={titleId} triggerClassName={GHOST} items={rowMenuItems} side="bottom" triggerDataAttribute="data-project-method-saved-menu" />
                 </div>
@@ -1688,7 +1702,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 />
               ) : null}
               {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
-              {expanded === method.methodId ? <ul className="grid gap-1">
+              {expanded === method.methodId ? <div className="grid gap-1 border-t border-hairline pt-2" data-project-method-versions-list="true">
+              <p className="text-[11px] font-medium text-secondary">{COPY.versions}</p>
+              <ul className="grid gap-1">
                 {method.versions.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
                   <span>{entry.version.definition.name} · {COPY.version(entry.version.version)} · {COPY.provenOn(entry.proof.trials.length)}
                     {entry.stale ? ` · ${COPY.earlierVersion}` : ''}</span>
@@ -1702,7 +1718,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     <button className={`${BUTTON} hover:border-danger`} onClick={() => setDeleting(entry.version)} type="button">{COPY.deleteVersion}</button>
                   </span>
                 </li>)}
-              </ul> : null}
+              </ul></div> : null}
             </li>;
           })}
         </ul>

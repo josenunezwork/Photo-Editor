@@ -28,6 +28,7 @@ import {
   HISTORY_FIND_LABEL,
   HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_LABEL,
+  HISTORY_TIMELINE_LABEL,
   HISTORY_FOOTER_REDO_LABEL,
   HISTORY_FOOTER_UNDO_LABEL,
   HISTORY_SNAPSHOT_BOUNDARY,
@@ -1324,11 +1325,14 @@ describe('HistoryPanel accessible names', () => {
     const timeline = screen.getByRole('listbox', { name: 'History timeline' });
 
     expect(group.contains(memory)).toBe(true);
-    // Icons name the counters: the line is the two counts and the memory figure.
-    expect(within(group).getByRole('img', { name: HISTORY_FOOTER_UNDO_LABEL }).closest('[title]')?.textContent).toBe('1');
-    expect(within(group).getByRole('img', { name: HISTORY_FOOTER_REDO_LABEL }).closest('[title]')?.textContent).toBe('0');
-    expect(within(group).getByRole('img', { name: HISTORY_FOOTER_UNDO_LABEL }).closest('[title]')?.getAttribute('title')).toBe('1 step to undo');
-    expect(within(group).getByRole('img', { name: HISTORY_FOOTER_REDO_LABEL }).closest('[title]')?.getAttribute('title')).toBe('0 steps to redo');
+    // Words name the counters: "1 undo · 0 redo", then the memory figure.
+    const undoCounter = within(group).getByText(HISTORY_FOOTER_UNDO_LABEL, { exact: false, selector: '[title]' });
+    const redoCounter = within(group).getByText(HISTORY_FOOTER_REDO_LABEL, { exact: false, selector: '[title]' });
+    expect(undoCounter.textContent).toBe('1 undo');
+    expect(redoCounter.textContent).toBe('0 redo');
+    expect(group.textContent).toContain('1 undo · 0 redo');
+    expect(undoCounter.getAttribute('title')).toBe('1 step to undo');
+    expect(redoCounter.getAttribute('title')).toBe('0 steps to redo');
     expect(group.textContent).not.toMatch(/Undo|Redo/);
     expect(timeline.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(memory.className).toContain('whitespace-nowrap');
@@ -1377,14 +1381,29 @@ describe('HistoryPanel accessible names', () => {
 });
 
 describe('History Bookmarks read in two short sentences and one line', () => {
-  it('shows the one-sentence explainer and a one-line empty state beside New', () => {
+  it('shows the one-sentence explainer beside New and no empty line', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark calm'));
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
     const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
     expect(within(section).getByText(HISTORY_SNAPSHOT_EXPLAINER)).toBeTruthy();
-    expect(within(section).getByText(HISTORY_SNAPSHOT_EMPTY_BODY)).toBeTruthy();
-    expect(within(section).getByRole('button', { name: HISTORY_SNAPSHOT_CREATE_LABEL })).toBeTruthy();
+    // With no bookmarks and no filter the heading row stands alone; the empty sentence is not drawn.
+    expect(within(section).queryByText(HISTORY_SNAPSHOT_EMPTY_BODY)).toBeNull();
+    // One name for one action: the button reads "Add", and its tooltip and spoken name are "Add bookmark".
+    const add = within(section).getByRole('button', { name: 'Add bookmark' });
+    expect(add.textContent).toBe('Add');
+    expect(HISTORY_SNAPSHOT_CREATE_LABEL).toBe('Add bookmark');
+  });
+
+  it('places Bookmarks after the timeline and the statistics row, not above the timeline', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark order'));
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
+    const stats = screen.getByRole('group', { name: 'History statistics' });
+    const timeline = screen.getByLabelText(HISTORY_TIMELINE_LABEL);
+    expect(timeline.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(stats.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('keeps every fact of the bookmark explanation in two short sentences', () => {

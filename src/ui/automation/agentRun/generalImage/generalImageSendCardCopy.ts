@@ -42,17 +42,25 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   /** Regional edits send only a crop around the marked area; whole-photo sends remain behind a separate click (ADR 0163). */
   imageServiceCropRecipient: (approvedReferenceCount = 0) => {
     const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return `A crop of your photo${references}. The whole photo needs a separate click.`;
+    return `A crop around the marked area, with its outline${references}. The whole photo needs a separate click.`;
   },
-  cropFirstPill: 'Crop first',
-  cropFirstPillDetail: 'Only a crop around the marked area, with an outline of that area, leaves this device unless you approve the whole photo in a separate click.',
   /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
   whatLeavesDevice: 'What leaves this device',
+  /**
+   * The setup form's sharing notes (GENERAL_IMAGE_SETUP_COPY noSharing, modelSharing, previewsMeaning) said with this
+   * card's verb: the card has Send buttons, not Start. Every fact must stay word for word with the setup strings.
+   */
+  noSharing: 'No image bytes leave this device before you send.',
+  modelSharing: 'Sending sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
+  previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after you send. Shared maps can increase model usage within your spending limit.',
+  /** Names the card's own image-service box, not the setup form's "Allow optional image services". */
+  imageServiceOn: 'The image service is on for this request.',
+  imageServiceOff: 'The image service is off for this request.',
   /** Raw image-service identifier and hold terms kept inside the disclosure, never on the card face. */
   sharedImageServiceDetail: (rawServiceName: string, holdAmount: string) =>
-    `Image service: ${rawServiceName} (up to ${holdAmount} held per image; an empty reply may retry once within your spending limit; you pay what the service reports).`,
+    `Image service: ${rawServiceName} (up to ${holdAmount} held per image; an empty reply may retry once within your image limit; you pay what the service reports).`,
   sharedImageServiceRegionalDetail: (rawServiceName: string, cropHoldAmount: string, fullHoldAmount: string) =>
-    `Image service: ${rawServiceName} (up to ${cropHoldAmount} held per crop; whole-photo edits require a separate click and hold up to ${fullHoldAmount}; an empty reply may retry once within your spending limit; you pay what the service reports).`,
+    `Image service: ${rawServiceName} (up to ${cropHoldAmount} held per crop; whole-photo edits require a separate click and hold up to ${fullHoldAmount}; an empty reply may retry once within your image limit; you pay what the service reports).`,
   referencePhotos: 'Reference photos',
   addReferencePhoto: 'Add a reference',
   chooseFile: 'Choose a file…',
@@ -79,6 +87,10 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   sharedUnapprovedReferences: (names: readonly string[]) =>
     `Attached ${countNoun(names.length, 'reference photo')} (${names.join(', ')}) stay off the image service unless ticked above, and go to the planner only when preview sharing is on.`,
   imageLimit: 'Image limit',
+  /** Sentence case on this card; the setup form keeps its own Title Case button. */
+  raiseLimitTo: (minimum: string) => `Raise limit to ${minimum}`,
+  /** The planner's limit, named apart from the Image limit field above it. */
+  plannerSpendingLimit: (amount: string) => `Planner spending limit: ${amount}`,
   rememberedAllowanceTooLow: (current: string, minimum: string) => `Your remembered image limit (${current}) is below the ${minimum} hold needed.`,
   allowanceTooLow: (current: string, minimum: string) => `Your image limit (${current}) is below the ${minimum} hold needed.`,
   sendWithPhoto: 'Send with photo',

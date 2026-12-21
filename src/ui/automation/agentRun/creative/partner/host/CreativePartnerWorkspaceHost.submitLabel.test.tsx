@@ -9,6 +9,7 @@ import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { recordEngineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
@@ -19,7 +20,8 @@ import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 // The send button's name must agree with the route line under the box: engine words, device words, an empty box.
 const effects = vi.hoisted(() => ({
   createSession: vi.fn(),
-  connection: null as null | { phase: 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; needsReconnect: boolean },
+  dispatch: vi.fn(() => ({ code: 'accepted' as const })),
+  connection: null as null | { phase: 'checking' | 'absent' | 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; needsReconnect: boolean },
 }));
 const status: GeneralImageWorkerStatus = {
   version: GENERAL_IMAGE_PROTOCOL, workerId: 'route-line', runtime: 'ready',
@@ -41,7 +43,7 @@ function idleSession() {
   const fixture = creativeAssignmentViewFixtureV1({ brief: null });
   let view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: false } } } as typeof fixture;
   const listeners = new Set<() => void>();
-  const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+  const dispatch = effects.dispatch;
   const client = {
     getView: () => view,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -96,9 +98,9 @@ const setup = (paid: boolean) => ({
 const line = () => document.querySelector('[data-ask-route-line]')?.textContent ?? null;
 const send = () => document.querySelector<HTMLButtonElement>('button[type="submit"]')?.getAttribute('aria-label') ?? null;
 
-async function renderAsk(paid: boolean) {
-  effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
-  generalImageSessionSetup.set(setup(paid));
+async function renderAsk(paid: boolean, phase: 'checking' | 'absent' | 'found' | 'connected' = 'connected', paired = true) {
+  effects.connection = { phase, worker: phase === 'connected' ? status : null, needsReconnect: false };
+  if (paired) generalImageSessionSetup.set(setup(paid));
   effects.createSession.mockResolvedValue(idleSession().session);
   useEditorStore.setState({ document: createBlankDocument(100, 100, 'Drawn') });
   render(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
@@ -114,24 +116,26 @@ afterEach(() => {
   generalImageSessionSetup.clear();
   resetAskAreaState();
   useEditorStore.setState({ document: null });
+  effects.dispatch.mockClear();
+  localStorage.clear();
   vi.restoreAllMocks();
 });
 
 describe('Ask send button name', () => {
-  it('says Send to Engine exactly when the route line says the engine, and Show Me for an empty box', async () => {
+  it('says Send to Image Engine exactly when the route line says the engine, and Show Me for an empty box', async () => {
     const composer = await renderAsk(true);
     expect(send()).toBe(ASK_COPY.submit);
     fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
     expect(line()).toContain(ASK_ROUTE_LINE_COPY.engine(null));
-    expect(send()).toBe('Send to Engine');
+    expect(send()).toBe('Send to Image Engine');
     fireEvent.change(composer, { target: { value: '' } });
     expect(line()).toBeNull();
     expect(send()).toBe(ASK_COPY.submit);
   });
-  it('says Send to Engine without paid images too', async () => {
+  it('says Send to Image Engine without paid images too', async () => {
     const composer = await renderAsk(false);
     fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
-    expect(send()).toBe('Send to Engine');
+    expect(send()).toBe('Send to Image Engine');
   });
   it('keeps Show Me for words this device serves', async () => {
     const composer = await renderAsk(true);
@@ -139,10 +143,54 @@ describe('Ask send button name', () => {
     expect(line()).toBe(ASK_ROUTE_LINE_COPY.onDevice);
     expect(send()).toBe(ASK_COPY.submit);
   });
-  it('says Send to Engine while typing an engine-named request that names an on-device adjustment', async () => {
+  it('says Send to Image Engine while typing an engine-named request that names an on-device adjustment', async () => {
     const composer = await renderAsk(true);
     fireEvent.change(composer, { target: { value: 'Use the image engine to make the photo a little warmer.' } });
     expect(line()).toContain(ASK_ROUTE_LINE_COPY.engine(null));
     expect(send()).toBe(ASK_COPY.submitEngine);
+  });
+  // The first status reply takes a couple of seconds after Ask opens; Send never waited for it, so the name must not either.
+  it('names the engine before the first status reply, and one press then goes to the engine, not this device', async () => {
+    const composer = await renderAsk(false, 'checking');
+    fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
+    expect(send()).toBe(ASK_COPY.submitEngine);
+    expect(line()).toBe(ASK_ROUTE_LINE_COPY.engine(null));
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    // The engine's own panel took the words; Ask did not answer them on this device.
+    expect(document.querySelector('[data-general-image-engine-bounds]')).not.toBeNull();
+    expect(document.querySelector('[data-ask-reply]')).toBeNull();
+    expect(effects.dispatch).not.toHaveBeenCalled();
+    expect((composer as HTMLTextAreaElement).value).toBe('');
+  });
+  it('keeps Show Me and no line with no pairing, where the press reaches Ask; engine-named words take the neutral Send', async () => {
+    const composer = await renderAsk(false, 'found', false);
+    // Naming the engine opens its setup on a press, so neither this device nor an engine route is promised.
+    fireEvent.change(composer, { target: { value: 'Use the image engine to make the photo a little warmer.' } });
+    expect(send()).toBe(ASK_COPY.submitUndecided);
+    expect(line()).toBeNull();
+    fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
+    expect(send()).toBe(ASK_COPY.submit);
+    expect(line()).toBeNull();
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(document.querySelector('[data-ask-reply]')).not.toBeNull();
+    expect(document.querySelector('[data-general-image-engine-bounds]')).toBeNull();
+  });
+  it('takes the neutral Send and no line once the check settles on an engine that is not there, while a press still opens the engine', async () => {
+    const composer = await renderAsk(false, 'absent');
+    fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
+    expect(send()).toBe(ASK_COPY.submitUndecided);
+    expect(line()).toBeNull();
+  });
+  // Last in the file: the recorded timing stays in the estimate module for the rest of the run.
+  it('keeps the line and its minutes unchanged when the status reply arrives', async () => {
+    recordEngineEstimate(status, { taskId: 'timed', phase: 'ready', startedAt: 1_000, imageCostMicros: 0, modelReceipts: [] }, 62_000);
+    const composer = await renderAsk(false, 'checking');
+    fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
+    expect(line()).toBe(ASK_ROUTE_LINE_COPY.engine(1));
+    act(() => { effects.connection = { phase: 'connected', worker: status, needsReconnect: false }; generalImageSessionSetup.set(setup(true)); });
+    expect(send()).toBe(ASK_COPY.submitEngine);
+    expect(line()).toBe(`${ASK_ROUTE_LINE_COPY.engine(1)}${ASK_ROUTE_LINE_COPY.upTo(250_000)}`);
   });
 });

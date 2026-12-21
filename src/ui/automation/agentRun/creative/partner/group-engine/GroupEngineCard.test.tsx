@@ -207,7 +207,7 @@ describe('GroupEngineCard: the words are fixed', () => {
     ['approve', {}, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for all 12.You see the first one before the rest.Try It on 12Not Now'],
     ['approve, one photo', { members: members(1) }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for the whole run (your spending limit).Try ItNot Now'],
     ['approve, one photo below limit', { members: members(1), mostMicros: 400_000, limitMicros: 1_400_000 }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $0.40 for the whole run (what is left of the limit).Try ItNot Now'],
-    ['connect first', { recipients: null }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesOpen the image engine to see who receives these and the most it can cost.Review in Image Engine…Not Now'],
+    ['connect first', { recipients: null }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesOpen the image engine to see who receives these and the most it can cost.Review and Send…Not Now'],
     ['too many', { refusal: 'too-many-members' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesMore than 256 photos. Leave some out first.Not Now'],
     ['cannot send', { refusal: 'no-words' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesThese photos can’t be sent together as they are. Nothing was sent.Not Now'],
   ])('the offer card reads the same, byte for byte: %s', (_, overrides, text) => {
@@ -240,7 +240,7 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     expect(handlers.onRelease).toHaveBeenCalledTimes(2);
     await user.keyboard(' ');
     expect(handlers.onRelease).toHaveBeenCalledTimes(3);
-    await user.click(screen.getByRole('button', { name: 'Stop Here' }));
+    await user.click(screen.getByRole('button', { name: 'Stop the Rest' }));
     expect(handlers.onStop.mock.calls).toEqual([['not-right']]);
     await user.click(screen.getByRole('button', { name: 'Open at Full Size' }));
     expect(handlers.onOpenFirst).toHaveBeenCalledTimes(1);
@@ -271,7 +271,7 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     fireEvent.error(screen.getByRole('img', { name: 'Dark mug' }));
     expect(screen.getByRole('status').textContent).toBe('The first one is back: Dark mug. Its picture could not be shown.');
     expect(screen.queryByRole('img')).toBeNull();
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Try Showing It Again', 'Stop Here']);
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Try Showing It Again', 'Stop the Rest']);
     fireEvent.click(screen.getByRole('button', { name: 'Try Showing It Again' }));
     const again = screen.getByRole('img', { name: 'Dark mug' });
     expect(again.getAttribute('src')).toBe('blob:first-result');
@@ -280,11 +280,11 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     expect(handlers.onRelease).not.toHaveBeenCalled();
   });
 
-  it('a result with no picture yet says so and offers only Stop Here, even if a stale shown flag came with it', () => {
+  it('a result with no picture yet says so and offers only Stop the Rest, even if a stale shown flag came with it', () => {
     const first = members(12)[0]!;
     const { handlers } = mount(makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, first: { ...first, resultUrl: null, shown: true } }));
     expect(screen.getByRole('status').textContent).toBe('The first one is back: Dark mug. Its picture is not ready to show yet.');
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Stop Here']);
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Stop the Rest']);
     expect(handlers.onRelease).not.toHaveBeenCalled();
   });
 
@@ -728,11 +728,11 @@ describe('GroupEngineCard: the keyboard keeps its place', () => {
     show(sending);
     expect(focused()).toBe('Stop');
     show(back(false));
-    expect(focused()).toBe('Stop Here');
+    expect(focused()).toBe('Stop the Rest');
     // Send the Other 11 arriving does not take focus: nothing the card does puts a send under the person's finger.
     show(back(true));
     expect(screen.getByRole('button', { name: 'Send the Other 11' })).toBeTruthy();
-    expect(focused()).toBe('Stop Here');
+    expect(focused()).toBe('Stop the Rest');
     screen.getByRole('button', { name: 'Send the Other 11' }).focus();
     show(makeView({ phase: 'rest-sending', cameBack: 1, notSent: 0 }));
     expect(focused()).toBe('Stop the Rest');
@@ -763,7 +763,7 @@ describe('GroupEngineCard: the keyboard keeps its place', () => {
     again.focus();
     fireEvent.click(again);
     expect(screen.queryByRole('button', { name: 'Try Showing It Again' })).toBeNull();
-    expect(focused()).toBe('Stop Here');
+    expect(focused()).toBe('Stop the Rest');
     rerender(<GroupEngineCard view={makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 0, notSent: 11 })} {...handlers} />);
     expect(screen.queryByRole('button')).toBeNull();
     expect(document.activeElement).toBe(document.body);
@@ -790,7 +790,7 @@ describe('GroupEngineCard: the keyboard keeps its place', () => {
     mount(view);
     const holds = [...document.querySelectorAll('[data-group-engine-hold]')].map(button => button.textContent);
     expect(holds.length).toBeLessThanOrEqual(1);
-    for (const label of holds) expect(['Stop', 'Stop Here', 'Stop the Rest', 'Open the First', 'Open the Next']).toContain(label);
+    for (const label of holds) expect(['Stop', 'Stop the Rest', 'Open the First', 'Open the Next']).toContain(label);
     for (const button of screen.getAllByRole('button')) {
       if (/^(Try It|Send the Other)/.test(button.textContent)) expect(button.hasAttribute('data-group-engine-hold')).toBe(false);
     }

@@ -13,7 +13,7 @@ export interface GroupEngineCardProps {
   readonly onRelease: () => void;
   /** The first result's picture loaded on screen; the driver lets the rest go only after this. */
   readonly onFirstShown: (url: string) => void;
-  /** Stop is 'person'; Stop Here and Stop the Rest are 'not-right'. */
+  /** Stop is 'person'; Stop the Rest is 'not-right'. */
   readonly onStop: (cause: 'person' | 'not-right') => void;
   readonly onNotNow: () => void;
   readonly onOpenFirst: () => void;
@@ -298,7 +298,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
     case 'done':
       return card(<>
         <p id={nameId} role="status" className="numeric">{[
-          COPY.made(leftToKeep, kept, notKept),
+          COPY.made(leftToKeep, kept, notKept, view.failed),
           ...(leftToKeep > 0 && view.failed > 0 ? [COPY.didNotComeBack(view.failed)] : []),
           ...(spent === null ? [] : [COPY.spent(spent)]),
         ].join(' ')}</p>

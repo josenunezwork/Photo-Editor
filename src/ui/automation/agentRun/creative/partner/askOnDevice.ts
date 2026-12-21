@@ -94,29 +94,42 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
     || generalImageUpscaleRequestForSource(step, source) !== null || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
 }
 
-type IdleScheduler = Readonly<{ request: (run: () => void) => number; cancel: (id: number) => void }>;
+/** Schedules `run` for idle time and returns its canceller, so a cancel always undoes the very mechanism that scheduled it. */
+type IdleScheduler = Readonly<{ request: (run: () => void) => () => void }>;
 
 // Looked up on each call, not at module load, so a test that stubs requestIdleCallback controls when idle comes.
+// The canceller is chosen with the request: a timer started while no requestIdleCallback existed must be cleared
+// with clearTimeout even if one is defined by the time it is cancelled, or the timer outlives its owner.
 const browserIdle: IdleScheduler = {
-  request: run => typeof requestIdleCallback === 'function'
-    ? requestIdleCallback(run, { timeout: 500 }) : setTimeout(run, 50) as unknown as number,
-  cancel: id => { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id); else clearTimeout(id); },
+  request: run => {
+    if (typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
+      const id = requestIdleCallback(run, { timeout: 500 });
+      return () => cancelIdleCallback(id);
+    }
+    const timer = setTimeout(run, 50);
+    return () => clearTimeout(timer);
+  },
 };
+
+type AskOnDeviceRequest = Readonly<{ text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null }>;
 
 /**
  * `createAskOnDeviceGraphCacheV1` for readings nobody typed (the measured "enhance" starter): a new reading is
- * worked out in idle time after the photo paints instead of inside the render that opens it. Until it arrives
- * `read` returns null and `onSettled` fires once it is ready, so the caller renders again. `readNow` reads at once,
- * cancelling a pending idle reading of the same request, for a caller that needs the answer before idle comes.
+ * worked out in idle time after the photo paints instead of inside the render that opens it. `read` is pure and safe
+ * in render: it returns the settled graph or null and schedules nothing, because a render React discards (StrictMode's
+ * double mount, an interrupted concurrent render) would leave a timer no cleanup ever cancels. `request` schedules the
+ * idle reading and belongs in a commit-phase effect; `onSettled` fires once it is ready, so the caller renders again.
+ * `readNow` reads at once, cancelling a pending idle reading, for a caller that needs the answer before idle comes.
+ * `dispose` cancels whatever is pending, and a callback scheduled before it can never settle.
  */
 export function createDeferredAskOnDeviceGraphCacheV1(onSettled: () => void, idle: IdleScheduler = browserIdle) {
   const cache = createAskOnDeviceGraphCacheV1();
-  let settled = null as Readonly<{ text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null; graph: CreativeAssignmentGraphV1 | null }> | null;
-  let pending = null as Readonly<{ id: number; text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null }> | null;
-  const matches = (entry: { text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null } | null,
-    text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null) =>
+  let settled = null as (AskOnDeviceRequest & Readonly<{ graph: CreativeAssignmentGraphV1 | null }>) | null;
+  // `token` is this request's own identity: a scheduler may reuse ids, so a late callback is matched by object, not id.
+  let pending = null as (AskOnDeviceRequest & Readonly<{ cancel: () => void; token: object }>) | null;
+  const matches = (entry: AskOnDeviceRequest | null, text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null) =>
     entry !== null && entry.text === text && entry.statistics === statistics && samePhoto(entry.photo, photo);
-  const cancel = () => { if (pending) idle.cancel(pending.id); pending = null; };
+  const cancel = () => { const current = pending; pending = null; current?.cancel(); };
   const readNow = (text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null = null) => {
     if (matches(settled, text, photo, statistics)) return settled!.graph;
     cancel();
@@ -124,19 +137,19 @@ export function createDeferredAskOnDeviceGraphCacheV1(onSettled: () => void, idl
     settled = { text, photo, statistics, graph };
     return graph;
   };
-  const read = (text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null = null) => {
-    if (matches(settled, text, photo, statistics)) return settled!.graph;
-    if (!matches(pending, text, photo, statistics)) {
-      cancel();
-      const id = idle.request(() => {
-        if (pending?.id !== id) return;
-        pending = null;
-        readNow(text, photo, statistics);
-        onSettled();
-      });
-      pending = { id, text, photo, statistics };
-    }
-    return null;
+  const read = (text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null = null) =>
+    matches(settled, text, photo, statistics) ? settled!.graph : null;
+  const request = (text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null = null) => {
+    if (matches(settled, text, photo, statistics) || matches(pending, text, photo, statistics)) return;
+    cancel();
+    const token = {};
+    const cancelIdle = idle.request(() => {
+      if (pending?.token !== token) return;
+      pending = null;
+      readNow(text, photo, statistics);
+      onSettled();
+    });
+    pending = { text, photo, statistics, cancel: cancelIdle, token };
   };
-  return { read, readNow, dispose: cancel };
+  return { read, request, readNow, dispose: cancel };
 }

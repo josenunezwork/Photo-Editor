@@ -94,6 +94,9 @@ describe('optional compositor sampler bindings', () => {
       const styles = Object.assign(Object.create(LayerStyleRenderer.prototype) as object, {
         styleOverProgram: shader, styleGradientOverProgram: shader, styleBevelOverProgram: shader,
         quad: { drawFullscreen: vi.fn() },
+        // compositeGradientOver binds its visible-bounds box (or this empty one) to unit 3 and restores the unit after.
+        gl: { TEXTURE0: 0x84c0, TEXTURE3: 0x84c3, TEXTURE_2D: 0x0de1, TEXTURE_BINDING_2D: 0x8069, activeTexture: vi.fn(), bindTexture: vi.fn(), getParameter: vi.fn(() => null) },
+        noVisibleBounds: framebuffer(),
       }) as unknown as Record<typeof method, (...args: unknown[]) => void>;
       const base = framebuffer();
       const target = framebuffer();

@@ -76,7 +76,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   earlierKeepRemoved: (_words: string | null) => 'Took off what you kept last time. Undo puts it back.',
   whichQuality: (direction: 'more' | 'less', qualities: readonly string[]) =>
     `${direction === 'more' ? 'More' : 'Less'} of which: ${joinWords(qualities, 'or')}?`,
-  lookElsewhere: (label: string) => `Choose ${label} in Looks; Ask can’t draft that look on the photo yet.`,
+  lookElsewhere: (label: string) => `Choose ${label} in Looks; I can’t draft that look on the photo yet.`,
   notUnderstood: `Not possible here yet. Try ${quoteCreativeAssignmentWorkingExamplesV1('whole-photo')}.`,
   /** The same refusal inside a marked area names what works in an area, from the list the area chips can share. */
   notUnderstoodInArea: `Not possible in this area yet. Try ${quoteCreativeAssignmentWorkingExamplesV1('area')}.`,
@@ -160,7 +160,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** MAGIC1 L2 item 2: the words pulled two ways, or named a number outside what Ask can set. */
   unclear: 'Not sure what to change. Try “warmer” or “more contrast”.',
   /** MAGIC1 L2 item 4: the request would move a value already at the edge of what Ask may set. */
-  atLimit: (qualities: readonly string[]) => `That’s as far as Ask can take ${joinWords(qualities, 'and')} here.`,
+  atLimit: (qualities: readonly string[]) => `That’s as far as I can take ${joinWords(qualities, 'and')} here.`,
   alreadyThere: 'The draft already looks like that.',
   /** MAGIC1 L3: "black and white film" drafts black and white; the film look (grain, vignette) is in Looks. */
   filmInLooks: (label: string) => `For grain and a vignette too, choose ${label} in Looks.`,
