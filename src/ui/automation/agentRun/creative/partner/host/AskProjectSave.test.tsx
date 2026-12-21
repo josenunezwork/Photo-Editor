@@ -59,9 +59,10 @@ it('stays hidden on a clean untouched project photo until edits are kept', () =>
   act(() => useEditorStore.setState({ dirty: true }));
   expect(screen.getByText(COPY.keptDirty(project.name))).toBeTruthy();
   const saveButton = screen.getByRole('button', { name: COPY.saveToProject(project.name) });
-  // A quiet button on the sentence's own row, never a second filled button above Ask's header.
-  expect(saveButton.className).not.toContain('bg-action');
-  expect(saveButton.parentElement).toBe(screen.getByText(COPY.keptDirty(project.name)).parentElement);
+  // On the last photo Save is the one filled step, on its own row under the sentence (never above Ask's header).
+  expect(saveButton.className).toContain('bg-ask-action');
+  expect(saveButton.className).not.toContain('bg-action ');
+  expect(saveButton.parentElement).not.toBe(screen.getByText(COPY.keptDirty(project.name)).parentElement);
 });
 
 it('does not follow the person onto the project page', () => {
@@ -292,14 +293,23 @@ it('omits Save & Next Photo on the last photo and does not open the next photo w
   expect(screen.queryByRole('button', { name: COPY.saveAndNext })).toBeNull();
 });
 
-it('is one quiet line under the Keep: the sentence, Save and Save & Next Photo in one paragraph, standing in for the thread\'s note', () => {
+it('is a quiet sentence and a step row under the Keep: Save & Next Photo filled, then Save quiet, standing in for the thread\'s note', () => {
   const second = { ...project.documents[0]!, id: 'photo-2', title: 'Photo 2' };
   useLibraryStore.setState({ projects: [{ ...project, documents: [project.documents[0]!, second] }] });
   const note = <p data-testid="device-note">Conversation saved on this device</p>;
   const { container } = render(<AskProjectSave actions={actions} active otherwise={note} />);
   const line = container.querySelector('[data-ask-project-save-line]')!;
-  expect(line.tagName).toBe('P');
-  expect(line.textContent).toBe(`${COPY.keptDirty(project.name)} ${COPY.save} · ${COPY.saveAndNext}`);
+  const sentence = screen.getByText(COPY.keptDirty(project.name));
+  expect(sentence.tagName).toBe('P');
+  expect(sentence.querySelector('button')).toBeNull();
+  expect(line.textContent).not.toContain(' · ');
+  const next = screen.getByRole('button', { name: COPY.saveAndNext });
+  const saveButton = screen.getByRole('button', { name: COPY.saveToProject(project.name) });
+  expect(next.parentElement).toBe(saveButton.parentElement);
+  expect(next.parentElement!.className).toBe('flex gap-2');
+  expect([...next.parentElement!.children]).toEqual([next, saveButton]);
+  expect(next.className).toContain('bg-ask-action');
+  expect(saveButton.className).not.toContain('bg-ask-action');
   // The project is named once, in the sentence; Save keeps the whole name for a screen reader.
   expect(screen.getByRole('button', { name: COPY.saveToProject(project.name) }).textContent).toBe(COPY.save);
   expect(screen.queryByTestId('device-note')).toBeNull();
