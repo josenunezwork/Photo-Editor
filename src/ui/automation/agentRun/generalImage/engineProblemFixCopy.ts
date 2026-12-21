@@ -54,7 +54,7 @@ export const ENGINE_FAILURE_COPY = Object.freeze({
   paused: 'The image engine has failed three times, so Ask paused it.',
   actions: Object.freeze({
     tryAgain: 'Try Again',
-    fixInEngine: 'Fix in Engine…',
+    fixInEngine: 'Fix in Image Engine…',
     engine: 'Image Engine…',
     sendAgain: 'Send Again',
     onDevice: 'Do it on this device',

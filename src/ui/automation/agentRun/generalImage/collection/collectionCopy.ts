@@ -27,7 +27,7 @@ export const COLLECTION_COPY = {
   resume: 'Resume Unattempted Photos',
   resumeMeaning: 'Resume checks the original sources and uses the remaining allowance. It does not retry dispatched or uncertain work.',
   readOnly: 'This is saved collection history. Opening it does not restart work.',
-  pairing: 'Engine pairing address',
+  pairing: 'Image Engine pairing address',
   checkWorker: 'Check Engine',
   workerUnavailable: 'A collection-ready paired engine is required.',
   visualSharing: 'Share this collection’s selected previews for model review',

@@ -201,7 +201,7 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
     );
 
     // Connect using the real pairing address input and Connect button.
-    const addressInput = await screen.findByLabelText('Engine address', { selector: 'input' });
+    const addressInput = await screen.findByLabelText('Image Engine address', { selector: 'input' });
     fireEvent.change(addressInput, { target: { value: PAIRING_URI } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() => expect(fetcher.mock.calls.map(([u]) => String(u))).toContain('http://127.0.0.1:48732/v1/delivery-gate/status'));

@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
-import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_STATE_WORDS, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
+import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
+import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_SPENDING_COPY, ENGINE_STATE_WORDS, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
 import { plannerDisplayName } from './generalImageDisplayNames';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRoutingPolicy, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
-it('labels the replay engine as a stand-in and leaves every real engine label as it was', () => {
+it('labels the replay engine as a stand-in and names every real engine state "Image Engine"', () => {
   expect(ENGINE_CONNECTION_STATES.replay.label).toBe('Stand-in engine');
   expect(ENGINE_STATE_WORDS.standIn).toBe('Stand-in engine');
-  expect(ENGINE_STATE_WORDS).toMatchObject({ unknown: 'Engine', on: 'Engine on', working: 'Engine working', off: 'Engine off', attention: 'Engine needs a look' });
+  expect(ENGINE_STATE_WORDS).toMatchObject({ unknown: 'Image Engine', on: 'Image Engine on', working: 'Image Engine working', off: 'Image Engine off', attention: 'Image Engine needs a look' });
   const labels = Object.fromEntries(Object.entries(ENGINE_CONNECTION_STATES).map(([state, info]) => [state, info.label]));
   expect(labels).toEqual({
-    checking: 'Engine', absent: 'Engine off', 'origin-refused': 'Engine needs a look', 'proof-required': 'Engine needs a look', found: 'Engine needs a look',
-    'model-missing': 'Engine needs a look', 'provider-limited': 'Engine needs a look', 'runtime-unavailable': 'Engine needs a look',
-    connected: 'Engine on', working: 'Engine working', interrupted: 'Engine needs a look', capacity: 'Engine needs a look', replay: 'Stand-in engine',
+    checking: 'Image Engine', absent: 'Image Engine off', 'origin-refused': 'Image Engine needs a look', 'proof-required': 'Image Engine needs a look', found: 'Image Engine needs a look',
+    'model-missing': 'Image Engine needs a look', 'provider-limited': 'Image Engine needs a look', 'runtime-unavailable': 'Image Engine needs a look',
+    connected: 'Image Engine on', working: 'Image Engine working', interrupted: 'Image Engine needs a look', capacity: 'Image Engine needs a look', replay: 'Stand-in engine',
   });
 });
 
@@ -92,7 +93,7 @@ describe('provider state', () => {
     expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'signed-out', since: 1 } })), false)).toBe('provider-limited');
     expect(engineConnectionState(connected(worker({ providerReady: false })), false)).toBe('model-missing');
     expect(ENGINE_FIX_COMMANDS['provider-limited']).toBe('restart');
-    expect(ENGINE_CONNECTION_STATES['provider-limited']).toMatchObject({ label: 'Engine needs a look', next: 'setup', live: false });
+    expect(ENGINE_CONNECTION_STATES['provider-limited']).toMatchObject({ label: 'Image Engine needs a look', next: 'setup', live: false });
   });
 
   it('asks for the doctor, not a restart, when an unready engine carries only an advisory quota or rate limit', () => {
@@ -164,5 +165,19 @@ describe('one name for the image engine', () => {
     expect(ASK_COPY.openInEngine).toBe('Open in Image Engine');
     expect([DOOR.headline.found, DOOR.headline.fix, DOOR.headline.paused, DOOR.headline.full, DOOR.headline.working])
       .toEqual(['Image Engine found', 'Image Engine needs a fix', 'Image Engine paused', 'Image Engine full', 'Image Engine working']);
+    expect([DOOR.headline.signIn, DOOR.headline.lost]).toEqual(['Image Engine needs a sign-in', 'Image Engine connection lost']);
+    expect([DOOR.action.restart, DESKTOP_ENGINE_COPY.restart]).toEqual(Array(2).fill('Restart Image Engine'));
+    expect(ENGINE_FAILURE_COPY.actions.fixInEngine).toBe('Fix in Image Engine…');
+    expect([DOOR.address, GENERAL_IMAGE_SETUP_COPY.pairing]).toEqual(Array(2).fill('Image Engine Address'));
+    expect(ENGINE_SPENDING_COPY.limits).toBe('Image Engine Spending Limits');
+    // The "Engine on · …" headlines and the door's connected tick keep the short form.
+    expect([DOOR.headline.onImagesOn, DOOR.connected]).toEqual(['Engine on · paid images on', 'Engine on']);
+  });
+
+  it('sends an over-limit request to the control that changes the limit it is compared with, not a missing "Engine Options"', () => {
+    // The line compares the estimate with the request setup's spending limit, whose field sits under the "Limits" disclosure.
+    expect(GENERAL_IMAGE_SETUP_COPY.limits).toBe('Limits');
+    expect(ENGINE_CONNECTION_COPY.exceeds).toBe(`This request’s estimated cost exceeds your spending limit. Raise it under ${GENERAL_IMAGE_SETUP_COPY.limits} before sending.`);
+    expect(ENGINE_CONNECTION_COPY.exceeds).not.toContain('Engine Options');
   });
 });

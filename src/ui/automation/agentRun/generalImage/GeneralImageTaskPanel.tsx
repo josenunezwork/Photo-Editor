@@ -132,7 +132,7 @@ export interface GeneralImageTaskPanelProps {
   readonly onClose: () => void;
   readonly onComplete?: (completion: GeneralImageTaskCompletion) => void;
   readonly onTryOnDevice?: (goal: string) => void;
-  /** Opens the engine door from a failure card's Fix in Engine… or Engine…. */
+  /** Opens the engine door from a failure card's Fix in Image Engine… or Image Engine…. */
   readonly onOpenEngineDoor?: () => void;
   readonly onRepeatInProject?: (projectId: string, goal: string) => void;
   readonly onEditCollection?: (pairingAddress: string, projectId: string | null, goal: string, worker?: GeneralImageWorkerStatus) => void;

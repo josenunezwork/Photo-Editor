@@ -43,7 +43,7 @@ export const DESKTOP_ENGINE_COPY = Object.freeze({
   connect: 'Connect',
   tryAgain: 'Try Again',
   restartReason: 'Restart the image engine to connect it to this window again.',
-  restart: 'Restart Engine',
+  restart: 'Restart Image Engine',
   restartStopsRun: 'Restarting stops the current run.',
   restartConfirm: 'Stop Run and Restart',
   stopping: 'Stopping the image engine…',

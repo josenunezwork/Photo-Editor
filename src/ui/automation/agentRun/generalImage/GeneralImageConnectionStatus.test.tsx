@@ -250,7 +250,7 @@ it('connects only on the person’s Connect click', async () => {
 
 it.each([
   ['the replay engine', { ...candidateFixtureStatus, workerId: 'replay-engine' }, 'Stand-in engine'],
-  ['a real engine', candidateFixtureStatus, 'Engine on'],
+  ['a real engine', candidateFixtureStatus, 'Image Engine on'],
 ] as const)('the header badge names %s as %s', (_name, worker, label) => {
   absent.phase = 'connected'; absent.worker = worker;
   render(<GeneralImageConnectionStatus variant="header" onConnected={vi.fn()} />);

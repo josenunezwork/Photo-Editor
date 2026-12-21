@@ -2685,7 +2685,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // route line and send button read it, never the connection, so they name the engine exactly while a press joins it.
   const engineFollowUp = generalImageOpen && engineLiveTurn ? (text: string) => engineLiveTurn.queue(text) : undefined;
   // The engine door (Ask's engineStatus popover) exists only with this slot; a failure card is handed the door only then,
-  // so Fix in Engine… never becomes a dead click where it used to fall back to the card's own recovery.
+  // so Fix in Image Engine… never becomes a dead click where it used to fall back to the card's own recovery.
   const engineStatusShown = generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen);
   const draftHasWords = draft.text.trim().length > 0;
   const localRouteOnly = draftHasWords && !generalImageTasksAvailable;

@@ -342,7 +342,7 @@ function fakeDesktopEngine(status: DesktopEngineState, start: DesktopEngineState
 }
 
 describe('GeneralImageSetup on desktop', () => {
-  it('hides npm/Terminal text, shows Turn On Image Engine, and tucks Engine address behind a closed Advanced disclosure even when addressOpen is requested', async () => {
+  it('hides npm/Terminal text, shows Turn On Image Engine, and tucks Image Engine address behind a closed Advanced disclosure even when addressOpen is requested', async () => {
     const fake = fakeDesktopEngine('stopped');
     installPlatformHost({ ...webPlatformHost, engine: fake.engine });
     const discover = vi.spyOn(generalImageConnection, 'discover').mockResolvedValue();
@@ -419,7 +419,7 @@ describe('GeneralImageSetup on desktop', () => {
     expect(screen.getByRole('button', { name: COPY.engineReconnect })).toBeTruthy();
   });
 
-  it('tucks Engine address behind a closed Advanced disclosure in expanded summary mode on desktop', () => {
+  it('tucks Image Engine address behind a closed Advanced disclosure in expanded summary mode on desktop', () => {
     const fake = fakeDesktopEngine('stopped');
     installPlatformHost({ ...webPlatformHost, engine: fake.engine });
     const rendered = render(<GeneralImageSetup {...props()} worker={worker} mode="summary" locked />);
