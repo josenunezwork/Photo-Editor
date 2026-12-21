@@ -105,6 +105,16 @@ describe('startup recovery tells, it does not open the review', () => {
     expect(readRecoveryDeparture().has('locker')).toBe(false);
   });
 
+  it('adds at most one follow-up to the lead sentence: missing first, then older copies', async () => {
+    const locker = { ...offer('locker', 'Blue locker'), kind: 'tiled-v2', checkpointId: 'previous-capture', tileDocumentId: 'recovery-v2/locker' } as StoredSession;
+    recordRecoveryDeparture([['locker', ['departing-capture', 'committed-focus-capture']], ['gone', []]]);
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [locker, offer('other', 'Unrelated')] });
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    expect(result.current.startupNotice?.message).toBe(copy.waiting(2) + ' ' + copy.missing(1));
+  });
+
   it('reports a missing checkpoint even when the inventory has no offers', async () => {
     recordRecoveryDeparture([['locker', []]]);
     readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [] });
