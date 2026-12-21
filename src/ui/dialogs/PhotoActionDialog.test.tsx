@@ -167,7 +167,8 @@ describe('PhotoActionDialog', () => {
     const selection = { id: 's', width: 10, height: 10, data: new Float32Array(100).fill(1), bounds: { x: 0, y: 0, w: 10, h: 10 } } as Selection;
     useEditorStore.setState({ document: { ...createDocument({ name: 'D', width: 10, height: 10, layers: [layer], activeLayerId: layer.id }), selection } });
     renderDialog('surfaceBlur', WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults);
-    expect(screen.getByText('Changes only the selected part of this layer. Undo once to put it back.', { exact: false })).toBeTruthy();
+    expect(screen.getByText('Changes only the selected part of this layer. Undo once to put it back.')).toBeTruthy();
+    expect(screen.queryByText("Changes this layer's pixels", { exact: false })).toBeNull();
   });
 
   it('renders the dialog icon tile, subtitle and content-sized toggle rows', () => {

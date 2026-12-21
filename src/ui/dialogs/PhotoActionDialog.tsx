@@ -458,10 +458,9 @@ export function PhotoActionDialog({
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit disabled={selectionMissesLayer} tabIndex={-1} type="submit" />
 
         <p className="text-[11px] leading-4 text-muted">
-          Changes this layer&apos;s pixels. Undo once to put them back.
           {table.selectionClippable && liveDocument?.selection
-            ? ' Changes only the selected part of this layer. Undo once to put it back.'
-            : ''}
+            ? 'Changes only the selected part of this layer. Undo once to put it back.'
+            : "Changes this layer's pixels. Undo once to put them back."}
         </p>
       </form>
     </Dialog>
