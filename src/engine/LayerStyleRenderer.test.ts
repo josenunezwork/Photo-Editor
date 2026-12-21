@@ -550,4 +550,155 @@ describe('Gradient Overlay spans the visible pixels', () => {
       await page.close();
     }
   }, 120_000);
+
+  // Review round 1: the settle frame must reach every cache and every stale slot, and only live layers stay stale.
+  it('settles behind adjustments and groups, after exact reads, hidden layers and edits elsewhere', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const [{ Compositor }, { createDocument }, { createRasterLayer, createAdjustmentLayer, createGroupLayer, createLayerStyle }] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer')];
+        type Layer = import('@/model/Layer').Layer;
+        const width = 200;
+        const height = 120;
+        const quiet = (ms = 400) => new Promise<void>(resolve => setTimeout(resolve, ms));
+        const hash = async (data: ArrayBufferView) => {
+          const bytes = new Uint8Array(data.byteLength);
+          bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+          const digest = await crypto.subtle.digest('SHA-256', bytes);
+          return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+        };
+        const style = createLayerStyle('gradient-overlay');
+        style.params = { ...style.params, color1: '#ff0000', color2: '#0000ff', angle: 0, opacity: 1 };
+        const exposure = [{ id: 'exp', type: 'exposure', params: { exposure: 0.4, blackLevel: 0 }, enabled: true }] as unknown as Layer['effects'];
+        const scene = async (run: (s: {
+          renderer: InstanceType<typeof Compositor>;
+          settles: () => number;
+          measurements: () => number;
+          styled: Layer;
+          plain: Layer;
+          dab: (layer: Layer, step: number) => void;
+          presented: (doc: ReturnType<typeof createDocument>) => Promise<string>;
+          fresh: (doc: ReturnType<typeof createDocument>) => Promise<string>;
+        }) => Promise<Record<string, unknown>>) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const renderer = new Compositor(canvas);
+          let settleFrames = 0;
+          renderer.onSettleFrame = () => { settleFrames++; };
+          const access = renderer as unknown as { layerStyles: { visibleBoundsMeasurements: number; invalidateAll(): void }; ops: { invalidateAll(): void } };
+          const pixels = new Map<string, Uint8Array>();
+          const dab = (layer: Layer, step: number) => {
+            const data = pixels.get(layer.id) ?? new Uint8Array(width * height * 4);
+            pixels.set(layer.id, data);
+            for (let py = 20; py < 60; py++) data.fill(255, (py * width + 20) * 4, (py * width + 60 + step * 10) * 4);
+            renderer.uploadPixelsToLayer(layer.id, width, height, data);
+          };
+          const styled = { ...createRasterLayer({ id: 'styled', name: 'Styled', width, height, offset: { x: 0, y: 0 } }), styles: [style] };
+          const plain = createRasterLayer({ id: 'plain', name: 'Plain', width, height, offset: { x: 0, y: 0 } });
+          dab(styled, 0);
+          dab(plain, 0);
+          const presented = async (doc: ReturnType<typeof createDocument>) => hash(renderer.captureCreativeNativeSnapshot(doc)!.data);
+          const fresh = async (doc: ReturnType<typeof createDocument>) => {
+            access.layerStyles.invalidateAll();
+            access.ops.invalidateAll();
+            renderer.invalidate();
+            return presented(doc);
+          };
+          try {
+            return await run({
+              renderer, settles: () => settleFrames, measurements: () => access.layerStyles.visibleBoundsMeasurements,
+              styled, plain, dab, presented, fresh,
+            });
+          } finally {
+            renderer.dispose();
+          }
+        };
+        const doc = (layers: Layer[]) => createDocument({ id: 'doc', name: 'Doc', width, height, layers });
+        // A live stroke on the styled layer: six dabs, one frame each, then the quiet window.
+        const stroke = (s: Parameters<Parameters<typeof scene>[0]>[0], d: ReturnType<typeof doc>, dabs = 6) => {
+          for (let step = 1; step <= dabs; step++) {
+            s.dab(s.styled, step);
+            s.renderer.composite(d);
+          }
+        };
+
+        const behindAdjustment = await scene(async s => {
+          const d = doc([s.styled, createAdjustmentLayer({ id: 'adj', name: 'Exposure', width, height, effects: exposure })]);
+          s.renderer.composite(d);
+          await quiet();
+          stroke(s, d);
+          const live = await s.presented(d);
+          await quiet();
+          return { settles: s.settles(), live, settled: await s.presented(d), fresh: await s.fresh(d) };
+        });
+        const insideGroup = await scene(async s => {
+          const group = { ...createGroupLayer({ id: 'grp', name: 'Group', width, height }), effects: exposure };
+          const d = doc([group, { ...s.styled, parentId: 'grp' }]);
+          s.renderer.composite(d);
+          await quiet();
+          stroke(s, d);
+          const live = await s.presented(d);
+          await quiet();
+          return { settles: s.settles(), live, settled: await s.presented(d), fresh: await s.fresh(d) };
+        });
+        const exactReadMidEdit = await scene(async s => {
+          const d = doc([s.styled]);
+          s.renderer.composite(d);
+          await quiet();
+          stroke(s, d);
+          await s.renderer.readCompositePixelsSrgbAsync(d, undefined, { exactSpatialOps: true });
+          await quiet();
+          return { settles: s.settles(), settled: await s.presented(d), fresh: await s.fresh(d) };
+        });
+        const hiddenBeforeSettle = await scene(async s => {
+          const d = doc([s.plain, s.styled]);
+          s.renderer.composite(d);
+          await quiet();
+          stroke(s, d, 3);
+          const hidden = doc([s.plain, { ...s.styled, visible: false }]);
+          s.renderer.composite(hidden);
+          await quiet();
+          s.renderer.composite(hidden);
+          const before = s.settles();
+          s.dab(s.plain, 4);
+          s.renderer.composite(hidden);
+          await quiet();
+          return { settlesAfterPlainEdit: s.settles() - before };
+        });
+        const editElsewhere = await scene(async s => {
+          const d = doc([s.plain, s.styled]);
+          s.renderer.composite(d);
+          await quiet();
+          stroke(s, d, 3);
+          const before = s.measurements();
+          for (let step = 1; step <= 8; step++) {
+            s.dab(s.plain, step);
+            s.renderer.composite(d);
+            await quiet(50);
+          }
+          return { styledMeasuredWhilePlainEdited: s.measurements() - before };
+        });
+        return { behindAdjustment, insideGroup, exactReadMidEdit, hiddenBeforeSettle, editElsewhere };
+      });
+      console.info(`settle review cases: ${JSON.stringify(result)}`);
+      expect.soft(result.behindAdjustment.settles, 'adjustment: one settle').toBe(1);
+      expect.soft(result.behindAdjustment.live, 'adjustment: live frame is stale').not.toBe(result.behindAdjustment.fresh);
+      expect.soft(result.behindAdjustment.settled, 'adjustment: settled frame is today\'s').toBe(result.behindAdjustment.fresh);
+      expect.soft(result.insideGroup.settles, 'group: one settle').toBe(1);
+      expect.soft(result.insideGroup.live, 'group: live frame is stale').not.toBe(result.insideGroup.fresh);
+      expect.soft(result.insideGroup.settled, 'group: settled frame is today\'s').toBe(result.insideGroup.fresh);
+      expect.soft(result.exactReadMidEdit.settles, 'exact read mid-edit keeps the settle').toBe(1);
+      expect.soft(result.exactReadMidEdit.settled, 'exact read mid-edit: settled frame is today\'s').toBe(result.exactReadMidEdit.fresh);
+      expect.soft(result.hiddenBeforeSettle.settlesAfterPlainEdit, 'no settle for a plain one-shot edit later').toBe(0);
+      expect.soft(result.editElsewhere.styledMeasuredWhilePlainEdited, 'styled layer measures once its own edit is quiet').toBeGreaterThanOrEqual(1);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
 });

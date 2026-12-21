@@ -8017,7 +8017,7 @@ export class Compositor {
     }
   }
 
-  /** A layer's second content edit within the quiet window starts a live edit; the timer settles it. */
+  /** A layer's second edit within the quiet window starts a live edit; the settle also refreshes group/adjustment caches. */
   private noteLiveEdit(layerId: string): void {
     if (!this.onSettleFrame) return;
     const atMs = performance.now();
@@ -8028,6 +8028,7 @@ export class Compositor {
       this.liveEditTimer = null;
       this.liveEdits.clear();
       if (this.disposed || !this.layerStyles.hasStaleBounds()) return;
+      for (const layer of this.cachedLayers ?? []) if (layer.type !== 'raster') this.ops.markLayerStale(layer.id);
       this.invalidate();
       this.onSettleFrame?.();
     }, Compositor.LIVE_EDIT_QUIET_MS);
