@@ -5,8 +5,10 @@ import { useId } from 'react';
 // One lifted surface (docs/design/dialog-language.md): no border, the shadow ring is its edge.
 // `outline-none` suppresses the browser outline when the `tabIndex={-1}` panel takes fallback
 // focus without affecting `.focus-ring` outlines on controls inside.
+// The enter/exit classes ride on the base because their keyframes restate the -50%/-50% centring
+// transform: every surface built here is centred the same way, so every caller animates.
 const DIALOG_SURFACE_BASE =
-  'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog outline-none';
+  'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out';
 
 export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(420px,calc(100vw-24px))]';
 

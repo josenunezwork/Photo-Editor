@@ -177,8 +177,7 @@ function DialogSurface({
             dialogSurfaceClass({
               className: surfaceClassName,
               widthClass: surfaceWidthClass,
-            }) +
-            ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'
+            })
           }
           data-gimpshop-focus-layer="true"
           onKeyDownCapture={closeTooltip.wake}
