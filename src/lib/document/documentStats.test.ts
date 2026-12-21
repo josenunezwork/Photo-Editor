@@ -272,8 +272,8 @@ describe('documentSaveStatusText', () => {
     expect(documentSaveStatusText(null, true, 'Project.gimpshop')).toBe('No document');
   });
 
-  it('labels a new dirty document as unsaved', () => {
-    expect(documentSaveStatusText(makeDoc([]), true, null)).toBe('Unsaved document');
+  it('labels a new dirty document as having unsaved changes', () => {
+    expect(documentSaveStatusText(makeDoc([]), true, null)).toBe('Unsaved changes');
   });
 
   it('labels dirty saved projects as having unsaved changes', () => {
@@ -293,7 +293,7 @@ describe('documentSaveStatusText', () => {
   });
 
   it('labels clean opened images without pretending they have a project file', () => {
-    expect(documentSaveStatusText(makeDoc([]), false, null)).toBe('No unsaved changes');
+    expect(documentSaveStatusText(makeDoc([]), false, null)).toBe('Not saved yet');
   });
 });
 
@@ -340,9 +340,9 @@ describe('documentSaveStatusMeta', () => {
 
   it('explains when no project file has been saved yet', () => {
     expect(documentSaveStatusMeta(makeDoc([]), false, null)).toEqual({
-      ariaLabel: 'Document save state: No unsaved changes. No project file saved yet',
-      label: 'No unsaved changes',
-      tooltip: 'No unsaved changes · No project file saved yet',
+      ariaLabel: 'Document save state: Not saved yet. No project file saved yet',
+      label: 'Not saved yet',
+      tooltip: 'Not saved yet · No project file saved yet',
     });
   });
 
