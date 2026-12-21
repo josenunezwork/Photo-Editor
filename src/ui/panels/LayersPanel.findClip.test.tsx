@@ -55,7 +55,7 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(surface.className).toMatch(/(^|\s)shrink-0(\s|$)/);
     expect(surface.querySelector('[data-layer-tools="true"]')).toBeNull();
     const listScroll = panel.querySelector<HTMLElement>('[data-layer-list-scroll="true"]')!;
-    expect(Boolean(tools.compareDocumentPosition(listScroll) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(tools.compareDocumentPosition(listScroll) & Node.DOCUMENT_POSITION_PRECEDING)).toBe(true);
     const nested = [surface, ...surface.querySelectorAll<HTMLElement>('*')].filter((el) => SCROLLS.test(el.getAttribute('class') ?? ''));
     expect(nested).toEqual([]);
   });
@@ -67,13 +67,24 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(panel.querySelector<HTMLDetailsElement>('[data-layer-tools="true"]')?.open).toBe(false);
   });
 
+  it('keeps More layer tools below the layer list and caps its grid', () => {
+    const base = createRasterLayer({ height: 16, id: 'layer-base', name: 'Base', width: 16 });
+    renderPanel([base], base.id, [base.id]);
+    const panel = screen.getByTestId('drive-layers-panel');
+    const tools = panel.querySelector<HTMLDetailsElement>('[data-layer-tools="true"]')!;
+    const list = panel.querySelector<HTMLElement>('[data-layer-list-scroll="true"]')!;
+    expect(list.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tools.querySelector('summary')!.textContent).toBe('More layer tools');
+    expect(tools.querySelector('summary + div')!.className).toContain('max-h-[45%]');
+  });
+
   it('opens Layer Tools without opening Find and keeps one scroll container on the panel root', () => {
     const base = createRasterLayer({ height: 16, id: 'layer-base', name: 'Base', width: 16 });
     const top = createRasterLayer({ height: 16, id: 'layer-top', name: 'Top', width: 16 });
     renderPanel([base, top], top.id, [top.id]);
     const panel = screen.getByTestId('drive-layers-panel');
     const tools = panel.querySelector<HTMLDetailsElement>('[data-layer-tools="true"]')!;
-    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
     fireEvent(tools, new Event('toggle'));
     expect(tools.open).toBe(true);
     expect(panel.className).toMatch(SCROLLS);
