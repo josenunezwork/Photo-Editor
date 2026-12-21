@@ -116,6 +116,15 @@ describe('ColorPanel in Essentials', () => {
     }
   });
 
+  it('names the 24-colour list Palette, and keeps Saved picks as its own section', () => {
+    setMode('pro');
+    renderPanel();
+    const eyebrows = [...document.querySelectorAll('div')].filter((el) => el.children.length === 0).map((el) => el.textContent);
+    expect(eyebrows).toContain('Palette');
+    expect(eyebrows).not.toContain('Saved');
+    expect(document.getElementById('color-panel-pinned-readouts-heading')?.textContent).toBe('Saved picks');
+  });
+
   it('opens More from the keyboard, reveals every section in a named region, and remembers the choice', async () => {
     const user = userEvent.setup();
     renderPanel();
@@ -228,6 +237,6 @@ describe('Color panel More state', () => {
   it('summarises only what is present', () => {
     expect(colorPanelMoreSummary({ lastPickHex: null, pinnedCount: 0, savedCount: 0 })).toBe('');
     expect(colorPanelMoreSummary({ lastPickHex: '#abcdef', pinnedCount: 1, savedCount: 3 }))
-      .toBe(['Last pick #ABCDEF', '1 saved pick', '3 saved colors'].join(' · '));
+      .toBe(['Last pick #ABCDEF', '1 saved pick', '3 palette colors'].join(' · '));
   });
 });

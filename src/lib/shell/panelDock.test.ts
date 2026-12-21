@@ -690,10 +690,10 @@ describe('panelDockBadgeMeta', () => {
       tooltip: '3 undo · 1 redo',
     });
     expect(panelDockBadgeMeta('color', baseInput)).toEqual({
-      ariaLabel: '8 saved colors and 4 recent colors',
-      label: '8 saved',
+      ariaLabel: '8 palette colors and 4 recent colors',
+      label: '8 in palette',
       tone: 'active',
-      tooltip: '8 saved colors and 4 recent colors',
+      tooltip: '8 palette colors and 4 recent colors',
     });
   });
 

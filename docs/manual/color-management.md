@@ -232,7 +232,7 @@ colour and the target it will fill.
 
 **Swatches** — sixteen fixed starter colours. Not editable.
 
-**Saved** — your persistent palette, capped at **24** colours and stored in this
+**Palette** — your persistent palette, capped at **24** colours and stored in this
 browser's local storage. The header badge reads `N/24`; when it is full, the
 tooltip warns *"Saved palette full. Saving a new color removes the oldest saved
 color."* The panel provides **Undo Palette Change** for the most recent palette mutation,

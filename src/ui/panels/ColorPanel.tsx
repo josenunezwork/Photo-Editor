@@ -1867,7 +1867,7 @@ function SavedColorGrid({
           The other six actions live in the menu; `flex-wrap` stays as the safety net. */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>Saved</div>
+          <div className={DIALOG_SECTION_LABEL_CLASS}>Palette</div>
           <Tooltip content={capacityMeta.tooltip} side="bottom">
             {/* The StatusBar pattern; a bare span may not carry a name. */}
             <span

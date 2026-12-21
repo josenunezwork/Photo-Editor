@@ -701,14 +701,14 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
     };
   }
 
-  const savedLabel = countNoun(input.savedColorCount, 'saved color');
+  const savedLabel = countNoun(input.savedColorCount, 'palette color');
   const recentLabel = countNoun(input.recentColorCount, 'recent color');
 
   return {
     ariaLabel: savedLabel + ' and ' + recentLabel,
     // The header badge counts saved colors only; recent colors stay in the tooltip and aria label.
     // A bare "8/0" read as a fraction.
-    label: input.savedColorCount.toString() + ' saved',
+    label: input.savedColorCount.toString() + ' in palette',
     tone: input.savedColorCount + input.recentColorCount > 0 ? 'active' : 'muted',
     tooltip: savedLabel + ' and ' + recentLabel,
   };
