@@ -293,21 +293,28 @@ function InspectionOverlay({
   }, []);
   useEffect(() => { reclaimDroppedFocus(); }, [reclaimDroppedFocus, inspection.tileId, inspection.loading, tile?.busyAction, tile?.status]);
   // Keep runs on the tile: its outcome note is also said here, or a failed Keep from this view only greys the button.
-  const keepWatchRef = useRef({ tileId: inspection.tileId, keeping: false });
+  const keepWatchRef = useRef({ tileId: inspection.tileId, keeping: false, fromView: false });
+  // The photo whose Keep this view's button or K started; Keep All or a grid Keep of the same photo never moves the view.
+  const keepPressedRef = useRef<string | null>(null);
+  const keepFromView = useCallback((tileId: string) => { keepPressedRef.current = tileId; onKeepTile(tileId); }, [onKeepTile]);
   const [keepFailedTileId, setKeepFailedTileId] = useState<string | null>(null);
   useEffect(() => {
     const watched = keepWatchRef.current;
     const keeping = tile?.busyAction === 'keeping';
-    keepWatchRef.current = { tileId: inspection.tileId, keeping };
+    const started = keeping && !(watched.tileId === inspection.tileId && watched.keeping);
+    const fromView = started ? !disabled && keepPressedRef.current === inspection.tileId
+      : keeping && watched.tileId === inspection.tileId && watched.fromView;
+    if (started || watched.tileId !== inspection.tileId) keepPressedRef.current = null;
+    keepWatchRef.current = { tileId: inspection.tileId, keeping, fromView };
     if (keeping || tile?.status === 'kept') setKeepFailedTileId(null);
     else if (watched.tileId === inspection.tileId && watched.keeping && tile?.note) setKeepFailedTileId(inspection.tileId);
     // Only a Keep seen running on this photo moves on: a photo opened already kept stays put, and a failed Keep
     // stays on the photo with its note. The step opens the next photo still to keep (wrapping) or closes the view.
-    if (watched.tileId === inspection.tileId && watched.keeping && !keeping && tile?.status === 'kept') {
+    if (watched.tileId === inspection.tileId && watched.keeping && watched.fromView && !keeping && tile?.status === 'kept') {
       const target = nextToKeep(tiles, index);
       if (target) onInspect(target.id); else onClose();
     }
-  }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note, tiles, index, onInspect, onClose]);
+  }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note, tiles, index, onInspect, onClose, disabled]);
   // The review row below already says the tile's note for an edge or subject check; never say it twice.
   const reviewRowSaysNote = Boolean(reviewLabel && !tile?.skipped && (!needsCheck || tile?.busyAction === 'fixing'));
   const keepNote = keepFailedTileId === inspection.tileId && tile?.status !== 'kept' && !reviewRowSaysNote ? tile?.note ?? null : null;
@@ -385,7 +392,7 @@ function InspectionOverlay({
           if (!showKeep || !tile) return;
           event.preventDefault();
           event.stopPropagation();
-          if (!event.repeat && !keepRefused) onKeepTile(tile.id);
+          if (!event.repeat && !keepRefused) keepFromView(tile.id);
         } else if (action === 'before') {
           if (!inspection.afterUrl) return;
           event.preventDefault();
@@ -434,7 +441,7 @@ function InspectionOverlay({
               data-ask-set-inspection-keep="true"
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
               className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
-              {...busyRefusal(keepRefused, () => onKeepTile(tile.id))}
+              {...busyRefusal(keepRefused, () => keepFromView(tile.id))}
             >
               {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
             </button>

@@ -447,6 +447,10 @@ it('after a Keep lands in the 100% view, opens the next photo still to keep, wra
   expect(onKeepTile).toHaveBeenCalledTimes(1);
 
   // Keeping #1, the last one left, closes the view.
+  mounted.rerender(<AskSetReviewSurface {...props(at('t-1', 1), onInspect, onClose, keptThree, { onKeepTile })} />);
+  fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-set-inspection-keep="true"]')!);
+  expect(onKeepTile).toHaveBeenCalledTimes(2);
+  expect(onKeepTile).toHaveBeenLastCalledWith('t-1');
   mounted.rerender(<AskSetReviewSurface {...props(at('t-1', 1), onInspect, onClose, withTile(keptThree, 't-1', { busyAction: 'keeping' }), { onKeepTile })} />);
   mounted.rerender(<AskSetReviewSurface {...props(at('t-1', 1), onInspect, onClose, withTile(keptThree, 't-1', { status: 'kept' }), { onKeepTile })} />);
   expect(onClose).toHaveBeenCalledTimes(1);
@@ -466,6 +470,18 @@ it('stays on the photo with its note when a Keep in the 100% view fails, and nev
   cleanup();
 
   render(<AskSetReviewSurface {...props(current, onInspect, onClose, withTile({ status: 'kept' }))} />);
+  expect(onInspect).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('stays on the photo when its Keep ran from outside the 100% view (Keep All or the grid)', () => {
+  const onInspect = vi.fn();
+  const onClose = vi.fn();
+  const current = inspection('t-2', 2, false, { draftUrl: 'blob:after' });
+  const withTile = (patch: Partial<AskSetTileView>) => TILES.map(item => item.id === 't-2' ? { ...item, ...patch } : item);
+  const mounted = render(<AskSetReviewSurface {...props(current, onInspect, onClose)} />);
+  mounted.rerender(<AskSetReviewSurface {...props(current, onInspect, onClose, withTile({ busyAction: 'keeping' }))} />);
+  mounted.rerender(<AskSetReviewSurface {...props(current, onInspect, onClose, withTile({ status: 'kept' }))} />);
   expect(onInspect).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
 });
