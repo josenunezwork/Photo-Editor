@@ -16,8 +16,14 @@ interface Ports {
   setEdit: (edit: InlineTextEditState) => void;
 }
 
-/** Box-handle updates closer together than this belong to one drag, so one Undo step. */
+/**
+ * Without a drag mark (arrow keys), box-handle updates closer together than this
+ * belong to one step.
+ */
 const BOX_RESIZE_DRAG_GAP_MS = 400;
+
+/** A handle drag's first update opens a new Undo step; later updates of that drag join it. */
+export type TextBoxDragMark = 'start' | 'move';
 
 function isBoxResize(patch: TextDraftLayout): boolean {
   const keys = Object.keys(patch);
@@ -29,14 +35,17 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
   // The session a box resize produced. Typing, Undo, Redo or a style change replaces the
   // session object, so the next drag can never fold into a step it did not start.
   const lastBoxResize = useRef<{ readonly at: number; readonly session: TextDraftSession } | null>(null);
-  const changeLayout = useCallback((patch: TextDraftLayout) => {
+  const changeLayout = useCallback((patch: TextDraftLayout, drag?: TextBoxDragMark) => {
     const edit = editRef.current;
     const session = sessionRef.current;
     if (!edit || !session || session.composition) return;
     const now = performance.now();
     const resize = isBoxResize(patch);
+    if (drag === 'start') lastBoxResize.current = null;
     const previous = lastBoxResize.current;
-    const coalesce = resize && previous !== null && previous.session === session && now - previous.at <= BOX_RESIZE_DRAG_GAP_MS;
+    const joins = previous !== null && previous.session === session
+      && (drag === 'move' || (drag === undefined && now - previous.at <= BOX_RESIZE_DRAG_GAP_MS));
+    const coalesce = resize && joins;
     const next = updateTextDraftLayout(session, patch, { coalesce });
     if (next === session) return;
     lastBoxResize.current = resize ? { at: now, session: next } : null;
