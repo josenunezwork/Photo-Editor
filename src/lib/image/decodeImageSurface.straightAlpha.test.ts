@@ -110,11 +110,12 @@ describe('decodeImageSurface keeps straight alpha on the sRGB-canvas path (real 
       }, { bytes, width: SOURCE.length });
       expect(result.glError).toBe(0);
       const texels = SOURCE.map((_, index) => result.texels.slice(index * 4, index * 4 + 4));
-      // Alpha is exact; colour may move by the premultiplied 8-bit quantum (255 / alpha, rounded) at most.
+      // Alpha is exact; an opaque pixel's colour is exact; otherwise colour may move by the premultiplied 8-bit
+      // quantum (255 / alpha, rounded) at most.
       SOURCE.forEach((pixel, index) => {
         const got = texels[index]!;
         expect(got[3], `alpha of pixel ${index} (${result.kind})`).toBe(pixel[3]);
-        const tolerance = Math.ceil(255 / pixel[3] / 2) + 1;
+        const tolerance = pixel[3] === 255 ? 0 : Math.ceil(255 / pixel[3] / 2) + 1;
         for (let channel = 0; channel < 3; channel += 1) {
           expect(Math.abs(got[channel]! - pixel[channel]!), `channel ${channel} of pixel ${index} (${result.kind}): got ${got.join(',')}`).toBeLessThanOrEqual(tolerance);
         }
@@ -236,7 +237,7 @@ describe('decodeImageSurface keeps straight alpha on the sRGB-canvas path (real 
         const reference = result.untagged.texels.slice(index * 4, index * 4 + 4);
         const got = result.tagged.texels.slice(index * 4, index * 4 + 4);
         expect(got[3]).toBe(reference[3]);
-        const tolerance = Math.ceil(255 / pixel[3] / 2) + 1;
+        const tolerance = pixel[3] === 255 ? 0 : Math.ceil(255 / pixel[3] / 2) + 1;
         for (let channel = 0; channel < 3; channel += 1) {
           expect(Math.abs(got[channel]! - reference[channel]!), `channel ${channel} of pixel ${index}: tagged ${got.join(',')} vs untagged ${reference.join(',')}`).toBeLessThanOrEqual(tolerance);
         }
