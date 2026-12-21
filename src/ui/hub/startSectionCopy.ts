@@ -55,7 +55,7 @@ export const START_SECTION_COPY = Object.freeze({
   openFolderInTabs: 'Open Folder in Tabs',
   openFolderInTabsAria: 'Open folder in tabs',
   quickCanvas: 'Quick Canvas',
-  quickCanvasSummary: '1600 × 1000 transparent',
+  quickCanvasSummary: '1600 × 1000',
   moreStartingOptions: 'More starting options',
 });
 

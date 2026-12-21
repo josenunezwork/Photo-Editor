@@ -305,7 +305,7 @@ describe('StartSection', () => {
     for (const name of ['Select multiple images', QUICK_CANVAS, START_SECTION_COPY.marketplaceAction, START_SECTION_COPY.imageSizes]) {
       expect(within(panel).getByRole('button', { name })).toBeTruthy();
     }
-    expect(within(panel).getByRole('button', { name: 'Open layered sample and focus editable text controls' })).toBeTruthy();
+    expect(within(panel).queryByRole('button', { name: 'Open layered sample and focus editable text controls' })).toBeNull();
   });
 
   it('sorts every way to start into four titled groups, with icons on the catalogue tools and no right-hand captions', async () => {
@@ -317,23 +317,34 @@ describe('StartSection', () => {
     expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Without a project', 'Catalogue tools', 'Samples']);
     const labels = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => (button.getAttribute('aria-label') ?? button.textContent));
     expect(groups[0]!.textContent).toContain(START_SECTION_COPY.newProject);
-    // Open Folder in Tabs makes no project, so it sits after Quick Canvas under "Without a project", not under Projects.
+    // Open Folder in Tabs makes no project, so it sits with the ways to start without one, not under Projects.
     expect(groups[0]!.textContent).not.toContain(START_SECTION_COPY.openFolderInTabs);
-    expect(groups[1]!.textContent).toContain('New Canvas');
-    expect(groups[1]!.textContent).toContain(START_SECTION_COPY.quickCanvas);
-    const blankButtons = [...groups[1]!.querySelectorAll('button')];
-    const quickIndex = blankButtons.findIndex((button) => button.textContent?.includes(START_SECTION_COPY.quickCanvas));
-    expect(blankButtons[quickIndex + 1]?.getAttribute('aria-label')).toBe(START_SECTION_COPY.openFolderInTabsAria);
-    expect(groups[1]!.textContent).toContain('Paste Image');
-    expect(groups[1]!.textContent).toContain('Letter Print');
+    // The button row holds three controls; Quick Canvas is the first preset card.
+    const rowButtons = [...groups[1]!.querySelector('div.flex')!.querySelectorAll('button')];
+    expect(rowButtons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Open New Document setup to choose canvas size, DPI, and fill',
+      'Paste an image from the clipboard',
+      START_SECTION_COPY.openFolderInTabsAria,
+    ]);
+    expect(rowButtons.map((button) => button.textContent)).toEqual(['New Canvas', 'Paste Image', START_SECTION_COPY.openFolderInTabs]);
+    const cards = [...groups[1]!.querySelectorAll('div.grid > button')];
+    expect(cards.map((card) => [...card.querySelectorAll('span')].map((span) => span.textContent))).toEqual([
+      ['Quick Canvas', '1600 × 1000'],
+      ['HD', '1920 × 1080'],
+      ['Letter', '8.5 × 11 in · 300 DPI'],
+      ['Square', '2048 × 2048'],
+    ]);
+    expect(groups[1]!.querySelector('div.grid')!.className).toContain('grid-cols-2');
+    expect(groups[1]!.textContent).not.toContain('Letter Print');
     const catalogue = [...groups[2]!.querySelectorAll('button')];
     expect(catalogue.map((button) => button.textContent)).toEqual(['Make Marketplace-Ready Images…', 'Prepare Image Sizes…']);
     expect(catalogue.map((button) => button.querySelector('svg')?.getAttribute('class') ?? '')).toEqual([
       expect.stringContaining('lucide-store'), expect.stringContaining('lucide-ruler'),
     ]);
     expect(groups[3]!.textContent).toContain(SAMPLE_QUICK_OPEN_LABEL);
-    expect(within(groups[3]!).getAllByRole('listitem')).toHaveLength(3);
-    expect(labels(groups[3]!)[0]).toBeTruthy();
+    // One button and nothing under it: the three tour cards all opened the same document.
+    expect(within(groups[3]!).queryAllByRole('listitem')).toHaveLength(0);
+    expect(labels(groups[3]!)).toEqual([emptyCanvasActionMeta('sample').ariaLabel]);
     expect(panel.textContent).not.toContain('Opens editable');
     expect(panel.textContent).not.toContain('Sample tour');
     expect(panel.textContent).not.toMatch(/Transparent background(?!\))/);
@@ -382,28 +393,11 @@ describe('StartSection', () => {
 
     await user.click(screen.getByRole('button', { name: 'Select multiple images' }));
     const quickCanvas = screen.getByRole('button', { name: QUICK_CANVAS });
-    expect(quickCanvas.textContent).toContain(START_SECTION_COPY.quickCanvas);
-    expect(quickCanvas.textContent).toContain(START_SECTION_COPY.quickCanvasSummary);
+    expect(quickCanvas.textContent).toBe('Quick Canvas1600 × 1000');
     await user.click(quickCanvas);
-    await user.click(screen.getByRole('button', { name: 'Open layered sample and focus editable text controls' }));
     expect(input.onImportFolder).toHaveBeenCalledTimes(1);
     expect(input.onCreateNewDocument).toHaveBeenCalledExactlyOnceWith(input.quickCanvasRequest);
-    expect(input.onOpenSampleTour).toHaveBeenCalledWith(input.sampleTourItems[0]);
     expect(screen.getByRole('button', { name: 'Create HD canvas, 1920 × 1080 px · 72 DPI · Transparent background' })).toBeTruthy();
-  });
-
-  it('lets every sample-tour card show its whole explanation', () => {
-    localStorage.setItem(START_MORE_OPTIONS_STORAGE_KEY, 'true');
-    const { container, input } = renderStart();
-
-    expect(input.sampleTourItems.length).toBeGreaterThan(0);
-    input.sampleTourItems.forEach((item) => {
-      const card = container.querySelector(`[aria-label="${item.actionLabel}"]`);
-      const body = [...(card?.querySelectorAll('span') ?? [])].find((span) => span.textContent === item.body);
-
-      expect(body?.textContent).toBe(item.body);
-      expect(body?.className).not.toContain('line-clamp');
-    });
   });
 
   it('creates the direct Letter print preset at its stated 300 DPI', async () => {
@@ -411,7 +405,7 @@ describe('StartSection', () => {
     const { input } = renderStart();
 
     const preset = screen.getByRole('button', { name: 'Create Letter Print canvas, Letter · 8.5 × 11 in · 300 DPI · 2550 × 3300 px · Transparent background' });
-    expect(preset.textContent).toContain('Letter · 8.5 × 11 in · 300 DPI');
+    expect(preset.textContent).toBe('Letter8.5 × 11 in · 300 DPI');
     await userEvent.setup().click(preset);
     expect(input.onCreateNewDocument).toHaveBeenCalledWith({ width: 2550, height: 3300, dpi: 300, fill: 'transparent' });
   });

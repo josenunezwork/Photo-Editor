@@ -117,13 +117,13 @@ review itself is open and returns when you dismiss the notice or close the revie
 still waiting.
 
 **Start.** On browsers with a directory picker, Start leads with *Bring in a folder of photos* and
-two buttons: **Import Folder as Project…** and **Try Sample Photos**. Import Folder as Project adds
+two buttons: **Import Folder as Project…** and **Try a Sample Project**. Import Folder as Project adds
 up to 5,000 supported files from six folder levels to one project, without opening each photo in a
-tab. Try Sample Photos draws six product photos on this device and makes them into a project, so
+tab. Try a Sample Project draws six product photos on this device and makes them into a project, so
 you can try the project flow without your own photos. Below them is one row: **Open File**,
 **Import from Photos…** (desktop app only), **New Project**, **Paste Image** and **New Canvas**.
 Without a directory picker, Start leads with *Start with a photo*, **Open File** is the main button,
-and **Try Sample Photos** joins that row after **New Project**.
+and **Try a Sample Project** joins that row after **New Project**.
 
 Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to open it; drop several
 photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
@@ -134,8 +134,8 @@ scenes, *Citrus still life* and *Evening hills*; choosing one opens that single 
 **Open Sample Document** opens a layered demo document in the editor.
 
 **More starting options** holds **Open Folder in Tabs** (or **Select Multiple Images** without a
-directory picker), **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**,
-the sample tours and the canvas presets. The disclosure is closed by default in both workspaces and
+directory picker), the **Quick Canvas** card, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**,
+**Open Sample Document** and the canvas presets. The disclosure is closed by default in both workspaces and
 remembers whether you left it open on this device. The projects line below is one quiet row.
 
 **Search.** A search box sits in the header and appears only once your library has content
@@ -165,8 +165,9 @@ The **Recents** section shows your twelve most-recent files as thumbnail cards. 
 shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
 or **Export**), and how long ago you last touched it. The section header reads *"Recent
 activity — Choose one to reopen it."*; to open another file use **Open File** in the hub header.
-With nothing to show, the empty state reads *"No recent files yet"* and offers **Start
-a document**, which jumps to the Start section.
+With nothing to show, the empty state reads *"No recent files yet"* and offers
+**Choose Photos…**, which opens the file picker. A card whose file must be picked again shows
+*"Choose again to open"* after its time.
 
 Clicking a card reopens the file, and the card's own accessible name tells you which
 behaviour to expect:

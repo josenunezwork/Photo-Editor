@@ -66,7 +66,7 @@ decoder. The worker caches each on that first load, so they keep working offline
    canvas. A profile with no projects yet opens on **Start**; a profile that already has projects
    opens on **Projects**.
 2. **Get an image on screen.** **Start** leads with **Import Folder as Project…**, which makes a
-   project from a folder of photos, and **Try Sample Photos**, which draws six product photos on
+   project from a folder of photos, and **Try a Sample Project**, which draws six product photos on
    this device and makes them into a project. Below them sit **Open File**, **Import from Photos…**
    (desktop app only), **New Project**, **Paste Image** and **New Canvas** (choose size, DPI, and
    fill). Drop one photo anywhere on Start to open it, or several to start a project. To look around
@@ -115,7 +115,7 @@ A left navigation rail (a segmented row on narrow screens) switches three sectio
 - **Recents** — recent files as thumbnail cards with one-click reopen. The list keeps your twelve
   most-recent files.
 - **Start** — the drop area with **Open File**, then New Canvas, Paste Image and Open Sample
-  Document; folder import, quick canvas, sample tours and canvas presets under **More starting
+  Document; folder import, quick canvas, the sample document and canvas presets under **More starting
   options**.
 
 Project cards and pages show the next thing waiting and link directly to it. **Activity** appears
@@ -351,10 +351,10 @@ pixels and starts with empty Undo history. **Copy diagnostic details** puts a re
 clipboard for sharing yourself.
 
 **Recovery copies are available.** On the next boot a notice at the top of the Hub names the
-document and age, or gives the number of documents. The notice offers **Restore** and **Not Now** (×)
-(and **Review…** on a single-copy notice).
+document and age, or gives the number of documents. The notice offers **Review…** and **Not Now** (×)
+(or **Restore** and **Review…** on a single-copy notice).
 A browser download request can leave a recovery copy available for the same document.
-**Restore** opens **Review Recovery Copies** — or, for a single checkpoint, restores it directly.
+**Review…** opens **Review Recovery Copies**; for a single checkpoint, **Restore** restores it directly.
 **Not Now** hides the notice for this session and keeps the checkpoints; the Hub's **Review Recovery
 Copies** button and **File ▸ Review Recovery Copies…** (also in Search Commands) still offer them. A checkpoint list that could not be read is stated in the same
 notice. The review says that visible pixels, masks and selection

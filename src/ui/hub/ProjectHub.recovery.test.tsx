@@ -178,13 +178,13 @@ describe('the hub Review Recovery Checkpoints button beside the recovery review 
     const hub = renderHub(true);
     await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalled());
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeNull();
 
     hub.setOpen(false);
-    expect(await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeTruthy();
 
     hub.setOpen(true);
-    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeNull();
   });
 
   it('stays away after the dialog closes when nothing is left to review', async () => {
@@ -193,7 +193,7 @@ describe('the hub Review Recovery Checkpoints button beside the recovery review 
     await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalled());
     hub.setOpen(false);
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeNull();
   });
 });
 
@@ -254,13 +254,24 @@ describe('the startup recovery notice on the Hub', () => {
     expect(shown.onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  it('the close button names what Not Now does in a tooltip, and the single-copy line says what Restore does', async () => {
+    render(hub(notice({ message: RECOVERY_STARTUP_NOTICE_COPY.single('Tote bag', '5 min ago') })));
+    const dismiss = screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.dismiss });
+    expect(dismiss.getAttribute('title')).toBeNull();
+    expect(screen.getAllByRole('status').map((node) => node.textContent).join(' ')).toContain('Restore opens it in the editor; undo history starts empty.');
+    expect(RECOVERY_STARTUP_NOTICE_COPY.dismissHint)
+      .toBe('Not now. Nothing is deleted: recovery copies stay on this device under File → Review Recovery Copies…');
+    act(() => { dismiss.focus(); });
+    expect((await screen.findAllByText(RECOVERY_STARTUP_NOTICE_COPY.dismissHint)).length).toBeGreaterThan(0);
+  });
+
   it('replaces the Review Recovery Checkpoints button while it shows; the button returns after Dismiss', async () => {
     const rendered = render(hub(notice()));
     await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalled());
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeNull();
     rendered.rerender(hub(null));
-    expect(await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region })).toBeNull();
   });
 
@@ -308,7 +319,7 @@ describe('the startup recovery notice on the Hub', () => {
     ]);
     // Closing is an icon-only X that keeps the dialog's own name, "Not Now".
     expect(buttons[2]!.getAttribute('aria-label')).toBe('Not Now');
-    expect(buttons[2]!.getAttribute('title')).toBe('Not Now');
+    expect(buttons[2]!.getAttribute('title')).toBeNull();
     expect(buttons[2]!.className.split(/\s+/u)).toContain('w-7');
     expect(region.className.split(/\s+/u)).toContain('py-1.5');
     expect(buttons[0]!.className.split(/\s+/u)).toContain('btn-quiet');
@@ -345,8 +356,9 @@ describe('the startup recovery notice on the Hub', () => {
     expect(spans[1]!.className.split(/\s+/u)).toContain('text-secondary');
 
     // A document name containing ". " inside curly quotes must stay intact in the primary sentence.
-    const quotedFirst = RECOVERY_STARTUP_NOTICE_COPY.single('Dr. Smith', '5 min ago');
-    const quotedSecond = 'Newer than the saved photo.';
+    const quotedFirst = 'Unsaved work on “Dr. Smith” from 5 min ago.';
+    const quotedSecond = RECOVERY_STARTUP_NOTICE_COPY.single('Dr. Smith', '5 min ago').slice(quotedFirst.length + 1);
+    expect(quotedSecond.startsWith('Restore opens it')).toBe(true);
     rendered.rerender(hub(notice({ message: `${quotedFirst} ${quotedSecond}` })));
     const quotedSpans = Array.from(status.querySelectorAll('span'));
     expect(quotedSpans).toHaveLength(2);
@@ -372,7 +384,7 @@ describe('the startup recovery notice on the Hub', () => {
 
   it('renders the post-Dismiss fallback button as a quiet ghost control with a History icon', async () => {
     render(hub(null));
-    const fallback = await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL });
+    const fallback = await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL + '…' });
     const classes = fallback.className.split(/\s+/u);
     expect(classes).toContain('btn-ghost');
     expect(classes).not.toContain('bg-button-fill');
