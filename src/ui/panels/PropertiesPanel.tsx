@@ -1619,7 +1619,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         id="histogram"
         onOpenChange={(open) => setInspectorDisclosureOpen('histogram', open)}
         open={inspectorDisclosures.histogram}
-        summary={histogramUnavailable?.summary ?? (histogram ? histogram.sampleCount.toLocaleString() + ' samples' : 'Tone readout')}
+        summary={histogramUnavailable?.summary ?? (histogram ? histogram.sampleCount.toLocaleString() + ' samples' : '')}
         title={HISTOGRAM_COPY.title}
       >
         {histogramUnavailable ? (

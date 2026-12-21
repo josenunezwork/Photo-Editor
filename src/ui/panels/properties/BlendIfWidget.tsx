@@ -381,9 +381,9 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
   }, []);
 
   return (
-    <div className="space-y-3" ref={sectionRef}>
+    <div className="space-y-3 p-3" ref={sectionRef}>
       <div className="grid grid-cols-[1fr_110px] items-center gap-2">
-        <span className="text-[11px] text-secondary">Blend If</span>
+        <span className="text-[11px] text-secondary">Channel</span>
         <Select
           label="Blend If channel"
           onChange={(value) => write({ ...blendIf, channel: value as BlendIfChannel }, null)}
@@ -401,19 +401,24 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
           onCommit={commit}
         />
       ))}
-      <BlendIfReviewLauncher active={active} documentId={documentId} layerId={layer.id} previewConflict={previewConflict} sectionRef={sectionRef} />
-      <button
-        className="btn btn-quiet focus-ring mo-press min-h-9 w-full rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-        disabled={isDefaultBlendIf(layer.blendIf)}
-        onClick={() => write(DEFAULT_BLEND_IF, null)}
-        type="button"
-      >
-        Reset Blend If
-      </button>
-      <p className="text-[11px] text-muted">
-        Stops are 0–255 in display values. Drag the two halves of a stop apart to feather the cut
-        instead of hard-clipping it. Gray tests Rec.709 luma — the same value the Histogram plots.
-      </p>
+      <BlendIfReviewLauncher
+        active={active}
+        documentId={documentId}
+        layerId={layer.id}
+        previewConflict={previewConflict}
+        resetButton={(
+          <button
+            className="btn btn-quiet focus-ring mo-press h-7 min-h-7 w-full rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            disabled={isDefaultBlendIf(layer.blendIf)}
+            onClick={() => write(DEFAULT_BLEND_IF, null)}
+            type="button"
+          >
+            Reset
+          </button>
+        )}
+        sectionRef={sectionRef}
+      />
+      <p className="text-[11px] text-muted">Drag the halves of a stop apart to soften the edge.</p>
     </div>
   );
 }

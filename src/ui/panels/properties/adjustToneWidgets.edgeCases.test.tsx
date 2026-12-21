@@ -418,14 +418,15 @@ describe('White Balance eyedropper, Hue/Saturation ranges, and HistogramStrip ed
         <HistogramStrip histogram={empty} />
       </TooltipProvider>,
     );
-    expect(container.textContent).toContain('0 samples');
+    // The count lives once, in the Inspector header; the strip's body no longer repeats it.
+    expect(container.textContent).not.toContain('samples');
 
     rerender(
       <TooltipProvider>
         <HistogramStrip histogram={single} />
       </TooltipProvider>,
     );
-    expect(container.textContent).toContain('1 samples');
+    expect(container.textContent).not.toContain('samples');
     // Toggle Log scale and Red channel — no NaN path coordinates.
     fireEvent.click(screen.getByRole('radio', { name: 'Log' }));
     fireEvent.click(screen.getByRole('radio', { name: 'R' }));

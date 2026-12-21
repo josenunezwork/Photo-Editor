@@ -241,13 +241,13 @@ describe('HistogramStrip names its source', () => {
     expect(source.getAttribute('aria-describedby')).not.toBeNull();
   });
 
-  it('leaves the sample-count cell exactly as it was', () => {
+  it('does not repeat the sample count the Inspector header already shows', () => {
     const { unmount } = renderStrip();
 
-    expect(screen.getByText('6 samples')).not.toBeNull();
+    expect(screen.queryByText('6 samples')).toBeNull();
     unmount();
     renderStrip(null);
-    expect(screen.getByText('No sample')).not.toBeNull();
+    expect(screen.queryByText('No sample')).toBeNull();
   });
 });
 
