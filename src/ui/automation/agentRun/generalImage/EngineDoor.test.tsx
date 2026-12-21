@@ -173,4 +173,20 @@ describe('engine door on state: one quiet set of controls', () => {
     expect(summary.textContent).toBe(ENGINE_SPENDING_COPY.limitsLink);
     expect(summary.className.split(' ')).toEqual(expect.arrayContaining(['text-[12px]', 'text-secondary', 'hover:underline']));
   });
+
+  it('lays the two limits side by side, 96 px each, under one line, each with its own helper', () => {
+    const { container } = render(<GeneralImageWorkerCaps pairingAddress="http://127.0.0.1:1" />);
+    const details = container.querySelector('details')!;
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    const form = screen.getByRole('form', { name: 'Engine Spending Limits' });
+    expect(form.querySelector('p')?.textContent).toBe('Covers planning, review and image edits.');
+    const session = screen.getByLabelText('This session (USD)');
+    const daily = screen.getByLabelText('Last 24 hours (USD)');
+    for (const input of [session, daily]) expect(input.className.split(' ')).toContain('w-24');
+    expect(session.closest('.grid-cols-2')).toBe(daily.closest('.grid-cols-2'));
+    expect(document.getElementById(session.getAttribute('aria-describedby')!)?.textContent).toBe('Starts when the engine starts.');
+    expect(document.getElementById(daily.getAttribute('aria-describedby')!)?.textContent).toBe('Counts the last 24 hours, not the calendar day.');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+  });
 });

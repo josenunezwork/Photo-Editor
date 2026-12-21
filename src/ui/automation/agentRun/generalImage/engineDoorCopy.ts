@@ -72,7 +72,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   connected: 'Engine on',
   planner: (name: string) => `Planner: ${name}`,
   usualTime: (minutes: number) => `An edit usually takes about ${minutes <= 1 ? 'a minute' : `${String(minutes)} minutes`}.`,
-  spend: (spent: string, limit: string) => `Today: ${spent} of ${limit}`,
+  spend: (spent: string, limit: string) => `Last 24 hours: ${spent} of ${limit}`,
   accounts: 'Accounts…',
   disconnect: 'Disconnect',
   /** The engine address field, kept only inside a fix state of the door. */
