@@ -7,6 +7,7 @@ import {
   type PaletteCommand,
 } from '@/lib/command/commandPalette';
 import { commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
+import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { type ExperienceMode } from '@/lib/shell/experienceMode';
 import { FAVORITE_COMMANDS_STORAGE_KEY } from '@/lib/shell/favoriteCommands';
@@ -257,5 +258,39 @@ describe('CommandPalette words with a query', () => {
     expect(dialog.textContent).not.toMatch(/\bBest\b/);
     expect(dialog.textContent).not.toContain('1 disabled');
     expect(dialog.textContent).not.toContain('results - ');
+  });
+});
+
+describe('CommandPalette row meta', () => {
+  const picker: PaletteCommand = { enabled: true, group: 'Tools', id: 'tool.picker', keywords: 'eyedropper', run: vi.fn(), shortcut: 'I', title: 'Color Picker' };
+  const sampler: PaletteCommand = { enabled: true, group: 'Tools', id: 'tool.sampler', keywords: 'eyedropper', run: vi.fn(), title: 'Color Sampler' };
+
+  it('shows the alias chip on the active row only, never the word "Recent", and the shortcut as a last key chip', () => {
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([picker.id]));
+    renderPalette([picker, sampler]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'eyedropper' } });
+
+    const rows = screen.getAllByRole('option');
+    const active = rows.find((row) => row.getAttribute('data-active') === 'true')!;
+    const others = rows.filter((row) => row !== active);
+    expect(active.textContent).toContain('Alias: eyedropper');
+    expect(others.length).toBeGreaterThan(0);
+    for (const row of others) expect(row.textContent).not.toContain('Alias:');
+    for (const row of rows) expect(row.textContent).not.toContain('Recent');
+
+    const pickerRow = rows.find((row) => row.textContent?.includes('Color Picker'))!;
+    const meta = pickerRow.querySelector('.max-w-\\[400px\\]')!;
+    const last = meta.lastElementChild as HTMLElement;
+    expect(last.textContent).toBe(shortcutGlyphLabel('I'));
+    expect(last.className).toContain('rounded bg-control-fill px-1.5 py-0.5 text-[11px]');
+  });
+
+  it('gives the unavailable reason room for about 200 px and the menu location 120 px', () => {
+    const dead: PaletteCommand = { disabledReason: 'Open or create a document first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
+    renderPalette([dead]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
+    const row = screen.getByRole('option');
+    expect(within(row).getByText('Open or create a document first').className).toContain('max-w-[200px]');
+    expect(within(row).getByText('File').className).toContain('max-w-[120px]');
   });
 });

@@ -1042,19 +1042,14 @@ export function CommandPalette({
                       )}
                     >
                       <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(command.title, match.ranges)}</span>
-                      <span className="flex max-w-[300px] shrink-0 items-center gap-2">
-                        {match.recent ? (
-                          <span className="whitespace-nowrap text-[11px] leading-none text-muted">
-                            Recent
-                          </span>
-                        ) : null}
-                        {match.matchHint?.kind === 'keyword' ? (
+                      <span className="flex max-w-[400px] shrink-0 items-center gap-2">
+                        {active && match.matchHint?.kind === 'keyword' ? (
                           <span className="max-w-[126px] truncate rounded-full bg-accent-surface px-2 py-0.5 text-[11px] leading-none text-accent">
                             Alias: {match.matchHint.label}
                           </span>
                         ) : null}
                         {disabledReasonLabel ? (
-                          <span className="max-w-[156px] truncate rounded-full bg-control-fill px-2 py-0.5 text-[11px] leading-none text-secondary">
+                          <span className="max-w-[200px] truncate rounded-full bg-control-fill px-2 py-0.5 text-[11px] leading-none text-secondary">
                             {disabledReasonLabel}
                           </span>
                         ) : commandPaletteRowAppliesAtOnce(command) ? (
@@ -1066,8 +1061,8 @@ export function CommandPalette({
                             {COMMAND_PALETTE_EFFECT_COPY.applies}
                           </span>
                         ) : null}
-                        <span className={clsx('max-w-[90px] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>
-                        {command.shortcut ? <span className={clsx('numeric text-[11px] text-muted', !command.enabled && 'opacity-55')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
+                        <span className={clsx('max-w-[120px] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>
+                        {command.shortcut ? <span className={clsx('numeric shrink-0 whitespace-nowrap rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted', !command.enabled && 'opacity-55')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
                       </span>
                     </div>
                   </li>
