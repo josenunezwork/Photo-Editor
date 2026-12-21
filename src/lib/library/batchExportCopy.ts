@@ -79,5 +79,8 @@ export function batchExportFirstFailureDetail(
   // The reason continues the sentence after the colon, so its capital drops unless it starts a name ("PNG", "ZIP").
   const tail = /^[A-Z](?:[a-z]|\s)/u.test(detail) ? detail.charAt(0).toLowerCase() + detail.slice(1) : detail;
   // A reason that already says the photo is unchanged (storage full) is not told so twice.
-  return `“${titleText}” was not exported: ${tail}${/\bunchanged\b/.test(detail) ? '' : ' Your photos are unchanged.'}`;
+  // An unconfirmed request may have saved the file, so its lead must not say it did not.
+  const unconfirmed = detail === BATCH_EXPORT_FAILURE_COPY.unconfirmed || detail === BATCH_EXPORT_FAILURE_COPY.unconfirmedFolder;
+  const lead = unconfirmed ? 'may not have been exported' : 'was not exported';
+  return `“${titleText}” ${lead}: ${tail}${/\bunchanged\b/.test(detail) ? '' : ' Your photos are unchanged.'}`;
 }

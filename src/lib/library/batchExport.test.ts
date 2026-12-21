@@ -464,11 +464,11 @@ it('keeps authored refusals in batchExportFirstFailureDetail and uses destinatio
   expect(batchExportFirstFailureDetail('a.jpg', authored.message, false, 'folder', true))
     .toBe('“a.jpg” was not exported: a folder named “a.jpg” is already there, so the photo was not saved. Your photos are unchanged.');
   expect(batchExportFirstFailureDetail('a.jpg', 'Error: internal stack', false, 'folder', false))
-    .toBe('“a.jpg” was not exported: the export request could not be confirmed. Check the chosen folder before trying again. Your photos are unchanged.');
+    .toBe('“a.jpg” may not have been exported: the export request could not be confirmed. Check the chosen folder before trying again. Your photos are unchanged.');
   expect(batchExportFirstFailureDetail('a.jpg', 'Error: internal stack', false, 'zip', false))
     .toBe('“a.jpg” was not exported: the ZIP was not saved. Try again. Your photos are unchanged.');
   expect(batchExportFirstFailureDetail('a.jpg', 'Error: internal stack', false, undefined, false))
-    .toBe(`“a.jpg” was not exported: t${BATCH_EXPORT_FAILURE_COPY.unconfirmed.slice(1)} Your photos are unchanged.`);
+    .toBe(`“a.jpg” may not have been exported: t${BATCH_EXPORT_FAILURE_COPY.unconfirmed.slice(1)} Your photos are unchanged.`);
 });
 
 it('says an unreadable photo was not exported and that the photos are unchanged, in one word for the failure', () => {
