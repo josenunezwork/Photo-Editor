@@ -105,7 +105,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, recentAccessFallbackMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -3779,7 +3779,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           return createOpenFileResult(opened === true);
         }
         if (options.onOpenFailure) options.onOpenFailure(new UnsupportedOpenFile(file.name));
-        else showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+        else showToast(unsupportedOpenFileMessage(file), 'error');
         return createOpenFileResult(false);
       } catch (error) {
         if (options.onOpenFailure) options.onOpenFailure(error);
