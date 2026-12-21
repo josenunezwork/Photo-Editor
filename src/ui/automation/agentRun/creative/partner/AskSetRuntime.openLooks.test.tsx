@@ -38,7 +38,7 @@ it('opens the saved look\'s project Looks dialog from the review surface', async
   expect(open).toBeTypeOf('function');
   expect(takeProjectMethodsRequest('proj-saved')).toBeNull();
   act(() => { open!('proj-saved'); });
-  expect(takeProjectMethodsRequest('proj-saved')).toEqual({ projectId: 'proj-saved' });
+  expect(takeProjectMethodsRequest('proj-saved')).toEqual({ projectId: 'proj-saved', looks: true });
   expect(useLibraryStore.getState().hubProjectId).toBe('proj-saved');
   expect(useEditorStore.getState().hubOpen).toBe(true);
 });

@@ -117,9 +117,9 @@ export function AskSetRuntime(props: {
     stoppedWithEngineTileIds={group.stoppedTileIds}
     notSentTileIds={group.notSentTileIds}
     groupLocked={group.locked}
-    // The same way into the project's Looks dialog as Ask's Make These Consistent: queue the request, show the project.
+    // The project header's Looks… dialog, reached the way Ask's Make These Consistent reaches the page: queue, show the project.
     onOpenProjectLooks={projectId => {
-      requestProjectMethods(projectId);
+      requestProjectMethods(projectId, { looks: true });
       useLibraryStore.getState().selectHubProject(projectId);
       useEditorStore.getState().setHubOpen(true);
     }}
