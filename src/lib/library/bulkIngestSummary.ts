@@ -93,9 +93,10 @@ const STORAGE_STOP_PREFIX = 'Stopped. ' + STORAGE_FULL_LEAD;
  * never lists skip reasons or the already-in-project count; those live in Import Results rows.
  *
  * A stopped batch leads with {@link ingestStoppedSummary}. A drop can add its saved project name
- * when no banner shows it.
+ * when no banner shows it. Pass `reviewable` only where an Import Results report was published:
+ * without one there is no View Import Results… to point to, so a single shared reason is said instead.
  */
-export function ingestSummaryToast(summary: IngestSummary, projectName?: string): string {
+export function ingestSummaryToast(summary: IngestSummary, projectName?: string, reviewable = false): string {
   const destination = projectName === undefined ? '' : ` to “${projectName}”`;
   const already = summary.alreadyInProject ?? 0;
   // A storage stop already leads with its reason; counting it again as a skip would say it twice.
@@ -121,7 +122,10 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string)
       : `Added ${counted}${destination}.`;
   if (skipped.length === 0) return added;
   const files = `${countNoun(skipped.length, 'file')} ${skipped.length === 1 ? 'was skipped and is' : 'were skipped and are'} unchanged.`;
-  return `${added} ${files} Choose ${IMPORT_RESULTS_REVIEW_LABEL} to see why.`;
+  if (reviewable) return `${added} ${files} Choose ${IMPORT_RESULTS_REVIEW_LABEL} to see why.`;
+  const reason = skipped[0]!.reason;
+  if (!skipped.every((entry) => entry.reason === reason)) return `${added} ${files}`;
+  return `${added} ${files} Reason: ${reason}.`;
 }
 
 /** Plain, closed skip reasons shown in import toasts and Import Results rows. */

@@ -411,7 +411,9 @@ line reads **"Adding K of N…"**. A project card exposes a named progress bar a
 whole batch is reported in a single toast of at most three sentences, for example
 *"Added 3 of 40 photos. 4 files were skipped and are unchanged. Choose View Import Results… to
 see why."* The toast never lists reasons; they, and photos already in the project, are in
-Import Results. When storage runs out it reads *"Storage is full, so the import stopped after
+Import Results. Where no Import Results is kept (you had left the project, or a picked folder held
+no usable photos), the toast ends with the reason instead when every skipped file shares one, for
+example *"Reason: camera RAW — convert to JPEG, PNG or TIFF to import."* When storage runs out it reads *"Storage is full, so the import stopped after
 3 of 40 photos. The other files are unchanged. Remove saved photos or versions you no longer
 need, then add them again."* On a project card, preparation with no usable sources gives
 *"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."*
@@ -1080,7 +1082,8 @@ disabled outside the app, and survival of browser-managed IndexedDB is not guara
 portable `.gimpshoproj` export is the local answer to that.
 
 **"N files were skipped and are unchanged."** Ingest never aborts on one bad file. Choose
-**View Import Results…** to see each skipped file and its reason.
+**View Import Results…** to see each skipped file and its reason; without Import Results, a reason
+shared by every skipped file follows in the toast.
 
 **Reject Removal Needs Attention.** Some removals were not confirmed. Review the named documents
 and the current project before retrying; an interrupted update does not prove the data stayed put.
