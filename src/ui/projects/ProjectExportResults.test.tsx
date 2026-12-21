@@ -101,7 +101,7 @@ it('promotes Export Selected onto the selection bar and groups secondary actions
   expect(onRemove).toHaveBeenCalledOnce();
 });
 
-it('lays the selection bar out as one floating tool: close, count, hairline, Review, Ask, Export…, More', async () => {
+it('lays the selection bar out as one floating tool: close, count button, hairline, Ask, Export…, More', async () => {
   const user = userEvent.setup();
   const onSelectShown = vi.fn();
   const onMakeConsistent = vi.fn();
@@ -123,10 +123,10 @@ it('lays the selection bar out as one floating tool: close, count, hairline, Rev
   // One row, in reading order, with no nested groups.
   const order = [...bar.children].map(child => child.getAttribute('aria-label') ?? child.getAttribute('data-project-selection-hairline') ?? child.textContent);
   expect(order).toEqual([
-    SELECTION_COPY.clearSelection, SELECTION_COPY.selected(2, 1), 'true', PROJECT_SELECTION_INSPECTOR_COPY.title,
+    SELECTION_COPY.clearSelection, PROJECT_SELECTION_INSPECTOR_COPY.title, 'true',
     SELECTION_COPY.ask, SELECTION_COPY.export, SELECTION_COPY.moreLabel,
   ]);
-  expect(screen.getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.title }).textContent).toBe(SELECTION_COPY.review);
+  expect(screen.getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.title }).textContent).toBe(SELECTION_COPY.selected(2, 1));
   // Ask is the only coral control; nothing else on the bar sits on the dark field inset.
   expect(bar.querySelectorAll('.bg-ask-muted')).toHaveLength(1);
   expect(bar.querySelectorAll('.bg-input, .border-control')).toHaveLength(0);

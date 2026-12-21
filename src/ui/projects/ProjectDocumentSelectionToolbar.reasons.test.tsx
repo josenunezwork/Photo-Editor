@@ -71,11 +71,14 @@ describe('selection bar refusal reasons', () => {
     await screen.findByRole('menu');
     expect(document.querySelector('[data-project-selection-menu-reason="true"]')).toBeNull();
   });
-  it('names the list button Selected Photos, visibly and to assistive tech', () => {
+  it('makes the count the list button: it reads the count, and is named Selected Photos to assistive tech', () => {
     const { container } = view(5);
     const button = control(container, 'review');
-    expect(button.textContent).toBe('Selected Photos');
+    expect(button.textContent).toBe(COPY.selected(5, 0));
     expect(button.getAttribute('aria-label')).toBe('Selected Photos');
+    expect(button.querySelector('svg')).not.toBeNull();
+    expect(container.querySelectorAll('[data-project-selection-count="true"]')).toHaveLength(1);
+    expect(button.contains(container.querySelector('[data-project-selection-count="true"]'))).toBe(true);
   });
   it('says at the top of More that its actions reach the hidden selected photos too, and only when some are hidden', async () => {
     const user = userEvent.setup();

@@ -1,5 +1,5 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, ChevronRight, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, X } from 'lucide-react';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { useId, useMemo, useRef, useState, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -118,18 +118,20 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
     <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating px-1.5 py-1 shadow-[0_8px_24px_var(--shadow-floating)]" data-project-selection-bar="true">
       {active && awaitingSelection ? <span className="px-2 text-[12px] text-secondary" data-project-selection-hint="true">{COPY.clickToSelect}</span> : null}
-      {active && !awaitingSelection ? <>
-        {clearButton}
-        <span aria-live="polite" aria-atomic="true" className="numeric px-1 text-[12px] font-medium text-primary" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
-        {busyTitle ? <span className="px-1 text-[12px] text-secondary" data-project-selection-busy="true" role="status">{busyTitle}</span> : null}
-        <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" data-project-selection-hairline="true" />
-      </> : null}
+      {active && !awaitingSelection ? clearButton : null}
       {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} aria-label={PROJECT_SELECTION_INSPECTOR_COPY.title}
         className={SECONDARY_LIFTED + ' aria-expanded:bg-accent-surface'} data-project-selection-review="true"
         onClick={event => {
           if (inspecting && total === 0 && isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
           onInspect();
-        }} ref={inspectionTriggerRef} type="button">{COPY.review}</button> : null}
+        }} ref={inspectionTriggerRef} type="button">
+        <span aria-live="polite" aria-atomic="true" className="numeric" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
+        <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
+      </button> : null}
+      {active && !awaitingSelection ? <>
+        {busyTitle ? <span className="px-1 text-[12px] text-secondary" data-project-selection-busy="true" role="status">{busyTitle}</span> : null}
+        <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" data-project-selection-hairline="true" />
+      </> : null}
       {active ? <>
         {onAskSet && !awaitingSelection ? <button className={ASK} data-project-selection-ask="true" {...refusedProps(selectionRefusal)}
           onClick={() => { if (!busy && selectionRefusal === null) onAskSet(); }} type="button">{COPY.ask}</button> : null}
