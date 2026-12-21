@@ -766,7 +766,8 @@ export class LayerStyleRenderer {
       this.staleBoundsSlots.add(slotKey);
       return cached.box.texture;
     }
-    this.staleBoundsSlots.delete(slotKey);
+    // An exact (offscreen) measure does not fix what the screen shows, so the slot still owes a settle frame.
+    if (!exactSpatialOps) this.staleBoundsSlots.delete(slotKey);
     if (!cached) {
       cached = { layerId, fullKey: '', box: this.createBoundsTarget(1, 1) };
       this.gradientBoundsCache.set(slotKey, cached);
