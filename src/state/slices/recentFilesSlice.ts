@@ -1,4 +1,4 @@
-import { clearRecentFiles as clearStoredRecentFiles, forgetRecentFile, loadRecentFiles, rememberRecentFile, storeRecentFiles, type RecentFileEntry, type RecentFileKind } from '@/lib/recent/recent';
+import { clearRecentFiles as clearStoredRecentFiles, forgetRecentFile, loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent/recent';
 import { clearRecentAssets, deleteRecentAsset } from '@/lib/library/libraryDb';
 
 type SetState = (partial: Partial<RecentFilesSliceState>) => void;
@@ -17,12 +17,10 @@ export interface RecentFilesSlice {
 
 export interface RecentFilesSlicePorts {
   set: SetState;
-  /** The session list, which can hold entries the browser refused to store. */
-  get?: () => RecentFilesSliceState;
 }
 
 export function createRecentFilesSlice(ports: RecentFilesSlicePorts): RecentFilesSlice {
-  const { set, get } = ports;
+  const { set } = ports;
 
   return {
     recentFiles: loadRecentFiles(),
@@ -53,18 +51,9 @@ export function createRecentFilesSlice(ports: RecentFilesSlicePorts): RecentFile
       return true;
     },
     removeRecentFile: async (entry) => {
-      // The shortened list is stored first: if the browser refuses it the row
-      // would return on reload, so nothing is deleted. Then the saved file
-      // access goes; if that fails the stored list is put back, so a row is
-      // never hidden while its re-grantable handle stays behind.
-      const stored = loadRecentFiles();
-      const next = forgetRecentFile(entry.id, get?.().recentFiles ?? stored);
-      if (!next) {
-        return false;
-      }
-
+      // The saved file access goes first, as in clearRecentFiles: a row the
+      // user removed must not keep a re-grantable handle behind it.
       if (!(await deleteRecentAsset(entry.id))) {
-        storeRecentFiles(stored);
         return false;
       }
 
@@ -72,7 +61,7 @@ export function createRecentFilesSlice(ports: RecentFilesSlicePorts): RecentFile
       const recentAssets = { ...useLibraryStore.getState().recentAssets };
       delete recentAssets[entry.id];
       useLibraryStore.setState({ recentAssets });
-      set({ recentFiles: next });
+      set({ recentFiles: forgetRecentFile(entry.id) });
       return true;
     },
   };

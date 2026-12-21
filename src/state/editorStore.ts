@@ -8063,7 +8063,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get,
       assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed,
       colorSamplerContext,
-    }), createRecentFilesSlice({ set, get }), createGuideSlice({
+    }), createRecentFilesSlice({ set }), createGuideSlice({
       get,
       commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
     }), createAnnotationSlice({

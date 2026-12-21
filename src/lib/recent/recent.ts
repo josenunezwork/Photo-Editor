@@ -108,24 +108,15 @@ export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestam
   return next;
 }
 
-/** Stores a whole MRU list; false when the browser refused the write. */
-export function storeRecentFiles(entries: readonly RecentFileEntry[]): boolean {
+/** Removes one entry from the persisted MRU and returns the list that is left. */
+export function forgetRecentFile(id: string): RecentFileEntry[] {
+  const next = loadRecentFiles().filter((entry) => entry.id !== id);
   try {
-    window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(entries));
-    return true;
+    window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
   } catch {
-    return false;
+    // The session list still drops it, as rememberRecentFile does on a refused write.
   }
-}
-
-/**
- * Removes one entry and stores the list that is left, or returns null when the
- * browser refused the write (the entry would come back on reload). `current`
- * is the session list, which can hold entries the browser refused to store.
- */
-export function forgetRecentFile(id: string, current: readonly RecentFileEntry[] = loadRecentFiles()): RecentFileEntry[] | null {
-  const next = current.filter((entry) => entry.id !== id);
-  return storeRecentFiles(next) ? next : null;
+  return next;
 }
 
 /** Returns whether the persisted MRU is known to have been erased. */
