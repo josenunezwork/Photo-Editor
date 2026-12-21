@@ -28,6 +28,10 @@ function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOpti
 }
 
 describe('compact photo filters', () => {
+  it('explains Remove All Project Rejects in one sentence that names no other button', () => {
+    expect(COPY.removeRejectsHelp).toBe('Removes every reject in this project, including ones the filters hide.');
+  });
+
   it('names the project contents and shows a count only when results are missing', () => {
     const { container, rerender } = render(<Filters />);
     const search = screen.getByRole('textbox', { name: COPY.titleLabel });
