@@ -307,9 +307,25 @@ export function proPanelDockColorHeight(height: number): number {
   return Math.round(Math.min(264, Math.max(232, 232 + (height - 612) * 32 / 180)));
 }
 
-// History follows its current step to the bottom edge, past 16 px of its own padding.
-export function proPanelDockHistoryHeight(row: number): number {
-  return PRO_PANEL_DOCK_PANEL_HEADER_PX + PRO_PANEL_DOCK_STACK_MIN_ROWS * row + 16;
+// The History counters line ("2 undo · 0 redo", Memory) on one line at the dock's width.
+export const PRO_PANEL_DOCK_HISTORY_FOOTER_PX = 15;
+
+// History follows its newest step down to its counters line, so its body is the rows, the list's
+// 4 px padding, the 8 px gap, the counters line and 8 px below it: the view starts on a row's top
+// edge. Rows and the line round up to whole pixels so the top row is never a hair short.
+export function proPanelDockHistoryHeight(row: number, footer = PRO_PANEL_DOCK_HISTORY_FOOTER_PX): number {
+  return PRO_PANEL_DOCK_PANEL_HEADER_PX + PRO_PANEL_DOCK_STACK_MIN_ROWS * Math.ceil(row) + 4 + 8 + Math.ceil(footer) + 8;
+}
+
+/**
+ * The stack's floor under a placed divider: Layers keeps 216 px, an open Color 84 px, a closed panel
+ * its header, and an open History its reserve beside an open Layers (`historyReserve`), else 84 px.
+ */
+export function proPanelDockUserStackMinimum(open: { layers: boolean; history: boolean; color: boolean; historyReserve: number | null }): number {
+  const header = PRO_PANEL_DOCK_PANEL_HEADER_PX;
+  return (open.layers ? 216 : header)
+    + (open.history ? open.historyReserve ?? 84 : header)
+    + (open.color ? 84 : header);
 }
 
 export interface ProPanelDockStackInput {
@@ -330,6 +346,8 @@ export interface ProPanelDockStackInput {
   userSplit: boolean;
   /** History is open below Layers, with rows this tall; `chrome` counted only its header. */
   historyRow?: number;
+  /** History's counters line height; defaults to one line. */
+  historyFooter?: number;
 }
 
 /**
@@ -340,7 +358,7 @@ export function proPanelDockStackHeight(input: ProPanelDockStackInput): number |
   if (input.userSplit) return null;
   const { height, handle, row, layerCount, floor } = input;
   const chrome = input.chrome + (input.colorOpen ? proPanelDockColorHeight(height) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0)
-    + (input.historyRow ? proPanelDockHistoryHeight(input.historyRow) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0);
+    + (input.historyRow ? proPanelDockHistoryHeight(input.historyRow, input.historyFooter) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0);
   // Whole pixels, rounded up: the Layers viewport reports an integer height, so a fractional
   // stack under fractional chrome would come up a hair short of its last row.
   const rowsFirst = Math.ceil(defaultProPanelDockStackHeight(height, handle, chrome, row, layerCount));

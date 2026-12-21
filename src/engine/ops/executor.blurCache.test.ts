@@ -204,6 +204,25 @@ describe('OpExecutor intermediate Gaussian blur cache', () => {
     expect(h.applyGaussianBlur).toHaveBeenCalledTimes(2);
   });
 
+  it('reuses the High Pass blur while Strength (effect opacity) is dragged and recomputes on a radius change', () => {
+    const h = createHarness();
+    const sourceTex = h.source as unknown as Parameters<OpExecutor['applyLayerEffects']>[1];
+    const highPass = (radius: number, opacity: number): AdjustmentNode => ({
+      id: 'hp1', type: 'high-pass', enabled: true, opacity, params: { radius },
+    });
+
+    h.executor.applyLayerEffects('layer-1', sourceTex, [highPass(10, 1)], 1);
+    expect(h.applyGaussianBlur).toHaveBeenCalledTimes(1);
+
+    h.executor.applyLayerEffects('layer-1', sourceTex, [highPass(10, 0.4)], 1);
+    h.executor.applyLayerEffects('layer-1', sourceTex, [highPass(10, 0.7)], 1);
+    expect(h.applyGaussianBlur).toHaveBeenCalledTimes(1);
+
+    h.executor.applyLayerEffects('layer-1', sourceTex, [highPass(14, 0.7)], 1);
+    expect(h.applyGaussianBlur).toHaveBeenCalledTimes(2);
+    expect(h.applyGaussianBlur).toHaveBeenLastCalledWith(h.source, 1200, 800, 14, 14);
+  });
+
   it('invalidates on upstream node edits, markLayerStale, invalidateLayer, and invalidateAll, and ignores direct applyEffects', () => {
     const h = createHarness();
     const sourceTex = h.source as unknown as Parameters<OpExecutor['applyLayerEffects']>[1];

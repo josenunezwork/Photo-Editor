@@ -28,6 +28,7 @@ import {
   proPanelDockStackHeight,
   proPanelDockColorHeight,
   proPanelDockHistoryHeight,
+  proPanelDockUserStackMinimum,
   wholeLayerListHeight,
   hasSavedProPanelDockSplit,
   clampProPanelDockSplitPercent,
@@ -246,23 +247,32 @@ describe('adaptive panel dock geometry', () => {
     });
 
     // Measured at 1280x720 (612 px dock) and 1440x900 (792 px): 235 px of stack chrome with the
-    // History and Color headers, 40 px layer and History rows. 337 px is the divider's top
-    // extreme with Layers and History open and Color closed (216 + 84 + 37).
+    // History and Color headers, 40 px layer and History rows, and a 15 px History counters line.
     describe('with History open below Layers', () => {
-      const open = { handle: 24, chrome: 235, row: 40, floor: 0, adjustmentSelected: false, userSplit: false, historyRow: 40 };
-      it('reserves History three whole rows below its header', () => {
-        expect(proPanelDockHistoryHeight(40) - 37).toBeGreaterThanOrEqual(3 * 40);
+      const open = { handle: 24, chrome: 235, row: 40, floor: 0, adjustmentSelected: false, userSplit: false, historyRow: 40, historyFooter: 15 };
+      const history = proPanelDockHistoryHeight(40, 15);
+      it('reserves History three whole rows and its counters line below its header', () => {
+        // Three rows, the list's 4 px padding, 8 px gap, the counters line, 8 px below it. Nothing
+        // above the rows: in a long timeline that space would show a sliver of the row before.
+        expect(history - 37).toBe(3 * 40 + 4 + 8 + 15 + 8);
+        // Fractional rows and a wrapped counters line round up, so no row comes up a hair short.
+        expect(proPanelDockHistoryHeight(40.4, 30.2) - 37).toBe(3 * 41 + 4 + 8 + 31 + 8);
       });
       it.each([[612, 2], [612, 8], [792, 2], [792, 8]])('a %i px dock with %i layers keeps three rows each and the Inspector header', (height, layerCount) => {
         const stack = proPanelDockStackHeight({ ...open, height, layerCount })!;
-        const layerList = stack - open.chrome - (proPanelDockHistoryHeight(40) - 37);
+        const layerList = stack - open.chrome - (history - 37);
         expect(Math.floor(layerList / 40)).toBeGreaterThanOrEqual(Math.min(3, layerCount));
         expect(height - 24 - stack).toBeGreaterThanOrEqual(37);
+      });
+      it('keeps History its whole reserve at the divider\'s top extreme', () => {
+        expect(proPanelDockUserStackMinimum({ layers: true, history: true, color: false, historyReserve: history })).toBe(216 + history + 37);
+        expect(proPanelDockUserStackMinimum({ layers: true, history: false, color: true, historyReserve: null })).toBe(216 + 37 + 84);
+        expect(proPanelDockUserStackMinimum({ layers: false, history: true, color: false, historyReserve: null })).toBe(37 + 84 + 37);
       });
       it.each([612, 792])('leaves the divider a real range both ways from the default in a %i px dock', height => {
         const stack = proPanelDockStackHeight({ ...open, height, layerCount: 2 })!;
         const percent = clampProPanelDockSplitPercent(stack / (height - 24) * 100);
-        expect(stack).toBeGreaterThan(337 + 40);
+        expect(stack).toBeGreaterThan(proPanelDockUserStackMinimum({ layers: true, history: true, color: false, historyReserve: history }));
         expect(percent).toBeLessThan(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT);
       });
     });
