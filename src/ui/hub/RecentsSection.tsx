@@ -87,7 +87,7 @@ function ProjectExportList({ receipts, projects }: { receipts: readonly ProjectE
   const visibleReceipts = expanded || !hasOverflow ? receipts : receipts.slice(0, INITIAL_EXPORT_RECEIPT_LIMIT);
 
   return (
-    <section aria-labelledby="recents-project-exports" className="mb-4">
+    <section aria-labelledby="recents-project-exports" className="mt-8">
       <div className="text-[11px] font-medium uppercase tracking-normal text-muted" id="recents-project-exports">{EXPORT_COPY.heading}</div>
       <div className="mt-0.5 text-[11px] text-secondary">{EXPORT_COPY.description}</div>
       <ul className="mt-2 grid gap-1.5 lg:grid-cols-2">
@@ -145,8 +145,7 @@ export function RecentsSection({
   if (recentPreview.length === 0) {
     return (
       <div className={exportList ? 'min-h-0 flex-1 overflow-y-auto p-4' : 'h-full'}>
-        {exportList}
-        <div className={exportList ? 'mt-6 h-[280px]' : 'h-full'}>
+        <div className={exportList ? 'h-[280px]' : 'h-full'}>
           <HubEmptyState
             description={RECENTS_SECTION_COPY.emptyDescription}
             icon={History}
@@ -155,6 +154,7 @@ export function RecentsSection({
             wrapperProps={{ 'data-recents-empty': 'true' }}
           />
         </div>
+        {exportList}
       </div>
     );
   }
@@ -164,7 +164,6 @@ export function RecentsSection({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       {/* The hub header's Open File sits directly above, so this pane does not repeat it. */}
-      {exportList}
       <div>
         <div className="text-[11px] font-medium uppercase tracking-normal text-muted">{RECENTS_SECTION_COPY.activityHeading}</div>
         {activityDescription ? <div className="mt-0.5 text-[11px] text-secondary">{activityDescription}</div> : null}
@@ -231,6 +230,7 @@ export function RecentsSection({
           );
         })}
       </div>
+      {exportList}
     </div>
   );
 }

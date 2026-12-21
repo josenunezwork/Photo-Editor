@@ -65,14 +65,14 @@ it('opens only a live project from its receipt and does nothing else', () => {
   fetchSpy.mockRestore();
 });
 
-it('shows exports above the empty state and above existing file recents, and updates in the same tab', () => {
+it('shows exports below the empty state and below existing file recents, and updates in the same tab', () => {
   useLibraryStore.setState({ projects: [project('p-live', 'Catalogue', 1)] });
   renderRecents();
   expect(screen.queryByText(EXPORT_COPY.heading)).toBeNull();
   act(() => { recordProjectExportReceipt(receipt({ total: 300, requested: 3, unrequested: 297 })); });
   const heading = screen.getByText(EXPORT_COPY.heading);
   const empty = document.querySelector('[data-recents-empty="true"]')!;
-  expect(heading.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(heading.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   expect(screen.getByText('ZIP requested · 3 of 300 photos')).toBeTruthy();
   expect(screen.getByText('297 photos not exported')).toBeTruthy();
   expect(screen.queryByText(/requested · 300 photos|Exported/)).toBeNull();
@@ -81,7 +81,10 @@ it('shows exports above the empty state and above existing file recents, and upd
   renderRecents([{ id: 'f', name: 'Shop.jpg', kind: 'image', timestamp: 1 }]);
   const exportsHeading = screen.getByText(EXPORT_COPY.heading);
   const filesHeading = screen.getByText(RECENTS_SECTION_COPY.activityHeading);
-  expect(exportsHeading.compareDocumentPosition(filesHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(exportsHeading.compareDocumentPosition(filesHeading) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  const grid = document.querySelector('[data-recents-grid="true"]')!;
+  expect(grid.compareDocumentPosition(exportsHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(exportsHeading.closest('section')!.className).toContain('mt-8');
   expect(screen.getByRole('button', { name: 'Choose Shop.jpg again' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Pick / })).toBeNull();
 });
