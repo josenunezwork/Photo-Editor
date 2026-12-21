@@ -309,6 +309,7 @@ export function PhotoActionDialog({
   onValuesChange,
   open,
   preview,
+  title,
   values,
 }: {
   /** The filter's plain label, e.g. "Non-local means denoise". */
@@ -321,6 +322,8 @@ export function PhotoActionDialog({
   readonly open: boolean;
   /** Optional live preview slot owned by the caller so this dialog stays pure presentation. */
   readonly preview?: ReactNode;
+  /** The dialog heading only; defaults to `label`. History text and the preview keep using `label`. */
+  readonly title?: string;
   readonly values: EditorCommandParameters;
 }) {
   const formId = useId();
@@ -417,7 +420,7 @@ export function PhotoActionDialog({
       open={open}
       scrollHint
       subtitle={subtitle}
-      title={label}
+      title={title ?? label}
       tone="tool"
     >
       <form

@@ -123,6 +123,25 @@ describe('PhotoActionDialog', () => {
     expect(label.className).not.toContain('truncate');
   });
 
+  it('heads the dialog with the title prop while the History text keeps the label', () => {
+    render(
+      <TooltipProvider>
+        <PhotoActionDialog
+          label="Adaptive Equalize (CLAHE)"
+          method="dehazeImage"
+          onOpenChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onValuesChange={vi.fn()}
+          open
+          title="Local Contrast"
+          values={{ patchRadius: 7, omega: 0.8, smoothRadius: 12 }}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.getByRole('dialog', { name: 'Local Contrast' })).toBeTruthy();
+    expect(screen.getByText('Adaptive Equalize (CLAHE) (Haze removal 80%)')).toBeTruthy();
+  });
+
   it('shows the History entry with the same unit the controls use', () => {
     renderDialog('dehazeImage', { patchRadius: 7, omega: 0.8, smoothRadius: 12 });
     expect(screen.getByText('Filter (Haze removal 80%)')).toBeTruthy();

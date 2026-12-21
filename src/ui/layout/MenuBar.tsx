@@ -5022,6 +5022,7 @@ export function MenuBar() {
                 values={photoActionValues}
               />
             ) : null}
+            title={photoAction ? (plainMenuLabel(photoAction.label + '…')?.label ?? photoAction.label + '…').replace(/…$/u, '') : undefined}
             values={photoActionValues}
           />
           <NewGuideDialog
