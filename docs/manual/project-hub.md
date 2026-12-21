@@ -234,11 +234,11 @@ the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
 view, and never over the empty state. It carries the project count (*"1 project"* /
-*"N projects"*), the colour-tag filter chips, a **Sort projects** control, **New project**,
+*"N projects"*), the colour-tag filter chips, a **Sort projects** control, **New Project…**,
 and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
 Once a colour filter narrows the grid the count follows it (*"2 of 12 projects"*), and a signed-in
 account with cloud-only projects sees them named too (*"2 of 12 projects · 3 in cloud"*). A **Keep on
-This Device** button appears beside **New project** when this browser has not agreed to keep your
+This Device** button appears beside **New Project…** when this browser has not agreed to keep your
 Library storage; pressing it asks the browser, and says what the browser answered.
 
 **Sorting** offers **Updated** (the default), **Name**, **Created**, and **Stored Size**. Updated
@@ -272,8 +272,8 @@ If completion is unconfirmed, review the projects before duplicating again: a co
 exist. A missing source is reported explicitly. An unavailable copied project keeps its historical
 result visible without opening another project with a similar name.
 
-**Creating a project.** **New project** (or **Create your first project** in the empty
-state) opens the **New Project** dialog with one **Name** field, placeholder *"Untitled
+**Creating a project.** **New Project…** (on the toolbar, in the empty
+state and in the File menu) opens the **New Project** dialog with one **Name** field, placeholder *"Untitled
 project"*. **Create** submits the trimmed name once. The dialog keeps the name visible while
 creation is pending and prevents repeat submission or dismissal. When creation finishes during the
 same Hub visit, the exact returned project opens. Leaving that visit permanently retires its
