@@ -191,6 +191,8 @@ describe('PreferencesDialog groups', () => {
     const light = within(appearance).getByRole('radio', { name: 'Light' });
     const system = within(appearance).getByRole('radio', { name: 'System' });
     expect(dark.closest('.control-segmented')).toBeTruthy();
+    // Same order as View ▸ Appearance.
+    expect(within(appearance).getAllByRole('radio').slice(0, 3).map((radio) => radio.textContent)).toEqual(['System', 'Light', 'Dark']);
     expect(system.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(light);
     expect(onThemeChange).toHaveBeenCalledWith('light');
@@ -224,7 +226,8 @@ describe('PreferencesDialog dialogParts language', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Preferences' });
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    expect(screen.getByText('Workspace, appearance, and editor defaults')).toBeTruthy();
+    // The three headings below say it; a subtitle repeating them was removed.
+    expect(screen.queryByText('Workspace, appearance, and editor defaults')).toBeNull();
 
     for (const name of ['Workspace', 'Appearance', 'Editor']) {
       const heading = screen.getByText(name, { selector: 'div' });

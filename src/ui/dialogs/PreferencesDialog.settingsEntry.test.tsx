@@ -57,6 +57,9 @@ describe('Accounts opened from Settings…', () => {
     // A glyph beside the words, hidden from screen readers; the old description beside the button is gone.
     expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(screen.queryByText('API keys and AI tools this app can use.')).toBeNull();
+    // The section is named for assistive tech; no heading repeats the button's word over it.
+    expect(screen.getByRole('region', { name: ACCOUNTS_PREFERENCE_COPY.heading })).toBeTruthy();
+    expect(screen.queryByText(ACCOUNTS_PREFERENCE_COPY.heading, { selector: 'div' })).toBeNull();
     fireEvent.click(button);
     expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
     expect(onOpenChange).toHaveBeenCalledWith(false);
