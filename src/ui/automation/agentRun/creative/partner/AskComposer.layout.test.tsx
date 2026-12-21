@@ -71,7 +71,22 @@ it('shows the engine pill and collapses the area tools to icon-only while keepin
   const send = screen.getByTestId('drive-ask-send');
   expect(send.getAttribute('data-ask-send-face')).toBe('engine');
   expect(send.textContent).toBe(ASK_SEND_COPY.enginePill);
+  expect(row.className.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full', 'w-full', 'flex-nowrap']));
+  expect(row.className.split(' ')).not.toContain('flex-wrap');
   const brush = screen.getByRole('button', { name: ASK_AREA_COPY.brushToolLabel });
+  const ideas = row.querySelector<HTMLElement>('[data-ask-composer-ideas]')!;
+  const addImage = row.querySelector<HTMLElement>('[data-ask-attach-reference]')!;
+  for (const button of [ideas, addImage]) {
+    expect(button.textContent?.trim().length).toBeGreaterThan(0); // the name stays in the DOM
+    expect(button.className.split(' ')).toEqual(expect.arrayContaining([
+      'group-has-[[data-ask-send-face=engine]]/tools:w-7',
+      'group-has-[[data-ask-send-face=engine]]/tools:justify-center',
+      'group-has-[[data-ask-send-face=engine]]/tools:gap-0',
+      'group-has-[[data-ask-send-face=engine]]/tools:px-0',
+      'shrink-0',
+    ]));
+    expect(button.querySelector('span')?.className.split(' ')).toContain('group-has-[[data-ask-send-face=engine]]/tools:sr-only');
+  }
   for (const button of [brush]) {
     expect(button.className.split(' ')).toEqual(expect.arrayContaining([
       'group-has-[[data-ask-send-face=engine]]/tools:w-7',
