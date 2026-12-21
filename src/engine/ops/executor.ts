@@ -39,7 +39,7 @@ import {
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesSmoothRgbShift } from './registry';
+import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesSmoothBlurTaps, usesSmoothRgbShift } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -119,6 +119,7 @@ interface DocumentCoordFrame {
 
 /** Keep optional document-local LUT textures bounded even on long-lived tabs. */
 const MAX_3D_LUT_TEXTURES = 16;
+const RADIAL_SMOOTH_TAPS = 12;
 
 // The compositor flips layer textures on upload, so shader Y starts at the bottom.
 function bottomUpY(topDownY: number): number {
@@ -1099,7 +1100,7 @@ export class OpExecutor {
       case 'box-blur':
         return this.applyBoxBlur(source, width, height, numberParam(node, 'radiusX', 4), numberParam(node, 'radiusY', 4));
       case 'motion-blur':
-        return this.applyMotionBlur(source, width, height, numberParam(node, 'distance', 20), numberParam(node, 'angle', 0));
+        return this.applyMotionBlur(source, width, height, numberParam(node, 'distance', 20), numberParam(node, 'angle', 0), usesSmoothBlurTaps(node.type, node.params));
       case 'radial-blur':
         return this.applyRadialBlur(node, source, width, height);
       case 'vignette':
@@ -1978,7 +1979,7 @@ export class OpExecutor {
     }
   }
 
-  private applyMotionBlur(source: Texture, width: number, height: number, distance: number, angle: number): Framebuffer {
+  private applyMotionBlur(source: Texture, width: number, height: number, distance: number, angle: number, smooth = false): Framebuffer {
     const dist = Math.max(0, distance);
 
     if (dist < 0.5) {
@@ -1998,6 +1999,8 @@ export class OpExecutor {
         source.bind(0);
         program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         program.setUniform('uDelta', delta);
+        program.setUniform('uSmooth', { kind: 'int', value: smooth ? 1 : 0 });
+        program.setUniform('uTexel', [1 / width, 1 / height]);
         program.setUniform('uPhase', 0);
         program.setUniform('uTaps', { kind: 'int', value: taps });
         program.setUniform('uPremultiplyInput', { kind: 'int', value: 1 });
@@ -2021,6 +2024,8 @@ export class OpExecutor {
       source.bind(0);
       fineProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       fineProgram.setUniform('uDelta', delta);
+      fineProgram.setUniform('uSmooth', { kind: 'int', value: smooth ? 1 : 0 });
+      fineProgram.setUniform('uTexel', [1 / width, 1 / height]);
       fineProgram.setUniform('uPhase', phase);
       fineProgram.setUniform('uTaps', { kind: 'int', value: blockTaps });
       fineProgram.setUniform('uPremultiplyInput', { kind: 'int', value: 1 });
@@ -2037,6 +2042,8 @@ export class OpExecutor {
       stridedProgram.setUniform('uBlockAvg', { kind: 'sampler2D', value: 0 });
       stridedProgram.setUniform('uOriginal', { kind: 'sampler2D', value: 1 });
       stridedProgram.setUniform('uDelta', delta);
+      stridedProgram.setUniform('uSmooth', { kind: 'int', value: smooth ? 1 : 0 });
+      stridedProgram.setUniform('uTexel', [1 / width, 1 / height]);
       stridedProgram.setUniform('uBorderMargin', [2 / width, 2 / height]);
       stridedProgram.setUniform('uTaps', { kind: 'int', value: taps });
       stridedProgram.setUniform('uSubHalf', { kind: 'int', value: subHalf });
@@ -2062,18 +2069,53 @@ export class OpExecutor {
     // Map the 0..100 slider to a per-tap span: spin sweeps up to ~34° total arc,
     // zoom up to ±30% scale across the tap range.
     const scaled = (amount / 100) * 0.6;
-    return leasePass(this.pool, width, height, (target) => {
-      const program = this.program('radial-blur', radialBlurFragmentShader);
-      target.bind();
-      program.use();
-      source.bind(0);
-      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-      program.setUniform('uCenter', this.centerInPassUv(node, width, height));
-      program.setUniform('uAmount', scaled);
-      program.setUniform('uMode', { kind: 'int', value: isZoom ? 1 : 0 });
-      program.setUniform('uAspect', width / height);
-      this.quad.drawFullscreen(program);
-    });
+    const center = this.centerInPassUv(node, width, height);
+    // `smoothTaps: 1`: P passes of RADIAL_SMOOTH_TAPS taps whose spacings multiply, so the result averages
+    // RADIAL_SMOOTH_TAPS^P evenly spaced bilinear taps (about one per pixel of the corner's sweep, at most 1728).
+    // Rotations add and the zoom scales by exp(), so each pass composes exactly with the last.
+    // The sweep is longest at the corner farthest from the centre (up to the full diagonal off-centre).
+    const reach = Math.hypot(Math.max(center[0], 1 - center[0]) * width, Math.max(center[1], 1 - center[1]) * height);
+    const passes = usesSmoothBlurTaps(node.type, node.params)
+      ? Math.min(3, Math.max(1, Math.ceil(Math.log(reach * scaled) / Math.log(RADIAL_SMOOTH_TAPS))))
+      : 0;
+    const spacing = scaled / RADIAL_SMOOTH_TAPS ** passes;
+    let input = source;
+    let previous: Framebuffer | null = null;
+    try {
+      for (let pass = 0; pass < Math.max(1, passes); pass++) {
+        const output = leasePass(this.pool, width, height, (target) => {
+          const program = this.program('radial-blur', radialBlurFragmentShader);
+          target.bind();
+          program.use();
+          input.bind(0);
+          program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uCenter', center);
+          program.setUniform('uAmount', passes ? spacing * RADIAL_SMOOTH_TAPS ** pass * (RADIAL_SMOOTH_TAPS - 1) : scaled);
+          program.setUniform('uMode', { kind: 'int', value: isZoom ? 1 : 0 });
+          program.setUniform('uAspect', width / height);
+          program.setUniform('uSmooth', { kind: 'int', value: passes ? (pass ? 2 : 1) : 0 });
+          program.setUniform('uTaps', { kind: 'int', value: RADIAL_SMOOTH_TAPS });
+          program.setUniform('uLast', { kind: 'int', value: pass === passes - 1 ? 1 : 0 });
+          program.setUniform('uTexel', [1 / width, 1 / height]);
+          this.quad.drawFullscreen(program);
+        });
+        if (previous) {
+          previous.texture.setFilter(this.gl.NEAREST);
+          this.pool.release(previous);
+        }
+        previous = output;
+        if (pass + 1 < passes) output.texture.setFilter(this.gl.LINEAR);
+        input = output.texture;
+      }
+      const result = previous!;
+      previous = null;
+      return result;
+    } finally {
+      if (previous) {
+        previous.texture.setFilter(this.gl.NEAREST);
+        this.pool.release(previous);
+      }
+    }
   }
 
   private applyVignette(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
@@ -2243,7 +2285,7 @@ export class OpExecutor {
       program.setUniform('uEdge', edge);
       program.setUniform('uZoom', zoom);
       program.setUniform('uXShift', xShift);
-      program.setUniform('uYShift', yShift);
+      program.setUniform('uYShift', lensCorrectionReadsYFromTop(node.params) ? -yShift : yShift);
       program.setUniform('uBrighten', brighten);
       program.setUniform('uCaRed', caRed);
       program.setUniform('uCaBlue', caBlue);

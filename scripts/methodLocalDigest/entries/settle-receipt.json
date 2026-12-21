@@ -1,14 +1,14 @@
 {
-  "base": "5412d7c847f7ddcee849adb7352d97859c8e909d3ecd51c84281fe83a36f9241",
-  "accepted": "4c0557516be48af9e99138a477c5a585decc02762b2cfa86b141babe1d6a5d71",
+  "base": "4c0557516be48af9e99138a477c5a585decc02762b2cfa86b141babe1d6a5d71",
+  "accepted": "7f873b0b5ebad9836872a12dd018219773f21d16c6e1063bcb123694b4566bbd",
   "declarations": [
     {
-      "lane": "hx-stylizemaths",
+      "lane": "hx-blursample",
       "files": [
         "src/engine/ops/registry.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds the hidden versioned setting smoothShift on Glitch and Scanlines (registry versionedParams; only createNewAdjustmentNode adds it, createAdjustmentNode used by saved Looks does not). Only the GPU shaders read it. The CPU renderer that writes saved-Look output (applyAdjustmentNodeToRaster in layerProgramAdjustments.ts) has no Glitch or Scanlines branch and returns the source unchanged with or without the setting, and hiddenOpSettings.routes.test.ts replays every route with identical pixels."
+      "reason": "Adds hidden versioned settings: yShiftFromTop on Lens Correction and smoothTaps on Motion Blur (and Radial Blur if built). Only nodes made now (createNewAdjustmentNode) carry them; stored Looks rebuilt with createAdjustmentNode keep the older rules byte for byte (executor.centerCoordinates.test.ts; bilinearAlpha.parity.browser.test.ts renders flag-less nodes against the pre-fix shader text), and the CPU renderer draws none of these ops."
     }
   ],
   "legacyIdentity": []
