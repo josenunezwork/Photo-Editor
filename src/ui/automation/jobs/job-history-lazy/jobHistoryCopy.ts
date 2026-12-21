@@ -58,7 +58,7 @@ export function jobHistoryTime(time: number): string {
 }
 
 export function jobHistoryCapture(kind: 'job' | 'events', time: number): string {
-  return `${kind === 'job' ? 'Job' : 'Events'} captured ${jobHistoryTime(time)}.`;
+  return `${kind === 'job' ? 'Run' : 'Events'} captured ${jobHistoryTime(time)}.`;
 }
 export function jobHistoryAttempt(number: number): string { return `Attempt ${number.toLocaleString()}`; }
 export function jobHistoryPhase(ordinal: number, label: string): string { return `Step ${(ordinal + 1).toLocaleString()} · ${label}`; }

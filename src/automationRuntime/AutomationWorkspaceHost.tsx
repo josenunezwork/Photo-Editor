@@ -90,28 +90,28 @@ export function automationJobsLauncherSummary(
 
   switch (health.primaryIssue) {
     case 'fatal-load':
-      return { activeCount, attentionCount, badge: 'fatal-load', ariaLabel: 'Open automation jobs, local history unavailable' };
+      return { activeCount, attentionCount, badge: 'fatal-load', ariaLabel: 'Open activity, local history unavailable' };
     case 'mutation-unconfirmed':
-      return { activeCount, attentionCount, badge: 'mutation-unconfirmed', ariaLabel: 'Open automation jobs, last change not confirmed' };
+      return { activeCount, attentionCount, badge: 'mutation-unconfirmed', ariaLabel: 'Open activity, last change not confirmed' };
     case 'runner-unavailable':
-      return { activeCount, attentionCount, badge: 'runner-unavailable', ariaLabel: 'Open automation jobs, runner unavailable' };
+      return { activeCount, attentionCount, badge: 'runner-unavailable', ariaLabel: 'Open activity, runner unavailable' };
     case 'runner-stopped':
-      return { activeCount, attentionCount, badge: 'runner-stopped', ariaLabel: 'Open automation jobs, runner needs attention' };
+      return { activeCount, attentionCount, badge: 'runner-stopped', ariaLabel: 'Open activity, runner needs attention' };
     case 'snapshot-stale':
-      return { activeCount, attentionCount, badge: 'snapshot-stale', ariaLabel: 'Open automation jobs, local snapshot may be out of date' };
+      return { activeCount, attentionCount, badge: 'snapshot-stale', ariaLabel: 'Open activity, local snapshot may be out of date' };
   }
   if (attentionCount > 0) {
     return {
       activeCount,
       attentionCount,
       badge: 'attention',
-      ariaLabel: `Open automation jobs, ${attentionCount} ${attentionCount === 1 ? 'needs' : 'need'} attention`,
+      ariaLabel: `Open activity, ${attentionCount} ${attentionCount === 1 ? 'needs' : 'need'} attention`,
     };
   }
   if (activeCount > 0) {
-    return { activeCount, attentionCount, badge: 'active', ariaLabel: `Open automation jobs, ${activeCount} active` };
+    return { activeCount, attentionCount, badge: 'active', ariaLabel: `Open activity, ${activeCount} active` };
   }
-  return { activeCount, attentionCount, badge: null, ariaLabel: 'Open automation jobs' };
+  return { activeCount, attentionCount, badge: null, ariaLabel: 'Open activity' };
 }
 
 /** Resolve project photo IDs for either all attachments or an explicit matching ordinal subset. */
@@ -145,7 +145,7 @@ const ProjectAutomationWorkspace = retryableSurface(async () => ({
 }), 'Run Recipe', 'dialog');
 const AutomationJobsDialog = retryableSurface(async () => ({
   default: (await import('@/ui/automation/jobs/AutomationJobsDialog')).AutomationJobsDialog,
-}), 'Jobs', 'dialog');
+}), 'Activity', 'dialog');
 
 type ProjectOptionsReturn = { readonly projectId: string; readonly jobId?: string };
 
@@ -466,7 +466,7 @@ export function AutomationWorkspaceHost() {
           ) : <>
             <BriefcaseBusiness aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
             {/* In the editor a quiet launcher is its icon alone; the name stays for assistive technology and returns with a badge. */}
-            <span className={launcherSummary.badge ? undefined : 'sr-only'}>Jobs</span>
+            <span className={launcherSummary.badge ? undefined : 'sr-only'}>Activity</span>
             {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}
             {launcherSummary.badge === 'mutation-unconfirmed' || launcherSummary.badge === 'runner-unavailable' || launcherSummary.badge === 'runner-stopped' || launcherSummary.badge === 'snapshot-stale' ? <span aria-hidden="true" className="rounded-full border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}
             {launcherSummary.badge === 'attention' ? <span aria-hidden="true" className="rounded-full border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.attentionCount}</span> : null}
@@ -477,7 +477,7 @@ export function AutomationWorkspaceHost() {
         // A bare span is role=generic, where ARIA 1.2 prohibits naming, so this seat
         // announced nothing while it loaded. Its one child is an aria-hidden spinner,
         // so role=img is what the element is — and that role permits the name.
-        <span aria-label="Loading automation jobs" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /></span>
+        <span aria-label="Loading activity" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /></span>
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>

@@ -113,7 +113,7 @@ export function nextAutomationJobRunnerState(
 
 export function automationJobRunnerMessage(runner: AutomationJobRunnerState): string | null {
   if (runner.capability.available) return runner.latestPumpFailure;
-  if (runner.capability.reason === 'web-locks-rejected') return 'Runner unavailable: this browser rejected the Web Locks request. Keep Jobs open and reload in a secure browser context before resuming queued work.';
+  if (runner.capability.reason === 'web-locks-rejected') return 'Runner unavailable: this browser rejected the Web Locks request. Keep Activity open and reload in a secure browser context before resuming queued work.';
   if (runner.capability.reason === 'insecure-context') return 'Runner unavailable: open GIMPshop Web over HTTPS so this browser can coordinate the local runner.';
   return 'Runner unavailable: this browser does not provide Web Locks. Open GIMPshop Web in a secure, supported browser before resuming queued work.';
 }
@@ -262,7 +262,7 @@ export async function submitReviewedProjectBatch(
   const result = await deps.submit(durableSubmission);
   assertSealedAuthority();
   if (result.status === 'conflict') {
-    throw new Error('This automation request conflicts with an existing job. Review the project and try again.');
+    throw new Error('This automation request conflicts with an existing run. Review the project and try again.');
   }
   return {
     jobId: result.job.id,

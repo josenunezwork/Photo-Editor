@@ -16,12 +16,12 @@ export const TARGET_RESULTS_REVIEW_COPY = Object.freeze({
   investigationFailed: 'Find and Filter could not load. Basic review and this snapshot’s CSV remain available. Try Find and Filter again when online.',
   refreshPositionChanged: 'The previous first visible target no longer matches. Showing the next matching page, or the last matching page if none follows.',
   refreshNoMatches: 'The previous first visible target no longer matches. This refreshed capture has no matching targets.',
-  stale: 'This job changed after these results were captured. Refresh to read its current durable evidence.',
+  stale: 'This run changed after these results were captured. Refresh to read its current durable evidence.',
   all: 'All',
   needsReview: 'Needs Review',
   filterLabel: 'Target results filter',
   filterHelp: 'Needs Review shows skipped or uncertain targets and missing, corrupt, or mismatched ledger evidence.',
-  empty: 'This captured job has no targets.',
+  empty: 'This captured run has no targets.',
   noReview: 'No captured targets need review in this snapshot.',
   downloadCaptured: 'Download This Snapshot CSV',
   close: 'Close',
@@ -82,5 +82,5 @@ export function automationJobTargetResultsPageSummary(page: number, pageCount: n
 }
 
 export function automationJobTargetResultsCapturedAt(updatedAt: number): string {
-  return `Captured job update: ${new Date(updatedAt).toLocaleString()}`;
+  return `Captured run update: ${new Date(updatedAt).toLocaleString()}`;
 }
