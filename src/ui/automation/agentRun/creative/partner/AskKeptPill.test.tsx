@@ -11,6 +11,12 @@ const pill = () => document.querySelector<HTMLElement>('[data-ask-kept-pill]');
 const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
 describe('AskKeptPill', () => {
+  it('is 36 px tall and shadowed like the bar row beside it, so Keep does not shrink the bar', () => {
+    render(<AskKeptPill kind="kept" onUndo={vi.fn()} />);
+    expect(pill()?.className).toContain('h-9');
+    expect(pill()?.className).not.toContain('h-8');
+  });
+
   it('kept: says Kept once, in the bar’s seat, and Undo calls onUndo once', () => {
     const onUndo = vi.fn();
     render(<AskKeptPill kind="kept" onUndo={onUndo} />);

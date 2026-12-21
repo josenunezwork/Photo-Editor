@@ -7,7 +7,7 @@ const DRAFT_BAR = '[data-ask-draft-bar]';
 /** Ask beside the canvas. While it shows, the draft bar's room stays reserved so the photo holds still between drafts. */
 const ASK_PANEL = '[data-creative-partner-host="true"]';
 /** The one-row draft bar's height, reserved before the first draft has shown its own. */
-const DRAFT_BAR_ROW_HEIGHT = 42;
+const DRAFT_BAR_ROW_HEIGHT = 36;
 const RULER = '[data-canvas-horizontal-ruler]';
 const INSTANT_EFFECT_PILL = '[data-instant-effect-pill]';
 const BOTTOM_SEATS = `[data-contextual-action-seat], [data-canvas-bottom-controls], ${INSTANT_EFFECT_PILL}`;
