@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { histogramFromPixels } from './histogram';
+import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import type { Selection } from '@/model/Selection';
+
+import { histogramFromPixels, selectionSampleWeights } from './histogram';
 
 describe('histogramFromPixels', () => {
   it('yields zero sampleCount for an all-transparent buffer', () => {
@@ -67,5 +70,68 @@ describe('histogramFromPixels', () => {
     expect(histogram.blue[bins - 1]).toBe(1);
     expect(histogram.luminance[bins - 1]).toBe(1);
     expect(histogram.sampleCount).toBe(1);
+  });
+});
+
+function topHalfSelection(width: number, height: number, coverage = 1): Selection {
+  const data = new Float32Array(width * height);
+  data.fill(coverage, 0, width * (height / 2));
+  return { id: 'sel', width, height, data, bounds: null, feather: 0 };
+}
+
+function grid(width: number, height: number, offset = { x: 0, y: 0 }) {
+  return prepareSourceToDocumentPoint({
+    offset,
+    size: { w: width, h: height },
+    sourceSize: { w: width, h: height },
+    rotation: 0,
+  });
+}
+
+describe('selection-weighted histograms', () => {
+  // 2x2 sample: top row white, bottom row black, all opaque (top-left row order).
+  const topWhite = new Uint8Array([
+    255, 255, 255, 255, 255, 255, 255, 255,
+    0, 0, 0, 255, 0, 0, 0, 255,
+  ]);
+
+  it('counts only selected pixels, weighted by coverage', () => {
+    const weights = selectionSampleWeights(topHalfSelection(2, 2, 0.5), 2, 2, grid(2, 2));
+    const histogram = histogramFromPixels(topWhite, 256, weights);
+
+    expect(histogram.luminance[255]).toBe(2 * 128);
+    expect(histogram.luminance[0]).toBe(0);
+    expect(histogram.sampleCount).toBe(2 * 128);
+  });
+
+  it('reads bottom-up readback rows from the right selection rows', () => {
+    const bottomUpTopWhite = new Uint8Array([...topWhite.subarray(8), ...topWhite.subarray(0, 8)]);
+    const weights = selectionSampleWeights(topHalfSelection(2, 2), 2, 2, grid(2, 2), true);
+    const histogram = histogramFromPixels(bottomUpTopWhite, 256, weights);
+
+    expect(histogram.luminance[255]).toBe(2 * 255);
+    expect(histogram.luminance[0]).toBe(0);
+  });
+
+  it('follows the layer offset into document space', () => {
+    // Layer moved down by 2 rows: its pixels sit below a 2x4 top-half selection.
+    const weights = selectionSampleWeights(topHalfSelection(2, 4), 2, 2, grid(2, 2, { x: 0, y: 2 }));
+
+    expect(histogramFromPixels(topWhite, 256, weights).sampleCount).toBe(0);
+  });
+
+  it('keeps transparent selected pixels out and reports zero when nothing opaque is selected', () => {
+    const transparentTop = new Uint8Array(topWhite);
+    transparentTop[3] = 0;
+    transparentTop[7] = 0;
+    const weights = selectionSampleWeights(topHalfSelection(2, 2), 2, 2, grid(2, 2));
+    const histogram = histogramFromPixels(transparentTop, 256, weights);
+
+    expect(histogram.sampleCount).toBe(0);
+    expect(histogram.max).toBe(0);
+  });
+
+  it('is unchanged without weights', () => {
+    expect(histogramFromPixels(topWhite, 256, null).sampleCount).toBe(4);
   });
 });
