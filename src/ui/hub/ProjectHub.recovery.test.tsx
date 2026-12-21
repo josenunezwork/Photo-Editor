@@ -346,7 +346,7 @@ describe('the startup recovery notice on the Hub', () => {
 
     // A document name containing ". " inside curly quotes must stay intact in the primary sentence.
     const quotedFirst = RECOVERY_STARTUP_NOTICE_COPY.single('Dr. Smith', '5 min ago');
-    const quotedSecond = 'It has edits newer than the saved photo.';
+    const quotedSecond = 'Newer than the saved photo.';
     rendered.rerender(hub(notice({ message: `${quotedFirst} ${quotedSecond}` })));
     const quotedSpans = Array.from(status.querySelectorAll('span'));
     expect(quotedSpans).toHaveLength(2);
