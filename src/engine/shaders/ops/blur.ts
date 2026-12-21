@@ -1,5 +1,8 @@
 import { colorManagementGLSL, premultipliedMixGLSL } from '@/engine/shaders/common';
+import { bilinearGLSL } from './shared';
 
+// Unsharp Mask and per-channel Sharpen: never darker than zero (or than an already-negative input) and alpha-0
+// pixels keep their hidden RGB; every other pixel is the older arithmetic unchanged (unsharpAlpha.browser.test.ts).
 export const unsharpFragmentShader = [
   '#version 300 es',
   'precision highp float;',
@@ -12,10 +15,11 @@ export const unsharpFragmentShader = [
   'out vec4 outColor;',
   'void main() {',
   '  vec4 base = texture(uBase, vUv);',
+  '  if (base.a <= 0.0) { outColor = base; return; }',
   '  vec4 blurred = texture(uBlurred, vUv);',
   '  vec3 diff = base.rgb - blurred.rgb;',
   '  vec3 gate = (uThreshold <= 0.0) ? vec3(1.0) : step(vec3(uThreshold), abs(diff));',
-  '  outColor = vec4(base.rgb + uScale * diff * gate, base.a);',
+  '  outColor = vec4(max(base.rgb + uScale * diff * gate, min(base.rgb, 0.0)), base.a);',
   '}',
 ].join('\n');
 
@@ -191,16 +195,20 @@ uniform float uPhase;
 uniform int uTaps;
 uniform int uPremultiplyInput;
 uniform int uUnpremultiplyOutput;
+uniform int uSmooth;
+uniform vec2 uTexel;
 out vec4 outColor;
+${bilinearGLSL}
+vec4 tap(vec2 uv) { return uSmooth == 1 ? sampleBilinear(uSource, uv, uTexel) : texture(uSource, uv); }
 void main() {
-  vec4 centerColor = texture(uSource, vUv - uDelta * uPhase);
+  vec4 centerColor = tap(vUv - uDelta * uPhase);
   if (uPremultiplyInput == 1) centerColor.rgb *= centerColor.a;
   bvec4 constantChannels = bvec4(true);
   vec4 acc = vec4(0.0);
   float halfSpan = float(uTaps - 1) * 0.5 + uPhase;
   for (int i = 0; i < uTaps; i++) {
     float k = float(i) - halfSpan;
-    vec4 s = texture(uSource, vUv + uDelta * k);
+    vec4 s = tap(vUv + uDelta * k);
     if (uPremultiplyInput == 1) s.rgb *= s.a;
     constantChannels = bvec4(
       constantChannels.x && s.x == centerColor.x,
@@ -226,7 +234,11 @@ uniform vec2 uBorderMargin;
 uniform int uTaps;
 uniform int uSubHalf;
 uniform int uBlockCount;
+uniform int uSmooth;
+uniform vec2 uTexel;
 out vec4 outColor;
+${bilinearGLSL}
+vec4 tap(vec2 uv) { return uSmooth == 1 ? sampleBilinear(uOriginal, uv, uTexel) : texture(uOriginal, uv); }
 void main() {
   float halfSpan = float(uTaps - 1) * 0.5;
   int intHalf = (uTaps - 1) / 2;
@@ -238,12 +250,12 @@ void main() {
     uvLast.x < uBorderMargin.x || uvLast.x > 1.0 - uBorderMargin.x ||
     uvLast.y < uBorderMargin.y || uvLast.y > 1.0 - uBorderMargin.y;
   if (nearBorder) {
-    vec4 centerColor = texture(uOriginal, vUv);
+    vec4 centerColor = tap(vUv);
     centerColor.rgb *= centerColor.a;
     bvec4 constantChannels = bvec4(true);
     vec4 acc = vec4(0.0);
     for (int i = 0; i < uTaps; i++) {
-      vec4 s = texture(uOriginal, vUv + uDelta * (float(i) - halfSpan));
+      vec4 s = tap(vUv + uDelta * (float(i) - halfSpan));
       s.rgb *= s.a;
       constantChannels = bvec4(
         constantChannels.x && s.x == centerColor.x,
@@ -275,7 +287,7 @@ void main() {
     acc += b * blockWeight;
   }
   for (int i = uBlockCount * blockTaps; i < uTaps; i++) {
-    vec4 s = texture(uOriginal, vUv + uDelta * (float(i) - halfSpan));
+    vec4 s = tap(vUv + uDelta * (float(i) - halfSpan));
     s.rgb *= s.a;
     constantChannels = bvec4(
       constantChannels.x && s.x == refSample.x,
@@ -305,12 +317,31 @@ uniform vec2 uCenter;
 uniform float uAmount;
 uniform int uMode;
 uniform float uAspect;
+uniform int uSmooth;
+uniform int uTaps;
+uniform int uLast;
+uniform vec2 uTexel;
 out vec4 outColor;
+${bilinearGLSL}
 void main() {
   vec4 acc = vec4(0.0);
   float n = 0.0;
   vec2 rel = vUv - uCenter;
   rel.x *= uAspect;
+  if (uSmooth != 0) {
+    for (int i = 0; i < uTaps; i++) {
+      float a = uAmount * (float(i) / float(uTaps - 1) - 0.5);
+      vec2 sr = uMode == 0 ? mat2(cos(a), sin(a), -sin(a), cos(a)) * rel : rel * exp(a);
+      sr.x /= uAspect;
+      vec4 s = texture(uSource, uCenter + sr);
+      if (uSmooth == 1) { s = sampleBilinear(uSource, uCenter + sr, uTexel); s.rgb *= s.a; }
+      acc += s;
+    }
+    acc /= float(uTaps);
+    if (uLast == 1 && acc.a > 1e-6) acc.rgb /= acc.a;
+    outColor = acc;
+    return;
+  }
   for (int i = 0; i < ${RADIAL_BLUR_TAPS}; i++) {
     float t = float(i) / float(${RADIAL_BLUR_TAPS} - 1) - 0.5;
     vec2 sr;
