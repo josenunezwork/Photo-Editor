@@ -302,6 +302,7 @@ describe('AskSetStartingPoints', () => {
     expect(view.container.querySelector('[data-ask-held-reason]')?.textContent).toContain(
       askHeldPhotoReason(askHeldPhotoAnswer('overlay-text').reason),
     );
+    expect(askHeldPhotoReason('background is too busy')).toBe('This photo needs you: background is too busy.');
     expect(view.container.querySelector('[data-ask-clean-up-text]')?.textContent).toBe(ASK_CLEAN_UP_TEXT_STARTER.label);
     expect(seen[0]).toMatchObject({ id: 'clean-up-text', paid: true });
   });
@@ -321,7 +322,7 @@ describe('AskSetStartingPoints', () => {
     rememberProjectPhotoSelection(p.id, ['p0']);
     const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
     const status = view.container.querySelector('[data-ask-project-rest-status]')!;
-    expect(status.textContent).toBe('1 of 6 held: too small · fix this one, then Ask offers the rest.');
+    expect(status.textContent).toBe('1 of 6 need you: too small. Fix this one, then Ask offers the rest.');
     expect(status.className).toBe('text-[12px] leading-4 text-primary');
 
     act(() => rememberProjectPhotoSelection(p.id, ['p0', 'p1']));

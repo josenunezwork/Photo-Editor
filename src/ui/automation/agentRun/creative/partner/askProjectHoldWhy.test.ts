@@ -15,9 +15,6 @@ const QUESTIONS = [
   'why is this photo in Need a Check?', 'why is this needing a check', 'why did it need a check?', 'Why did this need a check',
   'why was it held back?', 'Why was this held back.', 'why has this photo been held?', 'why was this picture flagged',
   'Why was this photo held?!', 'why is it held', 'why does this photo need a check?', 'Why was this held’?'.replace('’', ''),
-  'why does this photo need me?', 'Why did it need me?', 'why does this photo need you?',
-  'Why is this photo in Needs you?', 'why is this photo in need you', 'why was this photo sent to Need you?',
-  'why was it sent to needs you?',
 ];
 
 const EDITS = [
@@ -30,7 +27,6 @@ const EDITS = [
   'needs a check of the colour', 'check the colour', 'why was this held up to the light', 'hold it up higher',
   'why was this photo held so close', 'straighten the photo', 'flag the label colour', 'held items look dull, brighten them',
   'why', 'held', 'why was', 'was this held', 'is this photo flagged', 'why was the photo held by a hand',
-  'why does this photo need more light', 'why does this photo need me to brighten it', 'need you to brighten this',
 ];
 
 const note = (over: Partial<ContextNoteV1> = {}): ContextNoteV1 => ({

@@ -38,7 +38,7 @@ export function automationJobPhotoCountsLabel(
   const skipped = counts.skipped - needsCheck;
   const parts = [outcome === 'prepared' ? countNoun(counts.processed, 'result prepared', 'results prepared') : countNoun(counts.processed, outcome, outcome)];
   if (skipped > 0) parts.push(countNoun(skipped, 'skipped', 'skipped'));
-  if (needsCheck > 0) parts.push(countNoun(needsCheck, 'needs you', 'need you'));
+  if (needsCheck > 0) parts.push(countNoun(needsCheck, 'needs a check', 'need a check'));
   return `${JOB_OUTCOME_COPY.done}: ${parts.join(', ')}`;
 }
 

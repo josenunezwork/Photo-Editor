@@ -16,7 +16,7 @@ export const PROJECT_METHOD_GROUP_DECISION_COPY = {
   resolved: (count: number) => `Resolved (${count})`,
   unedited: 'Unedited original',
   leftOut: 'Left out',
-  notCurrent: (count: number) => `${photos(count)} still ${count === 1 ? 'needs' : 'need'} you. These photos could not be checked against the Look.`,
+  notCurrent: (count: number) => `${photos(count)} still ${count === 1 ? 'needs' : 'need'} a check. These photos could not be checked against the Look.`,
   stale: 'The photos in this group changed. Close this confirmation and review the group again.',
   storage: 'The decision could not be saved on this device. Try again.',
   unreadable: 'Saved decisions could not be read on this device.',

@@ -173,7 +173,7 @@ describe('saved local method Jobs', () => {
     expect(loaded.status).toBe('succeeded');
     expect(loaded.batchSummary).toMatchObject({ processed: 2, skipped: 1, needsCheck: 1, exported: 0 });
     expect((await s.database.listItems('method-job')).items[0]).toMatchObject({ status: 'skipped', needsCheck: true });
-    expect(automationJobOutcomeLabel(loaded)).toBe('Done: 2 results prepared, 1 needs you');
+    expect(automationJobOutcomeLabel(loaded)).toBe('Done: 2 results prepared, 1 needs a check');
     expect(await s.coordinator.runNext()).toMatchObject({ status: 'idle' });
   });
   it('pauses with a sized quota warning when the draft receipt cannot commit after writing candidate bytes', async () => {

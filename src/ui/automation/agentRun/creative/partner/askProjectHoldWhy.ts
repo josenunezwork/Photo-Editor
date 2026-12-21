@@ -13,10 +13,10 @@ export const ASK_HOLD_WHY_COPY = {
 } as const;
 
 const SUBJECT = String.raw`(?:this|it)(?: (?:photo|one|image|picture))?`;
-const HELD = String.raw`(?:held(?: back)?|flagged|left out|in need a check|in needs a check|needing a check|sent to need a check|in need you|in needs you|sent to need you|sent to needs you)`;
+const HELD = String.raw`(?:held(?: back)?|flagged|left out|in need a check|in needs a check|needing a check|sent to need a check)`;
 const HOLD_WHY_QUESTIONS: readonly RegExp[] = [
   new RegExp(String.raw`^why (?:was|is|has) ${SUBJECT}(?: been)? ${HELD}$`, 'u'),
-  new RegExp(String.raw`^why (?:did|does) ${SUBJECT} need (?:a check|me|you)$`, 'u'),
+  new RegExp(String.raw`^why (?:did|does) ${SUBJECT} need a check$`, 'u'),
 ];
 
 /** Lower case, straight apostrophes, no closing punctuation, single spaces. */

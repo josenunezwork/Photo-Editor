@@ -7,7 +7,7 @@ import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from '@/ui/automation/jobs/automat
 export const TARGET_RESULTS_REVIEW_COPY = Object.freeze({
   ...AUTOMATION_JOB_TARGET_RESULTS_COPY,
   description: 'Captured target names and durable ledger facts stay on this device. Succeeded means the target recipe finished; download requests do not confirm that files saved.',
-  needsCheck: 'Needs you',
+  needsCheck: 'Needs a check',
   loading: 'Reading Target Results…',
   refreshing: 'Refreshing Target Results…',
   refresh: 'Refresh Results',

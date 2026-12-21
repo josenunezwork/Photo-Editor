@@ -1288,8 +1288,6 @@ describe('local delivery decisions', () => {
     view.rerender(<DeliveryGroups {...props} project={changed} rows={[a, b]} />);
     expect(titleOrder()).toEqual(['b']);
     expect(screen.getByText(copy.notCurrent(1))).toBeTruthy();
-    expect(copy.notCurrent(1)).toBe('1 photo still needs you. These photos could not be checked against the Look.');
-    expect(copy.notCurrent(2)).toBe('2 photos still need you. These photos could not be checked against the Look.');
     expect(screen.getByText(copy.resolved(1))).toBeTruthy();
   });
 
