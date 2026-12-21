@@ -73,7 +73,7 @@ describe('AskEngineChip', () => {
     expect(off.querySelectorAll('circle')).toHaveLength(0);
     cleanup();
     const on = mount({ phase: 'connected', worker: worker({ imageService: { provider: 'gemini' } as GeneralImageWorkerStatus['imageService'] }) }).button()!;
-    expect(on.getAttribute('aria-label')).toBe('Engine on · Paid images on');
+    expect(on.getAttribute('aria-label')).toBe('Image Engine on · Paid images on');
     expect(on.querySelector('[data-ask-engine-chip-spark]')?.getAttribute('data-ask-engine-chip-spark')).toBe('images');
   });
 
@@ -85,10 +85,10 @@ describe('AskEngineChip', () => {
     act(() => { store.set({ phase: 'checking', worker: null, seen: true }); store.setProbing(true); });
     expect(button()!.getAttribute('aria-label')).toBe('Stand-in engine');
     act(() => { store.set({ phase: 'connected', worker: worker(), seen: true }); store.setProbing(false); });
-    expect(button()!.getAttribute('aria-label')).toBe('Engine on · Paid images off');
+    expect(button()!.getAttribute('aria-label')).toBe('Image Engine on · Paid images off');
     cleanup();
     const real = mount({ phase: 'connected', worker: worker({ imageService: { provider: 'gemini' } as GeneralImageWorkerStatus['imageService'] }) }).button()!;
-    expect(real.getAttribute('aria-label')).toBe('Engine on · Paid images on');
+    expect(real.getAttribute('aria-label')).toBe('Image Engine on · Paid images on');
     expect(real.getAttribute('aria-label')).not.toContain('Stand-in');
   });
 
@@ -107,6 +107,8 @@ describe('AskEngineChip', () => {
     expect(glyph()).toBe('off');
     expect(button()!.textContent).toBe('Engine off');
     expect(button()!.getAttribute('aria-label')).toBe(askEngineChipName('off', ASK_ENGINE_CHIP_COPY.tip.off));
+    // The header row keeps the short visible words; the tip and the name give the full product name once.
+    expect(button()!.getAttribute('aria-label')).toBe('Image Engine off');
     expect(button()!.querySelector('circle[style*="--warn"]')).not.toBeNull();
   });
 

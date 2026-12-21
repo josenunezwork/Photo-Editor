@@ -21,9 +21,9 @@ export function engineProblemToolCommand(tool: GeneralImageEngineProblemTool | u
 
 /** The desktop app's own labels (preferencesCopy, accountsCopy, desktopEngineStart), so the words point at real controls. */
 const ACCOUNTS = arrowText('Preferences', 'Accounts…');
-const RESTART = 'choose Restart Engine';
+const RESTART = 'choose Restart Image Engine';
 
-/** Whether this window is the desktop app, which has its own Accounts (sign-ins, keys) and a Restart Engine button. */
+/** Whether this window is the desktop app, which has its own Accounts (sign-ins, keys) and a Restart Image Engine button. */
 export function engineProblemOnDesktop(): boolean {
   return Boolean(getPlatformHost().accounts);
 }
@@ -37,7 +37,7 @@ function resetTime(until: number, now: number, locale?: string): string {
 export interface EngineProblemWordsOptions {
   readonly now?: number;
   readonly locale?: string;
-  /** Defaults to this window: the desktop app names its Accounts and Restart Engine instead of Terminal. */
+  /** Defaults to this window: the desktop app names its Accounts and Restart Image Engine instead of Terminal. */
   readonly desktop?: boolean;
 }
 

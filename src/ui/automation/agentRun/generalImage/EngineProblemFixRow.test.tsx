@@ -66,7 +66,7 @@ describe('EngineProblemFixRow: Check Again', () => {
   });
 });
 
-describe('EngineProblemFixRow: Restart Engine keeps the engine panel’s two-click rule', () => {
+describe('EngineProblemFixRow: Restart Image Engine keeps the engine panel’s two-click rule', () => {
   it('with a run going, the first click only says so and the second restarts', () => {
     const { restart } = desktopHost();
     render(<EngineProblemFixRow problem={{ kind: 'key-refused', tool: 'openai' }} blocking={false} runActive={true} />);
