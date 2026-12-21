@@ -30,7 +30,7 @@
             "humanOnly": true
           },
           {
-            "label": "Open Folder…",
+            "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
@@ -2552,7 +2552,7 @@
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
-                "label": "Open Inspector Panel",
+                "label": "Open Adjust Panel",
                 "disabled": false,
                 "commandId": "editor.window.toggle-properties-panel"
               },
@@ -2608,7 +2608,7 @@
                 "sideEffect": "view"
               },
               {
-                "label": "Go to Inspector Panel",
+                "label": "Go to Adjust Panel",
                 "commandId": "editor.window.go-to-properties-panel",
                 "sideEffect": "view"
               },
@@ -2678,7 +2678,7 @@
             "commandId": "editor.window.focus-layers-panel"
           },
           {
-            "label": "Focus Inspector Panel",
+            "label": "Focus Adjust Panel",
             "commandId": "editor.window.focus-properties-panel"
           },
           {
@@ -2763,7 +2763,7 @@
             "humanOnly": true
           },
           {
-            "label": "Open Folder…",
+            "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
@@ -5332,7 +5332,7 @@
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
-                "label": "Inspector Panel",
+                "label": "Adjust Panel",
                 "checked": true,
                 "commandId": "editor.window.toggle-properties-panel"
               },
@@ -5388,7 +5388,7 @@
                 "sideEffect": "view"
               },
               {
-                "label": "Go to Inspector Panel",
+                "label": "Go to Adjust Panel",
                 "commandId": "editor.window.go-to-properties-panel",
                 "sideEffect": "view"
               },
@@ -5456,7 +5456,7 @@
             "commandId": "editor.window.focus-layers-panel"
           },
           {
-            "label": "Focus Inspector Panel",
+            "label": "Focus Adjust Panel",
             "commandId": "editor.window.focus-properties-panel"
           },
           {
@@ -5537,7 +5537,7 @@
             "humanOnly": true
           },
           {
-            "label": "Open Folder…",
+            "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
@@ -8057,7 +8057,7 @@
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
-                "label": "Inspector Panel",
+                "label": "Adjust Panel",
                 "checked": true,
                 "commandId": "editor.window.toggle-properties-panel"
               },
@@ -8113,7 +8113,7 @@
                 "sideEffect": "view"
               },
               {
-                "label": "Go to Inspector Panel",
+                "label": "Go to Adjust Panel",
                 "commandId": "editor.window.go-to-properties-panel",
                 "sideEffect": "view"
               },
@@ -8181,7 +8181,7 @@
             "commandId": "editor.window.focus-layers-panel"
           },
           {
-            "label": "Focus Inspector Panel",
+            "label": "Focus Adjust Panel",
             "commandId": "editor.window.focus-properties-panel"
           },
           {
@@ -8262,7 +8262,7 @@
             "humanOnly": true
           },
           {
-            "label": "Open Folder…",
+            "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true

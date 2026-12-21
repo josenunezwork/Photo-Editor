@@ -67,10 +67,10 @@ describe('emptyCanvasSampleTourItems', () => {
     ]);
     expect(items.map((item) => item.targetPanel)).toEqual(['properties', 'layers', 'properties']);
     expect(items[0]?.body).toBe('Text layer selected, styled, and ready to edit.');
-    expect(items[0]?.tooltip).toContain('Inspector focused');
+    expect(items[0]?.tooltip).toContain('the Adjust panel focused');
     expect(items[1]?.tooltip).toContain('focus Layers');
     expect(items[2]?.ariaLabel).toBe('Sample tour: export and text handoff workflow ready');
-    expect(items[2]?.tooltip).toContain('focus Inspector');
+    expect(items[2]?.tooltip).toContain('focus the Adjust panel');
   });
 
   it('returns copies so callers cannot mutate shared tour metadata', () => {

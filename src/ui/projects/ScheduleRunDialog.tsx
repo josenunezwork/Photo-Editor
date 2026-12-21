@@ -38,6 +38,7 @@ import {
   type DialogFact,
 } from '@/ui/primitives/dialogParts';
 import { GHOST } from './projectButtonStyles';
+import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 import { bindUnattendedRun, scheduleIdentity, unattendedStart, type UnattendedRefusal } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
@@ -203,10 +204,15 @@ export function computeSchedulePreset(preset: Exclude<SchedulePreset, 'custom'>,
   return { at: nextEvening.getTime(), isNextDay: true };
 }
 
+/** Whether this build can schedule a run: the dialog and its ⋯ item exist only where the host runs in the background. */
+export function scheduleRunAvailable(): boolean {
+  return Boolean(getPlatformHost().background);
+}
+
 /** Renders nothing unless the desktop shell can keep the Mac awake for a run (it is not offered in a browser). */
-export function ScheduleRunDialog({ project }: { readonly project: LibraryProject }) {
+export function ScheduleRunDialog({ project, opener }: { readonly project: LibraryProject; readonly opener?: ProjectMenuOpener }) {
   const host = getPlatformHost();
-  return host.background ? <ScheduleRunDialogBody project={project} /> : null;
+  return host.background ? <ScheduleRunDialogBody opener={opener} project={project} /> : null;
 }
 
 const formatWhen = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -237,12 +243,13 @@ function findEnabledLooksLauncher(): HTMLButtonElement | null {
   }
 }
 
-function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }) {
+function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryProject; readonly opener: ProjectMenuOpener | undefined }) {
   const coordinator = useAutomationJobCoordinator();
   latestSubmit = coordinator.submitProjectMethod;
   const login = getPlatformHost().login;
   const entries = useSchedule(project.id);
   const [open, setOpen] = useState(false);
+  const menuOpener = useProjectMenuOpener(opener, setOpen);
   const [looks, setLooks] = useState<readonly { value: string; label: string }[] | null>(null);
   const [readError, setReadError] = useState(false);
   const [loadNonce, setLoadNonce] = useState(0);
@@ -369,6 +376,8 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
   const lookName = (id: string) => looks?.find(look => look.value === id)?.label ?? COPY.savedLookFallback;
   const at = parseLocalDateTime(when);
   const waiting = entries.filter(entry => entry.state === 'waiting').length;
+  // Opened from ⋯, the header button shows only while a run waits, with today's "Scheduled (n)".
+  const headerShown = !opener || waiting > 0;
   const canSchedule = looks !== null && looks.length > 0;
   // Why Schedule Run cannot go yet; shown under the field and tied via aria-describedby so the button stays focusable.
   const blocked = !methodId ? COPY.chooseLook : at === null ? COPY.timeInvalid : tick.on !== true ? UNATTENDED_COPY.scheduleTickFirst : null;
@@ -445,18 +454,19 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
   );
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
+    <Popover.Root open={open} onOpenChange={menuOpener.onOpenChange}>
+      {headerShown ? <Popover.Trigger asChild>
         <button aria-label={waiting > 0 ? COPY.launchScheduled(waiting) : COPY.launch} className={GHOST} type="button">
           <CalendarClock aria-hidden="true" className="h-3.5 w-3.5" />
           {waiting > 0 ? COPY.launchScheduled(waiting) : COPY.launch}
         </button>
-      </Popover.Trigger>
+      </Popover.Trigger> : <Popover.Anchor virtualRef={opener?.menuTriggerRef} />}
       <Popover.Portal>
         <Popover.Content
           align="end"
           aria-describedby={subtitleId}
           aria-labelledby={titleId}
+          onCloseAutoFocus={event => menuOpener.onCloseAutoFocus(event, headerShown)}
           className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
           onOpenAutoFocus={(event) => {
             event.preventDefault();

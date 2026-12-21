@@ -1,6 +1,6 @@
 import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList } from '@/ui/projects/ProjectLifecycleArea';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
-import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
+import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -423,6 +423,7 @@ export function ProjectsSection() {
   const duplicate = useProjectDuplicateWorkflow();
   const creationFocusProject = useRef<string | null>(null);
   const creation = useProjectCreationWorkflow('hub', id => { creationFocusProject.current = id; });
+  const creationRequests = useSyncExternalStore(subscribeProjectCreationRequests, projectCreationRequestCount);
   useEffect(() => {
     if (!hydrated) return;
     // Strict Mode replays mount effects; consume the gesture only after that replay.
@@ -431,7 +432,7 @@ export function ProjectsSection() {
       if (opener && takeProjectCreationRequest()) creation.begin(opener);
     });
     return () => cancelAnimationFrame(frame);
-  }, [hydrated, creation]);
+  }, [hydrated, creation, creationRequests]);
   const importResults = useProjectImportResults();
   const { capture: captureImportResult, publish: publishImportResult } = importResults;
 

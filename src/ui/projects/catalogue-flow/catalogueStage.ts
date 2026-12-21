@@ -52,6 +52,8 @@ export type CataloguePrimary =
   | { readonly kind: 'stop-export'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'export-changed'; readonly label: string; readonly ariaLabel: string; readonly count: number }
   | { readonly kind: 'export'; readonly label: string; readonly retryRemaining?: true }
+  /** Before any look: opens the Looks dialog through the header Looks… button's own handler. */
+  | { readonly kind: 'open-looks'; readonly label: string }
   /** Brings back the look the page suggested after Not Now. */
   | { readonly kind: 'show-proposal'; readonly label: string }
   /** Opens the ready results not yet looked at, after a spot check was changed. Keep stays one press away, as the quieter button. */
@@ -437,8 +439,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     return result('settled', COPY.settled(keptTotal), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
   }
   if (photoCount > 0) {
-    // The header's Looks… is the one way in, so the band points at it instead of repeating it. The suggested look
-    // under the band speaks for itself, so the band has no headline of its own while it shows.
+    // The suggested look under the band speaks for itself, so the band has no headline of its own while it shows.
     if (inputs.canChooseLook && inputs.proposal === 'showing') {
       return result('no-look', '', 'active', undefined, importNote);
     }
@@ -446,7 +447,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       return result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote);
     }
     if (inputs.canChooseLook) {
-      return result('no-look', COPY.noLookNext, inputs.firstRun === true ? 'active' : 'quiet', undefined, importNote ?? COPY.noLookDetail);
+      return result('no-look', COPY.noLookYet, inputs.firstRun === true ? 'active' : 'quiet', { kind: 'open-looks', label: COPY.openLooks },
+        importNote ?? COPY.noLookDetail);
     }
     return result('no-look', COPY.noLook(photoCount), 'quiet', undefined, importNote);
   }
@@ -475,13 +477,13 @@ export function catalogueBandOffersExport(stage: CatalogueStage): boolean {
 }
 
 /**
- * The band owns the page's one filled primary when its action is an export, Keep All Ready, Look Through the Rest, or Review of photos
+ * The band owns the page's one filled primary when its action is an export, Keep All Ready, Look Through the Rest, Looks… before any look, or Review of photos
  * that need a check (the only thing left for the person to do); otherwise the header's Looks… keeps it. Stop,
  * Review of ready or live results, Apply and Show suggestion stay tinted, so the two never both fill. The band and the header both read this, so they cannot drift apart.
  */
 export function catalogueBandFillsPrimary(stage: CatalogueStage): boolean {
   return catalogueBandOffersExport(stage)
-    || (catalogueBandShown(stage) && (stage.primary?.kind === 'keep-ready' || stage.primary?.kind === 'look-through' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
+    || (catalogueBandShown(stage) && (stage.primary?.kind === 'keep-ready' || stage.primary?.kind === 'look-through' || stage.primary?.kind === 'open-looks' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
 }
 
 /**

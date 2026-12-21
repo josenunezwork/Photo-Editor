@@ -19,6 +19,7 @@ describe('catalogueHeaderLooksFills: the header fills Looks… only while the ba
     ['a run in progress (Stop)', { waiting: live, run: { ready: 2, held: 0, stopping: false, done: 3, total: 11 } }, 'stop', false, false],
     ['photos waiting to try a look (Apply)', { waiting: fresh }, 'waiting', false, false],
     ['drafts on the grid with no button on the band', { waiting: ready }, undefined, false, true],
+    ['photos and no look yet (Looks… on the band)', {}, 'open-looks', true, false],
     ['the suggestion put away (Suggest a Look)', { proposal: 'dismissed' }, 'show-proposal', false, false],
     ['importing (Stop)', { importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 't' } }, 'stop-import', false, false],
     ['exporting (Stop)', { exportRun: { pending: true, stopping: false, label: 'x', problem: false } }, 'stop-export', false, false],

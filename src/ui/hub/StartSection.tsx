@@ -5,7 +5,7 @@ import { Code2, FilePlus2, FolderInput, Layers3, Ruler, Store, Type } from 'luci
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/document/documentPresets';
 import { supportsDirectoryPicker } from '@/lib/platform/fsAccess';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { canImportFolderAsProject } from './hubFileMenuCommands';
 import {
   emptyCanvasPresetMeta,
   type EmptyCanvasActionMeta,
@@ -121,7 +121,7 @@ export function StartSection({
   const [imageSizePackOpen, setImageSizePackOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(loadStartMoreOptionsOpen);
   const canPickDirectory = supportsDirectoryPicker();
-  const canImportFolderAsProject = canPickDirectory || getPlatformHost().folders !== null;
+  const canImportFolder = canImportFolderAsProject();
   const folderMeta = folderImportMeta(canPickDirectory);
   const toggleMore = () => {
     saveStartMoreOptionsOpen(!moreOpen);
@@ -134,7 +134,7 @@ export function StartSection({
       <div className="mx-auto w-full max-w-[960px]">
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 
-        <HubPhotoEntry onImportFolderAsProject={canImportFolderAsProject ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
+        <HubPhotoEntry onImportFolderAsProject={canImportFolder ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
           onCreateSample={onCreateSample} moreOpen={moreOpen} onMoreOpenChange={toggleMore} moreGroups={{
           projects: <>
             <Tooltip content={folderMeta.tooltip} side="top">
@@ -222,7 +222,7 @@ export function StartSection({
                             <SampleTourIcon aria-hidden="true" className="h-3 w-3" />
                           </span>
                           <span className="truncate text-[11px] text-muted">
-                            {item.targetPanel === 'layers' ? 'Layers' : 'Inspector'}
+                            {item.targetPanel === 'layers' ? 'Layers' : 'Adjust'}
                           </span>
                         </span>
                         <span aria-hidden="true" className="block text-[11px] font-medium text-primary">{item.label}</span>

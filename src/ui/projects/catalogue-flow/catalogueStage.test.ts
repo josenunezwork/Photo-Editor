@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PROJECT_LOOKS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
 import { resolveProjectWaitingPair, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
@@ -38,7 +39,7 @@ describe('catalogueStage: one stage, one primary', () => {
     ['no photos', { photoCount: 0 }, 'empty', undefined, ''],
     ['importing', { photoCount: 3, importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding' } }, 'importing', 'stop-import', 'Adding 3 of 14…'],
     ['a hub drop importing', { photoCount: 3, importing: { label: 'Adding 3 of 14 to “Walk”…', stopping: false } }, 'importing', undefined, 'Adding 3 of 14 to “Walk”…'],
-    ['photos and no look', {}, 'no-look', undefined, COPY.noLookNext],
+    ['photos and no look', {}, 'no-look', 'open-looks', COPY.noLookYet],
     ['live run', { waiting: live }, 'running', 'stop', COPY.runCount(3, 11)],
     ['ready unkept, held drafts only', { waiting: ready }, 'ready', undefined, ready.label],
     ['needs a check', { waiting: checks, withLook: 8 }, 'checking', 'waiting', checks.label],
@@ -68,11 +69,11 @@ describe('catalogueStage: one stage, one primary', () => {
     expect(changed?.kind === 'export-changed' && changed.ariaLabel).toBe(PROJECT_DELIVERY_LEDGER_COPY.exportChangedLabel(3));
   });
 
-  it('points at the header button in the no-look stage instead of repeating it', () => {
+  it('gives the no-look stage its own Looks… step, named as the header button is', () => {
     const model = catalogueStage({ ...base, firstRun: true });
-    expect(model).toMatchObject({ stage: 'no-look', headline: COPY.noLookNext, secondary: COPY.noLookDetail, tone: 'active' });
-    expect(model.primary).toBeUndefined();
-    expect(model.headline).toContain('Looks…');
+    expect(model).toMatchObject({ stage: 'no-look', headline: 'No look yet', secondary: COPY.noLookDetail, tone: 'active' });
+    expect(model.primary).toEqual({ kind: 'open-looks', label: PROJECT_LOOKS_LAUNCH });
+    expect(COPY.noLookDetail).toBe('Try it on a few first; nothing changes until you keep it.');
     expect(catalogueStage(base).tone).toBe('quiet');
     expect(catalogueStage({ ...base, firstRun: true, waiting: ready }).headline).toBe(ready.label);
   });
@@ -266,7 +267,7 @@ describe('catalogueStage: one filled primary per page', () => {
     ['keep ready', { waiting: { ...ready, readyCount: 8 } }, { fills: true, export: false }],
     ['only checks left', { waiting: checks, withLook: 8 }, { fills: true, export: false }],
     ['held drafts only', { waiting: ready }, { fills: false, export: false }],
-    ['no look', {}, { fills: false, export: false }],
+    ['no look', {}, { fills: true, export: false }],
     ['suggestion put away', { proposal: 'dismissed' }, { fills: false, export: false }],
     ['exporting', { exportRun: { pending: true, stopping: false, label: 'x', problem: false } }, { fills: false, export: false }],
     ['importing', { importing: { label: 'x', stopping: false, stopTitle: 't' } }, { fills: false, export: false }],

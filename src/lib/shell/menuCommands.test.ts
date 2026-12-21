@@ -4,6 +4,7 @@ import {
   HUB_FILE_MENU_COMMAND_TITLES,
   HUB_VIEW_MENU_COMMAND_TITLES,
   HUB_WINDOW_MENU_COMMAND_TITLES,
+  hubMenuRows,
   hubPaletteCommandAvailability,
   isHubMenuCommandTitle,
   menuItemRequiresInput,
@@ -34,7 +35,7 @@ describe('isHubMenuCommandTitle', () => {
     for (const title of HUB_FILE_MENU_COMMAND_TITLES) {
       expect(isHubMenuCommandTitle('File', title)).toBe(true);
     }
-    expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New', 'Open', 'Open Recent', 'Review Recovery Checkpoints', 'Open Folder', 'Prepare Image Sizes', 'Make Marketplace-Ready Images']);
+    expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New Project', 'Import Folder', 'New', 'Open', 'Open Recent', 'Review Recovery Checkpoints', 'Open Folder in Tabs', 'Prepare Image Sizes', 'Make Marketplace-Ready Images']);
   });
 
   it('keeps Appearance in View on the Hub and rejects document-scoped View items', () => {
@@ -164,5 +165,22 @@ describe('menuItemRequiresInput', () => {
   it('is false for plain fire-and-forget commands', () => {
     expect(menuItemRequiresInput(false, 'Copy to Clipboard', dialogTitles)).toBe(false);
     expect(menuItemRequiresInput(undefined, 'Save Project', dialogTitles)).toBe(false);
+  });
+});
+
+describe('hubMenuRows', () => {
+  const row = (label: string) => ({ label });
+  const title = (item: { label: string }) => stripMenuCommandTitle(item.label);
+  const rule = row('-');
+
+  it('puts one rule after the hub actions in File and drops the editor rows and their rules', () => {
+    const file = ['New Project…', 'Import Folder…', 'New…', '-', 'Close Document', 'Open Folder in Tabs…', '-', 'Prepare Image Sizes…'].map(row);
+    expect(hubMenuRows('File', file, title, rule).map(item => item.label))
+      .toEqual(['New Project…', 'Import Folder…', '-', 'New…', 'Open Folder in Tabs…', 'Prepare Image Sizes…']);
+  });
+
+  it('adds no rule when File has no hub actions, and keeps Help as it was', () => {
+    expect(hubMenuRows('File', ['New…', '-', 'Open…'].map(row), title, rule).map(item => item.label)).toEqual(['New…', 'Open…']);
+    expect(hubMenuRows('Help', ['Keyboard Shortcuts', '-', 'About'].map(row), title, rule).map(item => item.label)).toEqual(['Keyboard Shortcuts', '-', 'About']);
   });
 });

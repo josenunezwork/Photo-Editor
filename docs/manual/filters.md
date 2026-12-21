@@ -33,7 +33,7 @@ assets; that backup is separate from running the filter.
 | **Filter** menu | The Blur, Sharpen, Noise, Pixel, Stylize, and Distort effect categories (36 operations), one submenu per category. The Pixel category holds a single operation, so **Pixelize** sits inline between the Noise and Stylize submenus. |
 | **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (25 operations), then the geometry commands, then the Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus (**Dither (Floyd–Steinberg)** stays in the Command Palette so **Filter ▸ Stylize ▸ Dither** is the one Dither menu row). **Match Color to Reference…** and **Match Color to Layer Below** sit in **Repair & Detail**, between **Dehaze…** and **Surface Blur…**. **Canny Edges…** and **Normal Map…** close the Pro menu as top-level rows (and stay in the Command Palette in Essentials): they produce a map rather than a treatment. |
 | **Edit** menu | **Content-Aware Fill** and **Smooth Fill** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
-| Inspector → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 61 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
+| Adjust → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 61 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
 | Color panel → saved colors → **Extract palette from image** | The palette-extraction photo action. |
 | Command palette (`Cmd/Ctrl+K`) | Every menu command above, by title or by curated search synonyms. |
 
@@ -57,7 +57,7 @@ Any of these work:
 - **Filter ▸ <category> ▸ …** or **Image ▸ Tone / Color ▸ …** picks the operation and appends
   it to the selected layer's effect stack. These items are disabled unless a layer is selected and
   it is not a group.
-- **Inspector ▸ Add** opens a popover whose first control, **Import 3D LUT…**, opens a local file
+- **Adjust ▸ Add** opens a popover whose first control, **Import 3D LUT…**, opens a local file
   picker for a user-selected `.cube` LUT. Beneath it, a search field labelled *Search filters &
   adjustments…* covers the other 61 operations. A counter to the right of the field shows
   `visible/total`. Type to filter by operation name, category, description text, parameter label, or
@@ -72,7 +72,7 @@ Any of these work:
   **Desaturate**, `soften` finds **Gaussian Blur**, `mosaic` finds **Pixelize**, `duotone` finds
   **Gradient Map**, `fisheye` finds **Lens Distortion**, `de-fringe` finds **Lens Correction**,
   `datamosh` finds **Glitch**.
-- On a layer with an empty stack the Inspector offers three quick-start buttons —
+- On a layer with an empty stack the Adjust panel offers three quick-start buttons —
   **Brightness-Contrast**, **Levels**, **Curves**.
 
 ### Tuning an effect
@@ -157,7 +157,7 @@ node editor; the value in parentheses is the default.
 | Color Fill | Overlay a solid color at adjustable opacity as a live fill effect. | Color (#3b82f6), Opacity (0.5) |
 | Split Toning | Tint shadows and highlights separately with balance and amount controls. | Shadows (#1f3a5f), Highlights (#f0c060), Balance (0), Amount (0.4) |
 
-**3D LUT is the one manually imported catalog entry.** Select a non-group layer, open **Inspector ▸
+**3D LUT is the one manually imported catalog entry.** Select a non-group layer, open **Adjust ▸
 Add**, press **Import 3D LUT…**, and choose a local `.cube` file. The strict parser accepts 3D Iridas
 LUTs with `LUT_3D_SIZE` 2…32 and rejects 1D LUTs. A successful import appends one undoable 3D LUT
 node; it does not appear in the **Image** / **Filter** menus or the 61-row search, and there is no
@@ -408,7 +408,7 @@ Several names appear in both halves of the catalog. They are different implement
 
 Two adjacent surfaces append ordinary nodes from the 61-operation searchable set:
 
-- The Inspector's look presets append configured stacks of editable effect nodes as a single
+- The Adjust panel's look presets append configured stacks of editable effect nodes as a single
   undoable command. Hover or keyboard-focus a preset to audition it on the canvas first; `Escape`
   or moving away restores the exact pre-preview appearance. You can also save the active layer's
   portable nodes as a custom look preset, stored locally on this device. 3D LUT nodes are omitted

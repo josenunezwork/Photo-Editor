@@ -116,9 +116,9 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
           data-instant-effect-pill="true"
           onMouseDown={keepFocus}
         >
-          <Tooltip content="Open in Inspector" side="top">
+          <Tooltip content="Open in the Adjust panel" side="top">
             <button
-              aria-label={'Open ' + offer.label + ' in Inspector, ' + valueText}
+              aria-label={'Open ' + offer.label + ' in the Adjust panel, ' + valueText}
               className={BUTTON_CLASS + ' text-primary'}
               data-instant-effect-pill-action="inspect"
               onClick={openInInspector}

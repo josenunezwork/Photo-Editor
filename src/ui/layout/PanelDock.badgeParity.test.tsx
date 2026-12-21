@@ -38,7 +38,7 @@ const BADGE_PANEL_TITLES: ReadonlyArray<[PanelDockPanelId, string]> = [
   ['layers', 'Layers'],
   ['history', 'History'],
   ['color', 'Color'],
-  ['properties', 'Inspector'],
+  ['properties', 'Adjust'],
   ['scopes', 'Scopes'],
   ['navigator', 'Navigator'],
   ['channels', 'Channels'],
