@@ -503,7 +503,7 @@ function buildChannelLutsForNode(
     case 'exposure': {
       if (readStudioLightField(node.params.studioLightField)) return null;
       const exposureBlack = numParam(node, 'blackLevel', 0);
-      const exposureGain = exposureGainFor(numParam(node, 'exposure', 0), exposureBlack);
+      const exposureGain = 2 ** numParam(node, 'exposure', 0);
       return buildSharedChannelLuts(lin => clamp01((lin - exposureBlack) * exposureGain));
     }
     case 'color-temperature': {
@@ -554,11 +554,10 @@ function buildChannelLutsForNode(
       for (let i = 0; i < 256; i += 1) {
         const lin = SRGB8_TO_LINEAR[i]!;
         const v0 = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
-        // Each channel's own levels first, the master value second: the editor's order (levelsFragmentShader).
-        // The other order gives a different picture whenever both are set.
-        const rOut = evaluateLevelsChannel(levelsParam.value, evaluateLevelsChannel(levelsParam.red, v0));
-        const gOut = evaluateLevelsChannel(levelsParam.value, evaluateLevelsChannel(levelsParam.green, v0));
-        const bOut = evaluateLevelsChannel(levelsParam.value, evaluateLevelsChannel(levelsParam.blue, v0));
+        const v1 = evaluateLevelsChannel(levelsParam.value, v0);
+        const rOut = evaluateLevelsChannel(levelsParam.red, v1);
+        const gOut = evaluateLevelsChannel(levelsParam.green, v1);
+        const bOut = evaluateLevelsChannel(levelsParam.blue, v1);
         r[i] = trcSpace === 'linear' ? clamp01(rOut) : srgb01ToLinear(rOut);
         g[i] = trcSpace === 'linear' ? clamp01(gOut) : srgb01ToLinear(gOut);
         b[i] = trcSpace === 'linear' ? clamp01(bOut) : srgb01ToLinear(bOut);
@@ -734,16 +733,6 @@ interface PixelKernel {
   readonly run: (r: number, g: number, b: number, rx: number, t: Float64Array) => boolean;
 }
 
-/**
- * The editor's exposure gain (exposureMap in the tone shader, GEGL's formula): the white point 2^-exposure still maps
- * to white after the black level is taken off. A bare 2^exposure darkens white whenever blackLevel is not 0.
- */
-function exposureGainFor(exposure: number, blackLevel: number): number {
-  // With no black level the two forms are the same number; the bare power keeps those results bit-identical.
-  if (blackLevel === 0) return 2 ** exposure;
-  return 1 / Math.max(2 ** -exposure - blackLevel, 1e-6);
-}
-
 function buildPixelKernel(
   node: AdjustmentNodeValue,
   source: Raster,
@@ -755,7 +744,7 @@ function buildPixelKernel(
   switch (node.type) {
     case 'exposure': {
       const black = numParam(node, 'blackLevel', 0);
-      const gain = exposureGainFor(numParam(node, 'exposure', 0), black);
+      const gain = 2 ** numParam(node, 'exposure', 0);
       const studio = readStudioLightField(node.params.studioLightField);
       if (!studio) {
         return {
@@ -769,7 +758,7 @@ function buildPixelKernel(
         };
       }
       const [fieldX, fieldY, fieldWidth, fieldHeight] = studioLightFieldBounds(node.params.studioLightFieldBounds);
-      const studioExposure = gain;
+      const studioExposure = 1 / Math.max(1 / gain - black, 1e-6);
       const columns = Float64Array.from({ length: roi.width * 3 }, (_, i) => {
         const x = clamp01(((roi.x + Math.floor(i / 3) + 0.5) / source.width - fieldX) / fieldWidth) * 2 - 1;
         return 2 ** (x * studio[i % 3 + 3]!);

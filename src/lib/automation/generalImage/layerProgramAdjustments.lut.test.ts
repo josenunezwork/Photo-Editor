@@ -113,10 +113,7 @@ function referencePerPixelAdjust(
 
   const out = source.data.slice();
   const exposureBlack = refNumParam(node, 'blackLevel', 0);
-  // The editor's gain (exposureMap in the tone shader): the white point stays white once the black level is taken off.
-  const exposureGain = exposureBlack === 0
-    ? 2 ** refNumParam(node, 'exposure', 0)
-    : 1 / Math.max(2 ** -refNumParam(node, 'exposure', 0) - exposureBlack, 1e-6);
+  const exposureGain = 2 ** refNumParam(node, 'exposure', 0);
   const bcBright = refNumParam(node, 'brightness', 0) * 0.5;
   const bcSlant = Math.tan((refNumParam(node, 'contrast', 0) + 1) * (Math.PI / 4));
   const temp = refNumParam(node, 'temperature', 0);
@@ -196,9 +193,8 @@ function referencePerPixelAdjust(
           if (levelsParam) {
             const mapOne = (lin: number, ch: 'red' | 'green' | 'blue'): number => {
               const v0 = trcSpace === 'linear' ? lin : refLinearToSrgb01(lin);
-              // The editor's order (levelsFragmentShader): the channel's own levels, then the master value.
-              const v1 = refEvaluateLevelsChannel(levelsParam[ch], v0);
-              const v2 = refEvaluateLevelsChannel(levelsParam.value, v1);
+              const v1 = refEvaluateLevelsChannel(levelsParam.value, v0);
+              const v2 = refEvaluateLevelsChannel(levelsParam[ch], v1);
               return trcSpace === 'linear' ? refClamp01(v2) : refSrgb01ToLinear(v2);
             };
             tR = mapOne(oR, 'red');

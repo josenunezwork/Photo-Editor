@@ -16,6 +16,17 @@ import { createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, isDefaultBlendIf, layerSourceSize, type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Format constants and public types — Format paths, limits, warning and node types, export/parse options, composite-op maps.
+//   2. Archive writers — createOpenRasterArchive (layered) and createFlattenedOpenRasterArchive (one merged layer).
+//   3. Archive readers and public helpers — parseOpenRasterArchive/File, warning summary, PNG header info, thumbnail pixels.
+//   4. Export stack serialization — Layer hierarchy, stack.xml serialization, unsupported-semantic warnings, offsets.
+//   5. Import tree and Document conversion — stack/layer element parsing, the editor Document, attribute parsers.
+//   6. Archive, PNG and warning utilities — Archive path and ZIP entry checks, PNG encode/validate, warnings and fidelity, number/XML escaping, attribute lookup.
+//   7. XML parser — Minimal XML 1.0 reader: tags, names, entities, code-point validation.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Format constants and public types ─────────────────────────────────
 /**
  * OpenRaster 0.0.6 baseline archive core. Parsed trees retain OpenRaster's
  * topmost-first XML order; the companion editor Document is converted to this
@@ -228,6 +239,7 @@ const BLEND_MODE_TO_ORA = new Map<BlendMode, string>(
   [...ORA_TO_BLEND_MODE.entries()].map(([compositeOp, blendMode]) => [blendMode, compositeOp]),
 );
 
+// ── 2. Archive writers ───────────────────────────────────────────────────
 export async function createOpenRasterArchive({
   document,
   encodePng = encodeOpenRasterPng,
@@ -438,6 +450,7 @@ export async function createFlattenedOpenRasterArchive(
   };
 }
 
+// ── 3. Archive readers and public helpers ────────────────────────────────
 export function parseOpenRasterArchive(
   archiveInput: Uint8Array | ArrayBuffer,
   options: ParseOpenRasterOptions = {},
@@ -654,6 +667,7 @@ export function createOpenRasterThumbnailPixels(
   return { width, height, data };
 }
 
+// ── 4. Export stack serialization ────────────────────────────────────────
 function buildExportHierarchy(layers: Layer[], warnings: OpenRasterWarning[]): Map<string | null, Layer[]> {
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   const children = new Map<string | null, Layer[]>();
@@ -849,6 +863,7 @@ function roundedOffset(value: number, layer: Layer, axis: 'x' | 'y', warnings: O
   return rounded;
 }
 
+// ── 5. Import tree and Document conversion ───────────────────────────────
 function parseStackElement(
   element: XmlElement,
   root: boolean,
@@ -1135,6 +1150,7 @@ function parsePositiveInteger(value: string, label: string): number {
   return parsed;
 }
 
+// ── 6. Archive, PNG and warning utilities ────────────────────────────────
 function validateArchivePath(path: string, xmlPath: string): void {
   const segments = path.replace(/\\/g, '/').split('/');
 
@@ -1281,6 +1297,7 @@ function localName(name: string): string {
   return name.split(':').pop() ?? name;
 }
 
+// ── 7. XML parser ────────────────────────────────────────────────────────
 function parseXmlDocument(xml: string): XmlElement {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) {
     throw new Error('OpenRaster stack.xml may not contain DTD or entity declarations.');

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4e0d66ab2d9ab59301eec841798d7ac948453914",
-  "editorRevision": "4e0d66ab2d9ab59301eec841798d7ac948453914",
+  "qualifiedBase": "784a1c8668723bcb7683b7c8c9f8f6e3dde4cd89",
+  "editorRevision": "784a1c8668723bcb7683b7c8c9f8f6e3dde4cd89",
   "files": [
     {
       "path": "index.html",
@@ -5781,8 +5781,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-      "sha256": "6af60b9c223262ba47d72a086409b7804186d35f2dce124eb554137c95d3ecaa",
-      "bytes": 52684
+      "sha256": "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760",
+      "bytes": 51894
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAutomation.ts",
@@ -10716,8 +10716,8 @@
     },
     {
       "path": "src/lib/project/openRaster.ts",
-      "sha256": "2994756b916686c944103f618a5efabc2ae5ac9be1602d803666c2f728e01f83",
-      "bytes": 54769
+      "sha256": "856dbeab0bb87d9b565f76183af86a550398818af50336f81aefeb2bf3cc0cac",
+      "bytes": 56914
     },
     {
       "path": "src/lib/project/photoshop.ts",
