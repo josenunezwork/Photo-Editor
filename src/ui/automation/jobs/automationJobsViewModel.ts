@@ -679,7 +679,7 @@ export function automationJobResumeMessage(
   if (job.plan.kind === 'project-batch-v1' && !job.batchSummary)
     return AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY;
   if (job.batchSummary?.resumeSafety === 'uncertain')
-    return 'A target was interrupted after dispatch. Review the project before starting a new batch; this job cannot auto-resume.';
+    return 'A target was interrupted after dispatch. Review the project before starting a new batch; this run cannot auto-resume.';
   return AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY;
 }
 
@@ -767,14 +767,14 @@ export function automationJobModelActivity(
     receipt?.planner.plannerRole === 'fast' ? 'Fast Plan' : 'Detailed Plan';
   return {
     planner: hasObservedReceipt
-      ? `Planning finished once before this job was queued. Reported planner: ${role} · ${receipt.planner.providerLabel} · ${receipt.planner.modelLabel}.`
+      ? `Planning finished once before this run was queued. Reported planner: ${role} · ${receipt.planner.providerLabel} · ${receipt.planner.modelLabel}.`
       : 'Planner metadata is unverified. No observed local-companion planning receipt is available.',
     activitySummary: receipt
       ? `Route budget: ${receipt.activity.thinkingLevel} thinking · ${receipt.activity.maxRounds} max ${receipt.activity.maxRounds === 1 ? 'round' : 'rounds'} · ${String(receipt.activity.maxOutputTokens)} output tokens per provider round; actual usage unavailable. Observed round ${receipt.activity.observedRound}/${receipt.activity.maxRounds}; final validated stage: plan validated.`
       : null,
     recipeSummary,
     replaySummary:
-      'The reviewed recipe replays locally for each target; this job does not ask the planner again per target.',
+      'The reviewed recipe replays locally for each target; this run does not ask the planner again per target.',
     safetyNotice: hasObservedReceipt
       ? 'Hidden reasoning and raw provider output are not recorded or shown.'
       : 'This record cannot verify an observed local-companion planning pass. Hidden reasoning and raw provider output are not recorded or shown.',
@@ -795,7 +795,7 @@ export function automationJobModelActivityHandoffText(
     `Planner: ${activity.planner}`,
     `Activity: ${activity.activitySummary ?? 'No observed bounded planning activity is available for this record.'}`,
     `Recipe: ${activity.recipeSummary}`,
-    `Replay and safety: ${activity.replaySummary} ${activity.safetyNotice} This local brief is descriptive only; it does not approve, queue, rerun, or change the job.`,
+    `Replay and safety: ${activity.replaySummary} ${activity.safetyNotice} This local brief is descriptive only; it does not approve, queue, rerun, or change the run.`,
   ].join('\n');
 }
 
@@ -817,9 +817,9 @@ export const AUTOMATION_JOB_LATE_CANCEL_COPY = {
   batchStopped:
     'This batch had already stopped before the cancel applied. Nothing was cancelled.',
   jobFinished:
-    'This job finished before the cancel applied. Nothing was cancelled.',
+    'This run finished before the cancel applied. Nothing was cancelled.',
   jobStopped:
-    'This job had already stopped before the cancel applied. Nothing was cancelled.',
+    'This run had already stopped before the cancel applied. Nothing was cancelled.',
 } as const;
 
 /**

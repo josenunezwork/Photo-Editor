@@ -42,12 +42,12 @@ describe('AskStepStack Undo and Redo', () => {
     const row = () => document.querySelector(`[data-ask-row-id="${first.id}"]`)!;
     expect(row().getAttribute('data-ask-step')).toBe('undone');
     expect(row().querySelector('[data-ask-step-state]')!.textContent).toBe(ASK_STEP_COPY.state.undone);
-    fireEvent.click(screen.getByRole('button', { name: 'Keep Again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
     expect(onRedo).toHaveBeenCalledOnce();
     shown.rerender(<AskStepStack turns={[first]} keeps={readAskKeepStanding(['edit'], [], turnsOf, sightings)} history={{ onUndo: vi.fn(), onRedo }} />);
     expect(row().getAttribute('data-ask-step')).toBe('no-change');
     expect(row().querySelector('[data-ask-step-state]')!.textContent).toBe(ASK_STEP_COPY.state['no-change']);
-    expect(screen.queryByRole('button', { name: 'Keep Again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Redo' })).toBeNull();
   });
 
   it('offers Show in History in an older kept row once opened, not on the row that carries Undo', () => {

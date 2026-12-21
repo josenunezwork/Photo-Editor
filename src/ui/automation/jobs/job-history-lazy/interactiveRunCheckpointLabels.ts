@@ -5,7 +5,7 @@ import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from '@/ui/automation/jobs/int
 
 // Journal and evidence labels load with the checkpoint review panel; Jobs keeps only its entry and read-failure copy.
 export function interactiveRunCheckpointDeleteSummary(updatedAt: number): string {
-  return `Delete the recovery checkpoint with stored job update ${new Date(updatedAt).toLocaleString()}?`;
+  return `Delete the recovery checkpoint with stored run update ${new Date(updatedAt).toLocaleString()}?`;
 }
 
 const OPERATION_LABELS: Readonly<Record<string, string>> = Object.freeze({
@@ -42,7 +42,7 @@ export function interactiveRunCheckpointPrerequisites(snapshot: InteractiveRunCh
 }
 
 export function interactiveRunCheckpointCaptureSummary(snapshot: InteractiveRunCheckpointReviewSnapshot): string {
-  return `Captured ${new Date(snapshot.capturedAt).toLocaleString()} · Stored job update ${new Date(snapshot.updatedAt).toLocaleString()}`;
+  return `Captured ${new Date(snapshot.capturedAt).toLocaleString()} · Stored run update ${new Date(snapshot.updatedAt).toLocaleString()}`;
 }
 
 export function interactiveRunCheckpointCounterSummary(snapshot: InteractiveRunCheckpointReviewSnapshot): readonly string[] {

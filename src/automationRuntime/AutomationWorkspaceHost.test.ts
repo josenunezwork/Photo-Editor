@@ -188,17 +188,17 @@ describe('automationJobsLauncherSummary', () => {
       activeCount: 1,
       attentionCount: 1,
       badge: 'fatal-load',
-      ariaLabel: 'Open automation jobs, local history unavailable',
+      ariaLabel: 'Open activity, local history unavailable',
     });
   });
 
   it('uses one health badge according to degraded-health precedence', () => {
     const allIssues = automationJobsHealth({ fatalLoadUnavailable: true, mutationUnconfirmed: true, runnerUnavailable: true, runnerStopped: true, snapshotStale: true });
-    expect(automationJobsLauncherSummary([], allIssues)).toMatchObject({ badge: 'fatal-load', ariaLabel: 'Open automation jobs, local history unavailable' });
-    expect(automationJobsLauncherSummary([], automationJobsHealth({ fatalLoadUnavailable: false, mutationUnconfirmed: true, runnerUnavailable: true, runnerStopped: true, snapshotStale: true }))).toMatchObject({ badge: 'mutation-unconfirmed', ariaLabel: 'Open automation jobs, last change not confirmed' });
-    expect(automationJobsLauncherSummary([], automationJobsHealth({ fatalLoadUnavailable: false, mutationUnconfirmed: false, runnerUnavailable: true, runnerStopped: true, snapshotStale: true }))).toMatchObject({ badge: 'runner-unavailable', ariaLabel: 'Open automation jobs, runner unavailable' });
-    expect(automationJobsLauncherSummary([], automationJobsHealth({ fatalLoadUnavailable: false, mutationUnconfirmed: false, runnerUnavailable: false, runnerStopped: true, snapshotStale: true }))).toMatchObject({ badge: 'runner-stopped', ariaLabel: 'Open automation jobs, runner needs attention' });
-    expect(automationJobsLauncherSummary([], automationJobsHealth({ fatalLoadUnavailable: false, mutationUnconfirmed: false, runnerUnavailable: false, runnerStopped: false, snapshotStale: true }))).toMatchObject({ badge: 'snapshot-stale', ariaLabel: 'Open automation jobs, local snapshot may be out of date' });
+    expect(automationJobsLauncherSummary([], allIssues)).toMatchObject({ badge: 'fatal-load', ariaLabel: 'Open activity, local history unavailable' });
+    expect(automationJobsLauncherSummary([], automationJobsHealth({ fatalLoadUnavailable: false, mutationUnconfirmed: true, runnerUnavailable: true, runnerStopped: true, snapshotStale: true }))).toMatchObject({ badge: 'mutation-unconfirmed', ariaLabel: 'Open activity, last change not confirmed' });
+    expect(automationJobsLauncherSummary([], automationJobsHealth({ fatalLoadUnavailable: false, mutationUnconfirmed: false, runnerUnavailable: true, runnerStopped: true, snapshotStale: true }))).toMatchObject({ badge: 'runner-unavailable', ariaLabel: 'Open activity, runner unavailable' });
+    expect(automationJobsLauncherSummary([], automationJobsHealth({ fatalLoadUnavailable: false, mutationUnconfirmed: false, runnerUnavailable: false, runnerStopped: true, snapshotStale: true }))).toMatchObject({ badge: 'runner-stopped', ariaLabel: 'Open activity, runner needs attention' });
+    expect(automationJobsLauncherSummary([], automationJobsHealth({ fatalLoadUnavailable: false, mutationUnconfirmed: false, runnerUnavailable: false, runnerStopped: false, snapshotStale: true }))).toMatchObject({ badge: 'snapshot-stale', ariaLabel: 'Open activity, local snapshot may be out of date' });
   });
 
   it('surfaces attention before active work using the Jobs section contract', () => {
@@ -209,9 +209,9 @@ describe('automationJobsLauncherSummary', () => {
       activeCount: 1,
       attentionCount: 2,
       badge: 'attention',
-      ariaLabel: 'Open automation jobs, 2 need attention',
+      ariaLabel: 'Open activity, 2 need attention',
     });
-    expect(automationJobsLauncherSummary([job('failed')], healthyJobs).ariaLabel).toBe('Open automation jobs, 1 needs attention');
+    expect(automationJobsLauncherSummary([job('failed')], healthyJobs).ariaLabel).toBe('Open activity, 1 needs attention');
   });
 
   it('retains the active badge when no record needs attention', () => {
@@ -219,7 +219,7 @@ describe('automationJobsLauncherSummary', () => {
       activeCount: 2,
       attentionCount: 0,
       badge: 'active',
-      ariaLabel: 'Open automation jobs, 2 active',
+      ariaLabel: 'Open activity, 2 active',
     });
   });
 
@@ -239,7 +239,7 @@ describe('automationJobsLauncherSummary', () => {
       activeCount: 0,
       attentionCount: 0,
       badge: null,
-      ariaLabel: 'Open automation jobs',
+      ariaLabel: 'Open activity',
     });
   });
 
@@ -248,7 +248,7 @@ describe('automationJobsLauncherSummary', () => {
       activeCount: 0,
       attentionCount: 0,
       badge: null,
-      ariaLabel: 'Open automation jobs',
+      ariaLabel: 'Open activity',
     });
   });
 });
@@ -349,7 +349,7 @@ describe('Hub Activity', () => {
       expect(launcher).not.toBeNull();
 
       fireEvent.click(launcher!);
-      expect((await screen.findByRole('alert')).textContent).toBe(LAZY_SURFACE_COPY.message('Jobs'));
+      expect((await screen.findByRole('alert')).textContent).toBe(LAZY_SURFACE_COPY.message('Activity'));
       // The host stays mounted behind the contained dialog failure.
       expect(container.querySelector('[data-automation-workspace-host="true"]')).not.toBeNull();
 

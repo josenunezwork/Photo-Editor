@@ -686,7 +686,7 @@ recipe and steps before queueing:
 
 Choose **Queue Recipe** in the footer. The **Recipe Queued** screen shows the receipt and current
 run. Choose **View Jobs** for status and results, or **Choose Another Recipe** to set up another run.
-**Technical Details** shows the Job ID.
+**Technical Details** shows the Run ID.
 
 ### What a receipt means, and what it does not
 
@@ -714,8 +714,8 @@ Other refusals you may meet at this boundary:
 ## Jobs: progress, pause, cancel, and reports
 
 The floating **Jobs** launcher opens the **Automation Jobs** dialog — *Local automation progress,
-reports, and export metadata.* Its accessible name changes with state, for example *Open automation
-jobs, 2 active* or *Open automation jobs, 1 needs attention*.
+reports, and export metadata.* Its accessible name changes with state, for example *Open activity,
+2 active* or *Open activity, 1 needs attention*.
 
 In the Project Hub, **Activity** shows current or stopped work and offers **Open Project** and
 **Review Results** when available. The project itself shows what is waiting for review.

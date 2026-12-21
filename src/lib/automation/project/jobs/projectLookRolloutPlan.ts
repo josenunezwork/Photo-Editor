@@ -225,7 +225,7 @@ export function buildProjectLookRolloutSubmissionV1(
   };
   const decoded = decodeAutomationJobPlan(plan);
   if (!decoded || !decoded.projectLookRollout) {
-    throw new Error('This look rollout could not be recorded as a durable local job.');
+    throw new Error('This look rollout could not be recorded as a durable local run.');
   }
   return { dedupeKey: request.dedupeKey, plan: decoded };
 }

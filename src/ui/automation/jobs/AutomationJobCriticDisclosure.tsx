@@ -102,8 +102,8 @@ Promise<Readonly<Partial<Record<AutomationJobCriticId, number>>> | null> {
 export const AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY = Object.freeze({
   summaryLabel: 'Pixel checks',
   loading: 'Reading the local target ledger…',
-  failed: 'Could not read the local target ledger. Retry after refreshing Jobs.',
-  empty: 'No processed target in this job has been measured yet.',
+  failed: 'Could not read the local target ledger. Retry after refreshing Activity.',
+  empty: 'No processed target in this run has been measured yet.',
   rowsLabel: 'Targets that were not fully measured, or that had findings',
   targetLabel: (ordinal: number): string => `Target ${ordinal + 1}`,
 });

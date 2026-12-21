@@ -16,7 +16,7 @@ export type EngineProblemFixAction =
   | Readonly<{ kind: 'check-again' }>;
 
 export interface EngineProblemFixOptions {
-  /** The desktop app (it has Accounts and Restart Engine); otherwise the web page, whose fixes are Terminal commands. */
+  /** The desktop app (it has Accounts and Restart Image Engine); otherwise the web page, whose fixes are Terminal commands. */
   readonly desktop: boolean;
   readonly now: number;
 }

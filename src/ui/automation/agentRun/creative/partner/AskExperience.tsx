@@ -123,7 +123,7 @@ type AskPickedThen = { sessionId: string; words: string; then: string; label: st
 const picked = (label: string): AskInputMeta => ({ via: 'picked', label });
 
 export type AskExperienceProps = AskExperienceHostProps & Readonly<{
-  /** Incremented by the host (e.g. a task failure card's Fix in Engine…) to open Ask's engine door popover. */
+  /** Incremented by the host (e.g. a task failure card's Fix in Image Engine…) to open Ask's engine door popover. */
   engineDoorOpenRequest?: number;
 }>;
 

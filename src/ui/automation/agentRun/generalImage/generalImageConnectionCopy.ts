@@ -79,11 +79,11 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   get methodUnavailable() { return engineMethodUnavailable(); },
   useOnDevice: 'Use On-Device Steps',
   estimate: (minutes: number | null, cost: number | null) => minutes === null && cost === null ? connected : `${minutes === null ? 'Image engine connected' : `Image engine · about ${minutes <= 1 ? 'a minute' : `${minutes} minutes`}`}${cost === null ? '' : ` · about ${generalImageMoney(cost)}`}`,
-  exceeds: 'This request’s estimated cost exceeds your spending limit. Change the limit in Engine Options before sending.',
+  exceeds: 'This request’s estimated cost exceeds your spending limit. Raise it under Limits before sending.',
 });
 
 export const ENGINE_SPENDING_COPY = Object.freeze({
-  limits: 'Engine Spending Limits',
+  limits: 'Image Engine Spending Limits',
   /** The door's quiet link that opens the limits form (the form keeps `limits` as its name). */
   limitsLink: 'Spending limits…',
   help: 'These limits cover planning, review and image edits. The session starts when the engine starts. The daily limit covers the last 24 hours.',
@@ -126,7 +126,7 @@ export function engineConnectionState(connection: EngineConnection, working: boo
  * problem it is belongs in the state's sentence and its fix, not in the label. `unknown` is the bare name while a
  * check runs.
  */
-export const ENGINE_STATE_WORDS = Object.freeze({ unknown: 'Engine', on: 'Engine on', working: 'Engine working', off: 'Engine off', attention: 'Engine needs a look', standIn: 'Stand-in engine' });
+export const ENGINE_STATE_WORDS = Object.freeze({ unknown: 'Image Engine', on: 'Image Engine on', working: 'Image Engine working', off: 'Image Engine off', attention: 'Image Engine needs a look', standIn: 'Stand-in engine' });
 
 export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Readonly<{ label: string; sentence: string; next: EngineNextStep; live: boolean }>>> = Object.freeze({
   checking: { label: ENGINE_STATE_WORDS.unknown, sentence: ENGINE_CONNECTION_COPY.checking, next: null, live: false },

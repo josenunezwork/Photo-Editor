@@ -41,7 +41,7 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
   checkHistory?: string;
   /** The request's words can be done on this device, so a usage limit offers that as its quiet second action. */
   canTryOnDevice?: boolean;
-  /** The engine door; without one Fix in Engine… falls back to desktop Accounts or a connection check. */
+  /** The engine door; without one Fix in Image Engine… falls back to desktop Accounts or a connection check. */
   onOpenEngineDoor?: () => void;
 }>) {
   const retryDescriptionId = useId();

@@ -64,7 +64,7 @@ describe('Ask capture for a LayerProgram engine', () => {
     const actions = { generalImage: { capture, publish: vi.fn() } } as unknown as CanvasActions;
     render(<GeneralImageTaskHost initialGoal="Remove the white charging cable" revealAddress projectId={null} projects={[]} actions={actions} onClose={vi.fn()} />);
 
-    fireEvent.change(await screen.findByLabelText('Engine address', { selector: 'input' }), { target: { value: PAIRING_URI } });
+    fireEvent.change(await screen.findByLabelText('Image Engine address', { selector: 'input' }), { target: { value: PAIRING_URI } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() => expect(fetcher.mock.calls.map(([u]) => String(u))).toContain('http://127.0.0.1:48732/v1/delivery-gate/status'));
     fireEvent.click(await screen.findByRole('button', { name: /Use Current Photo/i }));

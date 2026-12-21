@@ -209,7 +209,7 @@ export type EngineFailureHandlers = Readonly<{
   onSendAgain?: () => void;
   onReword?: () => void;
   onOnDevice?: () => void;
-  /** The engine door. Without one, Fix in Engine… opens desktop Accounts, or checks the connection again on the web. */
+  /** The engine door. Without one, Fix in Image Engine… opens desktop Accounts, or checks the connection again on the web. */
   onOpenEngineDoor?: () => void;
 }>;
 

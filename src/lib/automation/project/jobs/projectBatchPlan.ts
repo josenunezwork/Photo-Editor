@@ -429,9 +429,9 @@ export function decodeProjectBatchPlan(plan: AutomationJobPlan): ProjectBatchPla
 
 export function assertProjectBatchProjectCurrent(plan: ProjectBatchPlan, project: LibraryProject | null, _resolveLookPreset: (presetId: string) => OpPreset | undefined = getPreset): asserts project is LibraryProject {
   if (!project || project.id !== plan.projectId) throw new Error('This project was deleted before automation could begin.');
-  if (project.updatedAt !== plan.projectUpdatedAt) throw new Error('This project changed after the automation job was queued.');
+  if (project.updatedAt !== plan.projectUpdatedAt) throw new Error('This project changed after the automation run was queued.');
   if (!isProjectOrderPreservingSubset(plan.documentRefIds, exactOrderedIds(project))) {
-    throw new Error('The selected project documents changed or are out of order after the automation job was queued.');
+    throw new Error('The selected project documents changed or are out of order after the automation run was queued.');
   }
   // V1 snapshots are the durable replay authority. A later mutable registry
   // edit or removal must not invalidate a job the operator already reviewed.

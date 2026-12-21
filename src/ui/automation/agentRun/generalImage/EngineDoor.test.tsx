@@ -89,7 +89,7 @@ describe('EngineDoorBody', () => {
     const phases: Connection['phase'][] = ['checking', 'absent', 'origin-refused', 'proof-required', 'found', 'connected', 'interrupted', 'capacity'];
     for (const phase of phases) {
       bus.current = { phase, worker: phase === 'connected' ? candidateFixtureStatus : null };
-      const view = render(<EngineDoorBody address={<input aria-label="Engine address" />} />, { wrapper: TooltipProvider });
+      const view = render(<EngineDoorBody address={<input aria-label="Image Engine address" />} />, { wrapper: TooltipProvider });
       expect(screen.queryByRole('button', { name: /enter address/i })).toBeNull();
       expect(screen.queryByText(/enter address/i)).toBeNull();
       expect(document.querySelector('[data-engine-door-address]') !== null).toBe(phase !== 'connected');

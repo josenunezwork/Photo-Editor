@@ -1011,10 +1011,10 @@ describe('automation jobs view model', () => {
 
     expect(automationJobModelActivityHandoffText(source)).toBe(
       [
-        'Planner: Planning finished once before this job was queued. Reported planner: Fast Plan · Gemini · gemini-3.5-flash-lite.',
+        'Planner: Planning finished once before this run was queued. Reported planner: Fast Plan · Gemini · gemini-3.5-flash-lite.',
         'Activity: Route budget: minimal thinking · 3 max rounds · 2048 output tokens per provider round; actual usage unavailable. Observed round 1/3; final validated stage: plan validated.',
         'Recipe: Frozen recipe: 1 reviewed step (photo action).',
-        'Replay and safety: The reviewed recipe replays locally for each target; this job does not ask the planner again per target. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the job.',
+        'Replay and safety: The reviewed recipe replays locally for each target; this run does not ask the planner again per target. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the run.',
       ].join('\n'),
     );
     const handoff = automationJobModelActivityHandoffText(source)!;
@@ -1058,10 +1058,10 @@ describe('automation jobs view model', () => {
     const handoff = automationJobModelActivityHandoffText(source)!;
     expect(handoff).toBe(
       [
-        'Planner: Planning finished once before this job was queued. Reported planner: Detailed Plan · Gemini · gemini-3.6-flash.',
+        'Planner: Planning finished once before this run was queued. Reported planner: Detailed Plan · Gemini · gemini-3.6-flash.',
         'Activity: Route budget: medium thinking · 6 max rounds · 8192 output tokens per provider round; actual usage unavailable. Observed round 2/6; final validated stage: plan validated.',
         'Recipe: Frozen recipe: 1 reviewed step (photo action).',
-        'Replay and safety: The reviewed recipe replays locally for each target; this job does not ask the planner again per target. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the job.',
+        'Replay and safety: The reviewed recipe replays locally for each target; this run does not ask the planner again per target. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the run.',
       ].join('\n'),
     );
     expect(handoff.split('\n')).toHaveLength(4);
@@ -1088,7 +1088,7 @@ describe('automation jobs view model', () => {
         'Planner: Planner metadata is unverified. No observed local-companion planning receipt is available.',
         'Activity: No observed bounded planning activity is available for this record.',
         'Recipe: Frozen recipe: no executable recipe steps.',
-        'Replay and safety: The reviewed recipe replays locally for each target; this job does not ask the planner again per target. This record cannot verify an observed local-companion planning pass. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the job.',
+        'Replay and safety: The reviewed recipe replays locally for each target; this run does not ask the planner again per target. This record cannot verify an observed local-companion planning pass. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the run.',
       ].join('\n'),
     );
     expect(automationJobModelActivityHandoffText(job('queued'))).toBeNull();

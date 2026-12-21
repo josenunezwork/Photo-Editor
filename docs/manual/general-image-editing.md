@@ -13,7 +13,7 @@ Engine** otherwise. A layered-source
 notice can also offer **Send to the Engine**. Connecting does not share images: open **Image Engine…** to
 check status, use **Turn On Image Engine** on desktop (or **Copy Start Command** in a browser to start
 `npm run engine` locally), and choose **Connect Image Engine** when a running engine is found. While
-disconnected, the **Engine Address** disclosure in Engine setup lets you enter a custom address.
+disconnected, the **Image Engine Address** disclosure in Image Engine setup lets you enter a custom address.
 
 For a connected engine's first request, the **Send to the engine** card shows your words, a
 thumbnail of the photo (and of any reference), the image-service switch with its money line and

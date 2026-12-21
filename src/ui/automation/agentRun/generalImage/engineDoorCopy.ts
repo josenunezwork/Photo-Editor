@@ -18,10 +18,10 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     off: 'Turn on the image engine',
     found: 'Image Engine found',
     fix: 'Image Engine needs a fix',
-    signIn: 'Engine needs a sign-in',
+    signIn: 'Image Engine needs a sign-in',
     paused: 'Image Engine paused',
     full: 'Image Engine full',
-    lost: 'Engine connection lost',
+    lost: 'Image Engine connection lost',
     working: 'Image Engine working',
     onImagesOn: 'Engine on · paid images on',
     /** The engine names no image service: nothing to turn on, so it never says the person turned anything off. */
@@ -60,7 +60,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     /** The pairing button's existing words. */
     connect: 'Connect Image Engine',
     reconnect: 'Reconnect',
-    restart: 'Restart Engine',
+    restart: 'Restart Image Engine',
     accounts: 'Open Accounts…',
     checkAgain: 'Check Again',
     useOnDevice: 'Use On-Device Steps',
@@ -77,7 +77,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   accounts: 'Accounts…',
   disconnect: 'Disconnect',
   /** The engine address field, kept only inside a fix state of the door. */
-  address: 'Engine Address',
+  address: 'Image Engine Address',
   /** Below a rule while the engine is not on: what Ask does without the engine. */
   withoutEngine: 'Without the image engine, Ask still edits on this device: colour, light, crop, white or blurred backgrounds.',
   close: 'Close',

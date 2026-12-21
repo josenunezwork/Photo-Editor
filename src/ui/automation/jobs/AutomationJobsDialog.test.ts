@@ -339,14 +339,14 @@ describe('automationJobReviewAcknowledgement', () => {
         status: authoritativeReturnedStatus,
       }),
     ).toEqual({
-      announcement: 'Alert acknowledged. The job moved to History.',
+      announcement: 'Alert acknowledged. The run moved to History.',
       destination: 'history',
     });
   });
 
   it('keeps acknowledged operational work in Saved', () => {
     expect(automationJobReviewAcknowledgement({ status: 'paused' })).toEqual({
-      announcement: 'Alert acknowledged. The saved job remains operational.',
+      announcement: 'Alert acknowledged. The saved run remains operational.',
       destination: 'saved',
     });
   });
@@ -362,7 +362,7 @@ describe('automationJobResumeAvailability', () => {
     ).toEqual({
       disabled: true,
       description:
-        'This tab could not obtain the Web Locks coordination required to resume Jobs. This applies only to this tab; another tab’s runner may differ.',
+        'This tab could not obtain the Web Locks coordination required to resume runs. This applies only to this tab; another tab’s runner may differ.',
     });
   });
 
@@ -593,7 +593,7 @@ describe('Jobs degraded-health presentation', () => {
         error: null,
         refreshError: null,
       }),
-    ).toEqual({ id: 1, kind: 'status', text: 'Job list refreshed.' });
+    ).toEqual({ id: 1, kind: 'status', text: 'Run list refreshed.' });
     expect(
       automationJobsRefreshFeedback(2, false, {
         error: null,
@@ -622,7 +622,7 @@ describe('Jobs degraded-health presentation', () => {
     ).toEqual({
       id: 4,
       kind: 'failure',
-      text: 'Local job history still could not be loaded.',
+      text: 'Local run history still could not be loaded.',
     });
     expect(
       automationJobsRefreshFeedback(5, false, {

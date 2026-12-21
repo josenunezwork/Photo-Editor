@@ -121,7 +121,7 @@ describe('the mark of the kind of stop sits beside the headline', () => {
     expect(headline.textContent).toBe(ENGINE_FAILURE_COPY.sandbox);
     expect(headline.parentElement!.className).toContain('grid-cols-[20px_1fr]');
     expect(region.querySelectorAll('[data-engine-failure-primary]')).toHaveLength(1);
-    expect(region.querySelector('[data-engine-failure-primary]')!.textContent).toBe('Fix in Engine…');
+    expect(region.querySelector('[data-engine-failure-primary]')!.textContent).toBe('Fix in Image Engine…');
   });
 
   it.each([
@@ -245,7 +245,7 @@ describe('an engine failure is one card with one thing to press', () => {
     expect(card.textContent).toContain(ENGINE_FAILURE_COPY.unchanged);
     expect(card.textContent).not.toMatch(/terminal|claude/iu);
     expect(card.querySelectorAll('[data-engine-failure-primary]')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Fix in Engine…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fix in Image Engine…' }));
     expect(onOpenEngineDoor).toHaveBeenCalledTimes(1);
     expect(card.querySelector('details')?.open).toBe(false);
   });
