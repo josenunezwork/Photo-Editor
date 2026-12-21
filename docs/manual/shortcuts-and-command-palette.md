@@ -61,7 +61,7 @@ Each card names the real command, gives a one-line reason, and shows the command
 shortcut when it has one.
 The badge on the right reads *N ready*. Use **Tab** and **Shift+Tab** to move between cards — arrow
 keys are not wired on this home — or start typing to switch straight to the full searchable list. The
-footer says so: *Tab through controls and actions* and *Type to search N commands*.
+footer says so: *Tab through controls and actions*.
 
 Favorites and Recents rows are hidden on this calm home. They still exist, and they still influence
 ranking as soon as you type.
@@ -235,9 +235,9 @@ Pinning is the palette's persistent shortlist.
 
 - **Pointer:** click the star at the right edge of any result row.
 - **Keyboard:** press **Option+S** (macOS) / **Alt+S** (Windows, Linux) with a row highlighted. The
-  footer prints this as `⌥S pin`.
-- **Footer control:** the button beside the result summary toggles the active row and reads **Pin**
-  or **Pinned**.
+  footer's Pin button shows the same key.
+- **Footer control:** the button at the right of the footer toggles the active row and reads **Pin**
+  or **Pinned**, followed by its key (`⌥S` on macOS, `Alt+S` elsewhere).
 
 Pinned commands appear in the **Favorites** row at the top of the Pro palette when the search box is
 empty, newest pin first. Up to 24 pins are stored; up to 12 are shown in the row. Pins survive across

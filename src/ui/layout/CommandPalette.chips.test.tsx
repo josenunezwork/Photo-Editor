@@ -255,7 +255,7 @@ describe('CommandPalette words with a query', () => {
     expect(pin.getAttribute('title')).toBe('Pin');
     const dialog = screen.getByRole('dialog');
     expect(dialog.textContent).not.toMatch(/\bBest\b/);
-    expect(dialog.textContent).toContain('2 results · 1 disabled');
+    expect(dialog.textContent).not.toContain('1 disabled');
     expect(dialog.textContent).not.toContain('results - ');
   });
 });

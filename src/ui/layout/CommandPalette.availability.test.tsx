@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { commandPaletteRecentCommandItems, type PaletteCommand } from '@/lib/command/commandPalette';
 import { type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
-import { COMMAND_PALETTE_PAGE_COPY, COMMAND_PALETTE_SHORTCUT_HINTS, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
-import { shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/keymap';
+import { COMMAND_PALETTE_PAGE_COPY, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
+import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { FAVORITE_COMMANDS_STORAGE_KEY } from '@/lib/shell/favoriteCommands';
 import { TooltipProvider } from '@/ui/primitives';
@@ -86,6 +86,8 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
+
+const footerText = (): string => document.querySelector('.bg-dialog-footer')?.textContent ?? '';
 
 describe('CommandPalette quick-action availability', () => {
   it('retains favorites and recents saved under an action alias without rewriting storage on open', () => {
@@ -366,23 +368,20 @@ describe('CommandPalette complete result corpus', () => {
     renderPalette(commandsWithTrailingDisabled);
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'matching layer command' } });
-    // The page bar counts the matches; the footer adds only the disabled count,
-    // so the total is said once.
-    const footerSummary = () => screen.getByRole('dialog').querySelector('span.numeric.text-right')?.textContent ?? '';
+    // The page bar counts the matches; the footer carries no count at all.
     expect(screen.getByText('Showing 1–60 of 62')).toBeTruthy();
-    expect(footerSummary()).toMatch(/^2 disabled · /);
-    expect(footerSummary()).not.toContain('62');
+    expect(footerText()).not.toMatch(/disabled|62/);
     fireEvent.click(screen.getByRole('button', { name: 'Next command result page' }));
     expect(screen.getByText('Showing 61–62 of 62')).toBeTruthy();
-    expect(footerSummary()).toMatch(/^2 disabled · /);
+    expect(footerText()).not.toMatch(/disabled|62/);
   });
 
-  it('keeps the match count in the footer when every match fits one page', () => {
+  it('keeps the match count out of the footer when every match fits one page', () => {
     const { runnable } = commands();
     renderPalette([runnable]);
 
     expect(screen.queryByRole('navigation', { name: COMMAND_PALETTE_PAGE_COPY.navigationAriaLabel })).toBeNull();
-    expect(screen.getByRole('dialog').querySelector('span.numeric.text-right')?.textContent).toMatch(/^1 command · /);
+    expect(footerText()).not.toMatch(/\d+ commands?/);
   });
 
   it('lets keyboard users inspect a disabled result across pages without activating it', () => {
@@ -450,31 +449,23 @@ describe('CommandPalette complete result corpus', () => {
   });
 });
 
-describe('CommandPalette footer key strip', () => {
-  // The strip used to be a hard-coded literal carrying two macOS glyphs, shown
-  // to every viewer: a Windows or Linux user was told `⌥S` for a chord their
-  // keyboard spells `Alt+S`. It now renders from the rows the cheat sheet
-  // publishes, spelled for the viewer's platform.
-  it('renders the footer key strip from the published palette hints', () => {
+describe('CommandPalette footer', () => {
+  // The footer is one non-wrapping line: the run hint on the left, the Pin button with its
+  // key chip on the right. No count and no key strip; the chord is spelled for the viewer.
+  it('is one line holding the run hint and the Pin button with its key chip, and nothing else', () => {
     const { runnable } = commands();
     renderPalette([runnable]);
 
-    const strip = screen.getByRole('dialog').querySelector('span.numeric.text-right');
-    expect(strip).not.toBeNull();
-
-    for (const hint of COMMAND_PALETTE_SHORTCUT_HINTS) {
-      if (hint.shortcut === 'Esc') {
-        // Said once, by the header's Esc key beside Close.
-        expect(strip?.textContent).not.toContain(shortcutDisplayLabel(hint.footer));
-      } else {
-        expect(strip?.textContent).toContain(shortcutDisplayLabel(hint.footer));
-      }
-    }
+    const footer = document.querySelector('.bg-dialog-footer')!;
+    expect(footer.className).toContain('flex-nowrap');
+    expect(footer.className).not.toContain('flex-wrap');
+    const pin = footer.querySelector('button')!;
+    expect(pin.textContent).toBe('Pin' + shortcutGlyphLabel('Alt+S'));
+    expect(footer.textContent).not.toContain('move');
+    expect(footer.textContent).not.toContain('jump');
+    expect(footer.textContent).not.toMatch(/\d+ (commands?|results?)/);
+    expect(footer.textContent?.match(/Enter/g) ?? []).toHaveLength(1);
     expect(screen.getByRole('dialog').textContent?.match(/Esc/g) ?? []).toHaveLength(1);
-
-    // The guard: this is what fails if someone re-hard-codes a platform glyph.
-    expect(strip?.textContent).not.toContain('⌥');
-    expect(strip?.textContent).not.toContain('⌘');
   });
 });
 

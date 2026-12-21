@@ -10,9 +10,7 @@ import {
   COMMAND_PALETTE_PAGE_COPY,
   COMMAND_PALETTE_CONTINUITY_COPY,
   COMMAND_PALETTE_EFFECT_COPY,
-  COMMAND_PALETTE_SHORTCUT_HINTS,
   commandPaletteFavoriteCommandAriaLabel,
-  commandPaletteFooterHintLabel,
 } from '@/lib/command/commandPaletteCopy';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription } from '@/lib/shell/askEntryCopy';
@@ -55,7 +53,6 @@ import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentC
 import { Tooltip } from '@/ui/primitives';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { countNoun } from '@/lib/shell/copyFormat';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { initialCommandPaletteNavigation, inspectedCommandPaletteNavigation, reconcileCommandPaletteNavigation } from './commandPaletteNavigation';
 
@@ -268,14 +265,6 @@ export function CommandPalette({
     scopedMatches.length,
     scopedDisabledCount,
   );
-  // Built from the rows the cheat sheet publishes, so a chord cannot be edited in
-  // one surface and left behind in the other. Spelled at render time, not import
-  // time, so the chord is the viewer's platform rather than the bundler's. Esc is
-  // left out: the header's Esc key beside Close already says it once.
-  const footerKeyStrip = COMMAND_PALETTE_SHORTCUT_HINTS
-    .filter((hint) => hint.shortcut !== 'Esc')
-    .map((hint) => commandPaletteFooterHintLabel(hint.footer))
-    .join(' · ');
   const queryInsight = commandPaletteQueryInsight(scopedMatches, query);
   const clearMeta = commandPaletteClearQueryMeta(query, experienceMode);
   const closeMeta = commandPaletteCloseMeta(experienceMode);
@@ -1175,42 +1164,35 @@ export function CommandPalette({
             </nav>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-hairline bg-dialog-footer px-3 py-1.5 text-[11px] text-secondary">
-            <span className="flex items-center gap-1">
-              <CornerDownLeft aria-hidden="true" className="h-3 w-3" />
-              {selectionMissing ? missingSelectionHint : showContextualHome
-                ? 'Tab through controls and actions'
-                : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
-                  ? agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.servedHint : ASK_ENTRY_COPY.draftKeyboardHint
-                  : footerMeta.runHint}
-            </span>
-            <span className="flex min-w-0 items-center gap-2">
-              {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (
-                <button
-                  aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + activeMatch.command.title}
-                  aria-pressed={activeMatchFavorite}
-                  className={clsx(
-                    'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
-                    activeMatchFavorite ? 'text-accent-hover' : 'text-muted',
-                  )}
-                  data-command-palette-active-favorite-toggle={activeMatch.command.id}
-                  onClick={() => toggleFavorite(activeMatch.command.id)}
-                  onKeyDown={(event) => event.stopPropagation()}
-                  type="button"
-                >
-                  <Star aria-hidden="true" className={clsx('h-3 w-3', activeMatchFavorite && 'fill-accent-hover')} />
-                  {activeMatchFavorite ? 'Pinned' : 'Pin'}
-                </button>
-              ) : null}
-              <span className="numeric text-right">
-                {showContextualHome
-                  ? 'Type to search ' + countNoun(commands.length, 'command')
-                  // The page bar above already counts the matches, so the footer keeps only what it adds.
-                  : paginationMeta
-                    ? (scopedDisabledCount > 0 ? scopedDisabledCount.toString() + ' disabled · ' : '') + footerKeyStrip
-                    : footerMeta.resultSummary + ' · ' + footerKeyStrip}
+          <div className="flex h-8 flex-nowrap items-center justify-between gap-3 border-t border-hairline bg-dialog-footer px-3 text-[11px] text-secondary">
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+              <CornerDownLeft aria-hidden="true" className="h-3 w-3 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">
+                {selectionMissing ? missingSelectionHint : showContextualHome
+                  ? 'Tab through controls and actions'
+                  : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
+                    ? agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.servedHint : ASK_ENTRY_COPY.draftKeyboardHint
+                    : footerMeta.runHint}
               </span>
             </span>
+            {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (
+              <button
+                aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + activeMatch.command.title}
+                aria-pressed={activeMatchFavorite}
+                className={clsx(
+                  'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
+                  activeMatchFavorite ? 'text-accent-hover' : 'text-muted',
+                )}
+                data-command-palette-active-favorite-toggle={activeMatch.command.id}
+                onClick={() => toggleFavorite(activeMatch.command.id)}
+                onKeyDown={(event) => event.stopPropagation()}
+                type="button"
+              >
+                <Star aria-hidden="true" className={clsx('h-3 w-3', activeMatchFavorite && 'fill-accent-hover')} />
+                {activeMatchFavorite ? 'Pinned' : 'Pin'}
+                <span aria-hidden="true" className="numeric rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted">{shortcutGlyphLabel('Alt+S')}</span>
+              </button>
+            ) : null}
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
