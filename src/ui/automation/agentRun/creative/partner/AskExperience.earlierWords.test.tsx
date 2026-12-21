@@ -21,7 +21,7 @@ const held = (overrides: Partial<AskDraftReplacementControls> = {}): AskDraftRep
   replacementDisabledReason: null, restoreDisabledReason: null, onReviewReplacement: vi.fn(), onReviewRestore: vi.fn(), onDiscard: vi.fn(() => true), ...overrides });
 
 describe('earlier words above the box', () => {
-  it('is one 28 px row: what is saved on the left, Bring Back… and Discard as quiet actions on the right', () => {
+  it('is one 28 px row: what is held on the left, Bring Back… and Discard as quiet actions on the right', () => {
     const controls = held();
     render(<AskExperience {...props(controls)} />);
     const section = screen.getByRole('region', { name: COPY.previousWords });
@@ -29,7 +29,9 @@ describe('earlier words above the box', () => {
     expect(section.className).toContain('px-3');
     const row = section.querySelector<HTMLElement>('[data-ask-earlier-words="true"]')!;
     expect(row.className).toContain('h-7');
-    expect(row.querySelector('p')!.textContent).toBe('Earlier words saved');
+    // The words live in memory only (the lifetime sentence says they are not saved), so the row says held, not saved.
+    expect(row.querySelector('p')!.textContent).toBe('Earlier words held');
+    expect(row.querySelector('p')!.textContent).not.toMatch(/saved/iu);
     expect(row.querySelector('p')!.className).toContain('text-[12px]');
     const bringBack = screen.getByRole('button', { name: 'Bring Back…' });
     const discard = screen.getByRole('button', { name: COPY.discard });

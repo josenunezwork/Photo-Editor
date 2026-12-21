@@ -12,7 +12,7 @@ export const ASK_DRAFT_REPLACEMENT_COPY = Object.freeze({
   discard: 'Discard Earlier Words',
   cancel: 'Cancel',
   /** The one row above the box while earlier words are held; its Discard is named in full for screen readers. */
-  retained: 'Earlier words saved',
+  retained: 'Earlier words held',
   discardShort: 'Discard',
   lifetime: 'It stays available while you edit, navigate, collapse Ask or send. Restore, discard or End Ask releases it; it is not saved or part of Undo.',
   slotOccupied: 'Restore or discard the earlier words before replacing the words in the box.',
