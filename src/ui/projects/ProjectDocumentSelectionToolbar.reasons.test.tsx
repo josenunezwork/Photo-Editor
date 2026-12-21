@@ -3,7 +3,7 @@ import { createRef } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
+import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_EDITOR_NOT_READY_REFUSAL } from './refusedProjectControlCopy';
 
@@ -21,6 +21,23 @@ function view(total: number, canExport = true, hidden = 0) {
 const control = (c: HTMLElement, key: string) => c.querySelector<HTMLElement>(`[data-project-selection-${key}="true"]`)!;
 const description = (el: HTMLElement) => (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
   .map(id => el.ownerDocument.getElementById(id)?.textContent ?? '').join(' ');
+
+describe('the Select toggle', () => {
+  const toggle = (enabled: boolean) => render(<ProjectDocumentSelectionToggle busy={false} enabled={enabled} onToggle={vi.fn()} photosOnly triggerRef={createRef()} />);
+  it('reads Done while pressed, says the selection stays, and keeps the width of Select Photos', () => {
+    const { container, unmount } = toggle(false);
+    const idle = container.querySelector('button')!;
+    expect(idle.textContent).toBe('Select Photos');
+    expect(idle.getAttribute('title')).toBe(COPY.selectTooltip);
+    unmount();
+    const { container: pressedView } = toggle(true);
+    const pressed = pressedView.querySelector('button')!;
+    expect(pressed.textContent).toBe('Done');
+    expect(pressed.getAttribute('aria-pressed')).toBe('true');
+    expect(pressed.getAttribute('title')).toBe('Stop ticking. Your selection stays.');
+    expect(pressed.querySelector('span')!.getAttribute('data-reserve')).toBe(COPY.selectPhotos);
+  });
+});
 
 describe('selection bar refusal reasons', () => {
   it('shows only a hint and More when Select is on and nothing is selected', () => {
@@ -71,11 +88,14 @@ describe('selection bar refusal reasons', () => {
     await screen.findByRole('menu');
     expect(document.querySelector('[data-project-selection-menu-reason="true"]')).toBeNull();
   });
-  it('names the list button Selected Photos, visibly and to assistive tech', () => {
+  it('makes the count the list button: it reads the count, and is named Selected Photos to assistive tech', () => {
     const { container } = view(5);
     const button = control(container, 'review');
-    expect(button.textContent).toBe('Selected Photos');
+    expect(button.textContent).toBe(COPY.selected(5, 0));
     expect(button.getAttribute('aria-label')).toBe('Selected Photos');
+    expect(button.querySelector('svg')).not.toBeNull();
+    expect(container.querySelectorAll('[data-project-selection-count="true"]')).toHaveLength(1);
+    expect(button.contains(container.querySelector('[data-project-selection-count="true"]'))).toBe(true);
   });
   it('says at the top of More that its actions reach the hidden selected photos too, and only when some are hidden', async () => {
     const user = userEvent.setup();

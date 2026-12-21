@@ -47,10 +47,10 @@ To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to Hi
 command palette (**Cmd/Ctrl+K**), search `focus history panel` — the alias list also matches
 `dock`, `undo`, `timeline`, and `edits`.
 
-The panel header carries a **badge** reading `undo/redo` — for example `12/3` for twelve undo states
-and three redo states. Its tooltip spells the counts out and appends the history memory percentage,
-for example *12 undo states and 3 redo states; history memory 41%*. With no undo or redo states
-the badge is not drawn (no `0/0`); the tooltip and the accessible name still state the counts.
+The panel header carries a **badge** counting the undo states — for example `12 steps`. Its tooltip
+spells out both counts and appends the history memory percentage, for example *12 undo states and 3
+redo states; history memory 41%*. With no undo or redo states the badge is not drawn; the tooltip and
+the accessible name still state the counts.
 
 ---
 
@@ -263,8 +263,8 @@ The list is replaced by an empty state titled **No matching history**, with the 
 states match “blur”. Clear search to return to the full timeline.* and a **Clear search** button
 that resets the search and the kind filter together.
 
-With no document open, the empty state is titled **No document**: *Open or create a document, then
-edits will appear as undoable states.*
+With no document open, the empty state is titled **No photo open**: *Open a photo. Your edits will
+appear here so you can go back.*
 
 ---
 

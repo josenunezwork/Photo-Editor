@@ -263,7 +263,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const swatchTip = () => [...document.querySelectorAll('[data-gimpshop-tooltip]')].find((el) => el.getAttribute('data-state') !== 'closed' && /^Foreground color/.test(el.textContent ?? '')) ?? null;
 
 describe('picker sample copy lifetime', () => {
   it('does not publish a copied result after the displayed sample changes', async () => {
@@ -284,51 +283,28 @@ describe('picker sample copy lifetime', () => {
 });
 
 describe('ColorPanel color editing', () => {
-  it('keeps the foreground swatch tooltip shut while its picker is open and after it closes', () => {
-    vi.useFakeTimers();
-    try {
-      renderPanel();
-      const swatch = document.querySelector<HTMLElement>('button[data-color-swatch][aria-label^="Foreground color"]')!;
-      fireEvent.click(swatch);
-      fireEvent.pointerMove(swatch, { pointerType: 'mouse' });
-      act(() => { vi.advanceTimersByTime(600); });
-      expect(swatchTip()).toBeNull();
-      fireEvent.click(swatch);
-      // Closing hands focus back to the swatch (a keyboard tooltip is fine); once the pointer and focus leave, nothing is stuck.
-      act(() => { vi.advanceTimersByTime(600); });
-      fireEvent.pointerLeave(swatch, { pointerType: 'mouse' });
-      fireEvent.focusOut(swatch);
-      act(() => { vi.advanceTimersByTime(600); });
-      expect(swatchTip()).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('routes native inputs, target buttons, swatches, swap, and reset into the correct store colors', async () => {
     const user = userEvent.setup();
     renderPanel();
     expect(document.querySelector('input[type="color"]')).toBeNull();
-    const backgroundSwatch = document.querySelector<HTMLElement>('button[data-color-swatch][aria-label^="Background color"]')!;
-    const foregroundSwatch = document.querySelector<HTMLElement>('button[data-color-swatch][aria-label^="Foreground color"]')!;
-    // Opens the in-app picker, types a hex and closes it again.
-    const pickHex = (swatch: HTMLElement, value: string) => {
-      const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    // The panel draws no swatch well: the target buttons select, the HEX field types into the selected target.
+    expect(document.querySelector('button[data-color-swatch]')).toBeNull();
+    const typeHex = (name: RegExp, value: string) => {
+      const hex = screen.getByRole<HTMLInputElement>('textbox', { name });
       fireEvent.change(hex, { target: { value } });
       fireEvent.keyDown(hex, { key: 'Enter' });
-      fireEvent.click(swatch);
     };
 
-    fireEvent.click(backgroundSwatch);
+    fireEvent.click(screen.getByRole('button', { name: /^Select background color target/ }));
     expect(screen.getByRole('button', { name: /^Select background color target/ }).getAttribute('aria-pressed')).toBe('true');
-    pickHex(backgroundSwatch, '#123456');
+    typeHex(/^Background HEX color/, '#123456');
     expect(useEditorStore.getState().backgroundColor).toBe('#123456');
 
     await user.click(screen.getByRole('button', { name: 'Use palette color #EF4444 for background' }));
     expect(useEditorStore.getState().backgroundColor).toBe('#ef4444');
 
-    fireEvent.click(foregroundSwatch);
-    pickHex(foregroundSwatch, '#fedcba');
+    fireEvent.click(screen.getByRole('button', { name: /^Select foreground color target/ }));
+    typeHex(/^Foreground HEX color/, '#fedcba');
     expect(useEditorStore.getState().foregroundColor).toBe('#fedcba');
 
     await user.click(screen.getByRole('button', { name: /^Select background color target/ }));

@@ -3936,7 +3936,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, known, la
   return (
     <div
       className={clsx(
-        'relative grid min-h-[38px] grid-cols-[22px_minmax(0,1fr)_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0 [@media(pointer:coarse)]:grid-cols-[22px_minmax(0,1fr)_44px]',
+        'relative grid min-h-10 grid-cols-[28px_minmax(0,1fr)_22px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0 [@media(pointer:coarse)]:grid-cols-[44px_minmax(0,1fr)_22px]',
         'transition-colors duration-150 ease-pro hover:bg-hover',
         active && 'bg-accent-surface',
         browsing && 'ring-1 ring-inset ring-control',
@@ -3954,18 +3954,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, known, la
       onDrop={onDrop}
     >
       {dropIndicator ? <span className={clsx('pointer-events-none absolute left-1 right-1 h-px bg-accent', dropIndicator === 'above' ? 'top-0' : 'bottom-0')} /> : null}
-      <Tooltip content={effectStackPositionText(index + 1, total)} side="left">
-        <span className="numeric text-center text-[11px] text-secondary">{index + 1}</span>
-      </Tooltip>
-      <Tooltip content={selectLabel} side="left">
-        <button aria-describedby={positionId} aria-current={active ? 'true' : undefined} aria-label={selectLabel} className="focus-ring min-w-0 rounded px-1 text-left [@media(pointer:coarse)]:min-h-11" data-effect-select-id={node.id} type="button">
-          <span className="sr-only" id={positionId}>{effectStackPositionText(index + 1, total)}</span>
-          <span className="block truncate text-[12px] font-medium text-primary">{label}</span>
-          <span className="block truncate text-[11px] text-secondary"><LiveEffectRowMeta known={known} layerId={layerId} meta={meta} node={node} />{soloing ? ' · ' + EFFECT_WORKSPACE_COPY.solo : ''}</span>
-        </button>
-      </Tooltip>
       <TooltipIconButton
-        active={!node.enabled}
         className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
         disabled={unavailable}
         label={toggleLabel}
@@ -3979,6 +3968,16 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, known, la
       >
         <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
+      <Tooltip content={selectLabel} side="left">
+        <button aria-describedby={positionId} aria-current={active ? 'true' : undefined} aria-label={selectLabel} className={clsx('focus-ring min-w-0 rounded px-1 text-left [@media(pointer:coarse)]:min-h-11', !node.enabled && 'opacity-50')} data-effect-select-id={node.id} type="button">
+          <span className="sr-only" id={positionId}>{effectStackPositionText(index + 1, total)}</span>
+          <span className="block truncate text-[12px] font-medium text-primary">{label}</span>
+          <span className="block truncate text-[11px] text-secondary"><LiveEffectRowMeta known={known} layerId={layerId} meta={meta} node={node} />{soloing ? ' · ' + EFFECT_WORKSPACE_COPY.solo : ''}</span>
+        </button>
+      </Tooltip>
+      <Tooltip content={effectStackPositionText(index + 1, total)} side="left">
+        <span className="numeric text-center text-[11px] text-secondary">{index + 1}</span>
+      </Tooltip>
     </div>
   );
 }

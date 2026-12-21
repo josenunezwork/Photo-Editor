@@ -245,7 +245,7 @@ The structural result does not establish pixel equivalence; inspect the copy on 
 
 When the layer list is empty the panel shows **No layers yet** — "Add a raster layer or group to
 start building the stack." — with **Add layer** and **Add group** buttons. With no document open it
-shows **No document** — "Open or create a document to build a layer stack."
+shows **No photo open** — "Open or create a document to build a layer stack."
 
 You can also drop a file straight onto the layer list. While an OS file drag is over it, the list
 shows a dashed overlay reading **Drop to place as a new layer** (or **Drop to open image** when no
@@ -273,17 +273,15 @@ again. Moving the pointer over a destination alone never changes the document.
 **Drag is disabled while a search, label, type or state filter is active.** Rows then show the title
 "Clear filters to reorder layers". Clear the filters first.
 
-The footer's right-hand button group starts with the **Move Layer** icon (below). Its arrow buttons
-move the active layer only, and only within its own parent's list of siblings:
+The footer's right-hand group holds the one **Move Layer** icon (below); the one-step moves are not
+footer buttons. They move the active layer only, and only within its own parent's list of siblings:
 
-- **Move layer down** / **Move layer up**.
-- The same actions are **Layer ▸ Arrange ▸ Move Layer Up** (**Cmd/Ctrl+]**), **Move Layer Down**
+- **Layer ▸ Arrange ▸ Move Layer Up** (**Cmd/Ctrl+]**), **Move Layer Down**
   (**Cmd/Ctrl+[**), **Move Layer to Top** (**Shift+Cmd/Ctrl+]**), and **Move Layer to Bottom**
-  (**Shift+Cmd/Ctrl+[**). The two boundary moves are on that menu only; the footer carries the
-  one-step moves.
+  (**Shift+Cmd/Ctrl+[**), all on that menu.
 
 For a keyboard route, choose the **Move Layer** icon (named **Move Selected Layers** when more than
-one layer is selected) at the start of the footer's right-hand group. Search
+one layer is selected) in the footer's right-hand group. Search
 full destination paths, choose a layer and **Above** or **Below**, or choose a group and **Inside
 Group**, then press **Move**. The numbered paths distinguish repeated names, including destinations
 inside collapsed groups. Selected groups move with their children. Browsing leaves selection and

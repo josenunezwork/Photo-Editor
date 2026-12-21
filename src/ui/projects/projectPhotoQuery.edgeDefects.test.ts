@@ -128,7 +128,7 @@ describe('filters, counts, boundaries, and odd characters', () => {
     }
     expect(filterProjectPhotos([special, plain], query({ camera: 'camera:Canon EOS R5 (Mark II)' })).map((r) => r.id)).toEqual(['special']);
     expect(projectPhotoFilterSummary(query({ title: '  [2x]  ', camera: 'camera:Canon EOS R5 (Mark II)' }))).toBe(
-      'Title contains “[2x]” · Camera: “Canon EOS R5 (Mark II)”',
+      'Name contains “[2x]” · Camera: “Canon EOS R5 (Mark II)”',
     );
     expect(projectPhotoQueryEmptyMessage(query({ title: '  [nope]+  ' }), true)).toBe('No photos match “[nope]+”.');
   });

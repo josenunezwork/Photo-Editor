@@ -545,7 +545,7 @@ the criteria while keeping sort order. **Sort documents** orders by:
 | **Added** | Most recently added first (the default) |
 | **Captured** | EXIF capture time, **oldest first** — walk the shoot in order. Documents with no capture time sort last |
 | **Rating** | Highest first; unrated documents last |
-| **Title** | Case-insensitive A→Z |
+| **Name** | Case-insensitive A→Z |
 
 An empty result says that no documents match the filters. Unrated and unflagged describe stored
 metadata; they do not establish whether a photo has been reviewed.
@@ -597,7 +597,7 @@ retain the chosen set; the count tells you how many selected documents are hidde
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
 
-**Selected Photos** lists the complete current selection in the existing sort order, including
+The count on the selection bar (**20 selected**, named Selected Photos) opens a list of the complete current selection in the existing sort order, including
 items hidden by filters. Each row shows its source, dimensions, rating and flag. **Exclude from
 Selection** removes only that member from the working set. Filters stay in place, and pages show
 up to 50 selected documents at a time. Reviewing or excluding a member does not delete its data.

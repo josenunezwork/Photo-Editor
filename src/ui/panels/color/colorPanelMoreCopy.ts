@@ -23,6 +23,6 @@ export function colorPanelMoreSummary({ lastPickHex, pinnedCount, savedCount }: 
   const parts: string[] = [];
   if (lastPickHex) parts.push('Last pick ' + lastPickHex.toUpperCase());
   if (pinnedCount > 0) parts.push(countNoun(pinnedCount, 'saved pick'));
-  if (savedCount > 0) parts.push(countNoun(savedCount, 'saved color'));
+  if (savedCount > 0) parts.push(countNoun(savedCount, 'palette color'));
   return parts.join(' · ');
 }

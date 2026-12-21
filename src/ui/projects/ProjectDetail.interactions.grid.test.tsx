@@ -114,8 +114,6 @@ describe('photo manager grid', () => {
     const user = userEvent.setup();
     renderDetail(shown);
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
-    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
-    await user.keyboard('{ArrowRight}');
     await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledWith('project-1', ['ref-1', 'ref-2'], { field: 'flag', value: 'pick' }));
     expect(setDocumentsMark).toHaveBeenCalledTimes(1);
@@ -608,8 +606,6 @@ describe('photo manager grid', () => {
     const selectionBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
     expect(within(selectionBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0))).toBeTruthy();
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
-    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
-    await user.keyboard('{ArrowRight}');
     await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => {
       expect(setDocumentsMark).toHaveBeenCalledWith(shown.id, ['d-small-1', 'd-small-2', 'l-small-1'], { field: 'flag', value: 'pick' });
@@ -680,8 +676,6 @@ describe('photo manager grid', () => {
 
     await screen.findByRole('region', { name: PRODUCT_FAMILY_COPY.regionLabel });
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
-    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
-    await user.keyboard('{ArrowRight}');
     await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledTimes(1));
     expect(useLibraryStore.getState().projects[0]!.documents[0]!.flag).toBe('pick');
@@ -816,9 +810,10 @@ it('shows per-photo look state pills, compact dimensions, full filename text, au
       expect(document.querySelector('[data-project-doc-tile="p-check"] [data-project-look-state="needs-check"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
     });
 
-    // Look-kept tile replaces V<n> with the Kept pill while showing compact pixel dimensions.
-    expect(document.querySelector('[data-project-doc-meta="p-kept"]')?.textContent).toBe('1000 × 1000 px');
-    expect(document.querySelector('[data-project-doc-meta="p-check"]')?.textContent).toBe('525 × 639 px');
+    // A tile that shows a state drops the size line: one fact per caption row.
+    expect(document.querySelector('[data-project-doc-meta="p-kept"]')).toBeNull();
+    expect(document.querySelector('[data-project-doc-meta="p-check"]')).toBeNull();
+    expect(document.querySelector('[data-project-doc-footer="p-kept"] .flex-nowrap')).not.toBeNull();
     const keptTitle = document.querySelector<HTMLButtonElement>('[data-project-doc-title="p-kept"]')!;
     // The name is shortened once, by width (a truncating head and a fixed tail), never cut in the text itself.
     expect(keptTitle.textContent).toBe(docs[0]!.title);
@@ -828,7 +823,9 @@ it('shows per-photo look state pills, compact dimensions, full filename text, au
     const firstTileFrame = document.querySelector<HTMLElement>('[data-project-doc-tile="p-kept"] > div')!;
     expect(firstTileFrame.style.aspectRatio).toBe('1 / 1');
 
-    // Direct By Product toggle sits in the filter bar beside View.
+    // By Product is the Arrange row of the View popover, not a toolbar button.
+    expect(screen.queryByRole('button', { name: PROJECT_GRID_COPY.byProduct })).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: PROJECT_GRID_COPY.view }));
     const byProduct = screen.getByRole('button', { name: PROJECT_GRID_COPY.byProduct });
     expect(byProduct.getAttribute('data-project-group-toggle')).toBe('true');
     expect(byProduct.getAttribute('aria-pressed')).toBe('false');

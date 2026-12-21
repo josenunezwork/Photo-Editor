@@ -10,7 +10,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { LayersPanel } from './LayersPanel';
-import { LAYER_STACK_END_REASON } from '@/lib/layer/layerAlign';
 
 function openStack(names: readonly string[], activeIndex: number) {
   const layers = names.map((name, index) => createRasterLayer({
@@ -42,39 +41,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('Move layer down keeps focus on itself and says why once the layer reaches the bottom', () => {
+it('the footer carries no Move down or Move up button; the Move Layer launcher is the one move control', () => {
   openStack(['Base', 'Hero'], 1);
-  const moveDown = screen.getByRole('button', { name: 'Move layer Hero down' });
-  moveDown.focus();
-
-  fireEvent.click(moveDown);
-
+  expect(screen.queryByRole('button', { name: /^Move layer .* (up|down)$/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Move Layer' })).toBeTruthy();
+  // Reordering still works through the store (the shortcut path).
+  act(() => useEditorStore.getState().moveActiveLayer(-1));
   expect(layerNames()).toEqual(['Hero', 'Base']);
-  expect(moveDown.isConnected).toBe(true);
-  expect(document.activeElement).toBe(moveDown);
-  expect(moveDown.getAttribute('aria-disabled')).toBe('true');
-  expect(moveDown.getAttribute('aria-label')).toBe(LAYER_STACK_END_REASON.bottom);
-
-  // Refused: a second press changes nothing.
-  const undoDepth = useEditorStore.getState().history.undoStack.length;
-  fireEvent.click(moveDown);
-  expect(layerNames()).toEqual(['Hero', 'Base']);
-  expect(useEditorStore.getState().history.undoStack.length).toBe(undoDepth);
-});
-
-it('Move layer up keeps focus on itself and says why once the layer reaches the top', () => {
-  openStack(['Base', 'Hero'], 0);
-  const moveUp = screen.getByRole('button', { name: 'Move layer Base up' });
-  moveUp.focus();
-
-  fireEvent.click(moveUp);
-
-  expect(layerNames()).toEqual(['Hero', 'Base']);
-  expect(document.activeElement).toBe(moveUp);
-  expect(moveUp.getAttribute('aria-disabled')).toBe('true');
-  expect(moveUp.getAttribute('aria-label')).toBe(LAYER_STACK_END_REASON.top);
-  // The opposite direction is still offered.
-  expect(screen.getByRole('button', { name: 'Move layer Base down' }).getAttribute('aria-disabled')).not.toBe('true');
 });
 
 it.each([['Add layer', 'Layer 1'], ['Add group', 'Group 1']] as const)(

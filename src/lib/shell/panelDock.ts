@@ -629,15 +629,16 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
           ? 'Group'
           : 'Raster';
     const targetDescription = targetLabel + ' layer ' + input.activeLayerName;
-    const label = countNoun(input.effectCount, 'live effect');
+    const label = countNoun(input.effectCount, 'adjustment');
     const styleLabel = countNoun(input.styleCount, 'layer style');
     const detail = input.styleCount > 0 ? label + ' and ' + styleLabel : label;
 
     return {
       ariaLabel: targetDescription + ', ' + detail,
-      label: targetLabel,
-      tone: 'active',
-      tooltip: targetDescription + '; ' + detail,
+      // The count, not the layer kind: the panel body says "Adjustments", and a kind never changes as the person works.
+      label: input.effectCount.toString(),
+      tone: input.effectCount > 0 ? 'active' : 'muted',
+      tooltip: input.activeLayerName + ' · ' + detail,
     };
   }
 
@@ -648,7 +649,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
 
     return {
       ariaLabel: undoLabel + ' and ' + redoLabel + (memoryPercentLabel ? ', history memory ' + memoryPercentLabel : ''),
-      label: input.historyUndoCount.toString() + '/' + input.historyRedoCount.toString(),
+      // "12 steps", not "12/3": a slash reads as a fraction above a footer that says "12 undo · 3 redo".
+      label: countNoun(input.historyUndoCount, 'step'),
       tone: input.historyUndoCount + input.historyRedoCount > 0 ? 'active' : 'muted',
       // The tab tooltip opens beside the dock tabs, so it stays one short line; the memory share is
       // in the History footer and the accessible name.
@@ -699,14 +701,14 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
     };
   }
 
-  const savedLabel = countNoun(input.savedColorCount, 'saved color');
+  const savedLabel = countNoun(input.savedColorCount, 'palette color');
   const recentLabel = countNoun(input.recentColorCount, 'recent color');
 
   return {
     ariaLabel: savedLabel + ' and ' + recentLabel,
     // The header badge counts saved colors only; recent colors stay in the tooltip and aria label.
     // A bare "8/0" read as a fraction.
-    label: input.savedColorCount.toString() + ' saved',
+    label: input.savedColorCount.toString() + ' in palette',
     tone: input.savedColorCount + input.recentColorCount > 0 ? 'active' : 'muted',
     tooltip: savedLabel + ' and ' + recentLabel,
   };

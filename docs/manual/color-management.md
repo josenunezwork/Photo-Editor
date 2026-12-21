@@ -49,9 +49,9 @@ the command palette (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 `swatches`, `palette`, `colors`) or `focus scopes panel` (aliases include
 `histogram`, `waveform`, `rgb parade`, `vectorscope`).
 
-The Color dock header carries a badge in the form `saved/recent` — for example
-`6/3` means six saved colours and three recent colours; with neither it is not drawn, and the
-tooltip still states both counts. Scopes shows `3` with
+The Color dock header carries a badge counting the Palette colours — for example
+`6 in palette`; with no palette or recent colours it is not drawn, and the tooltip still states
+both counts (*6 palette colors and 3 recent colors*). Scopes shows `3` with
 the tooltip "3 live scopes: waveform, RGB parade, and vectorscope".
 
 ## Foreground and background colours
@@ -232,7 +232,7 @@ colour and the target it will fill.
 
 **Swatches** — sixteen fixed starter colours. Not editable.
 
-**Saved** — your persistent palette, capped at **24** colours and stored in this
+**Palette** — your persistent palette, capped at **24** colours and stored in this
 browser's local storage. The header badge reads `N/24`; when it is full, the
 tooltip warns *"Saved palette full. Saving a new color removes the oldest saved
 color."* The panel provides **Undo Palette Change** for the most recent palette mutation,

@@ -30,4 +30,5 @@ it('says what it does in the app tooltip when the button takes focus', async () 
   expect(screen.queryByText(SET_ASIDE_COPY.tooltip)).toBeNull();
   fireEvent.focus(screen.getByRole('button', { name: SET_ASIDE_COPY.notThisOne }));
   expect((await screen.findAllByText(SET_ASIDE_COPY.tooltip)).length).toBeGreaterThan(0);
+  expect(SET_ASIDE_COPY.tooltip).toBe('Set aside. Keep will skip it.');
 });

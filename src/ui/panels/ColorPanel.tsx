@@ -1,7 +1,7 @@
 import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { Clipboard, ClipboardPaste, Code2, Contrast, Copy, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowLeftRight, Clipboard, ClipboardPaste, Code2, Contrast, Copy, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
@@ -54,16 +54,14 @@ import {
   colorHexPasteLabel,
   colorSwatchActionLabel,
   colorSwatchSelectMeta,
-  toolbarColorAriaLabel,
   toolbarColorTargetAriaLabel,
   toolbarColorTargetTooltip,
-  toolbarColorTooltip,
   toolbarResetColorsAriaLabel,
   toolbarResetColorsTooltip,
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
 } from '@/lib/shell/toolbarColors';
-import { ColorSwatch as PickerSwatch, ConfirmDialog, Dropdown, IconButton, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
+import { ConfirmDialog, Dropdown, IconButton, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { clamp01, hsvToRgb, isPartialCssColorDraft, normalizeHexColor, parseCssColorInput, rgbaToHex, type HsvColor } from '@/lib/color/color';
@@ -606,30 +604,8 @@ function ColorPanelBody() {
 
   return (
     <div className={essentials ? 'space-y-3 p-3' : 'space-y-1 p-1'}>
-      <div className={essentials ? 'grid grid-cols-1' : 'grid grid-cols-[72px_1fr] gap-3'}>
-        {/* Essentials draws no well: the FG/BG buttons below already show and select the target, so the spectrum takes the width. */}
-        {essentials ? null : <div className="relative h-16 rounded bg-control-fill">
-          <RailSwatch
-            active={activeColorTarget === 'background'}
-            color={backgroundColor}
-            frameClass="absolute bottom-2 right-2 h-8 w-8"
-            idleBorder="border-strong"
-            onChange={(color) => { colorEntryController.previewColor('background', color); }}
-            onClose={(color) => { colorEntryController.commitPreviewColor('background', color); }}
-            onSelect={() => selectColorTarget('background')}
-            target="background"
-          />
-          <RailSwatch
-            active={activeColorTarget === 'foreground'}
-            color={foregroundColor}
-            frameClass="absolute left-2 top-2 h-10 w-10"
-            idleBorder="border-primary"
-            onChange={(color) => { colorEntryController.previewColor('foreground', color); }}
-            onClose={(color) => { colorEntryController.commitPreviewColor('foreground', color); }}
-            onSelect={() => selectColorTarget('foreground')}
-            target="foreground"
-          />
-        </div>}
+      <div className="grid grid-cols-1">
+        {/* No overlapping well in either mode: the FG/BG buttons below already show and select the target, so the spectrum takes the width. */}
         <ColorSpectrumControl
           hsv={hsv}
           onBegin={colorEntryController.beginSpectrum}
@@ -668,7 +644,7 @@ function ColorPanelBody() {
               onClick={() => { colorEntryController.replace(); swapColors(); }}
               size="sm"
             >
-              <Shuffle aria-hidden="true" className="h-3.5 w-3.5" />
+              <ArrowLeftRight aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
           <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors, DEFAULT_FOREGROUND_COLOR, DEFAULT_BACKGROUND_COLOR)} side="bottom">
@@ -679,7 +655,7 @@ function ColorPanelBody() {
               onClick={() => { colorEntryController.replace(); resetColors(); }}
               size="sm"
             >
-              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+              <Contrast aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
         </div>
@@ -854,31 +830,6 @@ function ColorPanelBody() {
 export const ColorPanel = memo(ColorPanelBody);
 
 // ── 3. Saved Picks ────────────────────────────────────────────────────────────
-
-/** A filled colour swatch that opens the picker; its tooltip stays shut while the picker is open. */
-function RailSwatch({ active, color, frameClass, idleBorder, onChange, onClose, onSelect, target }: {
-  active: boolean;
-  color: string;
-  frameClass: string;
-  idleBorder: string;
-  onChange: (color: string) => void;
-  onClose: (color: string) => void;
-  onSelect: () => void;
-  target: 'foreground' | 'background';
-}) {
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [tipOpen, setTipOpen] = useState(false);
-  return (
-    <Tooltip content={toolbarColorTooltip(target, color)} onOpenChange={(next) => setTipOpen(!pickerOpen && next)} open={!pickerOpen && tipOpen} side="bottom">
-      <span
-        className={clsx(frameClass, 'overflow-hidden rounded border', active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : idleBorder)}
-        onClick={onSelect}
-      >
-        <PickerSwatch fill hideLabel label={toolbarColorAriaLabel(target, color)} onChange={onChange} onClose={onClose} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
-      </span>
-    </Tooltip>
-  );
-}
 
 function pickerSampleSizeLabel(sampleSize: PickedColorReadout['sampleSize']): string {
   return sampleSize === 1 ? 'Point sample' : gridText(sampleSize) + ' average';
@@ -1916,7 +1867,7 @@ function SavedColorGrid({
           The other six actions live in the menu; `flex-wrap` stays as the safety net. */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>Saved</div>
+          <div className={DIALOG_SECTION_LABEL_CLASS}>Palette</div>
           <Tooltip content={capacityMeta.tooltip} side="bottom">
             {/* The StatusBar pattern; a bare span may not carry a name. */}
             <span

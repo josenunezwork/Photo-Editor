@@ -83,9 +83,9 @@ it('promotes Export Selected onto the selection bar and groups secondary actions
   expect(actionsButton.textContent).toBe(SELECTION_COPY.more);
   await user.click(actionsButton);
   expect(screen.queryByRole('menuitem', { name: SELECTION_COPY.export })).toBeNull();
-  const flagSub = await screen.findByRole('menuitem', { name: SELECTION_COPY.flagSubmenu });
-  flagSub.focus();
-  await user.keyboard('{ArrowRight}');
+  // Flag is three plain rows, not a submenu.
+  expect(screen.queryByRole('menuitem', { name: 'Flag' })).toBeNull();
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(expect.arrayContaining(['Flag as Pick', 'Flag as Reject', 'Clear Flag']));
   await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.pick }));
   expect(onFlag).toHaveBeenCalledExactlyOnceWith('pick');
 
@@ -101,7 +101,7 @@ it('promotes Export Selected onto the selection bar and groups secondary actions
   expect(onRemove).toHaveBeenCalledOnce();
 });
 
-it('lays the selection bar out as one floating tool: close, count, hairline, Review, Ask, Export…, More', async () => {
+it('lays the selection bar out as one floating tool: close, count button, hairline, Ask, Export…, More', async () => {
   const user = userEvent.setup();
   const onSelectShown = vi.fn();
   const onMakeConsistent = vi.fn();
@@ -123,10 +123,10 @@ it('lays the selection bar out as one floating tool: close, count, hairline, Rev
   // One row, in reading order, with no nested groups.
   const order = [...bar.children].map(child => child.getAttribute('aria-label') ?? child.getAttribute('data-project-selection-hairline') ?? child.textContent);
   expect(order).toEqual([
-    SELECTION_COPY.clearSelection, SELECTION_COPY.selected(2, 1), 'true', PROJECT_SELECTION_INSPECTOR_COPY.title,
+    SELECTION_COPY.clearSelection, PROJECT_SELECTION_INSPECTOR_COPY.title, 'true',
     SELECTION_COPY.ask, SELECTION_COPY.export, SELECTION_COPY.moreLabel,
   ]);
-  expect(screen.getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.title }).textContent).toBe(SELECTION_COPY.review);
+  expect(screen.getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.title }).textContent).toBe(SELECTION_COPY.selected(2, 1));
   // Ask is the only coral control; nothing else on the bar sits on the dark field inset.
   expect(bar.querySelectorAll('.bg-ask-muted')).toHaveLength(1);
   expect(bar.querySelectorAll('.bg-input, .border-control')).toHaveLength(0);
@@ -138,6 +138,14 @@ it('lays the selection bar out as one floating tool: close, count, hairline, Rev
   const menu = await screen.findByRole('menu', { name: SELECTION_COPY.moreLabel });
   const items = within(menu).getAllByRole('menuitem').map(item => item.textContent);
   expect(items.slice(0, 3)).toEqual([SELECTION_COPY.selectShown, SELECTION_COPY.reveal, PROJECT_METHODS_LAUNCH + SELECTION_COPY.consistencySelectionMinimum]);
+  // Three group labels, in order, and the separator sits between the selecting rows and the first photo action.
+  const labels = ['Selection', 'Photos', 'Project'].map(word => within(menu).getByText(word));
+  const kids = [...menu.children];
+  expect(labels.map(label => kids.indexOf(label))).toEqual([...labels.map(label => kids.indexOf(label))].sort((a, b) => a - b));
+  expect(kids.indexOf(labels[0]!)).toBeLessThan(kids.indexOf(menu.querySelector('[data-project-selection-select-shown]')!));
+  const photosLabel = kids.indexOf(labels[1]!);
+  expect(kids[photosLabel - 1]!.getAttribute('role')).toBe('separator');
+  expect(kids[photosLabel - 2]!.textContent).toBe(SELECTION_COPY.reveal);
   // Below three photos the reason stays visible and is announced with the item.
   const methods = within(menu).getByRole('menuitem', { name: PROJECT_METHODS_LAUNCH });
   expect(methods.getAttribute('aria-disabled')).toBe('true');
