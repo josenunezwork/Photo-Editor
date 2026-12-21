@@ -2290,6 +2290,16 @@ interface BrushFlushState {
  */
 const DRAG_PREVIEW_REST_PUBLISH_MS = 120;
 
+/**
+ * How far a quad turned, from its top edge, in (-pi, pi]: the edge crossing
+ * the -x axis must not read as a 360 degree turn.
+ */
+function quadRotationDelta(start: TransformCorners, corners: TransformCorners): number {
+  const delta = Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x)
+    - Math.atan2(start[1].y - start[0].y, start[1].x - start[0].x);
+  return delta - Math.ceil((delta - Math.PI) / (2 * Math.PI)) * 2 * Math.PI;
+}
+
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {
   const {
     activeEditTarget,
@@ -2509,6 +2519,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (syncModifierKeys(false, false)) {
         refreshMarqueeForModifiers(false, false);
       }
+      // The release of a Draw Horizon line may never arrive: put its angle back now.
+      const live = interactionRef.current;
+      if (live?.type === 'crop' && live.horizon) {
+        const container = containerRef.current;
+        if (container?.hasPointerCapture?.(live.horizon.pointerId)) container.releasePointerCapture(live.horizon.pointerId);
+        const next = { ...live, angle: live.horizon.baseAngle, horizon: undefined };
+        interactionRef.current = next;
+        setInteraction(next);
+      }
     };
 
     window.addEventListener('keydown', onSelectionModifierKey);
@@ -2519,7 +2538,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       window.removeEventListener('keyup', onSelectionModifierKey);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, [brushCursorRef, interactionRef, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio]);
+  }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio]);
   const canvasKeyboardInteractionPorts = useMemo(() => ({
     isAutomationWorkspaceTarget,
     isEditableTarget,
@@ -6268,8 +6287,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       draft.layerId,
       (layer) => {
         const start = draft.startCorners!;
-        const delta = Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x)
-          - Math.atan2(start[1].y - start[0].y, start[1].x - start[0].x);
+        const delta = quadRotationDelta(start, corners);
         const maskProperties = draft.mode === 'quad-move' && layer.hasMask && layer.maskLinked === false
           ? {
               ...layer.maskProperties,
@@ -7974,7 +7992,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // A degenerate candidate is refused outright: the drag simply does not
         // move, and the last valid quad stays on screen.
         if (next) {
-          setInteraction({ ...interaction, current: docPoint, corners: next });
+          // The HUD angle is the one the release commits (quadPreviewDocument).
+          const rotation = interaction.mode === 'rotate'
+            ? interaction.startRotation + quadRotationDelta(interaction.startCorners, next)
+            : interaction.rotation;
+          setInteraction({ ...interaction, current: docPoint, corners: next, rotation });
           schedulePreviewDocument(
             interaction.before,
             quadPreviewDocument({ ...interaction, current: docPoint }, next),
@@ -8444,6 +8466,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    // A Draw Horizon line that did not end in a release on the Crop tool puts
+    // back the angle it started from; the box stays.
+    if (interaction?.type === 'crop' && interaction.horizon?.pointerId === event.pointerId
+      && (cancelled || event.type !== 'pointerup' || activeTool !== 'crop')) {
+      setInteraction({ ...interaction, angle: interaction.horizon.baseAngle, horizon: undefined });
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
+
     if (cancelled && interaction) {
       marqueeGestureRef.current = null;
       lassoGestureRef.current = null;
@@ -8619,6 +8650,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && zoomRegionGesture?.cancel()) {
+        event.preventDefault();
+        return;
+      }
+
+      // An Eyedropper drag: Escape puts back the colour shown before the press
+      // and the release that follows picks nothing.
+      const pickerDrag = pickerDragRef.current;
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && pickerDrag) {
+        pickerDragRef.current = null;
+        if (pickerDrag.lastDocPoint) pickerDrag.preview(pickerDrag.original);
+        const pickerContainer = containerRef.current;
+        if (pickerContainer?.hasPointerCapture?.(pickerDrag.pointerId)) pickerContainer.releasePointerCapture(pickerDrag.pointerId);
+        hidePickerLoupe();
         event.preventDefault();
         return;
       }
@@ -9161,7 +9205,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;

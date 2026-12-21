@@ -1,4 +1,5 @@
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { layerTransformSize } from '@/lib/layer/layerQuad';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './hooks/useInlineTextBox';
 import { InlineTextInput } from './overlay/InlineTextInput';
@@ -1494,6 +1495,20 @@ export function rectMeasurementPlacement(
   return {
     x: Math.min(Math.max(8, canvasSize.width - box.width - 8), Math.max(8, x)),
     y: Math.min(Math.max(8, canvasSize.height - box.height - 8), Math.max(8, y)),
+  };
+}
+
+/**
+ * The Free Transform "W x H" chip for a quad: it reads the quad's own side
+ * lengths (what the Transform fields show) and is seated off the bounding box
+ * of the quad on screen, not off the layer's pre-transform box.
+ */
+export function transformMeasurement(corners: TransformCorners): { rect: RectShape; size: { w: number; h: number } } {
+  const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return {
+    rect: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+    size: layerTransformSize({ size: { w: 0, h: 0 }, quad: { corners } }),
   };
 }
 
@@ -3496,8 +3511,8 @@ export function CanvasView() {
           compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
         applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding) =>
           compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding),
-        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
-          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement),
+        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement, dirty) =>
+          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement, dirty),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
           compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
@@ -4355,15 +4370,15 @@ export function CanvasView() {
       }
     };
 
-    const drawRectMeasurement = (rect: RectShape) => {
-      if (rect.w < 1 || rect.h < 1) {
+    const drawRectMeasurement = (rect: RectShape, size: { w: number; h: number } = rect) => {
+      if (size.w < 1 || size.h < 1) {
         return;
       }
 
       const a = toScreen({ x: rect.x, y: rect.y });
       const w = rect.w * viewport.zoom;
       const h = rect.h * viewport.zoom;
-      const label = dimensionText(Math.round(rect.w), Math.round(rect.h));
+      const label = dimensionText(Math.round(size.w), Math.round(size.h));
       const padX = 6;
       const height = 20;
 
@@ -5103,7 +5118,8 @@ export function CanvasView() {
           rotation: interaction.rotation,
           size: { w: interaction.rect.w, h: interaction.rect.h },
         }), '#5a98ff');
-        drawRectMeasurement(interaction.rect);
+        const measured = corners ? transformMeasurement(corners) : null;
+        drawRectMeasurement(measured?.rect ?? interaction.rect, measured?.size);
 
         if (interaction.mode === 'rotate') {
           drawHudPill(rotationAngleText(interaction.rotation), toScreen(interaction.current));
@@ -5113,7 +5129,8 @@ export function CanvasView() {
 
         if (layer) {
           drawTransformQuad(transformCorners(layer), '#5a98ff');
-          drawRectMeasurement(layerRect(layer));
+          const measured = layer.quad ? transformMeasurement(transformCorners(layer)) : null;
+          drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size);
         }
       }
 
