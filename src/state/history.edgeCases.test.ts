@@ -142,22 +142,65 @@ describe('history memory ceiling and spilled structural snapshots', () => {
     expect(reconcileHistoryBookmarks([opening], history, 'sess').prunedCount).toBe(1);
   });
 
-  it('keeps tile diffs older than a structural snapshot when a later filter is evicted', () => {
+  it('retires a tile diff behind a structural step that never restores its layer when a later filter is evicted', () => {
+    // A non-destructive Crop saves only a masked adjustment layer, so its Undo
+    // leaves the photo's pixels alone and cannot shield the Brush behind it.
+    let photo = 0;
     const disposeBrush = vi.fn();
     const disposeFilter1 = vi.fn();
     const { spill: cropSpill } = spilledController(200, true);
+    const apply = (history: ReturnType<typeof createHistoryState>, command: Command) => {
+      command.do();
+      return pushCommand(history, command);
+    };
+
+    let history = createHistoryState(100, 100);
+    history = apply(history, cmd('Brush', {
+      spill: spilledController(4096, true).spill,
+      do: () => { photo = 1; },
+      undo: () => {
+        if (photo !== 1) {
+          throw new Error('Raster history restore refused because the drawable no longer matches its expected state.');
+        }
+        photo = 0;
+      },
+      dispose: disposeBrush,
+    }));
+    history = apply(history, cmd('Crop', { memoryBytes: 200, structuralSnapshot: true, spill: cropSpill }));
+    history = apply(history, cmd('Filter 1', { memoryBytes: 80, do: () => { photo = 2; }, undo: () => { photo = 1; }, dispose: disposeFilter1 }));
+    history = apply(history, cmd('Filter 2', { memoryBytes: 80, do: () => { photo = 3; }, undo: () => { photo = 2; } }));
+
+    expect(history.undoStack.map((entry) => entry.label)).toEqual(['Crop', 'Filter 2']);
+    expect(disposeFilter1).toHaveBeenCalledTimes(1);
+    expect(disposeBrush).toHaveBeenCalledTimes(1);
+    expect(() => {
+      while (history.undoStack.length > 0) {
+        const step = undoCommand(history);
+        step.command?.undo();
+        history = step.history;
+      }
+    }).not.toThrow();
+  });
+
+  it('keeps older tile diffs when the evicted step only changed the selection', () => {
+    const disposeBrush = vi.fn();
+    const disposeSelect1 = vi.fn();
+    const shared = new ArrayBuffer(60);
+    const second = new ArrayBuffer(60);
 
     let history = createHistoryState(100, 100);
     history = pushCommand(history, cmd('Brush', { spill: spilledController(4096, true).spill, dispose: disposeBrush }));
-    history = pushCommand(history, cmd('Crop', { memoryBytes: 200, structuralSnapshot: true, spill: cropSpill }));
-    history = pushCommand(history, cmd('Filter 1', { memoryBytes: 80, dispose: disposeFilter1 }));
-    history = pushCommand(history, cmd('Filter 2', { memoryBytes: 80 }));
+    history = pushCommand(history, cmd('Select 1', {
+      retainedSelectionBuffers: [{ buffer: shared, byteLength: 60 }],
+      dispose: disposeSelect1,
+    }));
+    history = pushCommand(history, cmd('Select 2', {
+      retainedSelectionBuffers: [{ buffer: shared, byteLength: 60 }, { buffer: second, byteLength: 60 }],
+    }));
 
-    // Undoing the Crop restores whole layers from its own snapshot, so the
-    // Brush step behind it is still consistent and stays.
-    expect(history.undoStack.map((entry) => entry.label)).toEqual(['Brush', 'Crop', 'Filter 2']);
-    expect(disposeFilter1).toHaveBeenCalledTimes(1);
+    expect(disposeSelect1).toHaveBeenCalledTimes(1);
     expect(disposeBrush).not.toHaveBeenCalled();
+    expect(history.undoStack.map((entry) => entry.label)).toEqual(['Brush', 'Select 2']);
   });
 
   it('keeps an already-spilled 0-byte structural snapshot when a single oversized edit exceeds the budget', () => {

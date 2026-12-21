@@ -1326,16 +1326,13 @@ function trimUndoStack(
       trimmedFront = true;
     } else {
       // An older tile diff only restores onto its own result, which the victim's
-      // pixels now cover for good, so it leaves with the victim. The scan stops
-      // at a structural snapshot, the same barrier the front-eviction branch
-      // uses: its Undo replays the document state it saved, not a pixel check.
+      // pixels now cover for good, so it leaves with the victim. A structural
+      // step in between is no shield: it may save only some layers (a
+      // non-destructive Crop saves masked adjustment layers, not the photo).
       const stranded = new Set<Command>([victim]);
       for (let index = victimIndex - 1; index >= 0; index -= 1) {
         const older = trimmed[index]!;
-        if (older.structuralSnapshot) {
-          break;
-        }
-        if (older.spill) {
+        if (older.spill && !older.structuralSnapshot) {
           stranded.add(older);
         }
       }
