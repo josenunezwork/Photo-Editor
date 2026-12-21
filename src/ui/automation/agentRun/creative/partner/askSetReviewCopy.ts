@@ -247,7 +247,7 @@ export const ASK_SET_REVIEW_COPY = {
     `Reverted ${ordinals.map(n => `#${n}`).join(', ')} only.`,
   replyClarifyOnce: (phrase: string, candidates: readonly number[], total: number) => {
     const shown = candidates.length > 0 && candidates.length < total
-      ? `candidates ${candidates.map(n => `#${n}`).join(', ')}, out of #1–#${total}`
+      ? `candidates ${candidates.map(n => `#${n}`).join(', ')} (out of #1–#${total})`
       : `#1–#${total}`;
     return `Which photo do you mean by “${phrase}”? Reply with its number (${shown}).`;
   },

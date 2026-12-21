@@ -13,7 +13,7 @@ describe('ASK_SET_REVIEW_COPY review and photo naming', () => {
     expect(COPY.replyClarifyOnce('this one', [], 8))
       .toBe('Which photo do you mean by “this one”? Reply with its number (#1–#8).');
     expect(COPY.replyClarifyOnce('the red shoe', [2, 5], 8))
-      .toBe('Which photo do you mean by “the red shoe”? Reply with its number (candidates #2, #5, out of #1–#8).');
+      .toBe('Which photo do you mean by “the red shoe”? Reply with its number (candidates #2, #5 (out of #1–#8)).');
     expect(COPY.replyNoneBlurry(8))
       .toBe('None of the 8 photos look blurry on this device. Name a photo number (#1–#8) to skip one.');
     expect(COPY.replyNoPriorFocus(8))
