@@ -231,7 +231,7 @@ describe('image-service allowance and hold policy', () => {
     expect(task.controller.start).not.toHaveBeenCalled();
 
     // Clicking the card's fix button raises the allowance to the $1.50 hold and unblocks both Send buttons.
-    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.raiseLimitTo('$1.50') }));
+    fireEvent.click(screen.getByRole('button', { name: SEND_COPY.raiseLimitTo('$1.50') }));
     expect(input.value).toBe('$1.50');
     expect(sendWithPhoto.disabled).toBe(false);
     expect(sendWithoutPhoto.disabled).toBe(false);

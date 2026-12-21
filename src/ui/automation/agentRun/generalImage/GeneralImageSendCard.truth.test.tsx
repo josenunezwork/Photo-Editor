@@ -110,7 +110,8 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   expect((screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }) as HTMLButtonElement).disabled).toBe(false);
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
   expect(within(shared).getByText(GENERAL_IMAGE_SEND_CARD_COPY.sharedImageServiceRegionalDetail('gemini / gemini-nano-banana-2.1', '$0.15', '$1.50'))).toBeTruthy();
-  expect(shared.textContent).toContain('an empty reply may retry once within your spending limit');
+  expect(shared.textContent).toContain('an empty reply may retry once within your image limit');
+  expect(shared.textContent).not.toContain('retry once within your spending limit');
   counters.cropTriggered += 1;
 
   // Adversarial low allowance below the $0.15 regional hold ($0.10) still blocks Send fail-closed.
@@ -288,7 +289,7 @@ it('says each thing once with plain display names, single money line beside the 
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
   expect(within(shared).getByText(/codex-cli \/ gpt-6\.2-sol/)).toBeTruthy();
   expect(within(shared).getByText(/gemini \/ gemini-nano-banana-2\.1/)).toBeTruthy();
-  expect(within(shared).getByText(GENERAL_IMAGE_SETUP_COPY.modelAllowance('$1.50'))).toBeTruthy();
+  expect(within(shared).getByText('Planner spending limit: $1.50')).toBeTruthy();
   // Second send action is a plain text link button that says only the words are sent.
   const sendWithout = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
   expect(sendWithout.textContent).toBe('Send only words to the planner');
@@ -876,4 +877,18 @@ it('says Send, not Start, in What leaves this device, with every other fact word
     photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices={false} maxImageCostMicros={2_000_000}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
   expect(within(shared()).getByText('The image service is off for this request.')).toBeTruthy();
+});
+
+it('names the image limit and the planner spending limit apart, and says the raise button in sentence case', () => {
+  const onLimit = vi.fn();
+  const { container } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={500_000} allowImageServices maxImageCostMicros={100_000}
+    requiredImageHoldMicros={150_000} hasMarkedArea onMaxImageCostMicrosChange={onLimit}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Raise limit to $0.15' }));
+  expect(onLimit).toHaveBeenCalledWith(150_000);
+  const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
+  expect(within(shared).getByText('Planner spending limit: $0.50')).toBeTruthy();
+  expect(shared.textContent).toContain('an empty reply may retry once within your image limit');
+  expect(shared.textContent).not.toContain('retry once within your spending limit');
 });

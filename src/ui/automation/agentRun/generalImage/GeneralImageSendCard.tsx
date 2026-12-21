@@ -630,7 +630,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           <p>{rememberedAllowance
             ? COPY.rememberedAllowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))
             : COPY.allowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))}</p>
-          {onMaxImageCostMicrosChange ? <button type="button" data-general-image-raise-allowance="true" className={`${QUIET_CONTROL_CLASS} w-fit`} disabled={sending} onClick={() => onMaxImageCostMicrosChange(effectiveRequiredHoldMicros)}>{SETUP_COPY.raiseLimitTo(generalImageMoney(effectiveRequiredHoldMicros))}</button> : null}
+          {onMaxImageCostMicrosChange ? <button type="button" data-general-image-raise-allowance="true" className={`${QUIET_CONTROL_CLASS} w-fit`} disabled={sending} onClick={() => onMaxImageCostMicrosChange(effectiveRequiredHoldMicros)}>{COPY.raiseLimitTo(generalImageMoney(effectiveRequiredHoldMicros))}</button> : null}
         </div> : null}
       </div> : <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} className="py-2 text-[11px] leading-4 text-secondary" />}
       {/* Attached references decide what the image service sees, so they come before marking (which a logo print barely needs). */}
@@ -658,7 +658,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             <p>{COPY.previewsMeaning}</p>
             <p>{imageServiceActive ? COPY.imageServiceOn : COPY.imageServiceOff}</p>
             {imageServiceActive ? <p>{SETUP_COPY.imageServicesMeaning}</p> : null}
-            <p data-general-image-shared-model-limit="true">{SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}</p>
+            <p data-general-image-shared-model-limit="true">{COPY.plannerSpendingLimit(generalImageModelMoney(maxModelCostMicros))}</p>
             <p>{SETUP_COPY.modelCostMeaning}</p>
           </div>
         </details>

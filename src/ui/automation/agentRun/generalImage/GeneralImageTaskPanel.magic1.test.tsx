@@ -110,7 +110,7 @@ describe('MAGIC1 E1: one card, then none', () => {
     const shared = within(card).getByText(CARD.whatLeavesDevice).closest('details')!;
     for (const sentence of [CARD.modelSharing, CARD.previewsMeaning, CARD.imageServiceOff, CARD.noSharing, SETUP_COPY.modelCostMeaning]) expect(within(shared).getByText(sentence)).toBeTruthy();
     expect(within(shared).getByText(/openai \/ terra/)).toBeTruthy();
-    expect(within(shared).getByText(SETUP_COPY.modelAllowance('$1.50'))).toBeTruthy();
+    expect(within(shared).getByText(CARD.plannerSpendingLimit('$1.50'))).toBeTruthy();
     expect(within(shared).getByText(/Familiar planning: routine-model/)).toBeTruthy();
     // No form, no Start, no capture, no task.
     expect(screen.queryByRole('button', { name: COPY.start })).toBeNull();

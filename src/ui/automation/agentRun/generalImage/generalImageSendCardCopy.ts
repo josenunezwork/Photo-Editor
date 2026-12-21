@@ -60,9 +60,9 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   imageServiceOff: 'The image service is off for this request.',
   /** Raw image-service identifier and hold terms kept inside the disclosure, never on the card face. */
   sharedImageServiceDetail: (rawServiceName: string, holdAmount: string) =>
-    `Image service: ${rawServiceName} (up to ${holdAmount} held per image; an empty reply may retry once within your spending limit; you pay what the service reports).`,
+    `Image service: ${rawServiceName} (up to ${holdAmount} held per image; an empty reply may retry once within your image limit; you pay what the service reports).`,
   sharedImageServiceRegionalDetail: (rawServiceName: string, cropHoldAmount: string, fullHoldAmount: string) =>
-    `Image service: ${rawServiceName} (up to ${cropHoldAmount} held per crop; whole-photo edits require a separate click and hold up to ${fullHoldAmount}; an empty reply may retry once within your spending limit; you pay what the service reports).`,
+    `Image service: ${rawServiceName} (up to ${cropHoldAmount} held per crop; whole-photo edits require a separate click and hold up to ${fullHoldAmount}; an empty reply may retry once within your image limit; you pay what the service reports).`,
   referencePhotos: 'Reference photos',
   addReferencePhoto: 'Add a reference',
   chooseFile: 'Choose a file…',
@@ -89,6 +89,10 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   sharedUnapprovedReferences: (names: readonly string[]) =>
     `Attached ${countNoun(names.length, 'reference photo')} (${names.join(', ')}) stay off the image service unless ticked above, and go to the planner only when preview sharing is on.`,
   imageLimit: 'Image limit',
+  /** Sentence case on this card; the setup form keeps its own Title Case button. */
+  raiseLimitTo: (minimum: string) => `Raise limit to ${minimum}`,
+  /** The planner's limit, named apart from the Image limit field above it. */
+  plannerSpendingLimit: (amount: string) => `Planner spending limit: ${amount}`,
   rememberedAllowanceTooLow: (current: string, minimum: string) => `Your remembered image limit (${current}) is below the ${minimum} hold needed.`,
   allowanceTooLow: (current: string, minimum: string) => `Your image limit (${current}) is below the ${minimum} hold needed.`,
   sendWithPhoto: 'Send with photo',
