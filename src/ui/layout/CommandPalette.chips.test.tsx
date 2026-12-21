@@ -170,6 +170,9 @@ describe('CommandPalette chip tooltips and consistent wording', () => {
 
     expect(screen.getByRole('group', { name: 'Pinned commands' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Recent commands' })).toBeTruthy();
+    cleanup();
+    localStorage.clear();
+    renderPalette([exportCmd]);
     expect(screen.getByRole('group', { name: 'Suggested searches' })).toBeTruthy();
 
     expect(screen.queryByLabelText('Command palette favorite commands')).toBeNull();
@@ -229,6 +232,16 @@ describe('CommandPalette home with nothing typed', () => {
     expect(forget.textContent).toBe('');
     act(() => forget.focus());
     expect(screen.getByRole('tooltip').textContent).toBe('Forget');
+  });
+
+  it.each([
+    ['a pin', () => localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id])), {}],
+    ['a recent command', () => localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id])), {}],
+    ['a previous search', () => undefined, { previousSearch: { query: 'crop', group: null, page: 0, commandId: null } }],
+  ] as const)('draws no suggested-search row when %s is shown', (_name, seed, extra) => {
+    seed();
+    renderPalette([exportCmd], 'pro', extra);
+    expect(screen.queryByRole('group', { name: 'Suggested searches' })).toBeNull();
   });
 
   it('shows the suggested-search row only when the suggestion block is not shown', () => {

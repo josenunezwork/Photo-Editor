@@ -780,17 +780,23 @@ export function commandPaletteSuggestedQueryItems(
 
   return suggestedQueriesForMode(mode)
     .map((item) => {
-      const resultCount = rankPaletteCommands(commands, item.query, commands.length).length;
+      const results = rankPaletteCommands(commands, item.query, commands.length);
+      const resultCount = results.length;
       const resultLabel = pluralize(resultCount, 'command');
 
       return {
-        ...item,
-        ariaLabel: item.ariaLabel + ', ' + resultLabel,
-        resultCount,
-        resultLabel,
+        item: {
+          ...item,
+          ariaLabel: item.ariaLabel + ', ' + resultLabel,
+          resultCount,
+          resultLabel,
+        },
+        // On the hub most suggestions lead to lists with nothing usable.
+        usable: results.some((match) => match.command.enabled),
       };
     })
-    .filter((item) => item.resultCount > 0);
+    .filter(({ usable }) => usable)
+    .map(({ item }) => item);
 }
 
 /**

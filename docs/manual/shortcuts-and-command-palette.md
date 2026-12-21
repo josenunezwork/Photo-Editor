@@ -76,6 +76,8 @@ With no query typed, Pro shows, in order: your **Favorites** row, your **Recent*
 starter searches — **Handoff**, **Text**, **Layers**, **Panels**, **View**, **Color**, **Effects**,
 **Benchmark** — each with a live result count. Essentials' equivalent starter chips are outcome
 phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**, **Handoff**.
+The starter row appears only when there is no pinned, recent or previous-search row, and it offers only
+searches that find at least one command you can run now.
 
 Clicking a starter chip fills the search box with its query (`layer`, `export for web`, and so on)
 and returns focus to the input.

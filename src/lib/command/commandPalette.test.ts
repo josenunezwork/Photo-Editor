@@ -505,6 +505,15 @@ describe('commandPaletteSuggestedQueryItems', () => {
     expect(items.every((item) => item.resultCount > 0)).toBe(true);
   });
 
+  it('hides starter searches whose every result is unavailable', () => {
+    const items = commandPaletteSuggestedQueryItems([
+      command({ id: 'layer:new', title: 'New Layer', group: 'Layer', enabled: false, disabledReason: 'Open or create a document first' }),
+      command({ id: 'file:export', title: 'Quick Export PNG', group: 'File' }),
+    ], 'pro');
+
+    expect(items.map((item) => item.label)).toEqual(['Export']);
+  });
+
   it('hides starter searches that would not return any command', () => {
     expect(commandPaletteSuggestedQueryItems([
       command({ id: 'tool:crop', title: 'Crop', group: 'Tools', keywords: 'crop photo' }),

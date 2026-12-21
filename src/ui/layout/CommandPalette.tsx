@@ -286,6 +286,8 @@ export function CommandPalette({
   const showContextualHome = experienceMode === 'essentials' && !hasQuery && groupFilter === null && !resumedSearch && contextualSuggestions.length > 0;
   const showStarterHome = showContextualHome && !hasDocument;
   const showFreshCanvasHome = showContextualHome && isFreshBlankCanvas;
+  const previousSearchShown = Boolean(previousSearch) && !hasQuery && groupFilter === null && !resumedSearch;
+  const quickActionStripShown = !hasQuery && !showStarterHome && (favoriteQuickActions.length > 0 || recentQuickActions.length > 0);
   const activeMatch = activeIndex >= 0 ? displayMatches[activeIndex] : undefined;
   const activeMatchId = activeMatch?.command.id;
   const activeMatchGoal = activeMatchId === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
@@ -653,7 +655,7 @@ export function CommandPalette({
             </p>
           ) : null}
 
-          {previousSearch && !hasQuery && groupFilter === null && !resumedSearch ? (
+          {previousSearch && previousSearchShown ? (
             <div className="flex h-7 items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary">
               <p
                 className="min-w-0 flex-1 truncate"
@@ -760,7 +762,7 @@ export function CommandPalette({
                 </section>
               ) : null}
 
-          {!hasQuery && !showStarterHome && (favoriteQuickActions.length > 0 || recentQuickActions.length > 0) ? (
+          {quickActionStripShown ? (
             <div className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2">
               {favoriteQuickActions.length > 0 ? (
                 <div
@@ -847,7 +849,7 @@ export function CommandPalette({
             </div>
           ) : null}
 
-          {!hasQuery && !showContextualHome && suggestedQueries.length > 0 ? (
+          {!hasQuery && !showContextualHome && !quickActionStripShown && !previousSearchShown && suggestedQueries.length > 0 ? (
             <div
               aria-label="Suggested searches"
               className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2"
