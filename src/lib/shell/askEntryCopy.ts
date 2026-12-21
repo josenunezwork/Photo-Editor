@@ -20,9 +20,11 @@ export const ASK_ENTRY_COPY = Object.freeze({
   // palette description must not advertise one. The base sentence ships in every
   // build; `commandSearchDescription` appends the Ask sentence only where the
   // entry actually exists.
-  searchDescription: 'Search tools, adjustments, presets, and menu commands.',
+  searchDescription: 'Search every command, tool, preset and filter.',
   searchDescriptionAskSuffix: ' Describe a change in Ask.',
-  searchPlaceholder: 'Search commands, presets, tools, and filters…',
+  // The placeholder names Ask's hidden next step (a typed request goes to Ask) only where Ask ships.
+  searchPlaceholder: 'Search commands…',
+  searchPlaceholderAsk: 'Search commands or describe a change…',
   draftTooLong: 'Shorten this request to 2,000 characters before bringing it into Ask.',
   legacyBusy: 'Finish what’s in progress or stop it before opening Ask.',
   draftOccupied: 'Your current Ask draft is still there. Send or clear it before bringing in another request.',
@@ -54,9 +56,14 @@ export function commandSearchDescription(agentRunsEnabled: boolean): string {
     : ASK_ENTRY_COPY.searchDescription;
 }
 
+/** The palette search box's placeholder. Pass `__AGENT_RUNS__`, like `commandSearchDescription`. */
+export function commandSearchPlaceholder(agentRunsEnabled: boolean): string {
+  return agentRunsEnabled ? ASK_ENTRY_COPY.searchPlaceholderAsk : ASK_ENTRY_COPY.searchPlaceholder;
+}
+
 export function commandSearchLauncherCopy(countLabel: string, shortcut: string) {
   return { ariaLabel: `Open Search Commands, ${countLabel}, shortcut ${shortcut}`, compactLabel: 'Commands',
-    label: ASK_ENTRY_COPY.searchTitle, tooltip: `Search ${countLabel}, tools, filters, and menus (${shortcut})` };
+    label: ASK_ENTRY_COPY.searchTitle, tooltip: `Search Commands (${shortcut})` };
 }
 export function commandSearchCloseCopy(shortcut: string) {
   return { ariaLabel: `Close Search Commands, shortcut ${shortcut}`, tooltip: `Close Search Commands (${shortcut})` };

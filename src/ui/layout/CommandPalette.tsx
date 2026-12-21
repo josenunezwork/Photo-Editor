@@ -13,7 +13,7 @@ import {
   commandPaletteFavoriteCommandAriaLabel,
 } from '@/lib/command/commandPaletteCopy';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
-import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription } from '@/lib/shell/askEntryCopy';
+import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription, commandSearchPlaceholder } from '@/lib/shell/askEntryCopy';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
   COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID,
@@ -583,7 +583,7 @@ export function CommandPalette({
               }}
               onCompositionEnd={() => { composingRef.current = false; }}
               onCompositionStart={() => { composingRef.current = true; }}
-              placeholder={ASK_ENTRY_COPY.searchPlaceholder}
+              placeholder={commandSearchPlaceholder(__AGENT_RUNS__)}
               ref={inputRef}
               role="combobox"
               spellCheck={false}

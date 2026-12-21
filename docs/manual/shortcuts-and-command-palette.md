@@ -23,7 +23,7 @@ the same enabled state, and the same reason when it cannot run.
 
 That has a practical consequence: **the total number of commands is not a fixed number.** It changes
 with your saved presets and with which surface is on screen. The app tells you the live figure in two
-places — the palette launcher's tooltip (*Search N commands, tools, filters, and menus (Cmd+K)*) and
+places — the palette launcher's spoken name (*Open Search Commands, N commands, shortcut Cmd+K*; its tooltip reads *Search Commands (Cmd+K)*) and
 the palette itself, which states the count once: the **All N** chip, and the page bar
 (*Showing 1–60 of N*) when the results run past one page.
 
