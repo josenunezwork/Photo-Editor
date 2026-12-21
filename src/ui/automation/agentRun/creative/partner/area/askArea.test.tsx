@@ -491,6 +491,18 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it('spells the brush chord in glyphs on a Mac, like the menus and the shortcuts sheet', async () => {
+    const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+      render(<AskAreaComposerBar includeTools />);
+      fireEvent.focus(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolLabel }));
+      expect((await screen.findByRole('tooltip')).textContent).toMatch(/\(⇧⌘B\)$/);
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
   it.each([
     [ASK_AREA_COPY.brushToolLabel, 'Meta+Shift+B Control+Shift+B'],
   ])('%s names its chord and takes the Ask hue when on', async (name, keys) => {

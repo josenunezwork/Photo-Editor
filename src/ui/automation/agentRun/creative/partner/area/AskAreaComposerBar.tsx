@@ -19,7 +19,7 @@ import {
 } from './askAreaState';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
-import { shortcutDisplayLabel } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { askAreaMarkCoversMostOfPhoto } from './askAreaClickedPart';
 import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
 
@@ -91,7 +91,7 @@ function AreaToolButton({ tool, active, unavailableReason }: {
 }) {
   const { Icon, label, short, tooltip } = AREA_TOOLS[tool];
   const chord = ASK_AREA_TOOL_CHORDS[tool];
-  const content = unavailableReason ?? askKeyTitle(tooltip, shortcutDisplayLabel(chord));
+  const content = unavailableReason ?? askKeyTitle(tooltip, shortcutGlyphLabel(chord));
   return (
     <Tooltip content={content} side="top" {...(active ? { open: false } : {})}>
       <button
