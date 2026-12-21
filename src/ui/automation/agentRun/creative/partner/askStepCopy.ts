@@ -22,11 +22,11 @@ export const ASK_STEP_COPY = {
     earlier: '',
     note: '',
   },
-  /** Neighbouring tries that left nothing on the photo, as one line. */
-  foldNotKept: (count: number): string => `${countNoun(count, 'draft')} discarded`,
-  foldReplaced: (count: number): string => `${countNoun(count, 'draft')} replaced`,
-  foldNoChange: (count: number): string => `${countNoun(count, 'request')}, no change`,
-  foldMixed: (count: number): string => `${countNoun(count, 'try', 'tries')}, none kept`,
+  /** Neighbouring tries that left nothing on the photo, as one line under one noun; each row keeps its own state word. */
+  foldNotKept: (count: number): string => countNoun(count, 'earlier try', 'earlier tries'),
+  foldReplaced: (count: number): string => countNoun(count, 'earlier try', 'earlier tries'),
+  foldNoChange: (count: number): string => countNoun(count, 'earlier try', 'earlier tries'),
+  foldMixed: (count: number): string => countNoun(count, 'earlier try', 'earlier tries'),
   /** Puts an opened row's words back in the box. */
   askAgain: 'Ask Again',
   /** The same control while the box holds unsent words: it opens the review of replacing them. */

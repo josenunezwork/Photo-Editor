@@ -25,10 +25,12 @@ describe('Ask thread words name real controls', () => {
 
 // The thread and the pill on the photo name a discarded draft the same way, after the button that was pressed.
 describe('Ask thread says Discarded, as the pill does', () => {
-  it('names one discarded step and a fold of them', () => {
+  it('names one discarded step, and folds every kind of earlier try under one noun', () => {
     expect(ASK_STEP_COPY.state['not-kept']).toBe(ASK_KEPT_PILL_COPY.discarded);
-    expect(ASK_STEP_COPY.foldNotKept(2)).toBe('2 drafts discarded');
-    expect(ASK_STEP_COPY.foldNotKept(1)).toBe('1 draft discarded');
+    for (const fold of [ASK_STEP_COPY.foldNotKept, ASK_STEP_COPY.foldReplaced, ASK_STEP_COPY.foldNoChange, ASK_STEP_COPY.foldMixed]) {
+      expect(fold(3)).toBe('3 earlier tries');
+      expect(fold(1)).toBe('1 earlier try');
+    }
   });
 });
 
