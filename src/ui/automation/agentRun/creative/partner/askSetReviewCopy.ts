@@ -31,7 +31,7 @@ function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly str
 
 export const ASK_SET_REVIEW_COPY = {
   ...ASK_SET_REVIEW_THREAD_COPY,
-  title: 'Drafts',
+  title: 'Review',
   projectAskButton: 'Ask Set…',
   photoCount: (total: number) => countNoun(total, 'photo'),
   preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
@@ -72,7 +72,7 @@ export const ASK_SET_REVIEW_COPY = {
   beforeTag: 'Before',
   afterTag: 'After',
   closeSurface: 'Close Review',
-  closeGuardTitle: 'Close Drafts?',
+  closeGuardTitle: 'Close Review?',
   closeGuardCancel: 'Keep Open',
   closeGuardBody: ({ sending, unkeptCount, keptCount }: { readonly sending: boolean; readonly unkeptCount: number; readonly keptCount: number }) => {
     const parts: string[] = [];
@@ -222,7 +222,7 @@ export const ASK_SET_REVIEW_COPY = {
   replyNoAdjustments: 'That request made no changes to the drafts.',
   replyEngineSetAdjustUnavailable: 'These photos are queued for the image engine. Skip or include photos here, or open one photo to adjust it.',
   replyAreaOnOnePhoto: 'Open a photo and mark an area to edit just that part. Your set drafts are still ready.',
-  replyKeepUnavailable: 'Choose the ready drafts to keep in the set review.',
+  replyKeepUnavailable: 'Choose the ready drafts to keep in this review.',
   replyNewSetPreparing: 'The new set is being prepared. Send that again once it shows.',
   replyChangeInProgress: 'The change in progress has to finish first. Send that again once it’s done.',
   replyRepeatNoPhotos: 'None of those photos are in the project any more, so there’s nothing to try this on.',
@@ -247,17 +247,17 @@ export const ASK_SET_REVIEW_COPY = {
     `Reverted ${ordinals.map(n => `#${n}`).join(', ')} only.`,
   replyClarifyOnce: (phrase: string, candidates: readonly number[], total: number) => {
     const shown = candidates.length > 0 && candidates.length < total
-      ? `candidates ${candidates.map(n => `#${n}`).join(', ')} (out of #1–#${total})`
-      : `tiles #1–#${total}`;
-    return `Which photo do you mean by “${phrase}”? Reply with a tile number (${shown}).`;
+      ? `candidates ${candidates.map(n => `#${n}`).join(', ')}, out of #1–#${total}`
+      : `#1–#${total}`;
+    return `Which photo do you mean by “${phrase}”? Reply with its number (${shown}).`;
   },
   replyNoneBlurry: (total: number) =>
-    `None of the ${countNoun(total, 'photo')} look blurry on this device. Name a tile number (#1–#${total}) to skip one.`,
+    `None of the ${countNoun(total, 'photo')} look blurry on this device. Name a photo number (#1–#${total}) to skip one.`,
   replyNoneUncertain: 'Every cutout matte in this set passed edge checks.',
   replyNoPriorFocus: (total: number) =>
-    `Name which tile number to undo (#1–#${total}), for example “undo #3”.`,
+    `Name which photo number to undo (#1–#${total}), for example “undo #3”.`,
   replyOutOfRange: (requested: number, total: number) =>
-    `Tile #${requested} is outside this review (#1–#${total}).`,
+    `Photo #${requested} is not in this review (#1–#${total}).`,
   /**
    * The one line after a move closed a set that was working or held unkept image engine results. `running` says work
    * was stopped; otherwise only the unkept results went, and "Stopped" would claim a run that had already ended.
