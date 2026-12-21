@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // After a group run stops mid-way (5 photos: 2 came back, 1 stopped while with the engine, 2 never sent):
 // - came-back tiles never say their task stopped and wrap instead of truncating;
-// - the stopped-in-flight tile says it was stopped while with the image engine;
-// - unsent tiles say they were not sent yet;
+// - the stopped-in-flight tile says "Stopped", unsent tiles say "Not sent" (the card above says the rest);
+// - the stopped card's "Send the Other N" goes back to a new offer for the unsent photos only, cost and
+//   recipients shown again, and nothing is sent until that offer's own Try It;
 // - the set header counts stopped and not sent honestly instead of "waiting for the image engine",
 //   while remaining unchanged while the run is live.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -22,6 +23,7 @@ const made = vi.hoisted(() => ({
   batch: 0,
   firstIds: [] as string[],
   restIds: [] as string[],
+  sends: [] as string[][],
   setView: null as null | ((change: (now: AskSetSessionView) => AskSetSessionView) => void),
 }));
 
@@ -39,6 +41,7 @@ vi.mock('./useAskSetController', () => ({
       },
       startEngine: async (_key: string, onlyTileIds?: ReadonlySet<string>) => {
         const ids = [...(onlyTileIds ?? [])];
+        made.sends.push(ids);
         made.batch += 1;
         if (made.batch === 1) {
           made.firstIds = ids;
@@ -140,6 +143,7 @@ beforeEach(() => {
   made.batch = 0;
   made.firstIds = [];
   made.restIds = [];
+  made.sends = [];
   made.setView = null;
   useLibraryStore.setState({ projects: [project], hubProjectId: 'project' });
 });
@@ -201,15 +205,58 @@ it('shows honest result, stopped and not-sent notes and header counts after Stop
 
   // The photo stopped while with the engine says so, and wraps.
   const stoppedNote = container.querySelector(`[data-ask-set-note="${stoppedOrdinal}"]`)!;
-  expect(stoppedNote.textContent).toBe('Stopped while with the image engine.');
+  expect(stoppedNote.textContent).toBe('Stopped');
   expect(stoppedNote.classList.contains('truncate')).toBe(false);
   expect(stoppedNote.classList.contains('whitespace-normal')).toBe(true);
 
-  // The 2 photos never sent say they were not sent yet, and wrap.
+  // The 2 photos never sent say so, and wrap.
   for (const ordinal of notSentOrdinals) {
     const note = container.querySelector(`[data-ask-set-note="${ordinal}"]`)!;
-    expect(note.textContent).toBe('Not sent to the image engine yet.');
+    expect(note.textContent).toBe('Not sent');
     expect(note.classList.contains('truncate')).toBe(false);
     expect(note.classList.contains('whitespace-normal')).toBe(true);
   }
+});
+
+it('offers the stopped group\'s unsent photos again through a new approval that shows the cost and recipients', async () => {
+  const { container } = render(<AskSetRuntime request={{ id: 1, repeat: plan }} actions={null} visible inline engineCost={engineCost}
+    onReply={vi.fn()} bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Try It on 5' }));
+  await settle();
+  fireEvent.load(container.querySelector('img[src="blob:first-after"]')!);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Send the Other 4' }));
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Stop the Rest' }));
+  await settle();
+
+  const stoppedTile = made.restIds[1]!;
+  const unsent = refIds.map(id => `tile-${id}`).filter(id => !made.firstIds.includes(id) && !made.restIds.includes(id));
+  expect(unsent).toHaveLength(2);
+  const sendsBefore = made.sends.length;
+
+  // The stopped card's one filled button names the photos never sent; Open the First stays beside it.
+  const send = screen.getByRole('button', { name: 'Send the Other 2' });
+  expect(send.closest('[data-group-engine-card="stopped"]')).not.toBeNull();
+  expect(screen.getByRole('button', { name: 'Open the First' })).toBeTruthy();
+  fireEvent.click(send);
+  await settle();
+
+  // Back to an offer: nothing sent yet, cost and recipients shown again for the 2 unsent photos only.
+  expect(made.sends.length).toBe(sendsBefore);
+  const offer = container.querySelector('[data-group-engine-card="offered"]')!;
+  expect(offer).not.toBeNull();
+  expect(offer.textContent).toContain('Try the same on these 2 photos?');
+  expect(offer.textContent).toContain('Goes to: Engine / model.');
+  expect(offer.textContent).toMatch(/Up to .+ for all 2\./);
+
+  // Its own Try It is a new approval; the first send goes to one of the unsent photos, never the stopped one.
+  fireEvent.click(screen.getByRole('button', { name: 'Try It on 2' }));
+  await settle();
+  expect(made.sends.length).toBe(sendsBefore + 1);
+  const resent = made.sends[made.sends.length - 1]!;
+  expect(resent).toHaveLength(1);
+  expect(unsent).toContain(resent[0]);
+  expect(resent).not.toContain(stoppedTile);
 });

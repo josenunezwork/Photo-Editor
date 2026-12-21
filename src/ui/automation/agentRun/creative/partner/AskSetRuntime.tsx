@@ -117,6 +117,7 @@ export function AskSetRuntime(props: {
     groupLocked={group.locked}
     groupCard={group.governing ? (group.card ? <GroupEngineCard view={group.card} onApprove={group.approve} onRelease={group.release}
       onFirstShown={group.firstShown} onStop={group.stopHere} onNotNow={group.notNow} onOpenFirst={group.openFirst}
+      onOfferAgain={group.offerAgain}
       onOpenEngine={() => { if (group.card) props.engineCost?.onOpenEngine(group.card.words); }}
       hideSpent={Boolean(view.engineSpend)} standIn={props.engineCost?.connectionState === 'replay'} /> : <></>) : undefined} />;
 }

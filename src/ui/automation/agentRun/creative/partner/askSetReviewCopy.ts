@@ -204,7 +204,9 @@ export const ASK_SET_REVIEW_COPY = {
   noteEngineStartFailed: 'The image engine couldn’t start on this photo.',
   noteWaitingForEngine: 'Waiting for the image engine. Run it above to send this photo.',
   noteEngineDraftReady: 'Made by the image engine. Look at it, then Keep.',
-  noteStoppedWithEngine: 'Stopped while with the image engine.',
+  /** A stopped group's tiles: short, because the group card above says what happened and offers the next step. */
+  noteStoppedWithEngine: 'Stopped',
+  noteGroupNotSent: 'Not sent',
   noteNotSentYet: 'Not sent to the image engine yet.',
   waitingTurnBadge: 'Waiting',
   noteWaitingTurn: 'Waiting its turn for the image engine. Stop the group to leave it out.',
