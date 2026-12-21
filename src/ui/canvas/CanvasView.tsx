@@ -3511,8 +3511,8 @@ export function CanvasView() {
           compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
         applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding) =>
           compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding),
-        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
-          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement),
+        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement, dirty) =>
+          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement, dirty),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
           compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),

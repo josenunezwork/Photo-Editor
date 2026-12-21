@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
 import {
   guidePositionText,
   hudPanelWidth,
@@ -65,5 +66,23 @@ describe('canvas HUD text', () => {
     // A corner drag that doubled the width reads the new size, not the source box.
     const stretched = transformMeasurement([{ x: 10, y: 20 }, { x: 210, y: 20 }, { x: 210, y: 80 }, { x: 10, y: 80 }]);
     expect(stretched).toEqual({ rect: { x: 10, y: 20, w: 200, h: 60 }, size: { w: 200, h: 60 } });
+  });
+
+  it('the canvas bridge hands Liquify\'s changed region on to the compositor', () => {
+    // The bridge lives inside CanvasView's GPU effect, so run its exact source
+    // with a recording compositor.
+    const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
+    const match = /applyDisplacementWarp: (\([^)]*\)) =>\s*(compositor\.applyDisplacementWarp\([^)]*\)),/.exec(source);
+    expect(match).not.toBeNull();
+    const compositor = { applyDisplacementWarp: vi.fn() };
+    const forward = new Function('compositor', `return ${match![1]} => ${match![2]};`)(compositor) as (...args: unknown[]) => void;
+    const field = new Float32Array(8);
+    const region = { gridRect: { x: 1, y: 0, w: 1, h: 1 } };
+    forward('layer', 'backup', 2, 2, field, region);
+    forward('layer', 'backup', 2, 2, field, null);
+    expect(compositor.applyDisplacementWarp.mock.calls).toEqual([
+      ['layer', 'backup', 2, 2, field, region],
+      ['layer', 'backup', 2, 2, field, null],
+    ]);
   });
 });
