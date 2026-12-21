@@ -448,7 +448,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('button', { name: FIND_COPY.reveal })).toBeTruthy();
     revealFindLayers();
     await user.click(screen.getByRole('button', { name: 'More layer actions' }));
-    expect(screen.getByRole('menuitem', { name: /^Copy summary/ }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: /^Copy Summary/ }).getAttribute('aria-disabled')).toBe('true');
     await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Open or create a document to add a layer' }).getAttribute('aria-disabled')).toBe('true');
     const groupMeta = layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false });
@@ -1341,7 +1341,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(screen.getByText('1/4')).toBeTruthy();
     expect(screen.queryByRole('row', { name: 'Background Plate' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'More layer actions' }));
-    expect(screen.getByRole('menuitem', { name: 'Copy summary' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Copy Summary' })).toBeTruthy();
     await user.keyboard('{Escape}');
 
     await user.click(screen.getByRole('button', { name: 'Clear layer search' }));
@@ -1740,7 +1740,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     revealFindLayers();
 
     await user.click(screen.getByRole('button', { name: 'More layer actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy summary' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy Summary' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writtenText[0]).toContain('Document: Campaign Board');
     expect(writtenText[0]).toContain('Visible layers: 3');
@@ -1749,7 +1749,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'hero');
     await user.click(screen.getByRole('button', { name: 'More layer actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy summary' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy Summary' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(writtenText[1]).toContain('Stack scope: Filtered layers (1/4 rows)');
     expect(writtenText[1]).not.toContain('Background Plate');

@@ -2296,7 +2296,7 @@ export function LayersPanel() {
   const moreButton = (
     <Dropdown
       align="end"
-      items={[{ disabled: !document, disabledReason: !document ? layerStackCopyMeta.tooltip : undefined, label: 'Copy summary', onSelect: copyLayerStackSummary }]}
+      items={[{ disabled: !document, disabledReason: !document ? layerStackCopyMeta.tooltip : undefined, label: 'Copy Summary', onSelect: copyLayerStackSummary }]}
       trigger={(
         <IconButton label="More layer actions" size="sm">
           <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2419,7 +2419,7 @@ export function LayersPanel() {
     <div className={clsx('relative flex h-full min-h-0 flex-col gap-1 p-2', (findToolsShown || layerToolsOpen || layerToolActive) && 'overflow-y-auto overscroll-contain')} data-testid="drive-layers-panel" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       {/* `shrink-0`: a short panel body scrolls to this strip; the column must not crush it to a rule. */}
       <div className="relative shrink-0" data-selected-layer-strip="true">
-        <div className={clsx('grid items-center gap-2', headerActions ? 'grid-cols-[minmax(0,1fr)_104px]' : 'grid-cols-[minmax(0,1fr)_104px_auto]')}>
+        <div className={clsx('grid items-center gap-2', headerActions ? 'grid-cols-[minmax(0,1fr)_104px]' : 'grid-cols-[minmax(0,1fr)_auto_auto]')}>
           {showTopStripAdjustmentScope ? (
             <div className="min-w-0" data-layer-adjustment-scope-control="true">
               <Select
@@ -2435,8 +2435,11 @@ export function LayersPanel() {
             <LayerBlendModeControl document={document} activeLayer={activeLayer}
               selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
           )}
-          <LayerOpacityControl layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
-            label={opacityControlLabel} tooltip={opacityControlTooltip} />
+          {/* Own row without headerActions: explicit row keeps DOM (focus) order while Find and More share row one. */}
+          <div className={headerActions ? 'contents' : 'col-span-full row-start-2 min-w-0'}>
+            <LayerOpacityControl layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
+              label={opacityControlLabel} tooltip={opacityControlTooltip} />
+          </div>
           {headerActions ? null : headerButtons}
         </div>
 

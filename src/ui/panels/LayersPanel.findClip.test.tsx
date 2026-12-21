@@ -92,6 +92,18 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
+  it('puts opacity on its own row under the blend, Find and More row', () => {
+    const base = createRasterLayer({ height: 16, id: 'layer-base', name: 'Base', width: 16 });
+    renderPanel([base], base.id, [base.id]);
+    const strip = screen.getByTestId('drive-layers-panel').querySelector<HTMLElement>('[data-selected-layer-strip="true"]')!;
+    const grid = strip.firstElementChild as HTMLElement;
+    expect(grid.className).toContain('grid-cols-[minmax(0,1fr)_auto_auto]');
+    const opacity = strip.querySelector<HTMLElement>('[data-layer-opacity-control="true"]')!;
+    expect(opacity.parentElement!.className).toContain('col-span-full');
+    expect(opacity.parentElement!.className).toContain('row-start-2');
+    expect(screen.getByRole('button', { name: 'More layer actions' }).closest('[data-selected-layer-strip="true"]')).toBe(strip);
+  });
+
   it('shows Mask Properties inline when the active layer has a mask without opening Find or Layer Tools', () => {
     const masked = { ...createRasterLayer({ height: 16, id: 'layer-masked', name: 'Cutout', width: 16 }), hasMask: true, maskEnabled: true };
     renderPanel([masked], masked.id, [masked.id]);
