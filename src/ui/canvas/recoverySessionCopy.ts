@@ -96,7 +96,7 @@ export function recoveryReviewAutosave(age: string, mayMissLatestEdits = false, 
 }
 
 export function recoveryReviewSelectedCount(count: number): string {
-  return recoveryCopies(count) + ' selected';
+  return count.toString() + ' selected';
 }
 
 /** The primary names its scope: the checked rows, else every offered row. */

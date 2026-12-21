@@ -43,30 +43,30 @@ function expectGuarded(control: HTMLElement) {
 }
 
 describe('RecoveryReviewDialog focus while controls stop applying', () => {
-  it('keeps focus on Select All once every row is checked, and ignores a second click', () => {
+  it('turns the one selection button into Clear Selection once every row is checked, keeping focus', () => {
     const { handlers, dialog, rerender } = setup([row('a'), row('b')]);
-    const selectAll = within(dialog()).getByRole('button', { name: copy.selectAll });
-    selectAll.focus();
-    fireEvent.click(selectAll);
+    const toggle = within(dialog()).getByRole('button', { name: copy.selectAll });
+    toggle.focus();
+    fireEvent.click(toggle);
     expect(handlers.onSelectionChange).toHaveBeenCalledTimes(1);
     expect(handlers.onSelectionChange).toHaveBeenLastCalledWith(['a', 'b']);
     rerender({ rows: [row('a', true), row('b', true)] });
-    expectGuarded(selectAll);
-    fireEvent.click(selectAll);
-    expect(handlers.onSelectionChange).toHaveBeenCalledTimes(1);
+    expect(within(dialog()).queryByRole('button', { name: copy.selectAll })).toBeNull();
+    expect(within(dialog()).getByRole('button', { name: copy.clearSelection })).toBe(toggle);
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(handlers.onSelectionChange).toHaveBeenCalledTimes(2);
+    expect(handlers.onSelectionChange).toHaveBeenLastCalledWith([]);
   });
 
-  it('keeps focus on Clear Selection once no row is checked, and ignores a second click', () => {
-    const { handlers, dialog, rerender } = setup([row('a', true), row('b')]);
+  it('keeps focus on the selection button when the dialog stops accepting changes, and ignores a click', () => {
+    const { handlers, dialog, rerender } = setup([row('a', true), row('b', true)]);
     const clear = within(dialog()).getByRole('button', { name: copy.clearSelection });
     clear.focus();
-    fireEvent.click(clear);
-    expect(handlers.onSelectionChange).toHaveBeenCalledTimes(1);
-    expect(handlers.onSelectionChange).toHaveBeenLastCalledWith([]);
-    rerender({ rows: [row('a'), row('b')] });
+    rerender({ phase: 'restoring' });
     expectGuarded(clear);
     fireEvent.click(clear);
-    expect(handlers.onSelectionChange).toHaveBeenCalledTimes(1);
+    expect(handlers.onSelectionChange).not.toHaveBeenCalled();
   });
 
   it('keeps focus on Restore while restoring and never starts a second restore', () => {

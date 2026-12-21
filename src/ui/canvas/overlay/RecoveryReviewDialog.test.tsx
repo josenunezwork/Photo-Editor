@@ -60,7 +60,7 @@ describe('RecoveryReviewDialog', () => {
     const unchecked = renderReview([row('a'), row('b'), row('c')]);
     expect(within(unchecked.dialog).getAllByRole('checkbox')).toHaveLength(3);
     expect(within(unchecked.dialog).getByRole('button', { name: copy.selectAll })).toBeTruthy();
-    expect(within(unchecked.dialog).getByText(copy.selectedCount(0))).toBeTruthy();
+    expect(within(unchecked.dialog).getByText('3 recovery copies · 0 selected')).toBeTruthy();
     fireEvent.click(within(unchecked.dialog).getByRole('button', { name: 'Restore All 3' }));
     fireEvent.click(within(unchecked.dialog).getByRole('button', { name: deleteCopy.openAll }));
     expect(unchecked.handlers.onRestore).toHaveBeenCalledTimes(1);
@@ -116,11 +116,15 @@ describe('RecoveryReviewDialog', () => {
     expect(within(dialog).getByRole('button', { name: deleteCopy.openAll })).toHaveProperty('disabled', true);
   });
 
-  it('refreshes from the small control beside the list heading', () => {
-    const { dialog, handlers, footerButtons } = renderReview([row('a'), row('b')]);
+  it('keeps Refresh under How it works while the list is healthy, and one count line with one selection button', () => {
+    const { dialog, handlers, footerButtons } = renderReview([row('a', true), row('b')]);
     expect(footerButtons().some((button) => button.textContent === copy.refresh)).toBe(false);
-    fireEvent.click(within(dialog).getByRole('button', { name: copy.refresh }));
+    const refresh = within(dialog).getByRole('button', { name: copy.refresh });
+    expect(refresh.closest('details')?.querySelector('summary')?.textContent).toBe(copy.about);
+    fireEvent.click(refresh);
     expect(handlers.onRefresh).toHaveBeenCalledTimes(1);
+    expect(within(dialog).getByText('2 recovery copies · 1 selected')).toBeTruthy();
+    expect(within(dialog).getAllByRole('button', { name: /^(Select All|Clear Selection)$/ })).toHaveLength(1);
   });
 
   it('states every deletion fact in the Delete step: what goes, no undo, projects untouched, older ones kept', () => {
