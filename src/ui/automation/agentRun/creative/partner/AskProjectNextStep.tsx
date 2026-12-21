@@ -161,25 +161,48 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
         </button>
       </> : <p>{step.label}</p>}
       {/* The way back on its own line, at the right, after the sentence or offer. */}
-      <div className="flex w-full">
-        <button type="button" className={BACK_CLASS} onClick={() => openProjectHub({ section: 'projects', projectId, onApplied: onLeave })}>
-          <AskReturnArrow size={14} />{COPY.backToProject}
-        </button>
-      </div>
+      <AskProjectBackRow projectId={projectId} onLeave={onLeave} />
+    </div>
+  );
+}
+
+function AskProjectBackRow({ projectId, onLeave }: Readonly<{ projectId: string; onLeave: () => void }>) {
+  return (
+    <div className="flex w-full">
+      <button type="button" className={BACK_CLASS} onClick={() => openProjectHub({ section: 'projects', projectId, onApplied: onLeave })}>
+        <AskReturnArrow size={14} />{COPY.backToProject}
+      </button>
     </div>
   );
 }
 
 /**
+ * After Undo the run's step leaves, but the way back stays for any photo of a live project: the person who undid is the
+ * one most likely to leave. It reads the link and the library only, so it shows at once, with no run read.
+ */
+function AskProjectBackAfterUndo({ documentId, onLeave }: Readonly<{ documentId: string; onLeave: () => void }>) {
+  const link = getProjectDocumentLink(documentId);
+  const projectId = useLibraryStore(state => link ? state.projects.find(entry => entry.id === link.projectId && entry.deletedAt === undefined
+    && (link.projectCreatedAt === undefined || entry.createdAt === link.projectCreatedAt))?.id ?? null : null);
+  return projectId ? (
+    <div data-ask-project-back-after-undo="true" className="mt-1 px-1 text-[11px] leading-4 text-secondary">
+      <AskProjectBackRow projectId={projectId} onLeave={onLeave} />
+    </div>
+  ) : null;
+}
+
+/**
  * Ask's note under the thread: where a kept photo is saved, and for a project photo a run held, the repeat offer or
  * what is left in that run, with the way back to the project. The step shows only under the saved note's own kept
- * condition, and goes after Undo. The repeat fields are optional so a host that does not pass them gets the line.
+ * condition, and goes after Undo; after Undo a project photo keeps only the way back. The repeat fields are optional
+ * so a host that does not pass them gets the line.
  */
 export function askConversationNote({ savedNote, documentId, kept, undone, onLeave, keptRequest, onRepeat, perPhotoCostMicros }: {
   savedNote: ReactNode; documentId: string | null; kept: boolean; undone: boolean; onLeave: () => void;
   keptRequest?: AskProjectKeptRequest | null; onRepeat?: (plan: AskProjectRepeatPlan) => void | Promise<boolean>; perPhotoCostMicros?: number | null;
 }): ReactNode {
   const step = documentId && kept && !undone ? <AskProjectNextStep key={documentId} documentId={documentId} kept={kept} undone={undone}
-    onLeave={onLeave} keptRequest={keptRequest} onRepeat={onRepeat} perPhotoCostMicros={perPhotoCostMicros} /> : null;
+    onLeave={onLeave} keptRequest={keptRequest} onRepeat={onRepeat} perPhotoCostMicros={perPhotoCostMicros} />
+    : documentId && undone ? <AskProjectBackAfterUndo key={documentId} documentId={documentId} onLeave={onLeave} /> : null;
   return savedNote || step ? <>{savedNote}{step}</> : null;
 }

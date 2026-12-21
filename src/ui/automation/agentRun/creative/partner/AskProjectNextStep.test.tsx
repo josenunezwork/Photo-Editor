@@ -332,12 +332,47 @@ describe('askConversationNote (the host slot)', () => {
     render(<>{kept}</>);
     expect(screen.getByText('Saved here.')).toBeTruthy();
     cleanup();
-    for (const [kept, undone] of [[false, false], [true, true]] as const) {
-      const note = askConversationNote({ savedNote: null, documentId: 'doc', kept, undone, onLeave: () => undefined });
-      expect(note).toBeNull();
-    }
+    expect(askConversationNote({ savedNote: null, documentId: 'doc', kept: false, undone: false, onLeave: () => undefined })).toBeNull();
     expect(askConversationNote({ savedNote: null, documentId: null, kept: true, undone: false, onLeave: () => undefined })).toBeNull();
     expect(askConversationNote({ savedNote: saved, documentId: 'doc', kept: false, undone: false, onLeave: () => undefined })).not.toBeNull();
+  });
+
+  it('after Undo keeps only the way back on a project photo, at once, and it leaves Ask for the project', async () => {
+    const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+    const list = vi.spyOn(automationJobsDatabase, 'list').mockResolvedValue({ jobs: [job('run', 5, REFS)] } as never);
+    for (let ordinal = 0; ordinal < 3; ordinal++) recordContextNote(PROJECT.id, note('run', ordinal, SIZE), 10);
+    const onLeave = vi.fn();
+    // The host passes kept: false once the Keep is no longer the newest command; either way an undone photo keeps the way back.
+    for (const kept of [false, true]) {
+      render(<>{askConversationNote({ savedNote: null, documentId: 'doc', kept, undone: true, onLeave })}</>);
+      const back = screen.getByRole('button', { name: 'Back to Project' });
+      expect(back.closest('[data-ask-project-back-after-undo="true"]')).not.toBeNull();
+      expect(back.className).toContain(ASK_QUIET_ACTION_CLASS);
+      expect(screen.queryByText(/need you/u)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Try the Same/u })).toBeNull();
+      if (!kept) {
+        await userEvent.click(back);
+        expect(useEditorStore.getState().hubOpen).toBe(true);
+        expect(useLibraryStore.getState().hubProjectId).toBe(PROJECT.id);
+        expect(onLeave).toHaveBeenCalledTimes(1);
+        useEditorStore.getState().setHubOpen(false);
+      }
+      cleanup();
+    }
+    // The way back reads no run.
+    expect(list).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('after Undo draws no way back on a photo outside a project or of a deleted project', () => {
+    link.mockReturnValue(undefined);
+    const { container } = render(<>{askConversationNote({ savedNote: null, documentId: 'doc', kept: false, undone: true, onLeave: () => undefined })}</>);
+    expect(container.textContent).toBe('');
+    cleanup();
+    link.mockReturnValue({ projectId: PROJECT.id, refId: 'r2', projectCreatedAt: PROJECT.createdAt });
+    useLibraryStore.setState({ projects: [{ ...PROJECT, deletedAt: 1 } as LibraryProject] });
+    const deleted = render(<>{askConversationNote({ savedNote: null, documentId: 'doc', kept: false, undone: true, onLeave: () => undefined })}</>);
+    expect(deleted.container.textContent).toBe('');
   });
 
   it('renders the step inside the slot for a kept held project photo', async () => {
