@@ -1188,7 +1188,7 @@ it('releases a comparison after its card scrolls away and reads the next visible
   expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2]]);
 });
 
-it('offers Pause and Cancel Run and waits for the store to acknowledge just one Pause', async () => {
+it('offers Pause and Stop Run and waits for the store to acknowledge just one Pause', async () => {
   const job = await capacityJob([0, 2]);
   const running = { ...job, status: 'running' } as AutomationJobRecord;
   useAutomationJobsStore.setState({ jobs: [running] });
@@ -1291,7 +1291,7 @@ it('reopens a paused run with waiting photos, no new-run actions, and Keep still
     'ready-only', expect.any(AbortSignal), expect.any(Function)));
 });
 
-it('requests Cancel Run in the open Review and leaves its completed results available', async () => {
+it('requests Stop Run in the open Review and leaves its completed results available', async () => {
   const job = await capacityJob([0, 2]);
   items.value[1] = item(1, 'pending', { startedAt: null, endedAt: null });
   useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running' } as AutomationJobRecord] });

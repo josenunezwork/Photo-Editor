@@ -2764,7 +2764,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </div> : null}
       {/* One row: counts and progress at the left; at the right the few actions, the one primary last. */}
       <div className="flex w-full min-w-0 items-center gap-3">
-      {/* Cancel Run opens the row and stays mounted across Pause, so a person who moved focus to it keeps it when the run settles. */}
+      {/* Stop Run opens the row and stays mounted across Pause, so a person who moved focus to it keeps it when the run settles. */}
       {job && (live || paused) ? <button className={DANGER_GHOST} data-project-method-run-cancel="true" disabled={cancelling}
         onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button> : null}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
@@ -2839,7 +2839,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         <ProjectMethodReviewMoreMenu items={moreItems} />
         {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}
           onClick={() => setProofSheetOpen(true)} type="button">{PROOF_SHEET_COPY.launch}</button> : null}
-        {/* Pause sits beside the forward action; Cancel Run is at the far left of the row, never next to it. */}
+        {/* Pause sits beside the forward action; Stop Run is at the far left of the row, never next to it. */}
         {job && live && runControlMode ? <button className={BUTTON} disabled={runControl.pending !== null}
           onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
           {pendingRunStatus ?? CONTROL_COPY.pause}
