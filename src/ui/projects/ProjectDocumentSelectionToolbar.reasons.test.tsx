@@ -23,15 +23,15 @@ const description = (el: HTMLElement) => (el.getAttribute('aria-describedby') ??
   .map(id => el.ownerDocument.getElementById(id)?.textContent ?? '').join(' ');
 
 describe('selection bar refusal reasons', () => {
-  it('says to select photos first when Select is on and nothing is selected', () => {
+  it('shows only a hint and More when Select is on and nothing is selected', () => {
     const { container } = view(0);
-    for (const key of ['export', 'ask', 'clear']) {
-      const el = control(container, key);
-      expect(el.getAttribute('aria-disabled'), key).toBe('true');
-      expect(el.hasAttribute('disabled'), key).toBe(false);
-      expect(description(el), key).toBe(COPY.selectFirst);
-      expect(el.getAttribute('title'), key).toBe(COPY.selectFirst);
+    expect(container.querySelector('[data-project-selection-hint="true"]')?.textContent).toBe(COPY.clickToSelect);
+    for (const key of ['export', 'ask', 'clear', 'count', 'hairline']) {
+      expect(control(container, key), key).toBeNull();
     }
+    expect(control(container, 'more')).toBeTruthy();
+    const hint = container.querySelector('[data-project-selection-hint="true"]')!;
+    expect(hint.nextElementSibling).toBe(control(container, 'more'));
   });
   it('says the editor is still opening when Export cannot run yet', () => {
     const { container } = view(2, false);
@@ -48,16 +48,8 @@ describe('selection bar refusal reasons', () => {
       expect(control(container, key).getAttribute('aria-describedby'), key).toBeNull();
     }
   });
-  it('refused buttons do not call their handlers', async () => {
+  it('a refused Export does not call its handler', async () => {
     const user = userEvent.setup();
-    const { container, handlers } = view(0);
-    await user.click(control(container, 'export'));
-    await user.click(control(container, 'ask'));
-    await user.click(control(container, 'clear'));
-    expect(handlers.onExport).not.toHaveBeenCalled();
-    expect(handlers.onAskSet).not.toHaveBeenCalled();
-    expect(handlers.onClear).not.toHaveBeenCalled();
-    cleanup();
     const notReady = view(2, false);
     await user.click(control(notReady.container, 'export'));
     expect(notReady.handlers.onExport).not.toHaveBeenCalled();

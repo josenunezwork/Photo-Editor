@@ -115,7 +115,7 @@ export function historySnapshotStateChoice(entryIndex: number, label: string, cu
 }
 
 /** The create button's name, and the tooltip above it, while another snapshot may still be made. */
-export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Name this step';
+export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Add bookmark';
 
 /**
  * The boundary card inside the create/rename dialog: when a bookmark disappears. What a bookmark is
@@ -140,9 +140,9 @@ export const HISTORY_TIMELINE_RETURN_REPEAT_MARK = '\u200b';
 
 // ── Footer under the timeline ───────────────────────────────────────────────
 
-/** The footer's Undo and Redo icons name themselves; the count beside each is the only text. */
-export const HISTORY_FOOTER_UNDO_LABEL = 'Undo steps';
-export const HISTORY_FOOTER_REDO_LABEL = 'Redo steps';
+/** The footer reads "12 undo · 3 redo": the word after each count. */
+export const HISTORY_FOOTER_UNDO_LABEL = 'undo';
+export const HISTORY_FOOTER_REDO_LABEL = 'redo';
 
 export function historyFooterUndoTitle(count: number): string {
   return countNoun(count, 'step') + ' to undo';
@@ -224,7 +224,7 @@ export const HISTORY_THUMBNAIL_PLACEHOLDER_LABEL = 'History thumbnail placeholde
 
 // ── Bookmark rows, dialog and toasts ────────────────────────────────────────
 
-export const HISTORY_BOOKMARK_NEW_BUTTON = 'New';
+export const HISTORY_BOOKMARK_NEW_BUTTON = 'Add';
 export const HISTORY_BOOKMARK_CURRENT_BADGE = 'Current';
 export const HISTORY_BOOKMARK_CURRENT_TOOLTIP = 'Current history step';
 export const HISTORY_BOOKMARK_LIMIT_TOAST = 'Bookmark limit reached. Delete one to add another.';

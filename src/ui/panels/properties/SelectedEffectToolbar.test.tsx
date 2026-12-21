@@ -318,3 +318,17 @@ it('closes the actions menu after duplicate, delete, or LUT reset but keeps it o
   expect(onLutAction).toHaveBeenCalledWith('reset');
   expect(lutDetails.open).toBe(false);
 });
+
+it('puts Back first, before the name, then the eye, reset and the actions menu last', () => {
+  headerFixture({ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } });
+  const back = screen.getByRole('button', { name: EFFECT_WORKSPACE_COPY.backToStack });
+  const title = document.querySelector('[data-effect-title]')!;
+  const eye = screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', true) });
+  const reset = screen.getByRole('button', { name: effectWorkspaceActionLabel('reset', 'Exposure') });
+  const menu = screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions);
+  const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(follows(back, title)).toBe(true);
+  expect(follows(title, eye)).toBe(true);
+  expect(follows(eye, reset)).toBe(true);
+  expect(follows(reset, menu)).toBe(true);
+});

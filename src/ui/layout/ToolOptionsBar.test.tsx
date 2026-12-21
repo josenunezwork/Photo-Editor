@@ -1977,6 +1977,20 @@ describe('the brush-tip picker says which tip is chosen', () => {
   });
 });
 
+describe('clone and healing say the source state in the same words', () => {
+  it('reads "Set a source first" then "Source set" for both tools, with the key hint as Healing\'s tooltip', () => {
+    expect(toolOptionsBarCopy.cloneSourceNeeded).toBe('Set a source first');
+    expect(toolOptionsBarCopy.healSourceNeeded).toBe('Set a source first');
+    expect(toolOptionsBarCopy.cloneSourceReady).toBe('Source set');
+    expect(toolOptionsBarCopy.healSourceReady).toBe('Source set');
+    // The hint names the platform's own key (Option on a Mac), not a fixed "Alt".
+    expect(toolOptionsBarCopy.healSourceHint('MacIntel')).toBe('Option+click to set source');
+    expect(toolOptionsBarCopy.healSourceHint('Win32')).toBe('Alt+click to set source');
+    // The Brush summary uses the word every other tool uses; History keeps "Recipe" for recorded steps.
+    expect(toolOptionsBarCopy.moreGroupLabels['paint-guide']).toBe('Summary');
+  });
+});
+
 describe('the clone and healing source have a control, not only a key', () => {
   it('shows the source state before painting and checks the active sample space', async () => {
     const user = userEvent.setup();

@@ -16,6 +16,7 @@ vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission }));
 
 import { CullMode } from './CullMode';
 import { CullPreviewCache } from './cullPreviewCache';
+import { CULL_LOCK_ZOOM_HINT } from './cullModeCopy';
 import { CULL_PREVIEW_LOAD_FAILED, CULL_PREVIEW_LOAD_LABEL, CULL_PREVIEW_PERMISSION_DENIED, CULL_PREVIEW_RETRY_LABEL, CULL_PREVIEW_UNAVAILABLE } from './cullPreviewCopy';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 
@@ -128,6 +129,27 @@ it('keeps the focused Cull control when another photo leaves the project', async
   next.focus();
   act(() => useLibraryStore.setState({ projects: [project([snapshot('first', 'first')])] }));
   expect(document.activeElement).toBe(next);
+});
+
+it('puts Previous and Next over the preview as 32 px round buttons, not in the header, and Lock zoom wears a zoom icon', async () => {
+  loadComposite.mockResolvedValue(pixels());
+  open([snapshot('first', 'first'), snapshot('second', 'second')]);
+  const preview = document.querySelector<HTMLElement>('[data-cull-preview="true"]')!;
+  const header = document.querySelector('header')!;
+  for (const [name, edge] of [['Previous photo', 'left-3'], ['Next photo', 'right-3']] as const) {
+    const button = screen.getByRole('button', { name });
+    expect(preview.contains(button)).toBe(true);
+    expect(header.contains(button)).toBe(false);
+    expect(button.className).toContain('!h-8');
+    expect(button.className).toContain('!w-8');
+    expect(button.className).toContain('!rounded-full');
+    expect(button.className).toContain(edge);
+    expect(button.className).toContain('top-1/2');
+  }
+  const zoom = screen.getByRole('button', { name: 'Lock zoom' });
+  expect(zoom.querySelector('.lucide-zoom-in')).not.toBeNull();
+  expect(zoom.querySelector('.lucide-lock')).toBeNull();
+  expect(CULL_LOCK_ZOOM_HINT).toBe('Stay at 100% while browsing (L)');
 });
 
 describe('CullMode preview cache wiring', () => {

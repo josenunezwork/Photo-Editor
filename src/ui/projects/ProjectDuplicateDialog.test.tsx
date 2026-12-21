@@ -40,7 +40,7 @@ async function begin() {
   const user = userEvent.setup();
   const opener = screen.getByRole('button', { name: `Project actions for ${source.name}` });
   await user.click(opener);
-  await user.click(await screen.findByRole('menuitem', { name: COPY.duplicateAction }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.cardDuplicate }));
   return { user, opener };
 }
 

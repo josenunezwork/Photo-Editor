@@ -94,7 +94,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
   counters.wholePhotoTriggered += 1;
 
-  // Regional marked area: discloses crop-first scope, shows Crop-first pill, honors $0.15 regional hold under $0.50 quick-Ask cap.
+  // Regional marked area: discloses crop-first scope in the sentence, honors $0.15 regional hold under $0.50 quick-Ask cap.
   const geminiWorker = codexGeminiWorker();
   rerender(<GeneralImageSendCard goal="Remove the corner logo" worker={geminiWorker}
     photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices
@@ -104,13 +104,16 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   counters.reached += 1;
   const cropDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
   expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient());
-  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*A crop of your photo/u);
-  expect(container.querySelector('[data-general-image-send-crop-pill="true"]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.cropFirstPill);
-  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.15 · $0.50 left');
+  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*A crop around the marked area, with its outline\. The whole photo needs a separate click\./u);
+  // Crop-first is said once, in the visible sentence: no pill, no hover-only detail.
+  expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
+  expect(cropDisclosure?.parentElement?.querySelector('[title]')).toBeNull();
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.15');
   expect((screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }) as HTMLButtonElement).disabled).toBe(false);
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
   expect(within(shared).getByText(GENERAL_IMAGE_SEND_CARD_COPY.sharedImageServiceRegionalDetail('gemini / gemini-nano-banana-2.1', '$0.15', '$1.50'))).toBeTruthy();
-  expect(shared.textContent).toContain('an empty reply may retry once within your spending limit');
+  expect(shared.textContent).toContain('an empty reply may retry once within your image limit');
+  expect(shared.textContent).not.toContain('retry once within your spending limit');
   counters.cropTriggered += 1;
 
   // Adversarial low allowance below the $0.15 regional hold ($0.10) still blocks Send fail-closed.
@@ -288,7 +291,7 @@ it('says each thing once with plain display names, single money line beside the 
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
   expect(within(shared).getByText(/codex-cli \/ gpt-6\.2-sol/)).toBeTruthy();
   expect(within(shared).getByText(/gemini \/ gemini-nano-banana-2\.1/)).toBeTruthy();
-  expect(within(shared).getByText(GENERAL_IMAGE_SETUP_COPY.modelAllowance('$1.50'))).toBeTruthy();
+  expect(within(shared).getByText('Planner spending limit: $1.50')).toBeTruthy();
   // Second send action is a plain text link button that says only the words are sent.
   const sendWithout = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
   expect(sendWithout.textContent).toBe('Send only words to the planner');
@@ -332,7 +335,7 @@ it('says each thing once with plain display names, single money line beside the 
   fireEvent.blur(limitInput);
   expect(limitInput.value).toBe('$2.00');
   const paidHoldEl = container.querySelector('[data-general-image-paid-hold="send-card"]');
-  expect(paidHoldEl?.textContent).toBe('Never more than $1.50 · $2.00 left');
+  expect(paidHoldEl?.textContent).toBe('Never more than $1.50');
   // Money appears strictly once in card-face prose (only inside the paid-hold line beside the image-service switch); no tab-persistence footnote.
   const tickedFaceWithoutHold = (() => {
     const clone = container.cloneNode(true) as HTMLElement;
@@ -371,7 +374,7 @@ it('says each thing once with plain display names, single money line beside the 
   );
   expect(screen.getByText('Your words and a small preview, up to $1.50.')).toBeTruthy();
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient())).toBeTruthy();
-  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.30 · $2.00 left');
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.30');
   expect(cardFaceText(container)).not.toContain('$0.05');
   expect(cardFaceText(container)).not.toContain('gpt-image-2.6-sunburst');
 
@@ -527,7 +530,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   expect(refToggle.checked).toBe(false);
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient())).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
-  const expectedHold = 'Never more than $1.50 · $2.00 left';
+  const expectedHold = 'Never more than $1.50';
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe(expectedHold);
 
   fireEvent.click(refToggle);
@@ -734,8 +737,10 @@ it('labels the words-only send honestly and rewords the planner line while it is
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
   fireEvent.pointerLeave(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('with-preview');
+  // Both sentences sit in the same reserved two-line height, so the swap never moves the buttons under the pointer.
+  expect(planner().className.split(' ')).toContain('min-h-8');
   // The money line uses the shared formatter and never says held.
-  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $1.50 · $2.00 left');
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $1.50');
 });
 
 it('notes an unticked logo while the image service is on, and keeps the tick off by default', () => {
@@ -802,19 +807,23 @@ it('says logo only for the word logo or logos, not inside another word', () => {
   }
 });
 
-it('keeps keyboard focus on Add a reference when opening the picker moves it out of the collapsed Mark row', () => {
+it('keeps Mark the area to Point | Brush, and Add a reference in its own Reference photos row, with focus kept on it', () => {
   const { container } = render(<GeneralImageSendCard goal="Make the glass look real" worker={codexGeminiWorker()} photoUrl="data:image/png;base64,AA=="
     maxModelCostMicros={1_500_000} onAdjustArea={vi.fn()} onAddReferenceFile={vi.fn()} sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
   const markRow = container.querySelector('[data-general-image-send-mark-area="true"]')!;
-  const collapsed = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
-  expect(markRow.contains(collapsed)).toBe(true);
-  collapsed.focus();
-  fireEvent.click(collapsed);
-  const moved = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
-  expect(container.querySelector('[data-general-image-send-references="true"]')?.contains(moved)).toBe(true);
+  const add = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
+  // Nothing marked and nothing attached: Add a reference still sits under Reference photos, not beside Point | Brush.
+  expect(markRow.contains(add)).toBe(false);
+  expect(container.querySelector('[data-general-image-send-references="true"]')?.contains(add)).toBe(true);
+  // The hint is said once, as text; the Point | Brush group carries no hover copy of it.
+  expect(within(markRow as HTMLElement).getByRole('group', { name: GENERAL_IMAGE_SEND_CARD_COPY.markArea }).hasAttribute('title')).toBe(false);
+  add.focus();
+  fireEvent.click(add);
+  const open = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
+  expect(container.querySelector('[data-general-image-send-references="true"]')?.contains(open)).toBe(true);
   expect(container.querySelector('[data-general-image-send-reference-picker="true"]')).not.toBeNull();
-  expect(document.activeElement).toBe(moved);
-  fireEvent.click(moved);
+  expect(document.activeElement).toBe(open);
+  fireEvent.click(open);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto }));
 });
 
@@ -831,4 +840,96 @@ it('says "Stand-in engine" above the recipients for the replay stand-in only; a 
   expect(standIn.container.querySelector('[data-general-image-send-stand-in]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.standIn);
   // The recipients and Send read as they do for a real engine, under the stand-in line.
   expect(footer(standIn.container).replace(GENERAL_IMAGE_SEND_CARD_COPY.standIn, '')).toBe(realFooter);
+});
+
+it('stacks the cost line above the Image limit field and says what is left only once it differs from the field', () => {
+  const props = {
+    goal: 'Remove the corner logo', worker: codexGeminiWorker(), photoUrl: 'data:image/png;base64,AA==', maxModelCostMicros: 1_500_000,
+    allowImageServices: true, maxImageCostMicros: 2_000_000, paidHoldSummary: generalImagePaidHoldSummary(1, 1_500_000),
+    sending: false, blockedReason: null, onSend: vi.fn(), onMoreOptions: vi.fn(),
+  };
+  const { container, rerender } = render(<GeneralImageSendCard {...props} remainingImageAllowanceMicros={2_000_000} />);
+  const line = () => container.querySelector('[data-general-image-paid-hold="send-card"]')!;
+  // A new request: the field shows $2.00, so the line does not repeat it.
+  expect(line().textContent).toBe('Never more than $1.50');
+  const field = screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit });
+  // One column: the cost line first at full width, the label and field on their own row below it.
+  const row = line().parentElement!;
+  expect(row.className.split(' ')).toEqual(expect.arrayContaining(['grid', 'gap-1.5', 'pl-6']));
+  expect(row.className.split(' ')).not.toContain('flex');
+  expect(row.children[0]).toBe(line());
+  expect(row.children[1]!.contains(field)).toBe(true);
+  expect(field.className.split(' ')).toContain('w-[5.5rem]');
+  // Mid-request the remaining amount differs from the field, and the line says so.
+  rerender(<GeneralImageSendCard {...props} remainingImageAllowanceMicros={500_000} />);
+  expect(line().textContent).toBe('Never more than $1.50 · $0.50 left');
+});
+
+it('says Send, not Start, in What leaves this device, with every other fact word for word from the setup form', () => {
+  const { container, rerender } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices maxImageCostMicros={2_000_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  const shared = () => container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
+  expect(within(shared()).getByText('No image bytes leave this device before you send.')).toBeTruthy();
+  expect(within(shared()).getByText(GENERAL_IMAGE_SEND_CARD_COPY.modelSharing)).toBeTruthy();
+  expect(within(shared()).getByText(GENERAL_IMAGE_SEND_CARD_COPY.previewsMeaning)).toBeTruthy();
+  expect(within(shared()).getByText('The image service is on for this request.')).toBeTruthy();
+  expect(shared().textContent).not.toMatch(/\bStart\b/u);
+  // Only the verb differs from the setup form's strings, which stay as they were.
+  expect(GENERAL_IMAGE_SEND_CARD_COPY.modelSharing).toBe(GENERAL_IMAGE_SETUP_COPY.modelSharing.replace('Start sends', 'Sending sends'));
+  expect(GENERAL_IMAGE_SEND_CARD_COPY.previewsMeaning).toBe(GENERAL_IMAGE_SETUP_COPY.previewsMeaning.replace('after Start', 'after you send'));
+  expect(GENERAL_IMAGE_SEND_CARD_COPY.noSharing).toBe(GENERAL_IMAGE_SETUP_COPY.noSharing.replace('before Start', 'before you send'));
+  rerender(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices={false} maxImageCostMicros={2_000_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  expect(within(shared()).getByText('The image service is off for this request.')).toBeTruthy();
+});
+
+it('names the image limit and the planner spending limit apart, and says the raise button in sentence case', () => {
+  const onLimit = vi.fn();
+  const { container } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={500_000} allowImageServices maxImageCostMicros={100_000}
+    requiredImageHoldMicros={150_000} hasMarkedArea onMaxImageCostMicrosChange={onLimit}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Raise limit to $0.15' }));
+  expect(onLimit).toHaveBeenCalledWith(150_000);
+  const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
+  expect(within(shared).getByText('Planner spending limit: $0.50')).toBeTruthy();
+  expect(shared.textContent).toContain('an empty reply may retry once within your image limit');
+  expect(shared.textContent).not.toContain('retry once within your spending limit');
+});
+
+it('says why Send is greyed, and offers the raise, directly above the Send buttons in the footer, once', () => {
+  const onLimit = vi.fn();
+  const { container } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={500_000} allowImageServices maxImageCostMicros={100_000}
+    requiredImageHoldMicros={150_000} hasMarkedArea onMaxImageCostMicrosChange={onLimit}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  const footer = container.querySelector('[data-general-image-send-footer="true"]')!;
+  const fixes = container.querySelectorAll('[data-general-image-allowance-fix="true"]');
+  expect(fixes).toHaveLength(1);
+  expect(footer.contains(fixes[0]!)).toBe(true);
+  expect(fixes[0]!.nextElementSibling?.contains(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }))).toBe(true);
+  expect(within(fixes[0] as HTMLElement).getByText(GENERAL_IMAGE_SEND_CARD_COPY.allowanceTooLow('$0.10', '$0.15'))).toBeTruthy();
+  expect(container.querySelector('[data-general-image-send-body="true"]')?.textContent).not.toContain(GENERAL_IMAGE_SEND_CARD_COPY.allowanceTooLow('$0.10', '$0.15'));
+  expect(screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit }).getAttribute('aria-invalid')).toBe('true');
+  // The raise stays the person's own click, with the same amount.
+  expect(onLimit).not.toHaveBeenCalled();
+  fireEvent.click(within(fixes[0] as HTMLElement).getByRole('button', { name: 'Raise limit to $0.15' }));
+  expect(onLimit).toHaveBeenCalledWith(150_000);
+});
+
+it('lets the opened What leaves this device text span the card, with More options pinned beside its summary', () => {
+  const { container } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  const details = container.querySelector('details[data-general-image-shared="true"]')!;
+  const row = details.parentElement!;
+  expect(row.className.split(' ')).toEqual(expect.arrayContaining(['relative', 'py-1.5']));
+  expect(row.className.split(' ')).not.toContain('flex');
+  expect(details.className.split(' ')).toContain('w-full');
+  expect(details.className.split(' ')).not.toContain('flex-1');
+  expect(details.querySelector('summary')!.className.split(' ')).toContain('mr-28');
+  const more = within(row as HTMLElement).getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.moreOptions });
+  expect(more.className.split(' ')).toEqual(expect.arrayContaining(['absolute', 'right-0', 'top-1.5']));
 });

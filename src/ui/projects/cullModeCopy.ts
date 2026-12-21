@@ -76,16 +76,11 @@ export function cullTallySummary(tally: CullTally): string {
 }
 
 export const CULL_DONE_LABEL = 'Done';
-export const CULL_REENTER_LABEL = 'Review Last Photo';
+/** Goes back to sorting: the band's counts live in the stat row above, so the filter buttons carry none. */
+export const CULL_REENTER_LABEL = 'Back to Photos';
+export const CULL_SHOW_REJECTS_LABEL = 'Show Rejects';
+export const CULL_SHOW_PICKS_LABEL = 'Show Picks';
 export const CULL_SAVING_INLINE_LABEL = 'Saving…';
-
-export function cullShowRejectsLabel(count: number): string {
-  return `Show Rejects (${count.toString()})`;
-}
-
-export function cullShowPicksLabel(count: number): string {
-  return `Show Picks (${count.toString()})`;
-}
 
 export function cullUndoStatus(
   field: 'rating' | 'flag',
@@ -109,7 +104,7 @@ export function cullUndoFailed(title: string): string {
 export const CULL_COMPACT_KEY_LEGEND = '← → navigate · Space next · 1–5 rate & next · P pick & next · X reject & next · Z zoom · Esc close';
 export const CULL_KEY_LEGEND = `${CULL_COMPACT_KEY_LEGEND} · C compare · L lock zoom`;
 export const CULL_LOCK_ZOOM = 'Lock zoom';
-export const CULL_LOCK_ZOOM_HINT = 'Keep the 100% view while browsing (L)';
+export const CULL_LOCK_ZOOM_HINT = 'Stay at 100% while browsing (L)';
 export const CULL_COMPARE = 'Compare';
 export const CULL_COMPARE_HINT = 'Compare two photos (C)';
 export const CULL_COMPARE_KEY_LEGEND = '← → browse photos · 1–5 rate · P pick · X reject · Z zoom · C exit compare · L lock zoom · Esc close';

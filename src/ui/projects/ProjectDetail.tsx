@@ -21,6 +21,7 @@ import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogueBandCopy';
 import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
 import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
+import { DANGER_GHOST, SECONDARY } from './projectButtonStyles';
 import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
@@ -257,6 +258,7 @@ import {
 import { editableSnapshotDecision, pendingSnapshotMatches } from './projectSnapshotModel';
 import {
   photoQueryBatchExportLabel,
+  photoQueryBatchExportButtonLabel,
   buildMetadataRows,
   showLayerCountRow,
   captureLine,
@@ -533,7 +535,7 @@ async function measuredAtFullSize(jobId: string): Promise<ReadonlySet<number>> {
  */
 function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; columns: string; pinned: ReactNode }) {
   return <section aria-label={RESULT_GRID_COPY.needYouRegion} className="mt-2" data-project-result-pinned="true">
-    <h3 className="mb-1 px-0.5 text-[12px] font-medium text-secondary" data-project-result-pinned-heading="true">{RESULT_GRID_COPY.needYou(count)}</h3>
+    <h3 className="numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-project-result-pinned-heading="true">{RESULT_GRID_COPY.needYou(count)}</h3>
     <div className="grid items-start gap-2" style={{ gridTemplateColumns: columns }}>{pinned}</div>
   </section>;
 }
@@ -3885,7 +3887,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1">
                 {visibleDocuments.length > 0 ? (
-                  <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)}
+                  <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length, photosOnly)}
                     open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
                     <button
                       aria-haspopup="dialog"
@@ -4006,7 +4008,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 text-[11px]" data-project-saved-result="true">
         {savedResults.map(result => <div key={result.key} className="flex flex-wrap items-center gap-2">
           <p className="text-primary" role="status">{result.line}</p>
-          {result.reveal ? <button className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          {result.reveal ? <button className={SECONDARY}
             onClick={result.reveal.run} type="button">{result.reveal.label}</button> : null}
         </div>)}
       </section> : null}
@@ -4014,13 +4016,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* Only once the look is known to be there, so an unavailable look never flashes the line. */}
       {lookHiddenForSelection && lookProposalAvailable === true ? <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-look-hidden="true">
         <p>{PROJECT_DETAIL_COPY.lookHiddenWhileSelecting}</p>
-        <button className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center rounded bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+        <button className={SECONDARY}
           onClick={() => { focusLookOnReveal.current = true; setLookRevealedForSelection(true); }} ref={showLookRef} type="button">{PROJECT_DETAIL_COPY.showLook}</button>
       </div> : null}
       {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
       {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
         <p className="min-w-0 flex-1">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
-        <button className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 shrink-0 items-center rounded bg-button-fill px-2 font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+        <button className={SECONDARY}
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
       {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <div className="px-3"><Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense></div> : null}
@@ -4055,7 +4057,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
         <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />
         {rename.readOnly && !rename.busy ? <button
-          className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 py-1.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          className={SECONDARY}
           onClick={event => { handRenameFocus(event.currentTarget, detailTitleRef); rename.close(); }} type="button">{PROJECT_RENAME_COPY.close}</button> : null}
       </div> : null}
 
@@ -4085,14 +4087,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               <Tooltip content={exportShownRefusal} open={exportShownRefusal === null ? false : undefined} side="bottom">
                 <button
                   aria-disabled={exportShownRefusal !== null || undefined}
-                  aria-label={refusedProjectControlName(photoQueryBatchExportLabel(photoQuery.query), exportShownRefusal)}
-                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center gap-1.5 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                  aria-label={refusedProjectControlName(photoQueryBatchExportButtonLabel(photoQuery.query), exportShownRefusal)}
+                  className={SECONDARY}
                   data-doc-batch-export="true"
                   onClick={() => { if (exportShownRefusal === null) beginShownExportReview(); }}
                   type="button"
                 >
                   <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                  {photoQueryBatchExportLabel(photoQuery.query)}
+                  {photoQueryBatchExportButtonLabel(photoQuery.query)}
                 </button>
               </Tooltip>
             ) : null}
@@ -4101,7 +4103,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-disabled={removeRejectsRefusal !== null || undefined}
                   aria-label={refusedProjectControlName(PROJECT_PHOTO_QUERY_COPY.removeRejectsScope, removeRejectsRefusal)}
-                  className="btn btn-ghost focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                  className={DANGER_GHOST}
                   data-doc-batch-remove-rejects="true"
                   onClick={() => { if (removeRejectsRefusal === null) setRemoveRejectsOpen(true); }}
                   type="button"
@@ -4123,7 +4125,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
       {hosted.enabled && hosted.grant ? <button
         ref={sourceRecoveryTriggerRef}
-        className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+        className={`${SECONDARY} mt-3`}
         aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || !getProjectSyncBackend()}
         onClick={event => {
           if (!documentWorkRef.current && !versionInspectionBlocked && restoreTarget === null) sourceRecovery.begin(event.currentTarget);
@@ -4252,7 +4254,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ) : visibleDocuments.length === 0 ? (
         <div className="mt-2 rounded bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">
           <p>{triageResult ? PHOTO_TRIAGE_COPY.empty : projectPhotoQueryEmptyMessage(photoQuery.query, photosOnly)}</p>
-          <button className="btn btn-quiet focus-ring mo-press mt-2 inline-flex min-h-8 items-center rounded bg-button-fill px-2.5 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          <button className={`${SECONDARY} mt-2`}
             onClick={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} type="button">
             {PROJECT_PHOTO_QUERY_COPY.clear}
           </button>
@@ -4477,7 +4479,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button
           aria-controls="project-brief-editor"
           aria-expanded={briefOpen}
-          className="focus-ring flex min-h-11 w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className="focus-ring flex min-h-9 w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           data-project-brief-toggle="true"
           onClick={() => setBriefOpen((open) => !open)}
           type="button"
@@ -4487,7 +4489,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             Instructions for Ask
           </span>
           <span className="text-[11px] text-muted">
-            {project.brief ? 'Brief set' : project.decisions?.length ? 'Decisions only' : 'None yet'}
+            {project.brief ? PROJECT_DETAIL_COPY.instructionsStatus.set : project.decisions?.length ? PROJECT_DETAIL_COPY.instructionsStatus.decisionsOnly : PROJECT_DETAIL_COPY.instructionsStatus.none}
           </span>
         </button>
         {briefOpen ? (
@@ -4514,7 +4516,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button
           aria-controls="project-notes-input"
           aria-expanded={notesOpen}
-          className="focus-ring flex w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className="focus-ring flex min-h-9 w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           data-project-notes-toggle="true"
           onClick={() => setNotesOpen((open) => !open)}
           type="button"
@@ -4564,7 +4566,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 </span>
                 {notesSession.status === 'failed' ? (
                   <button
-                    className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                    className={SECONDARY}
                     onClick={() => {
                       notesInputRef.current?.focus();
                       retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);

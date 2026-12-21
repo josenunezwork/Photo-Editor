@@ -1399,7 +1399,6 @@ export function ProjectsSection() {
       {showProjectActions ? (
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 text-[12px] text-secondary" data-project-sort={sortOrder}>
-            <span aria-hidden="true">{PROJECTS_SECTION_COPY.sortLabel}</span>
             <Select
               className="w-32"
               label="Sort projects"
@@ -1408,7 +1407,6 @@ export function ProjectsSection() {
               value={sortOrder}
             />
           </div>
-          <BrandKitsButton />
           <button
             aria-busy={creation.pending}
             className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
@@ -1421,6 +1419,7 @@ export function ProjectsSection() {
             {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
           </button>
           {importFolderButton}
+          <BrandKitsButton />
           {/* Offered only when the browser has not granted persistence: on `true` there is nothing
               to ask for, and on `null` the API is absent so the request would fail silently. One
               direct icon control with its name in the tooltip, not a menu of one item. */}

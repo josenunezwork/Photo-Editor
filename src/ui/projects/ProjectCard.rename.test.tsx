@@ -56,7 +56,7 @@ const nameField = () => screen.findByRole('textbox') as Promise<HTMLInputElement
 const renameButton = () => screen.getByRole('button', { name: PROJECT_RENAME_COPY.rename });
 async function openRename(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Project actions for Spring' }));
-  await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }));
+  await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardRename }));
 }
 
 describe('card Rename Project… shell and layout', () => {
@@ -66,7 +66,7 @@ describe('card Rename Project… shell and layout', () => {
     render(<LiveCard />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Project actions for Studio Ceramics Fall' }));
-    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }));
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardRename }));
 
     const dialog = screen.getByRole('dialog', { name: PROJECT_RENAME_COPY.title });
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
@@ -102,7 +102,7 @@ describe('card Rename Project… shell and layout', () => {
     render(<LiveCard />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Project actions for Lookbook' }));
-    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }));
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardRename }));
     expect(screen.getByRole('dialog').textContent).toContain('Lookbook · 1 photo');
   });
 

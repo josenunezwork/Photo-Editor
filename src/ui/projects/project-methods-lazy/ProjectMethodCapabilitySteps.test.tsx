@@ -221,3 +221,11 @@ describe('ProjectMethodCapabilitySteps', () => {
     expect(readOnly.container.querySelector('[data-project-method-step-off]')?.textContent).toBe(COPY.stepOffBadge);
   });
 });
+
+it('calls the reserved photos "unseen test photos" on the saved step and on the Teach a Step result line, as its heading does', () => {
+  const saved = COPY.stepProvenCounts(3, 3);
+  const result = PROJECT_METHOD_TEACH_STEP_COPY.provenSummary(3, 3, { calls: 1, actualMicros: 0 } as never);
+  expect(saved).toBe('Checked on 3 samples and 3 unseen test photos');
+  expect(result).toContain('Checked on 3 samples and 3 unseen test photos');
+  expect(PROJECT_METHOD_TEACH_STEP_COPY.heldOutHeading(3)).toBe('Unseen test photos (3)');
+});

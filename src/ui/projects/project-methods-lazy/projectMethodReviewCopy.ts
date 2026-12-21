@@ -1,5 +1,5 @@
 export const PROJECT_METHOD_REVIEW_COPY = {
-  title: 'Review results',
+  title: 'Review Results',
   resultSizeMeta: (width: number, height: number) => `${width} × ${height} px`,
   navigation: 'Review sections',
   more: 'More',
@@ -11,7 +11,7 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   undone: (count: number) => `Undone (${count})`,
   hold: 'Hold',
   held: 'Held',
-  heldBadge: 'On hold',
+  heldBadge: 'Held',
   storefrontGrid: 'Storefront Grid',
   guides: 'Guides',
   mostDifferentFirst: 'Most Different First',

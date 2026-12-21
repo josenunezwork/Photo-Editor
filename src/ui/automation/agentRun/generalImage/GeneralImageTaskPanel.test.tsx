@@ -1851,7 +1851,7 @@ describe('GeneralImageTaskPanel', () => {
       await waitFor(() => {
         expect(document.querySelector('[data-general-image-send-card="true"]')).not.toBeNull();
         expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent)
-          .toBe(formatSendCardPaidHoldDisclosure(generalImagePaidHoldSummary(1, serviceWorker.imageService!.maxCostMicrosPerCall), 1_500_000));
+          .toBe(formatSendCardPaidHoldDisclosure(generalImagePaidHoldSummary(1, serviceWorker.imageService!.maxCostMicrosPerCall), null));
       });
       expect(task.start).not.toHaveBeenCalled();
       expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();

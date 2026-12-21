@@ -86,6 +86,22 @@ describe('canvas bottom-right view bar', () => {
     expect(viewportActualSizeButtonLabel(true)).toContain(canvasHudZoomActionLabel('actual-size', true));
   });
 
+  it('writes Fit as text with the exact treatment of its 100% sibling, not as an icon', () => {
+    const fit = viewBarControl('ViewBarFitButton');
+    const actual = viewBarControl('ViewBarActualSizeButton');
+    const bar = bottomControlsBar();
+    const seat = bar.slice(bar.indexOf('<ViewBarFitButton '), bar.indexOf('/>', bar.indexOf('<ViewBarFitButton ')));
+    // Same class string, aria-disabled pattern and tooltip wiring; only the printed word differs.
+    expect(fit.replace('Fit\n', '100%\n').replace(/ViewBarFitButton/gu, 'ViewBarActualSizeButton')).toBe(actual.replace(/^\/\*\*.*\n/u, '').replace(/ {2}\/\/.*\n/gu, ''));
+    expect(fit).toContain('aria-disabled={disabled || undefined}');
+    expect(seat).toContain('label={fitMeta.label}');
+    expect(seat).toContain('tooltip={fitMeta.tooltip}');
+    expect(seat).toContain('onClick={fitToWindow}');
+    expect(bar).not.toContain('Maximize2');
+    // Order: zoom in | Fit, 100% | Compare.
+    expect(bar.indexOf('<ViewBarFitButton ')).toBeLessThan(bar.indexOf('<ViewBarActualSizeButton '));
+  });
+
   it('stays one row at every width instead of growing up into the bell', () => {
     // The bar is the first seat of a four-seat bottom-right stack whose upper
     // seats are fixed offsets. `flex-wrap` made its HEIGHT a function of the
@@ -140,14 +156,16 @@ describe('canvas bottom-right view bar', () => {
     const actualSize = viewBarControl('ViewBarActualSizeButton');
     const openers = iconSeats.length
       + (bar.match(/<ViewBarActualSizeButton(?![\w-])/gu) ?? []).length
+      + (bar.match(/<ViewBarFitButton(?![\w-])/gu) ?? []).length
       // The zoom field's wrapper is the focusable stand-in when disabled.
       + (bar.match(/role=\{!hasDocument \? 'spinbutton' : undefined\}/gu) ?? []).length;
 
     expect(openers).toBe(6);
-    // Four square icon buttons; the zoom field and the 100% button are not square.
-    expect(iconSeats).toHaveLength(4);
-    expect(squareSeats).toHaveLength(4);
+    // Three square icon buttons; the zoom field and the Fit and 100% text buttons are not square.
+    expect(iconSeats).toHaveLength(3);
+    expect(squareSeats).toHaveLength(3);
     expect(actualSize.match(/<button(?![\w-])/gu) ?? []).toHaveLength(1);
+    expect(viewBarControl('ViewBarFitButton').match(/<button(?![\w-])/gu) ?? []).toHaveLength(1);
     // The one input fills its already-sized wrapper rather than sizing itself.
     expect(bar.match(/<input(?![\w-])/gu) ?? []).toHaveLength(1);
     expect(bar).toContain('h-full w-full rounded bg-transparent');
@@ -159,7 +177,7 @@ describe('canvas bottom-right view bar', () => {
     const bar = bottomControlsBar();
     const glyphs = [...bar.matchAll(/ icon=\{([A-Z][A-Za-z0-9]*)\}/g)].map((match) => match[1]);
 
-    expect(glyphs).toHaveLength(4);
+    expect(glyphs).toHaveLength(3);
     expect(new Set(glyphs).size).toBe(glyphs.length);
     // Scan is the selection-fit glyph. It must not reappear on a zoom action.
     expect(glyphs).not.toContain('Scan');

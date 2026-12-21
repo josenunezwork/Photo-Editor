@@ -34,7 +34,7 @@ const card = () => render(<ProjectCard onDuplicate={() => false} onOpen={vi.fn()
 const nameField = () => screen.findByRole('textbox') as Promise<HTMLInputElement>;
 async function openRename(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Project actions for Spring' }));
-  await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }));
+  await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardRename }));
 }
 
 describe('card Rename Project…', () => {
@@ -65,6 +65,17 @@ describe('right-click on a card', () => {
     fireEvent.contextMenu(document.querySelector('[data-project-card="a"]') as HTMLElement);
     const viaRightClick = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
     expect(viaRightClick).toEqual(viaButton);
-    expect(viaRightClick).toEqual(expect.arrayContaining([PROJECT_CARD_COPY.renameAction, PROJECT_CARD_COPY.duplicateAction, PROJECT_LIFECYCLE_COPY.archive]));
+    expect(viaRightClick).toEqual(expect.arrayContaining([PROJECT_CARD_COPY.cardRename, PROJECT_CARD_COPY.cardDuplicate, PROJECT_CARD_COPY.cardArchive]));
+  });
+});
+
+describe('card menu words', () => {
+  it('says the row verbs only, since the menu is already named Project actions; shared and dialog copy keep the noun', () => {
+    expect([PROJECT_CARD_COPY.cardRename, PROJECT_CARD_COPY.cardDuplicate, PROJECT_CARD_COPY.cardArchive, PROJECT_CARD_COPY.cardDelete])
+      .toEqual(['Rename…', 'Duplicate', 'Archive', 'Delete…']);
+    expect(PROJECT_CARD_COPY.duplicateTitle).toBe('Duplicate Project');
+    expect(PROJECT_LIFECYCLE_COPY.deleteTitle).toBe('Delete Project');
+    expect(PROJECT_LIFECYCLE_COPY.archive).toBe('Archive Project');
+    expect(PROJECT_LIFECYCLE_COPY.deleteProject).toBe('Delete Project…');
   });
 });

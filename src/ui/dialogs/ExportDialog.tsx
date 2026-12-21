@@ -1943,8 +1943,6 @@ export function ExportDialog({
               <div className="min-w-0 space-y-5">
                 {successfulCompletion ? <div className="space-y-2 text-[11px] text-secondary">
                   <p>{EXPORT_COMPLETION_COPY.browserLimit}</p>
-                  <button className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
-                    onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button>
                 </div> : null}
                 {essentials ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <button
@@ -2367,16 +2365,14 @@ export function ExportDialog({
                       ? remainingReason ?? EXPORT_REMAINING_REVISION_COPY.hint : partialBatchInvalid
                       ? EXPORT_WORKSPACE_COPY.changedHint
                       : remainingReason ?? EXPORT_WORKSPACE_COPY.remainingHint}
-                    <p className="mt-1">{EXPORT_WORKSPACE_COPY.restartHint}</p>
                   </div>
                 ) : null}
-                {partialBatch ? <div className="mt-1 space-y-1 text-[11px] leading-4 text-secondary">
-                  <p>{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint}</p>
-                  {partialBatch.files.some((file) => file.status === 'download-requested' || file.hadUnconfirmedRequest)
-                    ? <p>{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.duplicateHint}</p> : null}
-                </div> : null}
+                {partialBatch && partialBatch.files.some((file) => file.status === 'download-requested' || file.hadUnconfirmedRequest)
+                  ? <div className="mt-1 space-y-1 text-[11px] leading-4 text-secondary">
+                    <p>{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.duplicateHint}</p>
+                  </div> : null}
               </div>
-              <div className="flex flex-wrap justify-end gap-2 sm:max-w-[60%] sm:shrink-0">
+              <div className="flex flex-wrap justify-end gap-2 sm:max-w-[70%] sm:shrink-0">
                 {/* The run's spoken channel, mounted whether or not an export is
                     running. A live region created together with its text is
                     announced by nothing, so this one is present and empty at rest
@@ -2419,7 +2415,7 @@ export function ExportDialog({
                 </Tooltip>}
                 {partialBatch && !settledComplete ? <button
                   className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
-                  onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button> : null}
+                  onClick={(event) => configureNewDelivery(event.currentTarget)} title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button> : null}
                 {partialBatch && !settledComplete ? (
                   <Tooltip content={exportDisabledReason ?? EXPORT_WORKSPACE_COPY.restartHint} side="top">
                     <button
@@ -2434,6 +2430,9 @@ export function ExportDialog({
                     </button>
                   </Tooltip>
                 ) : null}
+                {successfulCompletion ? <button
+                  className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
+                  onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.exportAgain}</button> : null}
                 <Tooltip open={!settledComplete && primaryTooltipOpen} onOpenChange={setPrimaryTooltipOpen} content={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : primaryDisabledReason ?? exportPrimaryLabel} side="top">
                   <button
                     ref={primaryActionRef}

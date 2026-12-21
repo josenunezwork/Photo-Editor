@@ -2366,7 +2366,11 @@ function CloneSourceStatus({
       ? (tool === 'heal' ? toolOptionsBarCopy.healSourceReady : toolOptionsBarCopy.cloneSourceReady)
       : toolOptionsBarCopy.cloneSourceInvalid;
   }
-  return <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary" id={id} role="status">{text}</span>;
+  const statusLine = <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary" id={id} role="status">{text}</span>;
+  // Healing's key hint rides the "needed" line as a tooltip; the line itself reads the same as Clone's.
+  return tool === 'heal' && text === toolOptionsBarCopy.healSourceNeeded
+    ? <Tooltip content={toolOptionsBarCopy.healSourceHint()} side="bottom">{statusLine}</Tooltip>
+    : statusLine;
 }
 
 function ToolGuidePill({ content, text }: { content: string; text: string }) {

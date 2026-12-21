@@ -1509,8 +1509,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               if (!recentReviewId) return;
               setJobId(recentReviewId); setView('review'); onReviewJob?.(recentReviewId);
             }} type="button">{COPY.reviewTitle}</button> : null}
-            <button className={GHOST} onClick={openOtherProjects} type="button">{COPY.useOtherProjectLook}</button>
-            <button className={GHOST} onClick={pickLookFile} type="button">{COPY.openLookFile}</button>
+            <ProjectMethodReviewMenu side="bottom" triggerClassName={GHOST} triggerDataAttribute="data-project-method-import-menu" triggerLabel={COPY.importMenu} items={[
+              { key: 'other-projects', label: COPY.useOtherProjectLook, dataAttribute: 'data-project-method-other-projects', onSelect: openOtherProjects },
+              { key: 'look-file', label: COPY.openLookFile, dataAttribute: 'data-project-method-open-look-file', opensDialog: false, onSelect: pickLookFile },
+            ]} />
             <button className={primaryApplyId ? BUTTON : PRIMARY} disabled={!!fixedScope && fixedScope.length < 3} onClick={() => { setPendingCandidate(null); setImportedLook(null); setReproof(null); setBase(null); setAuthoredSettings(null); setInventory(null); setSizeChoice(null); handSettingsEdited.current = false; lookEdits.current = { knobs: false, margin: false }; setMarginEdited(false); setSettings(NEW_LOOK_SETTINGS); setManualSamples(null); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
           </div> : null}
         </div>
@@ -1561,7 +1563,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               }] : []),
               {
                 key: 'versions',
-                label: COPY.versions,
+                label: expanded === method.methodId ? COPY.manageVersionsHide : COPY.manageVersions,
                 dataAttribute: 'data-project-method-versions',
                 opensDialog: false,
                 onSelect: () => setExpanded(expanded === method.methodId ? null : method.methodId),
@@ -1700,7 +1702,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 />
               ) : null}
               {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
-              {expanded === method.methodId ? <ul className="grid gap-1">
+              {expanded === method.methodId ? <div className="grid gap-1 border-t border-hairline pt-2" data-project-method-versions-list="true">
+              <p className="text-[11px] font-medium text-secondary">{COPY.versions}</p>
+              <ul className="grid gap-1">
                 {method.versions.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
                   <span>{entry.version.definition.name} · {COPY.version(entry.version.version)} · {COPY.provenOn(entry.proof.trials.length)}
                     {entry.stale ? ` · ${COPY.earlierVersion}` : ''}</span>
@@ -1714,7 +1718,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     <button className={`${BUTTON} hover:border-danger`} onClick={() => setDeleting(entry.version)} type="button">{COPY.deleteVersion}</button>
                   </span>
                 </li>)}
-              </ul> : null}
+              </ul></div> : null}
             </li>;
           })}
         </ul>

@@ -44,7 +44,7 @@ export const toolOptionsBarCopy = {
   ],
   /** The caption and group name each movable group carries inside More. */
   moreGroupLabels: {
-    'paint-guide': 'Recipe',
+    'paint-guide': 'Summary',
     'paint-pressure': 'Pen pressure',
     'paint-source-guide': 'Source',
     'paint-smoothing': 'Smoothing',
@@ -115,10 +115,12 @@ export const toolOptionsBarCopy = {
   cloneSourceArm: 'Set source',
   cloneSourceArmTooltip: 'Set the clone source with the next canvas press',
   healSourceArmTooltip: 'Set the healing source with the next canvas press',
-  cloneSourceNeeded: 'Source needed',
-  healSourceNeeded: 'Alt+click to set source',
+  cloneSourceNeeded: 'Set a source first',
+  healSourceNeeded: 'Set a source first',
+  /** The Healing hint that used to be the status line; it names the platform's own key. */
+  healSourceHint: (platform?: string) => `${altModifierWord(platform)}+click to set source`,
   cloneSourcePicking: 'Click the photo to sample',
-  cloneSourceReady: 'Source ready',
+  cloneSourceReady: 'Source set',
   healSourceReady: 'Source set',
   cloneSourceInvalid: 'Choose a new source',
   cloneTargetNeeded: 'Choose an unlocked pixel layer',

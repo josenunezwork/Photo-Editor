@@ -189,10 +189,12 @@ it('filters to held photos via Show Held, keeps J/K within them, removes a card 
     fireEvent.click(within(card(ordinal)).getByRole('button', { name: REVIEW_COPY.hold }));
   }
 
-  // The nav link and the footer's More menu both offer Show Held (3).
+  // Only the nav link offers Show Held (3); the footer's More menu does not say it again.
   const nav = within(screen.getByRole('navigation', { name: REVIEW_COPY.navigation }));
-  expect(nav.getByRole('link', { name: REVIEW_COPY.showHeld(3) })).toBeTruthy();
-  fireEvent.click(moreItem(REVIEW_COPY.showHeld(3)));
+  act(() => { fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.moreLabel }), { key: 'Enter' }); });
+  expect(screen.queryByRole('menuitem', { name: REVIEW_COPY.showHeld(3) })).toBeNull();
+  act(() => { fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.moreLabel }), { key: 'Escape' }); });
+  fireEvent.click(nav.getByRole('link', { name: REVIEW_COPY.showHeld(3) }));
 
   // The strip stays in the held view with a selected Held segment and no Show All; only the 3 held cards render.
   const heldNav = within(screen.getByRole('navigation', { name: REVIEW_COPY.navigation }));
@@ -380,7 +382,7 @@ it('keeps every passing unheld Ready photo with Keep All Ready regardless of uns
   });
   fireEvent.click(within(card(1)).getByRole('button', { name: REVIEW_COPY.hold }));
   fireEvent.click(within(card(3)).getByRole('button', { name: REVIEW_COPY.hold }));
-  fireEvent.click(moreItem(REVIEW_COPY.showHeld(2)));
+  fireEvent.click(within(screen.getByRole('navigation', { name: REVIEW_COPY.navigation })).getByRole('link', { name: REVIEW_COPY.showHeld(2) }));
   expect(visibleCardIds()).toEqual(['p1', 'p3']);
   fireEvent.click(footer2.getByRole('button', { name: COPY.keepPassing(3) }));
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));

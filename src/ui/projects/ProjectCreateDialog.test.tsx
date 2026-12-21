@@ -27,6 +27,27 @@ function makeWorkflow(view: ProjectCreationView | null): ProjectCreationWorkflow
 }
 
 describe('ProjectCreateDialog', () => {
+  it('says what it is in words: saved on this device, starts empty (only while drafting), and a Create Project button', () => {
+    const view = render(
+      <TooltipProvider>
+        <ProjectCreateDialog nameId="project-create-name" workflow={makeWorkflow({ phase: 'draft', name: 'Studio' })} />
+      </TooltipProvider>,
+    );
+    const dialog = screen.getByRole('dialog', { name: COPY.title });
+    expect(COPY.subtitle).toBe('Saved on this device');
+    expect(dialog.textContent).not.toContain('browser');
+    expect(COPY.startsEmpty).toBe('Starts empty. Add photos after it opens.');
+    expect(within(dialog).getByText(COPY.startsEmpty).className).toContain('text-[12px]');
+    expect(within(dialog).getByRole('button', { name: 'Create Project' })).toBeTruthy();
+    view.unmount();
+    render(
+      <TooltipProvider>
+        <ProjectCreateDialog nameId="project-create-name" workflow={makeWorkflow({ phase: 'pending', name: 'Studio' })} />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByText(COPY.startsEmpty)).toBeNull();
+  });
+
   it('renders DialogIconTile, one-line subtitle, borderless 13px input, pinned footer, and focuses the Name input', () => {
     const workflow = makeWorkflow({ phase: 'draft', name: 'Studio Ceramics Fall' });
     render(

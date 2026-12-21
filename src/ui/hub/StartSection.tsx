@@ -1,7 +1,7 @@
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { Suspense, useState } from 'react';
-import { Code2, FilePlus2, FolderInput, Layers3, Type } from 'lucide-react';
+import { Code2, FilePlus2, FolderInput, Layers3, Ruler, Store, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/document/documentPresets';
 import { supportsDirectoryPicker } from '@/lib/platform/fsAccess';
@@ -20,7 +20,7 @@ import { Tooltip } from '@/ui/primitives';
 
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
 import { START_SECTION_COPY } from './startSectionCopy';
-import { HubPhotoEntry } from './HubPhotoEntry';
+import { HUB_QUIET_BUTTON, HubPhotoEntry } from './HubPhotoEntry';
 
 const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'inline');
 
@@ -99,8 +99,6 @@ export interface StartSectionProps {
   onSampleProject?: () => void;
 }
 
-const ROW_BUTTON = 'focus-ring flex min-h-7 min-w-0 items-center gap-2 rounded bg-[var(--control-fill)] px-2.5 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
-const ROW_ICON = 'h-4 w-4 shrink-0 text-secondary';
 /** Buttons that open the editor start loading its chrome on hover, focus or press, as HubPhotoEntry's do. */
 const WARM_EDITOR_ENTRY = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
 
@@ -137,73 +135,30 @@ export function StartSection({
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 
         <HubPhotoEntry onImportFolderAsProject={canImportFolderAsProject ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
-          onCreateSample={onCreateSample} moreOpen={moreOpen} onMoreOpenChange={toggleMore} moreExtra={<>
-          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+          onCreateSample={onCreateSample} moreOpen={moreOpen} onMoreOpenChange={toggleMore} moreGroups={{
+          projects: <>
             <Tooltip content={folderMeta.tooltip} side="top">
-              <button aria-label={folderMeta.ariaLabel} className={ROW_BUTTON} onClick={onImportFolder} type="button" {...WARM_EDITOR_ENTRY}>
-                <FolderInput aria-hidden="true" className={ROW_ICON} />
-                <span className="leading-tight">{folderMeta.actionLabel}</span>
+              <button aria-label={folderMeta.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onImportFolder} type="button" {...WARM_EDITOR_ENTRY}>
+                <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>{folderMeta.actionLabel}</span>
               </button>
             </Tooltip>
+          </>,
+          blank: <>
             <button
               aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
-              className={ROW_BUTTON}
+              className={HUB_QUIET_BUTTON}
               onClick={() => onCreateNewDocument(quickCanvasRequest)}
               type="button"
               {...WARM_EDITOR_ENTRY}
             >
-              <FilePlus2 aria-hidden="true" className={ROW_ICON} />
-              <span className="leading-tight">{START_SECTION_COPY.quickCanvas}</span>
-              <span className="numeric ml-auto text-[11px] text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
+              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>{START_SECTION_COPY.quickCanvas}</span>
+              <span className="numeric text-[11px] font-normal text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
             </button>
-            <button className={ROW_BUTTON} onClick={() => setMarketplaceOpen(true)} type="button">
-              <span>{START_SECTION_COPY.marketplace}</span>
-            </button>
-            <button className={ROW_BUTTON} onClick={() => setImageSizePackOpen(true)} type="button">
-              <span>{START_SECTION_COPY.imageSizes}</span>
-            </button>
-          </div>
-          <div className="mt-5 py-2.5">
-            <div className="mb-2 flex items-center justify-between">
-              <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Sample tour</div>
-              <div className="text-[11px] text-secondary">Opens editable</div>
-            </div>
-            <div aria-label="Sample tour" className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="list">
-              {sampleTourItems.map((item) => {
-                const SampleTourIcon = sampleTourIcons[item.id];
-
-                return (
-                  <div key={item.id} role="listitem">
-                    <Tooltip content={item.tooltip} side="top">
-                      <button
-                        aria-label={item.actionLabel}
-                        className="focus-ring h-full min-h-[76px] w-full rounded bg-[var(--control-fill)] px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-                        onClick={() => onOpenSampleTour(item)}
-                        type="button"
-                        {...WARM_EDITOR_ENTRY}
-                      >
-                        <span className="mb-1.5 flex items-center justify-between gap-2">
-                          <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-panel-raised text-secondary">
-                            <SampleTourIcon aria-hidden="true" className="h-3 w-3" />
-                          </span>
-                          <span className="truncate text-[11px] text-muted">
-                            {item.targetPanel === 'layers' ? 'Layers' : 'Inspector'}
-                          </span>
-                        </span>
-                        <span aria-hidden="true" className="block text-[11px] font-medium text-primary">{item.label}</span>
-                        <span className="mt-1 block text-[11px] leading-4 text-secondary">{item.body}</span>
-                      </button>
-                    </Tooltip>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-          <div className="mt-5 py-2.5">
-            <div className="mb-2 flex items-center justify-between">
-              <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Canvas presets</div>
-              <div className="text-[11px] text-secondary">Transparent background</div>
-            </div>
+          </>,
+          presets: (
+          <div className="mt-2">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {DOCUMENT_SIZE_PRESETS.map((preset: DocumentSizePreset) => {
                 const printPreset = preset.label === 'Print';
@@ -235,7 +190,52 @@ export function StartSection({
               })}
             </div>
           </div>
-        </>} />
+          ),
+          catalogue: <>
+            <button className={HUB_QUIET_BUTTON} onClick={() => setMarketplaceOpen(true)} type="button">
+              <Store aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>{START_SECTION_COPY.marketplaceAction}</span>
+            </button>
+            <button className={HUB_QUIET_BUTTON} onClick={() => setImageSizePackOpen(true)} type="button">
+              <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>{START_SECTION_COPY.imageSizes}</span>
+            </button>
+          </>,
+          samples: (
+          <div className="mt-2">
+            <div aria-label="Sample tour" className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="list">
+              {sampleTourItems.map((item) => {
+                const SampleTourIcon = sampleTourIcons[item.id];
+
+                return (
+                  <div key={item.id} role="listitem">
+                    <Tooltip content={item.tooltip} side="top">
+                      <button
+                        aria-label={item.actionLabel}
+                        className="focus-ring h-full min-h-[76px] w-full rounded bg-[var(--control-fill)] px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                        onClick={() => onOpenSampleTour(item)}
+                        type="button"
+                        {...WARM_EDITOR_ENTRY}
+                      >
+                        <span className="mb-1.5 flex items-center justify-between gap-2">
+                          <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-panel-raised text-secondary">
+                            <SampleTourIcon aria-hidden="true" className="h-3 w-3" />
+                          </span>
+                          <span className="truncate text-[11px] text-muted">
+                            {item.targetPanel === 'layers' ? 'Layers' : 'Inspector'}
+                          </span>
+                        </span>
+                        <span aria-hidden="true" className="block text-[11px] font-medium text-primary">{item.label}</span>
+                        <span className="mt-1 block text-[11px] leading-4 text-secondary">{item.body}</span>
+                      </button>
+                    </Tooltip>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          ),
+        }} />
         {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
         <Suspense fallback={null}>
           {marketplaceOpen ? <MarketplaceBatchDialog onClose={() => setMarketplaceOpen(false)} /> : null}

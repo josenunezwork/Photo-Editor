@@ -17,8 +17,9 @@ function dollarsToMicros(value: string): number | null {
 
 export function GeneralImageWorkerCaps({ pairingAddress }: Readonly<{ pairingAddress: string }>) {
   const [open, setOpen] = useState(false);
-  return <details className="rounded bg-panel p-3" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="focus-ring cursor-pointer rounded px-1.5 py-1 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.limits}</summary>
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    {/* The door's quiet link style (EngineDoor.tsx `quiet`), so it reads beside Accounts… rather than as its own box. */}
+    <summary className="focus-ring w-fit cursor-pointer list-none rounded text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline [&::-webkit-details-marker]:hidden">{COPY.limitsLink}</summary>
     {open ? <WorkerCapsForm pairingAddress={pairingAddress} /> : null}
   </details>;
 }

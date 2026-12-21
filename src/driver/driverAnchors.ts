@@ -39,7 +39,7 @@ export const DRIVER_ANCHORS = {
   'automation-sheet': { selector: '[role="dialog"]:has(input[aria-label="Name"])', note: 'The recorded-automation sheet, once Stop opens it; found by its Name field because the sheet file is being redesigned elsewhere.', fragile: true },
   'inspector-effects-header': { selector: '[data-inspector-effects-header]', note: 'The Inspector row above the effects list.' },
   'inspector-add': { selector: '[data-inspector-effects-header] [aria-haspopup="dialog"]', note: 'The Add button that opens the effects picker; reached by the Radix popover attribute, which src does not write.', fragile: true },
-  'inspector-search': { selector: 'input[aria-label="Search filters and adjustments"]', note: 'Inspector search for filters and adjustments.', fragile: true },
+  'inspector-search': { selector: 'input[aria-label="Search adjustments"]', note: 'Inspector search for filters and adjustments.', fragile: true },
 
   // Hub and projects
   'hub-nav': { selector: '[data-hub-nav]', note: 'A hub rail section button (absent in the compact rail); the first one in the document.' },

@@ -176,3 +176,17 @@ it('offers no ranking for a section under three photos', async () => {
   expect(toggle.disabled).toBe(true);
   expect(toggle.title).toBe(REVIEW_COPY.mostDifferentNeedsThree);
 });
+
+it('keeps the sticky header to two rows: Storefront Grid on the first, its own controls on a second that exists only while it is pressed', async () => {
+  renderReview();
+  await screen.findByRole('region', { name: COPY.readySection(6) });
+  const header = document.querySelector('[data-project-method-review-header]')!;
+  const grid = screen.getByRole('button', { name: REVIEW_COPY.storefrontGrid });
+  expect(header.querySelector('[data-project-method-review-header-extras]')).toBeNull();
+  expect(screen.queryByRole('button', { name: REVIEW_COPY.mostDifferentFirst })).toBeNull();
+  fireEvent.click(grid);
+  const extras = header.querySelector('[data-project-method-review-header-extras]')!;
+  expect(extras).toBeTruthy();
+  expect(extras.contains(grid)).toBe(false);
+  expect(extras.contains(screen.getByRole('button', { name: REVIEW_COPY.mostDifferentFirst }))).toBe(true);
+});

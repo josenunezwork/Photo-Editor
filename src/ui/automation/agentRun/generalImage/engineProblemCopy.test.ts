@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_ENGINE_PROBLEM_KINDS, GENERAL_IMAGE_ENGINE_PROBLEM_TOOLS, GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS } from '@/lib/automation/generalImage/engineProblem';
 import { engineProblemSentence } from './engineProblemCopy';
+import { ENGINE_DOOR_COPY } from './engineDoorCopy';
+import { ENGINE_FAILURE_COPY } from './engineProblemFixCopy';
+import { SANDBOX_COPY } from '@/ui/dialogs/accounts/sandboxCopy';
 
 const NOW = Date.UTC(2026, 11, 16, 12, 0);
 const web = { now: NOW, desktop: false } as const;
@@ -33,7 +36,7 @@ describe('engine problem words: one sentence with the next step, per closed reas
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, desktop)).toBe('Codex has reached its usage limit. Try again when it resets, or choose another under Ask plans with in Preferences → Accounts… and choose Restart Engine.');
     expect(engineProblemSentence({ kind: 'key-missing', tool: 'gemini' }, desktop)).toBe('The engine has no Gemini key. Add it in Preferences → Accounts…, then choose Restart Engine.');
     expect(engineProblemSentence({ kind: 'key-refused', tool: 'openai' }, desktop)).toBe('OpenAI didn’t accept the engine’s key. Check it in Preferences → Accounts…, then choose Restart Engine.');
-    expect(engineProblemSentence({ kind: 'sandbox-down' }, desktop)).toBe('The engine’s sandbox isn’t running. In Preferences → Accounts…, choose Start helper, then send again.');
+    expect(engineProblemSentence({ kind: 'sandbox-down' }, desktop)).toBe('The cut-out helper isn’t running. In Preferences → Accounts…, choose Start helper, then send again.');
     expect(engineProblemSentence({ kind: 'timed-out', tool: 'gemini' }, desktop)).toBe('Gemini took too long to answer. Try again in a moment.');
   });
 
@@ -51,5 +54,16 @@ describe('engine problem words: one sentence with the next step, per closed reas
       expect(sentence).toMatch(/^[A-Z].*\.$/u);
       expect(sentence.split('. ').length).toBeGreaterThanOrEqual(2);
     }
+  });
+});
+
+describe('the sandbox helper has one name wherever a person reads it', () => {
+  it('calls it the cut-out helper on the door, the Send card and the failure card, as the Accounts row does', () => {
+    expect(SANDBOX_COPY.stopped).toBe('Cut-out helper stopped');
+    expect(ENGINE_DOOR_COPY.sentence.sandbox).toBe('The image engine is running, but its cut-out helper isn’t ready.');
+    expect(engineProblemSentence({ kind: 'sandbox-down' }, desktop)).toBe('The cut-out helper isn’t running. In Preferences → Accounts…, choose Start helper, then send again.');
+    expect(ENGINE_FAILURE_COPY.sandbox).toBe('The image engine’s cut-out helper isn’t running.');
+    // The browser has no Accounts row to point at, so it keeps its Docker words.
+    expect(engineProblemSentence({ kind: 'sandbox-down' }, web)).toBe('The engine’s sandbox isn’t running. Start Docker, then send again.');
   });
 });

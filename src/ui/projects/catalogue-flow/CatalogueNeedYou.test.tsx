@@ -131,7 +131,7 @@ it('takes a set-aside result out of the reasons and draws it on its own line; Pu
   expect(screen.getByRole('heading', { level: 2, name: '3 need you' })).toBeTruthy();
   const line = document.querySelector<HTMLElement>('[data-need-you-set-aside]')!;
   expect(within(line).getByRole('heading', { level: 3 }).textContent).toBe('You set aside · 1');
-  expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('These 3 wait for you. The 5 ready ones can be kept now.');
+  expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('You can keep the ready ones now.');
   expect(within(line).queryByRole('button', { name: /Leave Out/ })).toBeNull();
 
   await userEvent.click(within(line).getByRole('button', { name: 'Put Back' }));
