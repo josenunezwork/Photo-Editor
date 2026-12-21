@@ -753,13 +753,15 @@ function wakePaletteLauncherTooltip(event: { currentTarget: HTMLElement }): void
  * document or colour change re-renders none of their tooltips.
  */
 export const MenuBarLaunchers = memo(function MenuBarLaunchers({
-  commandCount, experienceMode, hubOpen, launch, paletteLauncherRef,
+  commandCount, experienceMode, hubOpen, launch, paletteLauncherRef, paletteOpen = false,
 }: {
   commandCount: number;
   experienceMode: ExperienceMode;
   hubOpen: boolean;
   launch: { changeExperienceMode: (mode: ExperienceMode) => void; openCommandPalette: () => void };
   paletteLauncherRef: RefObject<HTMLButtonElement>;
+  /** While the palette is open its tooltip stays shut: an open tooltip layer would take the palette's first Escape. */
+  paletteOpen?: boolean;
 }) {
   const paletteLauncher = commandPaletteLauncherMeta(commandCount, SHORTCUTS.commandPalette, experienceMode);
   // Each segment says what choosing it gives, whichever mode is current.
@@ -771,6 +773,7 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
       : 'Every panel and tool.',
   }));
   const [paletteTooltipOpen, setPaletteTooltipOpen] = useState(false);
+  useEffect(() => { if (paletteOpen) setPaletteTooltipOpen(false); }, [paletteOpen]);
   return (
     <>
     {hubOpen ? null : (
@@ -788,7 +791,7 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
     <Tooltip
       content={paletteLauncher.tooltip}
       onOpenChange={(next) => setPaletteTooltipOpen(next && paletteLauncherRef.current?.dataset.tooltipQuiet !== 'true')}
-      open={paletteTooltipOpen}
+      open={paletteTooltipOpen && !paletteOpen}
       side="bottom"
     >
       <button
@@ -4922,6 +4925,7 @@ export function MenuBar() {
             hubOpen={hubOpen}
             launch={launcherHandlers}
             paletteLauncherRef={commandPaletteLauncherRef}
+            paletteOpen={commandPaletteOpen}
           />
         </div>
       </header>
