@@ -219,7 +219,10 @@ describe('PropertiesPanel effect stack', () => {
 
     expect(effectById(fixture.vibranceId).enabled).toBe(false);
     expect(effectById(fixture.brightnessId).enabled).toBe(true);
-    expect(button('Enable Vibrance adjustment').getAttribute('aria-pressed')).toBe('true');
+    // Off is shown by the dimmed label, not a highlighted eye: the button is a plain one whose name flips.
+    expect(button('Enable Vibrance adjustment').hasAttribute('aria-pressed')).toBe(false);
+    expect(button('Select Vibrance adjustment').classList.contains('opacity-50')).toBe(true);
+    expect(button('Select Brightness-Contrast adjustment').classList.contains('opacity-50')).toBe(false);
 
     fireEvent.click(button('Enable Vibrance adjustment'));
 
@@ -228,6 +231,20 @@ describe('PropertiesPanel effect stack', () => {
       'Toggle effect',
       'Toggle effect',
     ]);
+  });
+
+  it('puts the eye first and the position number last, in a 40px row', () => {
+    renderEffectStack();
+    const select = button('Select Vibrance adjustment');
+    const row = select.closest<HTMLElement>('[data-effect-drag-id]');
+    expect(row).not.toBeNull();
+    expect(row?.className).toContain('grid-cols-[28px_minmax(0,1fr)_22px]');
+    expect(row?.className).toContain('min-h-10');
+    expect(row?.className).not.toContain('min-h-[38px]');
+    const [first, middle, last] = Array.from(row?.children ?? []).filter((child) => !child.className.includes('absolute'));
+    expect(first?.getAttribute('aria-label')).toBe('Disable Vibrance adjustment');
+    expect(middle).toBe(select);
+    expect(last?.textContent).toBe('2');
   });
 
   // The bypass control's copy is derived from how many nodes are ENABLED, not how many exist, and
