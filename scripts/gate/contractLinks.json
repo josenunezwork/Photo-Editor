@@ -93,6 +93,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/ui/moreIcon.contract.test.ts",
+      "reason": "Walks every non-test .tsx under src/ui to keep one 'more' icon at one size.",
+      "include": ["^src/ui/.*\\.tsx$"],
+      "exclude": ["\\.test\\.tsx$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "scripts/boundaryClaims.contract.test.ts",
       "reason": "Walks src/ and GitHub workflows to enforce UI-neutral automation, parity-decision and Cloudflare boundaries.",
       "include": ["^src/.*\\.tsx?$", "^\\.github/workflows/.*\\.ya?ml$"],
