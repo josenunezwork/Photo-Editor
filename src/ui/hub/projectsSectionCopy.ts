@@ -30,7 +30,6 @@ const STATUS_CHIP_LABELS: Readonly<Record<HubProjectRollupKind, string>> = {
 export const PROJECTS_SECTION_COPY = Object.freeze({
   title: 'Projects',
   loading: 'Loading projects…',
-  sortLabel: 'Sort:',
   emptyTitle: 'No projects yet',
   emptyDescription: 'Group a folder of photos to review and edit together.',
   newProject: 'New Project',
@@ -49,7 +48,7 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
       ? `Import${target} stopped when you left Projects: ${countNoun(added, 'photo')} added.`
       : `Import${target} stopped when you left Projects, before any photos were added.`;
   },
-  dropHint: 'Or drop photos here.',
+  dropHint: 'Drop photos here to start a project, or onto a project to add to it.',
   sortNeedsYou: 'Needs you first',
   sortUpdated: 'Updated',
   sortName: 'Name',

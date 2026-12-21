@@ -176,6 +176,22 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
 });
 
+it('orders the Projects header select, New Project, Import Folder…, then icon buttons led by an icon-only Brand Kits', () => {
+  seed([project({ id: 'row', name: 'Catalogue' })]);
+  const { container } = renderSection();
+  const header = container.querySelector<HTMLElement>('[data-projects-header="true"]')!;
+  expect(header.textContent).not.toContain('Sort:');
+  expect(screen.getByRole('combobox', { name: 'Sort projects' })).toBeTruthy();
+  const create = header.querySelector('[data-project-create]')!;
+  const folder = header.querySelector('[data-project-import-folder]')!;
+  const kits = screen.getByRole('button', { name: 'Brand Kits' });
+  expect(kits.textContent).toBe('');
+  expect(kits.className).toContain('w-7');
+  expect(create.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(folder.compareDocumentPosition(kits) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(PROJECTS_SECTION_COPY.dropHint).toBe('Drop photos here to start a project, or onto a project to add to it.');
+});
+
 it('opens the exact review from the waiting line and opens plain detail from the rest of the card', async () => {
   const id = 'waiting-review';
   const shown = project({
