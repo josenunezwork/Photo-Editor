@@ -1030,11 +1030,11 @@
             "opensDialog": true
           },
           {
-            "label": "New Layer via Copy",
+            "label": "Layer via Copy",
             "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.new-layer-via-copy"
+            "commandId": "editor.layer.layer-via-copy"
           },
           {
             "label": "Add Text Layer…",
@@ -3876,11 +3876,11 @@
             "opensDialog": true
           },
           {
-            "label": "New Layer via Copy",
+            "label": "Layer via Copy",
             "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.new-layer-via-copy"
+            "commandId": "editor.layer.layer-via-copy"
           },
           {
             "label": "Add Text Layer…",
@@ -6716,11 +6716,11 @@
             "opensDialog": true
           },
           {
-            "label": "New Layer via Copy",
+            "label": "Layer via Copy",
             "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.new-layer-via-copy"
+            "commandId": "editor.layer.layer-via-copy"
           },
           {
             "label": "Add Text Layer…",

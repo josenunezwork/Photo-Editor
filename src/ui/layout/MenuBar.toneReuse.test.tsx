@@ -114,7 +114,7 @@ describe('Filter > Repeat', () => {
   });
 });
 
-describe('Layer > Duplicate Layer and New Layer via Copy', () => {
+describe('Layer > Duplicate Layer and Layer via Copy', () => {
   const bridge = {
     createLayer: vi.fn(),
     duplicateLayer: vi.fn(),
@@ -148,9 +148,9 @@ describe('Layer > Duplicate Layer and New Layer via Copy', () => {
     expect(store().history.undoStack.map((command) => command.label)).not.toContain('Layer via copy');
   });
 
-  it('New Layer via Copy owns Cmd+J and copies the selected pixels', () => {
+  it('Layer via Copy owns Cmd+J and copies the selected pixels', () => {
     render(<MenuBar />);
-    const viaCopy = find(menus.get('Layer'), ['New Layer via Copy']);
+    const viaCopy = find(menus.get('Layer'), ['Layer via Copy']);
     expect(viaCopy.shortcut).toBe(SHORTCUTS.duplicateLayer);
 
     act(() => viaCopy.onSelect!());
