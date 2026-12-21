@@ -84,9 +84,10 @@ describe('one state per grid card', () => {
     expect(state()?.querySelectorAll('svg')).toHaveLength(1);
   });
 
-  it('uses "Needs you" for tile state labels and sr-only text while keeping the filter chip wording', async () => {
+  it('uses one name, "Needs you", for tile state labels, sr-only text and the filter chip, select and summary', async () => {
     expect(PROJECT_GRID_COPY.lookStates['needs-check']).toBe('Needs you');
-    expect(PROJECT_PHOTO_QUERY_COPY.needsCheckLook).toBe('Needs a check');
+    expect(PROJECT_PHOTO_QUERY_COPY.needsCheckLook).toBe('Needs you');
+    expect(PROJECT_PHOTO_QUERY_COPY.needsCheckLook).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
     useAutomationJobsStore.setState({ jobs: [job('run', ['bottle'])] });
     reads.items = [item(0, 'bottle', ['shadow-policy-conflict'])];
     const { container } = renderTile(photo('bottle'), 'needs-check');
