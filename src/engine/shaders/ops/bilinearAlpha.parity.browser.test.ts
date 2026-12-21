@@ -38,6 +38,9 @@ vec4 sampleBilinear(sampler2D tex, vec2 uv, vec2 texel) {
 
 type Scenario = 'transparent-edge' | 'opaque-identity' | 'identity-endpoint';
 
+/** `sampleBilinear(` call sites registered in `programs` below; pinned to the shipped sources by the first test. */
+const REGISTERED_SAMPLE_BILINEAR_SITES = 15;
+
 async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
   return page.evaluate(async input => {
     let checkedChannels = 0;
@@ -103,8 +106,10 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
       // byte-identity with the straight helper and to reaching it at all. The strided pass is checked on its border path.
       { name: 'motion-blur', source: blur.motionBlurFragmentShader, uniforms: { ...motion, uPhase: 0, uPremultiplyInput: { kind: 'int', value: 1 }, uUnpremultiplyOutput: { kind: 'int', value: 1 } }, oracle: false, sites: 1 },
       { name: 'motion-blur-strided', source: blur.motionBlurStridedFragmentShader, uniforms: { ...motion, uBorderMargin: [0.5, 0.5], uSubHalf: { kind: 'int', value: 1 }, uBlockCount: { kind: 'int', value: 1 } }, oracle: false, sites: 1 },
+      // Radial Blur's first `smoothTaps` pass (uSmooth 1) reads the straight source through the helper.
+      { name: 'radial-blur', source: blur.radialBlurFragmentShader, uniforms: { uCenter: [0.5, 0.5], uAmount: 0.3, uMode: { kind: 'int', value: 0 }, uAspect: 1, uSmooth: { kind: 'int', value: 1 }, uTaps: { kind: 'int', value: 5 }, uLast: { kind: 'int', value: 1 } }, oracle: false, sites: 1 },
     ];
-    assert(programs.reduce((total, entry) => total + entry.sites, 0) === 14, 'Every sampleBilinear call site must be represented');
+    assert(programs.reduce((total, entry) => total + entry.sites, 0) === input.sites, 'Every sampleBilinear call site must be represented');
 
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false });
@@ -251,8 +256,17 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
       source.destroy();
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
-  }, { fallback, scenario, straightAlpha: straightAlphaBilinearGLSL });
+  }, { fallback, scenario, straightAlpha: straightAlphaBilinearGLSL, sites: REGISTERED_SAMPLE_BILINEAR_SITES });
 }
+
+describe('sampleBilinear call sites', () => {
+  it('are all registered in the parity fixture', async () => {
+    const [{ bilinearGLSL }, ...modules] = await Promise.all([import('./shared'), import('./blur'), import('./distort'), import('./noise')]);
+    const sites = modules.flatMap(module => Object.values(module)).filter((value): value is string => typeof value === 'string')
+      .reduce((total, source) => total + (source.split(bilinearGLSL).join('').match(/sampleBilinear\(/g) ?? []).length, 0);
+    expect(sites).toBe(REGISTERED_SAMPLE_BILINEAR_SITES);
+  });
+});
 
 describe('Bilinear resampling interpolates premultiplied, not straight, alpha', () => {
   let host: Awaited<ReturnType<typeof startModuleBrowser>>;
@@ -269,7 +283,7 @@ describe('Bilinear resampling interpolates premultiplied, not straight, alpha', 
           const result = await runFixture(page, fallback, scenario);
           expect(result.storage).toBe(fallback ? 'RGBA8' : 'RGBA16F');
           if (scenario === 'opaque-identity') {
-            expect(result.identicalChannels).toBe(12 * 32 * 32 * 4);
+            expect(result.identicalChannels).toBe(13 * 32 * 32 * 4);
           } else if (scenario === 'identity-endpoint') {
             expect(result.identicalChannels).toBe(32 * 32 * 4);
           } else {
