@@ -153,8 +153,16 @@ export type TextDraftLayout = Partial<Pick<
   'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
 >>;
 
-/** Retain layout and style edits locally so one Commit publishes content, geometry, and styling together. */
-export function updateTextDraftLayout(session: TextDraftSession, patch: TextDraftLayout): TextDraftSession {
+/**
+ * Retain layout and style edits locally so one Commit publishes content, geometry, and styling together.
+ * `coalesce` folds the edit into the latest Undo step instead of adding one, so a continuous handle
+ * drag stays a single step and cannot push typing out of the bounded history.
+ */
+export function updateTextDraftLayout(
+  session: TextDraftSession,
+  patch: TextDraftLayout,
+  options?: { readonly coalesce?: boolean },
+): TextDraftSession {
   if (session.composition) return session;
   const resolvedPatch: TextDraftLayout = {
     ...patch,
@@ -166,10 +174,11 @@ export function updateTextDraftLayout(session: TextDraftSession, patch: TextDraf
     !Object.is(currentText[key], resolvedPatch[key])
   ));
   if (!changed) return session;
+  const coalesce = options?.coalesce === true && session.past.length > 0;
   return {
     ...session,
     current: { ...session.current, currentText: { ...currentText, ...resolvedPatch } },
     future: [],
-    past: boundedPast(session.past, session.current),
+    past: coalesce ? session.past : boundedPast(session.past, session.current),
   };
 }

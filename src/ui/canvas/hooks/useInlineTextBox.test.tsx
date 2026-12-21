@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
-import type { TextDraftSession } from '@/lib/text/textDraft';
+import { applyTextDraftMutation, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 
 import type { InlineTextEditState } from './interactionTypes';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './useInlineTextBox';
@@ -197,4 +197,60 @@ it('sends keys pressed on a non-text control to the open draft, never to tool sh
     window.removeEventListener('keydown', globalKeys);
     host.remove();
   }
+});
+
+describe('box resize drags', () => {
+  function typeInto(context: ReturnType<typeof harness>, insert: string) {
+    const session = context.sessionRef.current!;
+    const value = session.current.currentText.content;
+    const result = applyTextDraftMutation(session, {
+      afterValue: value + insert, inputType: 'insertText', isComposing: false,
+      selectionAfter: { start: value.length + insert.length, end: value.length + insert.length, direction: 'none' },
+      selectionBefore: { start: value.length, end: value.length, direction: 'none' },
+      splice: { start: value.length, end: value.length, insert },
+    });
+    if (!result.ok) throw new Error('typing was refused');
+    context.sessionRef.current = result.session;
+  }
+
+  it('records one draft Undo step for a whole resize drag and keeps the typing before it', () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const context = harness();
+    context.result.current.beginPlacement({ x: 10, y: 10, w: 100, h: 40 }, true);
+    typeInto(context, 'Hello');
+    const typed = context.sessionRef.current!.current.currentText.content;
+    const typedPast = context.sessionRef.current!.past.length;
+    for (let step = 1; step <= 120; step += 1) {
+      now += 16;
+      context.result.current.changeLayout({ boxWidth: 100 + step, boxHeight: 40 + Math.floor(step / 4) });
+    }
+    const session = context.sessionRef.current!;
+    expect(session.current.currentText).toMatchObject({ boxWidth: 220, boxHeight: 70 });
+    expect(context.editRef.current?.currentText).toBe(session.current.currentText);
+    expect(session.past).toHaveLength(typedPast + 1);
+    const undone = undoTextDraft(session);
+    expect(undone.current.currentText).toMatchObject({ content: typed, boxWidth: 100, boxHeight: 40 });
+    expect(undoTextDraft(undone).current.currentText.content).toBe(typed.slice(0, -'Hello'.length));
+  });
+
+  it('starts a new step after a pause, a style change, or an Undo', () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const context = harness();
+    context.result.current.beginPlacement({ x: 10, y: 10, w: 100, h: 40 }, true);
+    const pastAt = () => context.sessionRef.current!.past.length;
+    context.result.current.changeLayout({ boxWidth: 110 });
+    now += 16; context.result.current.changeLayout({ boxWidth: 120 });
+    expect(pastAt()).toBe(1);
+    now += 1000; context.result.current.changeLayout({ boxWidth: 130 });
+    expect(pastAt()).toBe(2);
+    now += 16; context.result.current.changeLayout({ fontSize: 30 });
+    now += 16; context.result.current.changeLayout({ boxWidth: 140 });
+    expect(pastAt()).toBe(4);
+    context.sessionRef.current = undoTextDraft(context.sessionRef.current!);
+    now += 16; context.result.current.changeLayout({ boxWidth: 150 });
+    expect(pastAt()).toBe(4);
+    expect(undoTextDraft(context.sessionRef.current!).current.currentText).toMatchObject({ boxWidth: 130, fontSize: 30 });
+  });
 });
