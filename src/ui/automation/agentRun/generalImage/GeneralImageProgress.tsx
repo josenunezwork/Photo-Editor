@@ -263,7 +263,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
         <div className="min-w-0 flex-1">
           {stage === 'saving' ? <p data-general-image-now className="flex items-center gap-1.5 text-[12px] leading-4 text-primary"><EnergyMark view={askEnergyForPanelStage(stage)} /><span>{COPY.stage.saving}</span></p>
             : <GeneralImageStepRail view={view} paused={stage === 'paused'} />}
-          {stage === 'paused' ? <p data-general-image-now className="mt-1 text-[12px] leading-4 text-primary">{COPY.stage.paused}</p> : null}
+          {stage === 'paused' && !holdPoint ? <p data-general-image-now className="mt-1 text-[12px] leading-4 text-primary">{COPY.stage.paused}</p> : null}
         </div>
         {stopShown ? <div data-general-image-run-controls="true" className="shrink-0">
           <AskStopControl label={RESULT_COPY.stop} stoppingLabel={ASK_COPY.stopping} onStop={onStop} compact={inThread} />
@@ -276,7 +276,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
           onClick={view.holdRequested ? onCancelHold : onHold}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
       </p> : null}
     </div> : null}
-    {view.phase === 'held' && !notices ? <p className="text-[11px] leading-4 text-secondary">{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
+    {view.phase === 'held' && !notices ? <p className={holdPoint ? 'text-[12px] leading-4 text-primary' : 'text-[11px] leading-4 text-secondary'}>{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
     {/* Only this line takes the warning tint; the rail above it keeps the panel's own surface. */}
     {deadlineWarning && !body ? <p data-general-image-deadline-warning="true" className="flex flex-wrap items-center gap-1.5 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] leading-4 text-primary">
       <EngineStateMark kind="timed-out" size={14} className="text-warn" />
