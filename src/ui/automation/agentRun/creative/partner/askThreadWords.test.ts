@@ -1,0 +1,17 @@
+import { describe, expect, it } from 'vitest';
+import { ASK_AREA_COPY } from './area/askAreaCopy';
+import { ASK_THREAD_COPY } from './askCopy';
+import { askHeldPhotoAnswer } from './askStartingPointsCopy';
+
+// Ask's thread names only controls that are on screen: there is no Point button, so no line tells the person to use one.
+describe('Ask thread words name real controls', () => {
+  it('says "click" where it used to say "Point"', () => {
+    expect(ASK_AREA_COPY.toolsWaitForFinder).toBe('Finding the object you clicked; Brush is back in a moment');
+    expect(ASK_AREA_COPY.markCoversMostOfPhoto).toBe('This area covers most of the photo. Click the object again, or use Brush to mark less.');
+    expect(askHeldPhotoAnswer('outline-uncertain').line).toBe('Click the product on the photo, then say what to keep.');
+    expect(askHeldPhotoAnswer('no-product-found').line).toBe('Click the product on the photo, then say what to keep.');
+    expect(askHeldPhotoAnswer('multiple-products').line).toBe('Click the one product to keep on the photo.');
+    expect(ASK_THREAD_COPY.pointCannot).toBe('I can’t tell which part you mean yet. Click it on the photo, or start from one of these.');
+    expect(ASK_THREAD_COPY.point).toBe('Click It on the Photo');
+  });
+});

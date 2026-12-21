@@ -573,10 +573,10 @@ export const ASK_THREAD_COPY = Object.freeze({
   removeCannot: (target: string, engine: boolean) => engine
     ? `I can’t remove the ${target} on this device. Paint it out with the Healing Brush, or send it to the image engine.`
     : `I can’t remove the ${target} on this device. Paint it out with the Healing Brush.`,
-  pointCannot: 'I can’t tell which part you mean yet. Point at it on the photo, or start from one of these.',
+  pointCannot: 'I can’t tell which part you mean yet. Click it on the photo, or start from one of these.',
   cannot: 'I can’t make that change on this device yet.',
   healingBrush: 'Healing Brush',
-  point: 'Point',
+  point: 'Click It on the Photo',
   engineAbsentSummary: 'Engine not in this build',
   showFullReply: 'Show the whole reply',
 });
