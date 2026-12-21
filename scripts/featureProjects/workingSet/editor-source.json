@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f11bde5d562e2845f92a550da638061d3b43be4b",
-  "editorRevision": "f11bde5d562e2845f92a550da638061d3b43be4b",
+  "qualifiedBase": "f03cc406c8b7597112548860d3cf12a2f529ffbe",
+  "editorRevision": "f03cc406c8b7597112548860d3cf12a2f529ffbe",
   "files": [
     {
       "path": "index.html",
@@ -19481,8 +19481,8 @@
     },
     {
       "path": "src/ui/projects/ProjectRenameDialog.tsx",
-      "sha256": "990fe2ff6f1c1bc05f73eb7b154ef0fbd300d4e8b936341532f73fb855a0daf9",
-      "bytes": 9960
+      "sha256": "6887f5572f53dd8ed246a0059089367129ef2c9b45c36dd5efa098b26b7699b0",
+      "bytes": 10666
     },
     {
       "path": "src/ui/projects/ProjectSnapshotFallbackDialog.tsx",
@@ -19806,8 +19806,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "cf635de0da024e480e6cf93816382ad3d764f257c6e374d793b92002b24db352",
-      "bytes": 47864
+      "sha256": "8d309af4b9e92088e16c6f6820cb19bd8077e1e6531837d48bd1138f94720253",
+      "bytes": 48280
     },
     {
       "path": "src/ui/projects/catalogue-flow/LeftAloneLine.tsx",
@@ -19866,8 +19866,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalCopy.ts",
-      "sha256": "10a8d3cfe8e9d0d97b168fd824ceb6429f2375f56c26897cb665b5a82d277eab",
-      "bytes": 7475
+      "sha256": "253c633e60d303a255c9e982e4875baa03ff8343b998d2800823d59140da5df2",
+      "bytes": 7715
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalMemory.ts",
@@ -20256,13 +20256,13 @@
     },
     {
       "path": "src/ui/projects/image-size-pack-lazy/ImageSizePack.tsx",
-      "sha256": "8d091f76764c7c199dbd268bc255651d6733b6ef724d5a689e6963331f366b41",
-      "bytes": 25195
+      "sha256": "c3be8b41f5f6755855296a5a2eba3193ff73e49d54c9f2a2083758f18a895cc1",
+      "bytes": 25354
     },
     {
       "path": "src/ui/projects/image-size-pack-lazy/copy.ts",
-      "sha256": "a3e86803782c1ba72168c43cdffd77010f9dc7e19881530e6234c193f14c93ee",
-      "bytes": 6412
+      "sha256": "9fdeab0eca6424e668e6dd4f021680e3bcd36d078e8408997959b19ad38ed084",
+      "bytes": 6468
     },
     {
       "path": "src/ui/projects/image-size-pack-lazy/model.ts",
@@ -21076,8 +21076,8 @@
     },
     {
       "path": "src/ui/projects/projectButtonStyles.ts",
-      "sha256": "c74037c9d7c0d45a923bf5a16166ebe8924f2ea10ab5bfcdf7025fb161ea14a0",
-      "bytes": 5808
+      "sha256": "4385c003269d166f87e0984465851373652c63c78b2bf2528c8897e30f45de1f",
+      "bytes": 5913
     },
     {
       "path": "src/ui/projects/projectCardCopy.ts",
