@@ -200,12 +200,14 @@ describe('CommandPalette home with nothing typed', () => {
     localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
     localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
     renderPalette([exportCmd]);
-    const row = document.querySelector<HTMLElement>('[data-command-palette-pinned-row="true"]')!;
+    const row = screen.getByRole('group', { name: 'Favorite commands' }).parentElement!;
     expect(row.contains(screen.getByRole('group', { name: 'Favorite commands' }))).toBe(true);
     expect(row.contains(screen.getByRole('group', { name: 'Recent commands' }))).toBe(true);
     expect(row.firstElementChild!.firstElementChild!.textContent).toBe('Pinned');
     expect(screen.queryByText('Favorites')).toBeNull();
-    const divider = row.querySelector('[data-command-palette-pinned-divider="true"]')!;
+    const divider = screen.getByRole('group', { name: 'Recent commands' }).firstElementChild!;
+    expect(divider.getAttribute('aria-hidden')).toBe('true');
+    expect(divider.className).toContain('bg-hairline');
     const recent = row.querySelector('[data-command-palette-recent-command]')!;
     const clear = row.querySelector('[data-command-palette-clear-recent="true"]')!;
     const favorite = row.querySelector('[data-command-palette-favorite-command]')!;
@@ -216,7 +218,7 @@ describe('CommandPalette home with nothing typed', () => {
 
   it('shows the previous search as one line with a text Resume and an icon-only Forget that keep their names', () => {
     renderPalette([exportCmd], 'pro', { previousSearch: { query: 'crop', group: 'Image', page: 0, commandId: null } });
-    const line = document.querySelector<HTMLElement>('[data-command-palette-previous-search="true"]')!;
+    const line = screen.getByRole('button', { name: 'Resume Previous Search' }).parentElement!;
     expect(line.firstElementChild!.textContent).toBe('Previous search: “crop”');
     const resume = within(line).getByRole('button', { name: 'Resume Previous Search' });
     expect(resume.textContent).toBe('Resume');

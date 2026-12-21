@@ -654,7 +654,7 @@ export function CommandPalette({
           ) : null}
 
           {previousSearch && !hasQuery && groupFilter === null && !resumedSearch ? (
-            <div className="flex h-7 items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary" data-command-palette-previous-search="true">
+            <div className="flex h-7 items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary">
               <p
                 className="min-w-0 flex-1 truncate"
                 title={previousSearch.group !== null ? COMMAND_PALETTE_CONTINUITY_COPY.previousScope(previousSearch.group) : undefined}
@@ -761,7 +761,7 @@ export function CommandPalette({
               ) : null}
 
           {!hasQuery && !showStarterHome && (favoriteQuickActions.length > 0 || recentQuickActions.length > 0) ? (
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2" data-command-palette-pinned-row="true">
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2">
               {favoriteQuickActions.length > 0 ? (
                 <div
                   aria-label="Favorite commands"
@@ -803,7 +803,7 @@ export function CommandPalette({
                   className="contents"
                   role="group"
                 >
-                  {favoriteQuickActions.length > 0 ? <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-hairline" data-command-palette-pinned-divider="true" /> : null}
+                  {favoriteQuickActions.length > 0 ? <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-hairline" /> : null}
                   {recentQuickActions.map((item) => (
                     <Tooltip content={commandPaletteDisabledReasonLabel(item.command) ?? item.command.group} key={item.command.id} side="bottom">
                       <button
