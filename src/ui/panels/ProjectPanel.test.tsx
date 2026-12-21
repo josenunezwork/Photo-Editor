@@ -352,7 +352,7 @@ describe('ProjectPanel', () => {
     const createDialog = screen.getByRole('dialog', { name: 'New Project' });
     await user.type(within(createDialog).getByPlaceholderText('Untitled project'), 'Launch');
     await user.click(within(createDialog).getByRole('button', { name: PROJECT_CREATE_COPY.create }));
-    await screen.findByText(PROJECT_CREATE_COPY.unconfirmedBody('Launch'));
+    await screen.findByText(PROJECT_CREATE_COPY.unconfirmed('Launch'));
     expect(within(createDialog).getByLabelText(PROJECT_CREATE_COPY.name).getAttribute('readonly')).not.toBeNull();
     expect(createProject).toHaveBeenCalledOnce();
     await user.click(within(createDialog).getByRole('button', { name: PROJECT_CREATE_COPY.close }));

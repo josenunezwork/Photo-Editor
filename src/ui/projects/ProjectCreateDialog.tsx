@@ -122,11 +122,8 @@ export function ProjectCreateDialog({ workflow, nameId }: {
             </div>
           ) : shown.phase === 'unconfirmed' ? (
             <div className="space-y-1.5 rounded-floating bg-warn-surface p-3 text-[12px] leading-5 text-primary shadow-[inset_0_0_0_1px_var(--warn-border)]">
-              <p className="font-medium">{COPY.unconfirmed}</p>
-              <p>{COPY.unconfirmedBody(name)}</p>
-              <DialogDetails summary={COPY.details}>
-                <p className="leading-5 text-secondary">{COPY.listNotice}</p>
-              </DialogDetails>
+              <p className="font-medium">{COPY.unconfirmed(name)}</p>
+              <p>{COPY.unconfirmedBody}</p>
             </div>
           ) : shown.phase === 'created' ? (
             <div
@@ -134,7 +131,7 @@ export function ProjectCreateDialog({ workflow, nameId }: {
               data-project-created-id={shown.project.id}
             >
               <p className="font-medium">{COPY.created(name)}</p>
-              <p>{shown.canOpen ? COPY.openFailed : COPY.openUnavailable}</p>
+              {shown.canOpen ? null : <p>{COPY.openUnavailable}</p>}
             </div>
           ) : null}
         </div>
