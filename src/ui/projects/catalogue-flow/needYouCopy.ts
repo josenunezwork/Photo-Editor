@@ -67,13 +67,8 @@ export const NEED_YOU_COPY = {
   putBack: 'Put Back',
   moreReasons: (count: number) => count === 1 ? '1 More Reason' : `${count} More Reasons`,
   showFewer: 'Show Fewer',
-  /** Closes the need-you row: the held photos wait for the person, and ready results can be kept now. */
-  theyWait: (waiting: number, ready: number) => {
-    const first = waiting === 1 ? 'This 1 waits for you.' : `These ${waiting} wait for you.`;
-    if (ready <= 0) return first;
-    const second = ready === 1 ? 'The 1 ready one can be kept now.' : `The ${ready} ready ones can be kept now.`;
-    return `${first} ${second}`;
-  },
+  /** Closes the need-you row; the count is already said by the heading, so only the ready hint remains (empty when nothing is ready). */
+  theyWait: (_waiting: number, ready: number) => ready > 0 ? 'You can keep the ready ones now.' : '',
   showPhotos: (label: string) => `Show photos: ${label}`,
   hidePhotos: (label: string) => `Hide photos: ${label}`,
   moreThumbs: (count: number) => `+${count}`,
