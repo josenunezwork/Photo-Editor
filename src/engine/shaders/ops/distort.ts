@@ -190,8 +190,13 @@ void main() {
   if (uCaRed == 0.0 && uCaBlue == 0.0) { outColor = green; return; }
   vec4 red = lensCorrectionSample(dest, centre, norm, (uMain + uCaRed) / 200.0, multQd, rescale, brightenFactor);
   vec4 blue = lensCorrectionSample(dest, centre, norm, (uMain + uCaBlue) / 200.0, multQd, rescale, brightenFactor);
-  // Alpha follows the unshifted green evaluation (§7.2) so CA cannot move the matte.
-  outColor = vec4(red.r, green.g, blue.b, green.a);
+  // Alpha follows the unshifted green evaluation (§7.2) so CA cannot move the matte. As in
+  // Chromatic Aberration, a shifted channel moves only as far as its own tap's coverage: a tap
+  // off the frame or on a cut-out's transparent field keeps green's value instead of 0 or hidden RGB.
+  if (green.a <= 0.000001) { outColor = green; return; }
+  float r = red.a >= 1.0 ? red.r : mix(green.r, red.r, red.a);
+  float b = blue.a >= 1.0 ? blue.b : mix(green.b, blue.b, blue.a);
+  outColor = vec4(r, green.g, b, green.a);
 }`;
 
 export const polarFragmentShader = `#version 300 es
