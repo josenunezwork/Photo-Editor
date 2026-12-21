@@ -17,7 +17,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import { Switch } from '@/ui/primitives/Switch';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { commandPublishedForDocument, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, hasPendingRasterCommit, liveRasterGestureSettled, useEditorStore } from '@/state/editorStore';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
@@ -181,7 +181,11 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       const result = await applyAskSet(look, keepTargets, controller.signal, {
         switchTo: async id => {
           if (!useDocumentTabsStore.getState().tabs.some(tab => tab.id === id)) throw new Error(COPY.missing);
+          // This Keep reaches each photo on its own schedule: a stroke in progress finishes before the tab
+          // leaves it, and before the commit that follows this switch without yielding.
+          await liveRasterGestureSettled();
           await previewTabs.switchTo(id);
+          await liveRasterGestureSettled();
           if (useDocumentTabsStore.getState().activeTabId !== id) throw new Error(COPY.loadFailed);
         },
         current: () => useEditorStore.getState().document,

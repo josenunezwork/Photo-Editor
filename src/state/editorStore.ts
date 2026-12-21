@@ -1416,35 +1416,73 @@ export function hasPendingRasterCommit(): boolean {
   return pendingRasterCommitFlush !== null;
 }
 
-let liveRasterGestureRollBack: (() => void) | null = null;
+/**
+ * Why a stroke still in progress is ending early. `command`: the person's own command, run now
+ * (Undo, Delete layer, Merge); the stroke goes silently, as with Escape. `arrival`: something that
+ * landed on its own schedule (a Keep finishing after an await, a photo opening, a merge read back
+ * earlier); the canvas tells the person, because they did not ask for it at that moment.
+ */
+export type LiveRasterGestureEnd = 'command' | 'arrival';
+
+let liveRasterGesture: { readonly rollBack: (cause: LiveRasterGestureEnd) => void; readonly isLive: () => boolean } | null = null;
 
 /**
  * The canvas registers how to roll back a stroke whose pointer is still down. Such a stroke has
  * written pixels that no History step owns yet, so a command that captures the layer under it
  * (Delete layer keeps a copy for Undo) would retain the half-made stroke, and Undo would later
  * restore pixels History cannot account for. The pending-commit registry above cannot cover this:
- * it holds only a stroke that was already released.
+ * it holds only a stroke that was already released. `isLive` lets a background command wait for
+ * the release instead (liveRasterGestureSettled).
  */
-export function registerLiveRasterGesture(rollBack: () => void): () => void {
-  liveRasterGestureRollBack = rollBack;
+export function registerLiveRasterGesture(rollBack: (cause: LiveRasterGestureEnd) => void, isLive: () => boolean = () => true): () => void {
+  const gesture = { rollBack, isLive };
+  liveRasterGesture = gesture;
   return () => {
-    if (liveRasterGestureRollBack === rollBack) liveRasterGestureRollBack = null;
+    if (liveRasterGesture === gesture) liveRasterGesture = null;
   };
+}
+
+/** True while a pointer is down on a stroke that has written pixels no History step owns. */
+export function hasLiveRasterGesture(): boolean {
+  return liveRasterGesture?.isLive() === true;
 }
 
 /**
  * Rolls a live stroke back, as Escape does; it writes no History. For code that reads layer pixels
  * for a command before the store sees that command (the merges read the composite first).
  */
-export function rollBackLiveRasterGesture(): void {
-  const rollBack = liveRasterGestureRollBack;
-  if (!rollBack || flushingPendingRasterCommit || isHistoryTransactionBusy()) return;
+export function rollBackLiveRasterGesture(cause: LiveRasterGestureEnd = 'command'): void {
+  const gesture = liveRasterGesture;
+  if (!gesture || !gesture.isLive() || flushingPendingRasterCommit || isHistoryTransactionBusy()) return;
   // Cleared for the call: the roll-back is the gesture's end, and anything it triggers must not re-enter it.
-  liveRasterGestureRollBack = null;
+  liveRasterGesture = null;
   try {
-    rollBack();
+    gesture.rollBack(cause);
   } finally {
-    if (liveRasterGestureRollBack === null) liveRasterGestureRollBack = rollBack;
+    if (liveRasterGesture === null) liveRasterGesture = gesture;
+  }
+}
+
+/** How long a background command waits for the pointer to lift before it goes ahead and the stroke is rolled back. */
+export const LIVE_RASTER_GESTURE_WAIT_MS = 4000;
+const LIVE_RASTER_GESTURE_POLL_MS = 30;
+
+/**
+ * A command that lands on its own schedule (a Keep or Undo continuing after an await) awaits this
+ * immediately before its final checks, then runs without yielding. It resolves once no stroke is
+ * in progress: normally because the person lifted the pointer, so the stroke reaches History and
+ * the command judges the photo as it then is. Past the bound the stroke is rolled back as an
+ * `arrival`, with the notice, so a held pointer cannot park the command for good. A synchronous
+ * store command cannot wait; called by the person it rolls back at once (`command`).
+ */
+export async function liveRasterGestureSettled(maxWaitMs: number = LIVE_RASTER_GESTURE_WAIT_MS): Promise<void> {
+  const deadline = Date.now() + maxWaitMs;
+  while (hasLiveRasterGesture()) {
+    if (Date.now() >= deadline) {
+      rollBackLiveRasterGesture('arrival');
+      return;
+    }
+    await new Promise<void>((resolve) => { setTimeout(resolve, LIVE_RASTER_GESTURE_POLL_MS); });
   }
 }
 
@@ -1452,9 +1490,22 @@ export function rollBackLiveRasterGesture(): void {
  * Called wherever History is about to move or a command is about to run: rolls a live stroke back
  * and then settles a released one. Not for session capture, autosave or layer selection, which must
  * leave a stroke in progress alone, nor for a completed command, whose pixels are already written.
+ * `byAutomation`: the command carries a document-isolation token, which only automation holds, so
+ * it is never the person's own and a stroke it ends is an `arrival`.
  */
-function settleRasterEditsBeforeHistoryMoves(): void {
-  rollBackLiveRasterGesture();
+function settleRasterEditsBeforeHistoryMoves(byAutomation = false): void {
+  rollBackLiveRasterGesture(byAutomation ? 'arrival' : 'command');
+  flushPendingRasterCommit();
+}
+
+/**
+ * Called where the open document is about to be replaced (another photo, another tab, a restored
+ * session). A stroke still in progress belongs to the outgoing photo: left alone it would stay in
+ * that photo's pixels with no History step, and the canvas would go on painting a layer that is no
+ * longer shown. Replacement is never the stroke's own command, so the person is told.
+ */
+function settleRasterEditsBeforeDocumentIsReplaced(): void {
+  rollBackLiveRasterGesture('arrival');
   flushPendingRasterCommit();
 }
 
@@ -3020,7 +3071,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     assertHistoryTransactionIdle();
-    settleRasterEditsBeforeHistoryMoves();
+    settleRasterEditsBeforeHistoryMoves(options?.isolationToken !== undefined);
     retireActiveMaskPropertiesDraftToBefore();
     assertDocumentMutationAllowed(options?.isolationToken);
     const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
@@ -3664,7 +3715,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     options?: DocumentMutationOptions & { preserveTextSourceSize?: boolean },
     onResourceEntry?: () => void,
   ) => {
-    settleRasterEditsBeforeHistoryMoves();
+    settleRasterEditsBeforeHistoryMoves(options?.isolationToken !== undefined);
     options = resolveGestureUndoOptions(options);
     const source = get();
     const layer = findLayerById(source.document?.layers, layerId);
@@ -4381,7 +4432,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // A transition baseline must be a settled, complete session rather than
       // a subscriber-observed midpoint of an undo/redo or command publish.
       assertHistoryTransactionIdle();
-      flushPendingRasterCommit();
+      settleRasterEditsBeforeDocumentIsReplaced();
       retireActiveMaskPropertiesDraftToBefore();
       if (activeDocumentIsolation !== null || get().automationDocumentIsolationActive) {
         throw new Error('An automation variant is still restoring the active document.');
@@ -4683,7 +4734,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     restoreDocumentSession: (session, isolationToken, transitionToken) => {
       assertHistoryTransactionIdle();
-      flushPendingRasterCommit();
+      settleRasterEditsBeforeDocumentIsReplaced();
       retireActiveMaskPropertiesDraftToBefore();
       assertDocumentMutationAllowed(isolationToken, transitionToken);
       assertEffectDraftSettled();
@@ -4995,7 +5046,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setDocument: (document, options) => {
       assertHistoryTransactionIdle();
-      flushPendingRasterCommit();
+      // Checked before the stroke is rolled back too: a refused replacement must leave a stroke in progress alone.
+      assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
+      settleRasterEditsBeforeDocumentIsReplaced();
       assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
       const installedDocument = documentWithActiveLayerInvariant(document);
       if (!installedDocument && options?.initialSavedSelections?.length) throw new Error(SAVED_SELECTION_METADATA_COPY.hydrationOwnership);
@@ -5404,7 +5457,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     newDocument: (width, height) => {
       assertHistoryTransactionIdle();
-      flushPendingRasterCommit();
+      // Checked before the stroke is rolled back too: a refused replacement must leave a stroke in progress alone.
+      assertDocumentReplacementAllowed();
+      settleRasterEditsBeforeDocumentIsReplaced();
       assertDocumentReplacementAllowed();
       documentReplacementEpoch += 1;
       const document = createBlankDocument(width, height);
@@ -5624,7 +5679,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const replay = request === 'press' ? undefined : request;
       assertHistoryTransactionIdle();
       if (replay) assertIsolatedHistoryReplay(replay, get().history.undoStack.at(-1));
-      settleRasterEditsBeforeHistoryMoves();
+      settleRasterEditsBeforeHistoryMoves(replay !== undefined);
       assertDocumentMutationAllowed(replay?.token);
       const maskDraft = activeMaskPropertiesDraft;
       if (maskDraft) {
@@ -5682,7 +5737,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const replay = request === 'press' ? undefined : request;
       assertHistoryTransactionIdle();
       if (replay) assertIsolatedHistoryReplay(replay, get().history.redoStack.at(-1));
-      settleRasterEditsBeforeHistoryMoves();
+      settleRasterEditsBeforeHistoryMoves(replay !== undefined);
       assertDocumentMutationAllowed(replay?.token);
       if (get().effectDraft || get().opacityDraft || activeMaskPropertiesDraft) return;
       sanitizeTombstonedHistory();

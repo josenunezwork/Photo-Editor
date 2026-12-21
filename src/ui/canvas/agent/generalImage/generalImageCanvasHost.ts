@@ -90,7 +90,7 @@ import { addLayer, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { renderTextToPixels } from '@/lib/text/text';
-import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, liveRasterGestureSettled, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
 import type { PreparedNativeStage } from './generalImageNativeStage';
 import { captureNativeStageAddedState, stageGeneralImageNativeAdjustment, nativeAdjustmentRetainedLayerBytes, prepareGeneralImageNativeAdjustmentResources, type GeneralImageNativeAdjustmentLayer, type NativeAdjustmentMaskResource } from './generalImageNativeAdjustmentStage';
@@ -1746,6 +1746,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
       }
       return automationExecutionGate.runExclusive(async () => {
+        // Keep lands on its own schedule: a stroke in progress finishes first, and the checks below judge the photo as it then is.
+        await liveRasterGestureSettled();
         if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
         emitKeepProgress(0.02);
         const initial = useEditorStore.getState();
@@ -3108,6 +3110,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       mutation?: Parameters<NonNullable<GeneralImageCanvasPort['publishComposition']>>[1]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal)) { await releaseStagedComposition(stagedId).catch(() => undefined); return Object.freeze({ status: 'cancelled' as const }); }
       return automationExecutionGate.runExclusive(async () => {
+        // Keep lands on its own schedule: a stroke in progress finishes first, and the checks below judge the photo as it then is.
+        await liveRasterGestureSettled();
         const staged = stagedCompositions.get(stagedId);
         if (!staged) return Object.freeze({ status: 'stale' as const });
         if (pendingReleases.has(stagedId)) return Object.freeze({ status: 'stale' as const });
