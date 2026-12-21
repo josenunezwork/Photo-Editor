@@ -90,6 +90,7 @@ export function AskRefineRow({
 
   const hintVisible = scopeHint && !view.hasMark;
   const rowRefused = busy || blockedReason !== null;
+  if (chips.length === 0 && !hintVisible && !blockedReason && !paidHoldNotice) return null;
 
   const activate = (chip: AskRefineChip) => {
     if (chip.action === 'repair') {

@@ -59,6 +59,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskDraftBar, preloadAskDraftSurfaces, askDraftBarName, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskDraftRefineControl, type AskDraftSettledControl, type AskSeamLoupeHandle } from './AskPhotoDraft';
+import { ASK_DRAFT_PARTS_COPY } from './askDraftPartsCopy';
 import { coverAskPhotoForRequest, playAskDiscardWipe } from './askBeforePlayers';
 import { markAskDraftBarDiscarded } from './askDraftBarMotion';
 import { setHistoryCommandTitle, type Command } from '@/state/history';
@@ -1313,16 +1314,24 @@ export function AskExperience(props: AskExperienceProps) {
       if (owned) inputRef.current?.focus({ preventScroll: true });
     }}>{ASK_KEPT_PILL_COPY.bringBack}</button>
   </div> : null;
-  // The device draft's stack on the photo (EXPERIENCE "Judging"): the refine row above the bar means "change this draft",
-  // so each chip steers through the box's own path. No device correction can be scoped to a mark yet, so Only here is
-  // left out; Try again is one more try at the same words, which on the device differs only when the amount was moved,
-  // so it returns the amount to as-asked and is offered only then.
-  const strengthAsAsked = view.strength === null || view.strength.percent === 100;
-  const deviceRefine: AskDraftRefineControl | null = draftOnPhoto && !showProgressive && view.currentDraft ? {
-    hasMark: activeAskArea.hasArea, scopable: false, retryable: !strengthAsAsked, scalable: false,
+  // The device draft's refine row sits above the bar only when the bar itself does not already hold the amount control
+  // for this change (the dose slider for scalable looks, or −/+ for a pure straighten) and the newest unkept change can
+  // actually be steered by Less/More (pure toggles like invert and layer-from-area cannot).
+  const unkeptDeviceOps = view.currentDraft
+    ? (keptOperations ? view.currentDraft.graph.operations.filter(op => !keptOperations.has(op.instanceId)) : view.currentDraft.graph.operations)
+    : [];
+  const newestDeviceOp = unkeptDeviceOps[unkeptDeviceOps.length - 1];
+  const barHasOwnAmount = (view.strength !== null && !view.strength.earlierLook) || pureStraightenDraft;
+  const nonSteerableDeviceDraft = unkeptDeviceOps.length > 0 && (
+    view.strength?.earlierLook
+      ? newestDeviceOp?.kind === 'invert' || newestDeviceOp?.kind === 'layer-from-area'
+      : unkeptDeviceOps.every(op => op.kind === 'invert' || op.kind === 'layer-from-area')
+  );
+  const deviceRefine: AskDraftRefineControl | null = draftOnPhoto && !showProgressive && view.currentDraft && !barHasOwnAmount && !nonSteerableDeviceDraft ? {
+    hasMark: activeAskArea.hasArea, scopable: false, retryable: false, scalable: false,
     draftKey, busy: !wordsSendable || !photoQuiet,
     onSend: text => { sendWords(text); }, onScope: () => undefined,
-    onTryAgain: () => { if (!strengthAsAsked && view.inputContext && view.actions['set-strength'].enabled) emit({ type: 'set-strength', percent: 100, context: view.inputContext }); },
+    onTryAgain: () => undefined,
   } : null;
   // After a judgement on the bar, the bar settles into its answer in the same seat: "✓ Kept · Undo" (then "Undone ·
   // Keep again") or "Discarded · Bring back". The answer is armed only by a bar that was on the photo, so a thread
@@ -1878,7 +1887,8 @@ export function AskExperience(props: AskExperienceProps) {
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} sendRoute={props.sendRoute} />
       {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : view.currentDraft?.graph ?? null} keep={keepControl} keptOperations={keptOperations}
-        refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill}
+        refine={deviceRefine} onWithdrawNewest={draftOnPhoto && !showProgressive && view.currentDraft ? () => { sendWords(ASK_DRAFT_PARTS_COPY.withdrawNewestWords); } : null}
+        enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
           : pureStraightenDraft
