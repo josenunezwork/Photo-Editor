@@ -962,7 +962,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     }
 
     if (outcome.status !== 'confirmed') {
-      if (present) setBookmarkNotice(outcome.notice);
+      if (present) setBookmarkNotice(outcome.loading ? null : outcome.notice);
       return outcome;
     }
     setBookmarkNotice(null);

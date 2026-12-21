@@ -63,6 +63,33 @@ export function askSetGridColumns(containerWidth: number, inline: boolean): numb
 }
 
 /**
+ * One row's height: its tallest measured tile, or `defaultRowHeight` when none is measured; a row holding an
+ * unmeasured tile with an engine question keeps room for the question. The layout and the scroll correction for a
+ * tile measured above the viewport both read this, so the two cannot disagree about how far a row moved.
+ */
+export function askSetGridRowHeight(
+  tileIds: readonly string[],
+  row: number,
+  columns: number,
+  defaultRowHeight = ASK_SET_GRID_ESTIMATED_HEIGHT,
+  measuredHeights?: ReadonlyMap<string, number>,
+  tallTileIds?: ReadonlySet<string>,
+): number {
+  let height = 0;
+  let hasTallUnmeasured = false;
+  const end = Math.min(tileIds.length, (row + 1) * columns);
+  for (let i = row * columns; i < end; i += 1) {
+    const id = tileIds[i]!;
+    const measured = measuredHeights?.get(id);
+    if (measured !== undefined && Number.isFinite(measured) && measured > height) height = measured;
+    else if (measured === undefined && tallTileIds?.has(id)) hasTallUnmeasured = true;
+  }
+  return height > 0
+    ? Math.max(height, hasTallUnmeasured ? defaultRowHeight + ASK_SET_GRID_QUESTION_EXTRA_HEIGHT : height)
+    : defaultRowHeight + (hasTallUnmeasured ? ASK_SET_GRID_QUESTION_EXTRA_HEIGHT : 0);
+}
+
+/**
  * Builds cumulative row offsets from measured per-tile heights, falling back to `defaultRowHeight`
  * (plus `ASK_SET_GRID_QUESTION_EXTRA_HEIGHT` when a tile in that row has an active engine question).
  */
@@ -78,18 +105,7 @@ export function buildAskSetGridLayout(
   const rows = Math.ceil(tileIds.length / safeColumns);
   const offsets = new Float64Array(rows + 1);
   for (let row = 0; row < rows; row += 1) {
-    let height = 0;
-    let hasTallUnmeasured = false;
-    const end = Math.min(tileIds.length, (row + 1) * safeColumns);
-    for (let i = row * safeColumns; i < end; i += 1) {
-      const id = tileIds[i]!;
-      const measured = measuredHeights?.get(id);
-      if (measured !== undefined && Number.isFinite(measured) && measured > height) height = measured;
-      else if (measured === undefined && tallTileIds?.has(id)) hasTallUnmeasured = true;
-    }
-    const rowHeight = height > 0
-      ? Math.max(height, hasTallUnmeasured ? defaultRowHeight + ASK_SET_GRID_QUESTION_EXTRA_HEIGHT : height)
-      : defaultRowHeight + (hasTallUnmeasured ? ASK_SET_GRID_QUESTION_EXTRA_HEIGHT : 0);
+    const rowHeight = askSetGridRowHeight(tileIds, row, safeColumns, defaultRowHeight, measuredHeights, tallTileIds);
     offsets[row + 1] = offsets[row]! + rowHeight + gap;
   }
   return { columns: safeColumns, rows, gap, offsets };

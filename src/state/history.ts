@@ -897,6 +897,18 @@ export function currentHistoryIndex(history: HistoryState): number {
   return history.undoStack.length - 1;
 }
 
+/**
+ * True when a jump to `entryIndex` has stopped at a step that is still loading from disk: the store finishes the
+ * jump by itself once the step arrives. Read it after `jumpToHistory` returns; a caller that finds the cursor short
+ * of its target must not call that a refusal while this is true.
+ */
+export function historyJumpAwaitsLoad(history: HistoryState, entryIndex: number): boolean {
+  const cursor = currentHistoryIndex(history);
+  if (entryIndex === cursor) return false;
+  const stack = entryIndex < cursor ? history.undoStack : history.redoStack;
+  return stack[stack.length - 1]?.spill?.needsHydration() === true;
+}
+
 export function historyEntryPhase(entryIndex: number, activeIndex: number): HistoryEntryPhase {
   if (entryIndex < activeIndex) {
     return 'past';

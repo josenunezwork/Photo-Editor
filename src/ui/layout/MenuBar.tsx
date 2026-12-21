@@ -4493,7 +4493,13 @@ export function MenuBar() {
       });
     }
 
-    return paletteCommands;
+    // Menu rows write their reason unconditionally beside `disabled`. A command that can run has none: every
+    // reader (palette, Ask's tool buttons, the automation descriptor) may then show a reason whenever it has one.
+    return paletteCommands.map((command): PaletteCommand => {
+      if (!command.enabled || command.disabledReason === undefined) return command;
+      const { disabledReason: _unused, ...runnable } = command;
+      return runnable;
+    });
   }, [
     applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset, layerStylePresetRefusal,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,

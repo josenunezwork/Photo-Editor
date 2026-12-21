@@ -83,7 +83,7 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
   // currentHistoryIndex !== index, and flashes a "refused" error notice
   // (HISTORY_TIMELINE_RETURN_REFUSED) even though hydration succeeds milliseconds
   // later and completes the jump.
-  it.fails('does not flash a refused error when jumping to a History row whose step is loading from disk', async () => {
+  it('does not flash a refused error when jumping to a History row whose step is loading from disk', async () => {
     const step1 = spilledStep();
     const step2 = spilledStep();
     const store = useEditorStore.getState();
@@ -111,13 +111,39 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
     });
   });
 
+  // The quiet path must not hide a lost step: when the load fails, the jump stops where it was and every step stays.
+  it('keeps both steps and the cursor when the History row\'s step fails to load from disk', async () => {
+    const step1 = spilledStep();
+    let failLoad!: () => void;
+    const failing = new Promise<boolean>((resolve) => { failLoad = () => resolve(false); });
+    const step2 = { ...spilledStep(), hydrate: vi.fn(() => failing) };
+    step2.spill = { ...step2.spill, hydrate: step2.hydrate };
+    const store = useEditorStore.getState();
+    store.setDocument(createBlankDocument(8, 8, 'Paged photo'));
+    store.commitCompletedResourceCommand('Stroke 1', () => undefined, () => undefined, undefined, 1024, {
+      spillController: step1.spill,
+    });
+    store.commitCompletedResourceCommand('Stroke 2', () => undefined, () => undefined, undefined, 1024, {
+      spillController: step2.spill,
+    });
+
+    renderPanel();
+    fireEvent.click(screen.getByRole('option', { name: /Stroke 1/i }));
+    expect(step2.hydrate).toHaveBeenCalled();
+    await act(async () => { failLoad(); await failing; await Promise.resolve(); });
+
+    const { history } = useEditorStore.getState();
+    expect(history.undoStack.map((entry) => entry.label)).toEqual(['Stroke 1', 'Stroke 2']);
+    expect(history.redoStack).toHaveLength(0);
+  });
+
   // DEFECT (src/ui/panels/useHistorySnapshotWorkflow.ts:194-205):
   // Clicking a saved History Bookmark whose path crosses a spilled command
   // calls jumpToHistory() synchronously and immediately checks
   // `final.entryIndex !== currentHistoryIndex(after.history)`. Because hydration
   // is async, it immediately shows HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE even
   // though the jump finishes right after hydration resolves.
-  it.fails('does not report a Bookmark jump as refused when the target step is loading from disk', async () => {
+  it('does not report a Bookmark jump as refused when the target step is loading from disk', async () => {
     const step1 = spilledStep();
     const step2 = spilledStep();
     const store = useEditorStore.getState();

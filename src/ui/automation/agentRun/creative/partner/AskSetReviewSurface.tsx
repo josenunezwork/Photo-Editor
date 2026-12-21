@@ -33,6 +33,7 @@ import {
   ASK_SET_GRID_GAP,
   askSetGridColumns,
   askSetRowScrollTarget,
+  askSetGridRowHeight,
   buildAskSetGridLayout,
   computeAskSetGridRange,
   observeAskSetResize,
@@ -925,8 +926,8 @@ function AskSetTileGrid({
     () => (layout && viewport ? computeAskSetGridRange(layout, tiles.length, viewport.top, viewport.height) : null),
     [layout, viewport, tiles.length],
   );
-  const latest = useRef({ tiles, inline, viewport, layout, range });
-  latest.current = { tiles, inline, viewport, layout, range };
+  const latest = useRef({ tiles, tileIds, tallTileIds, inline, viewport, layout, range });
+  latest.current = { tiles, tileIds, tallTileIds, inline, viewport, layout, range };
 
   const resolveScrollPane = useCallback((): HTMLDivElement | null => {
     return scrollContainerRef.current ?? gridRef.current?.closest<HTMLDivElement>('[data-ask-set-grid]') ?? null;
@@ -1014,7 +1015,7 @@ function AskSetTileGrid({
     if (!Number.isFinite(height) || height <= 0) return;
     const previous = measuredHeights.current.get(tileId);
     if (previous !== undefined && Math.abs(previous - height) < 1) return;
-    const { tiles: currentTiles, layout: currentLayout, range: currentRange } = latest.current;
+    const { tiles: currentTiles, tileIds: currentIds, tallTileIds: currentTall, layout: currentLayout, range: currentRange } = latest.current;
     const index = currentTiles.findIndex(tile => tile.id === tileId);
     let delta = 0;
     let aboveViewport = false;
@@ -1024,14 +1025,10 @@ function AskSetTileGrid({
         aboveViewport = true;
         const oldRowHeight = currentLayout.offsets[row + 1]! - currentLayout.offsets[row]! - currentLayout.gap;
         measuredHeights.current.set(tileId, height);
-        const start = row * currentLayout.columns;
-        const end = Math.min(currentTiles.length, start + currentLayout.columns);
-        let maxRow = 0;
-        for (let i = start; i < end; i += 1) {
-          const h = measuredHeights.current.get(currentTiles[i]!.id);
-          if (h !== undefined && h > maxRow) maxRow = h;
-        }
-        delta = (maxRow > 0 ? maxRow : ASK_SET_GRID_ESTIMATED_HEIGHT) - oldRowHeight;
+        // The layout's own row height, so the scroll moves exactly as far as the row will.
+        delta = askSetGridRowHeight(
+          currentIds, row, currentLayout.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, measuredHeights.current, currentTall,
+        ) - oldRowHeight;
       } else {
         measuredHeights.current.set(tileId, height);
       }

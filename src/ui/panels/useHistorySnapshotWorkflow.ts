@@ -11,7 +11,7 @@ import {
 } from '@/lib/history/historyBookmarks';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { currentHistoryIndex, type HistoryState } from '@/state/history';
+import { currentHistoryIndex, historyJumpAwaitsLoad, type HistoryState } from '@/state/history';
 
 import {
   HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
@@ -184,7 +184,7 @@ export function useHistorySnapshotWorkflow() {
 
   const jump = (bookmark: HistoryBookmark, documentId: string | null):
     | { status: 'missing'; history: HistoryState }
-    | { status: 'refused' | 'unconfirmed'; notice: string }
+    | { status: 'refused' | 'unconfirmed'; notice: string; loading?: true }
     | { status: 'confirmed'; name: string } => {
     const before = useEditorStore.getState();
     if (!mountedRef.current || !before.document || before.document.id !== documentId) {
@@ -203,7 +203,10 @@ export function useHistorySnapshotWorkflow() {
     if (!mountedRef.current || after.document?.id !== documentId
       || after.documentReplacementEpoch !== before.documentReplacementEpoch
       || !final || final.entryIndex !== currentHistoryIndex(after.history)) {
-      return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
+      const loading = mountedRef.current && after.document?.id === documentId && final !== null
+        && after.documentReplacementEpoch === before.documentReplacementEpoch
+        && historyJumpAwaitsLoad(after.history, final.entryIndex);
+      return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE, ...(loading ? { loading: true as const } : {}) };
     }
     return { status: 'confirmed', name: final.name };
   };
