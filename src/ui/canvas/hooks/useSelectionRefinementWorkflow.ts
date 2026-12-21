@@ -393,15 +393,18 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const visit = visitRef.current;
     if (visit?.view.token === token) publish(visit, { ...visit.view, mode });
   }, [publish]);
-  const refineEdge = useCallback(async (source: Selection, radius: number, seed: Uint8Array, signal: AbortSignal) => {
+  const refineEdge = useCallback(async (source: Selection, radius: number, seed: Uint8Array, signal: AbortSignal, hard?: Uint8Array) => {
     const document = useEditorStore.getState().document;
     if (signal.aborted || !document || document.selection !== source || !compositor?.current) return null;
     // A soft seed supplies an unknown band; four grid cells per radius avoid a stair-stepped matte.
+    // `hard` (the selection itself) is kept wherever the photo is flat; see SubjectCutoutGpuGrid.
     const spacing = Math.max(2, radius / 4);
-    return compositor.current.refineSubjectCutoutGpu(document, seed, {
+    const grid = {
       width: Math.max(1, Math.ceil(source.width / spacing)),
       height: Math.max(1, Math.ceil(source.height / spacing)),
-    }, signal);
+      ...(hard ? { hardCoverage: hard } : {}),
+    };
+    return compositor.current.refineSubjectCutoutGpu(document, seed, grid, signal);
   }, [compositor]);
   const applyCompact = useCallback(async (token: object, decision: object) => {
     const visit = visitRef.current;

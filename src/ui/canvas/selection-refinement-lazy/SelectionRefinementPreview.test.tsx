@@ -2,6 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { rasterizeRectangle } from '@/model/Selection';
+import { screenRefinementSource } from '@/lib/selection/refinementMask';
 import { ensureSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
 import type { RefinementViewMode } from '@/lib/selection/refinementMask';
@@ -47,7 +48,8 @@ it('cancels a superseded GPU preview and publishes only the current worker resul
   const first = postMessage.mock.calls[0]![0];
   expect(first).toMatchObject({ kind: 'edge', radius: 8, source });
   const seed = new Uint8Array(120);
-  emit({ type: 'edge-seed', requestId: first.requestId, seed });
+  emit({ type: 'edge-seed', requestId: first.requestId, seed, hard: seed });
+  expect(refineEdge.mock.calls[0]![4]).toBe(seed);
   const firstSignal = refineEdge.mock.calls[0]![3];
   expect(firstSignal.aborted).toBe(false);
 
@@ -62,7 +64,7 @@ it('cancels a superseded GPU preview and publishes only the current worker resul
   const second = postMessage.mock.calls[1]![0];
   expect(second).toMatchObject({ kind: 'edge', radius: 4, sourceId: source.id });
   expect(second.source).toBeUndefined();
-  await act(async () => emit({ type: 'edge-seed', requestId: second.requestId, seed }));
+  await act(async () => emit({ type: 'edge-seed', requestId: second.requestId, seed, hard: seed }));
   expect(postMessage.mock.calls[2]?.[0]).toMatchObject({ type: 'finish-edge', requestId: second.requestId });
   expect(preview).not.toHaveBeenCalled();
 
@@ -81,7 +83,7 @@ it('cancels a superseded GPU preview and publishes only the current worker resul
   const reopened = postMessage.mock.lastCall?.[0];
   expect(reopened).toMatchObject({ kind: 'edge', radius: 8, source });
   expect(reopened.requestId).not.toBe(first.requestId);
-  emit({ type: 'edge-seed', requestId: first.requestId, seed });
+  emit({ type: 'edge-seed', requestId: first.requestId, seed, hard: seed });
   expect(refineEdge).toHaveBeenCalledTimes(2);
 });
 
@@ -238,4 +240,24 @@ it('looks up shader uniforms once when the renderer is made, not on every draw',
   renderer.draw(mask, 'overlay', { panX: 3, panY: 0, zoom: 2 }, 1);
   expect(calls.filter((name) => name === 'getUniformLocation')).toHaveLength(made);
   expect(calls.filter((name) => name === 'uniform2f')).toHaveLength(8);
+});
+
+it('Refine Edge drafts the selection itself, so a flat photo never flashes a soft edge first', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('Worker', class { postMessage = vi.fn(); onmessage = null; });
+  const preview = vi.fn();
+  const workflow = { refineEdge: vi.fn(), preview } as unknown as SelectionRefinementWorkflow;
+  const size = { width: 1600, height: 1200 };
+  const source = rasterizeRectangle({ x: 400, y: 300, w: 720, h: 480 }, size);
+  const view: SelectionRefinementView = {
+    id: 1, token: {}, decision: {}, kind: 'edge', radii: { edge: 20, feather: 8, grow: 2, shrink: 2, border: 2, smooth: 2 },
+    source, preview: null, previewBusy: true, applied: false, mode: 'overlay', name: 'Photo', width: 1600, height: 1200,
+    bounds: source.bounds, feather: 0, hasSelection: true, ready: true, message: null,
+  };
+  render(<SelectionRefinementPreview workflow={workflow} view={view} />);
+  const draft = preview.mock.calls[0]![2];
+  expect(preview.mock.calls[0]![3]).toBe(true);
+  expect(draft.width).toBeLessThan(1600);
+  expect(draft.data).toEqual(screenRefinementSource(source, Math.max(draft.width, draft.height)).data);
+  expect(Array.from(new Set(draft.data)).sort()).toEqual([0, 1]);
 });

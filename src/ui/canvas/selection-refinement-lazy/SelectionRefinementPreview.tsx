@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { createSelectionRefinementPreview } from '@/engine/gl/selectionRefinementPreview';
-import { limitEdgeRefinement, refinementMask, screenRefinementSource } from '@/lib/selection/refinementMask';
+import { refinementMask, screenRefinementSource } from '@/lib/selection/refinementMask';
 import type { Selection } from '@/model/Selection';
 import { attachSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { useEditorStore } from '@/state/editorStore';
@@ -123,16 +123,13 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
 
     if (screenCache.screen !== source) {
       try {
-        const draft = refinementMask(
+        // Refine Edge drafts the selection itself: a feathered draft would flash soft before the edge comes back
+        // hard wherever the photo is flat.
+        const shown = kind === 'edge' ? screenCache.screen : refinementMask(
           screenCache.screen,
           workerKind,
           radius * screenCache.screen.width / source.width,
         );
-        const scaleX = draft.width / source.width;
-        const scaleY = draft.height / source.height;
-        const shown = kind === 'edge' && area ? limitEdgeRefinement(screenCache.screen, index => draft.data[index]!, {
-          x: area.x * scaleX, y: area.y * scaleY, w: area.w * scaleX, h: area.h * scaleY,
-        }) : draft;
         publish(token, decision, shown, true);
       } catch {
         // Fall through to the full-resolution worker refinement if the reduced grid fails.
@@ -150,7 +147,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
         const onmessage = ({ data }: MessageEvent<RefinementWorkerResponse>) => {
           if (signal.aborted || data.requestId !== requestId) return;
           if (data.type === 'edge-seed') {
-            void refineEdge(source, radius, data.seed, signal).then((alpha) => {
+            void refineEdge(source, radius, data.seed, signal, data.hard).then((alpha) => {
               if (signal.aborted) return;
               if (!alpha) { publish(token, decision, null); return; }
               worker.postMessage({
