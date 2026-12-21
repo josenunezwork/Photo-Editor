@@ -160,6 +160,40 @@ describe('guide tools', () => {
     expect(props.close).toHaveBeenCalledOnce();
   });
 
+  describe('Locate when the view is already on the guide', () => {
+    const centredOnGuide = () => {
+      const id = store().addGuide('vertical', 200)!;
+      store().clearHistory();
+      if (!store().showGuides) store().toggleGuides();
+      store().setCanvasSize({ width: 800, height: 600, dpr: 1 });
+      store().setViewport({ zoom: 1, panX: 200, panY: 150 });
+      const props = open();
+      fireEvent.click(screen.getByRole('button', { name: guideRowText({ id, ordinal: 1, orientation: 'vertical', position: 200 }) }));
+      return { id, props };
+    };
+
+    it('closes on the guide instead of reporting a failure', () => {
+      const { id, props } = centredOnGuide();
+      const viewport = store().viewport;
+      fireEvent.click(screen.getByRole('button', { name: COPY.locate }));
+      expect(store().viewport).toBe(viewport);
+      expect(screen.queryByText(COPY.locateFailed)).toBeNull();
+      expect(props.close).toHaveBeenCalledWith({ guide: { id, orientation: 'vertical', position: 200 }, zoom: 1, panX: 200, panY: 150, canvasWidth: 800, canvasHeight: 600 });
+      expect(props.visit.retired).toBe(false);
+    });
+
+    it('still fails when the move is refused', () => {
+      const { props } = centredOnGuide();
+      const setViewport = store().setViewport;
+      useEditorStore.setState({ setViewport: () => { throw new Error('fenced'); } });
+      try {
+        fireEvent.click(screen.getByRole('button', { name: COPY.locate }));
+      } finally { useEditorStore.setState({ setViewport }); }
+      expect(screen.getByText(COPY.locateFailed)).toBeTruthy();
+      expect(props.close).not.toHaveBeenCalled();
+    });
+  });
+
   describe('keyboard focus', () => {
     const press = (name: string) => {
       const button = screen.getByRole('button', { name });
