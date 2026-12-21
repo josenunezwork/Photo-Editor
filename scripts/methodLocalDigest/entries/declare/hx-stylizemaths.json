@@ -1,6 +1,0 @@
-{
-  "lane": "hx-stylizemaths",
-  "files": ["src/engine/ops/registry.ts"],
-  "kind": "equivalent",
-  "reason": "Adds the hidden versioned setting smoothShift on Glitch and Scanlines (registry versionedParams; only createNewAdjustmentNode adds it, createAdjustmentNode used by saved Looks does not). Only the GPU shaders read it. The CPU renderer that writes saved-Look output (applyAdjustmentNodeToRaster in layerProgramAdjustments.ts) has no Glitch or Scanlines branch and returns the source unchanged with or without the setting, and hiddenOpSettings.routes.test.ts replays every route with identical pixels."
-}
