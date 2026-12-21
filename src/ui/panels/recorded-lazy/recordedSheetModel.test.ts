@@ -150,7 +150,7 @@ describe('Save as Automation', () => {
   });
 
   it('uses → rather than › in saved-where menu guidance', () => {
-    expect(RECORDED_SHEET_COPY.savedWhere).toContain('⋯ menu → Run Recipe…');
+    expect(RECORDED_SHEET_COPY.savedWhere).toContain('⋯ menu → Run Automation…');
     expect(RECORDED_SHEET_COPY.savedWhere).not.toContain('›');
   });
 

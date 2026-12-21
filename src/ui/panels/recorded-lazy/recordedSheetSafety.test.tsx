@@ -58,7 +58,7 @@ it('sheet safety: disabled Save explains why beside the buttons; Save says where
   fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.deleteStep + ': Frame' }));
   await waitFor(() => expect(screen.queryByTestId('recorded-save-reason')).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.save }));
-  await waitFor(() => expect(document.body.textContent).toMatch(/Run Recipe…/u));
+  await waitFor(() => expect(document.body.textContent).toMatch(/Run Automation…/u));
   expect(document.body.textContent).toMatch(/Automation saved/u);
   // Saved work closes without asking.
   fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.close }));

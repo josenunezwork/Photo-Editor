@@ -148,8 +148,8 @@ export function recordedFontMissingSentenceV1(font: string, isReady: (family: st
 /** After "Automation saved", for a recording that started from a project photo. */
 export const RECORDED_RUN_FROM_SAVE_COPY = Object.freeze({
   action: 'Run on this project',
-  /** The tooltip: it opens Run Recipe with this automation chosen; nothing runs until the person continues. */
-  hint: 'Opens Run Recipe for this project with this automation chosen. Nothing runs until you continue.',
+  /** The tooltip: it opens Run Automation with this automation chosen; nothing runs until the person continues. */
+  hint: 'Opens Run Automation for this project with this automation chosen. Nothing runs until you continue.',
 } as const);
 
 /** Messages for Open File, Save and Save to File. */
