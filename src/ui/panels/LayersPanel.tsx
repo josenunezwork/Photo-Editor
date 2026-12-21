@@ -3441,6 +3441,18 @@ const LayerRow = memo(function LayerRow({
 }: LayerRowProps) {
   const VisibilityIcon = layer.visible ? Eye : EyeOff;
   const lockMeta = layerPanelLockActionMeta(layer);
+  // The row's lock button exists only while the layer is locked, so Unlock removes the focused control. When it held
+  // focus, hand focus to the row's first control so the keyboard stays in the row instead of dropping to the page.
+  const lockFocusRowRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const rowElement = lockFocusRowRef.current;
+    if (layer.locked || !rowElement) return;
+    lockFocusRowRef.current = null;
+    const focused = rowElement.ownerDocument.activeElement;
+    if (rowElement.isConnected && (!focused || focused === rowElement.ownerDocument.body)) {
+      rowElement.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    }
+  }, [layer.locked]);
   const groupHasChildren = (groupChildCount ?? 0) > 0;
   const groupVisuallyExpanded = groupHasChildren && (forceExpanded || !layer.collapsed);
   const FolderIcon = groupVisuallyExpanded ? FolderOpen : Folder;
@@ -3763,10 +3775,13 @@ const LayerRow = memo(function LayerRow({
                   aria-pressed={layer.locked}
                   className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   data-layer-row-lock="true"
+                  // Only a move to another control forgets the row: a blur fired by Unlock removing the button has no relatedTarget.
+                  onBlur={(event) => { if (event.relatedTarget) lockFocusRowRef.current = null; }}
                   onClick={(event) => {
                     event.stopPropagation();
                     handlers.onToggleLock(layer, event.currentTarget);
                   }}
+                  onFocus={(event) => { lockFocusRowRef.current = event.currentTarget.closest<HTMLElement>('[data-layer-id]'); }}
                   tabIndex={focusable ? 0 : -1}
                   type="button"
                 >

@@ -1062,6 +1062,8 @@ describe('LayersPanel selection and direct row actions', () => {
     await user.click(unlock);
     expect(layerById(hero.id).locked).toBe(false);
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Unlock layer');
+    // The Unlock button leaves with the lock; focus stays in the row instead of dropping to the page.
+    await waitFor(() => expect(row('Hero Glow').contains(globalThis.document.activeElement)).toBe(true));
 
     // Unlocked: the row has no lock button at all (the name keeps the width); "Lock" lives in the context menu.
     expect(within(row('Hero Glow')).queryByRole('button', { name: 'Lock layer Hero Glow' })).toBeNull();
