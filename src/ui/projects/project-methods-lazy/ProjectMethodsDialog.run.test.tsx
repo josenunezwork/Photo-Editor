@@ -498,6 +498,10 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   fireEvent.click(within(row).getByRole('button', { name: COPY.applyNew(2) }));
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }))).toBe(true);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) }))).toBe(false);
+  // Three choices still use the vertical list: a segmented control sized every cell to the longest label.
+  const scopeGroup = screen.getByRole('radiogroup', { name: 'Apply to' });
+  expect(scopeGroup.className.split(/\s+/)).toContain('flex-col');
+  expect(within(scopeGroup).getAllByRole('radio')).toHaveLength(3);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
@@ -1427,9 +1431,9 @@ it('defaults the next run to the photos a saved Teach step was for, with the wid
   await user.click(await screen.findByRole('button', { name: COPY.back }));
   await user.click(await screen.findByRole('button', { name: COPY.apply }));
   const radios = screen.getAllByRole<HTMLInputElement>('radio');
-  expect(radios[0]!.textContent).toBe('The 2 photos this change was for');
+  expect(radios[0]!.labels?.[0]?.textContent).toBe('The 2 photos this change was for');
   expect(on(radios[0]!)).toBe(true);
-  expect(radios.map(radio => radio.textContent)).toContain(COPY.runProject(5));
+  expect(radios.map(radio => radio.labels?.[0]?.textContent)).toContain(COPY.runProject(5));
 });
 
 it('shows loading and already-covered status on Saved Looks rows when opened for new photos', async () => {
@@ -1490,8 +1494,8 @@ it('does not auto-pick the new-photos scope when every uncovered arrival is left
   // If the left-alone set later clears on this view, scope stays on project instead of flipping to a stale 'new' choice.
   view.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} leftAlone={{ lookId: method.methodId, ids: new Set() }} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   const radios = screen.getAllByRole<HTMLInputElement>('radio');
-  const projectOption = radios.find(radio => radio.textContent === COPY.runProject(5))!;
-  const newOption = radios.find(radio => radio.textContent === COPY.runNew(1))!;
+  const projectOption = radios.find(radio => radio.labels?.[0]?.textContent === COPY.runProject(5))!;
+  const newOption = radios.find(radio => radio.labels?.[0]?.textContent === COPY.runNew(1))!;
   expect(on(projectOption)).toBe(true);
   expect(on(newOption)).toBe(false);
 });

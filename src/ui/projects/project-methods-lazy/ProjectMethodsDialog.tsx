@@ -34,7 +34,6 @@ import { ChevronLeft, SwatchBook, Trash2, UserCog } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { RadioGroup } from '@/ui/primitives/RadioGroup';
-import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_METHODS_LAUNCH, rememberClosedProjectMethodRun, rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
@@ -2044,12 +2043,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {runScopeOptions.length === 1
             ? <p className="text-[12px] text-primary">{runScopeOptions[0]!.label}</p>
             : runScopeOptions.length > 1 ? <div className="grid gap-1" data-project-method-scope="true">
-              {runScopeOptions.length <= 3
-                ? <div className="grid gap-1"><p className="text-[11px] text-secondary">{COPY.runScopeLabel}</p><ToggleGroup items={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} label={COPY.runScopeLabel}
-                  onValueChange={next => { pendingAutoNewScope.current = false; setRunScope(next as RunScope); }} value={effectiveRunScope} /></div>
-                : <RadioGroup label={COPY.runScopeLabel} name="project-method-scope" value={effectiveRunScope}
-                  onValueChange={next => { pendingAutoNewScope.current = false; setRunScope(next as RunScope); }}
-                  options={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} />}
+              {/* Always the vertical list: a segmented control sizes every cell to the longest label and overflows the column. */}
+              <RadioGroup label={COPY.runScopeLabel} name="project-method-scope" value={effectiveRunScope}
+                onValueChange={next => { pendingAutoNewScope.current = false; setRunScope(next as RunScope); }}
+                options={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} />
             </div> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
