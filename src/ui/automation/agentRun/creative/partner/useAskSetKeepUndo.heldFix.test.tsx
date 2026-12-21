@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { ProjectHeldPhotoRun } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -13,6 +13,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { renderHookStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
 import { loadFixes, recordFix } from '@/ui/projects/projectMethodFixes';
 import { useAskSetController } from './useAskSetController';
 
@@ -104,7 +105,7 @@ function review() {
   const apply = vi.fn(async () => createBlankDocument(20, 20, 'Kept'));
   const visit = vi.fn(async (_source: unknown, callback: () => Promise<unknown>) => callback());
   const actions = { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: visit } as unknown as CanvasActions;
-  return renderHook(() => useAskSetController({ actions }));
+  return renderHookStrict(() => useAskSetController({ actions }));
 }
 
 async function draft(hook: ReturnType<typeof review>, words = 'make all photos warmer') {
