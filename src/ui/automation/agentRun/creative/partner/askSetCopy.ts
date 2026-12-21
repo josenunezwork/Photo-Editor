@@ -65,7 +65,7 @@ export const ASK_SET_REVIEW_THREAD_COPY = {
   savedPhotoUnavailable: 'Saved photo unavailable',
   savedPhotosMeaning: 'Open a saved photo to review its versions. Restore a version there to change it.',
   replyRepeatSet: 'The set already has its own drafts. Use the photo checkboxes to choose which edits to keep.',
-  replySetNotUnderstood: 'Not sure what to change on this set. Try “skip #2”, “make #3 warmer”, or “keep all”.',
+  replySetNotUnderstood: 'Not sure what to change on this set. Try “leave out #2”, “make #3 warmer”, or “keep all”.',
 };
 
 

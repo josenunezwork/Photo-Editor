@@ -110,7 +110,8 @@ it('a queued group photo waiting its turn says Waiting without Include, while a 
   expect(waitingNote.classList.contains('truncate')).toBe(false);
   expect(waitingNote.classList.contains('whitespace-normal')).toBe(true);
   expect(screen.queryByText(COPY.noteWaitingForEngine)).toBeNull();
-  expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(2);
+  expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(1);
+  expect(screen.getAllByText(COPY.noteSkippedManual)).toHaveLength(1);
   expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.includeOne} #3 `) })).toBeNull();
   expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.skipOne} #3 `) })).toBeNull();
   const include = screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #4 `) }) as HTMLButtonElement;
@@ -288,7 +289,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     groupCard={<div data-testid="group-card" />} stoppedWithEngineTileIds={stoppedIds} notSentTileIds={notSentIds}
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
-  expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 1 stopped · 1 not sent · 1 skipped');
+  expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 1 stopped · 1 not sent · 1 left out');
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteSkippedManual);
 
   // While the engine is running again, the header uses the live wording instead of stopped counts.

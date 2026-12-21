@@ -22,7 +22,7 @@ function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly str
     ...(counts.edgeChecks ? [countNoun(counts.edgeChecks, 'edge check')] : []),
     ...(counts.subjectChoices ? [`${counts.subjectChoices} need${counts.subjectChoices === 1 ? 's' : ''} a product choice`] : []),
     ...(counts.scenes ? [countNoun(counts.scenes, 'scene photo')] : []),
-    ...(counts.skipped ? [`${counts.skipped} skipped`] : []),
+    ...(counts.skipped ? [`${counts.skipped} left out`] : []),
     ...(counts.kept ? [`${counts.kept} kept`] : []),
     ...(counts.unchanged ? [`${counts.unchanged} unchanged`] : []),
     ...(counts.unavailable ? [`${counts.unavailable} unavailable`] : []),
@@ -55,7 +55,7 @@ export const ASK_SET_REVIEW_COPY = {
   keepingAll: (done: number, total: number) => `Keeping ${done} of ${total}…`,
   keepOne: 'Keep',
   keepingOne: 'Keeping…',
-  skipOne: 'Skip',
+  skipOne: 'Leave Out',
   includeOne: 'Include',
   undoOne: 'Undo',
   undoingOne: 'Undoing…',
@@ -98,12 +98,12 @@ export const ASK_SET_REVIEW_COPY = {
   chosenProductBadge: 'Chosen Product',
   noteChooseProduct: 'Point to the product to prepare its cutout.',
   noteChooseProductFace: 'This photo may show a person or pet. If it’s a product, point to it to prepare its cutout.',
-  noteScenePhoto: 'No product was isolated. The original is shown. Skip this photo to leave it as-is.',
+  noteScenePhoto: 'No product was isolated. The original is shown. Leave it out to keep it as-is.',
   noteWithSubject: (note: string, subject: string | null) => subject ? `${note} · ${subject}` : note,
   replyNeedsSubject: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} still need a draft before they can be included.`,
   keptBadge: 'Kept',
-  skippedBadge: 'Skipped',
+  skippedBadge: 'Left Out',
   undoneBadge: 'Undone',
   referenceBadge: 'Reference',
   includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name} in Keep All`,
@@ -124,10 +124,10 @@ export const ASK_SET_REVIEW_COPY = {
   noteAdjusted: (summary: string) => summary,
   noteNoToneChange: 'Tone stayed as-is.',
   noteReferenceSource: 'Reference photo — unchanged',
-  noteSkippedPortrait: 'Portrait — skipped for product request',
-  noteSkippedNotPortrait: 'Portrait uncertain — skipped',
-  noteSkippedBlurry: 'Skipped — blurry',
-  noteSkippedManual: 'Skipped',
+  noteSkippedPortrait: 'Portrait — left out for product request',
+  noteSkippedNotPortrait: 'Portrait uncertain — left out',
+  noteSkippedBlurry: 'Left out — blurry',
+  noteSkippedManual: 'Left out — unchanged',
   noteKeptProject: 'Kept as a new version',
   noteKeptTab: 'Kept in its tab',
   noteKeptTabUnconfirmed: 'Kept in open tab. To undo it, use Edit > Undo in that tab.',
@@ -210,7 +210,7 @@ export const ASK_SET_REVIEW_COPY = {
     if (counts.edgeChecks) parts.push(`${countNoun(counts.edgeChecks, 'photo')} needed an edge check.`);
     if (counts.subjectChoices) parts.push(`${countNoun(counts.subjectChoices, 'photo')} needed a product choice.`);
     if (counts.scenes) parts.push(`${countNoun(counts.scenes, 'scene photo')} showed their original images.`);
-    if (counts.skipped) parts.push(`Skipped ${countNoun(counts.skipped, 'photo')}.`);
+    if (counts.skipped) parts.push(`Left out ${countNoun(counts.skipped, 'photo')}.`);
     if (counts.kept) parts.push(`${countNoun(counts.kept, 'photo')} already kept.`);
     if (counts.unchanged) parts.push(`${countNoun(counts.unchanged, 'photo')} stayed unchanged.`);
     if (counts.unavailable) parts.push(`${countNoun(counts.unavailable, 'photo')} couldn’t be prepared.`);
@@ -219,7 +219,7 @@ export const ASK_SET_REVIEW_COPY = {
     return parts.join(' ');
   },
   replyNoAdjustments: 'That request made no changes to the drafts.',
-  replyEngineSetAdjustUnavailable: 'These photos are queued for the image engine. Skip or include photos here, or open one photo to adjust it.',
+  replyEngineSetAdjustUnavailable: 'These photos are queued for the image engine. Leave out or include photos here, or open one photo to adjust it.',
   replyAreaOnOnePhoto: 'Open a photo and mark an area to edit just that part. Your set drafts are still ready.',
   replyKeepUnavailable: 'Choose the ready drafts to keep in this review.',
   replyNewSetPreparing: 'The new set is being prepared. Send that again once it shows.',
@@ -234,14 +234,14 @@ export const ASK_SET_REVIEW_COPY = {
   replyKeptUnchanged: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} stay${ordinals.length === 1 ? 's' : ''} as kept. Undo first to change ${ordinals.length === 1 ? 'it' : 'them'}.`,
   replySkippedTiles: (ordinals: readonly number[]) =>
-    `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
+    `Left out ${ordinals.map(n => `#${n}`).join(', ')}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>
     `Included ${ordinals.map(n => `#${n}`).join(', ')} in Keep All.`,
   replyNothingToUndo: 'There was nothing to undo.',
   replyRequeuedTiles: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} back in the engine queue. Run the image engine to send ${ordinals.length === 1 ? 'it' : 'them'}.`,
   replySkippedForEngine: (ordinals: readonly number[]) =>
-    `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} skipped and waiting for the image engine, so the words weren’t applied. Include ${ordinals.length === 1 ? 'it' : 'them'} to put ${ordinals.length === 1 ? 'it' : 'them'} back in the engine queue.`,
+    `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} left out and waiting for the image engine, so the words weren’t applied. Include ${ordinals.length === 1 ? 'it' : 'them'} to put ${ordinals.length === 1 ? 'it' : 'them'} back in the engine queue.`,
   replyUndoneTiles: (ordinals: readonly number[]) =>
     `Undid ${ordinals.map(n => `#${n}`).join(', ')} only.`,
   replyClarifyOnce: (phrase: string, candidates: readonly number[], total: number) => {
@@ -251,7 +251,7 @@ export const ASK_SET_REVIEW_COPY = {
     return `Which photo do you mean by “${phrase}”? Reply with its number (${shown}).`;
   },
   replyNoneBlurry: (total: number) =>
-    `None of the ${countNoun(total, 'photo')} look blurry on this device. Name a photo number (#1–#${total}) to skip one.`,
+    `None of the ${countNoun(total, 'photo')} look blurry on this device. Name a photo number (#1–#${total}) to leave one out.`,
   replyNoneUncertain: 'Every cutout matte in this set passed edge checks.',
   replyNoPriorFocus: (total: number) =>
     `Name which photo number to undo (#1–#${total}), for example “undo #3”.`,

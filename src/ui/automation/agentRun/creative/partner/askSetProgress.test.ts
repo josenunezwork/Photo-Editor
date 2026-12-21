@@ -58,7 +58,7 @@ it('counts a skipped error photo once, as skipped, and an unskipped one as unava
   expect(skipped.unavailable).toBe(0);
   expect(skipped.skipped).toBe(1);
   const line = askSetProgress(skippedView);
-  expect(line).toContain('1 skipped');
+  expect(line).toContain('1 left out');
   expect(line).not.toContain('unavailable');
   const open = countAskSetOutcomes([ready, error]);
   expect(open.unavailable).toBe(1);

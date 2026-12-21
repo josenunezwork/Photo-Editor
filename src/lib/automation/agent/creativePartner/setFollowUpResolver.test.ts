@@ -118,7 +118,7 @@ describe('setFollowUpResolver', () => {
     expect(blurry).toEqual({
       kind: 'resolved',
       ordinals: [4],
-      action: { type: 'skip', reasonNote: 'Skipped — blurry' },
+      action: { type: 'skip', reasonNote: 'Left out — blurry' },
       focusOrdinals: [4],
       targetedBy: 'subset',
     });

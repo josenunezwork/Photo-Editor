@@ -455,7 +455,7 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       expect(status).toContain('1 edge check');
       expect(status).toContain('1 needs a product choice');
       expect(status).toContain('1 scene photo');
-      expect(status).toContain('1 skipped');
+      expect(status).toContain('1 left out');
       expect(status).toContain('1 kept');
       expect(status).toContain('1 unavailable');
     } finally {

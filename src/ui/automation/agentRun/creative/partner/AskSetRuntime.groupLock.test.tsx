@@ -126,12 +126,13 @@ it('sends nothing before Approve, keeps waiting photos out of Skipped, and ignor
   // The two queued group photos waiting their turn say Waiting and do not offer Include.
   expect(screen.getAllByText(COPY.waitingTurnBadge)).toHaveLength(2);
   expect(screen.getAllByText(COPY.noteWaitingTurn)).toHaveLength(2);
-  // Only the person-skipped photo (#4) shows Skipped (its badge and note).
+  // Only the person-skipped photo (#4) shows the Left Out badge and manual leave-out note (distinct, never duplicated).
   const skippedTile = document.querySelector('[data-ask-set-tile="4"]')!;
   expect(skippedTile.textContent).toContain(COPY.skippedBadge);
+  expect(skippedTile.textContent).toContain(COPY.noteSkippedManual);
   expect(document.querySelector('[data-ask-set-tile="2"]')!.textContent).not.toContain(COPY.skippedBadge);
   expect(document.querySelector('[data-ask-set-tile="3"]')!.textContent).not.toContain(COPY.skippedBadge);
-  expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(2);
+  expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(1);
 
   // Only the photo the person actually skipped offers Include, and clicking it while locked does nothing.
   const before = made.calls.length;
