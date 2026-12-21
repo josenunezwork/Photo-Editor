@@ -182,7 +182,7 @@ import { PROJECT_PHOTO_QUERY_COPY, projectPhotoQueryEmptyMessage, projectPhotoRe
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
-import { projectDeleteConfirmationBody } from './projectDeleteCopy';
+import { PROJECT_DELETE_FACTS, projectDeleteConfirmationBody } from './projectDeleteCopy';
 import {
   DROP_SOURCE_READ_FAILED,
   PROJECT_FOLDER_SCAN_MAX_FILES,
@@ -4605,8 +4605,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ExportDepartureConfirm delivery={batchExport.view?.delivery} onStop={batchExport.stop} running={batchExport.view?.phase === 'running'} />
 
       <ConfirmDialog
-        body={projectDeleteConfirmationBody(project)} confirmLabel="Delete Project" failureMessage={PROJECT_CLEANUP_COPY.deleteFailed}
-        onConfirm={confirmDelete} onOpenChange={setDeleteOpen} open={deleteOpen} title="Delete Project"
+        body={projectDeleteConfirmationBody(project)} confirmLabel={PROJECT_LIFECYCLE_COPY.deleteConfirm} facts={PROJECT_DELETE_FACTS(project.documents.length)}
+        failureMessage={PROJECT_CLEANUP_COPY.deleteFailed} icon={Trash2} onConfirm={confirmDelete} onOpenChange={setDeleteOpen} open={deleteOpen}
+        subtitle={project.name} title={PROJECT_LIFECYCLE_COPY.deleteTitle} tone="danger"
       />
 
       {removeTarget ? (

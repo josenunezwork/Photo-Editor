@@ -10,7 +10,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
-import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
@@ -22,7 +21,7 @@ import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
-import { projectDeleteConfirmationBody } from './projectDeleteCopy';
+import { PROJECT_DELETE_FACTS, projectDeleteConfirmationBody } from './projectDeleteCopy';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
 import { projectCullWaiting, type ProjectWaiting, type ProjectWaitingDestination } from './projectWaitingModel';
@@ -33,12 +32,6 @@ import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaitin
 // keep resolving the swatch map from here; the canonical copy lives in
 // `./projectColor`.
 export { PROJECT_COLOR_HEX };
-
-/** What Delete Project does and does not touch, as the confirmation's rows. */
-const DELETE_FACTS: readonly DialogFact[] = [
-  { label: 'Moves to Recently deleted', value: 'Restorable', tone: 'warn' },
-  { label: 'Original files and Cloud backups', value: 'Untouched', tone: 'success' },
-];
 
 /** Live ingest progress for a card mid-drop. Scanning has no known total. */
 export type CardIngestProgress =
@@ -726,7 +719,7 @@ export function ProjectCard({
       </DropdownMenu.Root>
 
       <ConfirmDialog body={deleting ? projectDeleteConfirmationBody(project) : ''} confirmLabel={PROJECT_LIFECYCLE_COPY.deleteConfirm}
-        facts={DELETE_FACTS} failureMessage={PROJECT_LIFECYCLE_COPY.failure} icon={Trash2} onConfirm={confirmDelete}
+        facts={PROJECT_DELETE_FACTS(documentCount)} failureMessage={PROJECT_LIFECYCLE_COPY.failure} icon={Trash2} onConfirm={confirmDelete}
         onOpenChange={setDeleting} open={deleting} subtitle={project.name} title={PROJECT_LIFECYCLE_COPY.deleteTitle} tone="danger" />
 
       {renaming ? <CardRenameDialog name={project.name} onClose={closeRename} onSave={handleRename}
