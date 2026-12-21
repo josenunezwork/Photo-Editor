@@ -314,7 +314,7 @@ describe('DesktopAccountsDialog focus and Forget question', () => {
     expect(document.activeElement).toBe(keyField());
   });
 
-  it('the first Forget asks and deletes nothing, with focus on Keep', async () => {
+  it('the first Forget asks and deletes nothing, with focus on Don’t forget', async () => {
     const f = fakeHost();
     await mount(f);
     fireEvent.click(button(COPY.forget));
@@ -324,10 +324,12 @@ describe('DesktopAccountsDialog focus and Forget question', () => {
     expect(f.store.forget).not.toHaveBeenCalled();
     expect(f.actions.configureEngine).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(within(question).getByRole('button', { name: COPY.keep }));
+    expect(within(question).queryByRole('button', { name: 'Keep' })).toBeNull();
+    expect(document.activeElement?.textContent).toBe('Don’t forget');
     expect(within(question).getByRole('button', { name: COPY.forget }).className).toContain('bg-danger-action');
   });
 
-  it('Keep leaves the key saved and puts focus back on Forget', async () => {
+  it('Don’t forget leaves the key saved and puts focus back on Forget', async () => {
     const f = fakeHost();
     await mount(f);
     fireEvent.click(button(COPY.forget));
