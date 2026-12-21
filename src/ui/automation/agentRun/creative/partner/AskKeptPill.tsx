@@ -42,7 +42,7 @@ function focusHolds(target: Element): boolean {
 
 /**
  * The answer a judged draft leaves on the photo, in the bar's seat: "✓ Kept · Undo" or "Discarded · Bring back",
- * and "Undone · Keep again" after Undo. It changes no state itself; every button is a callback. It leaves by itself
+ * and "Undone · Redo" after Undo. It changes no state itself; every button is a callback. It leaves by itself
  * when its time is up, and tells the mount through `onLeave`.
  */
 export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBringBack, onLeave, from = null, placement = 'seat' }: AskKeptPillProps) {
