@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "25d6a7af99e41ee9bb45751cd23dfb821f20bd90",
-  "editorRevision": "25d6a7af99e41ee9bb45751cd23dfb821f20bd90",
+  "qualifiedBase": "a18effba96714ad44feaccfd307e579d373b5ca7",
+  "editorRevision": "a18effba96714ad44feaccfd307e579d373b5ca7",
   "files": [
     {
       "path": "index.html",
@@ -3066,8 +3066,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "184dcb5e6e26bdbbdc7f7fdc60593224080e656f577ede788507f2dba76120a1",
-      "bytes": 348641
+      "sha256": "66b3eca380c0ca2b8bb148d3cd448e03c730612e6dfd689578025477ed766728",
+      "bytes": 353301
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3181,8 +3181,8 @@
     },
     {
       "path": "src/engine/gl/draftDownsample.ts",
-      "sha256": "64d47411b52ae8ed8b37da6efdd2d89511a59e7dfafdfa86d83c85ca7a6f39b4",
-      "bytes": 6222
+      "sha256": "e983a1df7795f57e05b85337605d227a547d79e2f7b44eefad8074d7d4a37c36",
+      "bytes": 9893
     },
     {
       "path": "src/engine/gl/drawableDifference.ts",
