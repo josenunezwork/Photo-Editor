@@ -1388,18 +1388,7 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
   const hardness = options.kind === 'pencil' ? 1 : Math.min(1, Math.max(0, options.hardness / 100));
   const pencil = options.kind === 'pencil';
   const backing = strokeCoverageBackings.get(stroke);
-  // A round dab narrower than a pixel's half-diagonal can miss the centre of the pixel
-  // under the pointer and paint nothing, so it is centred on that pixel. Image tips keep
-  // sub-pixel placement (their aspect shrinks one radius).
-  const snapX = !tip && radiusX < Math.SQRT1_2;
-  const snapY = !tip && radiusY < Math.SQRT1_2;
-  const sample = snapX || snapY
-    ? {
-        x: snapX ? Math.floor(pointerSample.x) + 0.5 : pointerSample.x,
-        y: snapY ? Math.floor(pointerSample.y) + 0.5 : pointerSample.y,
-        pressure: pointerSample.pressure,
-      }
-    : pointerSample;
+  const sample = tip ? pointerSample : smallDabCentre(pointerSample, radiusX, radiusY, pencil);
 
   // Under a selection only a deferred stroke with a translation-only clip takes the dab
   // list: the GPU multiplies each dab by the selection texel. Everything else is stamped
@@ -1660,6 +1649,29 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
     extendPendingBounds(stroke, pendingX0, pendingY0);
     extendPendingBounds(stroke, pendingX1, pendingY1);
   }
+}
+
+/** Normalized distance a soft small dab keeps from the centre of the pixel under the pointer. */
+const SMALL_DAB_POINTER_PIXEL_REACH = 0.75;
+
+/**
+ * Where a round dab near the 1 px floor is centred. Without this a dab narrower than a
+ * pixel's half-diagonal can miss the centre of the pixel under the pointer and paint
+ * nothing. The Pencil (hard threshold, GIMP_ALGORITHMS.md §6.4) snaps to that pixel's
+ * centre. Brush and Eraser are pulled toward it just enough that the centre sits within
+ * SMALL_DAB_POINTER_PIXEL_REACH of the dab, so a soft dab still fades with the sub-pixel
+ * position; the pull fades out continuously and is gone from a radius of about 0.94 px.
+ */
+function smallDabCentre(pointer: BrushSample, radiusX: number, radiusY: number, pencil: boolean): BrushSample {
+  const axis = (value: number, radius: number): number => {
+    const pixelCentre = Math.floor(value) + 0.5;
+    if (pencil) return radius < Math.SQRT1_2 ? pixelCentre : value;
+    const keep = Math.min(1, SMALL_DAB_POINTER_PIXEL_REACH * radius / Math.SQRT1_2);
+    return keep >= 1 ? value : pixelCentre + (value - pixelCentre) * keep;
+  };
+  const x = axis(pointer.x, radiusX);
+  const y = axis(pointer.y, radiusY);
+  return x === pointer.x && y === pointer.y ? pointer : { x, y, pressure: pointer.pressure };
 }
 
 function brushValue(normalizedDistance: number, normalizedEdge: number, exponent: number): number {
