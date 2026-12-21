@@ -626,12 +626,6 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             />
           </label> : null}
         </div>
-        {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded-[8px] bg-warn-surface p-2 text-[11px] leading-4 text-primary">
-          <p>{rememberedAllowance
-            ? COPY.rememberedAllowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))
-            : COPY.allowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))}</p>
-          {onMaxImageCostMicrosChange ? <button type="button" data-general-image-raise-allowance="true" className={`${QUIET_CONTROL_CLASS} w-fit`} disabled={sending} onClick={() => onMaxImageCostMicrosChange(effectiveRequiredHoldMicros)}>{COPY.raiseLimitTo(generalImageMoney(effectiveRequiredHoldMicros))}</button> : null}
-        </div> : null}
       </div> : <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} className="py-2 text-[11px] leading-4 text-secondary" />}
       {/* Attached references decide what the image service sees, so they come before marking (which a logo print barely needs). */}
       {references.length > 0 ? <>{referenceSection}{markSection}</> : <>{markSection}{referenceSection}</>}
@@ -695,6 +689,13 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         {PROVIDER_REFUSAL_COPY.declined(worker.imageProviderRefusal)} {PROVIDER_REFUSAL_COPY.next(service?.provider)}
       </p> : null}
       {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
+      {/* Said once, beside the greyed Send buttons, so the reason and its fix are never scrolled out under the footer. */}
+      {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded-[8px] bg-warn-surface p-2 text-[11px] leading-4 text-primary">
+        <p>{rememberedAllowance
+          ? COPY.rememberedAllowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))
+          : COPY.allowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))}</p>
+        {onMaxImageCostMicrosChange ? <button type="button" data-general-image-raise-allowance="true" className={`${QUIET_CONTROL_CLASS} w-fit`} disabled={sending} onClick={() => onMaxImageCostMicrosChange(effectiveRequiredHoldMicros)}>{COPY.raiseLimitTo(generalImageMoney(effectiveRequiredHoldMicros))}</button> : null}
+      </div> : null}
       {/* Marked so the thread's Latest pill never sits between Send with Photo and the words-only choice. */}
       <div data-ask-pill-avoid="true" className="grid gap-1">
         <button type="button" data-general-image-send-primary={flatSend ? 'waiting' : 'ready'} className={flatSend ? FLAT_WAITING_CLASS : `${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => onSend(true)}>

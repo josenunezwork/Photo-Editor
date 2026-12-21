@@ -894,3 +894,23 @@ it('names the image limit and the planner spending limit apart, and says the rai
   expect(shared.textContent).toContain('an empty reply may retry once within your image limit');
   expect(shared.textContent).not.toContain('retry once within your spending limit');
 });
+
+it('says why Send is greyed, and offers the raise, directly above the Send buttons in the footer, once', () => {
+  const onLimit = vi.fn();
+  const { container } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={500_000} allowImageServices maxImageCostMicros={100_000}
+    requiredImageHoldMicros={150_000} hasMarkedArea onMaxImageCostMicrosChange={onLimit}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  const footer = container.querySelector('[data-general-image-send-footer="true"]')!;
+  const fixes = container.querySelectorAll('[data-general-image-allowance-fix="true"]');
+  expect(fixes).toHaveLength(1);
+  expect(footer.contains(fixes[0]!)).toBe(true);
+  expect(fixes[0]!.nextElementSibling?.contains(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }))).toBe(true);
+  expect(within(fixes[0] as HTMLElement).getByText(GENERAL_IMAGE_SEND_CARD_COPY.allowanceTooLow('$0.10', '$0.15'))).toBeTruthy();
+  expect(container.querySelector('[data-general-image-send-body="true"]')?.textContent).not.toContain(GENERAL_IMAGE_SEND_CARD_COPY.allowanceTooLow('$0.10', '$0.15'));
+  expect(screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit }).getAttribute('aria-invalid')).toBe('true');
+  // The raise stays the person's own click, with the same amount.
+  expect(onLimit).not.toHaveBeenCalled();
+  fireEvent.click(within(fixes[0] as HTMLElement).getByRole('button', { name: 'Raise limit to $0.15' }));
+  expect(onLimit).toHaveBeenCalledWith(150_000);
+});
