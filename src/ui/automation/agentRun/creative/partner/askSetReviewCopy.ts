@@ -186,7 +186,7 @@ export const ASK_SET_REVIEW_COPY = {
   engineSharing: 'Nothing leaves this device unless you send it.',
   engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, crop, white background…)',
   engineCost: (totalPhotos: number, totalFormattedCost: string) =>
-    `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: about ${totalFormattedCost} before sending.`,
+    `About ${totalFormattedCost} for ${countNoun(totalPhotos, 'photo')}.`,
   engineEstimateUnavailable: 'A cost estimate is unavailable. Review your spending limit before sending.',
   engineOverBudget: 'The estimated cost for the set is higher than your engine spending limit for one photo. Choose Review and Send…, then raise it under Limits before sending.',
   openEngineButton: 'Review and Send…',

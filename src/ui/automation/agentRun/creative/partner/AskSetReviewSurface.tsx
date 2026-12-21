@@ -1970,6 +1970,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   ? COPY.engineEstimateUnavailable
                   : COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
               </p>
+              {/* Cost and limit sit together before the choice; the send confirmation does not repeat the limit. */}
+              {engineCost && engineCost.spendingLimitMicros !== null
+                ? <p data-ask-set-engine-limit="true" className="text-[11px] text-secondary">{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p> : null}
               {overEngineBudget ? (
                 <p className="text-[11px] font-medium text-primary">{onStartEngine && engineCost?.consentKey ? COPY.engineSetOverBudget : COPY.engineOverBudget}</p>
               ) : null}
@@ -1998,7 +2001,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <p>{COPY.engineRecipient(engineCost.recipients)}</p>
             <p>{engineCost.sharePreviews ? COPY.enginePreviewSharing : COPY.engineNoPreviewSharing}</p>
             {engineCost.imageServiceEnabled ? <p>{COPY.engineImageSharing}</p> : null}
-            <p>{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p>
             <p>{COPY.engineConcurrency}</p>
             <div className="flex gap-2"><button type="button" className={ASK_PRIMARY_CLASS} onClick={() => { setConfirmEngine(false); if (engineCost.consentKey) onStartEngine?.(engineCost.consentKey); }}>{COPY.confirmEngine}</button><button type="button" className={ASK_CONTROL_CLASS} onClick={() => setConfirmEngine(false)}>{COPY.cancelEngine}</button></div>
           </div> : null}

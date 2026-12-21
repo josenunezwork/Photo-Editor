@@ -562,6 +562,24 @@ it('requires a visible confirmation before starting a set engine task', () => {
   expect(start).toHaveBeenCalledExactlyOnceWith('chosen-policy');
 });
 
+it('says the cost and the spending limit together before the send button, and the limit only once', () => {
+  const base = makeView();
+  const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
+    tiles: base.tiles.map(tile => ({ ...tile, status: 'needs-engine', afterUrl: null })) });
+  render(<AskSetReviewSurface {...surfaceProps(view)} onStartEngine={vi.fn()} engineCost={{ connectionState: 'connected',
+    perPhotoCostMicros: 100_000, spendingLimitMicros: 5_000_000, onOpenEngine: vi.fn(), consentKey: 'chosen-policy',
+    recipients: 'Example provider', sharePreviews: true, imageServiceEnabled: true }} />);
+  const strip = document.querySelector<HTMLElement>('[data-ask-set-engine-cost="true"]')!;
+  const cost = within(strip).getByText(`About ${generalImageMoney(100_000 * view.tiles.length)} for ${view.tiles.length} photos.`);
+  const limit = within(strip).getByText(ASK_SET_REVIEW_COPY.engineLimit(generalImageMoney(5_000_000)));
+  expect(limit.textContent).toBe('Spending limit: $5.00.');
+  expect(cost.nextElementSibling).toBe(limit);
+  expect(limit.className).toBe('text-[11px] text-secondary');
+  expect(limit.compareDocumentPosition(within(strip).getByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(within(strip).getByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine }));
+  expect(screen.getAllByText('Spending limit: $5.00.')).toHaveLength(1);
+});
+
 it('sends an answer only from its photo’s question', () => {
   const base = makeView();
   const question = { text: 'Which color?', intentRevision: 7 };
