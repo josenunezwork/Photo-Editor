@@ -27,9 +27,8 @@ export const ASK_PROJECT_COPY = {
   /** The More Options row that clears the project conversation (it no longer sits at the top of the thread). */
   startFreshRow: 'Start Fresh',
   startFreshRowNote: 'Clears this project’s conversation on this device. Your photos stay as they are.',
-  /** Still shown for a photo's own conversation; the project thread shows only `askProjectSaveLine`. */
-  local: 'Conversation saved on this device',
-  notSaved: 'Not saved — this photo isn’t in a project',
+  /** Beside a Keep when the photo's own conversation is not stored; a stored one says nothing after Keep. */
+  notSaved: 'This conversation is not saved on this device.',
   storageFailed: 'This conversation could not be saved on this device.',
   photoUnavailable: 'Photo no longer in this project',
   affected: (count: number) => `${countNoun(count, 'photo')} in this request`,

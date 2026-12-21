@@ -27,7 +27,7 @@ const SECONDARY_SAVE_CLASS = `${ASK_QUIET_ACTION_CLASS} w-fit`;
 
 /**
  * Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. `otherwise` is
- * the thread's own note ("Conversation saved on this device"), drawn only while there is no save line: the note under
+ * the thread's own note ("This conversation is not saved on this device."), drawn only while there is no save line: the note under
  * a turn is one quiet line, never the save line plus a second note.
  */
 export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{ actions: CanvasActions | null; active: boolean; otherwise?: ReactNode }>) {

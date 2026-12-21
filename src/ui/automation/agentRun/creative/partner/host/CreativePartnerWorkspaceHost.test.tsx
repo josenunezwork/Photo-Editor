@@ -3076,7 +3076,7 @@ it('routes a project export without source admission, keeps its transcript on re
   let mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
   const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   expect(screen.getByText(ASK_PROJECT_COPY.following)).toBeTruthy();
-  expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
+  expect(screen.queryByText('Conversation saved on this device')).toBeNull();
   expect(within(openOptionsMenu()).queryByRole('button', { name: ASK_PROJECT_COPY.startFreshRow })).toBeNull();
   fireEvent.change(box, { target: { value: 'export everything for my shop' } });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
@@ -3247,7 +3247,7 @@ it('says nothing about saving in the thread: a non-project photo is called unsav
   expect(await screen.findByText('make it warmer')).toBeTruthy();
   // A draft is not kept yet, so nothing about saving sits in the conversation.
   expect(screen.queryByText(ASK_PROJECT_COPY.notSaved)).toBeNull();
-  expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
+  expect(screen.queryByText('Conversation saved on this device')).toBeNull();
 });
 
 it('shows a failed save honestly while keeping the current photo conversation usable', async () => {
@@ -3262,7 +3262,7 @@ it('shows a failed save honestly while keeping the current photo conversation us
   vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('Quota', 'QuotaExceededError'); });
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
   expect(await screen.findByText(ASK_PROJECT_COPY.storageFailed)).toBeTruthy();
-  expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
+  expect(screen.queryByText('Conversation saved on this device')).toBeNull();
   const box = await screen.findByRole('textbox');
   fireEvent.change(box, { target: { value: 'make it warmer' } });
   fireEvent.keyDown(box, { key: 'Enter' });

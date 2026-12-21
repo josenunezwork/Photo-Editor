@@ -140,6 +140,16 @@ describe('the project save line', () => {
     expect(elementTypes(effects.props!.slots?.conversationNote)).toContain(AskProjectSave);
   });
 
+  it('after a Keep on an unstored photo outside any project, says plainly the conversation is not saved, never "saved on this device"', async () => {
+    const { checked } = await draftedTurn();
+    await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
+    await waitFor(() => expect(effects.props?.slots?.conversationNote).toBeTruthy());
+    const note = render(<EditorCommandRegistryProvider><TooltipProvider>{effects.props!.slots!.conversationNote}</TooltipProvider></EditorCommandRegistryProvider>);
+    expect(note.container.textContent).not.toContain('Conversation saved on this device');
+    // One sentence about the conversation: no dash, no mention of projects.
+    expect(note.container.querySelector('[data-ask-conversation-note]')?.textContent).toBe('This conversation is not saved on this device.');
+  });
+
   it('leaves Export filled on a photo outside any project', async () => {
     stubSession(draftedView());
     await mount();

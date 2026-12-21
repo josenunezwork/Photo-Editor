@@ -296,7 +296,7 @@ it('omits Save & Next Photo on the last photo and does not open the next photo w
 it('is a quiet sentence and a step row under the Keep: Save & Next Photo filled, then Save quiet, standing in for the thread\'s note', () => {
   const second = { ...project.documents[0]!, id: 'photo-2', title: 'Photo 2' };
   useLibraryStore.setState({ projects: [{ ...project, documents: [project.documents[0]!, second] }] });
-  const note = <p data-testid="device-note">Conversation saved on this device</p>;
+  const note = <p data-testid="device-note">This conversation is not saved on this device.</p>;
   const { container } = render(<AskProjectSave actions={actions} active otherwise={note} />);
   const line = container.querySelector('[data-ask-project-save-line]')!;
   const sentence = screen.getByText(COPY.keptDirty(project.name));
