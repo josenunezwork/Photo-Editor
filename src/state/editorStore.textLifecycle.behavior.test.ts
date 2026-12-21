@@ -198,7 +198,8 @@ describe('text layer create, transform, style, and rasterise defects', () => {
 
     useEditorStore.getState().addTextLayer({ content: 'Hi', fontSize: 24, position: { x: 40, y: 40 } });
     const created = useEditorStore.getState().document!.layers.find((entry) => entry.text)!;
-    // Enabling a drop shadow makes pointTextPlacementEligibleV1 return false, hitting the fallback path.
+    // Layer Styles keep point text growable, so with a drop shadow pointTextPlacementEligibleV1
+    // stays true and centering takes the point-text placement path on a tight source.
     useEditorStore.getState().addLayerStyle('drop-shadow');
     const styled = useEditorStore.getState().document!.layers.find((entry) => entry.id === created.id)!;
     expect(styled.styles).toHaveLength(1);
