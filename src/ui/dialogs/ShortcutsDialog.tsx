@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Keyboard, Search } from 'lucide-react';
 
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { countNoun } from '@/lib/shell/copyFormat';
 import {
   countShortcutRows,
@@ -21,6 +22,7 @@ import { Dialog, SearchInput, ToggleGroup, type ToggleGroupItem } from '@/ui/pri
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
 
+import { displayShortcutSections, isDesktopAccountsHost } from './accounts/settingsEntry';
 import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 
 const BROWSE_CONTEXT_ITEMS: readonly ToggleGroupItem[] = [
@@ -78,7 +80,7 @@ function splitSectionsIntoColumns(
   return [sections.slice(0, bestSplit), sections.slice(bestSplit)];
 }
 
-const sheetSections = (context: ShortcutContext) => shortcutSectionsForContext(context).map((section) => (
+const sheetSections = (context: ShortcutContext) => displayShortcutSections(shortcutSectionsForContext(context), isDesktopAccountsHost(getPlatformHost())).map((section) => (
   section.title === 'Canvas and Pointer'
     ? {
       ...section,

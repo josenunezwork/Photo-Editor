@@ -21,6 +21,8 @@ and Linux, **Cmd** reads as **Ctrl** throughout.
 Choose **Edit ▸ Preferences…** (**Cmd/Ctrl+,**) from Start or the editor. You can also open **Search Commands**
 (**Cmd/Ctrl+K**) and search for **Preferences** under **Edit**. Search also recognizes *settings*,
 *options*, *configuration*, and *config*.
+In the desktop app **Cmd+,** opens **Accounts** instead, so the menu row shows no key there and
+Keyboard Shortcuts lists the key as **Accounts**.
 
 The dialog is titled **Preferences**. Close it with **Done** in the footer, the **✕** in the header
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
