@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b106ae73cac9bd711a654b45b29c2e3fd1eff684",
-  "editorRevision": "b106ae73cac9bd711a654b45b29c2e3fd1eff684",
+  "qualifiedBase": "0d0446e49966cc836e02b29e20820a41be429c82",
+  "editorRevision": "0d0446e49966cc836e02b29e20820a41be429c82",
   "files": [
     {
       "path": "index.html",
@@ -3151,8 +3151,8 @@
     },
     {
       "path": "src/engine/documentResourcePage.ts",
-      "sha256": "0db362cd7fc592d3afae63e7911ef2b60a266c3840f792a38150d46d573e9e85",
-      "bytes": 10090
+      "sha256": "547edaac85e02a7cf8df1bb529482e7200fe6a48624c7cde74c96ded79c4a162",
+      "bytes": 15640
     },
     {
       "path": "src/engine/gl/context.ts",
@@ -16111,13 +16111,13 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileSpillStorage.ts",
-      "sha256": "a9e53bf333a84d0e1d35c8247a184ee2b09bd223767a56ebf5530b32805b6964",
-      "bytes": 10338
+      "sha256": "bc3b26a40def58c78c0001defd2337ca1d9b58307850f52e2027524ee09c890b",
+      "bytes": 13980
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileSpillStore.ts",
-      "sha256": "bd669616c47690d94fda29321368641037125abc996c15414d5187513988d5d1",
-      "bytes": 1821
+      "sha256": "b4a37aadcfb63986dc51a3c64b5e37b1dbf2c42c2622a3d37011babe781e507f",
+      "bytes": 5356
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileUniform.ts",
