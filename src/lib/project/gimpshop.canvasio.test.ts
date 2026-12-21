@@ -30,10 +30,9 @@ function solidPixels(width: number, height: number, rgba: readonly [number, numb
 }
 
 describe('.gimpshop and .gimpshoproj round-trip edge cases', () => {
-  it.fails('.gimpshoproj archive written for handle filenames with leading-space dots or NUL can be reopened by openProjectArchive', async () => {
-    // Defect: src/lib/project/projectArchive.ts:643-646 strips leading dots before trimming and does
-    // not strip NUL, so `"  .."` becomes `".."` and `"photo\0.png"` retains `\0`. Writing succeeds,
-    // then openProjectArchive -> safeArchiveEntryPath (projectArchive.ts:755-765) refuses the file.
+  it('.gimpshoproj archive written for handle filenames with leading-space dots or NUL can be reopened by openProjectArchive', async () => {
+    // sanitizePathSegment used to strip leading dots before trimming and kept NUL, so `"  .."` became `".."`
+    // and `"photo\0.png"` kept `\0`: writing succeeded, then safeArchiveEntryPath refused the archive on open.
     for (const oddFileName of ['  ..', ' . ', 'photo\u0000.png']) {
       const built = await buildPreparedProjectArchive(
         { name: 'Portable Test', createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_000 },

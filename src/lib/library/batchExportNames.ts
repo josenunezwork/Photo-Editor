@@ -41,8 +41,10 @@ function trimUtf8Bytes(value: string, maxBytes: number): string {
 /**
  * `${stem}${tag}${extension}`, with the file name (after any `Folder/` prefix a ZIP entry carries) trimmed to the
  * 255-byte filesystem limit. A name whose last segment already fits comes back unchanged.
+ * Every planner that joins a stem, a tag and an extension goes through here; a planner that joins them itself
+ * plans names a folder then refuses.
  */
-function fitExportFileName(stem: string, tag: string, extension: string): string {
+export function fitExportFileName(stem: string, tag: string, extension: string): string {
   const full = `${stem}${tag}${extension}`;
   if (utf8ByteLength(full.slice(full.lastIndexOf('/') + 1)) <= MAX_EXPORT_NAME_BYTES) return full;
   if (tag.includes('/') || extension.includes('/')) return full;

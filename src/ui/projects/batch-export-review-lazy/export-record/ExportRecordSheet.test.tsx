@@ -19,7 +19,7 @@ function madeFiles(count: number): ExportRecordSheetProps['files'] {
 function show(props: Partial<ExportRecordSheetProps> = {}) {
   const onClose = vi.fn();
   const files = props.files ?? madeFiles(164);
-  const view = render(<ExportRecordSheet open at={AT} destination="zip" outcome="completed" asked={files.length} unhashed={0}
+  const view = render(<ExportRecordSheet open at={AT} destination="zip" outcome="completed" asked={files.length} writtenPhotos={files.length} unhashed={0}
     files={files} notInIt={[]} onClose={onClose} {...props} />, { wrapper: TooltipPrimitive.Provider });
   return { onClose, view };
 }
@@ -103,19 +103,20 @@ describe('ExportRecordSheet', () => {
   });
 
   it('says where a stopped export stopped', () => {
-    show({ outcome: 'stopped', asked: 164, files: madeFiles(80) });
+    show({ outcome: 'stopped', asked: 164, writtenPhotos: 80, files: madeFiles(80) });
     expect(screen.getByText('80 files · ZIP')).toBeTruthy();
-    expect(screen.getByText('Stopped after 80 of 164 files.')).toBeTruthy();
+    expect(screen.getByText('Stopped after 80 of 164 photos.')).toBeTruthy();
     expect(document.body.textContent).not.toContain('could not confirm');
   });
 
-  // Product defect: ExportRecordSheet.tsx:74,89 computes written = files.length + unhashed across all presets
-  // while CatalogueBand.tsx:116-117 passes counts.asked (photo count, not file count), producing "Stopped after 4 of 3 files.".
-  it.fails('does not claim more files were written than asked on a stopped multi-preset export', () => {
+  // The record counts photos; a photo is several files when the export had several sizes. The stopped line used to
+  // set the file count against the photo count ("Stopped after 4 of 3 files."); it now compares photos with photos.
+  it('does not claim more files were written than asked on a stopped multi-preset export', () => {
     show({
       destination: 'folder',
       outcome: 'stopped',
       asked: 3,
+      writtenPhotos: 1,
       files: [
         { fileName: 'Large/p0.png', photoName: 'Photo 0' },
         { fileName: 'Large/p1.png', photoName: 'Photo 1' },
@@ -123,7 +124,9 @@ describe('ExportRecordSheet', () => {
         { fileName: 'Thumb/p0.png', photoName: 'Photo 0' },
       ],
     });
-    expect(document.body.textContent).not.toContain('Stopped after 4 of 3 files.');
+    expect(screen.getByText('4 files · Folder')).toBeTruthy();
+    expect(screen.getByText('Stopped after 1 of 3 photos.')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Stopped after 4 of 3');
   });
 
   it('says so when the app could not confirm the export', () => {
@@ -176,7 +179,7 @@ describe('ExportRecordSheet', () => {
       const [open, setOpen] = useState(false);
       return <>
         <button onClick={() => setOpen(true)} type="button">Show Files</button>
-        {open ? <ExportRecordSheet open at={AT} destination="zip" outcome="completed" asked={2} unhashed={0}
+        {open ? <ExportRecordSheet open at={AT} destination="zip" outcome="completed" asked={2} writtenPhotos={2} unhashed={0}
           files={madeFiles(2)} notInIt={['Plate 1']} onClose={() => setOpen(false)} /> : null}
       </>;
     }
@@ -199,7 +202,7 @@ describe('ExportRecordSheet', () => {
 
   it('loads through React.lazy by its default export', async () => {
     const Lazy = lazy(() => import('./ExportRecordSheet'));
-    render(<Suspense fallback={null}><Lazy open at={AT} destination="folder" outcome="completed" asked={1} unhashed={0}
+    render(<Suspense fallback={null}><Lazy open at={AT} destination="folder" outcome="completed" asked={1} writtenPhotos={1} unhashed={0}
       files={madeFiles(1)} notInIt={[]} onClose={vi.fn()} /></Suspense>, { wrapper: TooltipPrimitive.Provider });
     expect(await screen.findByText('1 file · Folder')).toBeTruthy();
   });

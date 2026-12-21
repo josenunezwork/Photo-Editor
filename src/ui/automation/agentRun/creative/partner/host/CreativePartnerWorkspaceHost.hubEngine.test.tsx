@@ -162,8 +162,9 @@ async function send(text: string) {
   renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: text } });
-  // Its label says where Send goes, and that follows whether an earlier test left the engine connected.
-  fireEvent.click(screen.getByRole('button', { name: name => name === ASK_COPY.submit || name === ASK_COPY.submitEngine }));
+  // Its label says where Send goes: these words start a set review beside the page, which is neither this device's
+  // edit nor the engine, so it is the neutral name; the older names stay accepted for a route a later change may name.
+  fireEvent.click(screen.getByRole('button', { name: name => name === ASK_COPY.submitUndecided || name === ASK_COPY.submit || name === ASK_COPY.submitEngine }));
 }
 
 async function askForTheEngine() {

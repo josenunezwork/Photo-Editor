@@ -760,7 +760,8 @@ describe('Ask production workspace host', () => {
       composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       vi.mocked(session.pausePreparation).mockClear();
       fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      // The press goes to the engine, which this fixture has found but not connected: the neutral name, not this device's.
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitUndecided }));
       const task = await screen.findByTestId('engine-task');
       expect(task.dataset.express).toBe('true');
       expect(task.textContent).toBe('Put it on a beach');
@@ -782,7 +783,8 @@ describe('Ask production workspace host', () => {
       render(<CreativePartnerWorkspaceHost active presentation="column" />);
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       fireEvent.change(composer, { target: { value: request } });
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      // With an offer the press goes to the engine, which this fixture has found but not connected: the neutral name, not this device's.
+      fireEvent.click(screen.getByRole('button', { name: offered ? ASK_COPY.submitUndecided : ASK_COPY.submit }));
       if (offered) {
         const task = await screen.findByTestId('engine-task');
         expect(task.textContent).toBe(request);
@@ -3392,7 +3394,8 @@ it('opens engine review from an inline set before sending even when engine optio
     render(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'replace the background with a beach' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitEngine }));
+    // The press starts the set review on this device; the engine is offered inside it, so the button does not name the engine.
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     const review = await screen.findByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton });
     const draft = screen.getByTestId('set-draft');
     const intent = JSON.parse(draft.textContent!) as NonNullable<AskSetRequest['intent']>;
@@ -3553,7 +3556,8 @@ it.each([false, true])('typed undo removes a non-upscale Engine Keep (later manu
     await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    // A remembered setup sends these words to the engine; this fixture's engine is found but not connected, so the name is neutral.
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitUndecided }));
     fireEvent.click(await screen.findByRole('button', { name: 'Keep engine test result' }));
     expect(useEditorStore.getState().document!.layers).toHaveLength(2);
     // One Kept row with one Undo: the engine's own receipt, not a second copy from Ask.

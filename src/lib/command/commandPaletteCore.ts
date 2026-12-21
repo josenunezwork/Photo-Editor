@@ -128,7 +128,7 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
   const normalizedQuery = query.trim().replace(/\s+/g, ' ').toLowerCase();
   if (normalizedQuery.length === 0) return { score: 0, ranges: [] };
 
-  const lower = text.toLowerCase();
+  const lower = lowerCaseSameLength(text);
   const lengthBonus = Math.max(0, 12 - lower.length) * 0.1;
   let best: FuzzyMatch | null = null;
 
@@ -138,6 +138,21 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
   }
 
   return best ? { score: best.score + lengthBonus, ranges: best.ranges } : null;
+}
+
+/**
+ * `text` in lower case with every character at the index it has in `text`, because the ranges a match returns are
+ * drawn over the original. A character whose lower case is longer (Turkish İ becomes two units) stays as it is.
+ */
+function lowerCaseSameLength(text: string): string {
+  const lower = text.toLowerCase();
+  if (lower.length === text.length) return lower;
+  let out = '';
+  for (const char of text) {
+    const lowered = char.toLowerCase();
+    out += lowered.length === char.length ? lowered : char;
+  }
+  return out;
 }
 
 function isWordBoundary(lower: string, index: number): boolean {
