@@ -562,7 +562,7 @@ it('requires a visible confirmation before starting a set engine task', () => {
   expect(start).toHaveBeenCalledExactlyOnceWith('chosen-policy');
 });
 
-it('says the cost and the spending limit together before the send button, and the limit only once', () => {
+it('says the cost and the spending limit together before the send button, and again where the person agrees to send', () => {
   const base = makeView();
   const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
     tiles: base.tiles.map(tile => ({ ...tile, status: 'needs-engine', afterUrl: null })) });
@@ -577,7 +577,10 @@ it('says the cost and the spending limit together before the send button, and th
   expect(limit.className).toBe('text-[11px] text-secondary');
   expect(limit.compareDocumentPosition(within(strip).getByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(within(strip).getByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine }));
-  expect(screen.getAllByText('Spending limit: $5.00.')).toHaveLength(1);
+  const consent = screen.getByRole('group', { name: ASK_SET_REVIEW_COPY.runEngine });
+  expect(within(consent).getByText('Spending limit: $5.00.')).toBeTruthy();
+  expect(within(consent).getByRole('button', { name: ASK_SET_REVIEW_COPY.confirmEngine })).toBeTruthy();
+  expect(screen.getAllByText('Spending limit: $5.00.')).toHaveLength(2);
 });
 
 it('sends an answer only from its photo’s question', () => {
