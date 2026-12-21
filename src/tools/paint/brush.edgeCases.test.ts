@@ -10,6 +10,7 @@ import {
   strokeHasCoverage,
   type BrushOptions,
 } from './brush';
+import type { BrushTip } from './brushTip';
 import { mirrorSourceSamples } from './symmetry';
 
 function brushOptions(overrides: Partial<BrushOptions> = {}): BrushOptions {
@@ -73,6 +74,112 @@ describe('brush, pencil and eraser edge cases at document boundaries', () => {
       expect(strokeHasCoverage(stroke), kind).toBe(true);
       expect(strokeDirtyRect(stroke), kind).toEqual({ x: 0, y: 0, w: 1, h: 1 });
       expect(strokeCoverageAt(stroke, 0, 0), kind).toBe(1);
+    }
+  });
+
+  it('paints the pixel under a 1 px click wherever inside that pixel it lands', () => {
+    const corners = [[10.05, 10.05], [10.95, 10.05], [10.05, 10.95], [10.95, 10.95]] as const;
+    for (const kind of ['pencil', 'brush', 'eraser'] as const) {
+      for (const deferCpuRaster of [false, true]) {
+        for (const [x, y] of corners) {
+          const label = `${kind} defer=${deferCpuRaster} (${x}, ${y})`;
+          const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x, y, pressure: 1 }, brushOptions({ size: 1, kind, deferCpuRaster }), null);
+          expect(strokeHasCoverage(stroke), label).toBe(true);
+          expect(strokeCoverageAt(stroke, 10, 10), label).toBe(1);
+          expect(strokeDirtyRect(stroke), label).toEqual({ x: 10, y: 10, w: 1, h: 1 });
+        }
+      }
+    }
+  });
+
+  it('leaves no gaps when a 1 px pencil is dragged along a diagonal at 100% spacing', () => {
+    // The last pixel is left to the dab walk's spacing (no dab lands exactly on the end point).
+    const missing: string[] = [];
+    for (const deferCpuRaster of [false, true]) {
+      for (const offset of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+        const options = brushOptions({ size: 1, kind: 'pencil', spacing: 100, deferCpuRaster });
+        const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 2 + offset, y: 2 + offset, pressure: 1 }, options, null);
+        extendBrushStroke(stroke, { x: 20 + offset, y: 20 + offset, pressure: 1 }, options, null);
+        for (let i = 2; i < 20; i += 1) if (strokeCoverageAt(stroke, i, i) !== 1) missing.push(`defer=${deferCpuRaster} +${offset}: ${i}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('keeps sub-pixel placement for a thin image tip at ordinary sizes', () => {
+    const tip: BrushTip = { id: 'bar', name: 'Bar', width: 40, height: 4, mask: new Float32Array(160).fill(1) };
+    for (const size of [10, 16]) {
+      for (const tipAngle of [0, 30, 90]) {
+        const options = brushOptions({ size, tip, tipAngle, hardness: 50 });
+        const a = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 16.3, y: 16.2, pressure: 1 }, options, null);
+        const b = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 16.5, y: 16.5, pressure: 1 }, options, null);
+        let differing = 0;
+        for (let y = 0; y < 32; y += 1) for (let x = 0; x < 32; x += 1) {
+          if (strokeCoverageAt(a, x, y) !== strokeCoverageAt(b, x, y)) differing += 1;
+        }
+        expect(differing, `size ${size} angle ${tipAngle}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('does not shift a vertical thin image tip along its long axis', () => {
+    const tip: BrushTip = { id: 'thin-bar', name: 'Thin Bar', width: 40, height: 4, mask: new Float32Array(160).fill(1) };
+    const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 16.4, y: 16.05, pressure: 1 }, brushOptions({ size: 10, hardness: 50, tip, tipAngle: 90 }), null);
+    expect(strokeCoverageAt(stroke, 16, 21)).toBe(0);
+    expect(strokeCoverageAt(stroke, 16, 20)).toBe(1);
+  });
+
+  it('paints the pixel under a corner click at every size below the 1.5 px regime, pressure tapers included', () => {
+    const misses: string[] = [];
+    for (const kind of ['pencil', 'brush', 'eraser'] as const) {
+      for (const [size, pressure] of [[1, 1], [1.1, 1], [1.2, 1], [1.3, 1], [1.4, 1], [2, 0.6], [2, 0.65]] as const) {
+        for (const [x, y] of [[10.05, 10.05], [10.95, 10.95], [10.05, 10.95]] as const) {
+          const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x, y, pressure }, brushOptions({ size, kind }), null);
+          // Pressure also scales flow, so a tapered dab lands at its pressure, not 1.
+          if (Math.abs(strokeCoverageAt(stroke, 10, 10) - pressure) > 1e-6) misses.push(`${kind} ${size}@${pressure} (${x}, ${y})`);
+        }
+      }
+    }
+    expect(misses).toEqual([]);
+  });
+
+  it('keeps a soft 1 px Brush and Eraser anti-aliased by sub-pixel position while never painting nothing', () => {
+    for (const kind of ['brush', 'eraser'] as const) {
+      const at = (x: number, y: number, size: number, hardness = 50) => strokeCoverageAt(
+        beginBrushStroke(32, 32, { x: 0, y: 0 }, { x, y, pressure: 1 }, brushOptions({ size, kind, hardness }), null), 10, 10);
+      expect(at(10.5, 10.5, 1), kind).toBe(1);
+      const offCentre = at(10.3, 10.4, 1);
+      expect(offCentre, kind).toBeGreaterThan(0);
+      expect(offCentre, kind).toBeLessThan(1);
+      expect(at(10.05, 10.05, 1), kind).toBeGreaterThan(0.05);
+      expect(at(10.05, 10.05, 1, 0), kind).toBeGreaterThan(0.01);
+      // Hard 1 px stays one solid pixel wherever the click lands.
+      expect(at(10.05, 10.95, 1, 100), kind).toBe(1);
+      // A taper through the small sizes never jumps: coverage of the pointer's pixel only rises with size.
+      let previous = 0;
+      for (let size = 0.8; size <= 2.5; size += 0.05) {
+        const value = at(10.05, 10.05, size);
+        expect(value, `${kind} ${size.toFixed(2)}`).toBeGreaterThanOrEqual(previous - 1e-6);
+        previous = value;
+      }
+    }
+  });
+
+  it('keeps the 1 px Pencil snapped to a solid pixel', () => {
+    const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 10.3, y: 10.4, pressure: 1 }, brushOptions({ size: 1, kind: 'pencil' }), null);
+    expect(strokeCoverageAt(stroke, 10, 10)).toBe(1);
+  });
+
+  it('lands a mirrored 1 px dab on the mirrored pixel when the pointer sits on a pixel boundary', () => {
+    const layer = { offset: { x: 0, y: 0 }, rotation: 0, size: { w: 32, h: 32 }, sourceSize: { w: 32, h: 32 } };
+    for (const kind of ['pencil', 'brush'] as const) {
+      const options = brushOptions({ size: 1, kind });
+      const sample = { x: 10, y: 6, pressure: 1 };
+      const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, sample, options, null);
+      for (const mirror of mirrorSourceSamples(layer, 32, 32, sample, 'both')) forkBrushStroke(stroke, mirror, options, null);
+      const painted: string[] = [];
+      for (let y = 0; y < 32; y += 1) for (let x = 0; x < 32; x += 1) if (strokeCoverageAt(stroke, x, y) > 0) painted.push(`${x},${y}`);
+      expect(painted, kind).toEqual(['10,6', '21,6', '10,25', '21,25']);
     }
   });
 

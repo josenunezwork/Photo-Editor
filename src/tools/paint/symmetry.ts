@@ -150,8 +150,23 @@ export function mirrorSourceSamples(
   const docPoint = sourceToDocumentPoint(layer, { x: sample.x, y: sample.y });
   const axis: SymmetryAxis = { cx: documentWidth / 2, cy: documentHeight / 2 };
 
-  return mirrorPoints(docPoint, mode, axis, radial).map((mirror) => {
+  // Which axes each image reflects, for the 1 px pixel pick (see BrushSample.mirroredX).
+  // Only an unrotated, unwarped layer maps a document reflection onto a source one.
+  const affine = layer.rotation === 0 && !layer.quad;
+  const reflected: ReadonlyArray<readonly [boolean, boolean]> = !affine ? []
+    : mode === 'vertical' ? [[true, false]]
+    : mode === 'horizontal' ? [[false, true]]
+    : mode === 'both' ? [[true, false], [false, true], [true, true]]
+    : [];
+  return mirrorPoints(docPoint, mode, axis, radial).map((mirror, index) => {
     const source = documentToSourcePoint(layer, mirror);
-    return { x: source.x, y: source.y, pressure: sample.pressure };
+    const [mirroredX, mirroredY] = reflected[index] ?? [false, false];
+    return {
+      x: source.x,
+      y: source.y,
+      pressure: sample.pressure,
+      ...(mirroredX ? { mirroredX: true } : {}),
+      ...(mirroredY ? { mirroredY: true } : {}),
+    };
   });
 }
