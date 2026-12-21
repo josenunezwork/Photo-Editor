@@ -687,11 +687,15 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     const follow = historyTimelineFollowRef.current;
     const viewport = timeline?.closest<HTMLElement>('[data-pro-dock-scroll]');
     if (!active || filtering || !timeline || !stats || !viewport || !follow?.following || !follow.currentKey) return;
-    if ([...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')].at(-1)?.dataset.historyKey !== follow.currentKey) return;
+    const newestRow = [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')].at(-1);
+    if (!newestRow || newestRow.dataset.historyKey !== follow.currentKey) return;
     const activeElement = globalThis.document.activeElement;
     if (activeElement && (timeline.contains(activeElement) || (activeElement instanceof HTMLElement && (activeElement.isContentEditable || activeElement.matches('input, textarea'))))) return;
     const margin = parseFloat(getComputedStyle(stats).scrollMarginBottom) || 0;
     viewport.scrollTop += stats.getBoundingClientRect().bottom + margin - viewport.getBoundingClientRect().bottom;
+    // A History shorter than one row and its counters line keeps the step itself whole instead.
+    const rowOverTop = newestRow.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    if (rowOverTop < 0) viewport.scrollTop += rowOverTop;
     historyScrollPositionsRef.current = new Map(historyTimelineScrollports(timeline).map(scrollport => [scrollport, scrollport.scrollTop]));
   }, [active, dockHeight, filtering]);
   useLayoutEffect(() => {
