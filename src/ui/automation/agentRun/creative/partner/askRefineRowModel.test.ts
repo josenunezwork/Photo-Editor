@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASK_REFINE_MAX_CHIPS, askRefineRow } from './askRefineRowModel';
+import { ASK_REFINE_MAX_CHIPS, askRefineRow, askRefineRowSplit } from './askRefineRowModel';
 import { ASK_REFINE_ROW_COPY as COPY } from './askRefineRowCopy';
 
 describe('askRefineRow', () => {
@@ -145,5 +145,35 @@ describe('askRefineRow', () => {
   it('leaves Only here out when the caller cannot re-scope the result', () => {
     const chips = askRefineRow({ kind: 'engine', scopable: false, hasMark: true });
     expect(chips.map(chip => chip.kind)).toEqual(['less', 'more', 'try-again']);
+  });
+});
+
+describe('askRefineRowSplit', () => {
+  it('omits Less and More when the bar holds its own amount', () => {
+    expect(askRefineRow({ kind: 'device', scalable: true, amountOnBar: true }).map(chip => chip.kind)).toEqual(['only-here', 'try-again']);
+    expect(askRefineRow({ kind: 'device', scalable: true }).map(chip => chip.kind)).toEqual(['less', 'more', 'only-here', 'try-again']);
+  });
+
+  it('shows at most the first Fix/Try chip, Only here and Try again, in that order; the rest go behind More…', () => {
+    const engine = askRefineRowSplit(askRefineRow({
+      kind: 'engine', doubt: { note: 'rough edge' }, notDoneParts: [{ text: 'remove the sticker' }], reasons: ['edges', 'colour'],
+    }));
+    expect(engine.shown.map(chip => chip.kind)).toEqual(['repair', 'only-here', 'try-again']);
+    expect(engine.more.map(chip => chip.label)).toEqual(['Try: remove the sticker', COPY.less, COPY.more]);
+
+    const reasons = askRefineRowSplit(askRefineRow({ kind: 'engine', scopable: false, reasons: ['edges', 'colour'] }));
+    expect(reasons.shown.map(chip => chip.kind)).toEqual(['try-again']);
+    expect(reasons.more.map(chip => chip.label)).toEqual([COPY.reasons.edges.label, COPY.reasons.colour.label, COPY.less, COPY.more]);
+
+    const subject = askRefineRowSplit(askRefineRow({ kind: 'device', subjectBackground: true, amountOnBar: true, notDoneParts: [{ text: 'softer' }] }));
+    expect(subject.shown.map(chip => chip.label)).toEqual(['Try: softer', COPY.onlyHere, COPY.tryAgain]);
+    expect(subject.more.map(chip => chip.label)).toEqual([COPY.wrongSubject]);
+  });
+
+  it('loses no chip: shown and more together are every chip the row offers', () => {
+    const chips = askRefineRow({ kind: 'engine', doubt: { note: 'x' }, notDoneParts: [{ text: 'a' }, { text: 'b' }], reasons: ['edges'] });
+    const { shown, more } = askRefineRowSplit(chips);
+    expect(new Set([...shown, ...more])).toEqual(new Set(chips));
+    expect(shown.length).toBeLessThanOrEqual(3);
   });
 });

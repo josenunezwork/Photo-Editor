@@ -35,6 +35,8 @@ export interface AskRefineRowView {
   readonly hasMark?: boolean;
   /** True on a device draft whose strength slider agrees with Less/More via a quarter-step nudge. */
   readonly scalable?: boolean;
+  /** True when the result bar under the row holds its own amount control; Less and More are then left out. */
+  readonly amountOnBar?: boolean;
   /** True on a subject-and-background device draft; puts "Wrong subject? Click it" first. */
   readonly subjectBackground?: boolean;
   /** Engine result doubt, shown first and filled in Ask's hue. */
@@ -168,7 +170,7 @@ export function askRefineRow(view: AskRefineRowView): readonly AskRefineChip[] {
   }
 
   const base: AskRefineChip[] = [
-    {
+    ...(view.amountOnBar ? [] : [{
       id: 'less',
       kind: 'less',
       label: COPY.less,
@@ -177,8 +179,7 @@ export function askRefineRow(view: AskRefineRowView): readonly AskRefineChip[] {
       action: 'send',
       text: COPY.lessText,
       ...(scalableDevice ? { nudge: -ASK_REFINE_NUDGE_STEP as -0.25 } : {}),
-    },
-    {
+    }, {
       id: 'more',
       kind: 'more',
       label: COPY.more,
@@ -187,7 +188,7 @@ export function askRefineRow(view: AskRefineRowView): readonly AskRefineChip[] {
       action: 'send',
       text: COPY.moreText,
       ...(scalableDevice ? { nudge: ASK_REFINE_NUDGE_STEP as 0.25 } : {}),
-    },
+    }] satisfies AskRefineChip[]),
     ...(view.scopable === false ? [] : [{
       id: 'only-here',
       kind: 'only-here' as const,
@@ -209,4 +210,23 @@ export function askRefineRow(view: AskRefineRowView): readonly AskRefineChip[] {
   ];
 
   return [...specific.slice(0, ASK_REFINE_MAX_SPECIFIC_CHIPS), ...base].slice(0, ASK_REFINE_MAX_CHIPS);
+}
+
+/** The chips the row shows, and the rest, which sit behind one "More…" chip with the same handlers. */
+export interface AskRefineRowSplit {
+  readonly shown: readonly AskRefineChip[];
+  readonly more: readonly AskRefineChip[];
+}
+
+/**
+ * At most three chips stay in the row, in this order: the first Fix/Try chip, Only here, Try again. Everything else
+ * (Edges, Colour, Wrong subject, a second Try, and Less/More when the bar has no amount of its own) moves to More….
+ */
+export function askRefineRowSplit(chips: readonly AskRefineChip[]): AskRefineRowSplit {
+  const lead = chips.find(chip => chip.kind === 'repair' || chip.kind === 'not-done');
+  const onlyHere = chips.find(chip => chip.kind === 'only-here');
+  const tryAgain = chips.find(chip => chip.kind === 'try-again');
+  const picked: readonly (AskRefineChip | undefined)[] = [lead, onlyHere, tryAgain];
+  const shown = picked.filter((chip): chip is AskRefineChip => chip !== undefined);
+  return { shown, more: chips.filter(chip => !shown.includes(chip)) };
 }

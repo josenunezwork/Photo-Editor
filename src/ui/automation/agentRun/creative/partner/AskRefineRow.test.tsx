@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AskRefineRow, type AskRefineRowProps } from './AskRefineRow';
 import { ASK_REFINE_ROW_COPY as COPY } from './askRefineRowCopy';
 
 afterEach(cleanup);
+
+/** Opens the "More…" chip's list from the keyboard and returns it. */
+function openMore(): HTMLElement {
+  fireEvent.keyDown(screen.getByRole('button', { name: COPY.moreMenuName }), { key: 'Enter' });
+  return screen.getByRole('menu', { name: COPY.moreMenuName });
+}
 
 function makeProps(over: Partial<AskRefineRowProps> = {}): AskRefineRowProps {
   return {
@@ -20,17 +26,34 @@ function makeProps(over: Partial<AskRefineRowProps> = {}): AskRefineRowProps {
 }
 
 describe('AskRefineRow', () => {
-  it('renders exactly Less, More, Only here, Try again for an unkept device draft', () => {
+  it('renders Only here, Try again and More… (holding Less and More) for an unkept device draft', () => {
     render(<AskRefineRow {...makeProps()} />);
     const group = screen.getByRole('group', { name: COPY.group });
     const buttons = [...group.querySelectorAll('button')];
     expect(buttons.map(button => button.textContent)).toEqual([
-      COPY.less,
-      COPY.more,
       COPY.onlyHere,
       COPY.tryAgain,
+      COPY.moreMenu,
     ]);
     expect(group.querySelectorAll('[data-ask-refine-paid]')).toHaveLength(0);
+    const trigger = screen.getByRole('button', { name: COPY.moreMenuName });
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    const menu = openMore();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map(item => item.textContent)).toEqual([COPY.less, COPY.more]);
+  });
+
+  it('leaves Less and More out when the bar holds its own amount, so only Only here and Try again remain', () => {
+    render(<AskRefineRow {...makeProps({ view: { kind: 'device', scalable: true, amountOnBar: true } })} />);
+    const group = screen.getByRole('group', { name: COPY.group });
+    expect([...group.querySelectorAll('button')].map(button => button.textContent)).toEqual([COPY.onlyHere, COPY.tryAgain]);
+    expect(screen.queryByRole('button', { name: COPY.moreMenuName })).toBeNull();
+  });
+
+  it('renders nothing when the bar holds the amount and no chip is left', () => {
+    const { container } = render(<AskRefineRow {...makeProps({ view: { kind: 'device', amountOnBar: true, scopable: false, retryable: false } })} />);
+    expect(container.querySelector('[data-ask-refine-container]')).toBeNull();
   });
 
   it('sends follow-up words on Less and More and nudges by ±0.25 only on scalable device drafts', () => {
@@ -38,18 +61,18 @@ describe('AskRefineRow', () => {
     const onNudge = vi.fn();
     const { rerender } = render(<AskRefineRow {...makeProps({ view: { kind: 'device', scalable: true }, onSend, onNudge })} />);
 
-    fireEvent.click(screen.getByRole('button', { name: COPY.less }));
+    fireEvent.click(within(openMore()).getByRole('menuitem', { name: COPY.less }));
     expect(onSend).toHaveBeenLastCalledWith(COPY.lessText);
     expect(onNudge).toHaveBeenLastCalledWith(-0.25);
 
-    fireEvent.click(screen.getByRole('button', { name: COPY.more }));
+    fireEvent.click(within(openMore()).getByRole('menuitem', { name: COPY.more }));
     expect(onSend).toHaveBeenLastCalledWith(COPY.moreText);
     expect(onNudge).toHaveBeenLastCalledWith(0.25);
 
     onSend.mockClear();
     onNudge.mockClear();
     rerender(<AskRefineRow {...makeProps({ view: { kind: 'device', scalable: false }, onSend, onNudge })} />);
-    fireEvent.click(screen.getByRole('button', { name: COPY.less }));
+    fireEvent.click(within(openMore()).getByRole('menuitem', { name: COPY.less }));
     expect(onSend).toHaveBeenCalledExactlyOnceWith(COPY.lessText);
     expect(onNudge).not.toHaveBeenCalled();
   });
@@ -95,7 +118,7 @@ describe('AskRefineRow', () => {
     expect(props.onScope).toHaveBeenCalledTimes(1);
   });
 
-  it('never renders more than six chips and routes subject-background, not-done, reason, and Try again chips', () => {
+  it('shows at most three chips (Fix, Try again, then More…) and routes subject-background, not-done, reason, and Try again chips', () => {
     const onSend = vi.fn();
     const onTryAgain = vi.fn();
     const onPickSubject = vi.fn();
@@ -113,11 +136,25 @@ describe('AskRefineRow', () => {
         })}
       />,
     );
-    expect(screen.getAllByRole('button')).toHaveLength(6);
-    fireEvent.click(screen.getByRole('button', { name: 'Try: remove the sticker' }));
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Fix: rough edge on the left', COPY.onlyHere, COPY.tryAgain, COPY.moreMenu]);
+    expect([...openMore().querySelectorAll('[role="menuitem"]')].map(item => item.textContent)).toEqual(['Try: remove the sticker', COPY.less, COPY.more]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Try: remove the sticker' }));
     expect(onSend).toHaveBeenLastCalledWith('remove the sticker');
+    expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.tryAgain }));
     expect(onTryAgain).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <AskRefineRow
+        {...makeProps({ view: { kind: 'engine', reasons: ['edges', 'colour'] }, onSend, onTryAgain })}
+      />,
+    );
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.onlyHere, COPY.tryAgain, COPY.moreMenu]);
+    expect([...openMore().querySelectorAll('[role="menuitem"]')].map(item => item.textContent)).toEqual([
+      COPY.reasons.edges.label, COPY.reasons.colour.label, COPY.less, COPY.more,
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: COPY.reasons.colour.label }));
+    expect(onSend).toHaveBeenLastCalledWith(COPY.reasons.colour.text);
 
     rerender(
       <AskRefineRow
@@ -127,9 +164,10 @@ describe('AskRefineRow', () => {
         })}
       />,
     );
-    const subjectButtons = screen.getAllByRole('button');
-    expect(subjectButtons[0]?.textContent).toBe(COPY.wrongSubject);
-    fireEvent.click(subjectButtons[0]!);
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.onlyHere, COPY.tryAgain, COPY.moreMenu]);
+    const subjectItems = [...openMore().querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(subjectItems[0]?.textContent).toBe(COPY.wrongSubject);
+    fireEvent.click(subjectItems[0]!);
     expect(onPickSubject).toHaveBeenCalledTimes(1);
   });
 
@@ -153,8 +191,9 @@ describe('AskRefineRow', () => {
     expect(repairChip.querySelector('[data-ask-refine-paid="true"]')?.textContent).toBe(COPY.paidBadge);
     expect(repairChip.getAttribute('title')).toContain(COPY.paidTitle);
 
-    const edgesChip = screen.getByRole('button', { name: COPY.reasons.edges.label });
+    const edgesChip = within(openMore()).getByRole('menuitem', { name: COPY.reasons.edges.label });
     expect(edgesChip.querySelector('[data-ask-refine-paid="true"]')?.textContent).toBe(COPY.paidBadge);
+    expect(edgesChip.getAttribute('title')).toBe(COPY.paidTitle);
 
     const onlyHereChip = screen.getByRole('button', { name: COPY.onlyHere });
     expect(onlyHereChip.querySelector('[data-ask-refine-paid="true"]')).toBeNull();
@@ -172,14 +211,24 @@ describe('AskRefineRow', () => {
       expect((button as HTMLButtonElement).disabled).toBe(false);
       expect(button.getAttribute('aria-disabled')).toBe('true');
     }
-    fireEvent.click(screen.getByRole('button', { name: COPY.less }));
+    fireEvent.keyDown(screen.getByRole('button', { name: COPY.moreMenuName }), { key: 'Enter' });
+    expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.tryAgain }));
     expect(onSend).not.toHaveBeenCalled();
     expect(onTryAgain).not.toHaveBeenCalled();
 
+    // A list opened before the row turned busy refuses its rows too.
+    rerender(<AskRefineRow {...makeProps({ onSend, onTryAgain })} />);
+    const menu = openMore();
+    rerender(<AskRefineRow {...makeProps({ busy: true, onSend, onTryAgain })} />);
+    const busyLess = within(menu).getByRole('menuitem', { name: COPY.less });
+    expect(busyLess.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(busyLess);
+    expect(onSend).not.toHaveBeenCalled();
+
     rerender(<AskRefineRow {...makeProps({ blockedReason: 'Spending limit reached.', onSend, onTryAgain })} />);
     expect(screen.getByText('Spending limit reached.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: COPY.more }));
+    fireEvent.click(within(menu).getByRole('menuitem', { name: COPY.more }));
     expect(onSend).not.toHaveBeenCalled();
   });
 });

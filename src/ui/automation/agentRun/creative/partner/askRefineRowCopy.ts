@@ -21,6 +21,8 @@ export const ASK_REFINE_ROW_COPY = Object.freeze({
   onlyHere: 'Only here',
   onlyHereHint: 'Click what should change',
   tryAgain: 'Try again',
+  moreMenu: 'More…',
+  moreMenuName: 'More ways to refine this draft',
   wrongSubject: 'Wrong subject? Click it',
   fixOne: (note: string): string => {
     const cleaned = stripLeadingPrefix(note, /^fix:\s*/iu);

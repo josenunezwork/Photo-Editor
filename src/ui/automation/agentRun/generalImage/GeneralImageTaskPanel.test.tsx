@@ -1575,7 +1575,8 @@ describe('GeneralImageTaskPanel', () => {
       expect(keep).toHaveProperty('disabled', false);
       // A one-tap correction is a chip of the refine row above the bar, sent as a direction.
       const refine = within(layer).getByRole('group', { name: REFINE_COPY.group });
-      fireEvent.click(within(refine).getByRole('button', { name: REFINE_COPY.reasons.colour.label }));
+      fireEvent.keyDown(within(refine).getByRole('button', { name: REFINE_COPY.moreMenuName }), { key: 'Enter' });
+      fireEvent.click(within(screen.getByRole('menu', { name: REFINE_COPY.moreMenuName })).getByRole('menuitem', { name: REFINE_COPY.reasons.colour.label }));
       expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(REFINE_COPY.reasons.colour.text);
       // Discard hides the draft and offers Undo; nothing stops until the wait ends.
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
@@ -2116,7 +2117,8 @@ it.each(['', 'Keep the background'])('continues a stopped assignment with the ex
     act(() => task.setView({ ...ready, phase: 'stopped' }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.continuationDirection }), { target: { value: sidebar } });
     const firstReason = REFINE_COPY.reasons.edges;
-    fireEvent.click(await within(workspace).findByRole('button', { name: firstReason.label }));
+    fireEvent.keyDown(await within(workspace).findByRole('button', { name: REFINE_COPY.moreMenuName }), { key: 'Enter' });
+    fireEvent.click(within(screen.getByRole('menu', { name: REFINE_COPY.moreMenuName })).getByRole('menuitem', { name: firstReason.label }));
     expect(task.controller.continueAssignment).toHaveBeenCalledExactlyOnceWith(firstReason.text);
   } finally {
     workspace.remove();

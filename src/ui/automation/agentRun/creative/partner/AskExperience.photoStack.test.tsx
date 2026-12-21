@@ -45,9 +45,28 @@ describe('the device draft stack on the photo', () => {
     render(<AskExperience {...props(checked, { onInput })} />);
     await waitFor(() => expect(chips().length).toBeGreaterThan(0));
     // No device correction can be scoped to a mark yet, and at the asked amount one more try would repeat the draft.
-    expect(chips().map(chip => chip.dataset['askRefineKind'])).toEqual(['less', 'more']);
-    fireEvent.click(chips()[0]!);
+    // The bar holds no amount for this draft, so Less and More sit behind More….
+    expect(chips().map(chip => chip.dataset['askRefineKind'])).toEqual(['more-menu']);
+    fireEvent.keyDown(chips()[0]!, { key: 'Enter' });
+    const items = [...document.querySelectorAll<HTMLElement>('[data-ask-refine-more-menu] [role="menuitem"]')];
+    expect(items.map(item => item.dataset['askRefineKind'])).toEqual(['less', 'more']);
+    fireEvent.click(items[0]!);
     expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: ASK_REFINE_ROW_COPY.lessText }));
+  });
+
+  it.each(['k', 'Escape'])('keeps %s inside the More… list: it searches or closes the list, never keeps or discards the draft', async key => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onInput = vi.fn();
+    const onKeep = vi.fn();
+    render(<AskExperience {...props(checked, { onInput, onKeep })} />);
+    await waitFor(() => expect(chips().length).toBeGreaterThan(0));
+    fireEvent.keyDown(chips()[0]!, { key: 'Enter' });
+    const item = document.querySelector<HTMLElement>('[data-ask-refine-more-menu] [role="menuitem"]')!;
+    item.focus();
+    fireEvent.keyDown(item, { key });
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(onInput).not.toHaveBeenCalled();
+    if (key === 'Escape') expect(document.querySelector('[data-ask-refine-more-menu]')).toBeNull();
   });
 
   it('settles into "Kept · Undo" after Keep, and Undo is the host’s', async () => {
