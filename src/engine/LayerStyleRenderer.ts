@@ -480,9 +480,14 @@ export class LayerStyleRenderer {
     this.boundsFoldProgram = new Program(gl, fullscreenVertexShader, styleBoundsFoldFragmentShader);
   }
 
-  /** True when a frame showed a Gradient Overlay box older than its layer's content; a fresh frame clears it. */
-  hasStaleBounds(): boolean {
-    return this.staleBoundsSlots.size > 0;
+  /**
+   * True when a frame showed a Gradient Overlay box older than its layer's content since the last call; clears the
+   * record, so a slot whose layer was hidden or closed before the settle frame never asks for another one.
+   */
+  takeStaleBounds(): boolean {
+    const stale = this.staleBoundsSlots.size > 0;
+    this.staleBoundsSlots.clear();
+    return stale;
   }
 
   /** Retained VRAM currently held by cached style coverage textures, in bytes. */

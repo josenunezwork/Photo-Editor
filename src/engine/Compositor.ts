@@ -8027,7 +8027,7 @@ export class Compositor {
     this.liveEditTimer = setTimeout(() => {
       this.liveEditTimer = null;
       this.liveEdits.clear();
-      if (this.disposed || !this.layerStyles.hasStaleBounds()) return;
+      if (this.disposed || !this.layerStyles.takeStaleBounds()) return;
       for (const layer of this.cachedLayers ?? []) if (layer.type !== 'raster') this.ops.markLayerStale(layer.id);
       this.invalidate();
       this.onSettleFrame?.();
