@@ -71,7 +71,7 @@ export const LIBRARY_STORAGE_COPY = Object.freeze({
   get bestEffort(): string {
     return storesProjectsInDesktopApp()
       ? 'Projects are stored on this Mac.'
-      : 'Projects are saved in this browser. Keep a file copy of anything you cannot lose.';
+      : 'Projects are saved in this browser, and the browser can clear them when space runs low. Keep a file copy of anything you cannot lose.';
   },
   get persisted(): string {
     return storesProjectsInDesktopApp()

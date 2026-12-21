@@ -480,6 +480,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                 <p className={DIALOG_SUBTITLE_CLASS} id={subtitleId}>
                   {COPY.subtitle(project.name, project.documents.length)}
                 </p>
+                <p className={DIALOG_SUBTITLE_CLASS}>{COPY.onDevice}</p>
               </div>
             </div>
             <Popover.Close asChild>

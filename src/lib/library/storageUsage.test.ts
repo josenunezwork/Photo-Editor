@@ -290,7 +290,7 @@ describe('LIBRARY_STORAGE_COPY and storageMeterMeta across platforms', () => {
     expect(LIBRARY_STORAGE_COPY.keepDescription).toBe(
       'Ask this browser not to clear your projects when space runs low',
     );
-    expect(LIBRARY_STORAGE_COPY.bestEffort).toBe('Projects are saved in this browser. Keep a file copy of anything you cannot lose.');
+    expect(LIBRARY_STORAGE_COPY.bestEffort).toBe('Projects are saved in this browser, and the browser can clear them when space runs low. Keep a file copy of anything you cannot lose.');
     expect(LIBRARY_STORAGE_COPY.persisted).toBe('Projects are saved in this browser, which has agreed not to clear them to make space.');
     expect(LIBRARY_STORAGE_COPY.dockFragment).toBe(
       ' — named collections of documents, saved in this browser',

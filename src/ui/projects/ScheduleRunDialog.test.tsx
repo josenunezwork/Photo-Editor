@@ -176,6 +176,9 @@ describe('ScheduleRunDialog', () => {
     expect(before(reason, catchUp)).toBe(true);
     expect(scheduled.className).not.toContain('border-t');
     expect(COPY.subtitle('Shop', 24)).toBe('Shop · 24 photos');
+    const onDevice = screen.getByText('Photos stay on this device. Nothing is uploaded.');
+    expect(onDevice.closest('details')).toBeNull();
+    expect(before(screen.getByText(COPY.subtitle(project.name, project.documents.length)), onDevice)).toBe(true);
   });
 
   it('shows no Scheduled section when nothing is scheduled', async () => {

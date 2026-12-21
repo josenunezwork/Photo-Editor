@@ -288,8 +288,8 @@ ID without creating another collection.
 project cards; *"Loading projects…"* is announced to assistive technology rather than printed as a
 line that flashes and vanishes.
 With nothing at all: *"No projects yet — Bring in a folder of photos to review and edit together."*
-and, beneath the buttons, *"Projects are saved in this browser. Keep a file copy of anything you
-cannot lose."* When this browser has agreed to keep that storage, the second line instead reads that
+and, beneath the buttons, *"Projects are saved in this browser, and the browser can clear them when space runs low. Keep a
+file copy of anything you cannot lose."* When this browser has agreed to keep that storage, the second line instead reads that
 it will not clear them to make space. In the desktop app it reads *"Projects are stored on this Mac."*
 
 If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
