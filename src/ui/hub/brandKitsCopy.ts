@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const BRAND_KITS_COPY = Object.freeze({
-  open: 'Brand Kits…',
+  open: 'Brand Kits',
   openHint: 'Saved looks with your brand colors, ready to start any project',
   title: 'Brand Kits',
   description: 'A brand kit keeps one saved look and your brand colors. Use it from Looks… in any project. Kits stay on this device.',

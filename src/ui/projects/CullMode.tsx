@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronLeft, ChevronRight, Columns2, Flag, Keyboard, Lock, Pin, Star, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Columns2, Flag, Keyboard, Pin, Star, X, ZoomIn } from 'lucide-react';
 
 import { countNoun } from '@/lib/shell/copyFormat';
 import { cullActionAdvances, cullKeyAction, cullShortcutRows, type CullAction } from '@/lib/shell/cullKeys';
@@ -34,7 +34,6 @@ import {
   CULL_COMPARE_HINT,
   CULL_COMPARE_NEXT,
   CULL_FLAG_GROUP,
-  CULL_NAVIGATE_GROUP,
   CULL_NEXT_PHOTO,
   CULL_PREVIOUS_PHOTO,
   CULL_RATE_GROUP,
@@ -46,13 +45,13 @@ import {
   CULL_LOCK_ZOOM,
   CULL_LOCK_ZOOM_HINT,
   CULL_REENTER_LABEL,
+  CULL_SHOW_PICKS_LABEL,
+  CULL_SHOW_REJECTS_LABEL,
   CULL_SAVING_INLINE_LABEL,
   cullCompleteHeading,
   cullCompleteStatus,
   cullCurrentPhotoStatus,
   cullFocusPhoto,
-  cullShowPicksLabel,
-  cullShowRejectsLabel,
   cullTally,
   cullTallySummary,
   cullUndoFailed,
@@ -265,6 +264,10 @@ const CULL_SHORTCUTS_TIP = 'Keyboard shortcuts (?)';
 const CULL_CLOSE_TIP = 'Close (Esc)';
 const CULL_ICON_BUTTON_CLASS =
   'hover:bg-control-fill-hover [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
+// Previous/Next sit over the preview, 12 px in from its left and right edges, vertically centred: 32 px round,
+// above the panes and below the closing overlay (z-20). `!` beats the size="sm" 28 px square.
+const CULL_ARROW_BUTTON_CLASS =
+  'absolute top-1/2 z-10 -translate-y-1/2 !h-8 !w-8 !rounded-full bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover [@media(pointer:coarse)]:!h-10 [@media(pointer:coarse)]:!w-10 ';
 const CULL_TOGGLE_ACTIVE_CLASS =
   'bg-accent-surface-strong text-accent hover:bg-accent-surface-strong hover:text-accent';
 
@@ -1562,39 +1565,6 @@ export function CullMode() {
           </Tooltip>
         </div>
 
-        <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
-
-        <div className="flex shrink-0 items-center gap-0.5 max-[479px]:order-4" aria-label={CULL_NAVIGATE_GROUP} role="group">
-          <Tooltip content={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`} side="bottom">
-            <IconButton
-              aria-disabled={filmstripBlocked}
-              aria-keyshortcuts="ArrowLeft"
-              className={CULL_ICON_BUTTON_CLASS}
-              data-cull-persistence-disabled={filmstripBlocked ? 'true' : undefined}
-              label={comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO}
-              onClick={() => { if (!filmstripBlocked) navigate(-1); }}
-              size="sm"
-              title={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`}
-            >
-              <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-            </IconButton>
-          </Tooltip>
-          <Tooltip content={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`} side="bottom">
-            <IconButton
-              aria-disabled={headerControlsBlocked}
-              aria-keyshortcuts="ArrowRight"
-              className={CULL_ICON_BUTTON_CLASS}
-              data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
-              label={comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO}
-              onClick={() => { if (!headerControlsBlocked) navigate(1); }}
-              size="sm"
-              title={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`}
-            >
-              <ChevronRight aria-hidden="true" className="h-4 w-4" />
-            </IconButton>
-          </Tooltip>
-        </div>
-
         {desktop ? (
           <div className="flex shrink-0 items-center gap-0.5">
             {count > 1 ? (
@@ -1627,7 +1597,7 @@ export function CullMode() {
                 onClick={() => { if (!headerControlsBlocked) toggleZoomLock(); }}
                 size="sm"
               >
-                <Lock aria-hidden="true" className="h-4 w-4" />
+                <ZoomIn aria-hidden="true" className="h-4 w-4" />
               </IconButton>
             </Tooltip>
           </div>
@@ -1765,6 +1735,34 @@ export function CullMode() {
             </span>
           </div>
         ) : null}
+        <Tooltip content={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`} side="bottom">
+          <IconButton
+            aria-disabled={filmstripBlocked}
+            aria-keyshortcuts="ArrowLeft"
+            className={CULL_ARROW_BUTTON_CLASS + ' left-3'}
+            data-cull-persistence-disabled={filmstripBlocked ? 'true' : undefined}
+            label={comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO}
+            onClick={() => { if (!filmstripBlocked) navigate(-1); }}
+            size="sm"
+            title={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`}
+          >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
+        <Tooltip content={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`} side="bottom">
+          <IconButton
+            aria-disabled={headerControlsBlocked}
+            aria-keyshortcuts="ArrowRight"
+            className={CULL_ARROW_BUTTON_CLASS + ' right-3'}
+            data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
+            label={comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO}
+            onClick={() => { if (!headerControlsBlocked) navigate(1); }}
+            size="sm"
+            title={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`}
+          >
+            <ChevronRight aria-hidden="true" className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
         {reference ? renderPane('reference', reference) : null}
         {challenger ? renderPane('challenger', challenger) : null}
       </div>
@@ -1782,13 +1780,16 @@ export function CullMode() {
             <DialogStatRow
               label="Cull summary"
               stats={[
-                { label: 'Picked', value: completeCounts.picks.toString() },
-                { label: 'Rejected', value: completeCounts.rejects.toString() },
+                { label: 'Picks', value: completeCounts.picks.toString() },
+                { label: 'Rejects', value: completeCounts.rejects.toString() },
                 { label: 'Unflagged', value: completeCounts.unflagged.toString() },
               ]}
             />
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
+              {CULL_REENTER_LABEL}
+            </button>
             {completeCounts.rejects > 0 && projectId ? (
               <button
                 className={DIALOG_CANCEL_BUTTON_CLASS}
@@ -1796,7 +1797,7 @@ export function CullMode() {
                 onClick={() => requestClose({ projectId, kind: 'filter-flag', flag: 'reject' })}
                 type="button"
               >
-                {cullShowRejectsLabel(completeCounts.rejects)}
+                {CULL_SHOW_REJECTS_LABEL}
               </button>
             ) : null}
             {completeCounts.picks > 0 && projectId ? (
@@ -1806,12 +1807,9 @@ export function CullMode() {
                 onClick={() => requestClose({ projectId, kind: 'filter-flag', flag: 'pick' })}
                 type="button"
               >
-                {cullShowPicksLabel(completeCounts.picks)}
+                {CULL_SHOW_PICKS_LABEL}
               </button>
             ) : null}
-            <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
-              {CULL_REENTER_LABEL}
-            </button>
             <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-cull-done="true" onClick={onClose} ref={doneRef} type="button">
               {CULL_DONE_LABEL}
             </button>

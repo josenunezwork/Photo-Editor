@@ -59,7 +59,7 @@ function Grid({ ingest = {} }: { ingest?: Record<string, CardIngestPhase> }) {
 }
 
 const opener = (id: string) => screen.getByRole('button', { name: `Project actions for Project ${id}` });
-const deleteItem = () => screen.findByRole('menuitem', { name: COPY.deleteProject });
+const deleteItem = () => screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardDelete });
 const focusedCard = () => (document.activeElement as HTMLElement | null)?.dataset.projectCard;
 
 beforeEach(() => {
@@ -80,12 +80,12 @@ describe('Project card menu lifecycle rows', () => {
     const user = userEvent.setup();
     await user.click(opener('a'));
     const menu = await screen.findByRole('menu');
-    for (const name of [PROJECT_CARD_COPY.renameAction, PROJECT_CARD_COPY.duplicateAction, COPY.archive, COPY.deleteProject]) {
+    for (const name of [PROJECT_CARD_COPY.cardRename, PROJECT_CARD_COPY.cardDuplicate, PROJECT_CARD_COPY.cardArchive, PROJECT_CARD_COPY.cardDelete]) {
       expect(within(menu).getByRole('menuitem', { name }).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     }
     expect(menu.querySelector('[data-project-card-delete="a"]')?.previousElementSibling?.getAttribute('role')).toBe('separator');
     const items = within(menu).getAllByRole('menuitem');
-    expect(items[items.length - 1]?.textContent).toBe(COPY.deleteProject);
+    expect(items[items.length - 1]?.textContent).toBe(PROJECT_CARD_COPY.cardDelete);
   });
 
   it('confirms first, then deletes that project and moves focus to the neighbouring card', async () => {

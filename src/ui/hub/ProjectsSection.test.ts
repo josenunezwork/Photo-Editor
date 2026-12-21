@@ -182,10 +182,10 @@ describe('hub status rollup helpers', () => {
   });
 
   it('describes color, status and combined filter empty states', () => {
-    expect(PROJECTS_SECTION_COPY.filteredEmpty(['red'])).toBe('No projects match the red color tag.');
+    expect(PROJECTS_SECTION_COPY.filteredEmpty(['red'])).toBe('No projects match the red color label.');
     expect(PROJECTS_SECTION_COPY.filteredEmpty([], ['review'])).toBe('No projects match the Needs you status.');
     expect(PROJECTS_SECTION_COPY.filteredEmpty(['blue'], ['running', 'stopped'])).toBe(
-      'No projects match the Running, Stopped statuses and the blue color tag.',
+      'No projects match the Running, Stopped statuses and the blue color label.',
     );
   });
 });

@@ -39,21 +39,21 @@ const pendingFetch = () => {
 };
 
 describe('Start has one door', () => {
-  it('explains Start above the drop target without altering the drop-hint box', () => {
+  it('has no summary line above the drop target and no "or" inside it, and holds exactly two door buttons', () => {
     const { container } = renderEntry();
-    const summary = container.querySelector<HTMLElement>('[data-start-summary="true"]')!;
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
-    expect(summary).not.toBeNull();
-    expect(summary.textContent).toBe(FIRST_RUN_COPY.summary);
-    expect(target.contains(summary)).toBe(false);
-    expect(summary.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector('[data-start-summary]')).toBeNull();
+    expect(target.textContent).toBe(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.choose}${START_SECTION_COPY.importFolderAsProject}${FIRST_RUN_COPY.dropDetail}`);
+    expect(FIRST_RUN_COPY.choose).toBe('Choose Photos…');
+    expect(START_SECTION_COPY.importFolderAsProject).toBe('Import Folder…');
+    expect(within(target).getAllByRole('button')).toHaveLength(2);
   });
 
   it('shows one drop target with exactly one primary action, Choose…, on the existing open action', async () => {
     const { input, container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     expect(within(target).getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
-    expect(target.textContent).toContain(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.dropOr}${FIRST_RUN_COPY.choose}`);
+    expect(target.textContent).toContain(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.choose}`);
     const choose = within(target).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
     expect([...container.querySelectorAll('[data-start-primary]')]).toEqual([choose]);
@@ -84,6 +84,19 @@ describe('Start has one door', () => {
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
   });
 
+  it('groups More under Projects, Blank canvas and Samples, in that order, with the trigger reading "More ways to start"', async () => {
+    renderEntry();
+    expect(moreButton().textContent).toBe('More ways to start');
+    await userEvent.setup().click(moreButton());
+    const panel = document.getElementById(moreButton().getAttribute('aria-controls')!)!;
+    const groups = [...panel.querySelectorAll<HTMLElement>('section[aria-label]')];
+    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Blank canvas', 'Samples']);
+    const names = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => button.textContent);
+    expect(names(groups[0]!)).toEqual([START_SECTION_COPY.newProject]);
+    expect(names(groups[1]!)).toEqual([emptyCanvasActionMeta('new').label, emptyCanvasActionMeta('paste').label]);
+    expect(names(groups[2]!)).toEqual([SAMPLE_QUICK_OPEN_LABEL]);
+  });
+
   it('keeps New Canvas, Paste Image, Open Sample Document and New Project out of the document until More is opened', async () => {
     const { input } = renderEntry();
     const names = [emptyCanvasActionMeta('new').label, emptyCanvasActionMeta('paste').label, SAMPLE_QUICK_OPEN_LABEL, START_SECTION_COPY.newProject];
@@ -110,7 +123,7 @@ describe('Start has one door', () => {
 
   it('lets the owner hold More open and render its further options inside the same panel', async () => {
     const onMoreOpenChange = vi.fn();
-    const { rerender, input } = renderEntry({ moreOpen: false, onMoreOpenChange, moreExtra: <button type="button">Further</button> });
+    const { rerender, input } = renderEntry({ moreOpen: false, onMoreOpenChange, moreGroups: { projects: <button type="button">Further</button> } });
     const panel = document.getElementById(moreButton().getAttribute('aria-controls')!)!;
     expect(within(panel).getByText('Further')).toBeTruthy();
     expect(panel.className).toContain('hidden');

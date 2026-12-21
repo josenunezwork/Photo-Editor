@@ -9,19 +9,19 @@ const BrandKitsDialogLazy = retryableSurface(async () =>
   ({ default: (await import('./BrandKitsDialog')).BrandKitsDialog }),
   'Brand Kits');
 
-/** Hub toolbar entry point for device-local brand kits. */
+/** Hub toolbar entry point for device-local brand kits: an icon-only control, named by its label and tooltip. */
 export function BrandKitsButton() {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   return <>
-    <Tooltip content={BRAND_KITS_COPY.openHint} side="bottom"><button
-      className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
+    <Tooltip content={BRAND_KITS_COPY.open} side="bottom"><button
+      aria-label={BRAND_KITS_COPY.open}
+      className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       data-brand-kits-open="true"
       onClick={() => { setMounted(true); setOpen(true); }}
       type="button"
     >
-      <Palette aria-hidden="true" className="h-3.5 w-3.5" />
-      {BRAND_KITS_COPY.open}
+      <Palette aria-hidden="true" className="h-4 w-4" />
     </button></Tooltip>
     {mounted ? <Suspense fallback={null}><BrandKitsDialogLazy onOpenChange={setOpen} open={open} /></Suspense> : null}
   </>;

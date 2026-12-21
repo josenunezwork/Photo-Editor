@@ -568,7 +568,7 @@ export function commandPaletteFooterMeta(
       ? pluralize(totalCommands, 'command')
       : matches.length.toString() + ' of ' + pluralize(totalCommands, 'command')
     : pluralize(totalMatchCount, 'result');
-  const resultSummary = totalDisabledCount > 0 ? resultBase + ' - ' + totalDisabledCount.toString() + ' disabled' : resultBase;
+  const resultSummary = totalDisabledCount > 0 ? resultBase + ' · ' + totalDisabledCount.toString() + ' disabled' : resultBase;
   const selected = activeIndex >= 0 ? matches[activeIndex] : undefined;
   const selectedDisabledReason = selected ? normalizedDisabledReason(selected.command) : null;
   const runHint = selected?.command.enabled
@@ -693,7 +693,7 @@ export function commandPaletteQueryInsight(
   const runnableCount = matches.filter((match) => match.command.enabled).length;
   const unavailableCount = matches.length - runnableCount;
   const resultSummary = pluralize(runnableCount, 'runnable result')
-    + (unavailableCount > 0 ? ' - ' + pluralize(unavailableCount, 'unavailable result') : '');
+    + (unavailableCount > 0 ? ' · ' + pluralize(unavailableCount, 'unavailable result') : '');
 
   return {
     groupBreakdown: commandGroupBreakdown(matches),

@@ -596,7 +596,7 @@ export function ProjectCard({
           <div className="flex items-center gap-1.5">
             {project.colorTag ? (
               <span
-                aria-label={`Color tag ${project.colorTag}`}
+                aria-label={`Color label ${project.colorTag}`}
                 className="h-2.5 w-2.5 shrink-0 rounded-full"
                 data-project-card-color={project.colorTag}
                 role="img"
@@ -675,17 +675,17 @@ export function ProjectCard({
               onSelect={() => { renameReturnTarget.current = () => menuTrigger.current; renameHandoff.current = true; renameOpen.current = true; setRenaming(true); }}
             >
               <MenuIcon icon={Pencil} />
-              {PROJECT_CARD_COPY.renameAction}
+              {PROJECT_CARD_COPY.cardRename}
             </DropdownMenu.Item>
             <RefusableMenuItem
               className={MENU_ITEM}
               data={{ 'data-project-duplicate': project.id }}
-              label={PROJECT_CARD_COPY.duplicateAction}
+              label={PROJECT_CARD_COPY.cardDuplicate}
               onSelect={handleDuplicate}
               refusal={duplicateBusy ? PROJECT_CARD_COPY.duplicateRefusal : null}
             >
               <MenuIcon icon={Copy} />
-              {PROJECT_CARD_COPY.duplicateAction}
+              {PROJECT_CARD_COPY.cardDuplicate}
             </RefusableMenuItem>
             <ProjectColorSubmenu
               colorTag={project.colorTag}
@@ -703,23 +703,23 @@ export function ProjectCard({
             <RefusableMenuItem
               className={MENU_ITEM}
               data={{ 'data-project-card-archive': project.id }}
-              label={PROJECT_LIFECYCLE_COPY.archive}
+              label={PROJECT_CARD_COPY.cardArchive}
               onSelect={handleArchive}
               refusal={ingestRefusal}
             >
               <MenuIcon icon={Archive} />
-              {PROJECT_LIFECYCLE_COPY.archive}
+              {PROJECT_CARD_COPY.cardArchive}
             </RefusableMenuItem>
             <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
             <RefusableMenuItem
               className={DANGER_MENU_ITEM}
               data={{ 'data-project-card-delete': project.id }}
-              label={PROJECT_LIFECYCLE_COPY.deleteProject}
+              label={PROJECT_CARD_COPY.cardDelete}
               onSelect={() => { deleteHandoff.current = true; setDeleting(true); }}
               refusal={ingestRefusal}
             >
               <MenuIcon icon={Trash2} />
-              {PROJECT_LIFECYCLE_COPY.deleteProject}
+              {PROJECT_CARD_COPY.cardDelete}
             </RefusableMenuItem>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
