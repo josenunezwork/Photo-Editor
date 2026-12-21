@@ -6,7 +6,7 @@
 import { createBlankDocument } from '@/model/Document';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { registerLiveRasterGesture, useEditorStore, type LayerResourceBridge } from './editorStore';
+import { hasLiveRasterGesture, liveRasterGestureSettled, registerLiveRasterGesture, useEditorStore, type LayerResourceBridge } from './editorStore';
 import type { CommandSpillController } from './history';
 
 const state = () => useEditorStore.getState();
@@ -143,6 +143,133 @@ describe('a stroke still in progress is rolled back before History moves under i
 
     state().setLayerName(layerId, 'Renamed');
 
+    expect(stroke.rollBack).not.toHaveBeenCalled();
+  });
+});
+
+describe('who ended the stroke decides whether the person is told', () => {
+  let bridge: ReturnType<typeof pixelBridge>;
+  let layerId: string;
+  let unregister: (() => void) | null = null;
+  /** A stroke the canvas reports as live until it is rolled back or the test lifts the pointer. */
+  const beginStroke = () => {
+    let live = true;
+    const rollBack = vi.fn((cause: string) => { void cause; live = false; });
+    unregister = registerLiveRasterGesture(rollBack, () => live);
+    return { rollBack, lift: () => { live = false; } };
+  };
+
+  beforeEach(() => {
+    state().setDocument(createBlankDocument(4, 4, 'Photo'));
+    bridge = pixelBridge();
+    state().setResourceBridge(bridge.bridge);
+    state().addLayer();
+    layerId = state().activeLayerId!;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    unregister?.();
+    unregister = null;
+    state().setResourceBridge(null);
+    state().setDocument(null);
+  });
+
+  it('a command the person runs ends the stroke as their own command', () => {
+    const stroke = beginStroke();
+    state().setLayerName(layerId, 'Renamed');
+    expect(stroke.rollBack.mock.calls).toEqual([['command']]);
+
+    const second = beginStroke();
+    state().undo();
+    expect(second.rollBack.mock.calls).toEqual([['command']]);
+  });
+
+  it('a command that carries automation\u2019s isolation token ends it as an arrival', () => {
+    const before = state().document!;
+    const token = state().acquireDocumentIsolation(before.id);
+    try {
+      state().commitCompletedDocumentResourceCommand('Keep', before, { ...before, name: 'Kept' }, () => {}, () => {}, undefined, 0, { isolationToken: token });
+      const command = state().history.undoStack.at(-1)!;
+      const stroke = beginStroke();
+      state().undo({ token, command });
+      expect(state().history.redoStack.at(-1)).toBe(command);
+      expect(stroke.rollBack.mock.calls).toEqual([['arrival']]);
+    } finally {
+      state().releaseDocumentIsolation(token, () => true);
+    }
+  });
+
+  const REPLACEMENTS: readonly { readonly name: string; readonly run: () => void }[] = [
+    { name: 'opening another photo', run: () => state().setDocument(createBlankDocument(2, 2, 'Other')) },
+    { name: 'a new document', run: () => state().newDocument(2, 2, 'white') },
+    { name: 'restoring a session', run: () => state().restoreDocumentSession(state().captureDocumentSession()) },
+    { name: 'a tab switch taking its baseline', run: () => { state().releaseDocumentTransition(state().acquireDocumentTransition()); } },
+  ];
+
+  it.each(REPLACEMENTS)('$name rolls the stroke back first, on the photo it was drawn on, and says so', ({ run }) => {
+    const documentAtStroke = state().document;
+    const stroke = beginStroke();
+    let onItsOwnPhoto = false;
+    stroke.rollBack.mockImplementationOnce(() => { onItsOwnPhoto = state().document === documentAtStroke; });
+
+    run();
+
+    expect(stroke.rollBack.mock.calls).toEqual([['arrival']]);
+    expect(onItsOwnPhoto).toBe(true);
+  });
+
+  it.each(REPLACEMENTS.slice(0, 2))('$name, refused, leaves the stroke in progress alone', ({ run }) => {
+    const before = state().document!;
+    const token = state().acquireDocumentIsolation(before.id);
+    try {
+      const stroke = beginStroke();
+      expect(run).toThrow();
+      expect(stroke.rollBack).not.toHaveBeenCalled();
+      expect(hasLiveRasterGesture()).toBe(true);
+      expect(state().document).toBe(before);
+    } finally {
+      state().releaseDocumentIsolation(token, () => true);
+    }
+  });
+
+  it('a background command waits for the pointer to lift instead of ending the stroke', async () => {
+    vi.useFakeTimers();
+    const stroke = beginStroke();
+    let settled = false;
+    const waiting = liveRasterGestureSettled(1000).then(() => { settled = true; });
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(settled).toBe(false);
+    expect(hasLiveRasterGesture()).toBe(true);
+
+    stroke.lift();
+    await vi.advanceTimersByTimeAsync(100);
+    await waiting;
+    expect(settled).toBe(true);
+    expect(stroke.rollBack).not.toHaveBeenCalled();
+  });
+
+  it('past the bound it goes ahead: the stroke is rolled back once, as an arrival', async () => {
+    vi.useFakeTimers();
+    const stroke = beginStroke();
+    const waiting = liveRasterGestureSettled(1000);
+
+    await vi.advanceTimersByTimeAsync(900);
+    expect(stroke.rollBack).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    await waiting;
+
+    expect(stroke.rollBack.mock.calls).toEqual([['arrival']]);
+    expect(hasLiveRasterGesture()).toBe(false);
+  });
+
+  it('with no stroke in progress it does not wait', async () => {
+    vi.useFakeTimers();
+    await liveRasterGestureSettled();
+    const stroke = beginStroke();
+    stroke.lift();
+    await liveRasterGestureSettled();
     expect(stroke.rollBack).not.toHaveBeenCalled();
   });
 });

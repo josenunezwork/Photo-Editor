@@ -146,6 +146,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteKeptTab: 'Kept in its tab',
   noteKeptTabUnconfirmed: 'Kept in open tab. To undo it, use Edit > Undo in that tab.',
   noteUndone: 'Undone',
+  noteUndoneEngine: 'Undone. This result can’t be kept again.',
   noteUndoRefused: 'Not undone: this photo changed after it was kept. Its versions are in the project.',
   noteUndoFailed: 'This photo could not be undone. Check its versions in the project, then try again.',
   noteUndoNoSlot: 'Not undone: this photo has no free version slot. Remove a version in the project first.',

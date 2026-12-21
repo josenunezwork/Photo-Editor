@@ -51,7 +51,9 @@ export function batchExportSkuStem(raw: string): string {
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\s]+/gu, '-')
     .replace(/-+/gu, '-')
     .replace(/^[._-]+|[._-]+$/gu, '')
-    .slice(0, 120);
+    .slice(0, 120)
+    // The cut above counts UTF-16 units and can split an emoji, leaving half of it to become U+FFFD on disk.
+    .replace(/[\uD800-\uDBFF]$/u, '');
   return cleaned.length > 0 ? escapeWindowsReservedStem(cleaned) : '';
 }
 
@@ -265,8 +267,23 @@ export function batchExportTemplateValueGap(
   return null;
 }
 
-/** Literal template text can hold anything, so the rendered stem goes through the same cleaning as every name. */
-function templateStem(
+/**
+ * One photo's stem in three pieces, `head + keep + after`, as {@link fitExportFileName} takes them. Fitting to the
+ * byte limit never trims `keep`, the sequence number, so two photos never fit to one name and a planner counting
+ * through sequence numbers always reaches a free one. `after` is what follows the number, with the custom suffix.
+ */
+interface StemParts {
+  readonly head: string;
+  readonly keep: string;
+  readonly after: string;
+}
+
+/**
+ * Literal template text can hold anything, so the rendered stem goes through the same cleaning as every name. The
+ * number kept is the last {seq}: what is rendered from it on starts with digits, which the cleaning leaves alone, so
+ * the cleaned stem ends with exactly that part cleaned. A stem that does not (no {seq}) keeps nothing.
+ */
+function templateStemParts(
   parts: readonly NameTemplatePart[],
   subject: NamedExportSubject,
   projectName: string,
@@ -274,10 +291,10 @@ function templateStem(
   seqDigits: number,
   values: BatchExportNameTokenValues | undefined,
   position: number | undefined,
-): string {
+): StemParts {
   const size = values?.outputSizes?.get(subject.id);
   const look = knownLook(values);
-  const rendered = renderNameTemplate(parts, {
+  const templateValues = {
     title: batchExportBaseName(subject.title),
     sku: skuOrTitleStem(subject),
     project: batchExportBaseName(projectName),
@@ -286,8 +303,16 @@ function templateStem(
     ...(position === undefined ? {} : { position }),
     ...(look === undefined ? {} : { look }),
     ...(size ? { width: size.width, height: size.height } : {}),
-  });
-  return escapeWindowsReservedStem(sanitizeBatchExportStem(rendered)) || 'document';
+  };
+  const stem = escapeWindowsReservedStem(sanitizeBatchExportStem(renderNameTemplate(parts, templateValues))) || 'document';
+  let lastSeq = -1;
+  parts.forEach((part, index) => { if (part.kind === 'token' && part.token === 'seq') lastSeq = index; });
+  const whole = { head: stem, keep: '', after: '' };
+  if (lastSeq < 0) return whole;
+  const keep = renderNameTemplate(parts.slice(lastSeq, lastSeq + 1), templateValues);
+  const tail = sanitizeBatchExportStem(renderNameTemplate(parts.slice(lastSeq), templateValues));
+  if (!keep || !tail.startsWith(keep) || !stem.endsWith(tail)) return whole;
+  return { head: stem.slice(0, stem.length - tail.length), keep, after: tail.slice(keep.length) };
 }
 
 function folderTemplateParts(settings: BatchExportSettings): readonly NameTemplatePart[] | null {
@@ -380,25 +405,50 @@ function buildStem(
   projectName: string,
   sequenceLabel: string,
   settings: BatchExportSettings,
-): string {
+): StemParts {
   const safeTitle = batchExportBaseName(title);
   const safeProject = batchExportBaseName(projectName);
   const safePrefix = batchExportBaseName(settings.customPrefix || DEFAULT_BATCH_EXPORT_SETTINGS.customPrefix);
 
   switch (settings.namingPattern) {
     case 'project-seq':
-      return `${safeProject}_${sequenceLabel}`;
+      return { head: safeProject, keep: `_${sequenceLabel}`, after: '' };
     case 'title-seq':
-      return `${safeTitle}_${sequenceLabel}`;
+      return { head: safeTitle, keep: `_${sequenceLabel}`, after: '' };
     case 'prefix-title':
-      return `${safePrefix}_${safeTitle}`;
+      return { head: `${safePrefix}_${safeTitle}`, keep: '', after: '' };
     case 'prefix-seq':
-      return `${safePrefix}_${sequenceLabel}`;
+      return { head: safePrefix, keep: `_${sequenceLabel}`, after: '' };
     case 'sku':
     case 'title':
     case 'template':
-      return safeTitle;
+      return { head: safeTitle, keep: '', after: '' };
   }
+}
+
+/** The configured pattern's stem for one photo at sequence number `sequence`, with the custom suffix kept. */
+function plannedStemParts(
+  subject: NamedExportSubject,
+  projectName: string,
+  settings: BatchExportSettings,
+  parts: readonly NameTemplatePart[] | null,
+  suffixPart: string,
+  sequence: number,
+  seqDigits: number,
+  values: BatchExportNameTokenValues | undefined,
+  position: number | undefined,
+): StemParts {
+  const { head, keep, after } = parts
+    ? templateStemParts(parts, subject, projectName, sequence, seqDigits, values, position)
+    : buildStem(subject.title, projectName, String(sequence).padStart(seqDigits, '0'), settings);
+  return { head, keep, after: after + suffixPart };
+}
+
+function usesSequence(settings: BatchExportSettings, parts: readonly NameTemplatePart[] | null): boolean {
+  return settings.namingPattern === 'project-seq'
+    || settings.namingPattern === 'title-seq'
+    || settings.namingPattern === 'prefix-seq'
+    || (parts !== null && nameTemplateUsesToken(parts, 'seq'));
 }
 
 export interface BatchExportNamingPlan {
@@ -550,9 +600,76 @@ function matchRecordedName(
   suffixPart: string,
   extension: string,
   values: BatchExportNameTokenValues | undefined,
+  position?: number,
 ): RecordedNameMatch | null {
   if (!exportNameKey(fileName).endsWith(exportNameKey(extension))) return null;
   const rawStem = fileName.slice(0, fileName.length - extension.length);
+  return matchFullRecordedName(rawStem, subject, projectName, settings, parts, suffixPart, values)
+    ?? matchFittedRecordedName(fileName, rawStem, subject, projectName, settings, parts, suffixPart, extension, values, position);
+}
+
+const FITTED_NAME_MIN_BYTES = 255 - 3;
+const UTF8 = new TextEncoder();
+
+/**
+ * A name the planner trimmed to the 255-byte limit no longer holds the whole title, so the rules in
+ * {@link matchFullRecordedName} miss it. It is this photo's when planning the photo again, at the sequence number the
+ * name carries (one of its digit runs) and with the collision mark it carries, gives the same name. Only a name within
+ * a UTF-8 character of the limit can have been trimmed.
+ */
+function matchFittedRecordedName(
+  fileName: string,
+  rawStem: string,
+  subject: NamedExportSubject,
+  projectName: string,
+  settings: BatchExportSettings,
+  parts: readonly NameTemplatePart[] | null,
+  suffixPart: string,
+  extension: string,
+  values: BatchExportNameTokenValues | undefined,
+  position: number | undefined,
+): RecordedNameMatch | null {
+  if (UTF8.encode(fileName).length < FITTED_NAME_MIN_BYTES) return null;
+  const key = exportNameKey(fileName);
+  const tags = [''];
+  const collision = COLLISION_SUFFIX_RE.exec(rawStem);
+  if (collision) tags.push(` (${collision[2]!})`);
+  const sequenced = usesSequence(settings, parts);
+  const numbered = sequenced || settings.namingPattern === 'sku';
+  const digitRuns: (string | undefined)[] = numbered ? [...new Set(rawStem.match(/[0-9]+/gu) ?? [])] : [undefined];
+  if (settings.namingPattern === 'sku') digitRuns.unshift(undefined);
+  for (const tag of tags) {
+    for (const digits of digitRuns) {
+      let planned: string;
+      if (settings.namingPattern === 'sku') {
+        // The 'sku' pattern's names: `stem`, or `stem_<n>`, with the suffix kept (planSkuBatchExportNames).
+        if (tag) continue;
+        planned = fitExportFileName(skuOrTitleStem(subject), digits === undefined ? '' : `_${digits}`, suffixPart + extension);
+      } else {
+        const sequence = digits === undefined ? 0 : Number(digits);
+        if (!Number.isSafeInteger(sequence)) continue;
+        const { head, keep, after } = plannedStemParts(
+          subject, projectName, settings, parts, suffixPart, sequence, digits?.length ?? 0, values, position,
+        );
+        planned = fitExportFileName(head, tag, extension, keep, after);
+      }
+      if (exportNameKey(planned) !== key) continue;
+      return sequenced && digits !== undefined ? { seq: Number(digits), seqDigits: digits.length } : {};
+    }
+  }
+  return null;
+}
+
+/** The recorded stem (without extension) is the pattern's whole stem for this photo, perhaps with a ` (n)` mark. */
+function matchFullRecordedName(
+  rawStem: string,
+  subject: NamedExportSubject,
+  projectName: string,
+  settings: BatchExportSettings,
+  parts: readonly NameTemplatePart[] | null,
+  suffixPart: string,
+  values: BatchExportNameTokenValues | undefined,
+): RecordedNameMatch | null {
   const candidates = [rawStem];
   const collision = COLLISION_SUFFIX_RE.exec(rawStem);
   if (collision) candidates.push(collision[1]!);
@@ -643,14 +760,17 @@ function planWithLastWrittenNames(
 ): BatchExportPlanEntry[] {
   const assigned = new Map<string, string>();
   const usedKeys = new Set<string>();
-  for (const subject of subjects) {
+  const positions = parts && nameTemplateUsesToken(parts, 'position')
+    ? (namingContext ? catalogueSkuPositions(subjects, namingContext) : skuGroupPositions(subjects))
+    : null;
+  for (const [index, subject] of subjects.entries()) {
     const recorded = dirRecord.byPhoto.get(subject.id);
     if (!recorded) continue;
     for (const fileName of recorded) {
       const key = exportNameKey(fileName);
       // A name another photo also wrote may hold that photo's file (see `sharedNames`), so it is never reused.
       if (dirRecord.latestOwnerByName.get(key) !== subject.id || dirRecord.sharedNames.has(key) || usedKeys.has(key)) continue;
-      if (matchRecordedName(fileName, subject, projectName, settings, parts, suffixPart, extension, tokenValues)) {
+      if (matchRecordedName(fileName, subject, projectName, settings, parts, suffixPart, extension, tokenValues, positions?.[index])) {
         assigned.set(subject.id, fileName);
         usedKeys.add(key);
         break;
@@ -665,12 +785,15 @@ function planWithLastWrittenNames(
     const owner = dirRecord.latestOwnerByName.get(key);
     return owner !== undefined && (owner !== subjectId || dirRecord.sharedNames.has(key));
   };
-  const isSequencePattern = settings.namingPattern === 'project-seq'
-    || settings.namingPattern === 'title-seq'
-    || settings.namingPattern === 'prefix-seq'
-    || (parts !== null && nameTemplateUsesToken(parts, 'seq'));
-
-  if (isSequencePattern) {
+  /** Every name this photo may not take: planned for another photo here, or another photo's file on disk. */
+  const blockedFor = (subjectId: string): Set<string> => {
+    const blocked = new Set(usedKeys);
+    for (const nameKey of dirRecord.latestOwnerByName.keys()) {
+      if (isOccupiedByOther(nameKey, subjectId)) blocked.add(nameKey);
+    }
+    return blocked;
+  };
+  if (usesSequence(settings, parts)) {
     const knownSubjects = new Map<string, NamedExportSubject>();
     for (const subject of namingContext ?? []) knownSubjects.set(subject.id, subject);
     for (const subject of subjects) knownSubjects.set(subject.id, subject);
@@ -697,18 +820,26 @@ function planWithLastWrittenNames(
       const unreusedCount = subjects.length - assigned.size;
       const catalogue = namingContext ? catalogueNamingSubjects(subjects, namingContext) : subjects;
       const padWidth = Math.max(3, String(catalogue.length).length, maxDigits, String(maxSeq + unreusedCount).length);
-      const positions = parts && nameTemplateUsesToken(parts, 'position')
-        ? (namingContext ? catalogueSkuPositions(subjects, namingContext) : skuGroupPositions(subjects))
-        : null;
       let nextSeq = maxSeq + 1;
       for (const [index, subject] of subjects.entries()) {
         if (assigned.has(subject.id)) continue;
+        const tried = new Set<string>();
         for (; ; nextSeq += 1) {
-          const stem = (parts
-            ? templateStem(parts, subject, projectName, nextSeq, padWidth, tokenValues, positions?.[index])
-            : buildStem(subject.title, projectName, String(nextSeq).padStart(padWidth, '0'), settings)) + suffixPart;
-          const candidate = `${stem || 'document'}${extension}`;
+          const { head, keep, after } = plannedStemParts(
+            subject, projectName, settings, parts, suffixPart, nextSeq, padWidth, tokenValues, positions?.[index],
+          );
+          const candidate = fitExportFileName(head, '', extension, keep, after);
           const key = exportNameKey(candidate);
+          if (tried.has(key)) {
+            // A name seen twice means fitting cut the number off, so counting on would never reach a free name:
+            // mark this one ` (2)`, ` (3)`… instead, which fitting never cuts.
+            const unique = reserveExportFileName(head, extension, blockedFor(subject.id), undefined, keep, after);
+            assigned.set(subject.id, unique);
+            usedKeys.add(exportNameKey(unique));
+            nextSeq += 1;
+            break;
+          }
+          tried.add(key);
           if (!usedKeys.has(key) && !isOccupiedByOther(key, subject.id)) {
             assigned.set(subject.id, candidate);
             usedKeys.add(key);
@@ -734,10 +865,7 @@ function planWithLastWrittenNames(
       assigned.set(subject.id, planned);
       usedKeys.add(key);
     } else {
-      const blocked = new Set(usedKeys);
-      for (const nameKey of dirRecord.latestOwnerByName.keys()) {
-        if (isOccupiedByOther(nameKey, subject.id)) blocked.add(nameKey);
-      }
+      const blocked = blockedFor(subject.id);
       const dot = planned.lastIndexOf('.');
       const stem = dot >= 0 ? planned.slice(0, dot) : planned;
       const ext = dot >= 0 ? planned.slice(dot) : '';
@@ -813,13 +941,12 @@ export function planConfiguredBatchExportNames(
     ? (namingContext ? catalogueSkuPositions(subjects, namingContext) : skuGroupPositions(subjects))
     : null;
   return decollideExportStems(
-    subjects.map((subject, index) => ({
-      id: subject.id,
-      title: subject.title,
-      stem: (parts
-        ? templateStem(parts, subject, projectName, index + 1, padWidth, tokenValues, positions?.[index])
-        : buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings)) + suffixPart,
-    })),
+    subjects.map((subject, index) => {
+      const { head, keep, after } = plannedStemParts(
+        subject, projectName, settings, parts, suffixPart, index + 1, padWidth, tokenValues, positions?.[index],
+      );
+      return { id: subject.id, title: subject.title, stem: head, keep, after };
+    }),
     extension,
   );
 }

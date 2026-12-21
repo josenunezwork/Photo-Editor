@@ -298,7 +298,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
     case 'done':
       return card(<>
         <p id={nameId} role="status" className="numeric">{[
-          COPY.made(leftToKeep, kept, notKept),
+          COPY.made(leftToKeep, kept, notKept, view.failed),
           ...(leftToKeep > 0 && view.failed > 0 ? [COPY.didNotComeBack(view.failed)] : []),
           ...(spent === null ? [] : [COPY.spent(spent)]),
         ].join(' ')}</p>

@@ -29,7 +29,7 @@ describe('useProjectMethodFixes: recordMany and clearMany', () => {
     stop();
     expect(setItem.mock.calls.filter(([key]) => key.startsWith('gimpshop.projectMethodFixes.v1:'))).toHaveLength(1);
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(written).toHaveLength(COUNT);
+    expect(written?.records).toHaveLength(COUNT);
     expect(fixes()?.map(fix => fix.ordinal)).toEqual(rows.map(item => item.ordinal));
     expect(result.current.recorded(rows[3]!)).toBe('left-out');
   });
@@ -49,7 +49,7 @@ describe('useProjectMethodFixes: recordMany and clearMany', () => {
     const { result } = renderHook(() => useProjectMethodFixes(project, 'job'));
     let written = null as ReturnType<typeof result.current.recordMany>;
     act(() => { written = result.current.recordMany(rows.slice(0, 3), 'original'); });
-    act(() => { recordFix(project, { jobId: 'job', ordinal: 1, kind: 'by-hand', recordedHead: written![1]!.recordedHead }, project.documents[1]!); });
+    act(() => { recordFix(project, { jobId: 'job', ordinal: 1, kind: 'by-hand', recordedHead: written!.records[1]!.recordedHead }, project.documents[1]!); });
     const setItem = vi.spyOn(window.localStorage, 'setItem');
     act(() => { expect(result.current.clearMany(rows.slice(0, 3), written!)).toBe(true); });
     expect(setItem).toHaveBeenCalledTimes(1);

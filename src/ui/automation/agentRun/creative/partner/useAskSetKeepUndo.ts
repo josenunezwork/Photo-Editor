@@ -27,6 +27,7 @@ import {
   commandPublishedForDocument,
   documentCommandHasUndoPreimage,
   hasPendingRasterCommit,
+  liveRasterGestureSettled,
   useEditorStore,
 } from '@/state/editorStore';
 import type { DocumentMutationOptions } from '@/state/editorStore';
@@ -330,6 +331,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         /** Set once the Library write committed: a later check or cleanup that throws must still record the Keep. */
         let committedRef = undefined as LibraryDocumentRef | undefined;
         const persistProjectDraft = async (beforePhoto: Document | null, expectedDocumentId: string | null, open: boolean) => {
+          // Keep lands after awaits: a stroke in progress on the open photo finishes before the check and commit below.
+          if (open) await liveRasterGestureSettled();
           const editor = useEditorStore.getState();
           if (editor.document !== beforePhoto || open && (!beforePhoto || hasPendingRasterCommit())) throw new Error(ASK_SET_COPY.changed);
           const token = open && beforePhoto ? editor.acquireDocumentIsolation(beforePhoto.id) : undefined;
@@ -372,6 +375,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
 
         try {
           if (existingOpen) {
+            await liveRasterGestureSettled();
             await actions.switchDocumentTab(existingOpen.tabId);
             const source = await reviewedSource();
             const beforePhoto = source.kind === 'document' ? source.doc : existingOpen.document;
@@ -579,7 +583,10 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         // Undo only the Keep's own command; a later edit on that photo makes this Undo refuse.
         const tabUndo = receipt.tabUndo;
         if (!actions || !useDocumentTabsStore.getState().tabs.some(t => t.id === tabUndo.tabId)) throw new Error(COPY.noteUndoRefused);
+        // As with Keep: a stroke in progress finishes before the tab leaves it and before the Undo below.
+        await liveRasterGestureSettled();
         await actions.switchDocumentTab(tabUndo.tabId);
+        await liveRasterGestureSettled();
         if (!oldSetWritable(reviewRevision)) throw new Error(COPY.noteUndoRefused);
         const command = tabUndo.command;
         const state = useEditorStore.getState();
@@ -697,7 +704,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                   checked: !item.engineDraft && !item.smallerVersionAvailable && item.matteConfidence !== 'low' && !item.skipped,
                   busyAction: null,
                   canUndo: false,
-                  note: COPY.noteUndone,
+                  // The engine's draft went with its task (disposed above): the photo says so, and shows no Keep.
+                  note: item.engineDraft ? COPY.noteUndoneEngine : COPY.noteUndone,
                 }
               : item,
           ),
