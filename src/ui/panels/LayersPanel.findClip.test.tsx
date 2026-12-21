@@ -67,14 +67,14 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(panel.querySelector<HTMLDetailsElement>('[data-layer-tools="true"]')?.open).toBe(false);
   });
 
-  it('keeps More layer tools below the layer list and caps its grid', () => {
+  it('keeps Layer tools below the layer list and caps its grid', () => {
     const base = createRasterLayer({ height: 16, id: 'layer-base', name: 'Base', width: 16 });
     renderPanel([base], base.id, [base.id]);
     const panel = screen.getByTestId('drive-layers-panel');
     const tools = panel.querySelector<HTMLDetailsElement>('[data-layer-tools="true"]')!;
     const list = panel.querySelector<HTMLElement>('[data-layer-list-scroll="true"]')!;
     expect(list.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(tools.querySelector('summary')!.textContent).toBe('More layer tools');
+    expect(tools.querySelector('summary')!.textContent).toBe('Layer tools');
     expect(tools.querySelector('summary + div')!.className).toContain('max-h-[45%]');
   });
 
@@ -84,7 +84,7 @@ describe('Find Layers flow and Layer Tools reach', () => {
     renderPanel([base, top], top.id, [top.id]);
     const panel = screen.getByTestId('drive-layers-panel');
     const tools = panel.querySelector<HTMLDetailsElement>('[data-layer-tools="true"]')!;
-    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
     fireEvent(tools, new Event('toggle'));
     expect(tools.open).toBe(true);
     expect(panel.className).toMatch(SCROLLS);
@@ -103,7 +103,7 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
-  it('puts opacity on its own row under the blend, Find and More row', () => {
+  it('puts opacity on its own row under the blend and Find row', () => {
     const base = createRasterLayer({ height: 16, id: 'layer-base', name: 'Base', width: 16 });
     renderPanel([base], base.id, [base.id]);
     const strip = screen.getByTestId('drive-layers-panel').querySelector<HTMLElement>('[data-selected-layer-strip="true"]')!;
@@ -112,7 +112,8 @@ describe('Find Layers flow and Layer Tools reach', () => {
     const opacity = strip.querySelector<HTMLElement>('[data-layer-opacity-control="true"]')!;
     expect(opacity.parentElement!.className).toContain('col-span-full');
     expect(opacity.parentElement!.className).toContain('row-start-2');
-    expect(screen.getByRole('button', { name: 'More layer actions' }).closest('[data-selected-layer-strip="true"]')).toBe(strip);
+    expect(screen.queryByRole('button', { name: 'More layer actions' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Find' }).closest('[data-selected-layer-strip="true"]')).toBe(strip);
   });
 
   it('shows Mask Properties inline when the active layer has a mask without opening Find or Layer Tools', () => {

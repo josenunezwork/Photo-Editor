@@ -356,8 +356,8 @@ A clipping mask limits a layer to the alpha of the nearest *unclipped* sibling b
 parent. That sibling is the **clipping base**; a run of consecutive clipped layers all share one
 base.
 
-To clip the active layer, use the **Clip** button on the **More layer tools** row (a corner-arrow icon
-labelled `Clip`, or `Unclip` when it is already clipped). Its tooltip is one of:
+To clip the active layer, use the **Clip** button on the **Layer tools** row (a corner-arrow icon
+labelled `Clip`, or `Release` when it is already clipped). Its tooltip is one of:
 
 - "Clip <name> to the nearest raster or group below"
 - "Release <name> from its clipping base"
@@ -365,7 +365,7 @@ labelled `Clip`, or `Unclip` when it is already clipped). Its tooltip is one of:
   eligible below, and the button is disabled.
 
 The same toggle is **Layer ▸ Clipping & Scope ▸ Create Clipping Mask** / **Release Clipping Mask**
-(**Cmd/Ctrl+Alt+G**), and **Clipping & Scope** in a row's context menu.
+(**Cmd/Ctrl+Alt+G**), and **Clip to Layer Below** / **Release Clip** in a row's context menu.
 
 Rules worth knowing:
 
@@ -380,7 +380,7 @@ Rules worth knowing:
 
 ### Reviewing a clipping relationship change
 
-Choose **Clipping Relationships…** to see which layers clip to which before changing one. The
+Choose **Review Clipping…** to see which layers clip to which before changing one. The
 list shows the related layers in stack order, including hidden ones. Picking a row changes nothing
 until you apply; it does not select the layer in the document.
 
@@ -400,7 +400,7 @@ use Normal blending. Use layer or effect opacity to control intensity." Use laye
 individual effect parameters to control strength.
 
 What an adjustment layer *reaches* is its **scope**. When an adjustment layer is active, the panel's
-**More layer tools** row replaces the Clip button with a scope menu offering:
+**Layer tools** row replaces the Clip button with a scope menu offering:
 
 | Option | Meaning |
 | --- | --- |
@@ -827,7 +827,7 @@ existing photographic code; if it cannot load, nothing changes.
 - **Eye icon** toggles visibility. **Option-click** (Alt-click) it to *solo* the layer — the same as
   **Show only this layer**. Solo shows any clipping base needed by the selected layer or its parent groups.
   **Show all layers** restores everything.
-- **Lock** is the padlock button on the **More layer tools** row, **Layer ▸ Visibility & Locking ▸ Lock Layer** / **Unlock Layer**, or
+- **Lock** is the padlock button on the **Layer tools** row, **Layer ▸ Visibility & Locking ▸ Lock Layer** / **Unlock Layer**, or
   **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
   fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
   things like "Select an unlocked raster layer to paint."
@@ -959,7 +959,7 @@ Right-clicking a row opens the largest single surface for layer work. Opening it
 the action target. Its top level is:
 
 Rename · Duplicate · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
-Show only this layer · Show all layers — then the submenus **Clipping & Scope**, **Transform**,
+Show only this layer · Show all layers — then the submenus **Clipping**, **Transform**,
 **Align & Snap**, **Selection**, **Text** (text layers only), **Vector** (vector layers only),
 **Handoff**, **Groups**, **Labels**, and **Masks**.
 

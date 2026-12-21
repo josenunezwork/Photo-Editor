@@ -372,7 +372,7 @@ describe('LayersPanel document and row presentation', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.hasAttribute('data-layer-search-query') ? 0
         : this.querySelector('[role="treegrid"]') && this.classList.contains('overflow-hidden') ? 128 : 0;
-      // The empty status line between the list and the footer takes no height; the closed More layer tools disclosure (28) now follows the list, so it is part of the Essentials tail.
+      // The empty status line between the list and the footer takes no height; the closed Layer tools disclosure (28) now follows the list, so it is part of the Essentials tail.
       const height = this.className === 'relative' ? 0 : this.tagName === 'DETAILS' ? 28 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
         : this.hasAttribute('data-layer-search-query') ? 553
           : this.classList.contains('overflow-hidden') ? 371 : 384;
@@ -447,13 +447,15 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.getByRole('button', { name: FIND_COPY.reveal })).toBeTruthy();
     revealFindLayers();
-    await user.click(screen.getByRole('button', { name: 'More layer actions' }));
-    expect(screen.getByRole('menuitem', { name: /^Copy Summary/ }).getAttribute('aria-disabled')).toBe('true');
-    await user.keyboard('{Escape}');
+    await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
+    expect(screen.getByRole('button', { name: 'Copy Summary' }).getAttribute('aria-disabled')).toBe('true');
+    // One "more" entry only: the header's "More layer actions" button is gone.
+    expect(screen.queryByRole('button', { name: 'More layer actions' })).toBeNull();
+    await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
     expect(screen.getByRole('button', { name: 'Open or create a document to add a layer' }).getAttribute('aria-disabled')).toBe('true');
     const groupMeta = layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false });
     expect(screen.getByRole('button', { name: groupMeta.ariaLabel }).getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
     expect(screen.getByRole('button', { name: 'Select a layer to lock or unlock' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
   });
@@ -462,7 +464,7 @@ describe('LayersPanel document and row presentation', () => {
     installStandardDocument();
     renderPanel();
     revealFindLayers();
-    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
 
     const treegrid = screen.getByRole('treegrid', { name: 'Layers' });
     expect(treegrid.getAttribute('aria-colcount')).toBe('5');
@@ -818,7 +820,7 @@ describe('LayersPanel document and row presentation', () => {
     }));
     renderPanel();
     revealFindLayers();
-    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
 
     const refusal = screen.getByRole('button', { name: 'Move this layer above a raster or group in the same parent first' });
     expect(refusal.getAttribute('aria-disabled')).toBe('true');
@@ -834,7 +836,7 @@ describe('LayersPanel document and row presentation', () => {
     // a tooltip nothing can open.
     expect(screen.queryByRole('group', { name: FILTER_COPY.group })).toBeNull();
     revealFindLayers();
-    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
     expect(screen.getByRole('button', { name: 'Select a layer before changing clipping' }).tabIndex).toBe(0);
   });
 
@@ -902,7 +904,7 @@ describe('LayersPanel selection and direct row actions', () => {
     const { child, group, hero } = installStandardDocument();
     renderPanel();
     revealFindLayers();
-    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
 
     fireEvent.click(row('Retouch Group'));
     fireEvent.click(row('Hero Glow'), { shiftKey: true });
@@ -1034,7 +1036,7 @@ describe('LayersPanel selection and direct row actions', () => {
     const user = userEvent.setup();
     renderPanel();
     revealFindLayers();
-    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
 
     expect(screen.getByRole('combobox', { name: 'Blend mode for 2 selected layers' })).toBeTruthy();
     await user.click(within(row('Hero Glow')).getByRole('button', { name: 'Show 2 selected layers' }));
@@ -1338,9 +1340,8 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(row('Hero Glow').getAttribute('title')).toBe('Clear filters to reorder layers');
     expect(screen.getByText('1/4')).toBeTruthy();
     expect(screen.queryByRole('row', { name: 'Background Plate' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'More layer actions' }));
-    expect(screen.getByRole('menuitem', { name: 'Copy Summary' })).toBeTruthy();
-    await user.keyboard('{Escape}');
+    await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
+    expect(screen.getByRole('button', { name: 'Copy Summary' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Clear layer search' }));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
@@ -1737,8 +1738,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     renderPanel({ showToast });
     revealFindLayers();
 
-    await user.click(screen.getByRole('button', { name: 'More layer actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy Summary' }));
+    await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
+    await user.click(await screen.findByRole('button', { name: 'Copy Summary' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writtenText[0]).toContain('Document: Campaign Board');
     expect(writtenText[0]).toContain('Visible layers: 3');
@@ -1746,8 +1747,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(showToast).toHaveBeenCalledWith('Copied layer stack summary (4 layers).', 'success');
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'hero');
-    await user.click(screen.getByRole('button', { name: 'More layer actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy Summary' }));
+    await user.click(await screen.findByRole('button', { name: 'Copy Summary' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(writtenText[1]).toContain('Stack scope: Filtered layers (1/4 rows)');
     expect(writtenText[1]).not.toContain('Background Plate');
@@ -2067,7 +2067,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     renderPanel();
 
     await openContextMenu('Tone');
-    await openContextSubmenu('Clipping & Scope');
+    await openContextSubmenu('Clipping');
     const backdrop = screen.getByRole('menuitemcheckbox', { name: 'Scope: Backdrop' });
     expect(backdrop.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('menuitemcheckbox', { name: /^Scope: Parent Group/ }).getAttribute('aria-checked')).toBe('false');
@@ -2082,7 +2082,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     useEditorStore.getState().setActiveLayer(adjustment.id);
     renderPanel();
     revealFindLayers();
-    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
 
     await user.click(screen.getByRole('combobox', { name: 'Adjustment scope for Tone' }));
     const options = within(await screen.findByRole('listbox')).getAllByRole('option');
@@ -2231,7 +2231,7 @@ describe('LayersPanel accessible names', () => {
     const user = userEvent.setup();
     renderPanel();
     revealFindLayers();
-    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
     for (const copy of [MERGE_COPY, NAMING_COPY, ALIGNMENT_COPY, STYLE_SELECTION_COPY, CLIPPING_COPY]) {
       const launcher = screen.getByRole('button', { name: copy.launcher });
       expect(launcher.getAttribute('aria-disabled')).toBe('true');
@@ -2262,7 +2262,7 @@ describe('LayersPanel accessible names', () => {
     const before = useEditorStore.getState();
     renderPanel();
     revealFindLayers();
-    fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+    fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
     const user = userEvent.setup();
     for (const copy of [MERGE_COPY, MASK_REUSE_COPY]) {
       const launcher = screen.getByRole('button', { name: copy.launcher });

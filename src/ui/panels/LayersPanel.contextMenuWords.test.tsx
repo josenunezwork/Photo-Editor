@@ -10,6 +10,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { layerContextMenuItems, LayersPanel } from './LayersPanel';
+import { LAYER_CLIPPING_WORKFLOW_COPY } from './layerClippingWorkflowCopy';
 
 afterEach(() => {
   cleanup();
@@ -80,7 +81,7 @@ describe('Layers row context menu words', () => {
 
   it('names rotation by direction and the clipping toggle in title case, like the menus', () => {
     const labels = flatten(menuFor(pixels)).map((item) => item.label);
-    expect(labels).toEqual(expect.arrayContaining(['Rotate 90° Left', 'Rotate 90° Right', 'Create Clipping Mask']));
+    expect(labels).toEqual(expect.arrayContaining(['Rotate 90° Left', 'Rotate 90° Right', 'Clip to Layer Below']));
     expect(labels).not.toContain('Create clipping mask');
   });
 
@@ -207,7 +208,7 @@ describe('Layers row context menu words', () => {
     expectShortcut('Duplicate', SHORTCUTS.duplicateLayer);
     expectShortcut('Merge Down', SHORTCUTS.mergeDown);
     expectShortcut('Delete', 'Delete');
-    expectShortcut('Create Clipping Mask', SHORTCUTS.toggleClippingMask);
+    expectShortcut('Clip to Layer Below', SHORTCUTS.toggleClippingMask);
 
     const groupsTrigger = screen.getByRole('menuitem', { name: 'Groups' });
     groupsTrigger.focus();
@@ -243,5 +244,16 @@ describe('Layers row context menu words', () => {
         ['mask-apply', 'mask-delete'],
       ]);
     });
+  });
+
+  it('says clipping one way: Clip to Layer Below / Release Clip, a Clipping submenu and Review Clipping…', () => {
+    const clipped = { ...pixels, id: 'words-clipped', clipToBelow: true } satisfies Layer;
+    const labelOf = (layer: Layer) => flatten(menuFor(layer)).find((item) => item.action === 'clipping-toggle')?.label;
+    expect(labelOf(pixels)).toBe('Clip to Layer Below');
+    expect(labelOf(clipped)).toBe('Release Clip');
+    const topLevel = menuFor(adjustment).map((item) => item.label);
+    expect(topLevel).toContain('Clipping');
+    expect(topLevel).not.toContain('Clipping & Scope');
+    expect(LAYER_CLIPPING_WORKFLOW_COPY.launcher).toBe('Review Clipping…');
   });
 });

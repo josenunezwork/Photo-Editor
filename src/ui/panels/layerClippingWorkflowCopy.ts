@@ -1,5 +1,5 @@
 export const LAYER_CLIPPING_WORKFLOW_COPY = {
-  launcher: 'Clipping Relationships…',
+  launcher: 'Review Clipping…',
   tooltip: 'See which layers clip to which before changing one',
   loading: 'Loading clipping relationships…',
   loadFailed: 'Clipping review could not load. Close and open it again when available.',

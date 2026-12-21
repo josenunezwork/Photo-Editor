@@ -36,7 +36,6 @@ import {
   ImagePlus,
   Layers,
   Lock,
-  MoreHorizontal,
   MoveVertical,
   Paintbrush,
   Pencil,
@@ -462,7 +461,7 @@ function contextMenuItems(
       action: 'clipping-toggle',
       disabled: !layer.clipToBelow && !canClip,
       disabledReason: !layer.clipToBelow && !canClip ? 'Needs a raster or group below' : undefined,
-      label: layer.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+      label: layer.clipToBelow ? 'Release Clip' : 'Clip to Layer Below',
       shortcut: SHORTCUTS.toggleClippingMask,
     }]),
     { label: '-' },
@@ -974,7 +973,7 @@ function contextMenuItems(
     ...common.slice(0, 5),
     { label: '-' },
     ...common.slice(5),
-    ...submenu('Clipping & Scope', clippingAndScope),
+    ...submenu('Clipping', clippingAndScope),
     { label: '-' },
     ...submenu('Transform', transform),
     ...submenu('Align & Snap', alignAndSnap),
@@ -1010,7 +1009,7 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
   'flip-layer-horizontal', 'flip-layer-vertical', 'center-text', 'fit-text-canvas', 'fit-text-bounds',
 ]);
 
-const LAYER_TOOLS_LABEL = 'More layer tools';
+const LAYER_TOOLS_LABEL = 'Layer tools';
 
 /** A footer tooltip with its registry shortcut; a refusal reason stays bare. */
 function tooltipWithShortcut(tooltip: string, shortcut: string, available: boolean): string {
@@ -2308,19 +2307,7 @@ export function LayersPanel() {
     </Tooltip>
   );
 
-  const moreButton = (
-    <Dropdown
-      align="end"
-      items={[{ disabled: !document, disabledReason: !document ? layerStackCopyMeta.tooltip : undefined, label: 'Copy Summary', onSelect: copyLayerStackSummary }]}
-      trigger={(
-        <IconButton label="More layer actions" size="sm">
-          <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-        </IconButton>
-      )}
-      triggerTooltip="More layer actions"
-    />
-  );
-  const headerButtons = <>{findButton}{moreButton}</>;
+  const headerButtons = <>{findButton}</>;
 
   // One identity for the panel's life, so a memoised row skips every layer
   // action that does not change its own props (see LayerRow).
@@ -2864,7 +2851,7 @@ export function LayersPanel() {
                   type="button"
                 >
                   <CornerDownRight aria-hidden="true" className="h-3.5 w-3.5" />
-                  {activeLayer?.clipToBelow ? 'Unclip' : 'Clip'}
+                  {activeLayer?.clipToBelow ? 'Release' : 'Clip'}
                 </button>
               </span>
             </Tooltip>
@@ -3024,6 +3011,14 @@ export function LayersPanel() {
                 onClose={maskReuseWorkflow.close} onMakeSelection={maskReuseWorkflow.makeSelection}
                 readDocument={maskReuseWorkflow.readDocument} review={maskReuseWorkflow.presentation.review} />
             ) : null}
+
+            <LayerWorkflowLauncher
+              disabled={!document}
+              icon={Copy}
+              label="Copy Summary"
+              onOpen={copyLayerStackSummary}
+              tooltip={layerStackCopyMeta.tooltip}
+            />
           </div>
         </div>
       </details>
@@ -3847,7 +3842,7 @@ interface LayerWorkflowLauncherProps {
   disabled: boolean;
   icon: LucideIcon;
   label: string;
-  launcherRef: RefObject<HTMLButtonElement>;
+  launcherRef?: RefObject<HTMLButtonElement>;
   onOpen: () => void;
   tooltip: string;
 }
