@@ -190,7 +190,7 @@ it('shows honest result, stopped and not-sent notes and header counts after Stop
 
   // Header count after Stop is honest (and matches onStatusChange).
   expect(statusEl().querySelector('.sr-only')!.textContent).toBe('2 drafts · 0 ticked to keep · 1 stopped · 2 not sent');
-  expect(statusEl().querySelector('[aria-hidden="true"]')!.textContent).toBe('3 need you · 2 ready');
+  expect(statusEl().querySelector('[aria-hidden="true"]')!.textContent).toBe('2 ready · 3 need you');
   expect(header()).not.toContain('waiting for the image engine');
   expect(onStatusChange).toHaveBeenLastCalledWith('2 drafts · 0 ticked to keep · 1 stopped · 2 not sent', false);
 
