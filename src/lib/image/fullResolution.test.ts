@@ -24,6 +24,11 @@ describe('full image readiness', () => {
     forgetFullResolutionUpgrade('failed');
   });
 
+  it('says the file is safe and what to do when the full-size photo fails, not that edits were lost', () => {
+    expect(FULL_RESOLUTION_COPY.failed).toBe('The full-size photo could not be loaded. The file is unchanged and nothing was saved over it. Close this tab and open the photo again.');
+    expect(FULL_RESOLUTION_COPY.failed).not.toContain('before editing or saving');
+  });
+
   it('does not let an older completion clear a newer decode for the same document', async () => {
     let finishOld!: () => void;
     let finishNew!: () => void;
