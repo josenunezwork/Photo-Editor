@@ -135,7 +135,7 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
   };
 
   const pill = <div ref={pillRef} data-ask-kept-pill={state} data-automation-workspace-host="true"
-    className="pointer-events-auto inline-flex h-9 shrink-0 items-center justify-end gap-1.5 whitespace-nowrap rounded-full border border-border floating-material pl-3 pr-1 text-[12px] leading-4 text-primary shadow-xl shadow-black/30"
+    className="pointer-events-auto inline-flex h-9 shrink-0 items-center justify-end gap-1.5 whitespace-nowrap rounded-full border border-border floating-material pl-3 pr-1 text-[12px] leading-4 text-primary shadow-xl shadow-black/20"
     onMouseEnter={() => hold('hover')} onMouseLeave={() => release('hover')}
     onFocus={focusIn} onBlur={focusOut}>
     <span role="status" className="sr-only">{said ? word : ''}</span>

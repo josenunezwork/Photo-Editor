@@ -170,6 +170,8 @@ describe('canvas bottom-right corner seats', () => {
   it('clears the 28 px vertical ruler: the selection HUD sits 40 px in and loses 28 px of width while rulers show', () => {
     const hud = CANVAS_VIEW.slice(CANVAS_VIEW.indexOf('{document && (selectionBounds || selectionIsEmpty)'));
     const placement = hud.slice(0, hud.indexOf('data-selection-hud='));
+    expect(placement).toContain('floating-material');
+    expect(placement).not.toContain('bg-panel');
     expect(placement).toContain("${showRulers ? 'left-10' : 'left-3'}");
     expect(placement).toContain("${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}");
     expect(placement).toContain("[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]");

@@ -70,7 +70,8 @@ it('floats in the bottom-centre seat as one 36 px row with Keep the only filled 
   expect(bar.style.width).toBe('var(--canvas-draft-width, calc(100% - 24px))');
   expect(bar.style.maxWidth).toBe('640px');
   expect(bar.style.top).toBe('');
-  for (const token of ['floating-material', 'rounded-floating', 'min-h-9', 'py-[3px]', 'grid-cols-[minmax(0,1fr)_auto]']) expect(bar.className).toContain(token);
+  for (const token of ['floating-material', 'rounded-floating', 'min-h-9', 'py-[3px]', 'shadow-black/20', 'grid-cols-[minmax(0,1fr)_auto]']) expect(bar.className).toContain(token);
+  expect(bar.className).not.toContain('shadow-black/30');
   expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('112px');
   // The separate per-cent readout is gone, and with it the switch that hid it on a narrow bar.
   expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('');

@@ -15,6 +15,8 @@ describe('AskKeptPill', () => {
     render(<AskKeptPill kind="kept" onUndo={vi.fn()} />);
     expect(pill()?.className).toContain('h-9');
     expect(pill()?.className).not.toContain('h-8');
+    expect(pill()?.className).toContain('shadow-black/20');
+    expect(pill()?.className).not.toContain('shadow-black/30');
   });
 
   it('kept: says Kept once, in the bar’s seat, and Undo calls onUndo once', () => {
