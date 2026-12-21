@@ -94,7 +94,7 @@ describe('Ask tour: More Options reads as a menu (Pro)', () => {
   const initialMode = useEditorStore.getState().experienceMode;
   beforeEach(() => { useEditorStore.setState({ experienceMode: 'pro' }); });
   afterEach(() => { useEditorStore.setState({ experienceMode: initialMode }); });
-  it('groups its rows under labels and keeps every action and its name, with no Use as Draft rows', async () => {
+  it('groups its rows under labels and keeps every action and its name, with no Put in Box rows', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     render(<AskExperience {...props({ view: checked, onMarkArea: vi.fn(), onUseRequestAsDraft: vi.fn(),
       slots: { optionActions: <AskOptionAction onAction={vi.fn()}>Follow This Edit…</AskOptionAction>, advanced: <p>Device or model</p> } })} />);
@@ -103,7 +103,7 @@ describe('Ask tour: More Options reads as a menu (Pro)', () => {
     expect(groups).toEqual(['essentials', 'request', 'reuse', 'engine']);
     const request = within(popover).getByRole('group', { name: ASK_COPY.optionGroups.request });
     for (const name of [ASK_COPY.latestRequest, ASK_COPY.interpretation]) within(request).getByRole('button', { name });
-    expect(within(request).queryByRole('button', { name: /Use as Draft/u })).toBeNull();
+    expect(within(request).queryByRole('button', { name: /Put in Box/u })).toBeNull();
     within(within(popover).getByRole('group', { name: ASK_COPY.optionGroups.reuse })).getByRole('button', { name: 'Follow This Edit…' });
     within(within(popover).getByRole('group', { name: ASK_COPY.optionGroups.engine })).getByText('Device or model');
     // Launchers are menu rows: left-aligned, one height, no standing border.

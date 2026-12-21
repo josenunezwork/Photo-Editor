@@ -29,7 +29,7 @@ function AskAgainGlyph({ still }: Readonly<{ still: boolean }>): ReactNode {
 
 export interface AskTurnAgainProps {
   readonly messageId: string;
-  /** The same path More Options' Use as Draft calls, with its guards and refusals; this control adds none. */
+  /** The same path More Options' Put in Box calls, with its guards and refusals; this control adds none. */
   readonly onUseRequestAsDraft: (messageId: string, owner: HTMLButtonElement) => void;
   /** Why reuse is refused right now; the button then does nothing and is described by `reasonId`. */
   readonly disabledReason?: string | null;

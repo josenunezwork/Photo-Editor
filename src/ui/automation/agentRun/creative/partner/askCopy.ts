@@ -134,7 +134,7 @@ export const ASK_COPY = Object.freeze({
   /** Under a failed request: send the same words again, or put them back in the box to reword. */
   tryAgain: 'Try Again', editWords: 'Edit Words',
   answersWaitForWords: 'Send or clear your words to use these answers.',
-  useAsDraft: 'Use as Draft', reviewReplacement: 'Review Replacement…',
+  useAsDraft: 'Put in Box', reviewReplacement: 'Review Replacement…',
   reviewReplacementMeaning: 'Review this request before replacing your unsent words.',
   clearUnsentWords: 'Clear Unsent Words', latestRequest: 'Latest Request',
   tryRevision: 'Try This Revision',
@@ -243,7 +243,7 @@ export const ASK_REQUEST_DRAFT_REFUSAL_COPY: Readonly<Record<AskRequestDraftRefu
   'checking-source': 'Wait for the photo check, then use an earlier request.',
   'pending-ingress': 'Use the waiting draft before choosing an earlier request.',
   composing: 'Finish typing, then try again',
-  unavailable: 'This request can’t be used as a draft here.',
+  unavailable: 'These words can’t go in the box here.',
 };
 
 export function askRequestLabel(ordinal: number): string {

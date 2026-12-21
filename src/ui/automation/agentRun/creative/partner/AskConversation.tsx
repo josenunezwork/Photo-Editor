@@ -194,13 +194,13 @@ export interface AskConversationProps {
   readonly outcome?: Readonly<{ line: string; action: ReactNode; retry: boolean }> | null;
   /** A sent request not yet in `messages`: listed last, as the latest request, and nothing else reads it. */
   readonly acknowledged?: Readonly<{ id: string; text: string }> | null;
-  /** More Options' Use as Draft path; when present, an opened step row offers Ask Again. */
+  /** More Options' Put in Box path; when present, an opened step row offers Ask Again. */
   readonly onUseRequestAsDraft?: (messageId: string, owner: HTMLButtonElement) => void;
   /** More Options' Review Replacement path, present while the box holds unsent words; Ask Again takes it then. */
   readonly onReviewRequestReplacement?: (messageId: string, owner: HTMLButtonElement) => void;
   readonly requestDraftDisabledReason?: string | null;
   readonly requestDraftReasonId?: string;
-  /** Puts an open part's words in the box, with Use as Draft's guards; when present, open rows can be clicked. */
+  /** Puts an open part's words in the box, with Put in Box's guards; when present, open rows can be clicked. */
   readonly onUseWordsAsDraft?: (words: string, owner: HTMLButtonElement) => void;
   /** Why words cannot go in the box right now (unsent words, composing); the open rows are then disabled. */
   readonly wordsDraftDisabledReason?: string | null;

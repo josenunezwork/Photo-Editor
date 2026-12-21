@@ -151,9 +151,9 @@ The conversation stays available while you continue working in this session.
 
 With an empty composer, **Up arrow** recalls the last request without sending it. Further Up
 presses move through earlier requests; **Down arrow** moves forward and can return to an empty
-field. New text is not overwritten by recall. **Use as Draft** on a numbered request also lets
+field. New text is not overwritten by recall. **Put in Box** on a numbered request also lets
 you revise its words. If you already have unsent words, **Review Replacement…** compares them
-before **Replace Draft**; **Restore Previous Draft…** can recover the retained previous wording.
+before **Replace Words**; **Bring Back…** can recover the retained previous wording.
 These are text changes, separate from document Undo.
 
 **Clear Unsent Words** clears only the composer. **Cancel Pending Request** withdraws a request

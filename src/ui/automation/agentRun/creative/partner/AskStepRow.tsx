@@ -8,7 +8,7 @@ import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { askFoldSteps, askTurnSummary, askTurnWords, formatAskReplySentence, type AskStepSummary, type AskStepTone, type AskTurnMessage } from './askTurnSummary';
 import { isAskRestoredTurn } from './host/askDocumentConversations';
 
-/** Reuse of an opened row's words: More Options' Use as Draft path (or its review path), with that path's refusals. */
+/** Reuse of an opened row's words: More Options' Put in Box path (or its review path), with that path's refusals. */
 export interface AskStepAgain {
   readonly onAgain: (messageId: string, owner: HTMLButtonElement) => void;
   /** True while the box holds unsent words: the control then opens the review of replacing them. */

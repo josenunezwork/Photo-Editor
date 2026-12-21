@@ -367,7 +367,7 @@ export function AskExperience(props: AskExperienceProps) {
     const visibility = document.defaultView?.getComputedStyle(input).visibility;
     if (visibility !== 'hidden' && visibility !== 'collapse') input.focus({ preventScroll: true });
   };
-  /** Use as Draft's one path: the composing guard, the host's refusals in their own words, and the focus return. */
+  /** Put in Box's one path: the composing guard, the host's refusals in their own words, and the focus return. */
   const stageAsDraft = (owner: HTMLButtonElement, stage: () => AskRequestDraftResult) => {
     if (composingRef.current) { publishFailure(ASK_REQUEST_DRAFT_REFUSAL_COPY.composing); return; }
     const priorFocus = document.activeElement;
@@ -1631,7 +1631,7 @@ export function AskExperience(props: AskExperienceProps) {
   if (!holding) beforeKeyHeld.current = false;
 
   // More Options is three things in Essentials: Start Fresh, Apply to Other Photos… and Engine…. Pro keeps the view
-  // switcher, involvement, This Request and Reuse. Neither lists Stop (it is on the working row while something runs), a "Use as Draft" row per
+  // switcher, involvement, This Request and Reuse. Neither lists Stop (it is on the working row while something runs), a "Put in Box" row per
   // request ("Ask this again" on the bubble does that) or the engine's status and terminal command: Engine… opens the
   // engine's one door. Overturns the three-tab menu and the in-menu engine group.
   const essentials = experienceMode !== 'pro';

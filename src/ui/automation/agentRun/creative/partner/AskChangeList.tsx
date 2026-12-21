@@ -22,7 +22,7 @@ export interface AskChangeOpenRow {
 export interface AskChangeListProps {
   readonly open: readonly AskChangeOpenRow[];
   readonly withdrawEnabled: boolean;
-  /** Puts an open row's words in the box (Use as Draft's guards); without it the rows only say what is open. */
+  /** Puts an open row's words in the box (Put in Box's guards); without it the rows only say what is open. */
   readonly onAnswer?: ((words: string, owner: HTMLButtonElement) => void) | undefined;
   /** Why words cannot go in the box right now; the rows are then disabled and titled with it. */
   readonly answerDisabledReason?: string | null;

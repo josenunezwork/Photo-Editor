@@ -308,7 +308,7 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
 });
 
 describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
-  it('reads as the person’s words, then Ask’s line; the interpretation lives in Pro’s More Options, with no Use as Draft rows', async () => {
+  it('reads as the person’s words, then Ask’s line; the interpretation lives in Pro’s More Options, with no Put in Box rows', async () => {
     const initialMode = useEditorStore.getState().experienceMode;
     useEditorStore.setState({ experienceMode: 'pro' });
     onTestFinished(() => { useEditorStore.setState({ experienceMode: initialMode }); });
@@ -323,7 +323,7 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(words.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(reply.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-    expect(within(options).queryByRole('button', { name: 'Use as Draft: Request 1' })).toBeNull();
+    expect(within(options).queryByRole('button', { name: 'Put in Box: Request 1' })).toBeNull();
     expect(within(options).getByText(ASK_COPY.interpretation)).not.toBeNull();
     expect(screen.getAllByText(ASK_COPY.interpretation)).toHaveLength(1);
     // The interpretation list stays folded under the real stylesheet, where `hidden` alone loses to `grid`.
