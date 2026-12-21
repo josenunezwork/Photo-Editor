@@ -295,7 +295,7 @@ describe('GeneralImageProgress', () => {
     act(() => { vi.advanceTimersByTime(1_200); });
     expect(latest()).toBe('Draft 1 is on the photo');
     act(() => { vi.advanceTimersByTime(400); });
-    expect(latest()).toBe('Checking the draft against your request');
+    expect(latest()).toBe('Comparing it with your request');
   });
 
   it('says what is running in a person\u2019s words under the running step, changing at most once every 1.5 s', () => {

@@ -36,7 +36,7 @@ export function generalImageLiveLine(view: LiveLineView, now: number): GeneralIm
   if (request) {
     const replanning = request.kind === 'planner' && view.journal.some(entry => entry.taskId === view.taskId && entry.event === 'verdict');
     // The rail shows the planner's first call as Reading until a part is named (generalImagePhotoWorkStep), so the
-    // sentence under it reads as well instead of saying "Planning the steps" under "Reading".
+    // sentence under it reads as well instead of saying "Working out the steps" under "Reading".
     const firstRead = request.kind === 'planner' && !replanning && view.requirements?.length === 0;
     const text = replanning ? COPY.replanning : firstRead ? COPY.readingRequest : (COPY.request as Partial<Record<string, string>>)[request.kind];
     if (text) return { key: `request:${request.kind}:${String(request.startedAt)}`, text, quietSeconds };

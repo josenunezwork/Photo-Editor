@@ -102,13 +102,13 @@ export const GENERAL_IMAGE_ESTIMATE_COPY = Object.freeze({
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   progress: 'Request Progress',
   stage: Object.freeze({
-    preparing: 'Reading your photo',
+    preparing: 'Opening your photo',
     retiring: 'Closing the earlier request',
-    planning: 'Planning the steps',
+    planning: 'Working out the steps',
     findingArea: 'Finding area',
-    draftingLocally: 'Drafting on this device',
+    draftingLocally: 'Editing on this device',
     waitingForService: 'Waiting for the image service',
-    checking: 'Checking the draft against your request',
+    checking: 'Comparing it with your request',
     saving: 'Saving to your document',
     paused: 'Paused',
   } satisfies Record<GeneralImageLiveStage, string>),
@@ -130,7 +130,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   tryChecking: 'Checking',
   tryPassed: 'Passed',
   tryFlagged: 'Flagged',
-  tryDrafting: 'Drafting…',
+  tryDrafting: 'In progress',
   tryLabel: (number: number, state: string) => `Draft ${String(number)} · ${state}`,
   pendingRequest: 'Your request',
   /** Pinned on the photo over the area a repair round is fixing, so no hover is needed to see where it works. */
