@@ -61,13 +61,25 @@ describe('Refine Selection panel', () => {
       expect(workflow.apply).not.toHaveBeenCalled();
     });
   }
-  it('keeps Apply on above 0 px and for Refine Edge at 0 px', () => {
-    renderPanel('grow', 1);
-    expect(screen.getByRole('button', { name: COPY.apply }).getAttribute('aria-disabled')).toBeNull();
-    expect(screen.queryByText(COPY.zeroRadius)).toBeNull();
-    cleanup();
-    renderPanel('edge', 0);
-    expect(screen.getByRole('button', { name: COPY.apply }).getAttribute('aria-disabled')).toBeNull();
+  it('keeps Apply on above 0 px, Refine Edge included', () => {
+    for (const kind of ['grow', 'edge'] as const) {
+      renderPanel(kind, 1);
+      expect(screen.getByRole('button', { name: COPY.apply }).getAttribute('aria-disabled')).toBeNull();
+      expect(screen.queryByText(COPY.zeroRadius)).toBeNull();
+      expect(screen.queryByText(COPY.edgeZeroRadius)).toBeNull();
+      cleanup();
+    }
+  });
+  it('Refine Edge at 0 px turns Apply off with a plain reason; neither a click nor Enter applies', () => {
+    const workflow = renderPanel('edge', 0);
+    const apply = screen.getByRole('button', { name: COPY.apply });
+    expect(apply.getAttribute('aria-disabled')).toBe('true');
+    const reason = screen.getByText('Nothing to refine: raise Radius or change a setting.');
+    expect(apply.getAttribute('aria-describedby')).toBe(reason.id);
+    fireEvent.click(apply);
+    fireEvent.keyDown(screen.getByRole('spinbutton', { name: COPY.radius }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('slider', { name: COPY.radius }), { key: 'Enter' });
+    expect(workflow.apply).not.toHaveBeenCalled();
   });
   it('keeps Preview Again on after an apply at 0 px', () => {
     renderPanel('grow', 0, { applied: true });
