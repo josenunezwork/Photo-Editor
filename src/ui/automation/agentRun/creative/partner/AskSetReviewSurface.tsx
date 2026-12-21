@@ -5,6 +5,7 @@ import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { SnapshotFidelity } from '@/lib/library/types';
+import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { ASK_ARIA_KEYS, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
@@ -205,6 +206,27 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
   if (tile.subjectReview === 'choose-product') return COPY.chooseProductBadge;
   if (tile.subjectReview === 'check-edges' || tile.matteConfidence === 'low') return COPY.needsCheckBadge;
   return null;
+}
+
+/** A failed Keep or Undo leaves one of these notes; the row has no note line, so such a photo keeps the full tile. */
+const COMPACT_ROW_FAILURE_NOTES: ReadonlySet<string> = new Set([
+  COPY.noteSaveFailed, COPY.noteUndoFailed, COPY.noteCapacityFull, COPY.notePointNotFixed, COPY.engineBatchUnavailable,
+  ASK_SET_COPY.changed, ...Object.values(PROJECT_PHOTO_TAB_COPY),
+]);
+/** Every refused Undo ("Not undone: …", including the project revert's link-changed note) starts with this. */
+const UNDO_REFUSED_PREFIX = 'Not undone:';
+
+/**
+ * True for a photo the hub's one-column review draws as a 56 px row: a plain ready draft or a kept photo. Every row
+ * that needs the person (a badge, a question, an error, the engine), an image engine result (kept only by its own
+ * Keep) and a smaller-version draft (never in the header's bulk Keep) keeps the full tile and its own controls.
+ */
+function isCompactSetRow(tile: AskSetTileView): boolean {
+  if (tile.engineDraft || tile.skipped || tile.isReferenceSource || tile.noChange || tile.smallerVersionAvailable) return false;
+  if (COMPACT_ROW_FAILURE_NOTES.has(tile.note) || tile.note.startsWith(UNDO_REFUSED_PREFIX)) return false;
+  if (tile.engineQuestion || tile.engineWholePhotoQuestion || !tile.afterUrl) return false;
+  if (tile.status === 'kept') return true;
+  return tile.status === 'ready' && !needsSetProductChoice(tile) && subjectReviewLabel(tile) === null;
 }
 
 /** The 100% view's 28 px icon controls; a refused browse step goes flat and muted via `.btn` while keeping focus. */
@@ -531,6 +553,8 @@ interface SetTileCardProps {
   readonly onAnswerEngineQuestion?: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
   readonly onEnginePreviewPresented?: (tileId: string, url: string, candidateId: string) => void;
   readonly onHeightMeasured?: (tileId: string, height: number) => void;
+  /** The hub's one-column review: a plain draft or kept photo draws as a 56 px row (`isCompactSetRow`). */
+  readonly compact?: boolean;
   /** Set only while the grid is windowed, so a screen reader still hears "212 of 500". */
   readonly posInSet?: number;
   readonly setSize?: number;
@@ -566,6 +590,7 @@ const SetTileCard = memo(function SetTileCard({
   onAnswerEngineQuestion,
   onEnginePreviewPresented,
   onHeightMeasured,
+  compact,
   posInSet,
   setSize,
 }: SetTileCardProps) {
@@ -641,6 +666,95 @@ const SetTileCard = memo(function SetTileCard({
     : reviewLabel
       ? 'border-warn-border'
       : 'border-transparent';
+
+  if (compact && isCompactSetRow(tile)) {
+    const ready = tile.status === 'ready';
+    return (
+      <article
+        ref={articleRef}
+        aria-posinset={posInSet}
+        aria-setsize={setSize}
+        data-ask-set-tile={tile.ordinal}
+        data-ask-set-tile-status={tile.status}
+        data-ask-set-row="compact"
+        className={`group/tile flex h-14 min-w-0 items-center gap-2 rounded border ${cardBorder} bg-panel px-2 text-[12px]`}
+      >
+        <button
+          type="button"
+          data-ask-set-inspect={tile.ordinal}
+          aria-label={COPY.inspectPhoto(tile.ordinal, tile.name)}
+          title={COPY.inspectPhoto(tile.ordinal, tile.name)}
+          disabled={disabled}
+          onClick={() => onInspect100(tile.id)}
+          className="focus-ring relative h-[42px] w-14 shrink-0 cursor-zoom-in overflow-hidden rounded bg-panel-raised"
+        >
+          <img
+            key={tile.enginePreviewCandidateId}
+            src={tile.afterUrl ?? undefined}
+            alt=""
+            decoding="async"
+            onLoad={() => {
+              if (canReportEnginePreview && tile.enginePreviewCandidateId && tile.afterUrl) {
+                onEnginePreviewPresented?.(tile.id, tile.afterUrl, tile.enginePreviewCandidateId);
+              }
+            }}
+            className="h-full w-full object-contain"
+          />
+        </button>
+        <span
+          data-ask-set-ordinal={tile.ordinal}
+          className="inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded bg-panel-raised px-1.5 text-[11px] font-semibold tabular-nums text-primary"
+        >
+          #{tile.ordinal}
+        </span>
+        {/* The tile's note has no line here; it rides in the name's tip. */}
+        <span className="min-w-0 flex-1 truncate font-medium text-primary" title={displayNote ? `${tile.name}\n${displayNote}` : tile.name}>
+          {tile.name}
+        </span>
+        {tile.status === 'kept' ? (
+          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
+            {COPY.keptBadge}
+          </span>
+        ) : null}
+        {ready ? (
+          <Checkbox
+            label={<><span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span><span aria-hidden="true" className="text-[11px] leading-4 text-secondary">{COPY.keepOne}</span></>}
+            aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
+            checked={tile.checked}
+            disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
+            onChange={event => onToggleChecked(tile.id, event.currentTarget.checked)}
+            rowClassName="min-h-7 shrink-0"
+          />
+        ) : (
+          <button
+            type="button"
+            data-ask-set-undo={tile.ordinal}
+            aria-label={`${COPY.undoOne} #${tile.ordinal} ${tile.name}`}
+            disabled={disabled || !tile.canUndo || tile.busyAction !== null}
+            onClick={() => onUndo(tile.id)}
+            className={`${ASK_CONTROL_CLASS} shrink-0`}
+          >
+            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+          </button>
+        )}
+        {/* No visible Keep on a row (the header keeps ticked ones), but K on a focused row still keeps it: the
+            surface's key handler clicks this. `hidden` keeps it out of Tab order and out of tile stepping's focus. */}
+        {ready ? (
+          <button
+            type="button"
+            hidden
+            data-ask-set-keep={tile.ordinal}
+            aria-keyshortcuts={ASK_ARIA_KEYS.keep}
+            aria-label={`${keepLabel} #${tile.ordinal} ${tile.name}`}
+            disabled={disabled || keepLocked || !canKeepSetTile(tile)}
+            onClick={() => onKeep(tile.id)}
+          >
+            {keepLabel}
+          </button>
+        ) : null}
+      </article>
+    );
+  }
 
   return (
     <article
@@ -1020,19 +1134,25 @@ function AskSetTileGrid({
     }
     return tall;
   }, [tiles]);
+  // Compact hub rows are estimated at their own 56 px before they measure, so a 500-photo hub list is not laid out
+  // at full-tile height and scrolled past its end.
+  const compactTileIds = useMemo(
+    () => new Set(inline ? tiles.filter(isCompactSetRow).map(tile => tile.id) : []),
+    [inline, tiles],
+  );
   const layout = useMemo(
     () => (windowed && viewport
-      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds, runLengths)
+      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds, runLengths, compactTileIds)
       : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- heightRevision triggers layout recompute when tile heights measure.
-    [windowed, viewport?.columns, tileIds, tallTileIds, runLengths, heightRevision],
+    [windowed, viewport?.columns, tileIds, tallTileIds, runLengths, compactTileIds, heightRevision],
   );
   const range = useMemo(
     () => (layout && viewport ? computeAskSetGridRange(layout, tiles.length, viewport.top, viewport.height) : null),
     [layout, viewport, tiles.length],
   );
-  const latest = useRef({ tiles, tileIds, tallTileIds, inline, viewport, layout, range });
-  latest.current = { tiles, tileIds, tallTileIds, inline, viewport, layout, range };
+  const latest = useRef({ tiles, tileIds, tallTileIds, compactTileIds, inline, viewport, layout, range });
+  latest.current = { tiles, tileIds, tallTileIds, compactTileIds, inline, viewport, layout, range };
 
   const resolveScrollPane = useCallback((): HTMLDivElement | null => {
     return scrollContainerRef.current ?? gridRef.current?.closest<HTMLDivElement>('[data-ask-set-grid]') ?? null;
@@ -1120,7 +1240,7 @@ function AskSetTileGrid({
     if (!Number.isFinite(height) || height <= 0) return;
     const previous = measuredHeights.current.get(tileId);
     if (previous !== undefined && Math.abs(previous - height) < 1) return;
-    const { tiles: currentTiles, tileIds: currentIds, tallTileIds: currentTall, layout: currentLayout, range: currentRange } = latest.current;
+    const { tiles: currentTiles, tileIds: currentIds, tallTileIds: currentTall, compactTileIds: currentCompact, layout: currentLayout, range: currentRange } = latest.current;
     const index = currentTiles.findIndex(tile => tile.id === tileId);
     let delta = 0;
     let aboveViewport = false;
@@ -1132,7 +1252,7 @@ function AskSetTileGrid({
         measuredHeights.current.set(tileId, height);
         // The layout's own row height, so the scroll moves exactly as far as the row will.
         delta = askSetGridRowHeight(
-          currentIds, currentLayout.rowStart[row]!, currentLayout.rowStart[row + 1]!, ASK_SET_GRID_ESTIMATED_HEIGHT, measuredHeights.current, currentTall,
+          currentIds, currentLayout.rowStart[row]!, currentLayout.rowStart[row + 1]!, ASK_SET_GRID_ESTIMATED_HEIGHT, measuredHeights.current, currentTall, currentCompact,
         ) - oldRowHeight;
       } else {
         measuredHeights.current.set(tileId, height);
@@ -1313,6 +1433,7 @@ function AskSetTileGrid({
           onAnswerEngineQuestion={onAnswerEngineQuestion}
           onEnginePreviewPresented={onEnginePreviewPresented}
           onHeightMeasured={windowed ? handleHeightMeasured : undefined}
+          compact={inline}
           posInSet={range ? range.startIndex + offset + 1 : undefined}
           setSize={range ? tiles.length : undefined}
         />

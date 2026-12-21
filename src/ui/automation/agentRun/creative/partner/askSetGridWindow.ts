@@ -16,6 +16,8 @@ export const ASK_SET_GRID_GAP = 12;
 export const ASK_SET_GRID_MIN_TILE_WIDTH = 240;
 /** Default estimated tile height before a card measures via ResizeObserver: a 240 px tile's one 4:3 After picture is about 160 px. */
 export const ASK_SET_GRID_ESTIMATED_HEIGHT = 340;
+/** A compact hub row (`AskSetReviewSurface` inline, plain draft or kept photo): `h-14`, one 56 x 42 px After thumbnail. */
+export const ASK_SET_GRID_COMPACT_ROW_HEIGHT = 56;
 /** Extra estimated height for tiles showing an engine question form or whole-photo prompt before measurement. */
 export const ASK_SET_GRID_QUESTION_EXTRA_HEIGHT = 84;
 /** A run heading's own full-width grid row: `h-6` (24 px), plus the grid gap like any row. */
@@ -74,7 +76,8 @@ export function askSetGridColumns(containerWidth: number, inline: boolean): numb
 }
 
 /**
- * One row's height: its tallest measured tile, or `defaultRowHeight` when none is measured; a row holding an
+ * One row's height: its tallest measured tile, or `defaultRowHeight` when none is measured (or
+ * `ASK_SET_GRID_COMPACT_ROW_HEIGHT` when every tile in it is a compact row); a row holding an
  * unmeasured tile with an engine question keeps room for the question. The layout and the scroll correction for a
  * tile measured above the viewport both read this, so the two cannot disagree about how far a row moved.
  */
@@ -85,15 +88,19 @@ export function askSetGridRowHeight(
   defaultRowHeight = ASK_SET_GRID_ESTIMATED_HEIGHT,
   measuredHeights?: ReadonlyMap<string, number>,
   tallTileIds?: ReadonlySet<string>,
+  compactTileIds?: ReadonlySet<string>,
 ): number {
   let height = 0;
   let hasTallUnmeasured = false;
+  let allCompact = true;
   for (let i = start; i < Math.min(tileIds.length, end); i += 1) {
     const id = tileIds[i]!;
+    if (!compactTileIds?.has(id)) allCompact = false;
     const measured = measuredHeights?.get(id);
     if (measured !== undefined && Number.isFinite(measured) && measured > height) height = measured;
     else if (measured === undefined && tallTileIds?.has(id)) hasTallUnmeasured = true;
   }
+  if (height <= 0 && allCompact && !hasTallUnmeasured && Math.min(tileIds.length, end) > start) return ASK_SET_GRID_COMPACT_ROW_HEIGHT;
   return height > 0
     ? Math.max(height, hasTallUnmeasured ? defaultRowHeight + ASK_SET_GRID_QUESTION_EXTRA_HEIGHT : height)
     : defaultRowHeight + (hasTallUnmeasured ? ASK_SET_GRID_QUESTION_EXTRA_HEIGHT : 0);
@@ -113,6 +120,7 @@ export function buildAskSetGridLayout(
   measuredHeights?: ReadonlyMap<string, number>,
   tallTileIds?: ReadonlySet<string>,
   runLengths?: readonly number[],
+  compactTileIds?: ReadonlySet<string>,
 ): AskSetGridLayout {
   const safeColumns = Math.max(1, columns);
   const runs = (runLengths ?? [tileIds.length]).filter(length => length > 0);
@@ -136,7 +144,7 @@ export function buildAskSetGridLayout(
       const end = Math.min(runEnd, index + safeColumns);
       rowStart[row] = index;
       tileRow.fill(row, index, end);
-      offsets[row + 1] = offsets[row]! + askSetGridRowHeight(tileIds, index, end, defaultRowHeight, measuredHeights, tallTileIds) + gap;
+      offsets[row + 1] = offsets[row]! + askSetGridRowHeight(tileIds, index, end, defaultRowHeight, measuredHeights, tallTileIds, compactTileIds) + gap;
       row += 1;
       index = end;
     }
