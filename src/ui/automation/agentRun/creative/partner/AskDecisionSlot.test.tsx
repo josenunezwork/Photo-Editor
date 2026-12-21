@@ -131,6 +131,14 @@ describe('Ask single decision and exact review presentation', () => {
     expect(screen.getAllByText(ASK_COPY.keeping)).toHaveLength(1);
   });
 
+  it('shows "Keeping this draft…" in view while saving, so the band is never an empty strip once the line under it is gone', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    render(<AskDecisionSlot {...props({ ...checked, decision: null, publication: 'committing', successor: null })} />);
+    const heading = screen.getByRole('heading', { name: ASK_COPY.keeping });
+    expect(heading.className).not.toContain('sr-only');
+    expect(heading.closest('section')!.className).not.toContain('sr-only');
+  });
+
   it('answers a no-change request with one plain line under its title', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const decision = { decisionId: 'no-change-1', kind: 'no-change' as const, attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: [], delegatedResolutionAllowed: false };

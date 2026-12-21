@@ -82,7 +82,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
     : `grid shrink-0 gap-2 border-t border-border px-4 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`;
   return <section aria-labelledby={`${id}-title`} data-ask-decision={recovery ? 'recovery' : receipt ? 'kept' : decision?.kind ?? 'keep-review'}
     className={`${frame} ${recovery ? 'bg-warn-surface' : 'bg-panel'}`}>
-    <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} data-agent-run-sheet-focus-target="true" className={quietKeep || question || receipt && !keptPartial ? 'sr-only' : 'text-[13px] font-medium leading-5 text-primary outline-none'}>
+    <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} data-agent-run-sheet-focus-target="true" className={quietKeep && view.publication !== 'committing' || question || receipt && !keptPartial ? 'sr-only' : 'text-[13px] font-medium leading-5 text-primary outline-none'}>
       {recovery ? ASK_DECISION_COPY.recovery : view.publication === 'committing' ? ASK_COPY.keeping
         : receipt ? keptPartial ? ASK_COPY.keptPartial : ASK_COPY.kept
         : decision?.kind === 'keep-review' ? ASK_DECISION_COPY['keep-review'] : decision ? ASK_DECISION_COPY[decision.kind] : partial ? ASK_COPY.partial : ASK_DECISION_COPY['keep-review']}
