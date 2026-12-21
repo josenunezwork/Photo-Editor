@@ -24,6 +24,7 @@ describe('one status vocabulary for Activity and Series', () => {
       ['unchanged', ACTIVITY_COPY.unchanged], ['failed', ACTIVITY_COPY.failed],
     ];
     for (const [status, activityWords] of pairs) expect(seriesStatusCopy(status)).toBe(activityWords);
+    expect(seriesStatusCopy('needs-decision')).toBe('Needs you');
     expect(SERIES_COPY.attention).toBe(ACTIVITY_COPY.attention);
   });
 
