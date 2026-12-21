@@ -1,6 +1,6 @@
 import { useCallback, useId, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { Layers3, Maximize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { Layers3, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -568,7 +568,7 @@ export function NavigatorPanel() {
           </div>
           <NavigatorZoomRow onStep={stepZoom} zoom={viewport.zoom}>
             <NavigatorIconButton label={fitMeta.label} onClick={fitToWindow} tooltip={fitMeta.tooltip}>
-              <Maximize2 aria-hidden="true" className="h-4 w-4" />
+              <Scan aria-hidden="true" className="h-4 w-4" />
             </NavigatorIconButton>
             <Tooltip content={actualSizeMeta.tooltip} side="top">
               <button

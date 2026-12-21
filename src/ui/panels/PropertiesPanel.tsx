@@ -37,11 +37,11 @@ import {
   GripVertical,
   Italic,
   Layers,
-  Maximize2,
   Plus,
   RotateCcw,
   RotateCw,
   Ruler,
+  Scan,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -2404,7 +2404,7 @@ function TextEditorSection({
             <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton disabled={locked} label="Fit text to canvas" onClick={() => runInspectorEdit(() => fitTextLayerToBounds(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas'}>
-            <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
+            <Scan aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton disabled={locked} label="Fit text to canvas width" onClick={() => runInspectorEdit(() => fitTextLayerToWidth(layer.id))} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas width'}>
             <Ruler aria-hidden="true" className="h-3.5 w-3.5" />

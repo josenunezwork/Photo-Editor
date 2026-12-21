@@ -294,6 +294,8 @@ describe('NavigatorPanel', () => {
     fireEvent.change(screen.getByRole('slider', { name: 'Canvas zoom' }), { target: { value: '1' } });
     expect(useEditorStore.getState().viewport.zoom).toBe(64);
 
+    // Scan means fit; Maximize2 is kept for "open larger".
+    expect(screen.getByRole('button', { name: 'Fit on screen' }).querySelector('svg')?.getAttribute('class')).toMatch(/lucide-scan\b(?!-)/);
     await user.click(screen.getByRole('button', { name: 'Fit on screen' }));
     expect(useEditorStore.getState().viewport).toEqual({ panX: 56, panY: 56, zoom: 0.388 });
 

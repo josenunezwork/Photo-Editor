@@ -51,7 +51,7 @@ import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { Component, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
+import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
@@ -11325,7 +11325,7 @@ export function CanvasView() {
           className={EDITOR_NOTICE_CLASS + ' border-accent-muted bg-panel'}
           data-effect-solo-hud="true"
         >
-          <Scan className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+          <Eye className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
           <span className="min-w-0 truncate">{effectSoloPreviewHudCopy}</span>
         </div>
       ) : null}

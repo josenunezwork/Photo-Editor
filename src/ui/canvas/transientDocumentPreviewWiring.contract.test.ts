@@ -167,6 +167,15 @@ describe('CanvasView transient-document preview wiring', () => {
     expect(chip).not.toContain('<button');
   });
 
+  it('draws the effect-solo notice with Eye, so Scan stays the fit icon', () => {
+    const notice = source.slice(
+      source.indexOf('data-effect-solo-hud="true"'),
+      source.indexOf('{effectSoloPreviewHudCopy}') + 30,
+    );
+    expect(notice).toContain('<Eye ');
+    expect(notice).not.toContain('<Scan');
+  });
+
   it('draws the Ask preview chip with the Ask spark glyph, keeping Sparkles for Looks', () => {
     const chip = source.slice(
       source.indexOf('{transientDocumentPreviewState ? ('),
