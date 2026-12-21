@@ -94,7 +94,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
   counters.wholePhotoTriggered += 1;
 
-  // Regional marked area: discloses crop-first scope, shows Crop-first pill, honors $0.15 regional hold under $0.50 quick-Ask cap.
+  // Regional marked area: discloses crop-first scope in the sentence, honors $0.15 regional hold under $0.50 quick-Ask cap.
   const geminiWorker = codexGeminiWorker();
   rerender(<GeneralImageSendCard goal="Remove the corner logo" worker={geminiWorker}
     photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices
@@ -104,8 +104,10 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   counters.reached += 1;
   const cropDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
   expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient());
-  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*A crop of your photo/u);
-  expect(container.querySelector('[data-general-image-send-crop-pill="true"]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.cropFirstPill);
+  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*A crop around the marked area, with its outline\. The whole photo needs a separate click\./u);
+  // Crop-first is said once, in the visible sentence: no pill, no hover-only detail.
+  expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
+  expect(cropDisclosure?.parentElement?.querySelector('[title]')).toBeNull();
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.15');
   expect((screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }) as HTMLButtonElement).disabled).toBe(false);
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;

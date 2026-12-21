@@ -42,10 +42,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   /** Regional edits send only a crop around the marked area; whole-photo sends remain behind a separate click (ADR 0163). */
   imageServiceCropRecipient: (approvedReferenceCount = 0) => {
     const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return `A crop of your photo${references}. The whole photo needs a separate click.`;
+    return `A crop around the marked area, with its outline${references}. The whole photo needs a separate click.`;
   },
-  cropFirstPill: 'Crop first',
-  cropFirstPillDetail: 'Only a crop around the marked area, with an outline of that area, leaves this device unless you approve the whole photo in a separate click.',
   /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
   whatLeavesDevice: 'What leaves this device',
   /**
