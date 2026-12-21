@@ -139,6 +139,12 @@ describe('the project save line', () => {
     await mount();
     expect(elementTypes(effects.props!.slots?.conversationNote)).toContain(AskProjectSave);
   });
+
+  it('leaves Export filled on a photo outside any project', async () => {
+    stubSession(draftedView());
+    await mount();
+    expect(effects.props!.exportQuiet).toBe(false);
+  });
 });
 
 describe('a picked request is recorded as picked', () => {
@@ -484,6 +490,14 @@ describe('a project photo keeps the project in view', () => {
     act(() => { (row as HTMLButtonElement).click(); });
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
+  });
+
+  it('keeps Export quiet on a project photo, so the save row holds the one filled button', async () => {
+    await projectPhoto();
+    stubSession(draftedView());
+    render(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
+    await waitFor(() => expect(effects.props?.view?.assignmentId).toBeTruthy());
+    expect(effects.props!.exportQuiet).toBe(true);
   });
 
   it('a Keep on a project photo writes one kept-fix line into the project thread', async () => {

@@ -30,30 +30,48 @@ describe('AskNextWords', () => {
     expect(container.childElementCount).toBe(0);
   });
 
-  it('after Keep, shows Next:, Export…, Apply to Other Photos…, and at most 1 edit chip in that order', () => {
+  it('after Keep, shows Export… filled and Apply to Other Photos…, with no Next: and no edit chip beside Apply', () => {
     const onSend = vi.fn();
     const onSameOnOtherPhotos = vi.fn();
     const onExport = vi.fn();
     render(<AskNextWords {...props({ moment: 'kept', onSend, onSameOnOtherPhotos, onExport })} />);
     const group = screen.getByRole('group', { name: ASK_NEXT_WORDS_COPY.group });
-    expect(screen.getByText(ASK_NEXT_WORDS_COPY.keptLead).getAttribute('aria-hidden')).toBe('true');
-    const editChips = [...group.querySelectorAll('[data-ask-next-word]')];
-    expect(editChips.length).toBeLessThanOrEqual(1);
-    expect(editChips.map(button => button.textContent)).toEqual([
-      ASK_NEXT_WORDS_COPY.contrast,
-    ]);
+    expect(group.textContent).not.toContain('Next:');
+    expect(group.querySelectorAll('[data-ask-next-word]')).toHaveLength(0);
     const buttons = [...group.querySelectorAll('button')];
     expect(buttons.map(button => button.textContent)).toEqual([
       ASK_NEXT_WORDS_COPY.exportPhoto,
       ASK_NEXT_WORDS_COPY.sameOnOtherPhotos,
+    ]);
+    const exportButton = screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto });
+    expect(exportButton.className).toContain('bg-ask-action');
+    expect(exportButton.className).toContain('h-6');
+    expect(exportButton.className).toContain('rounded-full');
+    expect(exportButton.className).toContain('text-[12px]');
+    expect(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.sameOnOtherPhotos }).className).not.toContain('bg-ask-action');
+    fireEvent.click(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.sameOnOtherPhotos }));
+    expect(onSameOnOtherPhotos).toHaveBeenCalledTimes(1);
+    fireEvent.click(exportButton);
+    expect(onExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('after Keep without Apply, offers the one edit chip after Export…', () => {
+    const onSend = vi.fn();
+    render(<AskNextWords {...props({ moment: 'kept', onSend, onExport: vi.fn() })} />);
+    const group = screen.getByRole('group', { name: ASK_NEXT_WORDS_COPY.group });
+    expect([...group.querySelectorAll('button')].map(button => button.textContent)).toEqual([
+      ASK_NEXT_WORDS_COPY.exportPhoto,
       ASK_NEXT_WORDS_COPY.contrast,
     ]);
     fireEvent.click(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.contrast }));
     expect(onSend).toHaveBeenCalledWith('Increase contrast');
-    fireEvent.click(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.sameOnOtherPhotos }));
-    expect(onSameOnOtherPhotos).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto }));
-    expect(onExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Export the quiet chip on a project photo (exportQuiet)', () => {
+    render(<AskNextWords {...props({ moment: 'kept', onExport: vi.fn(), exportQuiet: true })} />);
+    const exportButton = screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto });
+    expect(exportButton.className).not.toContain('bg-ask-action');
+    expect(exportButton.className).toContain('bg-button-fill');
   });
 
   it('hides Same on other photos… and Export… when their handlers are omitted, and filters edit chips by the stack', () => {
@@ -93,10 +111,10 @@ describe('AskNextWords', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('offers Try Again and Edit Words after a Discard, and hides Next:', () => {
+  it('offers Try Again and Edit Words after a Discard, with no Next: and no Export', () => {
     const onSend = vi.fn(), onEdit = vi.fn();
     render(<AskNextWords {...props({ moment: 'discarded', discardedWords: 'warmer', disabled: true, onSend, onEdit, onExport: vi.fn() })} />);
-    expect(screen.queryByText(ASK_NEXT_WORDS_COPY.keptLead)).toBeNull();
+    expect(screen.queryByText('Next:')).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto })).toBeNull();
     expect((screen.getByRole('button', { name: ASK_COPY.tryAgain }) as HTMLButtonElement).disabled).toBe(true);
     // Writing the words into the box sends nothing, so the gate does not dim it.
@@ -113,13 +131,14 @@ describe('AskNextWords', () => {
 
   it('staggers the entrance once per turn and replays only for a new turn id', () => {
     const { rerender } = render(<AskNextWords {...props({ onSameOnOtherPhotos: vi.fn(), onExport: vi.fn() })} />);
-    expect(animate).toHaveBeenCalledTimes(3);
-    expect(animate.mock.calls.map(call => (call[1] as KeyframeAnimationOptions).delay)).toEqual([0, 40, 80]);
+    // The kept row is two chips now: Export… and Apply to Other Photos… (no edit chip beside Apply).
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(animate.mock.calls.map(call => (call[1] as KeyframeAnimationOptions).delay)).toEqual([0, 40]);
     expect(animate.mock.calls[0][0]).toEqual([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }]);
     rerender(<AskNextWords {...props({ disabled: true, onSameOnOtherPhotos: vi.fn(), onExport: vi.fn() })} />);
-    expect(animate).toHaveBeenCalledTimes(3);
+    expect(animate).toHaveBeenCalledTimes(2);
     rerender(<AskNextWords {...props({ turnId: 'session:2', onSameOnOtherPhotos: vi.fn(), onExport: vi.fn() })} />);
-    expect(animate).toHaveBeenCalledTimes(6);
+    expect(animate).toHaveBeenCalledTimes(4);
   });
 
   it('shows the chips at rest under reduced motion', () => {

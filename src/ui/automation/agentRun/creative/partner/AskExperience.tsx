@@ -1302,7 +1302,7 @@ export function AskExperience(props: AskExperienceProps) {
     disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}
     onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }}
     onSameOnOtherPhotos={props.onApplyToOtherPhotos} onExport={exportCommand ? openKeptExport : undefined}
-    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} /> : null;
+    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} /> : null;
   // After Keep the save line sits under the kept reply, above Export…: Save is the photo's next step, not an afterthought.
   const keptNoteFirst = kept && !undone && !setReviewOpen && !taskWorkspaceActive;
   const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
