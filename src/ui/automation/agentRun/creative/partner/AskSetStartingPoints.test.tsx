@@ -139,12 +139,18 @@ describe('AskSetStartingPoints', () => {
 
     const changeGroup = view.container.querySelector('[data-ask-project-look-changes]') as HTMLElement;
     expect(within(changeGroup).getAllByRole('button').map(btn => btn.textContent)).toEqual([
-      'Light grey instead',
-      'More room',
-      'Add a soft shadow',
+      'Light Grey',
+      'More Room',
+      'Soft Shadow',
       'Square 2000',
     ]);
-    fireEvent.click(within(changeGroup).getByRole('button', { name: 'Light grey instead' }));
+    // One 11 px secondary caption leads the same wrapping row.
+    const caption = changeGroup.firstElementChild as HTMLElement;
+    expect(caption.tagName).toBe('SPAN');
+    expect(caption.textContent).toBe('Change it first:');
+    expect(caption.className).toContain('text-[11px]');
+    expect(caption.className).toContain('text-secondary');
+    fireEvent.click(within(changeGroup).getByRole('button', { name: 'Light Grey' }));
     expect(actions.onReviseLook).toHaveBeenCalledWith('Light grey instead');
   });
 

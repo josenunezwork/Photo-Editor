@@ -53,6 +53,13 @@ describe('askProjectRestState', () => {
       { kind: 'apply-look', label: 'Use This Look on All 200', count: 200, primary: true },
     ]);
     expect(state.lookChanges.map(change => change.label)).toEqual([
+      'Light Grey',
+      'More Room',
+      'Soft Shadow',
+      'Square 2000',
+    ]);
+    // The chips read the page's words; what each sends stays the sentence the look-request route reads.
+    expect(state.lookChanges.map(change => change.words)).toEqual([
       'Light grey instead',
       'More room',
       'Add a soft shadow',
@@ -93,6 +100,11 @@ describe('askProjectRestState', () => {
       lookOnPage: { summary: 'Light grey · Square · Roomy framing · soft shadow', settings: tweaked },
     });
     expect(state.lookChanges.map(change => change.label)).toEqual([
+      'White',
+      'Less Room',
+      'No Shadow',
+    ]);
+    expect(state.lookChanges.map(change => change.words)).toEqual([
       'White instead',
       'Less room',
       'No soft shadow',
