@@ -20,6 +20,7 @@ import { ALL_CHANNELS_TARGETED, ALL_CHANNELS_VISIBLE, channelWriteMask } from '@
 import { createRasterLayer } from '@/model/Layer';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice } from '@/ui/projects/folderScanCopy';
@@ -2717,6 +2718,61 @@ describe('hub drop of several photos', () => {
     expect(openImage).not.toHaveBeenCalled();
     expect(readSkipped).not.toHaveBeenCalled();
     expect(showToast.mock.calls).toEqual([[folderScanDepthNotice(1, 6), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY]]);
+  });
+
+  describe('a folder deeper than the tab scan reaches', () => {
+    const nestedShoot = () => {
+      const top = new File(['png'], 'top.png', { type: 'image/png' });
+      const readDeep = vi.fn();
+      const makeFolder = (name: string, entries: readonly unknown[]) => ({ kind: 'directory', name, async *values() { yield* entries; } });
+      const deep = { kind: 'directory', name: 'deep', values: readDeep };
+      const root = makeFolder('Shoot', [
+        { kind: 'file', name: top.name, getFile: async () => top },
+        makeFolder('sub', [deep]),
+      ]) as unknown as FileSystemDirectoryHandle;
+      return { root, readDeep };
+    };
+
+    it('says how many subfolders Open Folder in Tabs skipped', async () => {
+      const { result, openImage, showToast } = renderDropHook();
+      const { root, readDeep } = nestedShoot();
+      vi.stubGlobal('showDirectoryPicker', async () => root);
+      try {
+        await result.current.openFolderPicker();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(openImage).toHaveBeenCalledTimes(1);
+      expect(readDeep).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+    });
+
+    it('explains an empty result when every photo sits too deep', async () => {
+      const { result, openImage, showToast } = renderDropHook();
+      const deep = { kind: 'directory', name: 'deep', values: vi.fn() };
+      const root = { kind: 'directory', name: 'Client', async *values() { yield { kind: 'directory', name: 'shoot', async *values() { yield deep; } }; } };
+      vi.stubGlobal('showDirectoryPicker', async () => root);
+      try {
+        await result.current.openFolderPicker();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(openImage).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+      expect(showToast).not.toHaveBeenCalledWith('No supported images found in that folder.', 'info');
+    });
+
+    it('says how many subfolders a folder dropped on the editor skipped', async () => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Open work'));
+      useEditorStore.getState().setHubOpen(false);
+      expect(useEditorStore.getState().hubOpen).toBe(false);
+      const { result, openImage, showToast } = renderDropHook();
+      const { root, readDeep } = nestedShoot();
+      await result.current.handleCanvasDrop([new File([], 'Shoot')], [Promise.resolve(root)]);
+      expect(openImage).toHaveBeenCalledTimes(1);
+      expect(readDeep).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+    });
   });
 
   it('resolves dropped folders and loose files together before choosing the route and preserves every file handle', async () => {

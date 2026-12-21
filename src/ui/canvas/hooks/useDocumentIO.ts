@@ -39,6 +39,7 @@ import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNoti
 import {
   ensureReadPermission,
   ensureReadWritePermission,
+  DIRECTORY_SCAN_MAX_DEPTH,
   FileHandleWriteError,
   isFsAccessAbort,
   scanOpenableFilesInDirectory,
@@ -3862,8 +3863,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return;
       }
 
-      const { entries, unreadableFiles, unreadableDirectories } = await scanOpenableFilesInDirectory(directory, isOpenableFileName);
+      const { entries, unreadableFiles, unreadableDirectories, skippedDirectoriesAtMaxDepth } = await scanOpenableFilesInDirectory(directory, isOpenableFileName);
 
+      // Say so when subfolders sat past the scan depth, also when that is why
+      // nothing opened.
+      if (skippedDirectoriesAtMaxDepth > 0) {
+        showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+      }
       if (unreadableDirectories > 0) {
         showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
       }
@@ -3876,7 +3882,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (entries.length === 0) {
         if (unreadableFailures.length > 0) {
           showToast(openBatchFailureMessage(unreadableFailures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
-        } else {
+        } else if (skippedDirectoriesAtMaxDepth === 0) {
           showToast('No supported images found in that folder.', 'info');
         }
         return;
@@ -4106,7 +4112,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (scanTruncated) {
       showToast(folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
-    if (hubOpenAtDrop && skippedDirectoriesAtMaxDepth > 0) {
+    if (skippedDirectoriesAtMaxDepth > 0) {
       showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
     if (unreadableDirectories > 0) {
