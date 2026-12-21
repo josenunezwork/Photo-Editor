@@ -9,8 +9,8 @@ import { lensCorrectionFragmentShader } from './distort';
  * GIMP_ALGORITHMS.md §7.1/§7.2 evaluated against hand-checkable fixture coordinates,
  * plus source pins that make the GLSL and the mirror diverge loudly instead of quietly.
  *
- * It does NOT prove the shader compiles or that sampling/blending behave — those still
- * need an in-browser pass.
+ * It does NOT prove the shader compiles or that sampling/blending behave; the Red/Blue Fringe
+ * recombination is checked on real WebGL2 in lensCorrection.browser.test.ts.
  */
 
 interface LensCorrectionParams {
@@ -239,7 +239,10 @@ describe('lens correction shader source', () => {
       'uMain / 200.0',
       '(uMain + uCaRed) / 200.0',
       '(uMain + uCaBlue) / 200.0',
-      'outColor = vec4(red.r, green.g, blue.b, green.a);',
+      'if (green.a <= 0.000001) { outColor = green; return; }',
+      'float r = red.a >= 1.0 ? red.r : mix(green.r, red.r, red.a);',
+      'float b = blue.a >= 1.0 ? blue.b : mix(green.b, blue.b, blue.a);',
+      'outColor = vec4(r, green.g, b, green.a);',
     ]) {
       expect(source, 'missing pinned expression: ' + expression).toContain(expression);
     }
@@ -278,3 +281,4 @@ describe('lens correction shader source', () => {
     }
   });
 });
+

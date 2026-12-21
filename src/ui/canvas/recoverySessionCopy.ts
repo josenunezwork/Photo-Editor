@@ -3,7 +3,7 @@
  * deletion uses exact offered identities; restoration and dismissal do not
  * promise recovery copy cleanup. See sessionRecovery's conditional deletion.
  */
-import { countNoun } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 import type { RecoveryRestoreStatus } from './recoveryRestoreBatch';
 
 /** `1 recovery copy` / `2 recovery copies`: the one noun a person reads for this thing. */
@@ -158,7 +158,7 @@ export const RECOVERY_REVIEW_COPY = {
  */
 export const RECOVERY_STARTUP_NOTICE_COPY = {
   waiting: (count: number) => 'Unsaved work on ' + countNoun(count, 'document') + ' from an earlier session.',
-  single: (name: string, age: string, newerThanSave = false) => `Unsaved work on “${name.trim() || 'Untitled'}” from ${age === 'just now' ? 'a moment ago' : age}.`
+  single: (name: string, age: string, newerThanSave = false) => `Unsaved work on “${name.trim() || 'Untitled'}” from ${age === 'just now' ? 'a moment ago' : age}. Restore opens it in the editor; undo history starts empty.`
     + (newerThanSave ? ' ' + newerRecoveryRowCopy : ''),
   /** Several copies, some written after their document was saved. */
   newerCopies: 'Some have edits newer than the saved photo.',
@@ -173,6 +173,8 @@ export const RECOVERY_STARTUP_NOTICE_COPY = {
   reviewCopy: 'Review…',
   /** The banner's icon-only close: the same words as the dialog's button. Hides the notice for this session; deletes nothing. */
   dismiss: 'Not Now',
+  /** The close button's tooltip: says Not Now deletes nothing and where the copies stay reachable. */
+  dismissHint: 'Not now. Nothing is deleted: recovery copies stay on this device under ' + arrowText('File', 'Review Recovery Copies…'),
   region: 'Recovery copies from an earlier session',
 } as const;
 

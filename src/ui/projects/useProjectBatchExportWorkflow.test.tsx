@@ -63,7 +63,9 @@ it('shows the required space when a photo export hits the storage limit', async 
     await result.current.run(project, 'All photos', [ref], { resolveFile: async () => file, download }, { current: () => true });
   });
 
-  expect(result.current.view?.firstFailure).toContain(storageFullMessage(STORAGE_FULL_OPERATION.exportFile, file.size));
+  // The storage sentence continues the not-exported sentence, so only its capital drops; it already says the photo is unchanged.
+  const storage = storageFullMessage(STORAGE_FULL_OPERATION.exportFile, file.size);
+  expect(result.current.view?.firstFailure).toBe(`“Photo” was not exported: s${storage.slice(1)}`);
   expect(result.current.view?.requested).toBe(0);
 });
 
@@ -85,7 +87,7 @@ it('keeps authored folder refusal copy verbatim and uses destination-honest fall
       delivery: { kind: 'folder', open: async () => ({ write: async () => { throw new BatchExportRefusal(clash); } }) },
     }, { current: () => true });
   });
-  expect(result.current.view?.firstFailure).toBe(`First failure: “Shoe”. ${clash}`);
+  expect(result.current.view?.firstFailure).toBe('“Shoe” was not exported: a folder named “Shoe.jpg” is already there, so the photo was not saved. Your photos are unchanged.');
   expect(result.current.view?.firstFailure).not.toContain('downloads');
 
   await act(async () => {
@@ -94,7 +96,7 @@ it('keeps authored folder refusal copy verbatim and uses destination-honest fall
       delivery: { kind: 'zip', open: async () => ({ write: async () => { throw new Error('internal stack trace'); }, finish: async () => true }) },
     }, { current: () => true });
   });
-  expect(result.current.view?.firstFailure).toBe(`First failure: “Shoe”. ${BATCH_EXPORT_FAILURE_COPY.unconfirmedZip}`);
+  expect(result.current.view?.firstFailure).toBe(`“Shoe” was not exported: t${BATCH_EXPORT_FAILURE_COPY.unconfirmedZip.slice(1)} Your photos are unchanged.`);
   expect(result.current.view?.firstFailure).not.toContain('downloads');
 
   // Unconfirmed throw on folder / ZIP uses destination-honest unconfirmed copy.

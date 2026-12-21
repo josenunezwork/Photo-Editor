@@ -90,6 +90,12 @@ export const SMOOTH_BLUR_TAPS_PARAM = 'smoothTaps';
  */
 export const SELECTIVE_COLOR_CHANNEL_BOUND_PARAM = 'channelBound';
 
+/**
+ * Hidden versioned setting of Glitch and Scanlines: `1` shifts R and B with smooth, coverage-aware taps that keep
+ * hidden RGB under alpha 0 out of cut-out edges; absent is the older whole-pixel rule, kept so stored edits do not change.
+ */
+export const SMOOTH_RGB_SHIFT_PARAM = 'smoothShift';
+
 export interface OpDefinition {
   type: AdjustmentOpType;
   label: string;
@@ -759,6 +765,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'lineSize', label: 'Line size', kind: 'slider', min: 1, max: 6, step: 1, suffix: ' px', defaultValue: 2 },
       { name: 'rgbOffset', label: 'RGB shift', kind: 'slider', min: 0, max: 6, step: 0.5, suffix: ' px', defaultValue: 1.5 },
     ],
+    versionedParams: { [SMOOTH_RGB_SHIFT_PARAM]: 1 },
   },
   'high-pass': {
     label: 'High Pass',
@@ -830,6 +837,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'blockSize', label: 'Block Size', kind: 'slider', min: 2, max: 80, step: 1, defaultValue: 24 },
       { name: 'rgbShift', label: 'RGB Shift', kind: 'slider', min: 0, max: 40, step: 0.5, defaultValue: 8 },
     ],
+    versionedParams: { [SMOOTH_RGB_SHIFT_PARAM]: 1 },
   },
 };
 
@@ -930,6 +938,11 @@ export function usesEdgeSafeDetail(type: string, params: Readonly<Record<string,
 /** True when a Selective Color node uses the channel-bound rule (`SELECTIVE_COLOR_CHANNEL_BOUND_PARAM`). */
 export function usesChannelBoundSelectiveColor(params: Readonly<Record<string, unknown>>): boolean {
   return opSelectsVersionedRule('selective-color', params, SELECTIVE_COLOR_CHANNEL_BOUND_PARAM);
+}
+
+/** True when a Glitch or Scanlines node uses smooth, coverage-aware RGB shifts (`SMOOTH_RGB_SHIFT_PARAM`). */
+export function usesSmoothRgbShift(type: string, params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule(type, params, SMOOTH_RGB_SHIFT_PARAM);
 }
 
 /** True when a Lens Flare node reads Position Y from the top (`LENS_FLARE_TOP_Y_PARAM`). */

@@ -188,7 +188,7 @@ describe('bounded geometry transaction publication and recovery', () => {
     const history = state.history;
     adapter.capture.mockRejectedValueOnce(new DOMException('Injected quota refusal.', 'QuotaExceededError'));
     await expect(executeBoundedGeometry(host)).resolves.toBeUndefined();
-    expect(host.toast).toHaveBeenCalledWith(expect.stringMatching(/Undo needs about [\d.]+ MB.*Projects/u), 'error', expect.objectContaining({ label: 'Open Projects' }));
+    expect(host.toast).toHaveBeenCalledWith(expect.stringMatching(/this edit was not applied\..*Projects.*about [\d.]+ MB needed/u), 'error', expect.objectContaining({ label: 'Open Projects' }));
     expect(adapter.transform).not.toHaveBeenCalled();
     expect(state.document).toBe(before);
     expect(state.history).toBe(history);

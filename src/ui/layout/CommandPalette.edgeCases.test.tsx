@@ -109,7 +109,9 @@ describe('CommandPalette state left behind after Ask failure or cancel', () => {
           <CommandPalette
             commands={[
               makeCommand({ id: 'filter.warm', group: 'Filter', title: 'Warm Tone', keywords: 'make sky warmer' }),
+              makeCommand({ id: 'filter.warm-glow', group: 'Filter', title: 'Warm Glow', keywords: 'make sky warmer' }),
               makeCommand({ id: 'image.warm', group: 'Image', title: 'Color Temperature', keywords: 'make sky warmer' }),
+              makeCommand({ id: 'image.warm-balance', group: 'Image', title: 'Warm Balance', keywords: 'make sky warmer' }),
               askOpen(),
             ]}
             contextualSuggestions={[]}
@@ -127,7 +129,7 @@ describe('CommandPalette state left behind after Ask failure or cancel', () => {
       fireEvent.click(document.querySelector('[data-command-palette-agent-offer="true"]')!);
       expect(askFailureStatus()?.textContent).toBe(ASK_ENTRY_COPY.draftPending);
 
-      fireEvent.click(screen.getByRole('button', { name: /Show 1 result in Filter/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Show 2 results in Filter/ }));
 
       expect(askFailureStatus()).toBeUndefined();
     },

@@ -14,7 +14,7 @@ export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
 export const OPEN_FILE_INPUT_ACCEPT = '.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,image/*';
 
-export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type can’t be opened. Try a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.';
+export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type can’t be opened. The file is unchanged. Open a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.';
 
 function isGimpXcfFile(file: Pick<File, 'name' | 'type'>): boolean {
   return file.name.toLowerCase().endsWith('.xcf') || file.type.toLowerCase() === 'image/x-xcf';
@@ -27,7 +27,7 @@ export function unsupportedOpenFileMessage(file: Pick<File, 'name' | 'type'>): s
   return UNSUPPORTED_OPEN_FILE_MESSAGE;
 }
 
-export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed.';
+export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed. Your photo is unchanged. Choose the image again.';
 
 export function recentAccessFallbackMessage(name: string): string {
   return `Could not reopen “${name}” automatically. Choose the file again.`;
@@ -55,7 +55,7 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
 /** One sentence on what happened, then one action. */
 export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: string): string {
   const subject = fileName ? `“${fileName}”` : 'This file';
-  if (reason === 'heic-download') return `${subject} was not opened because HEIC photos need a one-time download. Check your internet connection, then open it again.`;
+  if (reason === 'heic-download') return `${subject} was not opened because HEIC photos need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
   return reason === 'tiff-layout'
     ? `${subject} uses a TIFF layout the editor can’t read. The file is unchanged. Save it as a standard TIFF, PNG or JPEG, then open that copy.`
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;

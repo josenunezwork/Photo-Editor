@@ -4,6 +4,12 @@
  */
 export const ENGINE_CHECK_MIN_MS = 400;
 
+const RECONNECT_LABEL = 'Reconnect';
+const CHECK_AGAIN_LABEL = 'Check Again';
+/** A lost connection, said one way in both branches; the last sentence names that branch's own button. */
+const lostSentence = (buttonLabel: string) =>
+  `The connection to the image engine was lost. Your photo is unchanged. ${buttonLabel} to carry on.`;
+
 /**
  * The words of the engine door (EngineDoor.tsx): one headline, one sentence and one button for each engine state. Every
  * sentence names "the image engine"; the title and buttons say "Image Engine".
@@ -41,10 +47,10 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     restartApp: 'The image engine isn’t running. Restart GIMPshop to start it.',
     signIn: 'The image engine is running and needs a model sign-in.',
     sandbox: 'The image engine is running, but its cut-out helper isn’t ready.',
-    lost: 'The connection to the image engine was interrupted.',
+    lost: lostSentence(CHECK_AGAIN_LABEL),
     full: 'The image engine has too many open connections. Restart it to carry on.',
     working: 'Ask is using the image engine.',
-    reconnect: 'The connection to the image engine was lost. Reconnect to carry on.',
+    reconnect: lostSentence(RECONNECT_LABEL),
     reconnecting: 'Reconnecting to the image engine…',
     methodUnavailable: 'The image engine’s planner can’t set up your look.',
     replay: 'The image engine replays recorded results without generating images.',
@@ -59,10 +65,10 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     showCommand: 'Show Command',
     /** The pairing button's existing words. */
     connect: 'Connect Image Engine',
-    reconnect: 'Reconnect',
+    reconnect: RECONNECT_LABEL,
     restart: 'Restart Image Engine',
     accounts: 'Open Accounts…',
-    checkAgain: 'Check Again',
+    checkAgain: CHECK_AGAIN_LABEL,
     useOnDevice: 'Use On-Device Steps',
     done: 'Done',
   }),

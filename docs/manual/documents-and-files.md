@@ -53,7 +53,7 @@ The preset buttons set width and height only — DPI and fill stay as you left t
 | Letter Print | 2550 × 3300 |
 | Square | 2048 × 2048 |
 
-The same three presets appear in the Project Hub's Start section. **Letter Print** is
+The same three presets appear in the Project Hub's Start section, after a **Quick Canvas** card. The **Letter** card (named **Letter Print** to screen readers) is
 **8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. The **New Document**
 dialog still keeps the DPI you chose there; the Hub tile is the explicit print-intent shortcut.
 In both workspaces the **Canvas presets** block sits behind the **More starting options**
@@ -65,7 +65,7 @@ disclosure. Each tile's tooltip spells out the full setup, for example
 Two paths skip the dialog and create a **1600 × 1000 px, 72 DPI, transparent** document
 immediately:
 
-- **Quick Canvas** in the Project Hub's Start section, under **More starting options**
+- **Quick Canvas** in the Project Hub's Start section, the first card under **More starting options**
   (accessible name: "Create a quick 1600 by 1000 pixel transparent canvas").
 - The **+** button at the right end of the document tab strip ("Create a new blank document tab",
   tooltip **New blank document tab**).
@@ -82,16 +82,16 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
   5,000 supported files from six folder levels to one project, without opening photo tabs.
 - **More starting options** — one disclosure, closed by default and remembered on this device —
   holds **Open Folder in Tabs**, **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image
-  Sizes…**, the Sample tour strip and the canvas presets. On browsers without a directory picker
+  Sizes…**, **Open Sample Document** and the canvas presets. On browsers without a directory picker
   **Open Folder in Tabs** becomes **Select Multiple Images**.
 
 ### Sample documents
 
 **Try Sample** (in the Pro File menu; in **Search Commands (Cmd+K) → Try Sample** in Essentials) opens a layered demo with masks, effects, and editable pixels. The three
 guided variants — **Editable type**, **Live stack**, **Handoff ready** — open the same sample and
-focus the relevant panel (Adjust, Layers, Adjust respectively). In the Pro File menu they are
+focus the relevant panel (Adjust, Layers, Adjust respectively). They are no longer cards on Start; in the Pro File menu they are
 titled **Try Sample: Editable Type**, **Try Sample: Live Stack**, and **Try Sample: Text as Code**
-(the third keeps **Try Sample: Handoff** in the command palette). The palette also understands intent phrases such as
+(the palette shows the same names; automation still registers the third as **Try Sample: Handoff**). The palette also understands intent phrases such as
 `editable type demo`, `live stack mask`, and `handoff css sample`.
 
 ### Refusals when creating
@@ -747,16 +747,16 @@ Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 While you have unsaved changes, the editor writes a private crash checkpoint to browser storage a
 couple of seconds after you pause editing. On the next load, when eligible checkpoints are waiting,
 a one-line notice at the top of the Hub (above the Start drop area) tells you — "Unsaved work on 3
-documents from an earlier session." — with **Restore** and **Not Now** (×). Nothing opens over the app, and the
-notice never takes focus. **Restore** opens **Review Recovery Copies**; with exactly one
-checkpoint the notice names it ("Unsaved work on “Tote bag” from 23 hr ago."), offers **Review…** beside **Restore**
+documents from an earlier session." — with **Review…** and **Not Now** (×). Nothing opens over the app, and the
+notice never takes focus. **Review…** opens **Review Recovery Copies**; with exactly one
+checkpoint the notice names it ("Unsaved work on “Tote bag” from 23 hr ago. Restore opens it in the editor; undo history starts empty."), offers **Review…** beside **Restore**
 and **Not Now**, and **Restore** restores that one
-directly, followed by the usual restore message. **Not Now** hides the notice for this session and
+directly, followed by the usual restore message. **Not Now** (its tooltip says nothing is deleted) hides the notice for this session and
 keeps every checkpoint. If the checkpoint list could not be read, the notice says so and offers
 **Review…**, where **Retry Reading** lives. If the editor is on screen when the list is
 read, the same line arrives as a notification. Open the review at any time from **File ▸ Review
 Recovery Copies…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
-the Project Hub's **Review Recovery Copies** button, including while another document is open.
+the Project Hub's **Review Recovery Copies…** button, including while another document is open.
 
 Each row names its saved document state and age. The footer is **Not Now · Delete… · Restore**;
 **Not Now** closes the review like the header ×. The review says that a restore brings back visible

@@ -13,6 +13,9 @@ describe('MenuBar command palette boundary', () => {
     expect(menuBarSource).not.toContain("from '@/ui/layout/CommandPalette';");
     expect(menuBarSource).toContain("import('@/ui/layout/CommandPalette')");
     expect(menuBarSource).toContain('<Suspense fallback=');
+    // The loading line names the dialog by its title.
+    expect(menuBarSource).toContain('>Opening Search Commands…</p>');
+    expect(menuBarSource).not.toContain('Opening command palette');
   });
 
   it('keeps the curated synonym table off the boot path while the merge stays eager', () => {

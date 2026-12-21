@@ -156,5 +156,5 @@ export const RESULT_GRID_COPY = {
   needYouRegion: 'Photos that need you',
   /** Held (pointer or B), the whole grid shows the originals; the same gesture as the result bar on one photo. */
   before: 'Before',
-  beforeHint: 'Click to see the originals, click again for the results (or hold B)',
+  beforeHint: 'Click for Before, click again for After (or hold B)',
 } as const;

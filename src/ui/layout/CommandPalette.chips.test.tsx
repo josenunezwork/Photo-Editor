@@ -8,6 +8,7 @@ import {
 } from '@/lib/command/commandPalette';
 import { commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
+import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { type ExperienceMode } from '@/lib/shell/experienceMode';
 import { FAVORITE_COMMANDS_STORAGE_KEY } from '@/lib/shell/favoriteCommands';
@@ -169,6 +170,9 @@ describe('CommandPalette chip tooltips and consistent wording', () => {
 
     expect(screen.getByRole('group', { name: 'Pinned commands' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Recent commands' })).toBeTruthy();
+    cleanup();
+    localStorage.clear();
+    renderPalette([exportCmd]);
     expect(screen.getByRole('group', { name: 'Suggested searches' })).toBeTruthy();
 
     expect(screen.queryByLabelText('Command palette favorite commands')).toBeNull();
@@ -230,6 +234,16 @@ describe('CommandPalette home with nothing typed', () => {
     expect(screen.getByRole('tooltip').textContent).toBe('Forget');
   });
 
+  it.each([
+    ['a pin', (): void => localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id])), {}],
+    ['a recent command', (): void => localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id])), {}],
+    ['a previous search', (): void => undefined, { previousSearch: { query: 'crop', group: null, page: 0, commandId: null } }],
+  ] as const)('draws no suggested-search row when %s is shown', (_name, seed, extra) => {
+    seed();
+    renderPalette([exportCmd], 'pro', extra);
+    expect(screen.queryByRole('group', { name: 'Suggested searches' })).toBeNull();
+  });
+
   it('shows the suggested-search row only when the suggestion block is not shown', () => {
     renderPalette([exportCmd]);
     expect(screen.queryByRole('group', { name: 'Suggested searches' })).not.toBeNull();
@@ -244,6 +258,27 @@ describe('CommandPalette home with nothing typed', () => {
 describe('CommandPalette words with a query', () => {
   const exportCmd: PaletteCommand = { enabled: true, group: 'File', id: 'file.export', run: vi.fn(), title: 'Export As' };
   const hiddenCmd: PaletteCommand = { disabledReason: 'No photo', enabled: false, group: 'File', id: 'file.exportHidden', run: vi.fn(), title: 'Export Hidden' };
+
+  it('shows a rail star only on a pinned, active or hovered row, keeping its name and handlers', () => {
+    const third: PaletteCommand = { enabled: true, group: 'File', id: 'file.exportThird', run: vi.fn(), title: 'Export Third' };
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([hiddenCmd.id]));
+    renderPalette([exportCmd, third, hiddenCmd]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'export' } });
+    const star = (id: string) => document.querySelector<HTMLElement>(`[data-command-palette-favorite-toggle="${id}"]`)!;
+    const active = screen.getAllByRole('option').find((row) => row.getAttribute('data-active') === 'true')!;
+    expect(active.textContent).toContain('Export As');
+    expect(star(exportCmd.id).className).toContain('opacity-55');
+    expect(star(exportCmd.id).className).not.toContain(' opacity-0');
+    expect(star(third.id).className).toContain(' opacity-0');
+    expect(star(third.id).className).toContain('hover:opacity-100');
+    expect(star(third.id).className).toContain('focus-visible:opacity-100');
+    expect(star(third.id).getAttribute('aria-label')).toBe('Pin Export Third');
+    expect(star(hiddenCmd.id).className).not.toContain(' opacity-0');
+    expect(star(hiddenCmd.id).className).toContain('text-accent-hover');
+    fireEvent.click(star(third.id));
+    expect(star(third.id).getAttribute('aria-label')).toBe('Unpin Export Third');
+    expect(star(third.id).className).not.toContain(' opacity-0');
+  });
 
   it('names the star "Pin <title>" / "Unpin <title>", prints no "Best …" line, and joins counts with a dot', () => {
     localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
@@ -266,7 +301,7 @@ describe('CommandPalette row meta', () => {
   const picker: PaletteCommand = { enabled: true, group: 'Tools', id: 'tool.picker', keywords: 'eyedropper', run: vi.fn(), shortcut: 'I', title: 'Color Picker' };
   const sampler: PaletteCommand = { enabled: true, group: 'Tools', id: 'tool.sampler', keywords: 'eyedropper', run: vi.fn(), title: 'Color Sampler' };
 
-  it('shows the alias chip on the active row only, never the word "Recent", and the shortcut as a last key chip', () => {
+  it('shows the alias word on every keyword-matched row, never the word "Recent", and the shortcut as a last key chip', () => {
     localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([picker.id]));
     renderPalette([picker, sampler]);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'eyedropper' } });
@@ -274,9 +309,16 @@ describe('CommandPalette row meta', () => {
     const rows = screen.getAllByRole('option');
     const active = rows.find((row) => row.getAttribute('data-active') === 'true')!;
     const others = rows.filter((row) => row !== active);
-    expect(active.textContent).toContain('Alias: eyedropper');
     expect(others.length).toBeGreaterThan(0);
-    for (const row of others) expect(row.textContent).not.toContain('Alias:');
+    for (const row of rows) {
+      expect(row.textContent).not.toContain('Alias:');
+      const cue = within(row).getByText('matches “eyedropper”');
+      expect(cue.className).toContain('text-[11px] text-muted');
+      // Same left block as the title, and it gives way first.
+      expect(cue.parentElement?.firstElementChild?.textContent).toMatch(/^Color (Picker|Sampler)$/);
+      expect(cue.className).toContain('shrink-[999]');
+    }
+    expect(active.getAttribute('aria-label')).toContain('matches eyedropper');
     for (const row of rows) expect(row.textContent).not.toContain('Recent');
 
     const pickerRow = rows.find((row) => row.textContent?.includes('Color Picker'))!;
@@ -287,19 +329,49 @@ describe('CommandPalette row meta', () => {
   });
 
   it('gives the unavailable reason room for about 200 px and the menu location 120 px', () => {
-    const dead: PaletteCommand = { disabledReason: 'Open or create a document first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
+    const dead: PaletteCommand = { disabledReason: 'Select a layer first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
     renderPalette([dead]);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
     const row = screen.getByRole('option');
-    expect(within(row).getByText('Open or create a document first').className).toContain('max-w-[200px]');
+    expect(within(row).getByText('Select a layer first').className).toContain('max-w-[200px]');
     expect(within(row).getByText('File').className).toContain('max-w-[120px]');
+  });
+
+  it.each([
+    [menuCommandsCopy.openOrCreateDocument, 'Dimmed commands need an open document.'],
+    [menuCommandsCopy.returnToEditor, 'Dimmed commands work in the editor.'],
+  ])('says the hub reason %s once, on a 28 px line under the search field, not on each row', (reason, line) => {
+    const deadA: PaletteCommand = { disabledReason: reason, enabled: false, group: 'File', id: 'file.dead-a', run: vi.fn(), title: 'Dead Command A' };
+    const deadB: PaletteCommand = { disabledReason: reason, enabled: false, group: 'Layer', id: 'layer.dead-b', run: vi.fn(), title: 'Dead Command B' };
+    const other: PaletteCommand = { disabledReason: 'Select a layer first', enabled: false, group: 'Layer', id: 'layer.dead-c', run: vi.fn(), title: 'Dead Command C' };
+    renderPalette([deadA, deadB, other]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
+
+    const shared = screen.getAllByText(line);
+    expect(shared).toHaveLength(1);
+    expect(shared[0]!.parentElement!.className).toContain('h-7');
+    const [rowA, rowB, rowC] = screen.getAllByRole('option');
+    expect(rowA!.textContent).not.toContain(reason);
+    expect(rowB!.textContent).not.toContain(reason);
+    // The row keeps the reason in its tooltip and accessible name; other reasons keep their chip.
+    expect(rowA!.getAttribute('title')).toBe(reason);
+    expect(rowA!.getAttribute('aria-label')).toContain('unavailable: ' + reason);
+    expect(within(rowC!).getByText('Select a layer first').className).toContain('max-w-[200px]');
+  });
+
+  it('draws no shared reason line when no row gives a hub reason', () => {
+    const dead: PaletteCommand = { disabledReason: 'Select a layer first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
+    renderPalette([dead]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
+    expect(screen.queryByText('Dimmed commands need an open document.')).toBeNull();
+    expect(screen.queryByText('Dimmed commands work in the editor.')).toBeNull();
   });
 });
 
 describe('CommandPalette group chip strip', () => {
-  it('is one 40 px non-wrapping line that scrolls sideways, with every chip kept at its width', () => {
+  it('is one 40 px non-wrapping line with All and at most the four largest groups, and no sideways scroll', () => {
     const groups = ['File', 'Edit', 'Layer', 'Filter', 'Select', 'View', 'Text', 'Tools', 'Window', 'Help'];
-    renderPalette(groups.map((group): PaletteCommand => ({ enabled: true, group, id: 'x.' + group, run: vi.fn(), title: 'Wide ' + group })));
+    renderPalette(groups.flatMap((group): PaletteCommand[] => [1, 2].map((n) => ({ enabled: true, group, id: 'x.' + group + n, run: vi.fn(), title: 'Wide ' + group + ' ' + n }))));
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'wide' } });
 
     const all = document.querySelector<HTMLElement>('[data-command-palette-filter-chip="all"]')!;
@@ -308,15 +380,21 @@ describe('CommandPalette group chip strip', () => {
     expect(line.className).toContain('h-10');
     expect(line.className).toContain('flex-nowrap');
     expect(strip.className).toContain('flex-nowrap');
-    expect(strip.className).toContain('overflow-x-auto');
+    expect(strip.className).not.toContain('overflow-x-auto');
     expect(strip.className).not.toContain('flex-wrap');
     const chips = Array.from(strip.querySelectorAll('button'));
     expect(chips[0]).toBe(all);
-    expect(chips.length).toBe(groups.length + 1);
+    expect(chips.length).toBe(5);
     for (const chip of chips) {
-      expect(chip.className).toContain('shrink-0');
+      expect(chip.className).toContain('min-w-0');
       expect(chip.className).toContain('max-w-[150px]');
     }
+  });
+
+  it('draws no chip strip when fewer than two groups hold two or more results', () => {
+    renderPalette(['File', 'Edit', 'Layer'].map((group): PaletteCommand => ({ enabled: true, group, id: 'x.' + group, run: vi.fn(), title: 'Wide ' + group })));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'wide' } });
+    expect(document.querySelector('[data-command-palette-filter-chip]')).toBeNull();
   });
 });
 
@@ -350,5 +428,32 @@ describe('CommandPalette home strips', () => {
     const chip = document.querySelector<HTMLElement>('[data-command-palette-suggested-query]')!;
     expect(chip.textContent).toMatch(/^\D+$/);
     expect(chip.getAttribute('title')).toMatch(/\d/);
+  });
+});
+
+describe('CommandPalette display names', () => {
+  const handoff: PaletteCommand = {
+    enabled: true,
+    group: 'File',
+    id: 'editor.file.try-sample-handoff',
+    run: vi.fn(),
+    title: 'Try Sample: Handoff',
+  };
+
+  it('prints the File menu name for Try Sample: Handoff and keeps the catalogue title', () => {
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([handoff.id]));
+    renderPalette([handoff]);
+    const recent = document.querySelector<HTMLElement>(`[data-command-palette-recent-command="${handoff.id}"]`)!;
+    expect(recent.textContent).toContain('Try Sample: Text as Code');
+    expect(recent.getAttribute('aria-label')).toContain('Recent command Try Sample: Text as Code');
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'try' } });
+    const option = screen.getByRole('option', { name: /^Try Sample: Text as Code, File/ });
+    expect(option.textContent).toContain('Try Sample: Text as Code');
+    expect(option.textContent).not.toContain('Handoff');
+    expect([...option.querySelectorAll('mark')].map((mark) => mark.textContent).join('')).toBe('Try');
+    // The row's rail star and the footer button.
+    expect(screen.getAllByRole('button', { name: 'Pin Try Sample: Text as Code' })).toHaveLength(2);
+    expect(handoff.title).toBe('Try Sample: Handoff');
   });
 });

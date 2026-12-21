@@ -73,7 +73,7 @@ it('groups held photos by reason, each with Fix with Ask, Use Originals (n) and 
   const edge = await group('cropped-at-edge');
   const text = await group('overlay-text');
   const decisions = (line: HTMLElement) => [...line.querySelectorAll('[data-need-you-action]')].map(button => button.textContent);
-  expect(decisions(edge)).toEqual(['Fix with Ask', 'Use Originals (2)', 'Leave Out (2)']);
+  expect(decisions(edge)).toEqual(['Fix First with Ask', 'Use Originals (2)', 'Leave Out (2)']);
   expect(decisions(text)).toEqual(['Fix with Ask', 'Use Originals (1)', 'Leave Out (1)']);
   // One line per reason; the full tiles open under it.
   expect(within(edge).queryAllByTestId(/^tile-/)).toEqual([]);
@@ -99,7 +99,7 @@ it('Leave Out records the left-out decision for that group only', async () => {
 
 it('Fix with Ask opens the group\'s first photo in Ask with the group\'s reason as its opening note', async () => {
   const onOpenInAsk = mount();
-  await userEvent.click(within(await group('cropped-at-edge')).getByRole('button', { name: 'Fix with Ask' }));
+  await userEvent.click(within(await group('cropped-at-edge')).getByRole('button', { name: 'Fix First with Ask' }));
   expect(onOpenInAsk).toHaveBeenCalledExactlyOnceWith('p0');
   expect(projectAskFixNoteFor(project.id, project.documents[0]!)).toMatchObject({ documentRefId: 'p0', kind: 'cropped-at-edge', jobId: JOB });
   expect(stored()).toEqual([]);
@@ -107,7 +107,7 @@ it('Fix with Ask opens the group\'s first photo in Ask with the group\'s reason 
 
 it('Fix with Ask records the group count and reason label for multi-photo groups, and omits them for a group of one', async () => {
   mount();
-  await userEvent.click(within(await group('cropped-at-edge')).getByRole('button', { name: 'Fix with Ask' }));
+  await userEvent.click(within(await group('cropped-at-edge')).getByRole('button', { name: 'Fix First with Ask' }));
   expect(projectAskFixNoteFor(project.id, project.documents[0]!)).toMatchObject({
     documentRefId: 'p0',
     kind: 'cropped-at-edge',
@@ -131,7 +131,7 @@ it('takes a set-aside result out of the reasons and draws it on its own line; Pu
   expect(screen.getByRole('heading', { level: 2, name: '3 need you' })).toBeTruthy();
   const line = document.querySelector<HTMLElement>('[data-need-you-set-aside]')!;
   expect(within(line).getByRole('heading', { level: 3 }).textContent).toBe('You set aside · 1');
-  expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('You can keep the ready ones now.');
+  expect(document.querySelector('[data-need-you-waits]')).toBeNull();
   expect(within(line).queryByRole('button', { name: /Leave Out/ })).toBeNull();
 
   await userEvent.click(within(line).getByRole('button', { name: 'Put Back' }));
@@ -316,4 +316,20 @@ it.each([
   expect(screen.queryByRole('alert')).toBeNull();
   expect(document.querySelector('[data-catalogue-need-you-message]')).toBeNull();
   expect(stored()).toEqual([]);
+});
+
+it('puts Open in Full Review… under a reason\'s buttons as a quiet text link, not among them', async () => {
+  items.list = items.list.map(item => ({ ...(item as object), methodFailureJson: JSON.stringify({ failures: ['subject:busy-background'] }) }));
+  const onOpenFullReview = vi.fn();
+  mount(undefined, { onOpenFullReview });
+  const line = await group('busy-background');
+  const link = line.querySelector<HTMLButtonElement>('[data-need-you-full-review]')!;
+  expect(link.textContent).toBe('Open in Full Review…');
+  expect(link.className).toContain('underline');
+  expect(link.closest('[data-need-you-below]')).not.toBeNull();
+  expect(link.hasAttribute('data-need-you-action')).toBe(false);
+  expect([...line.querySelectorAll('[data-need-you-action]')].map(button => button.textContent))
+    .toEqual(['Fix First with Ask', 'Use Originals (3)', 'Leave Out (3)']);
+  await userEvent.click(link);
+  expect(onOpenFullReview).toHaveBeenCalledExactlyOnceWith('p0', link);
 });

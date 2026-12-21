@@ -104,7 +104,7 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
     expect(showToast).toHaveBeenCalledTimes(1);
     const [message, tone] = showToast.mock.calls[0] as [string, string];
     expect(tone).toBe('error');
-    expect(message).toContain('Storage is full.');
+    expect(message).toContain('Storage is full, so this photo was not saved. Your photo is unchanged.');
   });
 
   // DEFECT D8b: In saveStandaloneProjectDocument (saveLinkedProjectDocument.ts:103), the finally

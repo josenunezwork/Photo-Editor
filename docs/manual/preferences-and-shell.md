@@ -426,7 +426,7 @@ changes. Once there are unsaved changes, one slot is reserved for **Save Project
 field or rich editor, inside the Automation workspace, and while the **Project Hub** is
 open (only the palette, Ask, Preferences, New, Open, Save for an open project photo, the Hub toggle, and the cheat sheet stay live there). Click the canvas
 first. The palette entry **Copy Editor Handoff Pack** is still listed while the Hub is open, but
-disabled with *Return to the editor to use this command*.
+disabled with *Return to the editor first*.
 
 **"The handoff pack says 'No document open' everywhere."** It does that on purpose rather than
 producing a shorter report — the pack always has the same seven sections. The Workspace section is

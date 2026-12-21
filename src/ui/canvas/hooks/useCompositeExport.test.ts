@@ -528,7 +528,7 @@ describe('native export handoff evidence and byte limits', () => {
       expect(receipt).toMatchObject({
         status: 'not-requested',
         storageFull: true,
-        reason: expect.stringMatching(/Exporting this file needs about 4 B.*Projects/u),
+        reason: expect.stringMatching(/this file was not exported\..*Projects.*about 4 B needed/u),
       });
       expect(downloadBlob).not.toHaveBeenCalled();
       expect(native.rememberRecentFile).not.toHaveBeenCalled();

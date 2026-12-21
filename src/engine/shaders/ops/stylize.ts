@@ -1,4 +1,5 @@
 import { colorManagementGLSL } from '@/engine/shaders/common';
+import { bilinearGLSL } from './shared';
 
 export const solarizeFragmentShader = `#version 300 es
 precision highp float;
@@ -136,7 +137,9 @@ ${colorManagementGLSL}
 void main() {
   vec4 src = texture(uSource, vUv);
   float luma = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.2126, 0.7152, 0.0722));
-  float k = smoothstep(uThreshold, min(1.0, uThreshold + 0.25), luma);
+  // smoothstep needs edge0 < edge1 (GLSL ES 3.00 leaves it undefined otherwise): Threshold 1 is no glow.
+  float k = 0.0;
+  if (uThreshold < 1.0) k = smoothstep(uThreshold, max(uThreshold + 0.001, min(1.0, uThreshold + 0.25)), luma);
   outColor = vec4(src.rgb * k, src.a);
 }`;
 
@@ -290,7 +293,9 @@ uniform float uAmount;
 uniform float uBlock;
 uniform float uShift;
 uniform float uSeed;
+uniform int uSmoothShift;
 out vec4 outColor;
+${bilinearGLSL}
 float hash11(float n) {
   return fract(sin(n * 78.233 + uSeed * 0.017) * 43758.5453);
 }
@@ -299,11 +304,25 @@ void main() {
   float r = hash11(band);
   float gate = step(1.0 - clamp(uAmount, 0.0, 1.0) * 0.6, r);
   float offset = (hash11(band + 11.0) * 2.0 - 1.0) * clamp(uAmount, 0.0, 1.0) * 0.15 * gate;
+  vec2 texel = 1.0 / uResolution;
   vec2 suv = vec2(clamp(vUv.x + offset, 0.0, 1.0), vUv.y);
   float sh = (uShift / uResolution.x) * (0.5 + gate);
-  float rC = texture(uSource, vec2(clamp(suv.x + sh, 0.0, 1.0), suv.y)).r;
+  if (uSmoothShift == 0) {
+    // Older rule, kept for stored nodes: whole-pixel taps and no coverage check.
+    vec4 o = texture(uSource, suv);
+    outColor = vec4(texture(uSource, vec2(clamp(suv.x + sh, 0.0, 1.0), suv.y)).r, o.g, texture(uSource, vec2(clamp(suv.x - sh, 0.0, 1.0), suv.y)).b, o.a);
+    return;
+  }
+  // Snap to the texel NEAREST picks, so only the RGB split is fractional. No upper clamp: at
+  // suv.x == 1 the split must still count from the image's far edge.
+  suv = (floor(suv * uResolution) + 0.5) * texel;
   vec4 g = texture(uSource, suv);
-  float bC = texture(uSource, vec2(clamp(suv.x - sh, 0.0, 1.0), suv.y)).b;
+  vec4 rTap = sampleBilinear(uSource, vec2(clamp(suv.x + sh, 0.0, 1.0), suv.y), texel);
+  vec4 bTap = sampleBilinear(uSource, vec2(clamp(suv.x - sh, 0.0, 1.0), suv.y), texel);
+  // Cut-outs, as Chromatic Aberration: a tap moves a channel only as far as its own coverage.
+  if (g.a <= 0.000001) { outColor = g; return; }
+  float rC = rTap.a >= 1.0 ? rTap.r : mix(g.r, rTap.r, rTap.a);
+  float bC = bTap.a >= 1.0 ? bTap.b : mix(g.b, bTap.b, bTap.a);
   outColor = vec4(rC, g.g, bC, g.a);
 }`;
 
@@ -317,12 +336,27 @@ uniform vec2 uTexel;
 uniform float uIntensity;
 uniform float uLineSize;
 uniform float uRgbOffset;
+uniform int uSmoothShift;
 out vec4 outColor;
+${bilinearGLSL}
 void main() {
   vec4 src = texture(uSource, vUv);
-  float r = texture(uSource, vUv + vec2(uRgbOffset, 0.0) * uTexel).r;
-  float b = texture(uSource, vUv - vec2(uRgbOffset, 0.0) * uTexel).b;
   float line = mod(floor(vUv.y * uResolution.y / max(1.0, uLineSize)), 2.0);
   float dark = mix(1.0, 1.0 - uIntensity, line);
+  if (uSmoothShift == 0) {
+    // Older rule, kept for stored nodes: whole-pixel taps and no coverage check.
+    float r0 = texture(uSource, vUv + vec2(uRgbOffset, 0.0) * uTexel).r;
+    float b0 = texture(uSource, vUv - vec2(uRgbOffset, 0.0) * uTexel).b;
+    outColor = vec4(vec3(r0, src.g, b0) * dark, src.a);
+    return;
+  }
+  // Cut-outs, as Chromatic Aberration: alpha-0 pixels pass through, and a tap moves a channel
+  // only as far as its own coverage. Bilinear taps keep fractional offsets smooth.
+  if (src.a <= 0.000001) { outColor = src; return; }
+  vec2 centre = (floor(vUv * uResolution) + 0.5) * uTexel;
+  vec4 rTap = sampleBilinear(uSource, centre + vec2(uRgbOffset, 0.0) * uTexel, uTexel);
+  vec4 bTap = sampleBilinear(uSource, centre - vec2(uRgbOffset, 0.0) * uTexel, uTexel);
+  float r = rTap.a >= 1.0 ? rTap.r : mix(src.r, rTap.r, rTap.a);
+  float b = bTap.a >= 1.0 ? bTap.b : mix(src.b, bTap.b, bTap.a);
   outColor = vec4(vec3(r, src.g, b) * dark, src.a);
 }`;

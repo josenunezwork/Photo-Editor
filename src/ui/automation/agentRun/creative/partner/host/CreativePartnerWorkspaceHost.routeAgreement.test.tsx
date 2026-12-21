@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useContext } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -17,6 +17,7 @@ import { GeneralImageThreadContext } from '@/ui/automation/agentRun/generalImage
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { renderStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 
@@ -129,7 +130,7 @@ async function renderAsk(phase: 'checking' | 'absent' | 'found' | 'connected', p
   if (paired) generalImageSessionSetup.set(setup);
   effects.createSession.mockResolvedValue(idleSession().session);
   useEditorStore.setState({ document: createBlankDocument(1600, 1200, 'Drawn') });
-  render(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
+  renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
   return composer;

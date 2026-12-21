@@ -369,3 +369,138 @@ describe('incremental context checkpoint', () => {
     expect(next.snapshot.byteLength).toBe(2 * LAYER_BYTES);
   });
 });
+
+describe('the previous checkpoint survives a capture that cannot start', () => {
+  const copyOf = (snapshot: Awaited<ReturnType<IncrementalResourceCheckpoint['capture']>>['snapshot']) =>
+    snapshot.resources.map((resource) => [resource.id, resource.source.storage, Array.from(resource.source.data)] as const);
+
+  it('keeps its cache through a refusal raised before any readback and reuses it once the document fits again', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    let refuse = false;
+    const targets = () => {
+      if (refuse) throw new Error('GPU resource snapshot requires at least 1 bytes; the configured limit is 0 bytes.');
+      return {
+        byteLength: 0,
+        resources: [...h.resources].map(([id, resource]) => ({ id, texture: resource.texture as unknown as Texture, mask: undefined })),
+        selection: null,
+      };
+    };
+    let mutations = 0;
+    const capture = () => h.checkpoint.capture(h.gl, targets, h.revisionOf, MAX_BYTES, undefined, () => { mutations += 1; });
+    const first = await capture();
+    const before = copyOf(first.snapshot);
+
+    // A whole-layer filter's transient textures push the resident total over the limit.
+    refuse = true;
+    await expect(capture()).rejects.toThrow(/configured limit/);
+    expect(mutations).toBe(0);
+    expect(copyOf(first.snapshot)).toEqual(before);
+
+    // Back under the limit, a brush dab: the kept cache is patched rather than read whole.
+    refuse = false;
+    h.regionEdit('a', 'layer', { x: 1, y: 1, w: 2, h: 2 }, -2);
+    const next = await capture();
+    expect(next.stats).toEqual({ bytesRead: 2 * 2 * 4 * 2, texturesKept: 0, texturesPatched: 1, texturesRead: 0 });
+    expect(mutations).toBe(1);
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('keeps its cache through a refusal from sizes already known to be over the limit', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6) });
+    await h.capture();
+    h.resources.set('c', { texture: fakeTexture(8, 6) });
+    const keeping = (maxBytes: number) => h.checkpoint.capture(h.gl, () => ({
+      byteLength: 0,
+      resources: [...h.resources].map(([id, resource]) => ({ id, texture: resource.texture as unknown as Texture, mask: undefined })),
+      selection: null,
+    }), h.revisionOf, maxBytes, undefined, () => undefined);
+    // The third layer's readback learns its size; the total is then over and every later try is refused before readback.
+    await expect(keeping(2 * LAYER_BYTES)).rejects.toThrow(/configured limit/);
+    await expect(keeping(2 * LAYER_BYTES)).rejects.toThrow(/configured limit/);
+    h.resources.delete('c');
+    const next = await keeping(MAX_BYTES);
+    expect(next.stats).toEqual({ bytesRead: 0, texturesKept: 2, texturesPatched: 0, texturesRead: 0 });
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('drops its cache on a refusal when the caller did not opt in, as before', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6) });
+    await h.capture();
+    h.resources.set('c', { texture: fakeTexture(8, 6) });
+    await expect(h.capture(2 * LAYER_BYTES)).rejects.toThrow(/configured limit/);
+    h.resources.delete('c');
+    const next = await h.capture();
+    expect(next.stats).toEqual({ bytesRead: 2 * LAYER_BYTES, texturesKept: 0, texturesPatched: 0, texturesRead: 2 });
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('says it is about to rewrite the previous checkpoint before any of its pixels change, and only then', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6) });
+    const first = await h.checkpoint.capture(h.gl, () => ({
+      byteLength: 0,
+      resources: [...h.resources].map(([id, resource]) => ({ id, texture: resource.texture as unknown as Texture, mask: undefined })),
+      selection: null,
+    }), h.revisionOf, MAX_BYTES);
+    const before = copyOf(first.snapshot);
+    const seenAtSignal: unknown[] = [];
+    const targets = () => ({
+      byteLength: 0,
+      resources: [...h.resources].map(([id, resource]) => ({ id, texture: resource.texture as unknown as Texture, mask: undefined })),
+      selection: null,
+    });
+    let previous = first;
+    const capture = () => h.checkpoint.capture(h.gl, targets, h.revisionOf, MAX_BYTES, undefined,
+      () => { seenAtSignal.push(copyOf(previous.snapshot)); });
+
+    // Nothing changed: every texture is kept, nothing is rewritten.
+    await capture();
+    expect(seenAtSignal).toHaveLength(0);
+    // A regionless edit reads that layer into a new array: the previous one is untouched.
+    h.fullEdit('b', 3);
+    const afterFull = await capture();
+    expect(seenAtSignal).toHaveLength(0);
+    expect(copyOf(first.snapshot)).toEqual(before);
+    previous = afterFull;
+    const beforePatch = copyOf(afterFull.snapshot);
+
+    // Region edits on both layers: one signal, raised while the previous pixels are still intact.
+    h.regionEdit('a', 'layer', { x: 0, y: 0, w: 2, h: 2 }, -1);
+    h.regionEdit('b', 'layer', { x: 3, y: 3, w: 2, h: 2 }, -1);
+    const patched = await capture();
+    expect(patched.stats.texturesPatched).toBe(2);
+    expect(seenAtSignal).toEqual([beforePatch]);
+    expect(copyOf(afterFull.snapshot)).not.toEqual(beforePatch);
+    h.expectEqualsFullCapture(patched.snapshot);
+  });
+
+  it('does not signal, and leaves the previous pixels alone, when an edit interrupts the capture before a patch', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6) });
+    const first = await h.capture();
+    const before = copyOf(first.snapshot);
+
+    // 'a' is re-read whole; a brush stroke on 'b' lands during that read, before 'b' would be patched.
+    h.fullEdit('a', 5);
+    h.regionEdit('b', 'layer', { x: 0, y: 0, w: 1, h: 1 }, -1);
+    h.onRead.hook = () => {
+      h.onRead.hook = null;
+      h.regionEdit('b', 'layer', { x: 2, y: 2, w: 1, h: 1 }, -7);
+    };
+    let mutations = 0;
+    await expect(h.checkpoint.capture(h.gl, () => ({
+      byteLength: 0,
+      resources: [...h.resources].map(([id, resource]) => ({ id, texture: resource.texture as unknown as Texture, mask: undefined })),
+      selection: null,
+    }), h.revisionOf, MAX_BYTES, undefined, () => { mutations += 1; })).rejects.toThrow('changed during async checkpoint capture');
+    expect(mutations).toBe(0);
+    expect(copyOf(first.snapshot)).toEqual(before);
+  });
+});

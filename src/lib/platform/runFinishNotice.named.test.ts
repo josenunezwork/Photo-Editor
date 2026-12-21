@@ -43,8 +43,8 @@ describe('runFinishNoticeContent with a project name', () => {
 });
 
 describe('export ending copy', () => {
-  it('counts photos exported and to check', () => {
-    expect(runFinishNoticeContent('e', { kind: 'export', outcome: 'completed', exported: 298, toCheck: 2 }).body).toBe('298 photos exported · 2 to check');
+  it('counts photos exported and not exported', () => {
+    expect(runFinishNoticeContent('e', { kind: 'export', outcome: 'completed', exported: 298, toCheck: 2 }).body).toBe('298 photos exported · 2 not exported');
     expect(runFinishNoticeContent('e', { kind: 'export', outcome: 'completed', exported: 1, toCheck: 0 }).body).toBe('1 photo exported');
     expect(runFinishNoticeContent('e', { kind: 'export', outcome: 'completed', exported: 0, toCheck: 0 }).body).toBe(COPY.exportNoCounts);
     expect(runFinishNoticeContent('e', { kind: 'export', outcome: 'stopped', exported: 40, toCheck: 0 }).body).toBe(`40 photos exported. ${COPY.exportStoppedBody}`);

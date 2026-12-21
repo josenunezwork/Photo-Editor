@@ -74,5 +74,5 @@ it('aborts the refused file and gives the destination and byte count on export q
   expect(fs.abort).toHaveBeenCalledOnce();
   expect(fs.writtenBytes()).toBe(0);
   expect(result.files.map(file => file.state)).toEqual(['uncertain', 'unwritten']);
-  expect(result.error).toMatch(/Exporting this file needs about 3 B.*destination drive/u);
+  expect(result.error).toMatch(/this file was not exported\..*destination drive.*about 3 B needed/u);
 });

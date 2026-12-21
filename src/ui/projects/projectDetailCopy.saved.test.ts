@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import { webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { PROJECT_DELIVERY_LEDGER_COPY } from './projectDeliveryLedgerCopy';
-import { projectLedgerSavedSummary, projectSavedResult } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, projectLedgerSavedSummary, projectSavedResult } from './projectDetailCopy';
 
 function desktopHost(): { host: PlatformHost; reveal: ReturnType<typeof vi.fn> } {
   const reveal = vi.fn(() => Promise.resolve({ ok: true }));
@@ -58,5 +58,13 @@ describe('projectLedgerSavedSummary', () => {
 
   it('keeps the disclaimer short', () => {
     expect(PROJECT_DELIVERY_LEDGER_COPY.meaning).toBe('Counted from saved versions on this device.');
+  });
+});
+
+describe('openPixelsUnavailable', () => {
+  it('says the photo’s saved copy is gone, that nothing else changed and what to do, never "document" or "pixels"', () => {
+    const text = PROJECT_DETAIL_COPY.openPixelsUnavailable;
+    expect(text).toBe('This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add the original file to the project again.');
+    expect(text).not.toMatch(/document|pixels/i);
   });
 });

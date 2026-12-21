@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -53,6 +54,16 @@ afterEach(() => {
 });
 
 describe('PRODUCT_FAMILY_COPY', () => {
+  it('says product, never product family, and keeps the group chip and the Make These Consistent buttons quiet', () => {
+    expect(PRODUCT_FAMILY_COPY.summary(3, 12, 4)).toBe('3 products (12 photos) · 4 photos not grouped');
+    expect(PRODUCT_FAMILY_COPY.summary(0, 0, 4)).toBe('4 photos not grouped · No shared products found yet');
+    expect(PRODUCT_FAMILY_COPY.findingSummary(3)).toBe('3 products with different size or position');
+    expect(PRODUCT_FAMILY_COPY.findingSummary(1)).toBe('1 product with different size or position');
+    const source = readFileSync('src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx', 'utf8');
+    expect(source).not.toContain('btn-solid');
+    expect(source).not.toContain('{COPY.findingTitle} ·');
+  });
+
   it('provides an empty-state hint for starting the first product when there are no families', () => {
     expect(PRODUCT_FAMILY_COPY.looseEmptyHint).toBe('Drag a photo onto another to start a product, or use its menu.');
     expect(PRODUCT_FAMILY_COPY.looseEmptyHint.length).toBeLessThanOrEqual(75);

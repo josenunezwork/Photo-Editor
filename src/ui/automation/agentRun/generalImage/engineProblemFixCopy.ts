@@ -40,7 +40,7 @@ export const ENGINE_FAILURE_COPY = Object.freeze({
   /** The card's accessible name. */
   title: 'The image engine stopped',
   offline: 'The image engine couldn’t reach its model. Check this computer’s internet connection.',
-  interrupted: 'The connection to the image engine dropped before it finished.',
+  interrupted: 'The connection to the image engine was lost before it finished.',
   signedOut: 'The image engine isn’t signed in to its model.',
   missing: 'The image engine’s model tool isn’t installed.',
   key: 'The image engine’s model key is missing or wasn’t accepted.',

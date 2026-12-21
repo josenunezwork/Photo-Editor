@@ -140,7 +140,7 @@ describe('ProjectDetail band export failures', () => {
   });
 
   it('surfaces Export Remaining Photos as the export-problem primary button and shows the real failure cause', async () => {
-    const failureLine = 'First failure: “Photo”. Permission to write to that folder was denied. Choose the folder again or download a ZIP.';
+    const failureLine = '“Photo” was not exported: permission to write to that folder was denied. Choose the folder again or download a ZIP. Your photos are unchanged.';
     mocks.view = {
       projectId: project.id,
       projectName: project.name,
