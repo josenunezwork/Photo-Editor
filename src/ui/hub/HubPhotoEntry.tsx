@@ -6,6 +6,7 @@ import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/empt
 import { clearHubOpenTransitionFrame, setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
+import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubSampleProject, HubSampleTile } from './HubSampleProject';
 import samplePhotoUrl from './sample-citrus.jpg';
@@ -43,7 +44,7 @@ export interface HubPhotoEntryProps {
 const HUB_ENTRY_MORE_ID = 'empty-start-more-options';
 const SAMPLE_PHOTO_FILE = 'Citrus still life.jpg';
 const WARM = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
-export const HUB_QUIET_BUTTON = 'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center gap-2 rounded px-3 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
+export const HUB_QUIET_BUTTON = `${BUTTON_GHOST} gap-2`;
 
 /** One titled group in the More drawer: the heading style Start already uses, a wrapping row, then anything that sits under the row. */
 function MoreGroup({ title, children, after }: { title: string; children: ReactNode; after?: ReactNode }) {
@@ -151,7 +152,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <Tooltip content="Choose photos or a .gimpshop project from this device" side="bottom">
-            <button className={`focus-ring inline-flex h-7 items-center rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent ? 'bg-action text-on-action hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
+            <button className={prominent ? BUTTON_PRIMARY : BUTTON_SECONDARY} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
               {FIRST_RUN_COPY.choose}
             </button>
           </Tooltip>
