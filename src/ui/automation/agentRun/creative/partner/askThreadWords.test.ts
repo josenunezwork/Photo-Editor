@@ -19,7 +19,7 @@ describe('Ask thread words name real controls', () => {
     expect(askHeldPhotoAnswer('no-product-found').line).toBe('Click the product on the photo, then say what to keep.');
     expect(askHeldPhotoAnswer('multiple-products').line).toBe('Click the one product to keep on the photo.');
     expect(ASK_THREAD_COPY.pointCannot).toBe('I can’t tell which part you mean yet. Click it on the photo, or start from one of these.');
-    expect(ASK_THREAD_COPY.point).toBe('Click It on the Photo');
+    expect(ASK_THREAD_COPY.point).toBe('Click It on Photo');
   });
 });
 

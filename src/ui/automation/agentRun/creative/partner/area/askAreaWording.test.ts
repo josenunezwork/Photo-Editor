@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readAskAreaWordingV1 } from './askAreaWording';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { ASK_COPY, ASK_THREAD_COPY } from '../askCopy';
 import { markEdgeDistance } from './AskAreaCanvasOverlay';
 
 const source = { documentId: 'd', revision: 0, replacementEpoch: 0, historyEpoch: 0, resourceGeneration: 1, rendererGeneration: 1,
@@ -85,6 +86,13 @@ describe('Ask marking button names', () => {
       expect(name).toMatch(/Ask/);
     }
     expect(ASK_AREA_COPY.brushToolShort).toBe('Brush');
+  });
+
+  it('call dragging Brush and pointing Click, both on Photo, and the area This Area', () => {
+    expect([ASK_COPY.markArea, ASK_COPY.brushAreaOnPhoto, ASK_AREA_COPY.brushTool]).toEqual(['Brush on Photo', 'Brush on Photo', 'Brush on Photo']);
+    expect([ASK_AREA_COPY.pointTool, ASK_COPY.pointAtLightingArea, ASK_THREAD_COPY.point]).toEqual(['Click Object on Photo', 'Click Area on Photo', 'Click It on Photo']);
+    expect(ASK_AREA_COPY.thisArea).toBe(ASK_COPY.selectedArea);
+    expect(ASK_AREA_COPY.thisArea).toBe('This Area');
   });
 });
 

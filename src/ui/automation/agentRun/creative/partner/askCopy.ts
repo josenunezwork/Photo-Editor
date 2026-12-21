@@ -102,12 +102,12 @@ export const ASK_COPY = Object.freeze({
   engineReply: 'The image engine can try this change from your words.',
   openInEngine: 'Open in Image Engine',
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
-  markArea: 'Mark Area',
+  markArea: 'Brush on Photo',
   brushAreaOnPhoto: 'Brush on Photo',
   brushOverLettering: 'Brush Over Lettering',
   pointSubjectOnPhoto: 'Click Subject on Photo',
   pointSubjectPrompt: 'Click the subject you want to protect.',
-  pointAtLightingArea: 'Point to Area',
+  pointAtLightingArea: 'Click Area on Photo',
   pointAtLightingAreaHint: 'Click a neutral surface under the light you want to correct.',
   retouchTools: (target: string, engine: boolean) => engine
     ? `To remove the ${target}, use Healing Brush or Clone, or try the image engine.`
@@ -571,7 +571,7 @@ export const ASK_THREAD_COPY = Object.freeze({
   pointCannot: 'I can’t tell which part you mean yet. Click it on the photo, or start from one of these.',
   cannot: 'I can’t make that change on this device yet.',
   healingBrush: 'Healing Brush',
-  point: 'Click It on the Photo',
+  point: 'Click It on Photo',
   engineAbsentSummary: 'Engine not in this build',
   showFullReply: 'Show the whole reply',
 });

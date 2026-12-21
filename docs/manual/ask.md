@@ -190,7 +190,7 @@ alternative appears only when connected; no failed subject request sends your ph
 
 ### Mark and review an area yourself
 
-After preparing a checked draft, open **More Options → Mark Area**. Draw on the photo or enter
+After preparing a checked draft, open **More Options → Brush on Photo**. Draw on the photo or enter
 **Left**, **Top**, **Width** and **Height**, then choose **Preview Rectangle**. **Find Local Match**
 can suggest a boundary; inspect it before accepting. Skin is only a skin-pixel estimate, and the
 experimental sky estimate needs particular care.
