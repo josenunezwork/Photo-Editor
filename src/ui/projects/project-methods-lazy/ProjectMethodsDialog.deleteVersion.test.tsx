@@ -44,7 +44,7 @@ async function openDelete(use: Promise<ReadonlyMap<string, LookVersionUse> | nul
   const user = userEvent.setup();
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
-  await user.click(await screen.findByRole('menuitem', { name: COPY.versions }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.manageVersions }));
   await user.click((await screen.findAllByRole('button', { name: COPY.deleteVersion }))[0]!);
   const dialog = await screen.findByRole('alertdialog');
   return { user, version, project, dialog, confirm: within(dialog).getByRole('button', { name: COPY.deleteAction }) };
@@ -121,7 +121,7 @@ it('keeps saying drafts can still be kept when the only newer saved version is a
   const user = userEvent.setup();
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
-  await user.click(await screen.findByRole('menuitem', { name: COPY.versions }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.manageVersions }));
   await user.click((await screen.findAllByRole('button', { name: COPY.deleteVersion }))[0]!);
   const dialog = await screen.findByRole('alertdialog');
   await waitFor(() => expect(dialog.textContent).toContain(lookVersionDeleteText(version.definition.name, version.version, use, LOOK_VERSION_FACTS, true).text));
@@ -145,4 +145,17 @@ it('shows no What It Has Learned list under the saved looks (the Remembered list
   for (let tick = 0; tick < 20; tick++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
   expect(document.querySelector('[data-project-context-learned]')).toBeNull();
   expect(screen.queryByText('What It Has Learned')).toBeNull();
+});
+
+it('names the open list Versions, offers Hide Versions for it, and calls a version’s run action Apply…', async () => {
+  const { user } = await openDelete(Promise.resolve(new Map()));
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  const list = document.querySelector('[data-project-method-versions-list]')!;
+  expect(list.firstElementChild?.textContent).toBe(COPY.versions);
+  expect(list.firstElementChild?.className).toContain('text-[11px]');
+  expect(within(list as HTMLElement).getByRole('button', { name: COPY.rerun }).textContent).toBe(COPY.apply);
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  expect(await screen.findByRole('menuitem', { name: COPY.manageVersionsHide })).toBeTruthy();
+  expect(screen.queryByRole('menuitem', { name: COPY.manageVersions })).toBeNull();
 });

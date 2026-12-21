@@ -62,11 +62,19 @@ describe('Export Photos dialog language', () => {
     expect(names.contains(screen.getByLabelText(COPY.suffixLabel))).toBe(false);
   });
 
-  it('saves a preset from the footer link, which opens the name field in the preset row', async () => {
+  it('saves a preset from the link that ends the preset row, which opens the name field under it', async () => {
     show();
     const link = document.querySelector<HTMLButtonElement>('[data-batch-export-save-preset]')!;
     expect(link.textContent).toBe(COPY.presets.save);
     expect(link.className).not.toContain('bg-action');
+    expect(link.className).toContain('ml-auto');
+    const presetRow = document.querySelector('[data-batch-export-presets]')!;
+    expect(presetRow.contains(link)).toBe(true);
+    // Row 1 is the photo strip, row 2 the preset controls, in one grid.
+    const rows = presetRow.parentElement!;
+    expect(rows.firstElementChild).toBe(document.querySelector('[data-batch-export-preview-strip]'));
+    expect(rows.lastElementChild).toBe(presetRow);
+    expect(presetRow.querySelector('[data-batch-export-preview-strip] ~ *')).toBeNull();
     await userEvent.setup().click(link);
     expect(screen.getByRole('textbox', { name: COPY.presets.nameLabel })).toBe(document.activeElement);
   });

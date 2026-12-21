@@ -1756,6 +1756,10 @@ describe('ExportDialog', () => {
       (screen.getByRole('button', { name: 'Export Remaining' }) as HTMLButtonElement).disabled,
     ).toBe(false));
     expect(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.restart })).toBeTruthy();
+    // The two hints that only repeat a button's tooltip are not drawn; Set Up a New Export carries its hint as a title.
+    expect(screen.queryByText(EXPORT_WORKSPACE_COPY.restartHint)).toBeNull();
+    expect(screen.queryByText(RECEIPT_COPY.configureHint)).toBeNull();
+    expect(screen.getByRole('button', { name: RECEIPT_COPY.configure }).getAttribute('title')).toBe(RECEIPT_COPY.configureHint);
 
     await user.click(screen.getByRole('button', { name: 'Export Remaining' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
@@ -2497,8 +2501,10 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     fireEvent.submit(configure.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
-    await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
-    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.configure }));
+    // Export Again sits in the footer, immediately left of Done, without opening Details.
+    const again = screen.getByRole('button', { name: RECEIPT_COPY.exportAgain });
+    expect(again.nextElementSibling).toBe(configure.closest('[data-radix-popper-content-wrapper]') ?? configure);
+    await user.click(again);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBe(primary);
     expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining })).toBeNull();

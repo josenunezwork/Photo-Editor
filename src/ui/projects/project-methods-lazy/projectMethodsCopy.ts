@@ -220,7 +220,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   removeStep: 'Remove',
   removeStepLabel: (name: string) => `Remove step “${name}”`,
   stepProvenCounts: (samples: number, heldOut: number) =>
-    `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'held-out photo')}`,
+    `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'unseen test photo')}`,
   stepProvenInProject: (samples: number) => `Checked on ${countNoun(samples, 'sample')} in this project`,
   stepUpdatedRelative: (relative: string) => `Changed ${relative.toLowerCase()}`,
   stepAddedInVersion: (version: number) => `Added in Version ${version}`,
@@ -352,7 +352,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   trialStopped: 'Sample check stopped.',
   before: 'Before', after: 'After',
   whole: 'Whole Photo', actual: '100%', draftDetail: 'Detail', logoDetail: 'Logo Detail',
-  sectionLogoDetail: 'Logo Detail for This Section',
+  sectionLogoDetail: 'Logo Detail',
   actualDetailHelp: 'Detail shows pixels at 100%.',
   draftDetailHelp: 'Detail uses the smaller draft preview.',
   viewLabel: (title: string) => `${title} view`,
@@ -447,7 +447,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   mixedResultSize: (width: number, height: number, smaller: number) =>
     `Look size ${dimensionText(width, height)} · ${countNoun(smaller, 'smaller result')}`,
   reviewNoSharedLogoLearned: 'Logos can be removed or replaced only when at least 3 photos share the same logo.',
-  readySection: (count: number) => `Ready to keep (${count})`,
+  readySection: (count: number) => `Ready (${count})`,
   keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need you (${count})`,
@@ -607,6 +607,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     uncertain: 'Undo was interrupted. Check this photo before continuing.', ...PROJECT_PHOTO_TAB_COPY },
   // Undo All Kept: the per-photo Undo for every kept result of one run
   reviewMore: 'More',
+  importMenu: 'Import…',
   undoAllKept: (count: number) => `Undo All Kept (${count})…`,
   undoAllTitle: 'Undo All Kept',
   undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep its draft again.'
@@ -631,7 +632,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   checkingLookCoverage: 'Checking which photos need this look…',
   alreadyCoversNewPhotos: 'Already covers these photos',
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
-  rerun: 'Run…',
+  rerun: 'Apply…',
   chooseSamplesToRename: 'Choose 3–5 sample photos to confirm the new name.',
   rename: 'Rename…',
   renameHelp: 'A new name makes a new version. Check the same samples before saving it.',

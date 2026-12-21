@@ -36,10 +36,9 @@ it('Brand Kits: header tile, icon empty state, filled fields and a live swatch p
 
   fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
   const swatches = await screen.findByPlaceholderText('#ffffff, #f4f3ef');
-  for (const field of [swatches, screen.getByRole('combobox', { name: COPY.lookFieldLabel })]) {
-    expect(field.className).toContain('bg-control-fill');
-    expect(field.className).not.toContain('bg-input');
-  }
+  // With no saved look the Look list is not drawn at all; its sentence stands in (BrandKitsDialog.test.tsx pins the list's own fill).
+  expect(swatches.className).toContain('bg-control-fill');
+  expect(swatches.className).not.toContain('bg-input');
   expect(screen.queryByRole('img', { name: '#112233' })).toBeNull();
   fireEvent.change(swatches, { target: { value: '#112233, #ffffff' } });
   expect(screen.getByRole('img', { name: '#112233' })).toBeTruthy();

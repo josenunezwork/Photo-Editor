@@ -1666,7 +1666,7 @@ it('offers a single-photo rerun for a saved edit while keeping obsolete drafts o
   const footer = renderReview({ project: liveProject, onRetryChangedPhoto });
 
   // Only Photo a is Ready (1 of 3); Keep All Ready says 1; kept count says 0 of 1.
-  expect(await screen.findByText(COPY.readySection(1))).toBeTruthy();
+  expect(await screen.findByRole('region', { name: COPY.readySection(1) })).toBeTruthy();
   const keepAll = await footer.findByRole('button', { name: COPY.keepPassing(1) });
   expect(keepAll).toBeTruthy();
   expect(footer.getByText(COPY.keptCount(0, 1))).toBeTruthy();
@@ -2090,7 +2090,7 @@ it.each(['refused', 'settled after unmount'] as const)('clears a saved Hold only
   }
 });
 
-it('shows full unresolved counts while filtering and labels the close action', async () => {
+it('keeps the held/need-you count out of the footer while filtering, and labels the close action', async () => {
   const job = await twoReadyPhotos();
   items.value[0] = item(0, 'succeeded', { methodResult: {
     executionJson: JSON.stringify({ derived: { transform: { canvas: { width: 16, height: 16 } } } }),
@@ -2098,19 +2098,19 @@ it('shows full unresolved counts while filtering and labels the close action', a
   const onDone = vi.fn();
   const footer = renderReview({ onDone });
   await footer.findByRole('button', { name: COPY.keepPassing(2) });
-  expect(footer.getByText(REVIEW_COPY.unresolvedStatus(0, 1))).toBeTruthy();
+  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(0, 1))).toBeNull();
   fireEvent.click(photoCard('b').getByRole('button', { name: REVIEW_COPY.hold }));
   fireEvent.click(screen.getByRole('button', { name: COPY.showSmallerResults(1) }));
   expect(screen.queryByRole('heading', { name: 'Photo b' })).toBeNull();
-  expect(footer.getByText(REVIEW_COPY.unresolvedStatus(1, 1))).toBeTruthy();
+  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(1, 1))).toBeNull();
   expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
 
   items.value[2] = item(2, 'succeeded', { methodResult: {} });
   await act(async () => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 2 }] }));
-  expect(footer.getByText(REVIEW_COPY.unresolvedStatus(1, 0))).toBeTruthy();
+  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(1, 0))).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.undoAllShowAll }));
   fireEvent.click(photoCard('b').getByRole('button', { name: REVIEW_COPY.held }));
-  expect(footer.getByText(REVIEW_COPY.unresolvedStatus(0, 0))).toBeTruthy();
+  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(0, 0))).toBeNull();
   expect(footer.queryByRole('button', { name: REVIEW_COPY.closeReview })).toBeNull();
   fireEvent.click(footer.getByRole('button', { name: COPY.done }));
   expect(onDone).toHaveBeenCalledTimes(1);
@@ -2392,7 +2392,7 @@ it('keeps the complete eligible set and full footer counts when most bodies are 
   await waitFor(() => expect(initial.disabled).toBe(false));
   fireEvent.click(within(b).getByRole('button', { name: REVIEW_COPY.hold }));
   expect(footer.getByText(COPY.keptCount(1, 5))).toBeTruthy();
-  expect(footer.getByText(REVIEW_COPY.unresolvedStatus(1, 1))).toBeTruthy();
+  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(1, 1))).toBeNull();
   expect(screen.getByRole('region', { name: COPY.checksSection(1) })).toBeTruthy();
   fireEvent.click(await reviewMoreItem(COPY.exportKept));
   expect(onExportKept.mock.calls[0]?.[0]).toEqual(['d']);

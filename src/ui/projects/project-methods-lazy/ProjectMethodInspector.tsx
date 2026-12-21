@@ -6,7 +6,7 @@ import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/
 import { ProjectMethodInspectorReferencePair, ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide, type InspectorViewportCandidate } from './ProjectMethodInspectorViewport';
 import { ProjectMethodInspectorDraft, type ProjectMethodInspectorDraftReader } from './ProjectMethodInspectorDraft';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BusyMark } from '@/ui/primitives/BusyMark';
@@ -263,6 +263,17 @@ export function ProjectMethodInspector(props: InspectorProps) {
             </Tooltip>
             <Dialog.Title className="min-w-0 truncate text-[13px] font-semibold">{COPY.title(title)}</Dialog.Title>
             {position ? <span className="shrink-0 tabular-nums text-[12px] text-secondary" data-inspector-position>{position}</span> : null}
+            {/* Previous and Next sit by the position counter they move; icon-only at 28 px, named by aria-label and tooltip. */}
+            <Tooltip content={COPY.previous} side="bottom">
+              <button {...busyRefusal(!previous, previous)} aria-label={COPY.previous} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} type="button">
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </Tooltip>
+            <Tooltip content={COPY.next} side="bottom">
+              <button {...busyRefusal(!next, next)} aria-label={COPY.next} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} type="button">
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </Tooltip>
           </div>
           <div className="flex justify-center" ref={setControlsSlot} />
           <div className="flex min-w-0 items-center justify-end gap-1">
@@ -271,11 +282,9 @@ export function ProjectMethodInspector(props: InspectorProps) {
             {onHold && onAutoAdvance ? <button aria-pressed={autoAdvance} className={PROJECT_TOOLBAR_GHOST} onClick={() => onAutoAdvance(!autoAdvance)} type="button">{COPY.autoAdvance}</button> : null}
             {guides ? <button aria-pressed={showGuides} className={PROJECT_TOOLBAR_GHOST} onClick={() => setShowGuides(current => !current)} type="button">{COPY.guides}</button> : null}
             {onOpenInEditor ? <button className={PROJECT_TOOLBAR_GHOST} onClick={event => onOpenInEditor(event.currentTarget)} ref={editorButton} type="button">{COPY.openInEditor}</button> : null}
-            <button {...busyRefusal(!previous, previous)} className={PROJECT_TOOLBAR_GHOST} type="button">{COPY.previous}</button>
-            <button {...busyRefusal(!next, next)} className={PROJECT_TOOLBAR_GHOST} type="button">{COPY.next}</button>
             {/* While this photo is being kept the label keeps its place unseen under the ring, so the button's width holds; the name is said again because an unseen label is not read. */}
             {onKeep ? <button {...busyRefusal(keepDisabled, () => onKeep(ordinal))} aria-busy={samePhotoWhileKeeping || undefined} aria-label={samePhotoWhileKeeping ? COPY.keep : undefined}
-              className={`${PROJECT_HEADER_PRIMARY} ${BUSY_FULL} relative`} type="button">
+              className={`${PROJECT_HEADER_PRIMARY} ${BUSY_FULL} relative ml-2`} type="button">
               <span className={samePhotoWhileKeeping ? 'invisible' : undefined}>{COPY.keep}</span>
               {samePhotoWhileKeeping ? <span className="absolute inset-0 grid place-items-center"><BusyMark size={12} onFill /></span> : null}
             </button> : null}
