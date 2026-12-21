@@ -89,6 +89,23 @@ describe('point text source growth geometry', () => {
     expect(pointTextHasClippedDependentsV1(title, [product, title, clipped])).toBe(true);
     expect(planPointTextSourceV1(title, title.text!, { left: 0, top: 0, right: 30, bottom: 10 }, pointTextHasClippedDependentsV1(title, [title, product, clipped])).kind).toBe('grow');
   });
+  it('grows styled point text so added words and larger sizes are not chopped off', () => {
+    const layer = { ...fixture(), styles: [
+      { id: 'shadow', type: 'drop-shadow', enabled: true },
+      { id: 'outline', type: 'stroke', enabled: true },
+    ] as unknown as Layer['styles'] };
+    expect(pointTextPlacementEligibleV1(layer, layer.text!, false)).toBe(true);
+    const result = planPointTextSourceV1(layer, layer.text!, { left: -4, top: 0, right: 80, bottom: 20 }, false);
+    expect(result.kind).toBe('grow');
+    if (result.kind !== 'grow') return;
+    expect(result.layer.sourceSize).toEqual({ w: 84, h: 20 });
+    expect(result.layer.size).toEqual({ w: 84, h: 20 });
+    expect(result.layer.offset).toEqual({ x: 96, y: 70 });
+    expect(result.layer.text!.x).toBe(7);
+    expect(result.layer.offset.x + result.layer.text!.x).toBe(layer.offset.x + layer.text!.x);
+    expect(result.layer.offset.y + result.layer.text!.y).toBe(layer.offset.y + layer.text!.y);
+    expect(result.layer.styles).toBe(layer.styles);
+  });
   it('keeps excluded geometry on the legacy source path', () => {
     const layer = fixture();
     const ink = { left: 0, top: 0, right: 21, bottom: 10 };
@@ -96,7 +113,6 @@ describe('point text source growth geometry', () => {
       { ...layer, hasMask: true }, { ...layer, clipToBelow: true },
       { ...layer, quad: { corners: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 22, y: 10 }, { x: 0, y: 10 }] } },
       { ...layer, effects: [{ enabled: true }] as Layer['effects'] },
-      { ...layer, styles: [{ enabled: true }] as Layer['styles'] },
       { ...layer, text: { ...layer.text!, boxWidth: 20 } },
     ] satisfies Layer[]) {
       expect(planPointTextSourceV1(variant, variant.text!, ink, false)).toMatchObject({ kind: 'legacy-source' });
