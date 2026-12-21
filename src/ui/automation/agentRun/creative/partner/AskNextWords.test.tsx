@@ -5,6 +5,7 @@ import type { CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creat
 import { ASK_COPY } from './askCopy';
 import { AskNextWords, type AskNextWordsProps } from './AskNextWords';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
+import type { AskKeptOffer } from './askKeptStep';
 
 const warmer = { operations: [{ kind: 'temperature', scope: { kind: 'whole-photo' } } as unknown as CreativeAssignmentOperationV1] };
 const props = (over: Partial<AskNextWordsProps> = {}): AskNextWordsProps => ({
@@ -152,5 +153,51 @@ describe('AskNextWords', () => {
   it('renders nothing when no step fits and no action handlers are provided', () => {
     const { container } = render(<AskNextWords {...props({ graph: null })} />);
     expect(container.childElementCount).toBe(0);
+  });
+});
+
+describe('AskNextWords after Keep on a project photo (askKeptStep)', () => {
+  const offer = (label: string, extra: Partial<AskKeptOffer> = {}): AskKeptOffer => ({ label, onPress: vi.fn(), ...extra });
+
+  it('draws one filled Save & Next Photo, Save quiet beside it and the sentence, and nothing else competes', () => {
+    const next = offer('Save & Next Photo', { title: 'tip' });
+    const saveOffer = offer('Save', { ariaLabel: 'Save to “Shop”' });
+    const run = { sentence: '3 more photos need you for size.', repeat: offer('Try the Same on 3 Photos'), back: offer('Back to Project') };
+    render(<AskNextWords {...props({ moment: 'kept', onExport: vi.fn(), onSameOnOtherPhotos: vi.fn(), exportQuiet: true,
+      offers: { save: { sentence: 'Not saved to “Shop” yet.', saveAndNext: next, save: saveOffer }, run } })} />);
+    const group = screen.getByRole('group', { name: ASK_NEXT_WORDS_COPY.group });
+    expect([...group.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Save & Next Photo', 'Save']);
+    const primary = screen.getByRole('button', { name: 'Save & Next Photo' });
+    expect(primary.className).toContain('bg-ask-action');
+    expect(primary.getAttribute('title')).toBe('tip');
+    expect(screen.getByRole('button', { name: 'Save to “Shop”' }).className).not.toContain('bg-ask-action');
+    expect(screen.getByText('Not saved to “Shop” yet.').tagName).toBe('P');
+    expect(screen.queryByText('3 more photos need you for size.')).toBeNull();
+    expect(document.querySelectorAll('.bg-ask-action')).toHaveLength(1);
+    fireEvent.click(primary);
+    expect(next.onPress).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Save to “Shop”' }));
+    expect(saveOffer.onPress).toHaveBeenCalledTimes(1);
+    // The way back stays, on its own line below.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Project' }));
+    expect(run.back.onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a saved project photo leads with the repeat offer and puts Export… quiet beside it', () => {
+    const onExport = vi.fn();
+    const repeat = offer('Try the Same on 3 Photos with the Image Engine…', { busy: true, data: { 'data-ask-project-repeat': 'needs-consent' } });
+    render(<AskNextWords {...props({ moment: 'kept', onExport, onSameOnOtherPhotos: vi.fn(), exportQuiet: true,
+      offers: { run: { sentence: '3 more photos need you for size.', repeat, back: offer('Back to Project') } } })} />);
+    const group = screen.getByRole('group', { name: ASK_NEXT_WORDS_COPY.group });
+    expect([...group.querySelectorAll('button')].map(button => button.textContent))
+      .toEqual(['Try the Same on 3 Photos with the Image Engine…', ASK_NEXT_WORDS_COPY.exportPhoto]);
+    const primary = screen.getByRole('button', { name: /Image Engine/u });
+    expect(primary.className).toContain('bg-ask-action');
+    expect(primary.getAttribute('aria-disabled')).toBe('true');
+    expect(primary.getAttribute('data-ask-project-repeat')).toBe('needs-consent');
+    expect(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto }).className).not.toContain('bg-ask-action');
+    expect(screen.getByText('3 more photos need you for size.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto }));
+    expect(onExport).toHaveBeenCalledTimes(1);
   });
 });

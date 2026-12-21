@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -11,6 +11,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_CONTROL_CLASS } from './askCopy';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { AskReturnArrow } from './AskProjectArrival';
+import { AskKeptSeatContext, AskKeptSeatReport } from './askKeptStep';
 import { askProjectNextStep, askProjectStillHeld, type AskProjectNextStep as NextStep } from './askProjectNextStepModel';
 import { ASK_PROJECT_NEXT_STEP_COPY as COPY, askProjectHoldPhrase } from './askProjectNextStepCopy';
 import { askProjectRepeatFix, type AskProjectHeldPhoto, type AskProjectKeptRequest, type AskProjectRepeatPlan } from './askProjectRepeatFix';
@@ -130,6 +131,8 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
   // Which shown step the offer was pressed on: a second press (or a double click) never asks or drafts twice.
   const [pressedOn, setPressedOn] = useState<object | null>(null);
   const active = kept && !undone;
+  // Under the kept row the sentence, the offer and the way back are handed to it (askKeptStep.ts) with these handlers.
+  const { seated } = useContext(AskKeptSeatContext);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -145,24 +148,33 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
     projectId, jobId: step.jobId, kept: keptRequest ?? null, keptRefId: shown.refId, reason: step.reason, held: shown.held, perPhotoCostMicros,
   }) : null;
   const pressed = pressedOn === shown;
+  const press = () => {
+    if (pressed || !plan || !onRepeat) return;
+    setPressedOn(shown);
+    // A press that started nothing was answered in words; the offer comes back so it is not left dead.
+    const started = onRepeat(plan);
+    if (started instanceof Promise) void started.then(ok => { if (!ok) setPressedOn(current => (current === shown ? null : current)); });
+  };
+  const back = () => openProjectHub({ section: 'projects', projectId, onApplied: onLeave });
+  if (seated) {
+    return <AskKeptSeatReport slot="run" value={{
+      sentence: plan && onRepeat ? COPY.more(plan.count, askProjectHoldPhrase(plan.reason), false) : step.label,
+      repeat: plan && onRepeat ? { label: COPY.repeat(plan.count, plan.needsConsent), busy: pressed, data: { 'data-ask-project-repeat': plan.kind }, onPress: press } : null,
+      back: { label: COPY.backToProject, onPress: back },
+    }} />;
+  }
   return (
     <div data-ask-project-next-step={step.jobId} className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] leading-4 text-secondary">
       {plan && onRepeat ? <>
         <p className="w-full">{COPY.more(plan.count, askProjectHoldPhrase(plan.reason), false)}</p>
         <button type="button" className={OFFER_CLASS} aria-disabled={pressed || undefined} data-ask-project-repeat={plan.kind}
-          onClick={() => {
-            if (pressed) return;
-            setPressedOn(shown);
-            // A press that started nothing was answered in words; the offer comes back so it is not left dead.
-            const started = onRepeat(plan);
-            if (started instanceof Promise) void started.then(ok => { if (!ok) setPressedOn(current => (current === shown ? null : current)); });
-          }}>
+          onClick={press}>
           {COPY.repeat(plan.count, plan.needsConsent)}
         </button>
       </> : <p>{step.label}</p>}
       {/* The way back on its own line, at the right, after the sentence or offer. */}
       <div className="flex w-full">
-        <button type="button" className={BACK_CLASS} onClick={() => openProjectHub({ section: 'projects', projectId, onApplied: onLeave })}>
+        <button type="button" className={BACK_CLASS} onClick={back}>
           <AskReturnArrow size={14} />{COPY.backToProject}
         </button>
       </div>

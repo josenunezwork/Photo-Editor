@@ -20,6 +20,7 @@ import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_QUIET_ACTION_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
+import { AskKeptSeatContext, AskKeptSeatReport } from '@/ui/automation/agentRun/creative/partner/askKeptStep';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
 // Quiet words on the thread's line, not boxed buttons: the line sits among the thread's other quiet actions.
@@ -32,6 +33,8 @@ const SECONDARY_SAVE_CLASS = `${ASK_QUIET_ACTION_CLASS} w-fit`;
  */
 export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{ actions: CanvasActions | null; active: boolean; otherwise?: ReactNode }>) {
   const noticeOnCanvas = useContext(ProjectPhotoConflictCanvasContext);
+  // Under the kept row the sentence and both buttons are handed to it (askKeptStep.ts); notices stay here.
+  const { seated } = useContext(AskKeptSeatContext);
   const canvasConflictTarget = useCanvasConflictTarget();
   const document = useEditorStore(state => state.document);
   const hubOpen = useEditorStore(state => state.hubOpen);
@@ -149,11 +152,18 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
       if (owner.current === ticket) setNoticeKey(key => key + 1); // Remount the status line so it is announced again.
     } finally { running.current = false; setBusy(false); setPressed(null); } // A successful open swaps the document and bumps owner; busy must still clear.
   };
+  // Seated under the kept row, the sentence and both buttons are drawn there with these same handlers.
+  const handOff = seated && dirtyInProject && !stale ? <AskKeptSeatReport slot="save" value={{
+    sentence: COPY.keptDirty(project.name),
+    saveAndNext: nextRef ? { label: pressed === 'next' ? COPY.savingNext : COPY.saveAndNext, title: COPY.saveAndNextTooltip, busy, onPress: () => { void save(undefined, nextRef.id); } } : null,
+    save: { label: busy && pressed === 'save' ? COPY.saving : COPY.save, ariaLabel: busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name), busy, onPress: () => { void save(); } },
+  }} /> : null;
+  if (handOff && !nextFailed && !notice) return handOff;
   // The thread's note: a quiet sentence, then one filled step under it; Ask's header never moves.
-  return <section data-ask-project-save="true" className="mt-1 grid min-w-0 gap-1 px-1 text-[11px] leading-4 text-muted">
+  return <>{handOff}<section data-ask-project-save="true" className="mt-1 grid min-w-0 gap-1 px-1 text-[11px] leading-4 text-muted">
     {stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
     {stale && noticeOnCanvas && canvasConflictTarget ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
-      busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject
+      busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject && !seated
       // The sentence on its own line, then the step: Save & Next Photo filled with Save quiet beside it, or Save filled alone.
       ? <div data-ask-project-save-line="true" className="grid gap-1">
         <p>{COPY.keptDirty(project.name)}</p>
@@ -192,5 +202,5 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
         </button>
       </div> : <p ref={statusRef} tabIndex={-1} role="status">{notice}</p>
     ) : null}
-  </section>;
+  </section></>;
 }

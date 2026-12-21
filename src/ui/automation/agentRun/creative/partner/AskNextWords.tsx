@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
 import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { AskReturnArrow } from './AskProjectArrival';
 import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
-import { ASK_CHIP_CLASS } from './askConversationStyle';
+import { ASK_PRIMARY_CLASS } from './askCopy';
+import { ASK_CHIP_CLASS, ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
+import { askKeptStep, type AskKeptControl, type AskKeptOffers } from './askKeptStep';
 import { askNextWords } from './askNextWordsChoice';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
 import type { AskSuggestionStack } from './askSuggestionFilter';
@@ -12,6 +15,8 @@ const MO = { swap: 160, stagger: 40, staggerSteps: 5, rise: 4, easeOut: 'cubic-b
 
 /** Export as the row's one filled chip: the chip's box (24 px, round, 12 px) with Ask's coral fill. */
 const ASK_FILLED_CHIP_CLASS = `btn focus-ring inline-flex h-6 items-center justify-center rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 mo-press ease-pro [@media(pointer:coarse)]:min-h-11 ${BUTTON_FILL.ask}`;
+
+const NO_OFFERS: AskKeptOffers = Object.freeze({});
 
 /** Maximum edit suggestion chips in the single Next row after Keep: one, so the two that finish the job lead. */
 export const ASK_KEPT_NEXT_EDIT_LIMIT = 1;
@@ -43,6 +48,8 @@ export type AskNextWordsProps = Readonly<{
   exportsPng?: boolean;
   /** True on a project photo: Export keeps the quiet chip so the save row's button is the one filled step. */
   exportQuiet?: boolean;
+  /** What the project's save line and next step handed to this row (`askKeptStep`); after Keep the row draws them. */
+  offers?: AskKeptOffers;
 }>;
 
 /**
@@ -65,14 +72,19 @@ export function AskNextWords({
   exportDisabled = false,
   exportsPng = false,
   exportQuiet = false,
+  offers = NO_OFFERS,
 }: AskNextWordsProps) {
   const kept = moment === 'kept';
   const discarded = moment === 'discarded';
   const editLimit = kept
     ? Math.min(limit ?? ASK_KEPT_NEXT_EDIT_LIMIT, ASK_KEPT_NEXT_EDIT_LIMIT)
     : limit;
-  const showSameOnOtherPhotos = kept && Boolean(onSameOnOtherPhotos);
-  const chips = moment === 'draft' || showSameOnOtherPhotos
+  // After Keep a project's handed offers lead: one filled control, at most one quiet one, one sentence (askKeptStep).
+  const project = kept && Boolean(offers.save || offers.run);
+  const step = project ? askKeptStep({ offers, exportOffered: Boolean(onExport), applyOffered: false, editOffered: false }) : null;
+  const drawn = (kind: AskKeptControl['kind']) => step === null || step.primary?.kind === kind || step.secondary?.kind === kind;
+  const showSameOnOtherPhotos = kept && Boolean(onSameOnOtherPhotos) && step === null;
+  const chips = moment === 'draft' || showSameOnOtherPhotos || step !== null
     ? []
     : askNextWords({
       graph,
@@ -82,8 +94,8 @@ export function AskNextWords({
       stack,
       limit: editLimit,
     });
-  const showExport = kept && Boolean(onExport);
-  const hasKeptItems = chips.length > 0 || showSameOnOtherPhotos || showExport;
+  const showExport = kept && Boolean(onExport) && drawn('export');
+  const hasKeptItems = chips.length > 0 || showSameOnOtherPhotos || showExport || step !== null;
   const hasContent = moment !== 'draft' && hasKeptItems;
 
   const row = useRef<HTMLDivElement | null>(null);
@@ -107,14 +119,36 @@ export function AskNextWords({
   }, [hasContent, playKey]);
 
   if (!hasContent) return null;
-  return <div ref={row} role="group" aria-label={ASK_NEXT_WORDS_COPY.group} data-ask-next-words={moment} className="flex flex-wrap items-center gap-2 px-1">
-    {showExport ? <button type="button"
-      className={exportQuiet ? ASK_CHIP_CLASS : ASK_FILLED_CHIP_CLASS}
+  const offerButton = (control: AskKeptControl | null, filled: boolean) => control && 'offer' in control ? <button type="button" key={control.kind}
+    className={`${filled ? ASK_PRIMARY_CLASS : ASK_QUIET_ACTION_CLASS} w-fit`} data-ask-next-action={control.kind} data-ask-kept-step={filled ? 'primary' : 'secondary'}
+    aria-disabled={control.offer.busy || undefined} aria-label={control.offer.ariaLabel} title={control.offer.title} {...control.offer.data}
+    onClick={control.offer.onPress}>{control.offer.label}</button> : null;
+  // Export is filled only where it leads: alone after Keep, or as the step's primary.
+  const exportFilled = step ? step.primary?.kind === 'export' : !exportQuiet;
+  const exportButton = showExport ? <button type="button" key="export"
+      className={exportFilled ? ASK_FILLED_CHIP_CLASS : step ? ASK_QUIET_ACTION_CLASS : ASK_CHIP_CLASS}
       data-ask-next-action="export" data-ask-export="true" data-ask-export-png={exportsPng ? 'true' : undefined}
       aria-disabled={exportDisabled || undefined}
       onClick={() => { if (!exportDisabled) onExport?.(); }}>
       {exportsPng ? ASK_NEXT_WORDS_COPY.exportPng : ASK_NEXT_WORDS_COPY.exportPhoto}
-    </button> : null}
+    </button> : null;
+  if (step) {
+    const back = offers.run?.back;
+    return <div ref={row} data-ask-kept-step-row="true" className="grid min-w-0 gap-1 px-1">
+      {step.note ? <p data-ask-kept-step-note="true" className="text-[11px] leading-4 text-muted">{step.note}</p> : null}
+      <div role="group" aria-label={ASK_NEXT_WORDS_COPY.group} data-ask-next-words={moment} className="flex flex-wrap items-center gap-2">
+        {step.primary?.kind === 'export' ? exportButton : offerButton(step.primary, true)}
+        {step.secondary?.kind === 'export' ? exportButton : offerButton(step.secondary, false)}
+      </div>
+      {back ? <div className="flex w-full">
+        <button type="button" className={`${ASK_QUIET_ACTION_CLASS} ml-auto gap-1`} data-ask-kept-back="true" onClick={back.onPress}>
+          <AskReturnArrow size={14} />{back.label}
+        </button>
+      </div> : null}
+    </div>;
+  }
+  return <div ref={row} role="group" aria-label={ASK_NEXT_WORDS_COPY.group} data-ask-next-words={moment} className="flex flex-wrap items-center gap-2 px-1">
+    {exportButton}
     {showSameOnOtherPhotos ? <button type="button" className={ASK_CHIP_CLASS}
       data-ask-next-action="same-on-other-photos" data-ask-apply-to-others="true"
       onClick={onSameOnOtherPhotos}>
