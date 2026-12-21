@@ -81,6 +81,8 @@ it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-
   const meta = container.querySelector<HTMLElement>('[data-recent-card-meta="photo"]')!;
   expect(meta.textContent).toBe('Image · 6 hours ago · Choose again to open');
   expect(meta.className).not.toContain('uppercase');
+  // The last words say what a click does, so a narrow card wraps the line instead of cutting them off.
+  expect(meta.className.split(/\s+/u)).not.toContain('truncate');
 });
 
 it('says open rather than pick in the unavailable-folder tooltip copy', () => {

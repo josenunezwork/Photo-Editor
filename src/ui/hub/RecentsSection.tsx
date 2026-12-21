@@ -219,7 +219,8 @@ export function RecentsSection({
                     <span className="min-w-0 truncate text-[13px] font-medium text-primary" title={entry.name}>
                       {entry.name}
                     </span>
-                    <span className="numeric truncate text-[11px] text-secondary" data-recent-card-meta={entry.id}>
+                    {/* Wraps rather than truncates: "Choose again to open" is the part a person needs, and it comes last. */}
+                    <span className="numeric text-[11px] text-secondary" data-recent-card-meta={entry.id}>
                       {metaLine}
                     </span>
                   </span>
