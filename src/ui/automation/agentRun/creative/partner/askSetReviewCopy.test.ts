@@ -77,3 +77,13 @@ describe('review grid run headings', () => {
     expect(COPY.runHeading.done(4)).toBe('4 done');
   });
 });
+
+it('calls the engine "the image engine" in sentences and "Image Engine" on buttons, and points at the button that exists', () => {
+  expect(COPY.sendToEngine).toBe('Send to Image Engine');
+  expect(COPY.engineOverBudget).toContain('higher than your image engine spending limit');
+  expect(COPY.noteWaitingForEngine).toBe('Waiting for the image engine. Press Review and Send… above to send this photo.');
+  expect(COPY.replyRequeuedTiles([2])).toBe('#2 is back in the engine queue. Press Review and Send… to send it.');
+  expect(COPY.replyRequeuedTiles([2, 3])).toBe('#2, #3 are back in the engine queue. Press Review and Send… to send them.');
+  expect(COPY.engineRecipient('Example provider')).toBe('Goes to: Example provider.');
+  expect(COPY.runEngine).toBe('Review and Send…');
+});

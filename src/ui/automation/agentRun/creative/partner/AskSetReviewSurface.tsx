@@ -1684,7 +1684,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       : view.scope === 'selection' ? ASK_SET_HEADER_COPY.selection(view.projectName ?? '', counts.total)
         : ASK_SET_HEADER_COPY.project(view.projectName ?? '', counts.total);
 
-  // Photos queued for the engine one by one (Retry, Send to Engine) are the ones the estimate covers.
+  // Photos queued for the engine one by one (Retry, Send to Image Engine) are the ones the estimate covers.
   // A photo whose task an earlier run left open (asking a question) is not started again, so it is not counted.
   const waitingEnginePhotos = view.tiles.filter(t => t.status === 'needs-engine' && !t.skipped && !t.engineDraft && !t.engineTaskOpen).length;
   // A set step with no photo in the engine queue yet is estimated across the included photos. Once photos are

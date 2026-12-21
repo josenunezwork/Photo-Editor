@@ -188,14 +188,14 @@ export const ASK_SET_REVIEW_COPY = {
   engineCost: (totalPhotos: number, totalFormattedCost: string) =>
     `About ${totalFormattedCost} for ${countNoun(totalPhotos, 'photo')}.`,
   engineEstimateUnavailable: 'A cost estimate is unavailable. Review your spending limit before sending.',
-  engineOverBudget: 'The estimated cost for the set is higher than your engine spending limit for one photo. Choose Review and Send…, then raise it under Limits before sending.',
+  engineOverBudget: 'The estimated cost for the set is higher than your image engine spending limit for one photo. Choose Review and Send…, then raise it under Limits before sending.',
   openEngineButton: 'Review and Send…',
   runEngine: 'Review and Send…',
   engineSetOverBudget: 'The estimate exceeds this set’s spending limit. The engine stops starting photos when the next one no longer fits.',
   confirmEngine: 'Send These Photos',
   cancelEngine: 'Cancel',
   engineConcurrency: 'Up to 4 photos at a time. Each step is reserved inside your spending limit before it is sent.',
-  engineRecipient: (recipients: string) => `Recipients: ${recipients}.`,
+  engineRecipient: (recipients: string) => `Goes to: ${recipients}.`,
   enginePreviewSharing: 'Photo previews up to 512 px on the longest edge may be sent to the model.',
   engineNoPreviewSharing: 'Photo previews will not be sent to the model.',
   engineImageSharing: 'The image service may receive the photos for editing.',
@@ -210,7 +210,7 @@ export const ASK_SET_REVIEW_COPY = {
   engineAllowanceExhausted: 'The remaining allowance cannot cover the next photo.',
   noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the image engine didn’t start on it.',
   noteEngineStartFailed: 'The image engine couldn’t start on this photo.',
-  noteWaitingForEngine: 'Waiting for the image engine. Run it above to send this photo.',
+  noteWaitingForEngine: 'Waiting for the image engine. Press Review and Send… above to send this photo.',
   noteEngineDraftReady: 'Made by the image engine. Look at it, then Keep.',
   /** A stopped group's tiles: short, because the group card above says what happened and offers the next step. */
   noteStoppedWithEngine: 'Stopped',
@@ -224,7 +224,7 @@ export const ASK_SET_REVIEW_COPY = {
   retryOne: 'Retry',
   retryLabel: (ordinal: number, name: string) => `Retry #${ordinal} ${name} with the image engine`,
   retryPrepLabel: (ordinal: number, name: string) => `Retry #${ordinal} ${name}`,
-  sendToEngine: 'Send to Engine',
+  sendToEngine: 'Send to Image Engine',
   sendToEngineLabel: (ordinal: number, name: string) => `Send #${ordinal} ${name} to the image engine`,
   engineBatchUnavailable: 'The image engine is unavailable for this set. Check its connection and try again.',
   replyNeedsEngine: 'These photos need the image engine. Review the options in the set.',
@@ -271,7 +271,7 @@ export const ASK_SET_REVIEW_COPY = {
     `Ticked ${ordinals.map(n => `#${n}`).join(', ')} to keep.`,
   replyNothingToUndo: 'There was nothing to undo.',
   replyRequeuedTiles: (ordinals: readonly number[]) =>
-    `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} back in the engine queue. Run the image engine to send ${ordinals.length === 1 ? 'it' : 'them'}.`,
+    `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} back in the engine queue. Press Review and Send… to send ${ordinals.length === 1 ? 'it' : 'them'}.`,
   replySkippedForEngine: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} skipped and waiting for the image engine, so the words weren’t applied. Include ${ordinals.length === 1 ? 'it' : 'them'} to put ${ordinals.length === 1 ? 'it' : 'them'} back in the engine queue.`,
   replyUndoneTiles: (ordinals: readonly number[]) =>
