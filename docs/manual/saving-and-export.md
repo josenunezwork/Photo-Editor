@@ -230,9 +230,9 @@ more than one size or edited size settings, companion formats, a size limit, a w
 16-bit, or metadata — one line beside **More export options** names it, for example *“Also
 exporting: 3 sizes · JPEG copies · size limit”*.
 
-When an export finishes cleanly, a completion line leads with the filename, encoded size, and
-browser-download destination (for example, *Download requested: photo.jpg · 412 KB · Browser
-downloads*), paired with a **Details** button to expand the full view on demand and **Done** in the
+When an export finishes cleanly, a completion line leads with where the file went, then the filename and
+encoded size (for example, *Sent to your browser’s downloads: photo.jpg · 412 KB*; the desktop app
+says *Saved to Downloads: photo.jpg · 412 KB*), paired with a **Details** button to expand the full view on demand and **Done** in the
 footer to close the dialog.
 
 [![Delivery preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
@@ -257,7 +257,7 @@ browser-decoded output would be misleading.
 
 Under the image:
 
-- **Preview backdrop** (full form) — **Grid** (checkerboard), **White**, or **Black**. This changes
+- **Show preview on** (full form) — **Grid** (checkerboard), **White**, or **Black**. This changes
   only how you view the preview; it never changes the exported pixels. Use it to inspect edge halos
   and semi-transparent areas.
 - **Encoded size** — the measured byte size of the file you are about to produce, encoded with the
@@ -484,7 +484,7 @@ Points worth knowing:
   formats."* Nothing is silently dropped; nothing is silently written either.
 - The header summary reads, for example, "2 fields set · Included in PNG", "1 field retained · Not
   included in BMP", "Available for TIFF", or "Not included in WebP".
-- **Clear metadata** empties all three fields; the status line confirms *"Metadata cleared."*
+- **Clear Fields** empties all three fields; the status line confirms *"Metadata cleared."*
 - Metadata resets when you switch to a different document.
 - Where it is written: PNG gets `iTXt` chunks; JPEG and TIFF get a compact XMP packet (Dublin Core
   `creator` / `rights` / `description`); PDF gets `/Author`, `/Subject`, and `/Copyright` in its

@@ -645,7 +645,7 @@ choice is remembered; in Pro the dialog always opens in the full form. When the 
 active setting (a queued size, a companion format, a size limit, a non-Document scope and so on),
 one *“Also exporting: …”* line names it, and **Export** still writes exactly what the full form would.
 
-The full form has a live preview on the left (with a **Preview backdrop** choice of **Grid**, **White**,
+The full form has a live preview on the left (with a **Show preview on** choice of **Grid**, **White**,
 or **Black**, and an **Encoded size** readout) and the controls on the right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the
 settings column scrolls, so the picture you are judging does not leave the screen.
 

@@ -122,7 +122,7 @@ The on-device route needs no provider. In the `agentic` artifact, **Use a Model*
    export options** to reach the full form; Pro opens it directly.
 2. Choose the format, output matte, metadata, and an **Export scope** of **Document**,
    **Selection**, or **Layer**.
-3. Inspect **Preview backdrop** and **Encoded size**. Add responsive sizes if needed.
+3. Inspect **Show preview on** and **Encoded size**. Add responsive sizes if needed.
 4. Choose **Export 1 Selected File** (or **Export N Selected Files**) only after checking the live
    preview.
 

@@ -69,8 +69,8 @@ export const EXPORT_WORKSPACE_COPY = {
   /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
   get uncertainHint(): string {
     return savesGoStraightToDownloads()
-      ? 'Check your Downloads folder before choosing a retry. This file may already have been saved; retrying can save a duplicate.'
-      : 'Check browser downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.';
+      ? 'Check Downloads before choosing a retry. This file may already have been saved; retrying can save a duplicate.'
+      : 'Check your browser’s downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.';
   },
   retryFile: 'Retry This File',
   omitFile: 'Continue Without This File',
@@ -81,14 +81,14 @@ export const EXPORT_WORKSPACE_COPY = {
   chooseRecovery: 'Choose whether to retry or skip each file with an unconfirmed request.',
   decisionHint: 'These choices prepare the remaining list. Use the export action below to request those files. New settings mean skipping every file with an unconfirmed request.',
   nothingRemaining: 'No files are left from the files you picked. You can close these details or use Restart Selected.',
-  remainingHint: 'Export Remaining uses only the files you picked for this run, with the reviewed source and settings. Requested and skipped files are left out.',
-  changedHint: 'Export settings or file inclusion changed. Restart Selected uses the files you picked now, the current settings and the reviewed source.',
+  remainingHint: 'Export Remaining sends only the files not sent yet.',
+  changedHint: 'Settings changed. Restart Selected sends the files you picked with the new settings.',
   restart: 'Restart Selected',
   remaining: 'Export Remaining',
   restartHint: 'Restart Selected requests only the currently selected files again. Previously requested files listed above, including unconfirmed requests, may download again.',
   publicationHint: 'A download was requested, but editor notifications could not finish. Review Export details.',
   retainedHint: 'Review the per-file outcomes in Export details before closing.',
-  noMetadata: 'No metadata included',
+  noMetadata: 'No author or copyright',
   planned: 'Size',
   privacySimple: 'Location and camera details are always removed. To add an author or copyright, choose More export options.',
   scale: 'Scale %',

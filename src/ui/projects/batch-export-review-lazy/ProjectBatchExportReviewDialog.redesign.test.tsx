@@ -70,11 +70,12 @@ describe('Export Photos dialog language', () => {
     expect(link.className).toContain('ml-auto');
     const presetRow = document.querySelector('[data-batch-export-presets]')!;
     expect(presetRow.contains(link)).toBe(true);
-    // Row 1 is the photo strip, row 2 the preset controls, in one grid.
-    const rows = presetRow.parentElement!;
-    expect(rows.firstElementChild).toBe(document.querySelector('[data-batch-export-preview-strip]'));
-    expect(rows.lastElementChild).toBe(presetRow);
-    expect(presetRow.querySelector('[data-batch-export-preview-strip] ~ *')).toBeNull();
+    // The photo strip comes first, then the Photos group, then the preset controls.
+    const strip = document.querySelector('[data-batch-export-preview-strip]')!;
+    const photosGroup = document.querySelector('[role="group"][aria-labelledby$="-group-photos"]')!;
+    expect(strip.compareDocumentPosition(photosGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(photosGroup.compareDocumentPosition(presetRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(presetRow.querySelector('[data-batch-export-preview-strip]')).toBeNull();
     await userEvent.setup().click(link);
     expect(screen.getByRole('textbox', { name: COPY.presets.nameLabel })).toBe(document.activeElement);
   });

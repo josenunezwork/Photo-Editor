@@ -352,6 +352,8 @@ async function selectValue(
 ) {
   // Format is a set of choice cards (a radiogroup); every other choice here is a Select.
   if (label === 'Export format') {
+    // The print and archive formats are the "Other format" Select under the cards.
+    if (['tiff', 'bmp', 'pdf'].includes(value)) return selectValue(user, EXPORT_IMAGE_COPY.otherFormat, value);
     await user.click(formatCard(value));
     return;
   }
@@ -981,13 +983,13 @@ describe('ExportDialog', () => {
     await user.selectOptions(presets, 'png');
     const builtInName = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'png')!.name;
     expect(presets.selectedOptions[0]?.textContent).toBe(builtInName);
-    await user.click(screen.getByRole('radio', { name: 'White output matte' }));
+    await user.click(screen.getByRole('radio', { name: 'White background' }));
     expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
     await selectValue(user, 'Export format', 'jpeg');
     await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
     await user.selectOptions(presets, 'webp');
     await user.selectOptions(presets, 'png');
-    expect(presets.selectedOptions[0]?.textContent).toMatch(/Custom JPEG.*White fill/u);
+    expect(presets.selectedOptions[0]?.textContent).toMatch(/Custom JPEG.*White background/u);
     expect(presets.selectedOptions[0]?.textContent).not.toContain(builtInName);
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([
@@ -1315,7 +1317,7 @@ describe('ExportDialog', () => {
     // JPEG has no alpha: no Transparent choice, and the fill colour moves to Source and Color.
     expect(screen.queryByRole('radio', { name: 'Transparent' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Transparent\./u })).toBeNull();
-    expect(screen.getByRole('radio', { name: 'White output matte' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'White background' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText(exportFillNote('jpeg'))).toBeTruthy();
     expect(screen.getByText(
       'Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.',
@@ -1334,7 +1336,7 @@ describe('ExportDialog', () => {
 
     await selectValue(user, 'Export format', 'pdf');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
-    await user.click(screen.getByRole('radio', { name: 'White output matte' }));
+    await user.click(screen.getByRole('radio', { name: 'White background' }));
     expect(await screen.findByRole('slider', { name: 'Export quality' })).toBeTruthy();
 
     await selectValue(user, 'Export format', 'bmp');
@@ -1760,6 +1762,17 @@ describe('ExportDialog', () => {
     expect(screen.queryByText(EXPORT_WORKSPACE_COPY.restartHint)).toBeNull();
     expect(screen.queryByText(RECEIPT_COPY.configureHint)).toBeNull();
     expect(screen.getByRole('button', { name: RECEIPT_COPY.configure }).getAttribute('title')).toBe(RECEIPT_COPY.configureHint);
+    // The button row holds exactly Done then Export Remaining; the two other recoveries are links under the hint.
+    const stoppedFooter = screen.getByRole('dialog').querySelector('footer')!;
+    const buttonRow = screen.getByRole('button', { name: 'Export Remaining' }).parentElement!;
+    expect([...buttonRow.querySelectorAll('button')].map((button) => button.textContent)).toEqual([RECEIPT_COPY.done, 'Export Remaining']);
+    for (const name of [EXPORT_WORKSPACE_COPY.restart, RECEIPT_COPY.configure]) {
+      const link = screen.getByRole('button', { name });
+      expect(stoppedFooter.contains(link)).toBe(true);
+      expect(buttonRow.contains(link)).toBe(false);
+      expect(link.className).toContain('underline');
+    }
+    expect(screen.getByText(EXPORT_WORKSPACE_COPY.remainingHint).textContent).toBe('Export Remaining sends only the files not sent yet.');
 
     await user.click(screen.getByRole('button', { name: 'Export Remaining' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
@@ -1943,7 +1956,7 @@ describe('ExportDialog', () => {
   it('gives its toggle groups the 44px coarse-pointer floor the rest of the dialog has', () => {
     renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
 
-    for (const label of [EXPORT_FLOW_COPY.previewMode, 'Preview backdrop', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
+    for (const label of [EXPORT_FLOW_COPY.previewMode, 'Show preview on', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
       const group = document.querySelector('[aria-label="' + label + '"][role="radiogroup"]');
       expect(group, label).toBeTruthy();
 
@@ -2220,6 +2233,12 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
     expect(bar.getAttribute('aria-valuetext')).toBe(exportBatchEncodingLabel(1, 2));
     // Stop and Export are siblings of the bar, never its children.
     expect(bar.querySelector('button')).toBeNull();
+    // The bar is 4 px tall with room above it, and the preview header is the one word Preview.
+    const track = bar.querySelector('.bg-control-track')!;
+    expect(track.className).toContain('h-1 ');
+    expect(track.className).toContain('mt-1.5');
+    expect(track.className).not.toContain('h-px');
+    expect(document.querySelector('[data-export-preview] header')!.firstElementChild!.firstElementChild!.textContent).toBe('Preview');
 
     await act(async () => {
       release?.();
@@ -2472,7 +2491,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     await waitFor(() => expect(screen.getByRole('dialog').querySelector('form')?.getAttribute('aria-busy')).toBe('false'));
     if (status === 'download-requested') {
-      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB'))).toBeTruthy();
+      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB')).parentElement!.className).toContain('px-5');
       expect(screen.queryByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeNull();
       expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
       await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
@@ -2625,8 +2644,9 @@ describe('Export for Web in Essentials', () => {
     // Scale, Width and Height wait under one size disclosure; the read-out says the pixel size.
     expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(1_200, 800));
     expect(screen.getByRole('button', { name: EXPORT_FLOW_COPY.moreSizes })).toBeTruthy();
-    // One Metadata section with the privacy line; the simple form has no authorship fields.
-    expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toBeTruthy();
+    // One Privacy section with the privacy line and no Select; the simple form has no authorship fields.
+    expect(screen.queryByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toBeNull();
+    expect(screen.getByText(EXPORT_FLOW_COPY.metadata).textContent).toBe('Privacy');
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.privacySimple)).toBeTruthy();
     expect(screen.queryByText(EXPORT_FLOW_COPY.privacy)).toBeNull();
     // The privacy line points at the control on this dialog, More export options, not at a workspace not yet met.
@@ -2643,7 +2663,7 @@ describe('Export for Web in Essentials', () => {
     expect(screen.getByText('File size')).toBeTruthy();
     // PNG has no quality; JPEG does.
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
-    for (const hidden of ['Export scope', 'Preview backdrop', 'Source capture', EXPORT_BYTE_LIMIT_COPY.title,
+    for (const hidden of ['Export scope', 'Show preview on', 'Source capture', EXPORT_BYTE_LIMIT_COPY.title,
       EXPORT_FORMAT_SET_COPY.title, 'Saved preset', RECEIPT_COPY.title, 'Compare Encodings…']) {
       expect(screen.queryByText(hidden)).toBeNull();
     }
@@ -2832,11 +2852,15 @@ describe('Export Image real-app findings (2026-12-13)', () => {
   it('lays the format out as cards, each with its trait line, and shows the quality value on its label row', () => {
     renderExportDialog({ initialFormat: 'jpeg', initialQuality: 0.82 });
     const cards = within(formatCards()).getAllByRole('radio');
-    for (const format of ['png', 'jpeg', 'webp', 'tiff', 'bmp', 'pdf'] as const) {
+    for (const format of ['png', 'jpeg', 'webp'] as const) {
       const card = formatCard(format);
       expect(cards).toContain(card);
       expect(card.textContent).toBe(EXPORT_IMAGE_COPY.formatNames[format] + EXPORT_IMAGE_COPY.formatTraits[format]);
     }
+    expect(cards.map((card) => card.textContent!.replace(/[A-Z][a-z]+$/u, ''))).not.toContain('TIFF');
+    expect(formatCard('png').textContent).toBe('PNGExact');
+    expect(formatCard('jpeg').textContent).toBe('JPEGSmall');
+    expect(formatCard('webp').textContent).toBe('WebPWeb');
     expect(cards.filter((card) => card.getAttribute('aria-checked') === 'true')).toEqual([formatCard('jpeg')]);
     // One tab stop: the chosen card.
     expect(cards.filter((card) => card.tabIndex === 0)).toEqual([formatCard('jpeg')]);
@@ -2866,7 +2890,7 @@ describe('Export Image real-app findings (2026-12-13)', () => {
     expect(presets.value).toBe('png');
     expect([...presets.options].map((option) => option.textContent)).not.toContain(EXPORT_FLOW_COPY.modifiedPreset);
     // A change that matches no preset still says so.
-    await user.click(screen.getByRole('radio', { name: 'Black output matte' }));
+    await user.click(screen.getByRole('radio', { name: 'Black background' }));
     expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
   });
 
@@ -3350,5 +3374,40 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
     const reason = card.querySelector('.numeric')!.nextElementSibling!.textContent!;
     expect(reason).toMatch(/^[A-Z][^:;]*\.$/u);
     expect(reason).not.toMatch(/snapshot|encoded size/iu);
+  });
+});
+
+describe('Export Image format cards and the Other format Select', () => {
+  const otherValue = () => {
+    const control = screen.getByRole('combobox', { name: EXPORT_IMAGE_COPY.otherFormat });
+    return (control instanceof HTMLSelectElement ? control : control.parentElement!.querySelector('select')!).value;
+  };
+
+  it('keeps TIFF, BMP and PDF out of the cards and in one Select that starts at its placeholder', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderExportDialog({ initialFormat: 'png' });
+    const names = within(formatCards()).getAllByRole('radio').map((card) => card.textContent);
+    expect(names.some((name) => /TIFF|BMP|PDF/u.test(name ?? ''))).toBe(false);
+    expect(otherValue()).toBe('choose');
+    await selectValue(user, 'Export format', 'tiff');
+    expect(chosenFormat()).toBe('tiff');
+    expect(otherValue()).toBe('tiff');
+    expect(within(formatCards()).getAllByRole('radio').filter((card) => card.getAttribute('aria-checked') === 'true')).toEqual([]);
+    await user.click(formatCard('jpeg'));
+    expect(chosenFormat()).toBe('jpeg');
+    expect(otherValue()).toBe('choose');
+  });
+});
+
+describe('Export Image privacy words', () => {
+  it('says Privacy with the two choices and Clear Fields in the full form', () => {
+    renderExportDialog({ initialFormat: 'jpeg' });
+    const select = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.metadata });
+    expect([...select.options].map((option) => option.textContent)).toEqual(['Include author and copyright', 'Leave them out']);
+    expect(EXPORT_FLOW_COPY.metadata).toBe('Privacy');
+    expect(EXPORT_WORKSPACE_COPY.noMetadata).toBe('No author or copyright');
+    // The authorship panel starts closed, so its button is hidden from the accessibility tree.
+    expect(screen.getByRole('button', { name: 'Clear Fields', hidden: true })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear metadata', hidden: true })).toBeNull();
   });
 });
