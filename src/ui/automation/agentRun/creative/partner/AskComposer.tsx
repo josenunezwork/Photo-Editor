@@ -562,8 +562,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {recalledAt !== null && text.length > 0 ? <span data-ask-composer-recall-position="true" aria-hidden="true"
       className="numeric pointer-events-none absolute right-2.5 top-2.5 text-[11px] leading-[18px] text-muted">{ASK_COMPOSER_COPY.recallPosition(recalledAt + 1, requestCount)}</span> : null}
     </div>
-    <div className="flex h-9 min-w-0 items-center gap-1 px-1.5 pb-1.5" data-ask-composer-tools="true">
-      {/* Left to right: Ideas, Add image, then the area tools; every tool says its name. */}
+    <div className="group/tools flex h-9 min-w-0 items-center gap-1 px-1.5 pb-1.5" data-ask-composer-tools="true">
+      {/* Left to right: Ideas, Add image, then the area tools; every tool says its name; the area tools drop to icons while the engine send pill is shown, so the row stays on one line. */}
       {onIdeas ? <AskTip content={ASK_COMPOSER_COPY.ideasTooltip}><button type="button" data-ask-composer-ideas="true" className={labelledClass}
         aria-expanded={listOpen} aria-disabled={compositionActive || undefined}
         onClick={() => { if (!composing.current && !compositionActive) onIdeas(); }}><Lightbulb size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /><span>{ASK_COMPOSER_COPY.ideas}</span></button></AskTip> : null}
