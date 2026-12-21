@@ -801,9 +801,20 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     const refineRow = above.querySelector<HTMLElement>('[data-ask-refine-row="true"]')!;
     expect(refineRow).not.toBeNull();
     expect(strip.compareDocumentPosition(refineRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(within(refineRow).getByRole('button', { name: 'Less' }));
+    // The bar holds no amount here, so Less and More sit behind More….
+    fireEvent.keyDown(within(refineRow).getByRole('button', { name: 'More ways to refine this draft' }), { key: 'Enter' });
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Less' }));
     expect(onSend).toHaveBeenCalledExactlyOnceWith('A bit less');
     expect(onNudge).toHaveBeenCalledExactlyOnceWith(-0.25);
+  });
+
+  it('leaves Less and More out of the refine row when the bar holds its own amount', () => {
+    render(<AskDraftBar {...base({
+      strength: <input type="range" aria-label="Amount" />,
+      refine: { hasMark: false, scalable: true, scopable: true, retryable: true, onSend: vi.fn(), onNudge: vi.fn(), onScope: vi.fn(), onTryAgain: vi.fn() },
+    })} />);
+    const refineRow = workspace.querySelector<HTMLElement>('[data-ask-refine-row="true"]')!;
+    expect([...refineRow.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Only here', 'Try again']);
   });
 
   it('gives the bar seat to AskKeptPill for Kept and Discarded without replaying the old ghost exit', () => {

@@ -74,7 +74,7 @@ describe('an engine result uses the device bar', () => {
     const chips = [...bar().querySelectorAll<HTMLElement>('[data-ask-refine-chip]')];
     expect(chips[0]!.getAttribute('data-ask-refine-kind')).toBe('repair');
     expect(chips[0]!.textContent).toContain('Fix: Rough edge on the left');
-    expect(chips.map(chip => chip.getAttribute('data-ask-refine-kind')).slice(-3)).toEqual(['less', 'more', 'try-again']);
+    expect(chips.map(chip => chip.getAttribute('data-ask-refine-kind'))).toEqual(['repair', 'try-again', 'more-menu']);
     fireEvent.click(chips[0]!);
     expect(onRepair).toHaveBeenCalledTimes(1);
   });
@@ -83,7 +83,8 @@ describe('an engine result uses the device bar', () => {
     const onTryAgain = vi.fn();
     const { bar } = show({ correctionHoldSummary: HOLD, onTryAgain });
     expect(bar().querySelector('[data-general-image-paid-hold="canvas-correction"]')?.textContent).toBe(HOLD);
-    const less = bar().querySelector<HTMLElement>('[data-ask-refine-chip="less"]')!;
+    fireEvent.keyDown(bar().querySelector<HTMLElement>('[data-ask-refine-chip="more-menu"]')!, { key: 'Enter' });
+    const less = document.querySelector<HTMLElement>('[data-ask-refine-more-menu] [data-ask-refine-chip="less"]')!;
     expect(less.querySelector('[data-ask-refine-paid]')).not.toBeNull();
     fireEvent.click(less);
     expect(onTryAgain).toHaveBeenCalledExactlyOnceWith('A bit less');

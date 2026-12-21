@@ -399,7 +399,7 @@ describe('Ask review keys', () => {
     expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: '', context: null });
   });
 
-  it('shows the Enter keycap on Keep when the empty composer is focused over a keepable draft, and hides it when typing or blurring', async () => {
+  it('names Enter in Keep\'s keys (never a keycap) when the empty composer is focused over a keepable draft, and drops it when typing or blurring', async () => {
     vi.useFakeTimers();
     try {
       const checked = await creativeAssignmentCheckedViewFixtureV1();
@@ -408,22 +408,23 @@ describe('Ask review keys', () => {
       );
       const rendered = render(renderWithText(''));
 
-      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).toBeNull();
+      const keepKeys = () => within(bar()).getByRole('button', { name: ASK_COPY.keep }).getAttribute('aria-keyshortcuts');
+      expect(keepKeys()).toBe('K');
 
       fireEvent.focus(composer());
       act(() => { vi.advanceTimersByTime(ASK_ENTER_KEEP_GUARD_MS + 10); });
-      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).not.toBeNull();
-      expect(within(bar()).getByRole('button', { name: ASK_COPY.keep }).getAttribute('aria-keyshortcuts')).toBe('K Enter');
+      expect(keepKeys()).toBe('K Enter');
+      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).toBeNull();
 
-      // Typing into the box hides the Enter keycap.
+      // Typing into the box: Enter sends, so Keep no longer names it.
       rendered.rerender(renderWithText('brighter'));
-      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).toBeNull();
+      expect(keepKeys()).toBe('K');
 
-      // Clearing the text while focused shows it again; blurring hides it.
+      // Clearing the text while focused names it again; blurring drops it.
       rendered.rerender(renderWithText(''));
-      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).not.toBeNull();
+      expect(keepKeys()).toBe('K Enter');
       fireEvent.blur(composer());
-      expect(bar().querySelector('[data-ask-result-enter-cap="true"]')).toBeNull();
+      expect(keepKeys()).toBe('K');
     } finally {
       vi.useRealTimers();
     }
