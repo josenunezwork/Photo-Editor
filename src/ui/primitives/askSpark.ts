@@ -24,6 +24,13 @@ export const ASK_RING_RADIUS = 5.75;
 export const ASK_TICK_PATH = 'M5.2 8.3l2 2 3.6-4';
 /** The cross inside the ring. */
 export const ASK_CROSS_PATH = 'M5.75 5.75L10.25 10.25M10.25 5.75L5.75 10.25';
+/**
+ * The tick and the cross drawn bare, with no ring round them: they fill the glyph's own box (the ring's inside
+ * drawings are a third of it and turn to a blob when used alone). Same stroke as the rest of the family. They live
+ * here, not in askGlyphs, so a boot or project screen can draw them without pulling the lazy Ask glyph chunk.
+ */
+export const ASK_BARE_TICK_PATH = 'M3.25 8.5l3 3 6.5-7';
+export const ASK_BARE_CROSS_PATH = 'M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5';
 
 /** Two decimals: enough for a 16-unit grid at 32 px, and it keeps binary float noise out of the path. */
 function unit(value: number): string {

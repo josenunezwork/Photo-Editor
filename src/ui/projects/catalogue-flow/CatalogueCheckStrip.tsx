@@ -7,7 +7,7 @@ import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalIm
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
+import { ASK_BARE_TICK_PATH } from '@/ui/primitives/askSpark';
 import { projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { canPointCutoutFix, groupNeedCheckRows, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
@@ -100,7 +100,7 @@ export const PAGER_MAX_DOTS = 12;
 
 const GLYPH_PROPS = { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, className: 'size-4 shrink-0' } as const;
 /** A check drawn in one stroke on the 16-unit grid; `data-stamp` marks what plays on press. */
-export const CheckGlyph = () => <svg {...GLYPH_PROPS} data-catalogue-check-glyph="original"><path d={ASK_TICK_PATH} /></svg>;
+export const CheckGlyph = () => <svg {...GLYPH_PROPS} data-catalogue-check-glyph="original"><path d={ASK_BARE_TICK_PATH} /></svg>;
 /** A flag on a pole: the photo is set aside. */
 export const FlagGlyph = () => <svg {...GLYPH_PROPS} data-catalogue-check-glyph="left-out"><path d="M4 14V2.5" /><path d="M4 3h8l-2 2.75L12 8.5H4" /></svg>;
 
