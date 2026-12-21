@@ -127,6 +127,9 @@ describe('DesktopAccountsDialog', () => {
     let answer = null as ((value: { ok: true; value: DesktopEngineSetup }) => void) | null;
     f.engine.setup.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
     const button = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checkAgain }) as HTMLButtonElement;
+    // Check again sits right of the sentence, as Start helper does; How to install stays full width below it.
+    expect(button.previousElementSibling?.textContent).toBe(SANDBOX_COPY['not-installed']);
+    expect(button.nextElementSibling?.tagName).toBe('DETAILS');
     await act(async () => { fireEvent.click(button); });
     expect(f.engine.setup.mock.calls.length).toBe(reads + 1);
     const busy = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checking }) as HTMLButtonElement;
