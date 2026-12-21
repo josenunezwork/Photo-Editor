@@ -1457,7 +1457,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
   // The description introduces the flow once, on its first screen; later steps carry the trail instead.
   const firstScreen = view === 'list' || (!back && view !== 'review');
-  const stepTrailIndex = STEP_TRAIL_INDEX[view];
+  // Apply reached from Saved Looks (no samples tried this visit) keeps the list's compact frame and no trail: the person did
+  // none of Samples, Look or Check now. Apply right after Save Look still has its trials and keeps the full frame and trail.
+  const compactApply = view === 'run' && back === 'list' && trials.length === 0;
+  const stepTrailIndex = compactApply ? undefined : STEP_TRAIL_INDEX[view];
   const narrowColumn = NARROW_COLUMN_CLASS[view] ?? '';
   // The visible step title shares the header row with Back and the trail; each step's own heading stays for focus and screen readers.
   const stepTitle = view === 'samples' ? COPY.samplesTitle : view === 'request' ? (base && settingsFromTeach ? COPY.handTitle : COPY.requestTitle)
@@ -1501,7 +1504,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         setView(back);
       }} type="button"><ChevronLeft aria-hidden="true" className="h-4 w-4" />{noSpareSample && back === 'request' ? COPY.editLookSettings : COPY.back}</button> : null;
   return <Dialog open icon={backInTitleBar ? undefined : SwatchBook} title={makeConsistent ? PROJECT_METHODS_LAUNCH : COPY.title} subtitle={scoped || !firstScreen ? undefined : COPY.description} initialFocusRef={stepContent}
-    surfaceClassName={view === 'list' ? LIST_FRAME_BODY_FILL_CLASS : backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={view === 'list' ? LIST_FRAME_SIZE_CLASS : FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
+    surfaceClassName={view === 'list' || compactApply ? LIST_FRAME_BODY_FILL_CLASS : backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={view === 'list' || compactApply ? LIST_FRAME_SIZE_CLASS : FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
     returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'request' ? <div className="w-full" ref={setRequestFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { cancelPendingTrial(); otherReadController.current?.abort(); if (lookProposal && lookEdits.current.knobs) onLookSettings?.({ ...settings, marginSetByPerson: lookEdits.current.margin }); onClose(); } }}>
