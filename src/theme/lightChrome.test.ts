@@ -41,6 +41,7 @@ describe('light chrome treatments', () => {
     const actionFocus = declarationsFor(":root[data-theme='light'] .focus-ring.bg-action:focus-visible");
     expect(actionFocus['box-shadow']).toContain('inset 0 0 0 2px var(--bg-input)');
     expect(actionFocus['box-shadow']).toContain('0 0 0 3px var(--action-border)');
-    expect(declarationsFor('.focus-ring:focus-visible')['box-shadow']).toContain('var(--accent-hover)');
+    // One ring everywhere: the outline alone, never a second halo layered on it.
+    expect(declarationsFor('.focus-ring:focus-visible')['box-shadow']).toBeUndefined();
   });
 });

@@ -48,6 +48,12 @@ describe('the keyboard focus ring cannot be defeated by shadow or ring utilities
     });
   }
 
+  it('draws one ring: the plain focus rules add no box-shadow halo beside the outline', () => {
+    const plain = ['.focus-ring:focus-visible', '.focus-ring-danger:focus-visible', '.ask-focus-ring:focus-visible', '.ask-focus-ring.bg-ask-action:focus-visible'];
+    const halos = RULES.filter(rule => !rule.forced && rule.selector.split(',').map(sel => sel.trim()).some(sel => plain.includes(sel)) && /box-shadow:/.test(rule.body));
+    expect(halos.map(rule => rule.selector)).toEqual([]);
+  });
+
   it('keeps the ring inside the box so an overflow-hidden parent cannot clip it', () => {
     expect(unlayered('.focus-ring:focus-visible')?.body).toMatch(/outline-offset:\s*-2px/);
   });
