@@ -91,7 +91,7 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
 guided variants — **Editable type**, **Live stack**, **Handoff ready** — open the same sample and
 focus the relevant panel (Adjust, Layers, Adjust respectively). They are no longer cards on Start; in the Pro File menu they are
 titled **Try Sample: Editable Type**, **Try Sample: Live Stack**, and **Try Sample: Text as Code**
-(the third keeps **Try Sample: Handoff** in the command palette). The palette also understands intent phrases such as
+(the palette shows the same names; automation still registers the third as **Try Sample: Handoff**). The palette also understands intent phrases such as
 `editable type demo`, `live stack mask`, and `handoff css sample`.
 
 ### Refusals when creating

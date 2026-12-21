@@ -76,6 +76,8 @@ With no query typed, Pro shows, in order: your **Favorites** row, your **Recent*
 starter searches — **Handoff**, **Text**, **Layers**, **Panels**, **View**, **Color**, **Effects**,
 **Benchmark** — each with a live result count. Essentials' equivalent starter chips are outcome
 phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**, **Handoff**.
+The starter row appears only when there is no pinned, recent or previous-search row, and it offers only
+searches that find at least one command you can run now.
 
 Clicking a starter chip fills the search box with its query (`layer`, `export for web`, and so on)
 and returns focus to the input.
@@ -109,8 +111,8 @@ Each command is matched against three things, in this order of preference:
    brush requests still find **Blur / Sharpen Brush**). The word
    *and* is read as the ampersand and the slash the menu titles use, so typing a command's name the
    way you say it finds it. When a match
-   came from an alias rather than the visible label, the row shows a badge reading **Alias: <word>**
-   so you can see why it surfaced. Alias matching is token-aware: a precise multi-word query such
+   came from an alias rather than the visible label, the row shows, after its title, *matches “<word>”*
+   (the whole alias word, even when you typed part of it) so you can see why it surfaced. Alias matching is token-aware: a precise multi-word query such
    as `css handoff` or `isolated group mode` matches the curated phrase rather than scattering its
    letters across unrelated commands, so the fuzzy subsequence rule above is what drives short
    abbreviations, not phrases.
@@ -163,8 +165,9 @@ As soon as a query returns results, an insight strip appears above the list:
 
 - A badge naming why it matched: **Title match**, **Alias: <word>**, or **<Group> match**.
 - A count: the **All N** filter chip is the one visible count. Screen readers hear *N results* or *N results, M unavailable*.
-- **Filter chips**: **All** and every matching group, each with its own count. Click one to restrict
-  the list to that group. Typing anything new clears the filter.
+- **Filter chips**: **All** and up to the four largest matching groups that hold two or more results,
+  each with its own count (no chips when fewer than two groups do). Click one to restrict the list to
+  that group; its chip stays while it is chosen. Typing anything new clears the filter.
 
 If that group later has no matches, it stays selected with an empty result. Use **Show All** to
 broaden the search explicitly, or type a new query.
@@ -228,7 +231,7 @@ return to the editor.
 
 Pinning is the palette's persistent shortlist.
 
-- **Pointer:** click the star at the right edge of any result row.
+- **Pointer:** click the star at the right edge of a result row. It shows on pinned rows, on the highlighted row, and when you point at it.
 - **Keyboard:** press **Option+S** (macOS) / **Alt+S** (Windows, Linux) with a row highlighted. The
   footer's Pin button shows the same key.
 - **Footer control:** the button at the right of the footer toggles the active row and reads **Pin**
@@ -643,8 +646,10 @@ mask) while keeping row navigation and opacity keys local.
 zen mode, swap colors, pick a tool, or set a layer's opacity behind the hub. Only a small allowlist
 stays live: **Cmd/Ctrl+K**, **Cmd/Ctrl+/**, **Cmd/Ctrl+,**, **Cmd/Ctrl+N** (without Shift),
 **Cmd/Ctrl+O**, **Cmd/Ctrl+S** (when a project photo is open), **Cmd/Ctrl+Shift+P**, and **?** /
-**F1**. Every other editor command remains listed in the palette so it stays discoverable, but shows
-the reason *Return to the editor to use this command*.
+**F1**. Every other editor command remains listed in the palette so it stays discoverable, but dimmed, with
+one line above the results: *Dimmed commands work in the editor.* The row's tooltip and the footer give
+its reason, *Return to the editor first*. With no document open the line reads *Dimmed commands need an
+open document.* and the reason *Open or create a document first*.
 
 **Automation or Ask has focus.** The Automation and Creative Studio workspaces are fenced off
 completely so keys there cannot mutate the editor behind them. While **Ask** is open, editable
@@ -706,7 +711,7 @@ Read the badge on the row. The reasons are specific sentences — *Open or creat
 footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.
 
-**Every editor command in the palette says "Return to the editor to use this command".**
+**The palette says "Dimmed commands work in the editor."**
 The Project Hub is open. Return to the editor with **Cmd/Ctrl+Shift+P**, or pick one of the hub-safe
 commands (New Project, Import Folder, New, Open, Open Recent, Review Recovery Copies, Open Folder in Tabs, Prepare Image Sizes, Make Marketplace-Ready Images, Preferences, Appearance, and Help).
 

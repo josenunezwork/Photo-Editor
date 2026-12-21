@@ -1,7 +1,7 @@
 import { commandPhraseRank } from './commandAliases';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askEntryCopy';
-import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY } from '@/lib/command/commandPaletteCopy';
+import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY, commandPaletteDisplayTitle } from '@/lib/command/commandPaletteCopy';
 import {
   fuzzyMatch,
   type FuzzyMatch,
@@ -564,7 +564,7 @@ export function commandPaletteFooterMeta(
   const selected = activeIndex >= 0 ? matches[activeIndex] : undefined;
   const selectedDisabledReason = selected ? normalizedDisabledReason(selected.command) : null;
   const runHint = selected?.command.enabled
-    ? 'Enter to run ' + selected.command.title
+    ? 'Enter to run ' + commandPaletteDisplayTitle(selected.command)
     : selected
       ? selectedDisabledReason ?? 'Unavailable'
       : 'Choose a command';
@@ -645,7 +645,18 @@ export function commandPaletteGroupFilterItems(
     return [];
   }
 
-  const groups = commandGroupBreakdown(matches);
+  // A chip for every group ran to eight for "exp" and slid off the 616 px strip
+  // unseen; only the four largest groups of two or more earn one. The active
+  // group always keeps its chip (even at 0) so the filter can be seen and
+  // cleared, and the palette reads that 0 to show its missing-group state.
+  const qualifying = new Set(
+    commandGroupBreakdown(matches).filter((item) => item.count >= 2).slice(0, 4).map((item) => item.group),
+  );
+  if (activeGroup === null && qualifying.size < 2) {
+    return [];
+  }
+
+  const groups = commandGroupBreakdown(matches).filter((item) => qualifying.has(item.group) || item.group === activeGroup);
   if (activeGroup !== null && !groups.some((item) => item.group === activeGroup)) {
     groups.push({ count: 0, group: activeGroup });
   }
@@ -697,11 +708,35 @@ export function commandPaletteQueryInsight(
   };
 }
 
-export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): string {
-  const parts = [match.command.title, match.command.group];
+/**
+ * The hidden keyword a row was found by, as a whole word: a partial alias hit
+ * keeps the typed fragment in `matchHint.label` ("exp"), which Ask's catalogue
+ * compares against the query, so the word the row shows ("export") is derived
+ * here for display and never written back into the hint.
+ */
+export function commandPaletteKeywordCue(match: PaletteCommandMatch): string | null {
+  if (match.matchHint?.kind !== 'keyword') {
+    return null;
+  }
 
-  if (match.matchHint?.kind === 'keyword') {
-    parts.push('matched alias ' + match.matchHint.label);
+  const label = match.matchHint.label.trim();
+  const words = (match.command.keywords ?? '').toLowerCase().split(/[^\p{L}\p{N}°:]+/u).filter(Boolean);
+  const needle = label.toLowerCase();
+  const whole = words.find((word) => word.includes(needle));
+
+  if (whole) {
+    return whole;
+  }
+
+  return needle.split(/\s+/).filter(Boolean).map((part) => words.find((word) => word.includes(part)) ?? part).join(' ');
+}
+
+export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): string {
+  const parts = [commandPaletteDisplayTitle(match.command), match.command.group];
+  const keywordCue = commandPaletteKeywordCue(match);
+
+  if (keywordCue) {
+    parts.push('matches ' + keywordCue);
   }
 
   if (match.recent) {
@@ -756,17 +791,23 @@ export function commandPaletteSuggestedQueryItems(
 
   return suggestedQueriesForMode(mode)
     .map((item) => {
-      const resultCount = rankPaletteCommands(commands, item.query, commands.length).length;
+      const results = rankPaletteCommands(commands, item.query, commands.length);
+      const resultCount = results.length;
       const resultLabel = pluralize(resultCount, 'command');
 
       return {
-        ...item,
-        ariaLabel: item.ariaLabel + ', ' + resultLabel,
-        resultCount,
-        resultLabel,
+        item: {
+          ...item,
+          ariaLabel: item.ariaLabel + ', ' + resultLabel,
+          resultCount,
+          resultLabel,
+        },
+        // On the hub most suggestions lead to lists with nothing usable.
+        usable: results.some((match) => match.command.enabled),
       };
     })
-    .filter((item) => item.resultCount > 0);
+    .filter(({ usable }) => usable)
+    .map(({ item }) => item);
 }
 
 /**
@@ -884,7 +925,7 @@ export function commandPaletteRecentCommandItems(
     }
 
     const disabledReason = normalizedDisabledReason(command);
-    const ariaParts = ['Recent command ' + command.title, command.group];
+    const ariaParts = ['Recent command ' + commandPaletteDisplayTitle(command), command.group];
 
     if (command.shortcut) {
       ariaParts.push('shortcut ' + command.shortcut);

@@ -412,6 +412,9 @@ describe('CommandPalette complete result corpus', () => {
     const smallCorpus: PaletteCommand[] = [
       { enabled: true, group: 'Alpha', id: 'alpha.match', run: vi.fn(), title: 'Matching Alpha' },
       { enabled: true, group: 'Bravo', id: 'bravo.match', run: vi.fn(), title: 'Matching Bravo' },
+      // Second rows: a group earns a filter chip only with two or more results.
+      { enabled: true, group: 'Alpha', id: 'alpha.extra', run: vi.fn(), title: 'Alpha Matching Extra' },
+      { enabled: true, group: 'Bravo', id: 'bravo.extra', run: vi.fn(), title: 'Bravo Matching Extra' },
     ];
     renderPalette(smallCorpus);
     const input = screen.getByRole('combobox');
@@ -423,24 +426,31 @@ describe('CommandPalette complete result corpus', () => {
     expect(screen.getByRole('option', { name: /Matching Bravo/ }).getAttribute('data-active')).toBe('true');
 
     fireEvent.change(input, { target: { value: 'matching' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Show 1 result in Alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 results in Alpha' }));
     expect(input.getAttribute('aria-activedescendant')).toBe('command-option-0');
     expect(screen.getByRole('option', { name: /Matching Alpha/ }).getAttribute('data-active')).toBe('true');
   });
 
   it('offers every matching category and filters against the full ranked corpus', () => {
-    const categoryCommands = ['Alpha', 'Bravo', 'Charlie', 'Delta'].map((group): PaletteCommand => ({
+    // Two rows per group: a group earns a filter chip only with two or more results.
+    const categoryCommands = ['Alpha', 'Bravo', 'Charlie', 'Delta'].flatMap((group): PaletteCommand[] => [{
       enabled: true,
       group,
       id: 'match.' + group.toLowerCase(),
       run: vi.fn(),
       title: 'Matching ' + group,
-    }));
+    }, {
+      enabled: true,
+      group,
+      id: 'match.' + group.toLowerCase() + '.extra',
+      run: vi.fn(),
+      title: group + ' Matching Extra',
+    }]);
     renderPalette(categoryCommands);
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'matching' } });
 
-    const delta = screen.getByRole('button', { name: 'Show 1 result in Delta' });
+    const delta = screen.getByRole('button', { name: 'Show 2 results in Delta' });
     expect(delta).toBeTruthy();
     fireEvent.click(delta);
     expect(screen.getByRole('option', { name: /Matching Delta/ })).toBeTruthy();
@@ -454,7 +464,8 @@ describe('CommandPalette counts', () => {
   const rows = (): PaletteCommand[] => Array.from({ length: 62 }, (_, index): PaletteCommand => ({
     disabledReason: 'Needs a layer',
     enabled: index !== 0,
-    group: 'Layer',
+    // Two groups, so the All chip (the one visible count) is drawn.
+    group: index % 2 === 0 ? 'Layer' : 'Filter',
     id: 'layer.count.' + index,
     run: vi.fn(),
     title: 'Counted Layer Command ' + index,

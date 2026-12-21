@@ -252,7 +252,7 @@ These are guarantees of the implementation, not conventions:
   developer flag, a key, or a companion process.
 - **Not available while the Project Hub covers the editor.** The Hub only exposes its own File,
   Edit, View (Appearance), and Help actions, so the palette shows the command disabled with the
-  reason **Return to the editor to use this command**. Enter a document first.
+  reason **Return to the editor first**. Enter a document first.
 - **Not available to automation callers.** The command is human-only by design.
 - **No keyboard shortcut.** Use the menu or the command palette.
 - **One click, one snapshot.** The dialog does not track later edits. If you change the document,
@@ -263,7 +263,7 @@ These are guarantees of the implementation, not conventions:
 | What you see | What happened | What to do |
 | --- | --- | --- |
 | The menu item is greyed out, with **Open or create a document before inspecting pixel provenance** | No document is open. | Open or create a document. |
-| The palette entry is disabled with **Return to the editor to use this command** | The Project Hub is covering the editor. | Return to the editor, then run the command. |
+| The palette entry is disabled with **Return to the editor first** | The Project Hub is covering the editor. | Return to the editor, then run the command. |
 | **Choose a pixel inside the document canvas.** | You clicked inside the canvas viewport but outside the image itself — in the surrounding backdrop, or past an edge. | Reopen the command and click within the image. |
 | **The renderer is unavailable, so this pixel cannot be inspected.** | The WebGL context is lost or was never created. The inspector reports this once and does not retry. | Close the dialog, let the canvas recover (reload if it does not), then try again. |
 | **The renderer has not produced a composite for this document.** | A checkpoint, or the final readback, returned nothing. | Close the dialog and retry after the canvas has drawn. |
