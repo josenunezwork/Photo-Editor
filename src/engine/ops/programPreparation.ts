@@ -17,7 +17,7 @@ import {
   edgeSafeDetailFragmentShader, edgeSafeGuideCoefficientsFragmentShader, edgeSafeGuidePackFragmentShader,
 } from '@/engine/shaders/ops/edgeSafeDetail';
 import { clarityGuideSigma } from './edgeSafeDetail';
-import { usesEdgeSafeDetail } from './registry';
+import { usesChannelBoundSelectiveColor, usesEdgeSafeDetail } from './registry';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 
 export interface ProgramRecipe { key: string; fragment: string }
@@ -30,7 +30,7 @@ const fixed: Partial<Record<AdjustmentOpType, ProgramRecipe>> = {
   posterize: recipe('point', tone.pointFragmentShader), 'noise-rgb': recipe('point', tone.pointFragmentShader),
   'noise-hsv': recipe('point', tone.pointFragmentShader), levels: recipe('levels', tone.levelsFragmentShader),
   curves: recipe('curves', tone.curvesFragmentShader), 'hue-saturation': recipe('hue-saturation', color.hueSaturationFragmentShader),
-  'color-balance': recipe('color-balance', color.colorBalanceFragmentShader), 'selective-color': recipe('selective-color', color.selectiveColorFragmentShader),
+  'color-balance': recipe('color-balance', color.colorBalanceFragmentShader),
   vibrance: recipe('vibrance', color.vibranceFragmentShader), 'color-temperature': recipe('color-temperature', color.colorTemperatureFragmentShader),
   'black-white': recipe('black-white', color.blackWhiteFragmentShader), 'channel-mixer': recipe('channel-mixer', color.channelMixerFragmentShader),
   solarize: recipe('solarize', stylize.solarizeFragmentShader), 'radial-blur': recipe('radial-blur', blur.radialBlurFragmentShader),
@@ -91,6 +91,8 @@ export function programsForNode(node: AdjustmentNode, width: number, height: num
         ? [recipe('subject-safe-blur-input', maskedBlurInputFragmentShader), ...base, recipe('subject-safe-blur-resolve', maskedBlurResolveFragmentShader)]
         : base;
     }
+    case 'selective-color': return [usesChannelBoundSelectiveColor(node.params)
+      ? recipe('selective-color-channel-bound', color.selectiveColorChannelBoundFragmentShader) : recipe('selective-color', color.selectiveColorFragmentShader)];
     case 'sharpen': case 'unsharp-mask': return [...gaussian(n('stdDev', node.type === 'sharpen' ? 0.75 : 3)), usesEdgeSafeDetail(node.type, node.params)
       ? recipe('edge-safe-detail', edgeSafeDetailFragmentShader) : recipe('unsharp', blur.unsharpFragmentShader)];
     case 'shadows-highlights': return n('shadows', 0) === 0 && n('highlights', 0) === 0 ? [recipe('copy', composite.copyFragmentShader)]

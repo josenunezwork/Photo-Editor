@@ -59,3 +59,52 @@ describe('bounded Spot Heal wiring', () => {
     expect(toolOptionsBarCopy.healCheckedSourceRefusal).toContain(toolOptionsBarCopy.cloneSourceArm);
   });
 });
+
+describe('Healing source overlay', () => {
+  const overlaySource = canvasSource.slice(
+    canvasSource.indexOf('const pickedSource = cloneSourcePoint('),
+    canvasSource.indexOf('const tracksCursor = overlayUsesLiveCursor('),
+  );
+
+  it('draws no Clone source marker, badge, connector or swatch in Automatic healing', () => {
+    // `sourcePoint` gates the marker block, its swatch and the repaint signature
+    // together; null sends the draw to the branch that resets the swatch cache.
+    expect(overlaySource).toContain("(activeTool === 'heal' && toolOptions.healAutomatic !== false)");
+    expect(overlaySource).toMatch(/healAutomatic !== false\)\n\s+\|\| \(activeTool === 'clone'/);
+    expect(canvasSource).toContain("if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {");
+  });
+});
+
+describe('Sampled healing Aligned / Fixed', () => {
+  const typesSource = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'interactionTypes.ts'), 'utf8');
+  const healEntry = source.slice(source.indexOf("if (mode === 'heal') {", source.indexOf('const beginClone')), source.indexOf('return cloneSessionMachine.begin('));
+
+  it('keeps one source offset per stroke instead of a picked point and press origin', () => {
+    const healSession = typesSource.slice(typesSource.indexOf('export interface HealSession'), typesSource.indexOf('export interface CloneSession'));
+    expect(healSession).toContain('sourceOffset: LocalPoint | null;');
+    expect(healSession).not.toMatch(/\n\s+origin: LocalPoint;/);
+    expect(boundedSpot).toContain('const sourcePoint = session.sourceOffset ? {');
+    expect(boundedSpot).toContain('x: docPoint.x + session.sourceOffset.x');
+    expect(boundedSpot).not.toContain('session.origin');
+  });
+
+  it("takes Clone's Aligned offset and moves it only after the first dab lands", () => {
+    expect(healEntry).toContain('cloneSampleOffset(source, docPoint, cloneAlignedOffsetRef.current, toolOptions.cloneAligned)');
+    const firstDab = healEntry.indexOf('if (!applyBoundedSpotHeal(docPoint))');
+    const write = healEntry.indexOf('cloneAlignedOffsetRef.current = sampled.nextAlignedOffset');
+    expect(firstDab).toBeGreaterThan(-1);
+    expect(write).toBeGreaterThan(firstDab);
+  });
+});
+
+describe('Sampled healing preview shows the pixels the stroke uses', () => {
+  it('the hover swatch follows a Healing stroke in progress, Fixed or Aligned', () => {
+    const preview = canvasSource.slice(canvasSource.indexOf('const previewSource = clonePreviewSourcePoint('), canvasSource.indexOf('const sourceIsValid ='));
+    expect(preview).toContain("activeStrokeOffset: strokeSamples ? stroke.sampleOffset : activeTool === 'heal' ? healStrokeRef.current?.sourceOffset ?? null : null,");
+  });
+
+  it('the edge readout measures the source the next press would sample', () => {
+    const readout = source.slice(source.indexOf('const updateHealEdgeReadout'), source.indexOf('const clearHealEdgeReadout'));
+    expect(readout).toContain('cloneSampleOffset(picked, docPoint, cloneAlignedOffsetRef.current, options.cloneAligned)');
+  });
+});

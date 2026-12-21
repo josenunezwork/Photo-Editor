@@ -241,8 +241,13 @@ void main() {
   vec2 dir = (uMode == 1) ? vec2(cos(radians(uAngle)), sin(radians(uAngle))) : (vUv - 0.5) * 2.0;
   vec2 off = dir * (uAmount / uResolution);
   vec4 base = sampleBilinear(uSource, vUv, uTexel);
-  float r = sampleBilinear(uSource, vUv + off, uTexel).r;
-  float b = sampleBilinear(uSource, vUv - off, uTexel).b;
+  vec4 rTap = sampleBilinear(uSource, vUv + off, uTexel);
+  vec4 bTap = sampleBilinear(uSource, vUv - off, uTexel);
+  // Cut-outs: alpha-0 pixels keep their hidden RGB, and a shifted tap only moves a channel as far
+  // as its own coverage, so hidden RGB under alpha 0 never shows. Opaque taps take the tap as is.
+  if (base.a <= 0.000001) { outColor = base; return; }
+  float r = rTap.a >= 1.0 ? rTap.r : mix(base.r, rTap.r, rTap.a);
+  float b = bTap.a >= 1.0 ? bTap.b : mix(base.b, bTap.b, bTap.a);
   outColor = vec4(r, base.g, b, base.a);
 }`;
 

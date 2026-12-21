@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a21baf224628dd7aff88388f29454d1a4c000b6e",
-  "editorRevision": "a21baf224628dd7aff88388f29454d1a4c000b6e",
+  "qualifiedBase": "29487055dc4c4b47b6cc14b3c4775849c10364a1",
+  "editorRevision": "29487055dc4c4b47b6cc14b3c4775849c10364a1",
   "files": [
     {
       "path": "index.html",
@@ -3326,8 +3326,8 @@
     },
     {
       "path": "src/engine/ops/executor.ts",
-      "sha256": "528a60cb2e0224ae79e0dfe2b34f318a65d1f8d7203ac1b9f0c970a59ae66452",
-      "bytes": 126338
+      "sha256": "b776d70f3055b86f2cc176e5441544e3c18265341fb2992495cc9931c4f6d9f4",
+      "bytes": 126960
     },
     {
       "path": "src/engine/ops/gaussianPyramid.ts",
@@ -3346,18 +3346,18 @@
     },
     {
       "path": "src/engine/ops/presets.ts",
-      "sha256": "2d4b140db7ab1763c68ad911784aad38d4f000b7edd0739b42f94597b642c0ae",
-      "bytes": 18945
+      "sha256": "9a688701d0a11a0f51d0cdf3103249e880a8834c6ffba2f333c7df9851f005c4",
+      "bytes": 18961
     },
     {
       "path": "src/engine/ops/programPreparation.ts",
-      "sha256": "346fcfe52dbf7b99ee2bc79a52a3d0bd7eb1853964f1d83d1cb2b1f8e2a86c08",
-      "bytes": 9652
+      "sha256": "de634ad6877644bdb8993fd7b560b24b841233d320bc03fb5383d0e4b60db6f8",
+      "bytes": 9844
     },
     {
       "path": "src/engine/ops/registry.ts",
-      "sha256": "8fe13e350bde7ef25607686904b3cbc9cd06ab0c71c6f3d1e4228e534f003bf3",
-      "bytes": 42409
+      "sha256": "fcc99303029d5a1a67c35df65f4902405a674bef3e8383e9213a7a30215faf9e",
+      "bytes": 43694
     },
     {
       "path": "src/engine/ops/shadowsHighlights.ts",
@@ -3416,8 +3416,8 @@
     },
     {
       "path": "src/engine/shaders/ops/color.ts",
-      "sha256": "9e2b8287a9b7f7df6f99a03a5fbd466e8536f2df938939275952ae27305a12aa",
-      "bytes": 18754
+      "sha256": "9d6581dca4ed47b0bf5fef94e1e5ddfe7f315e1e9712094364381359f46da0af",
+      "bytes": 23720
     },
     {
       "path": "src/engine/shaders/ops/composite.ts",
@@ -3426,8 +3426,8 @@
     },
     {
       "path": "src/engine/shaders/ops/distort.ts",
-      "sha256": "1a5caa6bdcbb851587807dec41b39a820112ed6f0a924aab8d5dd80aa452ac26",
-      "bytes": 9502
+      "sha256": "0f539b5c1dc3b7dfdb0cfab4350037c004559539740ce8a7a6c8333b7a09d295",
+      "bytes": 9887
     },
     {
       "path": "src/engine/shaders/ops/edgeSafeDetail.ts",
@@ -3451,8 +3451,8 @@
     },
     {
       "path": "src/engine/shaders/ops/pixel.ts",
-      "sha256": "8de38d750f61fc6b66908262d246ffcc7df4b7d04899ea27c6288ce8da56838a",
-      "bytes": 8864
+      "sha256": "6d4447b00a0ce9d01e70257638f06a2ef6ad0e39d7e6d69514895d97588e4b25",
+      "bytes": 12312
     },
     {
       "path": "src/engine/shaders/ops/regionalGaussianBlur.ts",
@@ -3471,8 +3471,8 @@
     },
     {
       "path": "src/engine/shaders/ops/stylize.ts",
-      "sha256": "94482d03b5794c64974e2a05b3126c56fcde979c73d32e862cf0a31b79cbf551",
-      "bytes": 10819
+      "sha256": "8076109d4283f717ecec50b1770d34b26830f0501f5d573c1066dcd32357591c",
+      "bytes": 11980
     },
     {
       "path": "src/engine/shaders/ops/tone.ts",
@@ -7086,8 +7086,8 @@
     },
     {
       "path": "src/lib/automation/project/aiTreatmentPlan.ts",
-      "sha256": "548d6c303807605714c78cd84afc8b49c47ce79338663d23f1b731cbc0990b63",
-      "bytes": 60392
+      "sha256": "776a44b52538806dd2273c2cd15024c3b42622a17c2da3cb165bc36437ab5492",
+      "bytes": 61061
     },
     {
       "path": "src/lib/automation/project/aiTreatmentPlanningContract.ts",
@@ -10996,8 +10996,8 @@
     },
     {
       "path": "src/lib/selection/refinementMask.ts",
-      "sha256": "514e9e03948f4c80a7c9bb5b064db4d227e4dacc769dcebb69b974359bbdc061",
-      "bytes": 4320
+      "sha256": "359544568a5c83e73893e478c1714053f589f07ab21200141cab1abb5ac47fbd",
+      "bytes": 4765
     },
     {
       "path": "src/lib/selection/samSelectionEntryCopy.ts",
@@ -12036,8 +12036,8 @@
     },
     {
       "path": "src/tools/paint/gradient.ts",
-      "sha256": "7b230beded88e6c951d821007041bc7d44a5fdda0bcaa3996413d43f65ee37c4",
-      "bytes": 12384
+      "sha256": "c0ddc6119b8a10e7c7a1933249b82161e586cb61818ce053b6d69f21ff4d58be",
+      "bytes": 13326
     },
     {
       "path": "src/tools/paint/gradientRamp.ts",
@@ -15066,8 +15066,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "7195da392cd2a34e5001819d9a03eff9a34012e40cf8b19704ed6c64ba865c4a",
-      "bytes": 609099
+      "sha256": "c1799197252231fd107b346242579a7cfa80d1fc3f6aafa3794a16cf1535de0b",
+      "bytes": 610395
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15566,8 +15566,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "cc1bcf6e49b8eaedb4afbc128c1750cdeda6ada1b440c667a21a24885039a2db",
-      "bytes": 16355
+      "sha256": "4cd4c6509e8fe8ccf1f75c0da753af3f5b02e159df8daa8bc68b011697e8fb8d",
+      "bytes": 16438
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "d826641bea2284b4f2ecb2679de7c4788bf99b445034e4a534461c995e2e4c99",
-      "bytes": 389395
+      "sha256": "8459f7f4493e26888f9f0923ed1bf1793b33340da3da1655f9187b17a92af949",
+      "bytes": 392369
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -16501,13 +16501,13 @@
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/refinement.worker.ts",
-      "sha256": "be78f357af6bf2cba770b8ad5145c39aca0930948205fff64602787f9e708864",
-      "bytes": 3475
+      "sha256": "20b26c37298001ee320d348d329ed4b5ae55d0accf05f7f4b1232e4ab0273c2e",
+      "bytes": 5380
     },
     {
       "path": "src/ui/canvas/selectionRefinementCopy.ts",
-      "sha256": "523319c13bfdb0646c42088c87c1ed0f5b51df185fab92bae63ff074dc48742b",
-      "bytes": 3779
+      "sha256": "652674ef99b67eae65707522a8eabe96279c9244e65cfb9200c79139e18bbb75",
+      "bytes": 3918
     },
     {
       "path": "src/ui/canvas/selectionRefinementPlacement.ts",
@@ -16606,8 +16606,8 @@
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialogHost.tsx",
-      "sha256": "32f80f6621779a8b0ed991f28d8e2fa35b1951d81b3ee49deddbdfaeb5177172",
-      "bytes": 13059
+      "sha256": "a4046089358de32b27d0295e8ee9d2987b940a173d2346c9b5e10bf4422c8dad",
+      "bytes": 13450
     },
     {
       "path": "src/ui/dialogs/DocumentSizeDialog.tsx",
@@ -16636,8 +16636,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "b78f1af03f5b1b2ee2b7749567bba56d373fcda55e6be384906655ce6ad72548",
-      "bytes": 149565
+      "sha256": "4b1a0ccb24cc262bdce8d93429f48e3a3dafe13aebe14966b30ebbd7fc3e8b93",
+      "bytes": 153256
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -17591,8 +17591,8 @@
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
-      "sha256": "175560813bbec39209eb29a8795780671ffa0fd9670a75d432f800af57fecb1f",
-      "bytes": 3679
+      "sha256": "f2d0c631afb0e4a8cf3ff5b87d64bfebcc3cbee71d581742b1853fbdea0b63c9",
+      "bytes": 4136
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
@@ -17786,8 +17786,8 @@
     },
     {
       "path": "src/ui/layout/useToolGeometryDraft.ts",
-      "sha256": "91f37f8bc46e2e7e64307ee75b79e18b19c276231c65074c1aea3f7b53555cec",
-      "bytes": 22816
+      "sha256": "99c21d6eb5494c57b4ddae75968fc62e3b14b8274e05d68155fe89524d275990",
+      "bytes": 23349
     },
     {
       "path": "src/ui/layout/useVectorAnchorGeometryWorkflow.ts",
@@ -19121,8 +19121,8 @@
     },
     {
       "path": "src/ui/primitives/Tooltip.tsx",
-      "sha256": "2fb4420c34170db04a2be8fc9bdf38e48dcfe38799c52a77397ab9f654e59cfa",
-      "bytes": 4029
+      "sha256": "721c3cbd9a33b02edf23c323ec58e7188cbd618cfafa98c71b6437e36dd7a755",
+      "bytes": 4267
     },
     {
       "path": "src/ui/primitives/TooltipIconButton.tsx",

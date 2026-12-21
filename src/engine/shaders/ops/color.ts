@@ -173,6 +173,47 @@ export const colorBalanceFragmentShader = [
   '}',
 ].join('\n');
 
+/** The nine Selective Color slider rows (Reds, Yellows, Greens, Cyans, Blues, Magentas, Whites, Neutrals, Blacks). */
+export interface SelectiveColorInks { cyan: readonly number[]; magenta: readonly number[]; yellow: readonly number[]; black: readonly number[] }
+
+/**
+ * Channel-bound Selective Color range weights for one sRGB pixel, in slider order. Each range applies only where its
+ * channel is the largest (Reds, Greens, Blues: max - mid) or smallest (Cyans, Magentas, Yellows: mid - min); Whites
+ * take 2*min - 1, Blacks 1 - 2*max and Neutrals 1 - |max - 0.5| - |min - 0.5|. Together they sum to 1.
+ */
+export function selectiveColorWeights(r: number, g: number, b: number): number[] {
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const md = Math.max(Math.min(r, g), Math.min(Math.max(r, g), b));
+  const top = (v: number) => (v === mx ? mx - md : 0);
+  const bottom = (v: number) => (v === mn ? md - mn : 0);
+  return [
+    top(r), bottom(b), top(g), bottom(r), top(b), bottom(g),
+    Math.max(0, 2 * mn - 1), Math.max(0, 1 - Math.abs(mx - 0.5) - Math.abs(mn - 0.5)), Math.max(0, 1 - 2 * mx),
+  ];
+}
+
+/**
+ * One sRGB pixel through the channel-bound Selective Color: the TypeScript twin of
+ * `selectiveColorChannelBoundFragmentShader`; they change together. Per range and channel the shift is
+ * (-1 - ink) * black - ink, times the channel's own ink (1 - v) in Relative, clipped to [-v, 1 - v], then weighted.
+ */
+export function selectiveColorChannelBoundPixel(rgb: readonly [number, number, number], inks: SelectiveColorInks, relative: boolean): [number, number, number] {
+  const w = selectiveColorWeights(...rgb);
+  const rows = [inks.cyan, inks.magenta, inks.yellow];
+  return rgb.map((v, channel) => {
+    let shift = 0;
+    for (let range = 0; range < 9; range++) {
+      if (w[range]! <= 0) continue;
+      const ink = rows[channel]![range] ?? 0;
+      let step = (-1 - ink) * (inks.black[range] ?? 0) - ink;
+      if (relative) step *= 1 - v;
+      shift += w[range]! * Math.min(1 - v, Math.max(-v, step));
+    }
+    return Math.min(1, Math.max(0, v + shift));
+  }) as [number, number, number];
+}
+
 // Photoshop-style Selective Color: per-hue-range CMYK ink adjustment. Nine ranges in a fixed
 // order — Reds, Yellows, Greens, Cyans, Blues, Magentas (chromatic), then Whites, Neutrals,
 // Blacks (tonal). Each pixel's membership in the six chromatic ranges is a saturation-weighted
@@ -239,6 +280,58 @@ export const selectiveColorFragmentShader = [
   '  float y = applyInk(1.0 - rgb.b, dY + dK, relative);',
   '  vec3 outRgb = clamp(vec3(1.0 - c, 1.0 - m, 1.0 - y), 0.0, 1.0);',
   '  outColor = vec4(srgb_to_linear(outRgb), source.a);',
+  '}',
+].join('\n');
+
+/**
+ * Selective Color for nodes carrying the hidden `channelBound: 1` setting (see `selectiveColorChannelBoundPixel`). Same
+ * nine ranges and uniforms as `selectiveColorFragmentShader`; nodes without the setting keep that shader.
+ */
+export const selectiveColorChannelBoundFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform float uCyan[9];',
+  'uniform float uMagenta[9];',
+  'uniform float uYellow[9];',
+  'uniform float uBlack[9];',
+  'uniform int uRelative;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  '// One channel of one range: the ink change, scaled by the ink present in Relative, kept inside [-v, 1 - v].',
+  'float rangeShift(float v, float ink, float k, bool relative) {',
+  '  float shift = (-1.0 - ink) * k - ink;',
+  '  if (relative) shift *= 1.0 - v;',
+  '  return clamp(shift, -v, 1.0 - v);',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0));',
+  '  float mx = max(rgb.r, max(rgb.g, rgb.b));',
+  '  float mn = min(rgb.r, min(rgb.g, rgb.b));',
+  '  float md = max(min(rgb.r, rgb.g), min(max(rgb.r, rgb.g), rgb.b));',
+  '  float w[9];',
+  '  w[0] = rgb.r == mx ? mx - md : 0.0;',
+  '  w[1] = rgb.b == mn ? md - mn : 0.0;',
+  '  w[2] = rgb.g == mx ? mx - md : 0.0;',
+  '  w[3] = rgb.r == mn ? md - mn : 0.0;',
+  '  w[4] = rgb.b == mx ? mx - md : 0.0;',
+  '  w[5] = rgb.g == mn ? md - mn : 0.0;',
+  '  w[6] = max(0.0, 2.0 * mn - 1.0);',
+  '  w[7] = max(0.0, 1.0 - abs(mx - 0.5) - abs(mn - 0.5));',
+  '  w[8] = max(0.0, 1.0 - 2.0 * mx);',
+  '  bool relative = uRelative == 1;',
+  '  vec3 shift = vec3(0.0);',
+  '  for (int r = 0; r < 9; r++) {',
+  '    if (w[r] <= 0.0) continue;',
+  '    shift += w[r] * vec3(',
+  '      rangeShift(rgb.r, uCyan[r], uBlack[r], relative),',
+  '      rangeShift(rgb.g, uMagenta[r], uBlack[r], relative),',
+  '      rangeShift(rgb.b, uYellow[r], uBlack[r], relative));',
+  '  }',
+  '  outColor = vec4(srgb_to_linear(clamp(rgb + shift, 0.0, 1.0)), source.a);',
   '}',
 ].join('\n');
 
@@ -346,8 +439,19 @@ void main() {
   // GIMP's Gradient Map replaces the colour with the sampled ramp and carries
   // ramp transparency into the result. Do not silently reinterpret stop
   // opacity as a source-RGB blend; that is a different operation.
-  vec4 ramp = texture(uGradientRamp, vec2(luma, 0.5));
-  outColor = vec4(srgb_to_linear(clamp(ramp.rgb, 0.0, 1.0)), src.a * ramp.a);
+  // The ramp holds 256 float samples at luma i/255. Interpolating them here, not with hardware
+  // filtering, keeps full precision and puts luma 0 and 1 exactly on the end samples. Colour is
+  // weighted by alpha, so a fade into a transparent stop does not darken; where both samples are
+  // fully transparent the colour stays the plain mix it was.
+  float scaled = clamp(luma, 0.0, 1.0) * 255.0;
+  int i0 = int(floor(scaled));
+  int i1 = min(i0 + 1, 255);
+  float f = scaled - float(i0);
+  vec4 s0 = texelFetch(uGradientRamp, ivec2(i0, 0), 0);
+  vec4 s1 = texelFetch(uGradientRamp, ivec2(i1, 0), 0);
+  float rampAlpha = mix(s0.a, s1.a, f);
+  vec3 rampRgb = rampAlpha > 1e-6 ? mix(s0.rgb * s0.a, s1.rgb * s1.a, f) / rampAlpha : mix(s0.rgb, s1.rgb, f);
+  outColor = vec4(srgb_to_linear(clamp(rampRgb, 0.0, 1.0)), src.a * rampAlpha);
 }`;
 
 export const tritoneFragmentShader = `#version 300 es
