@@ -123,6 +123,24 @@ describe('History follows the newest step after the dock resizes it', () => {
         else if (bottom > viewport.scrollTop + viewportHeight) viewport.scrollTop = bottom - viewportHeight;
       },
     });
+    // The same geometry as boxes: the History viewport starts at 0, the counters line moves with its scroll.
+    const historyViewport = () => document.querySelector<HTMLElement>('[data-pro-dock-scroll][aria-label="History"]');
+    const viewportBottom = () => parseFloat(historyViewport()!.closest('section')!.style.height) - 37;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-history-key')) return box(measured.row);
+      if (this === historyViewport()) return { ...box(viewportBottom()), toJSON: () => ({}) } as DOMRect;
+      if (this.getAttribute('aria-label') === 'History statistics') {
+        const top = statsTop - historyViewport()!.scrollTop;
+        return { ...box(30), top, bottom: top + 30, y: top, toJSON: () => ({}) } as DOMRect;
+      }
+      return box(0);
+    });
+    const computed = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = computed(element, pseudo);
+      // jsdom has no Tailwind: `scroll-mb-2` on the counters line.
+      return element.getAttribute('aria-label') === 'History statistics' ? { ...style, scrollMarginBottom: '8px' } as CSSStyleDeclaration : style;
+    });
     useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: panels({ history: false, color: false }) });
     renderDock();
     fireEvent.click(screen.getByRole('button', { name: /^Expand History panel/ }));

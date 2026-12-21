@@ -391,7 +391,8 @@ function withRecordingMerge(annotation: HistoryRowAnnotationV1 | null, count: nu
 
 // ── 2. History panel orchestration ───────────────────────────────────────────
 
-export function HistoryPanel({ active = true }: { active?: boolean }) {
+/** `dockHeight`: the height the Pro dock gives History, which it sizes from this panel's measured rows and counters line. */
+export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; dockHeight?: number }) {
   const history = useEditorStore((state) => state.history);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
@@ -674,6 +675,25 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     historyTimelineFollowRef.current = { documentId, currentKey, following };
     historyScrollPositionsRef.current = new Map(historyTimelineScrollports(timeline).map(viewport => [viewport, viewport.scrollTop]));
   }, [active, currentIndex, documentId, entries, filteredEntries, filtering]);
+  // The follow-reveal above runs before the dock measures this panel, so it can align to a shorter
+  // view. When the dock then resizes History, the newest step's counters line goes back to the
+  // view's bottom edge, which starts the view on a whole row. Only History's own dock viewport moves.
+  const dockHeightRef = useRef(dockHeight);
+  useLayoutEffect(() => {
+    if (dockHeightRef.current === dockHeight) return;
+    dockHeightRef.current = dockHeight;
+    const timeline = historyTimelineRef.current;
+    const stats = historyStatsRef.current;
+    const follow = historyTimelineFollowRef.current;
+    const viewport = timeline?.closest<HTMLElement>('[data-pro-dock-scroll]');
+    if (!active || filtering || !timeline || !stats || !viewport || !follow?.following || !follow.currentKey) return;
+    if ([...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')].at(-1)?.dataset.historyKey !== follow.currentKey) return;
+    const activeElement = globalThis.document.activeElement;
+    if (activeElement && (timeline.contains(activeElement) || (activeElement instanceof HTMLElement && (activeElement.isContentEditable || activeElement.matches('input, textarea'))))) return;
+    const margin = parseFloat(getComputedStyle(stats).scrollMarginBottom) || 0;
+    viewport.scrollTop += stats.getBoundingClientRect().bottom + margin - viewport.getBoundingClientRect().bottom;
+    historyScrollPositionsRef.current = new Map(historyTimelineScrollports(timeline).map(scrollport => [scrollport, scrollport.scrollTop]));
+  }, [active, dockHeight, filtering]);
   useLayoutEffect(() => {
     const timeline = historyTimelineRef.current;
     if (!active || !timeline) return;

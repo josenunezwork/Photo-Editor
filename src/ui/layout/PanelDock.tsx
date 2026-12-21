@@ -889,7 +889,7 @@ export function PanelDock({
           title="History"
           workingHeight={historyReserve ?? undefined}
         >
-          <FullResolutionEditControls><HistoryPanel /></FullResolutionEditControls>
+          <FullResolutionEditControls><HistoryPanel dockHeight={historyReserve ?? undefined} /></FullResolutionEditControls>
         </Panel>
         <Panel
           badge={panelDockBadgeMeta('color', badgeInput)}
