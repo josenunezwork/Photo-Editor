@@ -75,14 +75,16 @@ describe('project export dialog layout', () => {
     expect(document.querySelector('[data-batch-export-appearance]')!.textContent).toContain('30 photos with a kept look');
   });
 
-  it('ends in the Save as preset link, a quiet Cancel and one primary export action, with Save to in the body', () => {
+  it('ends in a quiet Cancel and one primary export action only, with Save to and Save as Preset… in the body', () => {
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     show();
     const footer = document.querySelector('[data-batch-export-confirm]')!.parentElement!.parentElement!;
     const buttons = [...footer.querySelectorAll('button')];
     expect(buttons.map(button => button.getAttribute('role') ?? button.textContent)).toEqual([
-      COPY.presets.save, COPY.cancel, COPY.zip(30),
+      COPY.cancel, COPY.zip(30),
     ]);
+    expect(footer.querySelector('[data-batch-export-save-preset]')).toBeNull();
+    expect(footer.firstElementChild?.getAttribute('aria-hidden')).toBeNull();
     expect(footer.querySelector('[role="combobox"]')).toBeNull();
     const primary = screen.getByRole('button', { name: COPY.zip(30) });
     expect(primary.className).toContain('bg-action');
