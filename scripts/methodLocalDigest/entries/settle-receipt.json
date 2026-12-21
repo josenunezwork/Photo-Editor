@@ -1,14 +1,14 @@
 {
-  "base": "c10c2a66d070f5cb8580d79903ea9ff899f6e5b01dba19c4630c56e049e79f06",
-  "accepted": "0617af2c6b57a5f977c80cb95a431a936249047e66a1dd8e7fed582be4dd3551",
+  "base": "0617af2c6b57a5f977c80cb95a431a936249047e66a1dd8e7fed582be4dd3551",
+  "accepted": "21c739d84657fa61d5c197135b2d6321f8e3bb67aa2dfc631c53482a2632df56",
   "declarations": [
     {
-      "lane": "hx-refinezero",
+      "lane": "hx-openmsg",
       "files": [
-        "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts"
+        "src/lib/image/open.ts"
       ],
       "kind": "equivalent",
-      "reason": "refineSubjectCutout gains an opt-in grid.hardCoverage used only by Refine Edge; without it every branch computes the same bytes (the per-pixel weight is computed but unused, the result loop is skipped). The existing GPU/CPU parity browser test and the subject cutout tests are unchanged and pass."
+      "reason": "Adds header-only import notes (multi-page TIFF, untagged CMYK TIFF, >8-bit TIFF/PNG) to the opened image's warning text; decode, pixels, dimensions, color settings and provenance are unchanged (open.test.ts pixel, resize, density and provenance tests unchanged and green)."
     }
   ],
   "legacyIdentity": []

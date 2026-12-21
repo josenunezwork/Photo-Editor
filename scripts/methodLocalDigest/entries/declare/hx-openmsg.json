@@ -1,1 +1,0 @@
-{ "lane": "hx-openmsg", "files": ["src/lib/image/open.ts"], "kind": "equivalent", "reason": "Adds header-only import notes (multi-page TIFF, untagged CMYK TIFF, >8-bit TIFF/PNG) to the opened image's warning text; decode, pixels, dimensions, color settings and provenance are unchanged (open.test.ts pixel, resize, density and provenance tests unchanged and green)." }

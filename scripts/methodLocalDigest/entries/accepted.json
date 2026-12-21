@@ -660,7 +660,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "a49b61667765dfe78f849c102f2e7d6a2c97da2ba3351fa49b9a55cad43d99ff",
-      "accepted": "f87b89bb2d2faf0d5c05469353faa28c61b9c25aedb09f91f2667dd2da787fb1"
+      "accepted": "d06efa2482426673b5bc07530c1bba5e8054d912655555d7293b0426afdeb96e"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a18effba96714ad44feaccfd307e579d373b5ca7",
-  "editorRevision": "a18effba96714ad44feaccfd307e579d373b5ca7",
+  "qualifiedBase": "e3275ded31a8ded11ceefb3987045077533d91ec",
+  "editorRevision": "e3275ded31a8ded11ceefb3987045077533d91ec",
   "files": [
     {
       "path": "index.html",
@@ -9361,13 +9361,13 @@
     },
     {
       "path": "src/lib/image/imageFileSupport.ts",
-      "sha256": "a8ee2da7de7b1250f05d124a6c806a16aa09829e49f95dd6ff55b3b2bf4c421b",
-      "bytes": 305
+      "sha256": "a0e22d141ffedfdd868b8613c774e26b2b0ffa5a6b6fc89b65bfc4de1835868e",
+      "bytes": 1153
     },
     {
       "path": "src/lib/image/imageOpenCopy.ts",
-      "sha256": "2da98b2a29b22dddb710b342a6fb4e96d6291fb274a8c847d5a3e398ff610b7a",
-      "bytes": 385
+      "sha256": "5d637450c8d0955751f37f12c0d9500d8aef6612755d758192d1c5949ad4d6a5",
+      "bytes": 1031
     },
     {
       "path": "src/lib/image/isobmffColorProfile.ts",
@@ -9391,8 +9391,8 @@
     },
     {
       "path": "src/lib/image/open.ts",
-      "sha256": "f87b89bb2d2faf0d5c05469353faa28c61b9c25aedb09f91f2667dd2da787fb1",
-      "bytes": 33548
+      "sha256": "d06efa2482426673b5bc07530c1bba5e8054d912655555d7293b0426afdeb96e",
+      "bytes": 37012
     },
     {
       "path": "src/lib/image/openableImageFile.ts",
@@ -15586,8 +15586,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/openImportCopy.ts",
-      "sha256": "edfb4257e6d21fdfd246adab81db86c01cb368b92a42ee3d9c914f9cba565c32",
-      "bytes": 6369
+      "sha256": "56a6deccc7ceba478ddb8462c538ad4e24e45cd1ee49b4cf2072e1a568b2f9a1",
+      "bytes": 7199
     },
     {
       "path": "src/ui/canvas/hooks/pointerReadout.ts",
@@ -16751,8 +16751,8 @@
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
-      "sha256": "4dcfc6374cd504931455703cd7c600cd49b8590dbc51947235c15044328e68ea",
-      "bytes": 16353
+      "sha256": "9b77390b72d9642217fe7bc4427a456b7f92e59c7aecd21e577f2e2284124f22",
+      "bytes": 17582
     },
     {
       "path": "src/ui/dialogs/RenameLayerDialog.copy.ts",
@@ -17106,8 +17106,8 @@
     },
     {
       "path": "src/ui/dialogs/recentFileReopenCopy.ts",
-      "sha256": "c37752f584f0061e63cb6f605fa0385963cd33647fbb4f3f32c5cb590a915fef",
-      "bytes": 1739
+      "sha256": "910d7c7c3b78ad774fa1279b606d4ed25c00bbbe826bc779c6dfc8c6a07db36e",
+      "bytes": 2060
     },
     {
       "path": "src/ui/dialogs/saved-selection-management-lazy/SavedSelectionManagementReview.tsx",
@@ -17181,8 +17181,8 @@
     },
     {
       "path": "src/ui/dialogs/useRecentFileReopenWorkflow.ts",
-      "sha256": "a61156f3ddc40dac908f1c032806f07bbe7348162ddfb06c39e89d50976d9211",
-      "bytes": 5665
+      "sha256": "2758441580c9942d04f54a1aba7ce6e2c4252b37e131925e59aaca1ab6e6a7c0",
+      "bytes": 5999
     },
     {
       "path": "src/ui/hooks/useHistoryClearWorkflow.ts",
