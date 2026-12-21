@@ -115,7 +115,7 @@ A left navigation rail (a segmented row on narrow screens) switches three sectio
 - **Recents** — recent files as thumbnail cards with one-click reopen. The list keeps your twelve
   most-recent files.
 - **Start** — the drop area with **Open File**, then New Canvas, Paste Image and Open Sample
-  Document; folder import, quick canvas, sample tours and canvas presets under **More starting
+  Document; folder import, quick canvas, the sample document and canvas presets under **More starting
   options**.
 
 Project cards and pages show the next thing waiting and link directly to it. **Activity** appears

@@ -148,7 +148,6 @@ function editorOpeningButtons(): HTMLElement[] {
     screen.getByRole('button', { name: emptyCanvasActionMeta('sample').ariaLabel, hidden: true }),
     screen.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas', hidden: true }),
     screen.getByRole('button', { name: folderImportMeta(false).ariaLabel, hidden: true }),
-    ...emptyCanvasSampleTourItems().map((item) => screen.getByRole('button', { name: item.actionLabel, hidden: true })),
     ...presets,
   ];
 }
@@ -158,7 +157,7 @@ describe('StartSection editor warm-up', () => {
     localStorage.setItem(START_MORE_OPTIONS_STORAGE_KEY, 'true');
     renderHub();
     const buttons = editorOpeningButtons();
-    expect(buttons.length).toBeGreaterThanOrEqual(8);
+    expect(buttons.length).toBeGreaterThanOrEqual(6);
     for (const button of buttons) {
       const label = button.getAttribute('aria-label') ?? button.textContent;
       let before = warmups();

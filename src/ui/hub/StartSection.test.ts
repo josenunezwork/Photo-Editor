@@ -305,7 +305,7 @@ describe('StartSection', () => {
     for (const name of ['Select multiple images', QUICK_CANVAS, START_SECTION_COPY.marketplaceAction, START_SECTION_COPY.imageSizes]) {
       expect(within(panel).getByRole('button', { name })).toBeTruthy();
     }
-    expect(within(panel).getByRole('button', { name: 'Open layered sample and focus editable text controls' })).toBeTruthy();
+    expect(within(panel).queryByRole('button', { name: 'Open layered sample and focus editable text controls' })).toBeNull();
   });
 
   it('sorts every way to start into four titled groups, with icons on the catalogue tools and no right-hand captions', async () => {
@@ -342,8 +342,9 @@ describe('StartSection', () => {
       expect.stringContaining('lucide-store'), expect.stringContaining('lucide-ruler'),
     ]);
     expect(groups[3]!.textContent).toContain(SAMPLE_QUICK_OPEN_LABEL);
-    expect(within(groups[3]!).getAllByRole('listitem')).toHaveLength(3);
-    expect(labels(groups[3]!)[0]).toBeTruthy();
+    // One button and nothing under it: the three tour cards all opened the same document.
+    expect(within(groups[3]!).queryAllByRole('listitem')).toHaveLength(0);
+    expect(labels(groups[3]!)).toEqual([emptyCanvasActionMeta('sample').ariaLabel]);
     expect(panel.textContent).not.toContain('Opens editable');
     expect(panel.textContent).not.toContain('Sample tour');
     expect(panel.textContent).not.toMatch(/Transparent background(?!\))/);
@@ -394,25 +395,9 @@ describe('StartSection', () => {
     const quickCanvas = screen.getByRole('button', { name: QUICK_CANVAS });
     expect(quickCanvas.textContent).toBe('Quick Canvas1600 × 1000');
     await user.click(quickCanvas);
-    await user.click(screen.getByRole('button', { name: 'Open layered sample and focus editable text controls' }));
     expect(input.onImportFolder).toHaveBeenCalledTimes(1);
     expect(input.onCreateNewDocument).toHaveBeenCalledExactlyOnceWith(input.quickCanvasRequest);
-    expect(input.onOpenSampleTour).toHaveBeenCalledWith(input.sampleTourItems[0]);
     expect(screen.getByRole('button', { name: 'Create HD canvas, 1920 × 1080 px · 72 DPI · Transparent background' })).toBeTruthy();
-  });
-
-  it('lets every sample-tour card show its whole explanation', () => {
-    localStorage.setItem(START_MORE_OPTIONS_STORAGE_KEY, 'true');
-    const { container, input } = renderStart();
-
-    expect(input.sampleTourItems.length).toBeGreaterThan(0);
-    input.sampleTourItems.forEach((item) => {
-      const card = container.querySelector(`[aria-label="${item.actionLabel}"]`);
-      const body = [...(card?.querySelectorAll('span') ?? [])].find((span) => span.textContent === item.body);
-
-      expect(body?.textContent).toBe(item.body);
-      expect(body?.className).not.toContain('line-clamp');
-    });
   });
 
   it('creates the direct Letter print preset at its stated 300 DPI', async () => {

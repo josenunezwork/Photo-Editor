@@ -82,14 +82,14 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
   5,000 supported files from six folder levels to one project, without opening photo tabs.
 - **More starting options** — one disclosure, closed by default and remembered on this device —
   holds **Open Folder in Tabs**, **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image
-  Sizes…**, the Sample tour strip and the canvas presets. On browsers without a directory picker
+  Sizes…**, **Open Sample Document** and the canvas presets. On browsers without a directory picker
   **Open Folder in Tabs** becomes **Select Multiple Images**.
 
 ### Sample documents
 
 **Try Sample** (in the Pro File menu; in **Search Commands (Cmd+K) → Try Sample** in Essentials) opens a layered demo with masks, effects, and editable pixels. The three
 guided variants — **Editable type**, **Live stack**, **Handoff ready** — open the same sample and
-focus the relevant panel (Adjust, Layers, Adjust respectively). In the Pro File menu they are
+focus the relevant panel (Adjust, Layers, Adjust respectively). They are no longer cards on Start; in the Pro File menu they are
 titled **Try Sample: Editable Type**, **Try Sample: Live Stack**, and **Try Sample: Text as Code**
 (the third keeps **Try Sample: Handoff** in the command palette). The palette also understands intent phrases such as
 `editable type demo`, `live stack mask`, and `handoff css sample`.
