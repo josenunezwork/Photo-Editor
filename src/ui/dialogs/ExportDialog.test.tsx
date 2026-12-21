@@ -2233,6 +2233,12 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
     expect(bar.getAttribute('aria-valuetext')).toBe(exportBatchEncodingLabel(1, 2));
     // Stop and Export are siblings of the bar, never its children.
     expect(bar.querySelector('button')).toBeNull();
+    // The bar is 4 px tall with room above it, and the preview header is the one word Preview.
+    const track = bar.querySelector('.bg-control-track')!;
+    expect(track.className).toContain('h-1 ');
+    expect(track.className).toContain('mt-1.5');
+    expect(track.className).not.toContain('h-px');
+    expect(document.querySelector('[data-export-preview] header')!.firstElementChild!.firstElementChild!.textContent).toBe('Preview');
 
     await act(async () => {
       release?.();
@@ -2485,7 +2491,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     await waitFor(() => expect(screen.getByRole('dialog').querySelector('form')?.getAttribute('aria-busy')).toBe('false'));
     if (status === 'download-requested') {
-      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB'))).toBeTruthy();
+      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB')).parentElement!.className).toContain('px-5');
       expect(screen.queryByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeNull();
       expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
       await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));

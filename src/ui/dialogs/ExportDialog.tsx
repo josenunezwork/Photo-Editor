@@ -1886,7 +1886,7 @@ export function ExportDialog({
                 type="button"
               >{EXPORT_SOURCE_REVIEW_COPY.refresh}</button>}
             </section>}
-            {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
+            {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-3">
               <p className="min-w-0 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
               <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
                 className="btn btn-quiet focus-ring mo-press min-h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
@@ -1928,7 +1928,7 @@ export function ExportDialog({
               >
                 <header className="flex shrink-0 items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-primary">{documentName ?? 'Document'} preview</div>
+                    <div className="truncate text-[13px] font-medium text-primary">Preview</div>
                     {exportScope === 'active-layer' && activeLayerName ? (
                       <div className="flex min-w-0 text-[11px] text-muted" title={activeLayerName}>
                         <LayerName name={activeLayerName} />
@@ -2397,7 +2397,7 @@ export function ExportDialog({
                   </div>
                   {footerReason ? <p className="mt-1 text-[11px] leading-4 text-primary" role="status">{footerReason}</p> : null}
                   {exportBatchProgress ? (
-                    <div className="mt-1 h-px w-full overflow-hidden rounded-full bg-control-track">
+                    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-control-track">
                       <div
                         className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
                         style={{ width: `${exportBatchProgress.percent}%` }}
