@@ -28,7 +28,7 @@ function setup(overrides: Partial<ProjectOptionsAction> = {}) {
 
 describe('ProjectOptionsMenu', () => {
   it('gives every action the project page offers an icon, so labels share one alignment', async () => {
-    const keys = ['match-product-list', 'find-duplicates', 'run-recipe', 'run-automation', 'recipe-history', 'archive-project', 'add-current', 'add-files', 'add-folder', 'export', 'continue-project', 'saved-context', 'command-line-copy', 'command-line-results'];
+    const keys = ['match-product-list', 'find-duplicates', 'run-recipe', 'run-automation', 'recipe-history', 'archive-project', 'add-current', 'add-files', 'add-folder', 'export', 'continue-project', 'saved-context', 'command-line-copy', 'command-line-results', 'watch-folder', 'schedule-run'];
     const actions: ProjectOptionsAction[] = keys.map((key) => ({ key, label: key, dataAttribute: `data-${key}`, onSelect: vi.fn() }));
     render(<ProjectOptionsMenu actions={actions} colorTag={null} onColor={vi.fn()} onDelete={vi.fn()} onRename={vi.fn()} triggerRef={createRef()} />);
     const user = userEvent.setup();
@@ -144,5 +144,26 @@ describe('ProjectOptionsMenu', () => {
     await user.click(screen.getByRole('button', { name: 'Project options' }));
     await user.click(await screen.findByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }));
     expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a group with a hairline and runs an after-close item once the menu has closed, leaving focus on ⋯', async () => {
+    let menuOpenWhenRun: boolean | null = null;
+    const watch = vi.fn(() => { menuOpenWhenRun = screen.queryByRole('menu') !== null; });
+    const actions: ProjectOptionsAction[] = [
+      { key: 'recipe-history', label: 'Project Activity…', dataAttribute: 'data-history', onSelect: vi.fn() },
+      { key: 'watch-folder', label: 'Watch Folder…', dataAttribute: 'data-watch', separatorBefore: true, runsAfterClose: true, onSelect: watch },
+    ];
+    render(<ProjectOptionsMenu actions={actions} colorTag={null} onColor={vi.fn()} onDelete={vi.fn()} onRename={vi.fn()} triggerRef={createRef()} />);
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'Project options' });
+    await user.click(trigger);
+    const item = await screen.findByRole('menuitem', { name: 'Watch Folder…' });
+    expect(item.previousElementSibling?.getAttribute('role')).toBe('separator');
+    expect(screen.getByRole('menuitem', { name: 'Project Activity…' }).previousElementSibling).toBeNull();
+    await user.click(item);
+    await waitFor(() => expect(watch).toHaveBeenCalledTimes(1));
+    expect(menuOpenWhenRun).toBe(false);
+    // Focus lands on ⋯ after the item ran, so a popover it opened on the next render takes focus from there.
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 });

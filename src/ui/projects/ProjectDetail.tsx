@@ -227,8 +227,11 @@ import { useProjectDocumentSelection, type ProjectSelectionExport } from './useP
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 import { useProjectTitleRow } from './useProjectTitleRow';
-import { HotFolderPanel } from './HotFolderPanel';
-import { ScheduleRunDialog } from './ScheduleRunDialog';
+import { HotFolderPanel, hotFolderAvailable } from './HotFolderPanel';
+import { HOT_FOLDER_COPY } from './hotFolderCopy';
+import type { ProjectMenuOpener } from './projectMenuOpener';
+import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';
+import { ScheduleRunDialog, scheduleRunAvailable } from './ScheduleRunDialog';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
@@ -875,6 +878,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // source preparation before it can begin writing.
   const [dragActive, setDragActive] = useState(false);
   const archiveExportTriggerRef = useRef<HTMLButtonElement>(null);
+  const hotFolderOpenRef = useRef<(() => void) | null>(null);
+  const scheduleOpenRef = useRef<(() => void) | null>(null);
+  const hotFolderOpener = useMemo<ProjectMenuOpener>(() => ({ openRef: hotFolderOpenRef, menuTriggerRef: archiveExportTriggerRef }), []);
+  const scheduleOpener = useMemo<ProjectMenuOpener>(() => ({ openRef: scheduleOpenRef, menuTriggerRef: archiveExportTriggerRef }), []);
   // Hidden multi-file <input> — the Safari/Firefox fallback for "Add files…"
   // (no File System Access picker), routing plain File objects to the snapshot path.
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -3029,7 +3036,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const photosOnly = useMemo(() => projectContainsOnlyPhotos(project.documents), [project.documents]);
   const selectionToggle = <ProjectDocumentSelectionToggle busy={working} enabled={selection.enabled} photosOnly={photosOnly}
     onToggle={selection.toggleMode} triggerRef={selectionTriggerRef} />;
-  const continueInOptions = canContinueProject && titleRow.layout !== 'full';
+  // Continue This Project is always the first ⋯ item; the header keeps Add, Export Photos…, Looks… and ⋯.
+  const continueInOptions = canContinueProject;
   const continueProject = (opener: HTMLButtonElement) => {
     if (openSessionBlocked) return;
     const target = projectContinueTarget(project, openSession.sessions);
@@ -3161,6 +3169,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       refused: ingestBusy, dataAttribute: 'data-project-import-photos', onSelect: (trigger: PersonEvent) => void handleImportFromPhotos(trigger),
     }] : []),
   ];
+  // Watch Folder… and Schedule… start unattended work; they open from here (their header buttons show only while on).
+  const recipeHistoryIndex = projectOptionActions.findIndex(action => action.key === 'recipe-history');
+  const unattendedActions: ProjectOptionsAction[] = [
+    ...(hotFolderAvailable() ? [{
+      key: 'watch-folder', label: HOT_FOLDER_COPY.launch, dataAttribute: 'data-project-watch-folder', runsAfterClose: true,
+      onSelect: () => hotFolderOpenRef.current?.(),
+    }] : []),
+    ...(scheduleRunAvailable() ? [{
+      key: 'schedule-run', label: SCHEDULE_RUN_COPY.launch, dataAttribute: 'data-project-schedule-run', runsAfterClose: true,
+      onSelect: () => scheduleOpenRef.current?.(),
+    }] : []),
+  ].map((action, index) => (index === 0 ? { ...action, separatorBefore: true } : action));
+  projectOptionActions.splice(recipeHistoryIndex + 1, 0, ...unattendedActions);
   if (continueInOptions) projectOptionActions.unshift({
     key: 'continue-project', label: PROJECT_CONTEXT_RETURN_COPY.continue, dataAttribute: 'data-project-continue',
     refused: openSessionBlocked,
@@ -3780,10 +3801,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <div className={`relative ml-auto flex min-w-0 items-center gap-x-2 gap-y-2 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
             {hasPhotos ? <ProjectAddMenu items={addMenuItems} label={PROJECT_DETAIL_COPY.add} triggerClassName={HEADER_SECONDARY}
               triggerRef={addPhotosRef} /> : null}
-            {canContinueProject ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
-              aria-disabled={openSessionBlocked}
-              className={`${HEADER_SECONDARY}${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
-              onClick={event => continueProject(event.currentTarget)}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
             {hasPhotos && !bandOffersExport ? (
               <Tooltip content={exportPhotosRefusal} open={exportPhotosRefusal === null ? false : undefined} side="bottom">
                 <button
@@ -3830,8 +3847,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {hasPhotos && reviewReturn ? <span className="sr-only" id="project-methods-review-open">
               {PROJECT_DETAIL_COPY.methodsReviewOpen(reviewReturn.ready, reviewReturn.kept)}
             </span> : null}
-            <HotFolderPanel project={project} />
-            <ScheduleRunDialog project={project} />
+            <HotFolderPanel opener={hotFolderOpener} project={project} />
+            <ScheduleRunDialog opener={scheduleOpener} project={project} />
             <ProjectOptionsMenu
               actions={projectOptionActions}
               colorTag={project.colorTag}

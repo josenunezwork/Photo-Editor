@@ -42,6 +42,7 @@ import {
 } from '@/ui/primitives/dialogParts';
 import { GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
+import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
 import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
@@ -277,12 +278,19 @@ function useHotFolderStatus(projectId: string): HotFolderStatus {
 const OFF: HotFolderStatus = { kind: 'off' };
 
 /** Renders nothing unless the desktop shell offers folders. */
-export function HotFolderPanel({ project }: { readonly project: LibraryProject }) {
-  const folders = getPlatformHost().folders;
-  return folders ? <HotFolderPanelBody folders={folders} project={project} /> : null;
+/** Whether this build can watch a folder: the panel and its ⋯ item exist only where the host has folders. */
+export function hotFolderAvailable(): boolean {
+  return Boolean(getPlatformHost().folders);
 }
 
-function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFoldersSection; readonly project: LibraryProject }) {
+export function HotFolderPanel({ project, opener }: { readonly project: LibraryProject; readonly opener?: ProjectMenuOpener }) {
+  const folders = getPlatformHost().folders;
+  return folders ? <HotFolderPanelBody folders={folders} opener={opener} project={project} /> : null;
+}
+
+function HotFolderPanelBody({ folders, project, opener }: {
+  readonly folders: PlatformFoldersSection; readonly project: LibraryProject; readonly opener: ProjectMenuOpener | undefined;
+}) {
   const coordinator = useAutomationJobCoordinator();
   const status = useHotFolderStatus(project.id);
   const [saved, setSaved] = useState(() => readSavedHotFolder(storage(), project.id));
@@ -295,6 +303,7 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
   const [message, setMessage] = useState<string | null>(null);
   const [canOpenLooks, setCanOpenLooks] = useState(false);
   const [open, setOpen] = useState(false);
+  const menuOpener = useProjectMenuOpener(opener, setOpen);
   const live = useRef(true);
   const popoverContentRef = useRef<HTMLDivElement | null>(null);
   const chooseFolderButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -438,20 +447,23 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
       : UI.subtitleSetup(project.name);
 
   const activeAlert = message ?? (isActive && readError ? COPY.looksUnavailable : null);
+  // Opened from ⋯, the header button shows only while a watch is on (watching or paused), with today's label.
+  const headerShown = !opener || status.kind !== 'off';
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
+    <Popover.Root open={open} onOpenChange={menuOpener.onOpenChange}>
+      {headerShown ? <Popover.Trigger asChild>
         <button aria-label={hotFolderLaunchLabel(status)} className={GHOST} type="button">
           <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
           {hotFolderLaunchLabel(status)}
         </button>
-      </Popover.Trigger>
+      </Popover.Trigger> : <Popover.Anchor virtualRef={opener?.menuTriggerRef} />}
       <Popover.Portal>
         <Popover.Content
           align="end"
           aria-describedby={subtitleId}
           aria-labelledby={titleId}
+          onCloseAutoFocus={event => menuOpener.onCloseAutoFocus(event, headerShown)}
           className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
