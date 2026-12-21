@@ -1563,7 +1563,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               }] : []),
               {
                 key: 'versions',
-                label: COPY.versions,
+                label: expanded === method.methodId ? COPY.manageVersionsHide : COPY.manageVersions,
                 dataAttribute: 'data-project-method-versions',
                 opensDialog: false,
                 onSelect: () => setExpanded(expanded === method.methodId ? null : method.methodId),
@@ -1702,7 +1702,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 />
               ) : null}
               {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
-              {expanded === method.methodId ? <ul className="grid gap-1">
+              {expanded === method.methodId ? <div className="grid gap-1 border-t border-hairline pt-2" data-project-method-versions-list="true">
+              <p className="text-[11px] font-medium text-secondary">{COPY.versions}</p>
+              <ul className="grid gap-1">
                 {method.versions.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
                   <span>{entry.version.definition.name} · {COPY.version(entry.version.version)} · {COPY.provenOn(entry.proof.trials.length)}
                     {entry.stale ? ` · ${COPY.earlierVersion}` : ''}</span>
@@ -1716,7 +1718,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     <button className={`${BUTTON} hover:border-danger`} onClick={() => setDeleting(entry.version)} type="button">{COPY.deleteVersion}</button>
                   </span>
                 </li>)}
-              </ul> : null}
+              </ul></div> : null}
             </li>;
           })}
         </ul>

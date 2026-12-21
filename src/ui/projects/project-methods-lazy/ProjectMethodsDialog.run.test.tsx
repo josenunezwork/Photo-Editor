@@ -737,7 +737,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   const user = userEvent.setup();
   const first = mount({ project, selectedIds: [], onExportKept });
   await screen.findByText(method.name);
-  for (const name of [EDIT_COPY.editLook, TEACH.teachStepAction, COPY.versions, PROOF_SHEET_COPY.launch, COPY.exportKept, COPY.saveLookFile, COPY.rename]) {
+  for (const name of [EDIT_COPY.editLook, TEACH.teachStepAction, COPY.manageVersions, PROOF_SHEET_COPY.launch, COPY.exportKept, COPY.saveLookFile, COPY.rename]) {
     expect(screen.queryByRole('button', { name })).toBeNull();
   }
   const meta = document.querySelector('[data-project-method-saved-meta="true"]') as HTMLElement;
@@ -746,7 +746,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   const items = await screen.findAllByRole('menuitem');
   expect(items.map(item => item.textContent)).toEqual([
     EDIT_COPY.editLook,
-    COPY.versions,
+    COPY.manageVersions,
     PROOF_SHEET_COPY.launch,
     COPY.exportKept,
     COPY.saveLookFile,
@@ -764,7 +764,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const minimalItems = await screen.findAllByRole('menuitem');
-  expect(minimalItems.map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.versions, COPY.saveLookFile, COPY.rename]);
+  expect(minimalItems.map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.manageVersions, COPY.saveLookFile, COPY.rename]);
   second.unmount();
   readKept.mockRestore();
 });

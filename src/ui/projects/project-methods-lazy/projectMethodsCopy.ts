@@ -632,7 +632,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   checkingLookCoverage: 'Checking which photos need this look…',
   alreadyCoversNewPhotos: 'Already covers these photos',
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
-  rerun: 'Run…',
+  rerun: 'Apply…',
   chooseSamplesToRename: 'Choose 3–5 sample photos to confirm the new name.',
   rename: 'Rename…',
   renameHelp: 'A new name makes a new version. Check the same samples before saving it.',
