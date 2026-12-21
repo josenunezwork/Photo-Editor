@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { AskVersionsStrip, type AskVersion } from './AskVersionsStrip';
 import { ASK_VERSIONS_COPY as COPY } from './askVersionsCopy';
 import { ASK_VERSION_ORIGINAL_ID, ASK_VERSIONS_EMPTY, askVersionsReducer, type AskVersionsSelection } from './askVersionsSelection';
@@ -46,6 +47,8 @@ describe('versions strip', () => {
     expect(screen.getByRole('button', { name: `${COPY.version('2', 'Enhanced · $0.13')}, ${COPY.improving}` })).toBeTruthy();
     expect(tileButton(container, 'v3').getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelectorAll('[data-ask-version-check]').length).toBe(1);
+    // One shared tick, not a hand-typed copy.
+    expect(container.querySelector('[data-ask-version-check] path')!.getAttribute('d')).toBe(ASK_TICK_PATH);
     expect(container.querySelector('[data-ask-versions-more]')).toBeNull();
   });
 

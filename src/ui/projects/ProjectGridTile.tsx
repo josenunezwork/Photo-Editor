@@ -4,6 +4,7 @@ import { MoreHorizontal } from 'lucide-react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
+import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { Checkbox, Tooltip } from '@/ui/primitives';
 import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
 import { MOTION_EASE } from '@/ui/primitives/motion';
@@ -166,7 +167,7 @@ function ProjectRunDoneGlyph() {
   }, []);
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className="shrink-0" data-project-run-glyph="done" style={{ color: 'var(--success)' }}>
     <circle {...glyphStroke} r={GLYPH_RING} style={{ opacity: 0.35 }} />
-    <path ref={stroke} d="M5 8.4L7.1 10.5L11.2 5.7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+    <path ref={stroke} d={ASK_TICK_PATH} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
       pathLength={100} strokeDasharray="100" />
   </svg>;
 }

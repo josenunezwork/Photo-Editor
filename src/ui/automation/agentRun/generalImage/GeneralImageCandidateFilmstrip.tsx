@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { AskSelectedCheck } from '@/ui/primitives/askStatusGlyphs';
 import { useGlidingMark, GLIDE_TARGET_ATTRIBUTE } from '@/ui/primitives/useGlidingMark';
 import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
@@ -79,10 +80,7 @@ function useArrival(node: RefObject<HTMLElement | null>, enabled: boolean, extra
 
 /** Selected is shape as well as colour: a 2px Ask ring (the border) and this small check in the corner. */
 function SelectedCheck() {
-  return <svg aria-hidden="true" data-general-image-selected-check="true" viewBox="0 0 16 16" className="absolute right-0.5 top-0.5 h-3 w-3">
-    <circle cx="8" cy="8" r="7.25" fill="var(--ask)" stroke="var(--bg-panel)" strokeWidth="1.5" />
-    <path d="M5.2 8.3l2 2 3.6-4" fill="none" stroke="var(--bg-panel)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>;
+  return <AskSelectedCheck className="absolute right-0.5 top-0.5" dataAttribute="data-general-image-selected-check" />;
 }
 
 const THUMB_LIFT = 'transition-transform duration-150 hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0';

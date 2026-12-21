@@ -29,7 +29,7 @@ const handlers = () => ({ onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopE
 const BEFORE_SEATS = '<section aria-label="Project status: 3 photos kept, not exported yet" tabindex="-1" class="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary" data-catalogue-band="settled" data-project-method-band="true">'
   + '<span aria-hidden="true" class="inline-flex shrink-0" data-catalogue-band-dot="true" data-tone="quiet" data-glyph="check"><svg viewBox="0 0 16 16" width="14" height="14" focusable="false">'
   + '<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></circle>'
-  + '<path d="M5.25 8.25L7.25 10.25L10.75 6" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>'
+  + '<path d="M5.2 8.3l2 2 3.6-4" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>'
   + '<p class="min-w-0 truncate flex-1" title="3 photos kept, not exported yet"><span>3 photos kept, not exported yet</span></p>'
   + `<span class="flex shrink-0 items-center gap-1"><button type="button" class="${PRIMARY}" aria-label="Export Photos…" data-catalogue-band-primary="export" data-state="closed">Export Photos…</button></span>`
   + '<span aria-atomic="true" aria-live="polite" class="sr-only" role="status">3 photos kept, not exported yet</span></section>';
