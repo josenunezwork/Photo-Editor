@@ -6,7 +6,8 @@ describe('askSubmitLabel', () => {
   it('names the engine only for the engine route', () => {
     expect(askSubmitLabel({ route: 'engine', needsAnswer: false, steer: false })).toBe('Send to Engine');
     expect(askSubmitLabel({ route: 'device', needsAnswer: false, steer: false })).toBe('Show Me');
-    expect(askSubmitLabel({ route: null, needsAnswer: false, steer: false })).toBe('Show Me');
+    // No route named: the neutral name, never the on-device one.
+    expect(askSubmitLabel({ route: null, needsAnswer: false, steer: false })).toBe('Send');
   });
   it('lets a reply or a steer win over the route', () => {
     expect(askSubmitLabel({ route: 'engine', needsAnswer: true, steer: true })).toBe(ASK_COPY.answer);

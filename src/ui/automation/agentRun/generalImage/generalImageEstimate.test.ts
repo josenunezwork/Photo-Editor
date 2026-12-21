@@ -31,6 +31,17 @@ it('does not turn a reserved allowance or an unreported image bill into an estim
   recordEngineEstimate(worker, view, 61000);
   expect(engineEstimate(worker)).toEqual({ minutes: 1, costMicros: null });
 });
+it('gives the newest timing\'s worker estimate before a status reply names the worker', async () => {
+  const { engineEstimate, lastWorkerEngineEstimate, recordEngineEstimate } = await import('./generalImageEstimate');
+  expect(lastWorkerEngineEstimate()).toEqual({ minutes: null, costMicros: null });
+  const older = { provider: 'fixture', model: 'older', imageService: null };
+  const worker = { provider: 'fixture', model: 'test', imageService: null };
+  const view = { phase: 'ready' as const, startedAt: 1000, imageCostMicros: 0, modelReceipts: [] };
+  recordEngineEstimate(older, { ...view, taskId: 'older' }, 601000);
+  recordEngineEstimate(worker, { ...view, taskId: 'newer' }, 181000);
+  expect(lastWorkerEngineEstimate()).toEqual(engineEstimate(worker));
+  expect(lastWorkerEngineEstimate().minutes).toBe(3);
+});
 it('formats rolling on-photo expected duration labels from the shared estimate record without percentages', async () => {
   const { ENGINE_ESTIMATE_STORAGE_KEY, generalImageEstimate, formatExpectedEngineDuration, recordEngineEstimate } = await import('./generalImageEstimate');
   const expectedEngineDurationLabel = (worker: Parameters<typeof generalImageEstimate>[0]) => generalImageEstimate(worker, 'other', 0);
