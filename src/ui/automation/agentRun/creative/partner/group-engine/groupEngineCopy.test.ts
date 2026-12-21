@@ -134,6 +134,7 @@ describe('the group engine’s words', () => {
   });
 
   it('the project page\'s Stop says what the card\'s Stop says', () => {
+    expect([GROUP_ENGINE_COPY.stop, GROUP_ENGINE_COPY.stopHere, GROUP_ENGINE_COPY.stopRest]).toEqual(['Stop', 'Stop the Rest', 'Stop the Rest']);
     expect([GROUP_ENGINE_BOARD_COPY.stop, GROUP_ENGINE_BOARD_COPY.stopRest]).toEqual([GROUP_ENGINE_COPY.stop, GROUP_ENGINE_COPY.stopRest]);
   });
 
