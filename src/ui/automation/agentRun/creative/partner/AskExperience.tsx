@@ -1184,7 +1184,7 @@ export function AskExperience(props: AskExperienceProps) {
     if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
     keptUndo.onUndo();
   }}>{ASK_COPY.undoKeep}</button>
-    // "Undone." carries its Redo, the editor's Redo of that same Keep (the pill's Keep again).
+    // "Undone." carries its Redo, the editor's Redo of that same Keep (the pill's Redo).
     : undone && keptUndo?.onRedo ? <button type="button" data-ask-kept-redo="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
       if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
       keptUndo.onRedo?.();

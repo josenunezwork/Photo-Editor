@@ -327,7 +327,7 @@ export const ASK_ASSESSMENT_COPY: Readonly<Record<CreativeAssignmentAssessmentV1
 export const ASK_ANNOUNCEMENT_COPY: Readonly<Record<NonNullable<CreativeAssignmentViewV1['announcement']>['code'], string>> = {
   idle: 'Ready for your request.', working: 'Working on your draft.', 'draft-ready': 'The full-size draft is ready to review.',
   'choice-required': 'Your choice is needed.', paused: 'Work paused.', stopped: 'Work stopped. Review any edit already kept.',
-  committed: 'The edit was kept. You can undo it in History.', partial: 'A partial draft is ready. Some parts of your request remain unmet.',
+  committed: 'The edit was kept. Undo takes it back.', partial: 'A partial draft is ready. Some parts of your request remain unmet.',
   'clause-withdrawn': 'That part of your request was withdrawn. Everything else is unchanged.',
   'source-changed': ASK_COPY.sourceChanged, 'recovery-required': ASK_COPY.recovery,
 };
