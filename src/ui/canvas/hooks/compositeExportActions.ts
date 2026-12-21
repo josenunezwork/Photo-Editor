@@ -100,6 +100,23 @@ function normalizeExportFileName(name: string, format: ExportRequest['format']):
   return `${sanitizeFileName(stripExportExtension(name))}.${exportExtension(format)}`;
 }
 
+/**
+ * Output size of a document or selection export, known without reading pixels
+ * (same clipping as `scopedExportPixels16`); null for the active layer, whose
+ * size comes from its alpha after readback.
+ */
+function nativeScopeSize(document: { width: number; height: number; selection: { bounds?: { x: number; y: number; w: number; h: number } | null } | null }, scope: ExportRequest['scope']): { width: number; height: number } | null {
+  if (scope === undefined || scope === 'document') return { width: document.width, height: document.height };
+  if (scope !== 'selection') return null;
+  const rect = document.selection?.bounds;
+  if (!rect) return null;
+  const x = Math.max(0, Math.min(document.width - 1, Math.floor(rect.x)));
+  const y = Math.max(0, Math.min(document.height - 1, Math.floor(rect.y)));
+  const right = Math.max(x + 1, Math.min(document.width, Math.ceil(rect.x + rect.w)));
+  const bottom = Math.max(y + 1, Math.min(document.height, Math.ceil(rect.y + rect.h)));
+  return { width: right - x, height: bottom - y };
+}
+
 export function createCompositeExportActions(ports: CompositeExportPorts): Omit<CompositeExportActions, 'deepColorExportAvailable' | 'discardPreparedExport' | 'readExportPreviewPixels' | 'exportComposite' | 'quickExportPng'> {
   const {
     compositeSnapshotIdentityMatches,
@@ -153,20 +170,31 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
             throw new ExportRefusal(EXPORT_DELIVERY_COPY.deepNative);
           }
 
+          // The 8-bit rules decide here too: the preset's metadata policy, and
+          // a resize or square size that would change the native scope size
+          // is refused in words rather than silently written at native size.
+          const sizeOptions16 = { format, metadata, metadataPolicy, preset, resize, scale, squareSize };
+          const assertNativeSize16 = (native: { width: number; height: number }) => {
+            const resolved = resolveExportOptions(native, sizeOptions16);
+            const size = exportEncodedSize(native.width, native.height, resolved);
+            if (size.width !== native.width || size.height !== native.height) {
+              throw new ExportRefusal(EXPORT_DELIVERY_COPY.deepNative);
+            }
+            return resolved;
+          };
+          // Document and selection sizes are known before the float readback,
+          // so a size change is refused without paying for it; the active
+          // layer's size comes from its pixels and is checked after.
+          const knownNative16 = nativeScopeSize(currentDocument, scope);
+          if (knownNative16) assertNativeSize16(knownNative16);
+
           if (sourceExpectation) {
             const current = useEditorStore.getState();
             if (!exportSourceMatches(sourceExpectation, current.document, current.documentReplacementEpoch)) throw new ExportSourceChangedError();
           }
           captureStarted = true;
           const pixels16 = scopedExportPixels16(compositor, currentDocument, scope);
-          // The 8-bit rules decide here too: the preset's metadata policy, and
-          // a resize or square size that would change the native scope size
-          // is refused in words rather than silently written at native size.
-          const resolved16 = resolveExportOptions(pixels16, { format, metadata, metadataPolicy, preset, resize, scale, squareSize });
-          const size16 = exportEncodedSize(pixels16.width, pixels16.height, resolved16);
-          if (size16.width !== pixels16.width || size16.height !== pixels16.height) {
-            throw new ExportRefusal(EXPORT_DELIVERY_COPY.deepNative);
-          }
+          const resolved16 = assertNativeSize16(pixels16);
           const flattenAlpha16 = background === 'white' || background === 'black';
           const matte16: [number, number, number] = background === 'black' ? [0, 0, 0] : [65_535, 65_535, 65_535];
           const metadata16 = resolved16.metadata;
