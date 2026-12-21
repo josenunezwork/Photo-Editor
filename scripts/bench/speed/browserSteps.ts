@@ -249,7 +249,7 @@ export async function runBrowserPass(browser: Browser, options: BrowserRunOption
 
     // Untimed setup: an empty project, inputs staged in OPFS.
     await page.getByRole('button', { name: 'New Project…', exact: true }).click();
-    await page.getByPlaceholder('Untitled project').fill(PROJECT_NAME);
+    await page.getByPlaceholder('Name this project').fill(PROJECT_NAME);
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     const addFolder = page.getByRole('button', { name: 'Add Folder…', exact: true });
     await addFolder.waitFor({ timeout: STEP_TIMEOUT_MS });
