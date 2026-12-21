@@ -413,6 +413,10 @@ export class AutomationJobCoordinator {
         this.lastGarbageCollectionAt === null ||
         now - this.lastGarbageCollectionAt >= GARBAGE_COLLECTION_INTERVAL_MS
       ) {
+        // The memory and mask store sweep is loaded here rather than inside
+        // garbageCollect, so the Method Keep worker (which bundles the jobs
+        // database) does not carry those stores.
+        await import('@/lib/automation/project/memory/maintenance').then((module) => module.collectLocalAutomationStores()).catch(() => undefined);
         await this.options.database.garbageCollect();
         this.lastGarbageCollectionAt = now;
       }

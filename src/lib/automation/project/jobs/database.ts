@@ -1514,7 +1514,7 @@ export class AutomationJobsDatabase {
     if (!job || !scope || target?.kind !== 'project') return items;
     const ordinals = items.filter(hasPendingMethodJournal).map(item => item.ordinal);
     if (!ordinals.length) return items;
-    const { readProjectMethodLibrarySettlements } = await import('@/lib/library/libraryDb');
+    const { readProjectMethodLibrarySettlements } = await import('@/lib/library/libraryDbLazyReads');
     const rows = await readProjectMethodLibrarySettlements(target.projectId, scope.projectCreatedAt, job.id, ordinals).catch(() => []);
     const settlements = new Map<number, ProjectMethodKeepJournal>();
     for (const row of rows) {
@@ -2747,7 +2747,7 @@ export class AutomationJobsDatabase {
       || snapshot.expected !== null && (!isExactDataRecord(snapshot.expected) || Object.keys(snapshot.expected).sort().join(',') !== 'incarnation,revision')) return { status: 'refused' };
     const { verifySeriesDraftRecordV1, seriesDraftPayloadMayReplaceV1, inspectSeriesDraftStorageValueV1, parseSeriesDraftCleanupFenceV1, SERIES_DRAFT_STORAGE_LIMITS_V1: limits } =
       await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
-    const { readProjectIncarnationV1 } = await import('@/lib/library/libraryDb');
+    const { readProjectIncarnationV1 } = await import('@/lib/library/libraryDbLazyReads');
     const expected = snapshot.expected ? { ...snapshot.expected } : null;
     const candidate = await verifySeriesDraftRecordV1({ storageVersion: 1, id: snapshot.id, projectId: snapshot.projectId,
       projectIncarnation: snapshot.projectIncarnation, incarnation: crypto.randomUUID(), revision: 0, updatedAt: this.now, retiredAt: null, payload: snapshot.payload });
@@ -2811,7 +2811,7 @@ export class AutomationJobsDatabase {
   /** Inert inspection only. Missing/recreated Library membership always removes influence. */
   async readSeriesDraftRecordV1(id: string): Promise<SeriesDraftRecordV1 | null> {
     const { verifySeriesDraftRecordV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
-    const { readProjectIncarnationV1 } = await import('@/lib/library/libraryDb');
+    const { readProjectIncarnationV1 } = await import('@/lib/library/libraryDbLazyReads');
     const raw: unknown = await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readonly', async ({ store }) =>
       requestResult(store(AUTOMATION_SERIES_DRAFTS_STORE).get(id)));
     const record = await verifySeriesDraftRecordV1(raw);
@@ -2822,7 +2822,7 @@ export class AutomationJobsDatabase {
   async listSeriesDraftRecordsV1(projectId: string): Promise<Readonly<{ status: 'ready'; records: readonly SeriesDraftRecordV1[]; unknownRecords: number }> | Readonly<{ status: 'unavailable' }>> {
     try {
       const { verifySeriesDraftRecordV1, parseSeriesDraftCleanupFenceV1, SERIES_DRAFT_STORAGE_LIMITS_V1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
-      const { readProjectIncarnationV1 } = await import('@/lib/library/libraryDb');
+      const { readProjectIncarnationV1 } = await import('@/lib/library/libraryDbLazyReads');
       const incarnation = await readProjectIncarnationV1(projectId);
       if (!incarnation) return { status: 'unavailable' };
       const values: unknown[] = await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readonly', async ({ store }) =>
@@ -2866,7 +2866,6 @@ export class AutomationJobsDatabase {
   }
 
   async garbageCollect(): Promise<AutomationJobGcResult> {
-    await import('@/lib/automation/project/memory/maintenance').then((module) => module.collectLocalAutomationStores()).catch(() => undefined);
     await this.garbageCollectSeriesDraftsV1();
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE], 'readwrite', async ({ store }) => {
       const jobsStore = store(AUTOMATION_JOBS_STORE);

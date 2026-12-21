@@ -2,6 +2,16 @@ import { IDBFactory } from 'fake-indexeddb';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from '@/lib/automation/recipe/executionGate';
 import { describe, expect, it, vi } from 'vitest';
 
+// Records the memory and mask store sweep, which runNext loads on demand
+// just before the jobs database garbage collection.
+const storeSweep = vi.hoisted(() => ({ order: null as string[] | null, calls: 0 }));
+vi.mock('@/lib/automation/project/memory/maintenance', () => ({
+  collectLocalAutomationStores: async () => {
+    storeSweep.calls += 1;
+    storeSweep.order?.push('sweep');
+  },
+}));
+
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
 import type {
   AutomationCriticEvidencePortV1,
@@ -320,6 +330,8 @@ describe('AutomationJobCoordinator', () => {
       indexedDb: new IDBFactory(),
     });
     const order: string[] = [];
+    storeSweep.order = order;
+    storeSweep.calls = 0;
     const recover = vi
       .spyOn(database, 'recoverStaleRunning')
       .mockImplementation(async () => {
@@ -351,9 +363,11 @@ describe('AutomationJobCoordinator', () => {
     await expect(coordinator.runNext()).resolves.toEqual({ status: 'idle' });
     await expect(coordinator.runNext()).resolves.toEqual({ status: 'idle' });
 
-    expect(order.slice(0, 3)).toEqual(['recover', 'gc', 'list']);
+    expect(order.slice(0, 4)).toEqual(['recover', 'sweep', 'gc', 'list']);
     expect(recover).toHaveBeenCalledTimes(2);
     expect(collect).toHaveBeenCalledTimes(1);
+    expect(storeSweep.calls).toBe(1);
+    storeSweep.order = null;
     expect(list).toHaveBeenCalledTimes(2);
   });
 
