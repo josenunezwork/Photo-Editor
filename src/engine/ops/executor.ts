@@ -30,7 +30,7 @@ import {
   stringParam,
   tuple3Param,
 } from './curveMath';
-import { gaussianPyramidPlan } from './gaussianPyramid';
+import { exactGaussianDirectFits, gaussianPyramidPlan } from './gaussianPyramid';
 import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
 import {
@@ -1395,7 +1395,7 @@ export class OpExecutor {
       return this.copyToTemp(source, width, height);
     }
 
-    if (this.exactSpatialOps) {
+    if (this.exactSpatialOps && exactGaussianDirectFits(width, height, gaussianHalfUnbounded(xSigma), gaussianHalfUnbounded(ySigma))) {
       return this.applyGaussianBlurDirect(source, width, height, xSigma, ySigma, true, true, true);
     }
 

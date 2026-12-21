@@ -6,7 +6,11 @@ import {
   gaussianPyramidLevels,
   gaussianPyramidPlan,
   paddedPyramidHalfExtent,
+  EXACT_GAUSSIAN_MAX_PASS_TAPS,
+  exactGaussianDirectFits,
 } from './gaussianPyramid';
+import { gaussianHalfUnbounded } from './curveMath';
+import { OpExecutor } from './executor';
 import { getOpDefinition } from './registry';
 
 const BIG = 8192; // large enough that the sigma target, never the extent, drives level counts
@@ -136,5 +140,55 @@ describe('gaussian-blur param clamps stay consistent with the pyramid cap', () =
       const plan = gaussianPyramidPlan(spec.max, spec.max, BIG, BIG);
       expect(plan.residualSigmaX).toBeLessThanOrEqual(GAUSSIAN_DIRECT_SIGMA_MAX + 1e-9);
     }
+  });
+});
+
+describe('exact export Gaussian tap budget', () => {
+  const fits = (w: number, h: number, sx: number, sy: number) =>
+    exactGaussianDirectFits(w, h, gaussianHalfUnbounded(sx), gaussianHalfUnbounded(sy));
+
+  it('keeps small and moderate renders on the exact direct FIR', () => {
+    expect(EXACT_GAUSSIAN_MAX_PASS_TAPS).toBeGreaterThanOrEqual(100_000_000);
+    expect(fits(257, 193, 300, 300)).toBe(true); // 96.8M taps: the browser parity reference
+    expect(fits(64, 64, 20, 20)).toBe(true);
+    expect(fits(0, 0, 300, 300)).toBe(true);
+  });
+
+  it('sends a 24 MP large-sigma pass (tens of billions of taps) off the direct FIR', () => {
+    expect(fits(6000, 4000, 250, 250)).toBe(false);
+    expect(fits(6000, 4000, 250, 0)).toBe(false);
+    expect(fits(6000, 4000, 0, 300)).toBe(false);
+  });
+});
+
+describe('OpExecutor exact-mode Gaussian routing', () => {
+  function routeHarness() {
+    const calls: string[] = [];
+    const executor = Object.assign(Object.create(OpExecutor.prototype) as object, {
+      exactSpatialOps: true,
+      applyGaussianBlurDirect: (_s: unknown, w: number, h: number, sx: number, sy: number, _p: boolean, _u: boolean, unbounded = false) => {
+        calls.push(`direct:${String(w)}x${String(h)}:${String(sx)}x${String(sy)}:${unbounded ? 'exact' : 'live'}`);
+        return {};
+      },
+      applyGaussianBlurPyramid: (_s: unknown, plan: { levels: number }) => {
+        calls.push(`pyramid:${String(plan.levels)}`);
+        return {};
+      },
+    }) as unknown as { applyGaussianBlur: (s: unknown, w: number, h: number, sx: number, sy: number) => unknown };
+    return { calls, blur: (w: number, h: number, sx: number, sy: number) => executor.applyGaussianBlur({}, w, h, sx, sy) };
+  }
+
+  it('routes a 24 MP sigma 250 export through the pyramid and keeps small exports on the exact FIR', () => {
+    const h = routeHarness();
+    h.blur(6000, 4000, 250, 250);
+    h.blur(257, 193, 300, 300);
+    h.blur(6000, 4000, 2, 2);
+    expect(h.calls).toEqual([
+      'pyramid:5',
+      'direct:257x193:300x300:exact',
+      // Over budget at sigma 2 but below the pyramid threshold: the same direct FIR the live view runs
+      // (gaussianHalf equals gaussianHalfUnbounded below sigma 24), so the pixels are unchanged.
+      'direct:6000x4000:2x2:live',
+    ]);
   });
 });
