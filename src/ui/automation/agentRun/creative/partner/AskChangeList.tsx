@@ -100,18 +100,20 @@ export function AskChangeList({ open, withdrawEnabled, onAnswer, answerDisabledR
       <ul className="grid min-w-0 divide-y divide-border">{open.map(row => {
         const motion = entrance(`o:${row.id}`);
         const withdraw = row.onWithdraw;
-        return <li key={row.id} title={row.note} className={`${ROW_CLASS} hover:bg-ask-muted focus-within:bg-ask-muted${motion.className}`} style={motion.style}>
+        return <li key={row.id} className={`${ROW_CLASS} hover:bg-ask-muted focus-within:bg-ask-muted${motion.className}`} style={motion.style}>
           <OpenMark />
+          <div className="grid min-w-0">
           {onAnswer ? <button type="button" data-ask-change-answer="true" aria-label={ASK_CHANGE_LIST_COPY.answerOpen(row.wording)}
             title={answerDisabledReason ?? ASK_CHANGE_LIST_COPY.answerOpen(row.wording)} disabled={answerDisabledReason !== null}
             onClick={event => onAnswer(row.wording, event.currentTarget)}
             className="focus-ring min-w-0 break-words rounded-sm text-left text-[13px] leading-5 text-primary disabled:cursor-not-allowed">{row.wording}</button>
             : <span className="min-w-0 break-words text-[13px] leading-5 text-primary">{row.wording}</span>}
-          <span className="sr-only">{row.note}</span>
+          <span className="min-w-0 break-words text-[11px] leading-4 text-secondary">{row.note}</span>
+          </div>
           {/* CP1 §5: removes only this clause; the same correction a person could type, as one control. */}
           {withdraw ? <button type="button" title={ASK_COPY.withdraw} aria-label={askWithdrawLabel(row.wording)} disabled={!withdrawEnabled}
             onClick={event => { const owner = event.currentTarget.closest('li'); withdraw(); dismiss(owner); }}
-            className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary opacity-0 hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-not-allowed disabled:text-muted [@media(hover:none)]:opacity-100">
+            className="focus-ring grid h-5 w-5 place-items-center rounded text-muted opacity-100 hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-not-allowed disabled:text-muted [@media(hover:none)]:opacity-100">
             <CrossMark /><span className="sr-only">{ASK_COPY.withdraw}</span>
           </button> : null}
         </li>;

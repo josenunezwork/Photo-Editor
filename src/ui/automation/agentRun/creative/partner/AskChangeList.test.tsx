@@ -30,11 +30,18 @@ describe('AskChangeList', () => {
     expect(screen.queryByRole('region')).toBeNull();
   });
 
-  it('puts the support note in the row tooltip and a screen-reader span, not on screen', () => {
-    render(<AskChangeList open={[openRow()]} withdrawEnabled />);
+  it('shows the support note on screen as a second line under the wording, with no row tooltip', () => {
+    render(<AskChangeList open={[openRow(vi.fn())]} withdrawEnabled />);
     const open = screen.getByRole('region', { name: ASK_STEP_COPY.notDone });
-    expect(within(open).getByText('Needs your answer').className).toContain('sr-only');
-    expect(within(open).getByRole('listitem').getAttribute('title')).toBe('Needs your answer');
+    const note = within(open).getByText('Needs your answer');
+    expect(note.className).not.toContain('sr-only');
+    expect(note.className).toContain('text-[11px] leading-4 text-secondary');
+    expect(note.parentElement?.textContent).toBe('Make the wall coolerNeeds your answer');
+    expect(within(open).getByRole('listitem').hasAttribute('title')).toBe(false);
+    // The cross is always on screen, not only on hover.
+    const cross = within(open).getByRole('button', { name: askWithdrawLabel('Make the wall cooler') });
+    expect(cross.className).toContain('opacity-100 ');
+    expect(cross.className).not.toContain('opacity-0');
   });
 
   it('withdraws through the same call, once, from a named cross button', () => {
