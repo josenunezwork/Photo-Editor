@@ -101,6 +101,9 @@ describe('GeneralImageSetup', () => {
     const limits = closed('details[data-general-image-limits="true"]');
     expect(limits.querySelector('summary')?.textContent).toBe(`${COPY.limits}${COPY.limitsSummary('$5.00', SHARED_COPY.paceUntilAccepted)}`);
     for (const control of [screen.getByRole('spinbutton', { name: COPY.maximumModelCost }), screen.getByRole('combobox', { name: PROGRESS_COPY.pace })]) expect(limits.contains(control)).toBe(true);
+    // The closed rows are one kind of thing and look it: a hairline above and quiet grey 12 px words.
+    expect(limits.className).toBe('border-t border-border');
+    expect(limits.querySelector('summary')!.className).toContain('inline-flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] text-secondary');
     // Change 4: one sentence and one toggle in the open, the full wording one step away.
     const share = rendered.container.querySelector<HTMLElement>('[data-general-image-step="share"]')!;
     expect(within(share).getByText(COPY.sharingSummary(null))).toBeTruthy();

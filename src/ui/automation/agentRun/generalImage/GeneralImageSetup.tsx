@@ -167,8 +167,8 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
           {props.assets.filter(asset => asset.role !== 'source').map(asset => <div key={asset.id} className="flex items-center gap-2 border-t border-border py-2"><GeneralImagePreviewImage pixels={asset} assetId={asset.id} role="reference" /><p className="min-w-0 flex-1 break-words text-[12px] text-primary">{generalImageAssetSummary(asset.name, asset.width, asset.height, asset.role)}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={props.locked} onClick={() => props.onRemoveAsset(asset.id)}>{COPY.remove}</button></div>)}
         </section>
       </section>
-      <details data-general-image-limits="true" className="rounded bg-panel-raised">
-        <summary className="focus-ring flex min-h-8 cursor-pointer flex-wrap items-center gap-x-2 rounded px-3 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{COPY.limits}<span className="text-[11px] text-secondary">{COPY.limitsSummary(generalImageModelMoney(props.maxModelCostMicros), paceLabel)}</span></summary>
+      <details data-general-image-limits="true" className="border-t border-border">
+        <summary className="focus-ring inline-flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11 gap-x-2">{COPY.limits}<span className="text-[11px] text-secondary">{COPY.limitsSummary(generalImageModelMoney(props.maxModelCostMicros), paceLabel)}</span></summary>
         <div className="grid gap-3 border-t border-border p-3">
           <ModelLimitField id={id} {...props} />
           <GeneralImagePaceControl id={`${id}-pace`} pace={props.pace} disabled={props.locked} onPaceChange={props.onPaceChange} />

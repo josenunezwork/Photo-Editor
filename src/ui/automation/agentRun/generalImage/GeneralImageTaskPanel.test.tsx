@@ -1972,6 +1972,8 @@ describe('GeneralImageTaskPanel', () => {
         open(vi.fn(async () => null));
         const more = document.querySelector<HTMLDetailsElement>('details[data-general-image-more-ways="true"]')!;
         expect(more.open).toBe(false);
+        expect(more.className).toBe('border-t border-border');
+        expect(more.querySelector('summary')!.className).toBe(document.querySelector('details[data-general-image-shared="true"] > summary')!.className);
         expect(more.contains(screen.getByRole('button', { name: METHODS_COPY.open }))).toBe(true);
       } finally { sessionStorage.removeItem('gimpshop.generalImage.detailsOpen'); }
     });
