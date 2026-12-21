@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6c522c001531de18d9b47c1387154fe026fc7b90",
-  "editorRevision": "6c522c001531de18d9b47c1387154fe026fc7b90",
+  "qualifiedBase": "546d5f6dc58312da0c5cf7380afff2470d02b965",
+  "editorRevision": "546d5f6dc58312da0c5cf7380afff2470d02b965",
   "files": [
     {
       "path": "index.html",
@@ -16741,8 +16741,8 @@
     },
     {
       "path": "src/ui/dialogs/PhotoActionDialog.tsx",
-      "sha256": "d309c54953d8e049cd52834e3edeb581aaebf14dc6e3e6640094e97cf1fafb22",
-      "bytes": 19380
+      "sha256": "be022fc0a41e719ffa3b74f13a55cfc0e7577e913f2aa6f407e0f88942df47fa",
+      "bytes": 20210
     },
     {
       "path": "src/ui/dialogs/PhotoActionPreviewHost.tsx",
@@ -17091,8 +17091,13 @@
     },
     {
       "path": "src/ui/dialogs/photoActionPreviewParams.ts",
-      "sha256": "fdbf88d9bde80036de51c14d6f0f50775306a995e1f7b40bc858da530edda86e",
-      "bytes": 5703
+      "sha256": "a25b06a866c568a4b20895b2d51c0992fd11aa672ad0f67394bf502d084df390",
+      "bytes": 6218
+    },
+    {
+      "path": "src/ui/dialogs/photoActionSessionMemory.ts",
+      "sha256": "2521878700240673f90cdf730287536a659efad7c5e01705b15c480b8e82fca8",
+      "bytes": 2692
     },
     {
       "path": "src/ui/dialogs/preferencesCopy.ts",
