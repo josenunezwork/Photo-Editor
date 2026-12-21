@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "546d5f6dc58312da0c5cf7380afff2470d02b965",
-  "editorRevision": "546d5f6dc58312da0c5cf7380afff2470d02b965",
+  "qualifiedBase": "d99f8dbb73413a079480b252635650a5a4c60d3d",
+  "editorRevision": "d99f8dbb73413a079480b252635650a5a4c60d3d",
   "files": [
     {
       "path": "index.html",
@@ -10996,8 +10996,8 @@
     },
     {
       "path": "src/lib/selection/refinementMask.ts",
-      "sha256": "359544568a5c83e73893e478c1714053f589f07ab21200141cab1abb5ac47fbd",
-      "bytes": 4765
+      "sha256": "18f79fd5e12f3946c482b44374d01039c27a515b02f83adf67caa84221f3ce47",
+      "bytes": 4882
     },
     {
       "path": "src/lib/selection/samSelectionEntryCopy.ts",
@@ -12126,8 +12126,8 @@
     },
     {
       "path": "src/tools/select/wandReducedPreview.ts",
-      "sha256": "27fdc39c0ff03df3ba0dfddd5477b8f305a7e24b1f886686b2f13304ff8667c1",
-      "bytes": 6468
+      "sha256": "d4949b18dfe4b15f06d4df14c17a74e6731800b3849a1cc5c552ca80e8fce886",
+      "bytes": 7626
     },
     {
       "path": "src/tools/select/wandSelect.worker.ts",
