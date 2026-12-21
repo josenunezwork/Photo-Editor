@@ -12,7 +12,7 @@ export const PROJECT_LIFECYCLE_COPY = {
   emptyArchivedDescription: 'Projects you archive stay here until you bring them back.',
   emptyDeletedDescription: 'Deleted projects stay here until you delete them permanently.',
   permanent: 'Delete Permanently…', permanentTitle: 'Delete Project Permanently', permanentConfirm: 'Delete Permanently',
-  permanentBody: (name: string) => `Permanently delete “${name}”, including its stored photos and saved versions? This cannot be undone. Original disk files are never touched.`,
+  permanentBody: (name: string) => `Permanently delete “${name}”, with its stored photos and saved versions? This cannot be undone. Original files on disk stay where they are.`,
   restoredNotice: (name: string) => `“${name}” is restored and back in Projects.`,
   unarchivedNotice: (name: string) => `“${name}” is back in Projects.`,
   failure: 'The project could not be updated. Try again.',

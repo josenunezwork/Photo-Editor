@@ -9,7 +9,7 @@ import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
-import { SECONDARY } from './projectButtonStyles';
+import { DANGER_GHOST, SECONDARY } from './projectButtonStyles';
 import { pickCoverThumbnails } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
@@ -194,7 +194,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
           <p className="numeric text-[12px] text-secondary" data-project-row-meta={project.id}>{lifecycleRowMeta(project, view)}</p>
         </div>
         <button aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
-        {view === 'deleted' ? <button aria-disabled={busy} className={SECONDARY} onClick={() => {
+        {view === 'deleted' ? <button aria-disabled={busy} className={DANGER_GHOST} onClick={() => {
           if (busy) return;
           const index = shown.findIndex(item => item.id === project.id);
           deleteNeighbour.current = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
