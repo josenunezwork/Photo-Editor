@@ -11,14 +11,14 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   kindDocument: KIND_WORDS.document,
   kindRecent: KIND_WORDS.recent,
   clearLabel: 'Clear search',
-  /** The field is 200 px wide; the accessible name carries what it searches. */
-  placeholder: 'Search library',
+  /** The field is 200 px wide and drops its clear-button padding while empty (placeholder-shown:pr-2), so this fits; the accessible name carries what it searches. */
+  placeholder: 'Search projects and photos',
   projectsGroup: KIND_WORDS.project,
   documentsGroup: KIND_WORDS.document,
   recentsGroup: KIND_WORDS.recent,
   recentContext: (kind: 'image' | 'project' | 'export') => `recent ${kind}`,
   /** The empty-result row and its announcement, so both render one string. */
-  noMatches: (query: string) => `No matches for “${query}”`,
+  noMatches: (query: string) => `No matches for “${query}”. Check the spelling, or look in Archived.`,
   /** A kind chip hid every match while other kinds still have some; row and announcement share it. */
   kindNoMatches: (kind: keyof typeof KIND_WORDS, query: string) =>
     `No ${KIND_WORDS[kind].toLowerCase()} match “${query}”.`,
