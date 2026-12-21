@@ -358,6 +358,39 @@ describe('Toolbar', () => {
     expect(globalThis.document.activeElement).toBe(trigger);
   });
 
+  it('fits Essentials in the 720 px column with 32 px buttons, and groups the rail with four hairlines when the window is taller', () => {
+    // jsdom has no media queries, so the guard is on the classes that carry them:
+    // 12 x 32 + 11 x 2 + 51 = 457 px at 760 px tall or less, hairlines only above it.
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Essentials rail fit'),
+      experienceMode: 'essentials',
+    });
+    const { unmount } = render(<Toolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const directTools = within(toolbar).getAllByRole('button').filter((button) => (
+      button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false
+    ));
+    expect(directTools).toHaveLength(ESSENTIAL_TOOL_IDS.length);
+    for (const button of directTools) expect(button.className).toContain('[@media(max-height:760px)]:h-8');
+
+    const dividers = Array.from(toolbar.children).filter((child) => (
+      child.tagName === 'SPAN' && child.getAttribute('aria-hidden') === 'true' && child.className.includes('bg-border')
+    ));
+    expect(dividers).toHaveLength(4);
+    for (const divider of dividers) expect(divider.className).toContain('[@media(min-height:761px)]:block');
+    const labelOf = (wrapper: Element) => wrapper.querySelector('button')?.getAttribute('aria-label') ?? '';
+    const after = dividers.map((divider) => labelOf(divider.previousElementSibling!));
+    expect(after.map((label) => label.split(' tool,')[0])).toEqual(['Free Transform', 'Crop', 'Gradient', 'Color Picker']);
+    unmount();
+
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(<Toolbar />);
+    const proToolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    expect(proToolbar.querySelector('span.bg-border')).toBeNull();
+    for (const button of within(proToolbar).getAllByRole('button')) expect(button.className).not.toContain('max-height:760px');
+  });
+
   it('cues its own vertical overflow, and shows nothing when the column fits', () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar overflow') });
     render(<Toolbar />);
