@@ -1018,7 +1018,7 @@ export function ProjectHub(props: ProjectHubProps) {
                     <button
                       aria-pressed={searchKind === kind}
                       className={clsx(
-                        'focus-ring h-6 min-w-11 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11',
+                        'focus-ring h-6 min-w-11 shrink-0 whitespace-nowrap rounded-full px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11',
                         searchKind === kind ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
                       )}
                       data-hub-search-kind={kind}

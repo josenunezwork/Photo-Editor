@@ -402,6 +402,8 @@ describe('hub search kind filter with no matches', () => {
     const row = screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.kindLabel });
     expect(row.className).toContain('flex-nowrap');
     expect(row.className).not.toContain('flex-wrap ');
+    // Four chips with three-digit counts must fit the 336 px row unwrapped.
+    for (const chip of row.querySelectorAll('[data-hub-search-kind]')) expect(chip.className).toContain('whitespace-nowrap rounded-full px-2 ');
     expect([...row.querySelectorAll('[data-hub-search-kind]')].map((chip) => chip.getAttribute('data-hub-search-kind')))
       .toEqual(['all', 'project', 'document']);
   });
@@ -413,6 +415,8 @@ describe('hub search kind filter with no matches', () => {
     expect(PROJECT_HUB_SEARCH_COPY.truncated(20, 45, 'x')).toBe('Showing 20 of 45 for “x”.');
     expect(PROJECT_HUB_SEARCH_COPY.showMore(20)).toBe('Show 20 more');
     expect(PROJECT_HUB_SEARCH_COPY.resultCount(3, 'x')).toBe('3 results for “x”');
+    expect(PROJECT_HUB_SEARCH_COPY.kindNoMatches('recent', 'x')).toBe('No recent files match “x”.');
+    expect(PROJECT_HUB_SEARCH_COPY.kindNoMatches('document', 'x')).toBe('No photos match “x”.');
     renderHub(documentOnly());
     typeQuery('harbor');
     expect(screen.getByRole('group', { name: 'Photos' })).toBeTruthy();

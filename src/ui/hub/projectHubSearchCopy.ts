@@ -19,9 +19,9 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   recentContext: (kind: 'image' | 'project' | 'export') => `recent ${kind}`,
   /** The empty-result row and its announcement, so both render one string. */
   noMatches: (query: string) => `No matches for “${query}”. Check the spelling.`,
-  /** A kind chip hid every match while other kinds still have some; row and announcement share it. */
+  /** A kind chip hid every match while other kinds still have some; row and announcement share it. The chip word "Recent" alone reads "No recent match", so that kind says "recent files". */
   kindNoMatches: (kind: keyof typeof KIND_WORDS, query: string) =>
-    `No ${KIND_WORDS[kind].toLowerCase()} match “${query}”.`,
+    `No ${kind === 'recent' ? 'recent files' : KIND_WORDS[kind].toLowerCase()} match “${query}”.`,
   /** Clears the kind filter; the count is the All chip's total. */
   showAll: (count: number) => (count === 1 ? 'Show 1 result' : `Show all ${count.toString()} results`),
   /** The uncut case: every match is on screen, so the count is the truth. */
