@@ -3147,12 +3147,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: working ? PROJECT_BUSY_REFUSAL : undefined,
       refused: !canAddCurrent, dataAttribute: 'data-project-add-current', onSelect: () => void handleAddCurrent(),
     }] : []),
-    // Once the project has photos the header's Add ▾ menu is the one place to add them, so Options drops its copies.
-    ...(hasPhotos ? [] : [{
-      key: 'add-files', label: PROJECT_DETAIL_COPY.addFiles, ariaLabel: ingestBusy ? PROJECT_DETAIL_COPY.addFilesName : undefined,
-      detail: ingestBusy ? 'Finish adding files before adding more.' : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name),
-      refused: ingestBusy, dataAttribute: 'data-project-ingest-add-files', onSelect: () => void handleAddFiles(),
-    }, ...(!canPickFolder ? [refusedAddFolder] : [])]),
+    // Adding lives in one place: the empty project's drop box, then the header's Add ▾ menu once photos exist.
+    ...(hasPhotos ? [] : [...(!canPickFolder ? [refusedAddFolder] : [])]),
     {
       key: 'export', label: exportBusy ? PROJECT_DETAIL_COPY.backupProjectBusy : PROJECT_DETAIL_COPY.backupProject,
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.backupProjectName, exportRefusal),

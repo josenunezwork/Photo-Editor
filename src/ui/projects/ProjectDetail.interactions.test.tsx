@@ -35,7 +35,7 @@ import { HOT_FOLDER_COPY } from './hotFolderCopy';
 import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
 import { describe, expect, it, vi } from 'vitest';
-import { installProjectDetailHarness, chooseProjectOption, deferredHandle, dropOnDetail, versionedDocument, project, renderDetail, RoutedProjectDetail, controlledAnimationFrames, ingest, getHandle } from './ProjectDetail.interactions.harness';
+import { installProjectDetailHarness, deferredHandle, dropOnDetail, versionedDocument, project, renderDetail, RoutedProjectDetail, controlledAnimationFrames, ingest, getHandle } from './ProjectDetail.interactions.harness';
 
 vi.mock('./SyncControls', () => ({
   CloudBackupSection: () => null,
@@ -372,7 +372,7 @@ describe('Project Detail import ownership', () => {
     const user = userEvent.setup();
     renderDetail(project('project-1', []));
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    await chooseProjectOption(user, PROJECT_DETAIL_COPY.addFiles);
+    await user.click(screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos }));
     fireEvent.change(input, { target: { files: [new File(['pixels'], 'portrait.png', { type: 'image/png' })] } });
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
 
@@ -393,7 +393,7 @@ describe('Project Detail import ownership', () => {
     const user = userEvent.setup();
     renderDetail(project('project-1', []));
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    await chooseProjectOption(user, PROJECT_DETAIL_COPY.addFiles);
+    await user.click(screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos }));
     fireEvent.change(input, { target: { files: [new File(['pixels'], 'portrait.png', { type: 'image/png' })] } });
     await waitFor(() => expect(read).toHaveBeenCalledWith('project-1'));
     read.mockRestore();
@@ -628,7 +628,7 @@ describe('Project Detail fallback picker intent', () => {
     fireEvent.change(input, { target: { files: [file] } });
     expect(ingest).not.toHaveBeenCalled();
 
-    await chooseProjectOption(user, PROJECT_DETAIL_COPY.addFiles);
+    await user.click(screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos }));
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
     expect(ingest.mock.calls[0]?.[1]).toBe('project-1');
@@ -653,7 +653,7 @@ describe('Project Detail fallback picker intent', () => {
   it('rejects a late file selection after the shown project changes', async () => {
     const user = userEvent.setup();
     const rendered = renderDetail(project('project-1', []));
-    await chooseProjectOption(user, PROJECT_DETAIL_COPY.addFiles);
+    await user.click(screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos }));
 
     const next = project('project-2', []);
     act(() => { useLibraryStore.setState({ projects: [next] }); });

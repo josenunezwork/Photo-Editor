@@ -18,7 +18,7 @@ export const PROJECT_DETAIL_COPY = {
   showLook: 'Show Look',
   /** An empty project's page: the empty box is the drop target, so it says so first. */
   emptyDropTitle: 'Drop photos or a folder here',
-  emptyDropBody: 'Your original files stay where they are.',
+  emptyDropBody: 'Add 3 or more and a look is suggested for them. Your original files stay where they are.',
   /** While files hover the page: which project the drop adds to. */
   dropToAdd: (name: string) => `Drop to add to ${name}`,
   /** The header menu holding Add Photos… and Add Folder… once a project has photos. */

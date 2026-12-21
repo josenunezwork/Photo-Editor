@@ -371,10 +371,12 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
   expect(screen.queryByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Project options' }));
   expect(document.querySelector('[data-project-add-current]')).toBeNull();
-  expect(screen.getByRole('menuitem', { name: PROJECT_DETAIL_COPY.addFiles })).toBeTruthy();
+  // The empty project's drop box is the one place to add photos, so Options has no copy of it.
+  expect(screen.queryByRole('menuitem', { name: PROJECT_DETAIL_COPY.addFiles })).toBeNull();
   expect(screen.getByRole('menuitem', { name: PROJECT_DETAIL_COPY.addFolderName })).toBeTruthy();
   expect(screen.getByRole('menuitem', { name: new RegExp(PROJECT_DETAIL_COPY.backupProjectName.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u') })).toBeTruthy();
   await user.keyboard('{Escape}');
+  expect(document.querySelector('[data-project-documents-empty] [data-project-add-photos]')).not.toBeNull();
   emptyView.unmount();
 
   // Populated project with a previously opened photo shows Continue This Project and clean tile details.
