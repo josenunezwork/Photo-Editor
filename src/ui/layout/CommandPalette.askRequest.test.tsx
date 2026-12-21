@@ -95,7 +95,9 @@ describe('Search Commands understands requests the device serves', () => {
     expect(servedRow()).toBeNull();
     const row = offerRow()!;
     expect(row.textContent).toContain(ASK_ENTRY_COPY.offer);
-    expect(row.textContent).toContain(ASK_ENTRY_COPY.draftOnly);
+    // The title already says it only fills Ask's box: no "Draft only" chip, and no chip at all.
+    expect(row.textContent).not.toContain('Draft');
+    expect(row.textContent).toContain('Ask');
     expect(row.getAttribute('data-command-palette-ask-served')).toBeNull();
     expect(row.querySelector('[data-command-palette-row-effect]')).toBeNull();
     const options = screen.getAllByRole('option');

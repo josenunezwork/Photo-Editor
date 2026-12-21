@@ -12,7 +12,6 @@ export const ASK_ENTRY_COPY = Object.freeze({
   hubEmptyDestination: 'Opens Ask — drop or choose a photo there to start',
   hubProjectDestination: 'Opens Ask beside this project',
   offer: 'Continue in Ask…',
-  draftOnly: 'Draft only',
   draftKeyboardHint: 'Enter to draft in Ask',
   searchTitle: 'Search Commands',
   // Agent-disabled builds (`GIMPSHOP_AGENT_RUNS=0`) have no Ask surface at all —

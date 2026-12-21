@@ -125,7 +125,7 @@ selection has to be made first.
 Try “too dark”, “less yellow”, “pink tint”, “richer colours”, “lift the shadows” or “noir with
 vignette”. A supported on-device request offers a **Draft** row: choose it to open the draft in
 Ask, then decide with **Keep**. An exact command match can appear before that draft. Some
-requests instead offer **Continue in Ask…**, marked **Draft only**; that route fills Ask's
+requests instead offer **Continue in Ask…**, with no chip; that route fills Ask's
 composer for you to send. Existing unsent words or pending work are preserved.
 
 For a direct tool, try “rotate left”, “crop to square”, “crop 16:9”, “remove the background” or
@@ -182,8 +182,8 @@ required to change the document; the palette sends nothing to a provider. The ro
 unless a command directly matches the words, in which case it follows that command. On a paged
 list it stays at the end.
 
-Other request sentences can offer **Continue in Ask…**, with **Draft only** and *Enter to draft
-in Ask*. This opens Ask with the words in the composer, without sending. Existing unsent words
+Other request sentences can offer **Continue in Ask…**, with *Enter to draft
+in Ask* in the footer. This opens Ask with the words in the composer, without sending. Existing unsent words
 or a pending request are never replaced silently. Neither kind of Ask row can be pinned or
 enters command Recents.
 

@@ -990,12 +990,14 @@ export function CommandPalette({
                           </span>
                         )}
                         <span className="flex max-w-[300px] shrink-0 items-center gap-2">
-                          <span
-                            className="max-w-[126px] truncate rounded-full bg-accent-surface px-2 py-0.5 text-[11px] leading-none text-accent"
-                            data-command-palette-row-effect={agentOfferServed ? 'draft' : undefined}
-                          >
-                            {agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.draft : ASK_ENTRY_COPY.draftOnly}
-                          </span>
+                          {agentOfferServed ? (
+                            <span
+                              className="max-w-[126px] truncate rounded-full bg-accent-surface px-2 py-0.5 text-[11px] leading-none text-accent"
+                              data-command-palette-row-effect="draft"
+                            >
+                              {COMMAND_PALETTE_EFFECT_COPY.draft}
+                            </span>
+                          ) : null}
                           <span className="max-w-[90px] truncate text-[11px] text-muted">{command.menuLocation ?? command.group}</span>
                         </span>
                       </div>
