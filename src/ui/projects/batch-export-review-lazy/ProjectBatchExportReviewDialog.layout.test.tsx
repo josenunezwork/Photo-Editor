@@ -57,6 +57,16 @@ describe('project export dialog layout', () => {
     expect(document.getElementById(toggle.getAttribute('aria-controls')!)!.className).not.toContain('hidden');
   });
 
+  it('gives the naming Select a full-width row, with the preview on the row below, and short option names', () => {
+    show();
+    const select = screen.getByRole('combobox', { name: COPY.namingLabel });
+    const row = select.closest('div.grid.grid-cols-1')!;
+    expect(row.className).not.toContain('sm:grid-cols-2');
+    expect(row.querySelector('[data-batch-export-preview]')).not.toBeNull();
+    for (const label of Object.values(COPY.namingPatterns)) expect(label).not.toContain('—');
+    expect(Object.values(COPY.namingPatterns)).toEqual(['Photo name', 'SKU', 'Project + number', 'Photo name + number', 'Prefix + photo name', 'Prefix + number', 'Custom…']);
+  });
+
   it('puts the folder-conflict choice in the collapsed options and names it in the summary', () => {
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     show();
