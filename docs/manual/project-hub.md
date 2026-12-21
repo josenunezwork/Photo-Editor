@@ -347,7 +347,7 @@ its name:
 | **Add Photos…** | Shown here when the project is empty (moves to the header **Add** menu once photos are added); file picker that adds without opening tabs. |
 | **Add Folder…** | Chromium only; adds up to 200 images from a folder. Moves to the header **Add** menu once photos are added. Elsewhere it stays in the menu and says *"Folder import needs a Chromium browser"*. |
 | **Back Up Project…** | Writes a portable `.gimpshoproj` archive. Unavailable with no documents and while a backup is running. |
-| **Rename Project** | Puts the cursor in the title field. |
+| **Rename** | Puts the cursor in the title field (no dialog opens). |
 | **Color Label** | A submenu of the eight colours and **No Color Label**; the current one is checked. |
 | **Delete Project…** | Opens the confirmation described below. |
 

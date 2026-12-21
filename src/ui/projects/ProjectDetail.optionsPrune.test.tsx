@@ -98,7 +98,7 @@ describe('Project header menus: one place to add photos', () => {
       'data-project-command-line-copy', 'data-project-command-line-results', 'data-project-automation-open', 'data-project-run-automation',
       'data-project-recipe-history', 'data-project-archive',
       'data-project-ingest-add-folder-unavailable', 'data-project-export-archive',
-      'name:Rename Project…', 'name:Color Label', 'data-project-detail-delete',
+      'name:Rename', 'name:Color Label', 'data-project-detail-delete',
     ]);
     // The drop box is the one place to add: Options carries no Add Photos… of its own.
     await user.click(screen.getByRole('button', { name: 'Project options' }));
