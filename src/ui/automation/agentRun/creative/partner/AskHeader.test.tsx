@@ -6,6 +6,7 @@ import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creative
 import { AskHeader, AskHeaderOptions, type AskHeaderOptionsProps, type AskHeaderProps } from './AskHeader';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_COPY } from './askCopy';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
 import { ASK_AREA_COPY } from './area/askAreaCopy';
 import { resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
@@ -102,6 +103,13 @@ describe('AskHeader task workspace', () => {
 
     screen.getByRole('button', { name: ASK_COPY.close }).click();
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('draws View Photo outside a task workspace as the shared ghost with px-2 sides', () => {
+    render(<AskHeader {...props({ onRequestPeek: vi.fn() })} />);
+    const viewPhoto = screen.getByRole('button', { name: ASK_COPY.viewPhoto });
+    expect(viewPhoto.className).toBe(BUTTON_GHOST.replace('px-3', 'px-2'));
+    expect(viewPhoto.className.split(' ')).not.toContain('px-3');
   });
 
   it('leaves the full Ask identity intact outside a task workspace, with the switcher and involvement out of the header', () => {
