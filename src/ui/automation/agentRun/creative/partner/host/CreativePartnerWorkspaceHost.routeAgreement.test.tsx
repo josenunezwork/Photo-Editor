@@ -175,13 +175,13 @@ describe('Ask route with the engine panel open', () => {
     fireEvent.click(stub('Open stub engine'));
     for (const words of ['Put it on a beach', 'Make it brighter']) {
       type(composer, words);
-      expect(send()).toBe(ASK_COPY.submitUndecided);
+      expect(send()).toBe(ASK_COPY.submit);
       expect(line()).toBeNull();
     }
     fireEvent.click(stub('Start stub run'));
     expect(send()).toBe(ASK_COPY.submitEngine);
     fireEvent.click(stub('End stub run'));
-    expect(send()).toBe(ASK_COPY.submitUndecided);
+    expect(send()).toBe(ASK_COPY.submit);
     await press();
     expect(effects.queue).not.toHaveBeenCalled();
     expect(effects.dispatch).not.toHaveBeenCalled();
@@ -203,7 +203,7 @@ describe('Ask route for a compound perspective request', () => {
   it('takes the neutral Send and no line without a pairing, where the press opens the engine setup', async () => {
     const composer = await renderAsk('found', false);
     type(composer, words);
-    expect(send()).toBe(ASK_COPY.submitUndecided);
+    expect(send()).toBe(ASK_COPY.submit);
     expect(line()).toBeNull();
     await press();
     expect(effects.dispatch).not.toHaveBeenCalled();

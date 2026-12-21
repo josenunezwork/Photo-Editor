@@ -80,8 +80,11 @@ const SET_CHANGING = {
 } satisfies Partial<Record<keyof Controller, (c: Controller) => unknown>>;
 /** The lifecycle: a new set, Stop, close and retire end whatever runs, by design; they are never refused. */
 const LIFECYCLE = ['startSetDraft', 'stop', 'close', 'retire'] as const;
-/** Reading only: the view, the 100% inspection, the preview-shown mark and the Keep fidelity choice change no photo. */
-const VIEW_ONLY = ['view', 'markEnginePreviewPresented', 'inspectTile100', 'closeInspection', 'setFidelity'] as const;
+/**
+ * Reading only: the view, the 100% inspection, the preview-shown mark, the Keep fidelity choice and the way to the
+ * project's Looks… dialog change no photo.
+ */
+const VIEW_ONLY = ['view', 'markEnginePreviewPresented', 'inspectTile100', 'closeInspection', 'setFidelity', 'openProjectLooks'] as const;
 
 async function keepInFlight() {
   const finish = { open: () => undefined as void };

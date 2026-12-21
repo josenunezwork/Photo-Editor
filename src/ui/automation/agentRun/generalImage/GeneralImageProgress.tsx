@@ -233,9 +233,10 @@ const PAUSE_CLASS = 'focus-ring -mx-1 inline-flex min-h-6 items-center rounded p
  *
  * `variant="pinned"` (the default, for the task panel) pins it to the top of the panel's scrolling body with Stop
  * beside the rail. `variant="body"` is the opened body of Ask's live line (`AskEngineLiveLine`): it flows in place and
- * never draws a Stop, because there Stop sits on the composer's send button and two Stops must not show at once.
+ * never draws a Stop (the row carries it) nor the final-minute warning. `variant="notices"` is that warning alone, which
+ * the panel keeps in Ask's thread while the closed row stands in for the rail.
  */
-export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCancelHold, variant = 'pinned', inThread = false }: Readonly<Pick<ProgressProps, 'view' | 'worker' | 'now'> & Partial<Pick<ProgressProps, 'allowanceMicros' | 'onPaceChange'>>> & { readonly onStop?: () => void; readonly onHold?: () => void; readonly onCancelHold?: () => void; readonly variant?: 'pinned' | 'body'; readonly inThread?: boolean }) {
+export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCancelHold, variant = 'pinned', inThread = false, composerHoldsWords = false }: Readonly<Pick<ProgressProps, 'view' | 'worker' | 'now'> & Partial<Pick<ProgressProps, 'allowanceMicros' | 'onPaceChange'>>> & { readonly onStop?: () => void; readonly onHold?: () => void; readonly onCancelHold?: () => void; readonly variant?: 'pinned' | 'body' | 'notices'; readonly inThread?: boolean; readonly composerHoldsWords?: boolean }) {
   const terminal = TERMINAL_PHASES.includes(view.phase);
   const recordedOutcome = !terminal && generalImageProgressFinished(view);
   const stage = generalImageLiveStage(view);
@@ -248,12 +249,16 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
   const running = stage !== 'paused';
   const timeLeftLabel = recordedOutcome ? COPY.reviewTimeLeft : COPY.timeLeft;
   const body = variant === 'body';
-  const stopShown = !body && !!onStop && running && generalImageProgressStopShown(view);
+  const notices = variant === 'notices';
+  if (notices && !deadlineWarning) return null;
+  // In Ask's thread the turn's Stop is the send button's seat; only while Ask's box holds words (and that seat is Send)
+  // does the rail draw it, small, so the column always has exactly one.
+  const stopShown = !body && !!onStop && running && generalImageProgressStopShown(view) && (!inThread || composerHoldsWords);
   return <section aria-label={COPY.progress} data-general-image-progress="true" data-general-image-progress-variant={variant}
     // In Ask's thread the panel body is the reply column (4px sides) and scrolls with earlier turns, so the pinned block
     // neither sticks, bleeds past the column, draws a rule nor paints a background there; its left edge is the reply text's.
-    className={body ? 'grid gap-1.5' : inThread ? 'grid gap-1.5 py-2' : `sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : 'bg-panel'}`}>
-    {stage ? <div className="grid gap-1">
+    className={body || notices ? 'grid gap-1.5' : inThread ? 'grid gap-1.5 py-2' : `sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : 'bg-panel'}`}>
+    {stage && !notices ? <div className="grid gap-1">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           {stage === 'saving' ? <p data-general-image-now className="flex items-center gap-1.5 text-[12px] leading-4 text-primary"><EnergyMark view={askEnergyForPanelStage(stage)} /><span>{COPY.stage.saving}</span></p>
@@ -261,7 +266,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
           {stage === 'paused' ? <p data-general-image-now className="mt-1 text-[12px] leading-4 text-primary">{COPY.stage.paused}</p> : null}
         </div>
         {stopShown ? <div data-general-image-run-controls="true" className="shrink-0">
-          <AskStopControl label={RESULT_COPY.stop} stoppingLabel={ASK_COPY.stopping} onStop={onStop} />
+          <AskStopControl label={RESULT_COPY.stop} stoppingLabel={ASK_COPY.stopping} onStop={onStop} compact={inThread} />
         </div> : null}
       </div>
       {/* Pause sits under the rail, on the step words' own left edge, so only Stop narrows the running sentence. */}
@@ -271,9 +276,9 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
           onClick={view.holdRequested ? onCancelHold : onHold}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
       </p> : null}
     </div> : null}
-    {view.phase === 'held' ? <p className="text-[11px] leading-4 text-secondary">{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
+    {view.phase === 'held' && !notices ? <p className="text-[11px] leading-4 text-secondary">{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
     {/* Only this line takes the warning tint; the rail above it keeps the panel's own surface. */}
-    {deadlineWarning ? <p data-general-image-deadline-warning="true" className="flex flex-wrap items-center gap-1.5 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] leading-4 text-primary">
+    {deadlineWarning && !body ? <p data-general-image-deadline-warning="true" className="flex flex-wrap items-center gap-1.5 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] leading-4 text-primary">
       <EngineStateMark kind="timed-out" size={14} className="text-warn" />
       {SHARED_COPY.finalMinuteWarning}
       <output aria-label={timeLeftLabel} aria-live="off" className="tabular-nums">{generalImageTimeLeftCopy(view.deadlineAt, current)}</output>

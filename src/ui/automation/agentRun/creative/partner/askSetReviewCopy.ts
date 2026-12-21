@@ -69,6 +69,12 @@ export const ASK_SET_REVIEW_COPY = {
   projectTarget: (name: string | null) => name ?? ASK_SET_COPY.project,
   selectionTarget: (name: string | null) => name ? `Selected photos in ${name}` : ASK_SET_COPY.selection,
   unchangedBadge: 'Unchanged',
+  /** The review grid's run headings, in drawing order. */
+  runHeading: {
+    need: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
+    ready: (count: number) => `${count} ready`,
+    done: (count: number) => `${count} done`,
+  },
   keepAll: (count: number) => count > 0 ? `Keep ${count}` : 'Keep',
   /** Replaces the spent Keep once everything is kept and nothing waits; it closes the review like the X. */
   done: 'Done',
@@ -87,6 +93,7 @@ export const ASK_SET_REVIEW_COPY = {
   inspectRegions: 'Jump to region',
   inspectViewport: '100% photo view. Drag to pan; Left and Right browse photos.',
   inspectClose: 'Close',
+  inspectHeading: (ordinal: number, total: number, name: string) => `#${ordinal} of ${total} · ${name}`,
   inspectLoading: 'Rendering full-resolution 100% view…',
   inspectDimensions: (width: number, height: number) => `${dimensionText(width, height)} at 100%`,
   beforeAfterLabel: arrowText('Before', 'After'),

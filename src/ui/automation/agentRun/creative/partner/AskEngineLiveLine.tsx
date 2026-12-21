@@ -7,6 +7,7 @@ import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 
 import { askEnergyForPanelStage } from './askEnergy';
+import { AskStopControl } from './AskStopControl';
 import { ASK_LIVE_LINE_COPY as COPY, ASK_LIVE_PHASES, askLiveLine, type AskLivePhase } from './askLiveLineCopy';
 
 /**
@@ -64,17 +65,20 @@ export interface AskEngineLiveLineProps {
   readonly defaultOpen?: boolean;
   /** The opened body: the step rail, the parts list and Pause. Not mounted until the row is opened. */
   readonly children?: ReactNode;
+  /** A Stop at the row's right end, for a seat whose rail Stop this row replaces; none when absent. */
+  readonly stop?: ReactNode;
 }
 
 /**
  * The one row an engine turn shows while it works: Ask's mark, what it is doing, and a clock that knows the usual
  * time. Four dots under it stand for Reading, Planning, Drafting and Checking, and open the full rail in place.
  *
- * There is no Stop here: for the whole turn Stop is the composer's send button (`AskSendButton`'s `onStop`).
+ * Stop is the composer's send button (`AskSendButton`'s `onStop`); `stop` adds one only where the row stands in for
+ * a rail that drew its own (the engine panel in Ask's thread), so standing in never removes a Stop.
  * The clock is hidden from screen readers so they are not told each second; the words are not a live region, so
  * the panel's own status line stays the one voice that announces.
  */
-export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now = wallClock, paused = false, standIn = false, defaultOpen = false, children }: AskEngineLiveLineProps) {
+export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now = wallClock, paused = false, standIn = false, defaultOpen = false, children, stop = null }: AskEngineLiveLineProps) {
   const bodyId = useId();
   const [open, setOpen] = useState(defaultOpen);
   const current = useLiveClock(now, startedAt !== null && !paused);
@@ -105,6 +109,8 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
       <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span>
       <span data-ask-live-sentence="true" className="min-w-0 truncate">{line.words}</span>
       {startedAt === null ? null : <span data-ask-live-time="true" aria-hidden="true" className="numeric shrink-0 whitespace-nowrap tabular-nums text-secondary">·&nbsp;{line.time}</span>}
+      {/* The words' click opens the row; a press on Stop must only stop. */}
+      {stop ? <span data-ask-live-stop="true" className="ml-auto shrink-0" onClick={event => event.stopPropagation()}>{stop}</span> : null}
     </p>
     {/* pl-5 puts the first dot under the first letter: the 14px mark plus the row's 6px gap. */}
     <div className="flex min-w-0 items-center pl-5">
@@ -128,6 +134,8 @@ export interface AskEngineTaskLiveLineProps {
   readonly now?: () => number;
   readonly onHold?: () => void;
   readonly onCancelHold?: () => void;
+  /** The run's Stop, drawn at the row's end while the run is not paused; pass it only where the rail's Stop would show. */
+  readonly onStop?: () => void;
   /** The parts list, shown under the rail in the opened body. */
   readonly parts?: ReactNode;
   readonly defaultOpen?: boolean;
@@ -135,16 +143,17 @@ export interface AskEngineTaskLiveLineProps {
 
 /**
  * The live line for a running engine task, read from the same view the rail reads: its step, when it started and
- * how long this kind of request usually takes. The opened body is today's rail (without its Stop) with Pause under
- * it, then the parts list. Draws nothing once the task is no longer working.
+ * how long this kind of request usually takes. The opened body is today's rail (without its Stop: `onStop` puts it
+ * on the row) with Pause under it, then the parts list. Draws nothing once the task is no longer working.
  */
-export function AskEngineTaskLiveLine({ view, worker, imageServiceAllowed = false, doing = null, standIn = false, now = wallClock, onHold, onCancelHold, parts = null, defaultOpen = false }: AskEngineTaskLiveLineProps) {
+export function AskEngineTaskLiveLine({ view, worker, imageServiceAllowed = false, doing = null, standIn = false, now = wallClock, onHold, onCancelHold, onStop, parts = null, defaultOpen = false }: AskEngineTaskLiveLineProps) {
   const stage = generalImageLiveStage(view);
   if (stage === null) return null;
   const step = generalImageRailStep(view);
   const phase: AskLivePhase | 'done' = stage === 'saving' ? 'done' : step ?? 'reading';
   return <AskEngineLiveLine phase={phase} doing={doing} startedAt={view.startedAt} usualMs={generalImageUsualMs(worker, engineEstimateRoute(view.goal, imageServiceAllowed))}
-    now={now} paused={stage === 'paused'} standIn={standIn} defaultOpen={defaultOpen}>
+    now={now} paused={stage === 'paused'} standIn={standIn} defaultOpen={defaultOpen}
+    stop={onStop && stage !== 'paused' ? <AskStopControl compact label={COPY.stop} stoppingLabel={COPY.stopping} onStop={onStop} /> : null}>
     <Suspense fallback={null}>
       <GeneralImageProgress variant="body" view={view} worker={worker} now={now} onHold={onHold} onCancelHold={onCancelHold} />
     </Suspense>

@@ -18,3 +18,16 @@ export function askRouteLine(input: AskRouteLineInput): string | null {
   const cap = input.imageCapMicros;
   return ASK_ROUTE_LINE_COPY.engine(input.minutes) + (cap !== null && Number.isFinite(cap) && cap > 0 ? ASK_ROUTE_LINE_COPY.upTo(cap) : '');
 }
+
+/**
+ * The line under a turn already sent, read from what that turn actually used: 'device' only for a request Ask itself
+ * ran here with no provider route; 'engine' with the engine run's own image allowance (0 is off). An unknown allowance or
+ * any other turn says nothing, so the line never claims a route or a spend the turn did not have.
+ */
+export function askTurnRouteLine(turn: Readonly<{ route: 'device' } | { route: 'engine'; imageAllowanceMicros: number | null }> | null): string | null {
+  if (turn === null) return null;
+  if (turn.route === 'device') return ASK_ROUTE_LINE_COPY.turnOnDevice;
+  const cap = turn.imageAllowanceMicros;
+  if (cap === null || !Number.isFinite(cap)) return null;
+  return ASK_ROUTE_LINE_COPY.turnEngine(cap > 0 ? cap : null);
+}

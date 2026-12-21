@@ -56,7 +56,7 @@ import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/ag
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { engineEstimate, lastWorkerEngineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
-import { askRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
+import { askRouteLine, askTurnRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 import { askSubmitLabel } from '@/ui/automation/agentRun/creative/partner/askSubmitLabel';
 import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
@@ -207,6 +207,8 @@ type AskDiscardedDeviceDraft = AskDiscardedDraft<null, undefined, undefined, Ask
 type GeneralImageKeptUndoSettledFor = import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>;
 /** Inputs that are not a new turn from the person: a source reconcile, Stop, or a preview dismissed. */
 const NOT_A_NEW_TURN: ReadonlySet<CreativeAssignmentInputV1['type']> = new Set(['reconcile-source', 'stop', 'dismiss-preview']);
+/** Ask's own session is running the latest request (AskExperience's working-line phases). */
+const ASK_TURN_RUNNING: ReadonlySet<CreativeAssignmentViewV1['execution']> = new Set(['interpreting', 'proposing', 'rendering', 'evaluating', 'pause-requested', 'stopping']);
 type EngineHandOffSource = 'automatic' | 'person';
 const absentEngineConnection = { phase: 'absent' as const, worker: null, working: false };
 const getAbsentEngineConnection = (): ReturnType<typeof generalImageConnection.get> => absentEngineConnection;
@@ -611,7 +613,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [localUpscaleOpen, setLocalUpscaleOpen] = useState(false);
   // The engine's turn sits in Ask's thread; while its run is live it lends the box its queue and the send seat its Stop.
   const [engineLiveTurn, setEngineLiveTurn] = useState<GeneralImageLiveTurn | null>(null);
-  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn }), []);
+  // Same test as AskExperience's `composerStop` (`draft.text.trim()`), so the live row's (or rail's) Stop shows exactly while the send seat's does not.
+  const composerHoldsWords = draft.text.trim().length > 0;
+  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, composerHoldsWords }), [composerHoldsWords]);
   const askAreaEngineOverlayActive = useAskAreaEngineOverlayActive();
   useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);
@@ -2717,7 +2721,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       && (connection.phase === 'connected' || connection.phase === 'checking');
   // A press bound for the engine (the panel open, or one of Send's engine steps) never reaches this device: without an
   // engine route to promise (not paired yet, the check settled on no engine, no live run) the line names none and the
-  // button takes the neutral name. Every other press reaches Ask here, so the button says Show Me even without a line.
+  // button takes the neutral name. Every other press reaches Ask here, so the button says Send even without a line.
   const sendRoute = routeLineEngine ? 'engine' : generalImageOpen || engineSendPending ? null
     : generalImageTasksAvailable ? (engineWordsPending ? null : 'device') : servedOnDeviceNoEngine ? 'device' : null;
   const submitRoute = generalImageOpen || engineSendPending ? sendRoute : sendRoute ?? 'device';
@@ -2727,6 +2731,22 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     minutes: estimate.minutes,
     imageCapMicros: engineSetup?.allowImageServices ? engineSetup.maxImageCostMicros : null,
   });
+  // Where the latest request actually ran, held in memory only (never stored with the thread). It becomes 'device' only
+  // once Ask's own session runs that request with its local route, and 'other' for good once that request reaches a
+  // provider route or the engine's panel opens on it (a hand-off, a Send card, a stand-in): the line under the turn then
+  // says nothing rather than claim nothing was sent. Keyed by thread and words too, so another photo's thread that reuses
+  // a message id never inherits it.
+  const turnRouteKey = latestUserMessage ? `${projectWorkspace?.thread ? 'project' : 'photo'}\u0000${currentDocumentId ?? ''}\u0000${latestUserMessage.id}\u0000${latestUserMessage.text}` : null;
+  const askRunsLatest = view !== null && ASK_TURN_RUNNING.has(view.execution);
+  const [turnRouteSeen, setTurnRouteSeen] = useState<Readonly<{ key: string; route: 'device' | 'other' }> | null>(null);
+  useEffect(() => {
+    if (turnRouteKey === null) return;
+    const route = generalImageOpen ? 'other' : askRunsLatest ? session?.provider.getView().route === 'local' ? 'device' : 'other' : null;
+    if (route === null) return;
+    setTurnRouteSeen(seen => seen?.key === turnRouteKey && (seen.route === 'other' || seen.route === route) ? seen : { key: turnRouteKey, route });
+  }, [askRunsLatest, generalImageOpen, session, turnRouteKey]);
+  const deviceTurnLine = turnRouteSeen && turnRouteSeen.key === turnRouteKey && turnRouteSeen.route === 'device' && latestUserMessage
+    ? { requestId: latestUserMessage.id, line: askTurnRouteLine({ route: 'device' })! } : null;
   // The image-service starting points open a fresh request, so the route is judged for a fresh Send; a running
   // request answers for itself on its follow-up snapshot. Unknown is a blocker.
   const imageRouteBlocker = readGeneralImageRouteOfferBlocker({
@@ -2980,7 +3000,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onEngineFollowUp={engineFollowUp}
-        engineTurn={generalImageOpen && engineLiveTurn ? { live: null, onStop: engineLiveTurn.stop } : null}
+        engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}
+        turnRoute={generalImageOpen ? null : deviceTurnLine}
         hideEditorPanels={hubOpen}
         onShowEditorPanels={() => {
           if (!useAgentWorkspaceStore.getState().sharedRowAvailable) draftReplacement.retireReview();

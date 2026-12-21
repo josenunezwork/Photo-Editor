@@ -296,6 +296,8 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
    * takes the reply's seat, and `onStop` turns the composer's send button into Stop for the whole turn.
    */
   engineTurn?: Readonly<{ live: ReactNode; onStop: (() => void) | null }> | null;
+  /** Where an on-device turn ran, for its row in the thread (`AskConversation`'s `turnRoute`); the host keeps it in memory only. */
+  turnRoute?: Readonly<{ requestId: string; line: string }> | null;
   /** The draft the person just discarded, held in memory until the next request, a photo change or End Ask. */
   discardedDraft?: Readonly<{ onBringBack: () => void }> | null;
   /** Where Send would take the box's words (the host's route line), so an attached image says whether it leaves. */

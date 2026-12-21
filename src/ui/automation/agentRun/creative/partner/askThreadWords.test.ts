@@ -65,10 +65,11 @@ describe('Ask refine row words', () => {
   });
 });
 
-// A purely on-device press keeps the on-device name Show Me: "Send" can read as uploading.
+// One name for every on-device send (a new edit, a steer, a reply); only the engine press says the photo leaves.
 describe('Ask send button name', () => {
-  it('names the on-device action Show Me and points a cancelled request back at it', () => {
-    expect(ASK_COPY.submit).toBe('Show Me');
+  it('names the on-device action Send and points a cancelled request back at it', () => {
+    expect(ASK_COPY.submit).toBe('Send');
+    expect(ASK_COPY.submitEngine).toBe('Send to Image Engine');
     expect(CREATIVE_PARTNER_HOST_COPY.pendingRequestCancelled).toContain(`Choose ${ASK_COPY.submit} when`);
   });
 });

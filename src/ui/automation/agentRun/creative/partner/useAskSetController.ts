@@ -12,6 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary } from './askSetProgress';
+import { openAskSetProjectLooks } from './askSetOpenProjectLooks';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import {
@@ -951,6 +952,8 @@ export function useAskSetController(options: {
     fixTileAtPoint,
     closeInspection,
     changeScope,
+    // The project's Looks… dialog; the runtime only passes it to the review.
+    openProjectLooks: openAskSetProjectLooks,
     repeatKeptFix,
     setFidelity,
     stop,

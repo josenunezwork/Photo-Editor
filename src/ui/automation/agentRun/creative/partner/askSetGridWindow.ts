@@ -16,8 +16,12 @@ export const ASK_SET_GRID_GAP = 12;
 export const ASK_SET_GRID_MIN_TILE_WIDTH = 240;
 /** Default estimated tile height before a card measures via ResizeObserver: a 240 px tile's one 4:3 After picture is about 160 px. */
 export const ASK_SET_GRID_ESTIMATED_HEIGHT = 340;
+/** A compact hub row (`AskSetReviewSurface` inline, plain draft or kept photo): `h-14`, one 56 x 42 px After thumbnail. */
+export const ASK_SET_GRID_COMPACT_ROW_HEIGHT = 56;
 /** Extra estimated height for tiles showing an engine question form or whole-photo prompt before measurement. */
 export const ASK_SET_GRID_QUESTION_EXTRA_HEIGHT = 84;
+/** A run heading's own full-width grid row: `h-6` (24 px), plus the grid gap like any row. */
+export const ASK_SET_GRID_HEADING_HEIGHT = 24;
 
 export interface AskSetGridViewport {
   readonly width: number;
@@ -32,6 +36,15 @@ export interface AskSetGridLayout {
   readonly gap: number;
   /** `offsets[r]` is row `r`'s top from grid top; `offsets[rows]` is full height plus one gap. */
   readonly offsets: Float64Array;
+  /**
+   * `rowStart[r]` is the index of the first tile at or after row `r`; `rowStart[rows]` is the tile count. A run starts
+   * a fresh row, so a run's last row can be short and `index / columns` is not a tile's row: read `tileRow`.
+   */
+  readonly rowStart: Int32Array;
+  /** 1 where row `r` is a run heading (no tiles), 0 for a row of tiles. */
+  readonly headingRow: Uint8Array;
+  /** `tileRow[i]` is the row holding tile `i`. */
+  readonly tileRow: Int32Array;
 }
 
 export interface AskSetGridRange {
@@ -63,27 +76,31 @@ export function askSetGridColumns(containerWidth: number, inline: boolean): numb
 }
 
 /**
- * One row's height: its tallest measured tile, or `defaultRowHeight` when none is measured; a row holding an
+ * One row's height: its tallest measured tile, or `defaultRowHeight` when none is measured (or
+ * `ASK_SET_GRID_COMPACT_ROW_HEIGHT` when every tile in it is a compact row); a row holding an
  * unmeasured tile with an engine question keeps room for the question. The layout and the scroll correction for a
  * tile measured above the viewport both read this, so the two cannot disagree about how far a row moved.
  */
 export function askSetGridRowHeight(
   tileIds: readonly string[],
-  row: number,
-  columns: number,
+  start: number,
+  end: number,
   defaultRowHeight = ASK_SET_GRID_ESTIMATED_HEIGHT,
   measuredHeights?: ReadonlyMap<string, number>,
   tallTileIds?: ReadonlySet<string>,
+  compactTileIds?: ReadonlySet<string>,
 ): number {
   let height = 0;
   let hasTallUnmeasured = false;
-  const end = Math.min(tileIds.length, (row + 1) * columns);
-  for (let i = row * columns; i < end; i += 1) {
+  let allCompact = true;
+  for (let i = start; i < Math.min(tileIds.length, end); i += 1) {
     const id = tileIds[i]!;
+    if (!compactTileIds?.has(id)) allCompact = false;
     const measured = measuredHeights?.get(id);
     if (measured !== undefined && Number.isFinite(measured) && measured > height) height = measured;
     else if (measured === undefined && tallTileIds?.has(id)) hasTallUnmeasured = true;
   }
+  if (height <= 0 && allCompact && !hasTallUnmeasured && Math.min(tileIds.length, end) > start) return ASK_SET_GRID_COMPACT_ROW_HEIGHT;
   return height > 0
     ? Math.max(height, hasTallUnmeasured ? defaultRowHeight + ASK_SET_GRID_QUESTION_EXTRA_HEIGHT : height)
     : defaultRowHeight + (hasTallUnmeasured ? ASK_SET_GRID_QUESTION_EXTRA_HEIGHT : 0);
@@ -92,6 +109,8 @@ export function askSetGridRowHeight(
 /**
  * Builds cumulative row offsets from measured per-tile heights, falling back to `defaultRowHeight`
  * (plus `ASK_SET_GRID_QUESTION_EXTRA_HEIGHT` when a tile in that row has an active engine question).
+ * `runLengths` splits the tiles into runs that each draw a heading row and start on a fresh row, as the grid's
+ * full-width headings force; without it the tiles are one run with no heading.
  */
 export function buildAskSetGridLayout(
   tileIds: readonly string[],
@@ -100,15 +119,38 @@ export function buildAskSetGridLayout(
   gap = ASK_SET_GRID_GAP,
   measuredHeights?: ReadonlyMap<string, number>,
   tallTileIds?: ReadonlySet<string>,
+  runLengths?: readonly number[],
+  compactTileIds?: ReadonlySet<string>,
 ): AskSetGridLayout {
   const safeColumns = Math.max(1, columns);
-  const rows = Math.ceil(tileIds.length / safeColumns);
+  const runs = (runLengths ?? [tileIds.length]).filter(length => length > 0);
+  const headed = runLengths !== undefined;
+  const rows = runs.reduce((sum, length) => sum + Math.ceil(length / safeColumns) + (headed ? 1 : 0), 0);
   const offsets = new Float64Array(rows + 1);
-  for (let row = 0; row < rows; row += 1) {
-    const rowHeight = askSetGridRowHeight(tileIds, row, safeColumns, defaultRowHeight, measuredHeights, tallTileIds);
-    offsets[row + 1] = offsets[row]! + rowHeight + gap;
+  const rowStart = new Int32Array(rows + 1);
+  const headingRow = new Uint8Array(rows);
+  const tileRow = new Int32Array(tileIds.length);
+  let row = 0;
+  let index = 0;
+  for (const length of runs) {
+    if (headed) {
+      rowStart[row] = index;
+      headingRow[row] = 1;
+      offsets[row + 1] = offsets[row]! + ASK_SET_GRID_HEADING_HEIGHT + gap;
+      row += 1;
+    }
+    const runEnd = Math.min(tileIds.length, index + length);
+    while (index < runEnd) {
+      const end = Math.min(runEnd, index + safeColumns);
+      rowStart[row] = index;
+      tileRow.fill(row, index, end);
+      offsets[row + 1] = offsets[row]! + askSetGridRowHeight(tileIds, index, end, defaultRowHeight, measuredHeights, tallTileIds, compactTileIds) + gap;
+      row += 1;
+      index = end;
+    }
   }
-  return { columns: safeColumns, rows, gap, offsets };
+  rowStart[rows] = tileIds.length;
+  return { columns: safeColumns, rows, gap, offsets, rowStart, headingRow, tileRow };
 }
 
 /** First row whose offset is strictly greater than `y`. */
@@ -138,8 +180,8 @@ export function computeAskSetGridRange(
   const lastVisibleRow = Math.max(firstVisibleRow + 1, Math.min(layout.rows, rowAfter(layout.offsets, layout.rows, viewportTop + viewportHeight - 1)));
   const startRow = Math.max(0, firstVisibleRow - overscan);
   const endRow = Math.min(layout.rows, lastVisibleRow + overscan);
-  const startIndex = startRow * layout.columns;
-  const endIndex = Math.min(tileCount, endRow * layout.columns);
+  const startIndex = layout.rowStart[startRow]!;
+  const endIndex = Math.min(tileCount, layout.rowStart[endRow]!);
   const paddingTop = layout.offsets[startRow]!;
   const paddingBottom = Math.max(0, layout.offsets[layout.rows]! - layout.offsets[endRow]!);
   return { startRow, endRow, firstVisibleRow, startIndex, endIndex, paddingTop, paddingBottom };
@@ -158,14 +200,16 @@ export function askSetRowScrollTarget(
   block: 'nearest' | 'start' | 'center' = 'nearest',
 ): number | null {
   if (layout.rows === 0 || index < 0) return null;
-  const row = Math.min(layout.rows - 1, Math.floor(index / layout.columns));
+  const row = layout.tileRow[Math.min(layout.tileRow.length - 1, index)] ?? 0;
   const rowTop = gridOffsetTop + layout.offsets[row]!;
   const rowBottom = gridOffsetTop + layout.offsets[row + 1]! - layout.gap;
   const visibleTop = currentScrollTop;
   const visibleBottom = currentScrollTop + viewportHeight;
   if (block === 'nearest' && rowTop >= visibleTop && rowBottom <= visibleBottom) return null;
   if (block === 'center') return Math.max(0, Math.round((rowTop + rowBottom - viewportHeight) / 2));
-  if (block === 'start' || rowTop < visibleTop) return Math.max(0, Math.round(rowTop));
+  // A run's first row scrolled to from below arrives with its heading; a row already in view never moves for it.
+  const headingTop = row > 0 && layout.headingRow[row - 1] === 1 ? gridOffsetTop + layout.offsets[row - 1]! : rowTop;
+  if (block === 'start' || rowTop < visibleTop) return Math.max(0, Math.round(headingTop));
   return Math.max(0, Math.round(rowBottom - viewportHeight));
 }
 

@@ -613,6 +613,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
   // Export Kept / Export Reviewed close Review first. This remembers where the person was so a cancelled export can offer the way back.
   const lastReviewCardBefore = useRef<string | null>(null);
+  // A queued Looks… request (from Ask's saved-look line) runs the header's own handler, defined further down.
+  const openLooksDialogRef = useRef<() => void>(() => undefined);
   const exportReturnRef = useRef<ReviewExportReturn | null>(null);
   const [reviewReturn, setReviewReturn] = useState<ReviewExportReturn | null>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
@@ -659,7 +661,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       } else if (request.targetPhotoIds?.length) {
         setMethodReviewVisit(visit => visit + 1);
         setMethodsOpen({ reviewJobId: null, targetPhotoIds: request.targetPhotoIds });
-      } else openMethods();
+      } else if (request.looks) openLooksDialogRef.current();
+      else openMethods();
     };
     openRequestedMethods();
     return subscribeProjectMethodsRequest(openRequestedMethods);
@@ -3077,6 +3080,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       } else setMethodsOpen({ reviewJobId: null });
     }
   };
+  openLooksDialogRef.current = openLooksDialog;
   const refusedAddFolder: ProjectOptionsAction = {
     key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: PROJECT_DETAIL_COPY.addFolderName,
     detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,

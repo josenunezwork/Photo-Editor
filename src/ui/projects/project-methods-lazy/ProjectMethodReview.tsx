@@ -2680,7 +2680,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       tabIndex={-1}
     >
       <p className="text-[12px] text-secondary" role="status">
-        {blockedByStaleRun ? COPY.staleRun : staleBecauseStepsChanged ? COPY.staleLookSteps : COPY.staleLook}
+        {blockedByStaleRun ? COPY.editorUpdatedRun : staleBecauseStepsChanged ? COPY.staleLookSteps : COPY.editorUpdatedLook}
       </p>
       {!allowRerun ? null : staleBecauseStepsChanged && onApplyUpdatedLook ? (
         <button className={PRIMARY} data-project-method-apply-updated-look="true" disabled={busy} onClick={onApplyUpdatedLook} type="button">

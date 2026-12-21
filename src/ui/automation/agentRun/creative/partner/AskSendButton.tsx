@@ -6,7 +6,7 @@ import { ASK_CORNER_SPARK } from '@/ui/primitives/askSpark';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_SEND_COPY } from './askSendCopy';
 import { useAskStopOnce } from './AskStopControl';
-import { askSendKind, type AskSendKind } from './askSendKind';
+import { askSendKind, type AskSendKind, type AskWordsSendKind } from './askSendKind';
 
 const ASK_LAUNCH_MS = 200;
 
@@ -110,8 +110,10 @@ function HeldRing({ held, still, pill = false }: { readonly held: AskSendHeld; r
 }
 
 export interface AskSendButtonProps {
-  /** The button's name; it also picks the glyph (see `askSendKind`). */
+  /** The button's name. An image engine name makes the engine pill (see `askSendKind`). */
   readonly label: string;
+  /** What words for this device do (a new edit, a steer, a reply): the glyph, since all three are named "Send". */
+  readonly wordsKind?: AskWordsSendKind;
   readonly sendable: boolean;
   /** An input-method composition is open; nothing may be sent or animated as sendable. */
   readonly composing: boolean;
@@ -143,7 +145,7 @@ export interface AskSendButtonProps {
  * send this is (the glyph), that a pressed send is waiting (the ring), and that a press was refused (the nudge).
  * While an engine turn runs (`onStop`) the same button is Stop: the disc stays, quiet, and the glyph becomes a square.
  */
-export function AskSendButton({ label, sendable, composing, primary, empty, held, nudge, glyphRef, tooltip, reason, describedBy, onStop = null, stopsEngine = false }: AskSendButtonProps) {
+export function AskSendButton({ label, wordsKind = 'show', sendable, composing, primary, empty, held, nudge, glyphRef, tooltip, reason, describedBy, onStop = null, stopsEngine = false }: AskSendButtonProps) {
   const stopping = onStop !== null;
   const stop = useAskStopOnce(onStop, stopping);
   const heldId = useId();
@@ -189,7 +191,7 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
   }, [nudgeKey, reduced]);
 
   // Glyph swap: the old kind fades and drops while the new one rises. Under reduced motion the glyph simply changes.
-  const kind = askSendKind(label);
+  const kind = askSendKind(label, wordsKind);
   const face: AskSendFace = stopping ? 'stop' : kind;
   const shownKind = useRef(face);
   const [leaving, setLeaving] = useState<AskSendFace | null>(null);

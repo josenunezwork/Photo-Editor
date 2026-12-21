@@ -1,5 +1,6 @@
 import type { Size } from '@/lib/marketplace/types';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { PROJECT_LOOKS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 
 export const ASK_SET_PROJECT_LOOK_COPY = {
   action: 'Save as Look…',
@@ -23,5 +24,6 @@ export const ASK_SET_PROJECT_LOOK_COPY = {
   nameRequired: 'Name the look first.',
   failed: 'The look could not be saved. Try again.',
   quota: 'This project has reached its saved look limit.',
-  saved: (name: string) => `“${name}” is in this project’s Saved Looks.`,
+  saved: (name: string) => `Saved “${name}” as a look for this project. These photos change only when you Keep.`,
+  openLooks: PROJECT_LOOKS_LAUNCH,
 };

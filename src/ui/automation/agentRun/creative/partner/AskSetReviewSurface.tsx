@@ -5,6 +5,7 @@ import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { SnapshotFidelity } from '@/lib/library/types';
+import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { ASK_ARIA_KEYS, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
@@ -19,7 +20,7 @@ import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
-import { askSetProgress, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
+import { askSetProgress, askSetTileRuns, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice, type AskSetTileRun } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
@@ -95,6 +96,8 @@ export interface AskSetReviewSurfaceProps {
   readonly notSentTileIds?: ReadonlySet<string>;
   /** True while the governing group run is locked, even when no queued tiles are waiting their turn. */
   readonly groupLocked?: boolean;
+  /** Opens the project's Looks dialog; the line shown after Save as Look offers it as "Looks…". */
+  readonly onOpenProjectLooks?: (projectId: string) => void;
 }
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -207,12 +210,39 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
   return null;
 }
 
+/** A failed Keep or Undo leaves one of these notes; the row has no note line, so such a photo keeps the full tile. */
+const COMPACT_ROW_FAILURE_NOTES: ReadonlySet<string> = new Set([
+  COPY.noteSaveFailed, COPY.noteUndoFailed, COPY.noteCapacityFull, COPY.notePointNotFixed, COPY.engineBatchUnavailable,
+  ASK_SET_COPY.changed, ...Object.values(PROJECT_PHOTO_TAB_COPY),
+]);
+/** Every refused Undo ("Not undone: …", including the project revert's link-changed note) starts with this. */
+const UNDO_REFUSED_PREFIX = 'Not undone:';
+
+/**
+ * True for a photo the hub's one-column review draws as a 56 px row: a plain ready draft or a kept photo. Every row
+ * that needs the person (a badge, a question, an error, the engine), an image engine result (kept only by its own
+ * Keep) and a smaller-version draft (never in the header's bulk Keep) keeps the full tile and its own controls.
+ */
+function isCompactSetRow(tile: AskSetTileView): boolean {
+  if (tile.engineDraft || tile.skipped || tile.isReferenceSource || tile.noChange || tile.smallerVersionAvailable) return false;
+  if (COMPACT_ROW_FAILURE_NOTES.has(tile.note) || tile.note.startsWith(UNDO_REFUSED_PREFIX)) return false;
+  if (tile.engineQuestion || tile.engineWholePhotoQuestion || !tile.afterUrl) return false;
+  if (tile.status === 'kept') return true;
+  return tile.status === 'ready' && !needsSetProductChoice(tile) && subjectReviewLabel(tile) === null;
+}
+
 /** The 100% view's 28 px icon controls; a refused browse step goes flat and muted via `.btn` while keeping focus. */
 const INSPECT_ICON_CLASS = `${ASK_HEADER_ICON_CLASS}`;
 /** Segments of the Top/Center/Bottom jump strip: 24 px buttons in a 2 px track match the header's 28 px height. */
 const INSPECT_SEGMENT_CLASS = 'control-segment focus-ring inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 /** Matches the draft bar's Before toggle: ghost at rest, tinted while pressed. */
 const INSPECT_BEFORE_CLASS = `${BUTTON_GHOST_WRAPPING} aria-pressed:bg-accent-surface aria-pressed:text-primary aria-pressed:hover:bg-accent-surface`;
+
+/** The photo after `index` (wrapping, never `index` itself) that the 100% view can open and still offers Keep. */
+function nextToKeep(tiles: readonly AskSetTileView[], index: number): AskSetTileView | undefined {
+  const ordered = [...tiles.slice(index + 1), ...tiles.slice(0, Math.max(0, index))];
+  return ordered.find(tile => Boolean(tile.beforeUrl) && isReadySetDraft(tile));
+}
 
 function InspectionOverlay({
   inspection,
@@ -287,15 +317,28 @@ function InspectionOverlay({
   }, []);
   useEffect(() => { reclaimDroppedFocus(); }, [reclaimDroppedFocus, inspection.tileId, inspection.loading, tile?.busyAction, tile?.status]);
   // Keep runs on the tile: its outcome note is also said here, or a failed Keep from this view only greys the button.
-  const keepWatchRef = useRef({ tileId: inspection.tileId, keeping: false });
+  const keepWatchRef = useRef({ tileId: inspection.tileId, keeping: false, fromView: false });
+  // The photo whose Keep this view's button or K started; Keep All or a grid Keep of the same photo never moves the view.
+  const keepPressedRef = useRef<string | null>(null);
+  const keepFromView = useCallback((tileId: string) => { keepPressedRef.current = tileId; onKeepTile(tileId); }, [onKeepTile]);
   const [keepFailedTileId, setKeepFailedTileId] = useState<string | null>(null);
   useEffect(() => {
     const watched = keepWatchRef.current;
     const keeping = tile?.busyAction === 'keeping';
-    keepWatchRef.current = { tileId: inspection.tileId, keeping };
+    const started = keeping && !(watched.tileId === inspection.tileId && watched.keeping);
+    const fromView = started ? !disabled && keepPressedRef.current === inspection.tileId
+      : keeping && watched.tileId === inspection.tileId && watched.fromView;
+    if (started || watched.tileId !== inspection.tileId) keepPressedRef.current = null;
+    keepWatchRef.current = { tileId: inspection.tileId, keeping, fromView };
     if (keeping || tile?.status === 'kept') setKeepFailedTileId(null);
     else if (watched.tileId === inspection.tileId && watched.keeping && tile?.note) setKeepFailedTileId(inspection.tileId);
-  }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note]);
+    // Only a Keep seen running on this photo moves on: a photo opened already kept stays put, and a failed Keep
+    // stays on the photo with its note. The step opens the next photo still to keep (wrapping) or closes the view.
+    if (watched.tileId === inspection.tileId && watched.keeping && watched.fromView && !keeping && tile?.status === 'kept') {
+      const target = nextToKeep(tiles, index);
+      if (target) onInspect(target.id); else onClose();
+    }
+  }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note, tiles, index, onInspect, onClose, disabled]);
   // The review row below already says the tile's note for an edge or subject check; never say it twice.
   const reviewRowSaysNote = Boolean(reviewLabel && !tile?.skipped && (!needsCheck || tile?.busyAction === 'fixing'));
   const keepNote = keepFailedTileId === inspection.tileId && tile?.status !== 'kept' && !reviewRowSaysNote ? tile?.note ?? null : null;
@@ -340,6 +383,11 @@ function InspectionOverlay({
   );
 
   const keepRefused = disabled || !tile || !canKeepSetTile(tile) || showingBefore;
+  const heading = (
+    <h3 id={headingId} data-ask-set-inspection-heading="true" className="min-w-0 truncate text-[13px] font-semibold text-primary">
+      {COPY.inspectHeading(inspection.ordinal, tiles.length, inspection.name)}
+    </h3>
+  );
 
   return (
     <section
@@ -368,7 +416,7 @@ function InspectionOverlay({
           if (!showKeep || !tile) return;
           event.preventDefault();
           event.stopPropagation();
-          if (!event.repeat && !keepRefused) onKeepTile(tile.id);
+          if (!event.repeat && !keepRefused) keepFromView(tile.id);
         } else if (action === 'before') {
           if (!inspection.afterUrl) return;
           event.preventDefault();
@@ -379,9 +427,8 @@ function InspectionOverlay({
       className="absolute inset-0 z-40 flex flex-col bg-app"
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2.5">
-        <h3 id={headingId} className="text-[13px] font-semibold text-primary">
-          #{inspection.ordinal} · {inspection.name}
-        </h3>
+        {/* The photo's size lives in the heading's tip, not a chip, so the header keeps room for its controls. */}
+        {inspection.width > 0 ? <AskTip content={COPY.inspectDimensions(imageWidth, imageHeight)}>{heading}</AskTip> : heading}
         <div
           role="group"
           aria-label={COPY.inspectRegions}
@@ -394,11 +441,6 @@ function InspectionOverlay({
           <AskTip content={COPY.inspectBottom}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectBottom}
             onClick={() => jumpToRegion('bottom')}><ArrowDownToLine size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
         </div>
-        {inspection.width > 0 ? (
-          <span className="rounded bg-control-fill px-2 py-0.5 text-[11px] leading-4 text-secondary">
-            {COPY.inspectDimensions(imageWidth, imageHeight)}
-          </span>
-        ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {/* aria-disabled, not disabled: a natively disabled button drops focus to <body> while the next photo
               renders, and the section's arrow and Escape keys go with it. */}
@@ -423,7 +465,7 @@ function InspectionOverlay({
               data-ask-set-inspection-keep="true"
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
               className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
-              {...busyRefusal(keepRefused, () => onKeepTile(tile.id))}
+              {...busyRefusal(keepRefused, () => keepFromView(tile.id))}
             >
               {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
             </button>
@@ -531,6 +573,8 @@ interface SetTileCardProps {
   readonly onAnswerEngineQuestion?: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
   readonly onEnginePreviewPresented?: (tileId: string, url: string, candidateId: string) => void;
   readonly onHeightMeasured?: (tileId: string, height: number) => void;
+  /** The hub's one-column review: a plain draft or kept photo draws as a 56 px row (`isCompactSetRow`). */
+  readonly compact?: boolean;
   /** Set only while the grid is windowed, so a screen reader still hears "212 of 500". */
   readonly posInSet?: number;
   readonly setSize?: number;
@@ -566,6 +610,7 @@ const SetTileCard = memo(function SetTileCard({
   onAnswerEngineQuestion,
   onEnginePreviewPresented,
   onHeightMeasured,
+  compact,
   posInSet,
   setSize,
 }: SetTileCardProps) {
@@ -641,6 +686,95 @@ const SetTileCard = memo(function SetTileCard({
     : reviewLabel
       ? 'border-warn-border'
       : 'border-transparent';
+
+  if (compact && isCompactSetRow(tile)) {
+    const ready = tile.status === 'ready';
+    return (
+      <article
+        ref={articleRef}
+        aria-posinset={posInSet}
+        aria-setsize={setSize}
+        data-ask-set-tile={tile.ordinal}
+        data-ask-set-tile-status={tile.status}
+        data-ask-set-row="compact"
+        className={`group/tile flex h-14 min-w-0 items-center gap-2 rounded border ${cardBorder} bg-panel px-2 text-[12px]`}
+      >
+        <button
+          type="button"
+          data-ask-set-inspect={tile.ordinal}
+          aria-label={COPY.inspectPhoto(tile.ordinal, tile.name)}
+          title={COPY.inspectPhoto(tile.ordinal, tile.name)}
+          disabled={disabled}
+          onClick={() => onInspect100(tile.id)}
+          className="focus-ring relative h-[42px] w-14 shrink-0 cursor-zoom-in overflow-hidden rounded bg-panel-raised"
+        >
+          <img
+            key={tile.enginePreviewCandidateId}
+            src={tile.afterUrl ?? undefined}
+            alt=""
+            decoding="async"
+            onLoad={() => {
+              if (canReportEnginePreview && tile.enginePreviewCandidateId && tile.afterUrl) {
+                onEnginePreviewPresented?.(tile.id, tile.afterUrl, tile.enginePreviewCandidateId);
+              }
+            }}
+            className="h-full w-full object-contain"
+          />
+        </button>
+        <span
+          data-ask-set-ordinal={tile.ordinal}
+          className="inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded bg-panel-raised px-1.5 text-[11px] font-semibold tabular-nums text-primary"
+        >
+          #{tile.ordinal}
+        </span>
+        {/* The tile's note has no line here; it rides in the name's tip. */}
+        <span className="min-w-0 flex-1 truncate font-medium text-primary" title={displayNote ? `${tile.name}\n${displayNote}` : tile.name}>
+          {tile.name}
+        </span>
+        {tile.status === 'kept' ? (
+          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
+            {COPY.keptBadge}
+          </span>
+        ) : null}
+        {ready ? (
+          <Checkbox
+            label={<><span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span><span aria-hidden="true" className="text-[11px] leading-4 text-secondary">{COPY.keepOne}</span></>}
+            aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
+            checked={tile.checked}
+            disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
+            onChange={event => onToggleChecked(tile.id, event.currentTarget.checked)}
+            rowClassName="min-h-7 shrink-0"
+          />
+        ) : (
+          <button
+            type="button"
+            data-ask-set-undo={tile.ordinal}
+            aria-label={`${COPY.undoOne} #${tile.ordinal} ${tile.name}`}
+            disabled={disabled || !tile.canUndo || tile.busyAction !== null}
+            onClick={() => onUndo(tile.id)}
+            className={`${ASK_CONTROL_CLASS} shrink-0`}
+          >
+            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+          </button>
+        )}
+        {/* No visible Keep on a row (the header keeps ticked ones), but K on a focused row still keeps it: the
+            surface's key handler clicks this. `hidden` keeps it out of Tab order and out of tile stepping's focus. */}
+        {ready ? (
+          <button
+            type="button"
+            hidden
+            data-ask-set-keep={tile.ordinal}
+            aria-keyshortcuts={ASK_ARIA_KEYS.keep}
+            aria-label={`${keepLabel} #${tile.ordinal} ${tile.name}`}
+            disabled={disabled || keepLocked || !canKeepSetTile(tile)}
+            onClick={() => onKeep(tile.id)}
+          >
+            {keepLabel}
+          </button>
+        ) : null}
+      </article>
+    );
+  }
 
   return (
     <article
@@ -934,10 +1068,19 @@ const SetTileCard = memo(function SetTileCard({
 
 // ── 3. Virtualized tile grid ─────────────────────────────────────────────────
 
+/** A run's heading: its own full-width grid row, `ASK_SET_GRID_HEADING_HEIGHT` tall, which windowing counts as a row. */
+function runHeading(run: AskSetTileRun, count: number) {
+  return (
+    <h3 key={`run:${run}`} data-ask-set-run={run} className="col-span-full flex h-6 min-w-0 items-end truncate text-[11px] font-semibold leading-4 text-secondary">
+      {COPY.runHeading[run](count)}
+    </h3>
+  );
+}
+
 function AskSetTileGrid({
   scrollContainerRef,
   stepTileRef,
-  tiles,
+  tiles: photoTiles,
   inline,
   inspectedTileId,
   disabled,
@@ -985,6 +1128,23 @@ function AskSetTileGrid({
     measuredHeights.current.clear();
   }
 
+  // Drawn in runs (need you, ready, done) with photo order kept inside each; from here on `tiles` is drawing order,
+  // which windowing, `]`/`[` stepping and aria-posinset read. `#N` and the 100% view keep photo order.
+  const runs = useMemo(
+    () => askSetTileRuns(photoTiles, stoppedWithEngineTileIds, notSentTileIds),
+    [photoTiles, stoppedWithEngineTileIds, notSentTileIds],
+  );
+  const tiles = useMemo(() => runs.flatMap(run => run.tiles), [runs]);
+  const runLengths = useMemo(() => runs.map(run => run.tiles.length), [runs]);
+  const runAt = useMemo(() => {
+    const starts = new Map<number, { readonly run: AskSetTileRun; readonly count: number }>();
+    let start = 0;
+    for (const run of runs) {
+      starts.set(start, { run: run.run, count: run.tiles.length });
+      start += run.tiles.length;
+    }
+    return starts;
+  }, [runs]);
   const windowed = shouldWindowAskSetGrid(tiles.length, viewport);
   const tileIds = useMemo(() => tiles.map(tile => tile.id), [tiles]);
   const tallTileIds = useMemo(() => {
@@ -994,19 +1154,25 @@ function AskSetTileGrid({
     }
     return tall;
   }, [tiles]);
+  // Compact hub rows are estimated at their own 56 px before they measure, so a 500-photo hub list is not laid out
+  // at full-tile height and scrolled past its end.
+  const compactTileIds = useMemo(
+    () => new Set(inline ? tiles.filter(isCompactSetRow).map(tile => tile.id) : []),
+    [inline, tiles],
+  );
   const layout = useMemo(
     () => (windowed && viewport
-      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds)
+      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds, runLengths, compactTileIds)
       : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- heightRevision triggers layout recompute when tile heights measure.
-    [windowed, viewport?.columns, tileIds, tallTileIds, heightRevision],
+    [windowed, viewport?.columns, tileIds, tallTileIds, runLengths, compactTileIds, heightRevision],
   );
   const range = useMemo(
     () => (layout && viewport ? computeAskSetGridRange(layout, tiles.length, viewport.top, viewport.height) : null),
     [layout, viewport, tiles.length],
   );
-  const latest = useRef({ tiles, tileIds, tallTileIds, inline, viewport, layout, range });
-  latest.current = { tiles, tileIds, tallTileIds, inline, viewport, layout, range };
+  const latest = useRef({ tiles, tileIds, tallTileIds, compactTileIds, inline, viewport, layout, range });
+  latest.current = { tiles, tileIds, tallTileIds, compactTileIds, inline, viewport, layout, range };
 
   const resolveScrollPane = useCallback((): HTMLDivElement | null => {
     return scrollContainerRef.current ?? gridRef.current?.closest<HTMLDivElement>('[data-ask-set-grid]') ?? null;
@@ -1094,19 +1260,19 @@ function AskSetTileGrid({
     if (!Number.isFinite(height) || height <= 0) return;
     const previous = measuredHeights.current.get(tileId);
     if (previous !== undefined && Math.abs(previous - height) < 1) return;
-    const { tiles: currentTiles, tileIds: currentIds, tallTileIds: currentTall, layout: currentLayout, range: currentRange } = latest.current;
+    const { tiles: currentTiles, tileIds: currentIds, tallTileIds: currentTall, compactTileIds: currentCompact, layout: currentLayout, range: currentRange } = latest.current;
     const index = currentTiles.findIndex(tile => tile.id === tileId);
     let delta = 0;
     let aboveViewport = false;
     if (currentLayout && currentRange && index >= 0) {
-      const row = Math.floor(index / currentLayout.columns);
+      const row = currentLayout.tileRow[index]!;
       if (row < currentRange.firstVisibleRow) {
         aboveViewport = true;
         const oldRowHeight = currentLayout.offsets[row + 1]! - currentLayout.offsets[row]! - currentLayout.gap;
         measuredHeights.current.set(tileId, height);
         // The layout's own row height, so the scroll moves exactly as far as the row will.
         delta = askSetGridRowHeight(
-          currentIds, row, currentLayout.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, measuredHeights.current, currentTall,
+          currentIds, currentLayout.rowStart[row]!, currentLayout.rowStart[row + 1]!, ASK_SET_GRID_ESTIMATED_HEIGHT, measuredHeights.current, currentTall, currentCompact,
         ) - oldRowHeight;
       } else {
         measuredHeights.current.set(tileId, height);
@@ -1176,7 +1342,7 @@ function AskSetTileGrid({
 
   const mountedTiles = range ? tiles.slice(range.startIndex, range.endIndex) : tiles;
   const mountedIds = new Set(mountedTiles.map(tile => tile.id));
-  const firstVisibleId = range && layout ? tiles[Math.min(tiles.length - 1, range.firstVisibleRow * layout.columns)]?.id ?? null : null;
+  const firstVisibleId = range && layout ? tiles[Math.min(tiles.length - 1, layout.rowStart[range.firstVisibleRow]!)]?.id ?? null : null;
   // Focus lands on a tile's own controls: after `]`/`[` scrolls an unmounted photo into the window, after the 100%
   // view closes (on the photo it ended on), or when the focused tile scrolls out of the window and unmounts (on the
   // first visible tile), so the keyboard never drops to <body>.
@@ -1207,7 +1373,9 @@ function AskSetTileGrid({
       pendingFocusTileId.current = null;
       return;
     }
-    const lost = focusedTileId.current !== null && !mountedIds.has(focusedTileId.current) ? firstVisibleId : null;
+    // A tile that changed run (a Keep moves it to "done") is moved in the DOM, which drops its focus: it gets it back.
+    const focused = focusedTileId.current;
+    const lost = focused !== null ? (mountedIds.has(focused) ? focused : firstVisibleId) : null;
     const targetId = pending?.id ?? lost;
     if (!targetId) return;
     const ordinal = tiles.find(tile => tile.id === targetId)?.ordinal;
@@ -1224,6 +1392,10 @@ function AskSetTileGrid({
   const presenters = range && canReportEnginePreview
     ? tiles.filter(tile => !mountedIds.has(tile.id) && tile.status === 'needs-engine' && tile.afterUrl && tile.enginePreviewCandidateId)
     : [];
+  // A heading row mounted as the window's last row, with its run's tiles still below the window.
+  const trailingRun = range && layout && range.endRow > range.startRow && layout.headingRow[range.endRow - 1] === 1
+    ? runAt.get(layout.rowStart[range.endRow - 1]!)
+    : undefined;
   const gridStyle = range && (range.paddingTop > 0 || range.paddingBottom > 0)
     ? { paddingTop: range.paddingTop || undefined, paddingBottom: range.paddingBottom || undefined }
     : undefined;
@@ -1243,7 +1415,15 @@ function AskSetTileGrid({
         queueMicrotask(() => { if (left.isConnected && !gridRef.current?.contains(left.ownerDocument.activeElement)) focusedTileId.current = null; });
       }}
     >
-      {mountedTiles.map((tile, offset) => (
+      {mountedTiles.flatMap((tile, offset) => {
+        const index = (range?.startIndex ?? 0) + offset;
+        // A heading draws when its own row is mounted: always unwindowed, and windowed only when the row above this
+        // run's first tile row is inside the mounted range (the padding above already holds its height otherwise).
+        const run = runAt.get(index);
+        const heading = run && (!range || !layout || layout.tileRow[index]! - 1 >= range.startRow)
+          ? runHeading(run.run, run.count)
+          : null;
+        const card = (
         <SetTileCard
           key={tile.id}
           tile={tile}
@@ -1273,10 +1453,14 @@ function AskSetTileGrid({
           onAnswerEngineQuestion={onAnswerEngineQuestion}
           onEnginePreviewPresented={onEnginePreviewPresented}
           onHeightMeasured={windowed ? handleHeightMeasured : undefined}
+          compact={inline}
           posInSet={range ? range.startIndex + offset + 1 : undefined}
           setSize={range ? tiles.length : undefined}
         />
-      ))}
+        );
+        return heading ? [heading, card] : [card];
+      })}
+      {trailingRun ? runHeading(trailingRun.run, trailingRun.count) : null}
     </div>
     {presenters.length > 0 ? <div hidden aria-hidden="true" data-ask-set-preview-presenters="true">
       {presenters.map(tile => <img key={`${tile.id}:${tile.enginePreviewCandidateId}`} src={tile.afterUrl!} alt="" decoding="async"
@@ -1315,6 +1499,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     stoppedWithEngineTileIds,
     notSentTileIds,
     groupLocked: groupLockedProp,
+    onOpenProjectLooks,
   } = props;
   const headingId = useId();
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
@@ -1324,7 +1509,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [confirmClose, setConfirmClose] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
-  const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string } | null>(null);
+  const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string; readonly projectId: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
   const closeCancelRef = useRef<HTMLButtonElement>(null);
   const surfaceRef = useRef<HTMLElement>(null);
@@ -1731,7 +1916,11 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       </header>
 
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
-      {savedLook?.intent === view.intent ? <p role="status" className="px-3 py-2 text-[12px] text-primary">{LOOK_COPY.saved(savedLook.name)}</p> : null}
+      {savedLook?.intent === view.intent ? <div data-ask-set-saved-look="true" className="flex shrink-0 items-center gap-2 border-b border-border bg-panel px-3 py-1.5">
+        <p role="status" className="min-w-0 flex-1 text-[12px] text-primary">{LOOK_COPY.saved(savedLook.name)}</p>
+        {onOpenProjectLooks ? <button type="button" className={`${BUTTON_GHOST} shrink-0`}
+          onClick={() => onOpenProjectLooks(savedLook.projectId)}>{LOOK_COPY.openLooks}</button> : null}
+      </div> : null}
 
       {view.preparing && view.tiles.length > 0 ? (
         <div className="h-1 w-full shrink-0 bg-input" aria-hidden="true">
@@ -1872,7 +2061,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       <p role="status" className="text-[12px]">{LOOK_COPY.preparing}</p>
     </Dialog>}>
       <AskSetProjectLookSave offer={lookOffer} onClose={() => setLookOffer(null)} onSaved={name => {
-        setSavedLook({ intent: view.intent, name });
+        setSavedLook({ intent: view.intent, name, projectId: lookOffer.project.id });
         setLookOffer(null);
       }} />
     </Suspense> : null}
