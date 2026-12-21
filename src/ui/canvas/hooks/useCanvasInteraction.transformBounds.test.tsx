@@ -9,6 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import {
   quadCentroid, rotateAround, transformCorners, transformRotateHandles, type LocalPoint,
 } from '@/ui/canvas/geometry/rectTransform';
+import { rotationAngleText } from '@/ui/canvas/canvasHudText';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
 } from './useCanvasInteraction';
@@ -45,6 +46,7 @@ function Canvas() {
     <section
       aria-label="Canvas"
       data-transform={state.interaction?.type === 'transform' ? state.interaction.mode : undefined}
+      data-rotation={state.interaction?.type === 'transform' ? String(state.interaction.rotation) : undefined}
       onPointerDown={gestures.onPointerDown}
       onPointerMove={gestures.onPointerMove}
       onPointerUp={(event) => gestures.endPointer(event)}
@@ -395,6 +397,50 @@ describe('Free Transform pointer admission around the document edge', () => {
       expect(after.quad).toBeDefined();
       expect(after.text?.fontSize).toBe(200);
       expectOneCommandAndUndo(before);
+    });
+  });
+
+  describe('the rotate angle on a layer that already has a quad', () => {
+    const deg = (value: number) => value * Math.PI / 180;
+    function openQuad(rotation: number) {
+      const base = activeLayerOf(createBlankDocument(200, 200))!;
+      const axis = transformCorners({ ...base, offset: { x: 50, y: 50 }, size: { w: 100, h: 60 }, rotation: 0 });
+      const center = quadCentroid(axis);
+      const corners = axis.map((point) => rotateAround(point, center, rotation)) as unknown as typeof axis;
+      return openCanvas({ offset: { x: 50, y: 50 }, size: { w: 100, h: 60 }, rotation, quad: { corners } });
+    }
+    function rotateBy(canvas: HTMLElement, layer: Layer, angle: number, shiftKey = false) {
+      const corners = transformCorners(layer);
+      const start = transformRotateHandles(corners, viewport.zoom)[0]!;
+      const end = rotateAround(start, quadCentroid(corners), angle);
+      pointer(canvas, 'pointerdown', start);
+      expect(canvas.dataset.transform).toBe('rotate');
+      pointer(canvas, 'pointermove', end, 0, { shiftKey });
+      return end;
+    }
+    const liveAngle = (canvas: HTMLElement) => rotationAngleText(Number(canvas.dataset.rotation));
+
+    it('tracks the live angle while dragging and matches the committed rotation', () => {
+      const { canvas, layer } = openQuad(0);
+      const end = rotateBy(canvas, layer, deg(37));
+      expect(liveAngle(canvas)).toBe('37.0°');
+      pointer(canvas, 'pointerup', end);
+      expect(rotationAngleText(activeLayerOf(useEditorStore.getState().document)!.rotation)).toBe('37.0°');
+    });
+
+    it('snaps the live angle to 15 degrees with Shift', () => {
+      const { canvas, layer } = openQuad(deg(10));
+      rotateBy(canvas, layer, deg(40), true);
+      expect(liveAngle(canvas)).toBe('55.0°');
+    });
+
+    it('crosses 180 degrees without a jump', () => {
+      const { canvas, layer } = openQuad(deg(170));
+      const end = rotateBy(canvas, layer, deg(20));
+      expect(liveAngle(canvas)).toBe('-170.0°');
+      expect(Math.abs(Number(canvas.dataset.rotation) - deg(190))).toBeLessThan(1e-6);
+      pointer(canvas, 'pointerup', end);
+      expect(activeLayerOf(useEditorStore.getState().document)!.rotation).toBeCloseTo(deg(190));
     });
   });
 });

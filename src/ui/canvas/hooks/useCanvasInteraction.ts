@@ -2290,6 +2290,16 @@ interface BrushFlushState {
  */
 const DRAG_PREVIEW_REST_PUBLISH_MS = 120;
 
+/**
+ * How far a quad turned, from its top edge, in (-pi, pi]: the edge crossing
+ * the -x axis must not read as a 360 degree turn.
+ */
+function quadRotationDelta(start: TransformCorners, corners: TransformCorners): number {
+  const delta = Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x)
+    - Math.atan2(start[1].y - start[0].y, start[1].x - start[0].x);
+  return delta - Math.ceil((delta - Math.PI) / (2 * Math.PI)) * 2 * Math.PI;
+}
+
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {
   const {
     activeEditTarget,
@@ -6268,8 +6278,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       draft.layerId,
       (layer) => {
         const start = draft.startCorners!;
-        const delta = Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x)
-          - Math.atan2(start[1].y - start[0].y, start[1].x - start[0].x);
+        const delta = quadRotationDelta(start, corners);
         const maskProperties = draft.mode === 'quad-move' && layer.hasMask && layer.maskLinked === false
           ? {
               ...layer.maskProperties,
@@ -7974,7 +7983,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // A degenerate candidate is refused outright: the drag simply does not
         // move, and the last valid quad stays on screen.
         if (next) {
-          setInteraction({ ...interaction, current: docPoint, corners: next });
+          // The HUD angle is the one the release commits (quadPreviewDocument).
+          const rotation = interaction.mode === 'rotate'
+            ? interaction.startRotation + quadRotationDelta(interaction.startCorners, next)
+            : interaction.rotation;
+          setInteraction({ ...interaction, current: docPoint, corners: next, rotation });
           schedulePreviewDocument(
             interaction.before,
             quadPreviewDocument({ ...interaction, current: docPoint }, next),
