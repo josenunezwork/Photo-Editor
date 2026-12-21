@@ -34,7 +34,7 @@ describe('isHubMenuCommandTitle', () => {
     for (const title of HUB_FILE_MENU_COMMAND_TITLES) {
       expect(isHubMenuCommandTitle('File', title)).toBe(true);
     }
-    expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New', 'Open', 'Open Recent', 'Review Recovery Checkpoints', 'Open Folder', 'Prepare Image Sizes', 'Make Marketplace-Ready Images']);
+    expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New', 'Open', 'Open Recent', 'Review Recovery Copies', 'Open Folder', 'Prepare Image Sizes', 'Make Marketplace-Ready Images']);
   });
 
   it('keeps Appearance in View on the Hub and rejects document-scoped View items', () => {
@@ -69,8 +69,8 @@ describe('hubPaletteCommandAvailability', () => {
 
   it('keeps visible Hub actions and the idempotent Hub route available', () => {
     expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title: 'Open' }, true)).toEqual({ enabled: true });
-    expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title: 'Review Recovery Checkpoints' }, true, false)).toEqual({ enabled: true });
-    expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title: 'Review Recovery Checkpoints' }, true, true)).toEqual({ enabled: true });
+    expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title: 'Review Recovery Copies' }, true, false)).toEqual({ enabled: true });
+    expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title: 'Review Recovery Copies' }, true, true)).toEqual({ enabled: true });
     expect(hubPaletteCommandAvailability({ enabled: true, group: 'Help', title: 'Keyboard Shortcuts' }, true)).toEqual({ enabled: true });
     for (const title of ['Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff']) {
       expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title }, true, false)).toEqual({ enabled: true });

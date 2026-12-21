@@ -21,7 +21,7 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Checkpoints…",
+            "label": "Review Recovery Copies…",
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",
@@ -2754,7 +2754,7 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Checkpoints…",
+            "label": "Review Recovery Copies…",
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",
@@ -5528,7 +5528,7 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Checkpoints…",
+            "label": "Review Recovery Copies…",
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",
@@ -8253,7 +8253,7 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Checkpoints…",
+            "label": "Review Recovery Copies…",
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",

@@ -79,15 +79,15 @@ describe('review rows say which copies are newer than the saved photo', () => {
   it('shows the note on the flagged row and in its checkbox name, nowhere else', () => {
     const dialog = renderRows([row('Poster', { newerThanSave: true }), row('Flyer')]);
     const items = within(dialog).getByRole('list', { name: copy.identities }).querySelectorAll('li');
-    expect(items[0]!.textContent).toContain('Autosave 1 min ago. ' + NEWER);
+    expect(items[0]!.textContent).toContain('Saved 1 min ago. ' + NEWER);
     expect(items[1]!.textContent).not.toContain(NEWER);
     expect(within(dialog).getByRole('checkbox', { name: copy.selectionLabel('Poster · 10 × 10 · 1 layer', '1 min ago', false, true) }).getAttribute('aria-label'))
-      .toBe('Select recovery checkpoint: Poster · 10 × 10 · 1 layer · Autosave 1 min ago. ' + NEWER);
+      .toBe('Select recovery copy: Poster · 10 × 10 · 1 layer · Saved 1 min ago. ' + NEWER);
   });
 
   it('keeps the older-copy warning after the note when both hold', () => {
-    expect(copy.autosave('1 min ago', true, true)).toBe('Autosave 1 min ago. ' + NEWER + ' This copy may be missing your latest edits.');
-    expect(copy.autosave('1 min ago')).toBe('Autosave 1 min ago');
+    expect(copy.autosave('1 min ago', true, true)).toBe('Saved 1 min ago. ' + NEWER + ' This copy may be missing your latest edits.');
+    expect(copy.autosave('1 min ago')).toBe('Saved 1 min ago');
     const dialog = renderRows([row('Poster', { newerThanSave: true, mayMissLatestEdits: true })]);
     expect(within(dialog).getByText(copy.autosave('1 min ago', true, true))).toBeTruthy();
   });

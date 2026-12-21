@@ -330,12 +330,12 @@ plainly:
 
 On load, eligible checkpoints are announced by a one-line Hub notice ("Unsaved work from an earlier
 session: …") with **Restore** and **Dismiss** (and **Review…** on a single-copy notice), never by a dialog over the app; **Restore** opens
-**Review Recovery Checkpoints** (a single checkpoint restores directly) and **Dismiss** keeps every
-checkpoint. You can open the review from **File ▸ Review Recovery Checkpoints…** (in the editor and
+**Review Recovery Copies** (a single checkpoint restores directly) and **Dismiss** keeps every
+checkpoint. You can open the review from **File ▸ Review Recovery Copies…** (in the editor and
 Hub, or in Search Commands), **Open Documents**, or the Hub while documents are open. **Restore**
 attempts the checked rows, or every offered row when none is checked (its label names the scope,
-such as **Restore 1 Checkpoint** or **Restore All 3**). **Delete…** reviews the checked rows, or every
-offered row when none is checked, and requires **Delete Reviewed Checkpoints**. With a single offered
+such as **Restore 1 Recovery Copy** or **Restore All 3**). **Delete…** reviews the checked rows, or every
+offered row when none is checked, and requires **Delete Reviewed Recovery Copies**. With a single offered
 checkpoint there is nothing to check: both act on it. Only exact supported checkpoint versions can be deleted; legacy
 archives and older tiled records without that identity remain restorable. Restoration does not
 guarantee cleanup. Failed restore rows remain checked; unconfirmed or skipped deletion attempts
@@ -352,7 +352,7 @@ suppression keeps the 24 most recent record keys in memory and survives failed i
 eviction can make an older undeleted checkpoint eligible again. No extra pixels are retained by
 this metadata cache. Legacy identities remain best effort.
 
-A failed inventory read is distinct from an empty list. **Retry Reading** and **Refresh Checkpoints**
+A failed inventory read is distinct from an empty list. **Retry Reading** and **Refresh Recovery Copies**
 request another read; prior rows remain metadata-only and read-only until it succeeds. Selection is
 retained only for unchanged, unambiguous modern identities. The write limits above do not guarantee
 a hard memory ceiling for reading older or imported recovery records.
@@ -379,7 +379,7 @@ protect the work after it.
 
 There is no limit on how many recovery copies are kept: free storage is the only limit, and no copy
 is ever removed to make room. When storage is full, the notification also suggests deleting old
-copies in **Review Recovery Checkpoints**.
+copies in **Review Recovery Copies**.
 
 Nothing renders while checkpoints are landing normally. Each transition is announced once to
 assistive technology, and each is recorded in the local diagnostic log as a code only — never with
@@ -622,7 +622,7 @@ bar.** Checkpoint updates for affected tabs are not being written. Editing conti
 an older checkpoint may remain, so recent unsaved work may not survive a crash. Save the project
 in each affected tab. If the badge says **Storage full**, check the
 storage meter and export any projects you need to keep, then free space (deleting old copies in
-**Review Recovery Checkpoints** helps) and edit again to retry.
+**Review Recovery Copies** helps) and edit again to retry.
 Do **not** reach for the browser's "clear site data" here: your projects live in this origin's
 storage, so clearing it destroys exactly the work the badge is warning you about.
 

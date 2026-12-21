@@ -36,14 +36,14 @@ function renderReview(rows: RecoveryReviewRow[], overrides: Partial<Parameters<t
 describe('RecoveryReviewDialog', () => {
   it('offers one checkpoint without selection controls and acts on it as the whole offer', () => {
     const { dialog, handlers, footerButtons } = renderReview([row('only')]);
-    expect(footerButtons().map((button) => button.textContent)).toEqual([copy.notNow, deleteCopy.openAll, 'Restore 1 Checkpoint']);
+    expect(footerButtons().map((button) => button.textContent)).toEqual([copy.notNow, deleteCopy.openAll, 'Restore 1 Recovery Copy']);
     expect(within(dialog).queryByRole('checkbox')).toBeNull();
     expect(within(dialog).queryByRole('button', { name: copy.selectAll })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: copy.clearSelection })).toBeNull();
     expect(within(dialog).queryByText(copy.selectedCount(0))).toBeNull();
     expect(within(dialog).getByRole('list', { name: copy.identities }).querySelectorAll('li')).toHaveLength(1);
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore 1 Checkpoint' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore 1 Recovery Copy' }));
     expect(handlers.onRestore).toHaveBeenCalledTimes(1);
     expect(handlers.onRestoreSelected).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: deleteCopy.openAll }));
@@ -70,7 +70,7 @@ describe('RecoveryReviewDialog', () => {
     cleanup();
 
     const checked = renderReview([row('a', true), row('b'), row('c', true)]);
-    fireEvent.click(within(checked.dialog).getByRole('button', { name: 'Restore 2 Checkpoints' }));
+    fireEvent.click(within(checked.dialog).getByRole('button', { name: 'Restore 2 Recovery Copies' }));
     fireEvent.click(within(checked.dialog).getByRole('button', { name: deleteCopy.openAll }));
     expect(checked.handlers.onRestoreSelected).toHaveBeenCalledTimes(1);
     expect(checked.handlers.onReviewDeletion).toHaveBeenCalledTimes(1);
@@ -136,7 +136,7 @@ describe('RecoveryReviewDialog', () => {
       deletion={{ identity: {}, rows: [deletionRow('a', true), deletionRow('b', true), deletionRow('old', false)] }} {...handlers} /></TooltipProvider>);
     const dialog = screen.getByRole('dialog', { name: deleteCopy.title });
     const text = dialog.textContent ?? '';
-    expect(text).toContain('2 checkpoints will be deleted; 1 older checkpoint will be kept.');
+    expect(text).toContain('2 recovery copies will be deleted; 1 older recovery copy will be kept.');
     expect(text).toContain('deleted from this device');
     expect(text).toContain('cannot be undone');
     expect(text).toContain('Saved project files and Library snapshots are not affected');
@@ -147,11 +147,11 @@ describe('RecoveryReviewDialog', () => {
   });
 
   it('counts what will be deleted and kept at the edges', () => {
-    expect(deleteCopy.scope(2, 2)).toBe('2 checkpoints will be deleted.');
-    expect(deleteCopy.scope(1, 1)).toBe('1 checkpoint will be deleted.');
-    expect(deleteCopy.scope(3, 1)).toBe('1 checkpoint will be deleted; 2 older checkpoints will be kept.');
-    expect(deleteCopy.scope(1, 0)).toBe('No checkpoints will be deleted; 1 older checkpoint will be kept.');
-    expect(deleteCopy.settled(1, 2)).toBe('Deleted 1 of 2 checkpoints. Each result is listed below.');
+    expect(deleteCopy.scope(2, 2)).toBe('2 recovery copies will be deleted.');
+    expect(deleteCopy.scope(1, 1)).toBe('1 recovery copy will be deleted.');
+    expect(deleteCopy.scope(3, 1)).toBe('1 recovery copy will be deleted; 2 older recovery copies will be kept.');
+    expect(deleteCopy.scope(1, 0)).toBe('No recovery copies will be deleted; 1 older recovery copy will be kept.');
+    expect(deleteCopy.settled(1, 2)).toBe('Deleted 1 of 2 recovery copies. Each result is listed below.');
   });
 
   it('names outcomes, not storage internals, in every recovery line', () => {

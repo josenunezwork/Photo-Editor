@@ -82,11 +82,13 @@ describe('recovery checkpoint review', () => {
 
     const none = recoveryRestoreOutcome(0, 2);
     expect(none.tone).toBe('error');
-    expect(none.message.match(/\d+/g)?.map(Number)).toEqual([2]);
+    expect(none.message).toBe('Nothing could be restored. Your recovery copies are still on this device.');
 
     const partial = recoveryRestoreOutcome(1, 3);
     expect(partial.tone).toBe('info');
-    expect(partial.message.match(/\d+/g)?.map(Number)).toEqual([1, 3, 8, 2]);
+    expect(partial.message).toBe('Restored 1 of 3 documents. Undo history starts empty. 2 recovery copies are still waiting in File → Review Recovery Copies…');
+    expect(recoveryRestoreOutcome(1, 2).message).toBe('Restored 1 of 2 documents. Undo history starts empty. 1 recovery copy is still waiting in File → Review Recovery Copies…');
+    expect(recoveryRestoreOutcome(2, 2).message).toBe('Restored 2 of 2 documents. Undo history starts empty.');
     expect(recoveryReviewRestoreSummary(1, 3, 2).match(/\d+/g)?.map(Number)).toEqual([1, 3, 2]);
     expect(recoveryRestoreBatchSummary(['restored', 'unconfirmed', 'unattempted']).match(/\d+/g)?.map(Number)).toEqual([1, 0, 1, 1]);
   });

@@ -71,7 +71,7 @@ describe('RecoveryReviewDialog focus while controls stop applying', () => {
 
   it('keeps focus on Restore while restoring and never starts a second restore', () => {
     const { handlers, dialog, rerender } = setup([row('a', true), row('b')]);
-    const restore = within(dialog()).getByRole('button', { name: 'Restore 1 Checkpoint' });
+    const restore = within(dialog()).getByRole('button', { name: 'Restore 1 Recovery Copy' });
     restore.focus();
     fireEvent.click(restore);
     expect(handlers.onRestoreSelected).toHaveBeenCalledTimes(1);

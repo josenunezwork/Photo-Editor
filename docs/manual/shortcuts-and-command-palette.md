@@ -709,7 +709,7 @@ deferred; it will not run later.
 
 **Every editor command in the palette says "Return to the editor to use this command".**
 The Project Hub is open. Return to the editor with **Cmd/Ctrl+Shift+P**, or pick one of the hub-safe
-commands (New, Open, Open Recent, Review Recovery Checkpoints, Prepare Image Sizes, Make Marketplace-Ready Images, Open Folder, Preferences, Appearance, and Help).
+commands (New, Open, Open Recent, Review Recovery Copies, Prepare Image Sizes, Make Marketplace-Ready Images, Open Folder, Preferences, Appearance, and Help).
 
 **Undo did nothing.**
 Same three boundaries: focus is in a text control that owns its own undo, the Project Hub is open, or
