@@ -30,7 +30,7 @@
             "humanOnly": true
           },
           {
-            "label": "Open Folder…",
+            "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
@@ -2763,7 +2763,7 @@
             "humanOnly": true
           },
           {
-            "label": "Open Folder…",
+            "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
@@ -5537,7 +5537,7 @@
             "humanOnly": true
           },
           {
-            "label": "Open Folder…",
+            "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
@@ -8262,7 +8262,7 @@
             "humanOnly": true
           },
           {
-            "label": "Open Folder…",
+            "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true

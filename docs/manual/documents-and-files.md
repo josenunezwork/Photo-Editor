@@ -116,9 +116,9 @@ image/openraster, image/vnd.adobe.photoshop,
 image/png, image/jpeg, image/webp, image/*
 ```
 
-### Open Folder
+### Open Folder in Tabs
 
-**File ▸ Open Folder…** (command id `editor.file.open-folder`) uses the directory picker when
+**File ▸ Open Folder in Tabs…** (command id `editor.file.open-folder`) uses the directory picker when
 available, otherwise the multi-file picker. Directory scanning matches by name only, so it finds
 `.gimpshoproj`, `.gimpshop`, `.ora`, `.psd`, `.psb`, `.png`, `.jpg`, `.jpeg`, and `.webp`. Every
 match opens into its own tab, except `.gimpshoproj`, which is always routed to a Library project
@@ -835,7 +835,7 @@ interchangeable.
 Press **Cmd/Ctrl+K** for the command palette and search for the action rather than the menu:
 
 - `new` → the New Document setup dialog
-- `open` → Open…, `open folder` → Open Folder…, `open recent` → Open Recent…
+- `open` → Open…, `open folder` → Open Folder in Tabs…, `open recent` → Open Recent…
 - `place` → Place as Layer…, `replace contents` → Replace Contents…
 - `save project` → Save to Projects / Save Project, Save Project File, and Save Project As…
 - `export image` or `export as` → the Export Image dialog

@@ -96,7 +96,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'File', id: 'editor.file.make-marketplace-ready-images', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Make Marketplace-Ready Images' },
   { group: 'File', id: 'editor.file.new', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'New' },
   { group: 'File', id: 'editor.file.open', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open' },
-  { group: 'File', id: 'editor.file.open-folder', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open Folder' },
+  { group: 'File', id: 'editor.file.open-folder', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open Folder in Tabs' },
   { group: 'File', id: 'editor.file.open-recent', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open Recent' },
   { group: 'File', id: 'editor.file.place-as-layer', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Place as Layer' },
   { group: 'File', id: 'editor.file.prepare-image-sizes', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Prepare Image Sizes' },

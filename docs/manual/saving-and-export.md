@@ -37,9 +37,9 @@ Layered Interchange** sits in the File menu in Pro and stays searchable in **Sea
 Nothing else in this chapter is Pro-only except where explicitly labelled — that means the docked
 **Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Panels ▸ Ask…** opens Ask without changing workspace mode.
 
-While the **Project Hub** is open, the File menu offers its library-relevant items (**New…**,
-**Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Prepare Image Sizes…**, **Make
-Marketplace-Ready Images…**, and **Open Folder…**). Save, Quick Export, and Export Image are not offered
+While the **Project Hub** is open, the File menu offers **New Project…** and **Import Folder…**, then its
+library-relevant items (**New…**, **Open…**, **Open Recent…**, **Review Recovery Checkpoints…**,
+**Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**). Save, Quick Export, and Export Image are not offered
 there — open a document first.
 
 ## Make marketplace-ready images from the open photo

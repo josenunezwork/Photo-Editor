@@ -33,7 +33,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'try sample: live stack': 'live stack mask demo layers group effects styles sample tour',
   'try sample: handoff': 'try sample: try sample text as code handoff css sample demo text html svg export code tour',
   'open recent': 'history previous files',
-  'open folder': 'directory batch photos catalogue catalog browse folder',
+  'open folder in tabs': 'directory batch photos catalogue catalog browse folder',
   'save project': 'store gimpshop archive',
   'save project as': 'save project store gimpshop archive rename',
   'quick export': 'fast download last format image render publish',

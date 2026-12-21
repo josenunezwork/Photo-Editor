@@ -134,7 +134,7 @@ closing your last document does:
 - the Home button at the left of the document tab strip (**Back to the Project Hub**);
 - closing the last open tab.
 
-While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Prepare Image Sizes…**, **Make Marketplace-Ready Images…**, and **Open Folder…**. Every
+While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** starts with the hub's own **New Project…** and **Import Folder…**, then offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**. Every
 other command stays registered — the command palette still finds and describes them — but it holds
 them disabled with the reason "Return to the editor to use this command", and the global keymap
 yields too: only **Cmd+K**, **Cmd+/**, **Cmd+,**, **Cmd+N**, **Cmd+O**, **Cmd+S** (when a project photo is open), **Cmd+Shift+P**, and **?** / **F1** still fire from the hub.

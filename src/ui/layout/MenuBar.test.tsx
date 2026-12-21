@@ -22,6 +22,7 @@ import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
+import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
@@ -648,6 +649,65 @@ describe('Window panel commands under the Essentials focus dock', () => {
         experienceMode: previous.experienceMode,
         hubOpen: previous.hubOpen,
       });
+    }
+  });
+});
+
+describe('File on the Project Hub', () => {
+  function renderHubFile(importFolder: (() => void) | null) {
+    const previous = useEditorStore.getState();
+    const newProject = vi.fn();
+    const unpublish = publishHubFileMenuCommands({ newProject, importFolder });
+    useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: true });
+    render(<MenuBar />);
+    return {
+      newProject,
+      restore: () => {
+        cleanup();
+        unpublish();
+        useEditorStore.setState({ document: previous.document, experienceMode: previous.experienceMode, hubOpen: previous.hubOpen });
+      },
+    };
+  }
+
+  it('opens with the hub actions, one rule, then the existing rows, each running the hub handler', () => {
+    const importFolder = vi.fn();
+    const { newProject, restore } = renderHubFile(importFolder);
+    try {
+      const file = capturedMenu('File');
+      expect(file.map(item => item.label)).toEqual([
+        'New Project…', 'Import Folder…', '-',
+        'New…', 'Open…', 'Open Recent…', 'Review Recovery Checkpoints…', 'Open Folder in Tabs…',
+        'Prepare Image Sizes…', 'Make Marketplace-Ready Images…',
+      ]);
+      file[0]!.onSelect!();
+      expect(newProject).toHaveBeenCalledTimes(1);
+      file[1]!.onSelect!();
+      expect(importFolder).toHaveBeenCalledTimes(1);
+      expect(capturedMenu('Edit').map(item => item.label)).toEqual(['Preferences…']);
+      expect(capturedMenu('View').map(item => item.label)).toEqual(['Appearance']);
+    } finally {
+      restore();
+    }
+  });
+
+  it('leaves Import Folder out where Start hides it, and both rows out of the editor', () => {
+    const hub = renderHubFile(null);
+    try {
+      expect(capturedMenu('File').slice(0, 3).map(item => item.label)).toEqual(['New Project…', '-', 'New…']);
+    } finally {
+      hub.restore();
+    }
+    useEditorStore.setState({ hubOpen: false });
+    const unpublish = publishHubFileMenuCommands({ newProject: vi.fn(), importFolder: vi.fn() });
+    render(<MenuBar />);
+    try {
+      const labels = capturedMenu('File').map(item => item.label);
+      expect(labels).not.toContain('New Project…');
+      expect(labels).not.toContain('Import Folder…');
+    } finally {
+      cleanup();
+      unpublish();
     }
   });
 });
@@ -2387,7 +2447,7 @@ describe('File and View task regrouping', () => {
       'Open…',
       'Open Recent…',
       'Review Recovery Checkpoints…',
-      'Open Folder…',
+      'Open Folder in Tabs…',
       'Place as Layer…',
       'Replace Contents…',
       'Close Document',

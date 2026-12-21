@@ -666,7 +666,7 @@ describe('shop-photo terms and plain menu labels resolve to their commands', () 
   const catalog: PaletteCommand[] = [
     makeCommand('Export Image', 'File', commandAliasKeywords('Export Image')),
     makeCommand('Quick Export', 'File', commandAliasKeywords('Quick Export')),
-    makeCommand('Open Folder', 'File', commandAliasKeywords('Open Folder')),
+    makeCommand('Open Folder in Tabs', 'File', commandAliasKeywords('Open Folder in Tabs')),
     makeCommand('Save Project File', 'File', commandAliasKeywords('Save Project')),
     makeCommand('Save a Copy as File', 'File', commandAliasKeywords('Save Project As')),
     makeCommand('Try Sample: Handoff', 'File', commandAliasKeywords('Try Sample: Handoff')),
@@ -733,7 +733,7 @@ describe('shop-photo terms and plain menu labels resolve to their commands', () 
     ['save project as', 'Save a Copy as File'],
     ['gimpshop', 'Save Project File'],
     ['tabs switcher', 'Open Documents'],
-    ['catalogue', 'Open Folder'],
+    ['catalogue', 'Open Folder in Tabs'],
     ['last format', 'Quick Export'],
     ['bloat', 'Liquify'],
     ['bezier edit points', 'Direct Selection'],

@@ -72,9 +72,11 @@ the editor; otherwise it does nothing, because there is nowhere to go back to. A
 layered over the hub consumes Esc first and closes itself.
 
 **The menu bar while the hub is open.** **File**, **Edit** (`Preferences…`), **View**
-(`Appearance`), and **Help** are shown, and File holds its seven library-relevant items —
-**New…**, **Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Prepare Image Sizes…**,
-**Make Marketplace-Ready Images…**, and **Open Folder…**. Every other command stays registered, so
+(`Appearance`), and **Help** are shown. File starts with the hub's own **New Project…** and
+**Import Folder…** (the same actions as Start's buttons; Import Folder is left out where Start hides
+it), a rule, then its library-relevant items — **New…**, **Open…**, **Open Recent…**, **Review
+Recovery Checkpoints…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make
+Marketplace-Ready Images…**. Every other command stays registered, so
 `Cmd/Ctrl+K` still finds them, but document/editor shortcuts are suspended while the hub is open so
 hub typing and navigation stay predictable — only the hub-safe global keys still fire:
 **Cmd/Ctrl+K**, **Cmd/Ctrl+/**, **Cmd/Ctrl+,**, **Cmd/Ctrl+N**, **Cmd/Ctrl+O**, **Cmd/Ctrl+S**
@@ -199,7 +201,7 @@ the RAW itself was decoded.
 bounded by the 24-tab live-document limit. When a batch exceeds it you get an
 informational toast: *"N files skipped — document tab limit."*
 
-**Open Folder…** (File menu, command id `editor.file.open-folder`), **Open Folder in Tabs**
+**Open Folder in Tabs…** (File menu, command id `editor.file.open-folder`), **Open Folder in Tabs**
 under Start's **More starting options**, and the hub header's **Import** button all open
 images as tabs. On Chromium, the picker scans up to 200 supported files across the folder
 and its immediate subfolders. Opening the files is subject to the 24-tab live-document limit.

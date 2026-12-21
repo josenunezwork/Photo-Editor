@@ -21,7 +21,9 @@ export function stripMenuCommandTitle(label: string): string {
  * on the PM-first landing surface, so only the rendered menu is filtered — every
  * command stays registered in the palette/bridge.
  */
-export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New', 'Open', 'Open Recent', 'Review Recovery Checkpoints', 'Open Folder', 'Prepare Image Sizes', 'Make Marketplace-Ready Images'];
+export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New Project', 'Import Folder', 'New', 'Open', 'Open Recent', 'Review Recovery Checkpoints', 'Open Folder in Tabs', 'Prepare Image Sizes', 'Make Marketplace-Ready Images'];
+/** The hub's own two actions, which open File on the Hub and are set apart from the rows below by one rule. */
+export const HUB_FILE_ENTRY_COMMAND_TITLES: readonly string[] = ['New Project', 'Import Folder'];
 const HUB_FILE_PALETTE_COMMAND_TITLES: readonly string[] = ['Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff'];
 const HUB_EDIT_PALETTE_COMMAND_TITLES: readonly string[] = ['Paste Photo'];
 export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace', 'Switch to Dark Theme', 'Switch to Light Theme', 'System', 'Light', 'Dark'];
@@ -32,6 +34,17 @@ export function isHubMenuCommandTitle(group: string, title: string): boolean {
     || (group === 'File' && HUB_FILE_MENU_COMMAND_TITLES.includes(title))
     || (group === 'Edit' && title === 'Preferences')
     || (group === 'View' && title === 'Appearance');
+}
+
+/**
+ * The rows one menu shows on the Hub: its allowlisted rows (Help keeps its separators; elsewhere a separator
+ * is not allowlisted and drops), then in File one separator after the hub's own actions.
+ */
+export function hubMenuRows<T extends { readonly label: string }>(group: string, items: readonly T[], titleOf: (item: T) => string, separator: T): T[] {
+  const rows = items.filter(item => isHubMenuCommandTitle(group, titleOf(item)));
+  if (group !== 'File') return rows;
+  const entryCount = rows.findIndex(item => !HUB_FILE_ENTRY_COMMAND_TITLES.includes(titleOf(item)));
+  return entryCount > 0 ? [...rows.slice(0, entryCount), separator, ...rows.slice(entryCount)] : rows;
 }
 
 export interface HubPaletteCommandAvailabilityInput {
