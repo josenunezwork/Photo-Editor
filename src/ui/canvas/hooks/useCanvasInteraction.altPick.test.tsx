@@ -289,7 +289,7 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
         readCompositeRegionPixelsSrgbAsync: vi.fn((_doc: unknown, rect: { x: number; w: number; h: number }) => Promise.resolve(pixels(rect.x, rect.w, rect.h))),
       } as unknown as Compositor;
     }
-    async function drag(options: { altKey?: boolean; end: 'pointerup' | 'pointercancel' }) {
+    async function drag(options: { altKey?: boolean; end: 'pointerup' | 'pointercancel'; escape?: boolean }) {
       const frames: FrameRequestCallback[] = [];
       vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
       vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
@@ -323,6 +323,14 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
       expect(useEditorStore.getState().recentColors).toEqual([]);
       expect(useEditorStore.getState().lastPickedColor).toBeNull();
 
+      if (options.escape) {
+        const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        act(() => { window.dispatchEvent(escape); });
+        expect(escape.defaultPrevented).toBe(true);
+        expect(useEditorStore.getState()[target]).toBe(altKey ? '#ffffff' : '#000000');
+        expect(loupe.hidden).toBe(true);
+      }
+
       const end = { ...makePointer('pointerup', 50, 8, { altKey }), type: options.end };
       act(() => result.current.endPointer(end));
       expect(end.currentTarget.releasePointerCapture).toHaveBeenCalledWith(11);
@@ -342,6 +350,14 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
       expect(useEditorStore.getState().backgroundColor).toBe('#0000ff');
       expect(useEditorStore.getState().foregroundColor).toBe('#000000');
       expect(useEditorStore.getState().recentColors).toEqual(['#0000ff']);
+    });
+
+    it('Escape mid-drag restores the colour; the release then picks nothing', async () => {
+      useEditorStore.setState({ hubOpen: false, backgroundColor: '#ffffff' });
+      await drag({ end: 'pointerup', escape: true });
+      expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+      expect(useEditorStore.getState().recentColors).toEqual([]);
+      expect(useEditorStore.getState().lastPickedColor).toBeNull();
     });
 
     it('a cancelled drag restores the colour and adds nothing to Recent Colours', async () => {

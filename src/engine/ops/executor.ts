@@ -39,7 +39,7 @@ import {
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, stableParamHash, usesEdgeSafeDetail } from './registry';
+import { effectsHash, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -54,7 +54,7 @@ import {
   tiltShiftCompositeFragmentShader,
   unsharpFragmentShader,
 } from '@/engine/shaders/ops/blur';
-import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, lut3dFragmentShader, photoFilterFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '@/engine/shaders/ops/color';
+import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, lut3dFragmentShader, photoFilterFragmentShader, selectiveColorChannelBoundFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '@/engine/shaders/ops/color';
 import { copyFragmentShader, downsampleFragmentShader, effectFadeFragmentShader, glowCompositeFragmentShader, selectionClipFragmentShader, upsampleFragmentShader } from '@/engine/shaders/ops/composite';
 import { chromaticAberrationFragmentShader, kaleidoscopeFragmentShader, lensCorrectionFragmentShader, lensDistortionFragmentShader, pinchFragmentShader, polarFragmentShader, rippleFragmentShader, twirlFragmentShader, wavesFragmentShader } from '@/engine/shaders/ops/distort';
 import { cloudsFragmentShader, filmGrainFragmentShader, spreadFragmentShader } from '@/engine/shaders/ops/noise';
@@ -1327,7 +1327,10 @@ export class OpExecutor {
   private applySelectiveColor(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     return leasePass(this.pool, width, height, (target) => {
       target.bind();
-      const program = this.program('selective-color', selectiveColorFragmentShader);
+      // Stored nodes without the hidden setting keep the older shader, byte for byte.
+      const program = usesChannelBoundSelectiveColor(node.params)
+        ? this.program('selective-color-channel-bound', selectiveColorChannelBoundFragmentShader)
+        : this.program('selective-color', selectiveColorFragmentShader);
       program.use();
       source.bind(0);
       program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
@@ -2698,9 +2701,11 @@ export class OpExecutor {
       source.bind(0);
       program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       program.setUniform('uResolution', [width, height]);
+      const posY = Math.min(1, Math.max(0, numberParam(node, 'posY', 0.3)));
+      // Stored nodes without the hidden setting keep their older bottom-based reading, so saved flares stay put.
       program.setUniform('uPos', [
         Math.min(1, Math.max(0, numberParam(node, 'posX', 0.7))),
-        Math.min(1, Math.max(0, numberParam(node, 'posY', 0.3))),
+        lensFlareReadsYFromTop(node.params) ? bottomUpY(posY) : posY,
       ]);
       program.setUniform('uIntensity', Math.max(0, numberParam(node, 'intensity', 1)));
       program.setUniform('uSize', Math.max(0.05, numberParam(node, 'size', 1)));
@@ -2785,7 +2790,9 @@ export class OpExecutor {
   /**
    * Gradient Map samples an encoded perceptual ramp, then converts it to the
    * linear working space in the shader. The 256 samples exactly mirror the
-   * shared gradient-stop interpolation used by the paint gradient tool.
+   * shared gradient-stop interpolation used by the paint gradient tool. They are
+   * stored as 32-bit floats and read with NEAREST: the shader interpolates them
+   * itself, alpha-weighted, so no 8-bit steps and no fringe at transparent stops.
    */
   private gradientRampLut(node: AdjustmentNode): Texture {
     const ramp = gradientParam(node.params.gradient);
@@ -2794,25 +2801,25 @@ export class OpExecutor {
     if (cachedTexture) return cachedTexture;
     const cached = this.lutCache.get(node.id);
 
-    const data = new Uint8Array(256 * 4);
+    const data = new Float32Array(256 * 4);
     for (let index = 0; index < 256; index += 1) {
       const sample = sampleGradientStops(ramp.stops, index / 255, 'perceptual');
       const offset = index * 4;
       // The shared gradient sampler returns linear-light values. The shader
       // mixes the ramp with perceptual source luma, so upload encoded sRGB
       // values and perform exactly one decode at its output boundary.
-      data[offset] = Math.round(linearToSrgbChannel(sample.r) * 255);
-      data[offset + 1] = Math.round(linearToSrgbChannel(sample.g) * 255);
-      data[offset + 2] = Math.round(linearToSrgbChannel(sample.b) * 255);
-      data[offset + 3] = Math.round(sample.a * 255);
+      data[offset] = linearToSrgbChannel(sample.r);
+      data[offset + 1] = linearToSrgbChannel(sample.g);
+      data[offset + 2] = linearToSrgbChannel(sample.b);
+      data[offset + 3] = sample.a;
     }
     const reused = cached?.kind === 'gradient-ramp' ? cached.texture : null;
     const texture = reused ?? new Texture(this.gl, {
-      width: 256, height: 1, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE, filter: this.gl.LINEAR, wrap: this.gl.CLAMP_TO_EDGE,
+      width: 256, height: 1, internalFormat: this.gl.RGBA32F, format: this.gl.RGBA,
+      type: this.gl.FLOAT, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
     });
     try {
-      texture.uploadPixels(data, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+      texture.uploadPixels(data, this.gl.RGBA, this.gl.FLOAT);
     } catch (error) {
       // Same ownership rule as the curve LUT above.
       if (reused) this.invalidateEffectCache(node.id);
