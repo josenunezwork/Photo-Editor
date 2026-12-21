@@ -130,7 +130,7 @@ void main() {
   outColor = vec4(best, src.a);
 }`;
 
-type Scenario = 'cutout' | 'opaque';
+type Scenario = 'cutout' | 'opaque' | 'opaque-signed';
 
 async function runFixture(page: Page, fallback: boolean, scenario: Scenario, radius: number) {
   return page.evaluate(async input => {
@@ -164,6 +164,13 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario, rad
       const c = index % 4;
       const checker = (x + y) % 2 === 0 ? [1, 0, 0] : [0, 1, 0];
       if (input.scenario === 'opaque') return [((x * 7) % 16) / 15, ((y * 5) % 16) / 15, ((x + y) % 8) / 7, 1][c];
+      // Linear-light float layers carry signed and HDR values (Exposure with a black level, Unsharp
+      // Mask): alternating -1/+1 gives a span with mean exactly 0 and std 1, and 0/2300 a std above
+      // 1000. Neither may be mistaken for an all-transparent span.
+      if (input.scenario === 'opaque-signed') {
+        const v = y < 16 ? ((x + y) % 2 === 0 ? -1 : 1) : ((x + y) % 2 === 0 ? 0 : 2300);
+        return [v, v, v, 1][c];
+      }
       if (x >= 2 && x <= 23 && y >= 2 && y <= 23) return [...checker, 1][c];
       if (x >= 1 && x <= 24 && y >= 1 && y <= 24) return [...checker, 0.5][c];
       return [0, 0, 1, 0][c];
@@ -215,7 +222,7 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario, rad
       // Exact for RGBA8 storage where the source itself is quantised; 1e-3 covers RGBA16F means.
       const tol = input.fallback ? 2.5 / 255 : 2e-3;
       const stored = (v: number) => input.fallback ? Math.round(v * 255) / 255 : v;
-      if (input.scenario === 'opaque') {
+      if (input.scenario !== 'cutout') {
         let identical = 0;
         let moved = 0;
         for (let i = 0; i < fixed.length; i++) {
@@ -223,7 +230,7 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario, rad
           identical++;
           if (fixed[i] !== stored(sourcePixels[i]!)) moved++;
         }
-        assert(moved >= 500, `opaque fixture did not exercise the filter (${moved} channels moved)`);
+        assert(moved >= (input.scenario === 'opaque' ? 500 : 100), `opaque fixture did not exercise the filter (${moved} channels moved)`);
         return { identical, visible: 0, legacyLeaks: 0, passedThrough: 0, soft: 0 };
       }
       let visible = 0;
@@ -244,7 +251,11 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario, rad
         assert(Math.abs(fixed[i + 3]! - stored(a)) <= 1e-6, `pixel ${p}: alpha changed`);
         // Every visible source pixel has r + g = 1 and b = 0, so any visible-only mean does too.
         assert(fixed[i + 2]! <= tol, `pixel ${p}: hidden blue leaked into the cut-out (b = ${fixed[i + 2]})`);
-        assert(Math.abs(fixed[i]! + fixed[i + 1]! - 1) <= 2 * tol, `pixel ${p}: darkened (r + g = ${fixed[i]! + fixed[i + 1]!})`);
+        // RGBA8 storage cannot hold the negative empty-span marker (any value it can hold is also a
+        // real span), so there an all-transparent span still reads as a flat black row.
+        if (!input.fallback) {
+          assert(Math.abs(fixed[i]! + fixed[i + 1]! - 1) <= 2 * tol, `pixel ${p}: darkened (r + g = ${fixed[i]! + fixed[i + 1]!})`);
+        }
         visible++;
         if (legacy[i + 2]! > 0.02) legacyLeaks++;
       }
@@ -267,13 +278,13 @@ describe('Oil Paint ignores hidden RGB under alpha = 0', () => {
   afterAll(async () => { await host?.close(); });
   for (const fallback of [false, true]) {
     for (const radius of [1, 4, 6]) {
-      for (const scenario of ['cutout', 'opaque'] as const) {
+      for (const scenario of fallback ? ['cutout', 'opaque'] as const : ['cutout', 'opaque', 'opaque-signed'] as const) {
         it(`${scenario} radius ${radius} in ${fallback ? 'RGBA8' : 'RGBA16F'}`, async () => {
           const page = await host.browser.newPage();
           try {
             await page.goto(host.url);
             const result = await runFixture(page, fallback, scenario, radius);
-            if (scenario === 'opaque') {
+            if (scenario !== 'cutout') {
               expect(result.identical).toBe(32 * 32 * 4);
             } else {
               expect(result.visible).toBe(24 * 24);

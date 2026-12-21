@@ -149,7 +149,7 @@ void main() {
       sumA += w;
     }
     if (sumA <= 0.000001) {
-      outColor = vec4(0.0, 0.0, 0.0, 10000.0);
+      outColor = vec4(0.0, 0.0, 0.0, -1.0);
       return;
     }
     vec3 wMean = sumRgb / sumA;
@@ -188,9 +188,10 @@ uniform vec2 uTexel;
 uniform int uRadius;
 out vec4 outColor;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
-// The horizontal pass writes std 10000 for an all-transparent span; RGBA8 storage clamps that to
-// 1.0, which a real row (mean exactly 0, so every tap black) can never reach.
-bool emptyRow(vec4 row) { return row.a >= 1000.0 || (row.a >= 1.0 && row.rgb == vec3(0.0)); }
+// The horizontal pass writes std -1 for an all-transparent span. A real std is a sqrt, never
+// negative, even for signed or HDR linear values. RGBA8 storage clamps -1 to 0, so on that fallback
+// an empty span reads as a flat black row (the pre-fix behaviour for those spans only).
+bool emptyRow(vec4 row) { return row.a < 0.0; }
 void main() {
   vec4 rows[7];
   vec3 sumRgb = vec3(0.0);
