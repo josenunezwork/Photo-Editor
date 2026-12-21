@@ -98,7 +98,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   expressConnecting: 'Connecting to the engine…',
   expressCapturing: 'Capturing your photo…',
   expressStarting: 'Starting…',
-  expressImageServiceChanged: 'The engine’s image service has changed since your last request. Check What Is Shared, then start.',
+  expressImageServiceChanged: 'The engine’s image service has changed since your last request. Check “What leaves this device”, then start.',
   engineBounds: (minutes: number, allowance: string, imageAllowance: string | null = null) => `Each request can run for up to ${String(minutes)} minutes and spend up to ${allowance} on the model${imageAllowance === null ? '' : `; ${imageAllowance} is the image reservation limit, and the provider’s final charge could exceed it`}. You can stop it at any time.`,
   engineOptions: 'Image Engine…',
   engineDisconnect: 'Disconnect',

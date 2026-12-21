@@ -72,3 +72,11 @@ it('counts elapsed and remaining time as m:ss, like the rail and the photo pill'
   expect(formatSeconds(12)).toBe('0:12');
   expect(formatSeconds(0)).toBe('0:00');
 });
+
+it('names the sharing list the same way on the setup form, the send card and the notice that points at it', async () => {
+  const { GENERAL_IMAGE_COPY } = await import('./generalImageCopy');
+  const { GENERAL_IMAGE_SEND_CARD_COPY } = await import('./generalImageSendCardCopy');
+  expect(SETUP.whatIsShared).toBe('What leaves this device');
+  expect(SETUP.whatIsShared).toBe(GENERAL_IMAGE_SEND_CARD_COPY.whatLeavesDevice);
+  expect(GENERAL_IMAGE_COPY.expressImageServiceChanged.endsWith('Check “What leaves this device”, then start.')).toBe(true);
+});

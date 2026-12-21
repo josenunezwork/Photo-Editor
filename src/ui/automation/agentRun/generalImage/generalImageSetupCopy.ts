@@ -11,9 +11,9 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   stepConnect: 'Connect the Engine',
   stepRequest: 'Your Request',
   stepShare: 'Sharing',
-  /** The one sentence before Start; every fact in it is stated in full under **What Is Shared**. */
+  /** The one sentence before Start; every fact in it is stated in full under **What leaves this device**. */
   sharingSummary: (recipient: string | null) => `Start sends your request and the photo’s name and size to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. The photo and previews of it stay on this computer unless you turn on a choice below.`,
-  whatIsShared: 'What Is Shared',
+  whatIsShared: 'What leaves this device',
   engineNotRunning: 'The engine is not running.',
   engineNotRunningDesktop: 'The image engine isn’t running.',
   engineStartDesktop: 'Restart GIMPshop to start it.',

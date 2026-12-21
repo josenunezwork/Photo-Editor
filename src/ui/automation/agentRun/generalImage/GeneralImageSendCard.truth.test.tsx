@@ -44,7 +44,7 @@ function codexGeminiWorker(): GeneralImageWorkerStatus {
   };
 }
 
-/** Text visible on the Send card face excluding the collapsed What Is Shared disclosure details. */
+/** Text visible on the Send card face excluding the collapsed What leaves this device disclosure details. */
 function cardFaceText(container: HTMLElement): string {
   const clone = container.cloneNode(true) as HTMLElement;
   clone.querySelectorAll('details').forEach(el => el.remove());
@@ -60,7 +60,7 @@ it('explains provider refusals without exposing reason codes', () => {
   expect(GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined({ provider: 'gemini', reason: 'not-billed' })).toMatch(/did not charge/i);
 });
 
-it('scrolls a focused What Is Shared row above the sticky Send footer', () => {
+it('scrolls a focused What leaves this device row above the sticky Send footer', () => {
   const { container } = render(<div data-general-image-body="true"><GeneralImageSendCard
     goal="Remove the corner logo" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></div>);
@@ -287,7 +287,7 @@ it('says each thing once with plain display names, single money line beside the 
   expect(untickedFace).not.toContain('This photo goes to the engine');
   expect(untickedFace).not.toContain('Ask uses this choice for your next requests in this tab.');
   expect(untickedFace).not.toContain('$');
-  // Raw identifiers and planner spending limit live inside What Is Shared (Details).
+  // Raw identifiers and planner spending limit live inside What leaves this device (Details).
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
   expect(within(shared).getByText(/codex-cli \/ gpt-6\.2-sol/)).toBeTruthy();
   expect(within(shared).getByText(/gemini \/ gemini-nano-banana-2\.1/)).toBeTruthy();

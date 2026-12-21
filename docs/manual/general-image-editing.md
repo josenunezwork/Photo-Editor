@@ -33,7 +33,7 @@ photo and starts the request with the choices shown. Ask remembers the request s
 In the full setup, **Use Current Photo** explicitly captures the composite before submission.
 **Add Reference** and **Add Mask** attach images, and **Edit Area** chooses how the selection is
 used. **Limits** holds the spending limit ($1.50 initial model allowance by default) and pace.
-**What Is Shared** holds the full disclosure. **Let the image service edit this photo** starts
+**What leaves this device** holds the full disclosure. **Let the image service edit this photo** starts
 enabled when a service is available, with a $2.00 initial image-service allowance (capped at $0.50
 for regional crop handoffs). Turn it off here or turn off **Allow paid images** in
 **Preferences**. **Start** submits the captured photo with these reviewed choices;
