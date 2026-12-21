@@ -829,7 +829,9 @@ it('shows per-photo look state pills, compact dimensions, full filename text, au
     const firstTileFrame = document.querySelector<HTMLElement>('[data-project-doc-tile="p-kept"] > div')!;
     expect(firstTileFrame.style.aspectRatio).toBe('1 / 1');
 
-    // Direct By Product toggle sits in the filter bar beside View.
+    // By Product is the Arrange row of the View popover, not a toolbar button.
+    expect(screen.queryByRole('button', { name: PROJECT_GRID_COPY.byProduct })).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: PROJECT_GRID_COPY.view }));
     const byProduct = screen.getByRole('button', { name: PROJECT_GRID_COPY.byProduct });
     expect(byProduct.getAttribute('data-project-group-toggle')).toBe('true');
     expect(byProduct.getAttribute('aria-pressed')).toBe('false');
