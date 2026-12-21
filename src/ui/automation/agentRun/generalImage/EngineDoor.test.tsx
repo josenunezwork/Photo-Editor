@@ -179,7 +179,7 @@ describe('engine door on state: one quiet set of controls', () => {
     const details = container.querySelector('details')!;
     details.open = true;
     fireEvent(details, new Event('toggle'));
-    const form = screen.getByRole('form', { name: 'Engine Spending Limits' });
+    const form = screen.getByRole('form', { name: ENGINE_SPENDING_COPY.limits });
     expect(form.querySelector('p')?.textContent).toBe('Covers planning, review and image edits.');
     const session = screen.getByLabelText('This session (USD)');
     const daily = screen.getByLabelText('Last 24 hours (USD)');
