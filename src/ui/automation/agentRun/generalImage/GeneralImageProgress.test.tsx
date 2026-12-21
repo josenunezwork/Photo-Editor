@@ -261,11 +261,11 @@ describe('GeneralImageProgress', () => {
     expect(latest()).toBe('Looking at your photo and your words');
     expect(latest()).not.toBe(GENERAL_IMAGE_ACTIVITY_COPY['task-started']);
     act(() => { vi.advanceTimersByTime(1_000); });
-    expect(latest()).toBe('Looking at your photo and your words · 10 s');
+    expect(latest()).toBe('Looking at your photo and your words · 0:10');
     expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.className).toContain('numeric');
     // A narrow column breaks the line before the dot, never between the number and its unit.
     expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.className).toContain('whitespace-nowrap');
-    expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.textContent).toBe('· 10 s');
+    expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.textContent).toBe('· 0:10');
     const second = entry(2, 'inspect');
     rendered.rerender(<ProgressLine {...props} view={view({ journal: [first, second] })} />);
     act(() => { vi.advanceTimersByTime(0); });
@@ -282,7 +282,7 @@ describe('GeneralImageProgress', () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const calm = render(<ProgressLine {...props} view={view({ journal: [first] })} />);
     const calmLine = calm.container.querySelector<HTMLElement>('[data-general-image-rail-latest]')!;
-    expect(calmLine.textContent).toBe('Looking at your photo and your words · 11 s');
+    expect(calmLine.textContent).toBe('Looking at your photo and your words · 0:11');
     expect(calmLine.className).not.toContain('animate-fade-in');
     expect(calmLine.style.animationDuration).toBe('');
     vi.unstubAllGlobals();

@@ -19,11 +19,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('askWorkingElapsed', () => {
-  it('counts seconds, then minutes and seconds', () => {
-    expect(askWorkingElapsed(0)).toBe('0 s');
-    expect(askWorkingElapsed(59)).toBe('59 s');
-    expect(askWorkingElapsed(60)).toBe('1 min 0 s');
-    expect(askWorkingElapsed(125)).toBe('2 min 5 s');
+  it('counts as m:ss, the same form as the engine\'s live line', () => {
+    expect(askWorkingElapsed(0)).toBe('0:00');
+    expect(askWorkingElapsed(6)).toBe('0:06');
+    expect(askWorkingElapsed(59)).toBe('0:59');
+    expect(askWorkingElapsed(60)).toBe('1:00');
+    expect(askWorkingElapsed(65)).toBe('1:05');
+    expect(askWorkingElapsed(125)).toBe('2:05');
   });
 });
 
@@ -33,18 +35,18 @@ describe('Ask working clock', () => {
     act(() => { vi.advanceTimersByTime(4900); });
     expect(clock()).toBeNull();
     act(() => { vi.advanceTimersByTime(100); });
-    expect(clock()?.textContent).toBe('5 s');
+    expect(clock()?.textContent).toBe('·\u00a00:05');
     act(() => { vi.advanceTimersByTime(60_000); });
-    expect(clock()?.textContent).toBe('1 min 5 s');
+    expect(clock()?.textContent).toBe('·\u00a01:05');
   });
 
   it('keeps counting when the stage sentence changes', () => {
     const { rerender } = render(view('Drafting…'));
     act(() => { vi.advanceTimersByTime(7000); });
-    expect(clock()?.textContent).toBe('7 s');
+    expect(clock()?.textContent).toBe('·\u00a00:07');
     rerender(view('Checking the draft…'));
     act(() => { vi.advanceTimersByTime(1000); });
-    expect(clock()?.textContent).toBe('8 s');
+    expect(clock()?.textContent).toBe('·\u00a00:08');
   });
 
   it('is hidden from screen readers and kept out of the live region', () => {
