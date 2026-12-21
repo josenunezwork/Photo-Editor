@@ -6046,6 +6046,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const horizontal = axis === 'horizontal';
       const vertical = axis === 'vertical';
       const label = horizontal ? 'Flip Layer Horizontal' : 'Flip Layer Vertical';
+      // A linked mask's offset is a document-space shift from the layer's centre; the flip
+      // mirrors the layer about that centre, so the shift mirrors too and the mask stays on
+      // the same part of the layer. An unlinked mask keeps its offset.
+      const maskOffset = layer.hasMask && layer.maskLinked !== false ? layer.maskProperties?.offset : undefined;
+      const nextMaskProperties = maskOffset && ((horizontal && maskOffset.x !== 0) || (vertical && maskOffset.y !== 0))
+        ? { ...layer.maskProperties, offset: { x: horizontal ? -maskOffset.x : maskOffset.x, y: vertical ? -maskOffset.y : maskOffset.y } }
+        : layer.maskProperties;
 
       if (layer.text || layer.vector) {
         // Text and vector layers re-rasterize from their sidecars on every edit;
@@ -6065,7 +6072,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
         runDocumentCommand(label, (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
           current.type === 'raster' && !current.locked && (current.text || current.vector)
-            ? { ...current, quad }
+            ? { ...current, quad, ...(nextMaskProperties !== layer.maskProperties ? { maskProperties: nextMaskProperties } : {}) }
             : current
         )));
         return;
@@ -6100,7 +6107,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         nextQuad = quad;
       }
 
-      if (nextRotation !== layer.rotation || nextQuad !== layer.quad) {
+      if (nextRotation !== layer.rotation || nextQuad !== layer.quad || nextMaskProperties !== layer.maskProperties) {
         runDocumentCommand(
           label,
           (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
@@ -6109,6 +6116,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
                 ...current,
                 rotation: nextRotation,
                 ...(nextQuad ? { quad: nextQuad } : {}),
+                ...(nextMaskProperties !== layer.maskProperties ? { maskProperties: nextMaskProperties } : {}),
               }
               : current
           )),

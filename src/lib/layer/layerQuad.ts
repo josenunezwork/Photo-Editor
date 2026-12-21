@@ -219,14 +219,30 @@ export function withQuadCorner(quad: LayerQuad, index: number, point: Point): La
 }
 
 /** Rotation must carry the authoritative quad as well as the displayed angle. */
-export function layerRotatedTo<T extends { rotation: number; quad?: LayerQuad }>(layer: T, rotation: number): T {
-  if (!layer.quad) return { ...layer, rotation };
-  const corners = layer.quad.corners;
-  const center = corners.reduce((sum, p) => ({ x: sum.x + p.x / 4, y: sum.y + p.y / 4 }), { x: 0, y: 0 });
-  const delta = rotation - layer.rotation;
+type RotatableLayer = { rotation: number; quad?: LayerQuad; hasMask?: boolean; maskLinked?: boolean; maskProperties?: MaskProperties };
+
+/**
+ * A linked mask's offset is a document-space shift from the layer's centre, so
+ * turning the layer by `delta` turns that shift too; the mask then stays on the
+ * same part of the layer. An unlinked mask keeps its offset.
+ */
+function linkedMaskTurned<T extends RotatableLayer>(layer: T, delta: number): Pick<T, 'maskProperties'> | Record<string, never> {
+  const offset = layer.maskProperties?.offset;
+  if (!layer.hasMask || layer.maskLinked === false || !offset || (offset.x === 0 && offset.y === 0)) return {};
   const c = Math.cos(delta);
   const s = Math.sin(delta);
-  return { ...layer, rotation, quad: { corners: corners4(corners, (p) => ({
+  return { maskProperties: { ...layer.maskProperties, offset: { x: c * offset.x - s * offset.y, y: s * offset.x + c * offset.y } } } as Pick<T, 'maskProperties'>;
+}
+
+export function layerRotatedTo<T extends RotatableLayer>(layer: T, rotation: number): T {
+  const delta = rotation - layer.rotation;
+  const mask = linkedMaskTurned(layer, delta);
+  if (!layer.quad) return { ...layer, rotation, ...mask };
+  const corners = layer.quad.corners;
+  const center = corners.reduce((sum, p) => ({ x: sum.x + p.x / 4, y: sum.y + p.y / 4 }), { x: 0, y: 0 });
+  const c = Math.cos(delta);
+  const s = Math.sin(delta);
+  return { ...layer, rotation, ...mask, quad: { corners: corners4(corners, (p) => ({
     x: center.x + c * (p.x - center.x) - s * (p.y - center.y),
     y: center.y + s * (p.x - center.x) + c * (p.y - center.y),
   })) } };
