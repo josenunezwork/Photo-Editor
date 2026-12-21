@@ -29,8 +29,10 @@ export const GROUP_ENGINE_BOARD_COPY = Object.freeze({
   made: (leftToKeep: number, kept: number, notKept: number) => {
     const total = kept + leftToKeep + notKept;
     if (leftToKeep > 0) {
+      // "3 of 5 left" alone reads as two kept: a result skipped or undone is named, never folded into the kept ones.
+      const rest = notKept > 0 ? ` · ${notKept.toString()} not kept` : '';
       return total > 1
-        ? `Made by the image engine · ${leftToKeep.toString()} of ${total.toString()} left to keep`
+        ? `Made by the image engine · ${leftToKeep.toString()} of ${total.toString()} left to keep${rest}`
         : `Made by the image engine · ${leftToKeep.toString()} left to keep`;
     }
     if (notKept > 0) return `Made by the image engine · ${kept.toString()} kept · ${notKept.toString()} not kept`;

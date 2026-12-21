@@ -11,6 +11,10 @@ import type { GeneralImageCanvasPort, GeneralImageCapture, GeneralImageSourceBin
 import { issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { useEditorStore } from '@/state/editorStore';
 import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { createAskSetEngineCanvas } from './askSetEngineCanvas';
 
 const capture: GeneralImageCapture = {
@@ -177,6 +181,65 @@ describe('Ask set engine canvas', () => {
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   }, 30_000);
+
+  it('stores the fresh binding and source key on the kept step without any later reader comparing them to the Run capture', async () => {
+    // A closed project photo: the Run captured it as one document, Keep reopens it as another with the same bytes.
+    const size = 400;
+    const rgba = new Uint8Array(size * size * 4);
+    for (let p = 0; p < rgba.length; p += 4) rgba.set((p / 4) % size < 120 ? [40, 65, 110, 255] : [208, 212, 220, 255], p);
+    const run: GeneralImageCapture = {
+      binding: Object.freeze({ documentId: 'run-document', revision: 1, generation: 1 }), sourceKey: 'general-image-source-1',
+      asset: { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(size, size, rgba)! },
+    };
+    const reopened: GeneralImageCapture = { ...run, sourceKey: 'general-image-source-7',
+      binding: Object.freeze({ documentId: 'reopened-document', revision: 4, generation: 2 }) };
+    const host = {
+      capture: vi.fn<GeneralImageCanvasPort['capture']>(async () => reopened),
+      publish: vi.fn<GeneralImageCanvasPort['publish']>(async () => ({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1',
+        form: 'replacement', binding: reopened.binding, sourceKey: 'general-image-source-8' })),
+    };
+    const visit = async <T,>(action: (canvas: GeneralImageCanvasPort, target: Pick<GeneralImageSourceBinding, 'documentId' | 'revision'>, isActive: () => boolean) => Promise<T>) =>
+      action(host, { documentId: reopened.binding.documentId, revision: reopened.binding.revision }, () => true);
+    const canvas = createAskSetEngineCanvas({ captured: run, captureOptions: options, previewSignal: request.signal,
+      withPreviewSource: visit, withKeepTarget: visit, sourceCurrent: async () => true });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const,
+        provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } })),
+      propose: vi.fn(), imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async () => {}),
+      spendLedger: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, assignment: null, unconfirmed: [] })),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas);
+    try {
+      await controller.start({ goal: 'Resize to 200 × 200', assets: [run.asset], binding: run.binding, sourceKey: run.sourceKey,
+        sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 0 });
+      expect(controller.getSnapshot().candidates).toHaveLength(1);
+
+      // Keep presents the Run's binding; the set canvas alone turns it into the reopened photo's.
+      await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published', binding: reopened.binding });
+      expect(host.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ binding: reopened.binding }));
+      const step = controller.getSnapshot().steps.at(-1)!;
+      expect(step.binding).toBe(reopened.binding);
+      expect(step.sourceKey).toBe('general-image-source-8');
+      expect(step.binding).not.toEqual(run.binding);
+
+      // A second Keep of the kept result is refused by its candidate, before any capture or publication.
+      host.capture.mockClear();
+      await expect(controller.keep('human')).resolves.toEqual({ status: 'invalid' });
+      expect(host.capture).not.toHaveBeenCalled();
+      expect(host.publish).toHaveBeenCalledOnce();
+
+      // The one reader that compares a kept step with a new capture is the task's continuation. The set canvas hands
+      // the task no capture, so a follow-up neither refuses on the changed binding nor carries on against it.
+      await expect(canvas.capture(request.signal)).resolves.toBeNull();
+      await controller.continueAssignment('Make it warmer');
+      expect(host.capture).not.toHaveBeenCalled();
+      expect(host.publish).toHaveBeenCalledOnce();
+      expect(worker.propose).not.toHaveBeenCalled();
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'published', notice: null });
+      expect(controller.getSnapshot().steps).toEqual([step]);
+    } finally { controller.dispose(); }
+  });
 
   it('refuses a changed source before publication', async () => {
     const host: GeneralImageCanvasPort = { capture: vi.fn().mockResolvedValue({ ...capture, asset: { ...capture.asset, rgbaBase64: 'AQAA/w==' } }), publish: vi.fn() };

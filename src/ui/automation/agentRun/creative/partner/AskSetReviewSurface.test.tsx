@@ -984,6 +984,28 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('shows an undone engine result as undone, with no Keep, include or skip control that could never work', () => {
+    render(<AskSetReviewSurface {...surfaceProps(makeView({
+      engineRunning: false,
+      engineStarted: true,
+      tiles: [
+        makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true }),
+        makeTile({ id: 't-2', ordinal: 2, name: 'shoe-02.jpg', status: 'undone', engineDraft: true, checked: false, note: ASK_SET_REVIEW_COPY.noteUndoneEngine }),
+      ],
+    }))} />);
+    const ready = document.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
+    const undone = document.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
+    expect(ready.querySelector('[data-ask-set-keep="1"]')).toBeTruthy();
+    expect(undone.dataset.askSetTileStatus).toBe('undone');
+    expect(within(undone).getByText(ASK_SET_REVIEW_COPY.undoneBadge)).toBeTruthy();
+    expect(within(undone).getByText(ASK_SET_REVIEW_COPY.noteUndoneEngine)).toBeTruthy();
+    expect(undone.querySelector('[data-ask-set-keep]')).toBeNull();
+    expect(undone.querySelector('[data-ask-set-skip]')).toBeNull();
+    expect(undone.querySelector('[data-ask-set-undo]')).toBeNull();
+    expect(within(undone).queryByRole('checkbox')).toBeNull();
+    expect(within(undone).queryByRole('button')).toBeNull();
+  });
+
   it('blocks Close Review and Escape while Keep All is in progress, and dismisses an open Close Drafts guard if the review hides', () => {
     const props = surfaceProps(makeView({
       keepingAll: true,
