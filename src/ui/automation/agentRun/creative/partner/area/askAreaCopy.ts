@@ -1,14 +1,14 @@
 export const ASK_AREA_COPY = Object.freeze({
-  thisArea: 'This area',
+  thisArea: 'This Area',
   removeArea: 'Clear mark',
   removeAreaTooltip: 'Clear the mark from the photo',
-  pointTool: 'Point at Object',
+  pointTool: 'Click Object on Photo',
   pointToolShort: 'Point',
   /** Accessible names: the editor's paint Brush tool already answers to "Brush", so these say what they mark. */
   pointToolLabel: 'Mark an object in Ask: Point',
   brushToolLabel: 'Mark an area in Ask: Brush',
   pointToolTooltip: 'Click an object to change just that part',
-  brushTool: 'Brush Area',
+  brushTool: 'Brush on Photo',
   brushToolShort: 'Brush',
   brushToolTooltip: 'Drag across the photo to change just that part',
   /** Why Point and Brush are unavailable, said in their tooltip and accessible name. */

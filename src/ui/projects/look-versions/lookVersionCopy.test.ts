@@ -68,7 +68,7 @@ describe('LOOK_CHANGE_COPY', () => {
     expect(LOOK_CHANGE_COPY.line(0)).toBe('');
     expect(LOOK_CHANGE_COPY.line(1)).toBe('1 kept photo would be redone. It stays as it is until you keep the new result.');
     expect(LOOK_CHANGE_COPY.line(1472)).toBe('1,472 kept photos would be redone. They stay as they are until you keep the new results.');
-    expect(LOOK_CHANGE_COPY.goBack).toBe('Go Back to the Previous Look');
+    expect(LOOK_CHANGE_COPY.goBack).toBe('Go Back to the Previous Version');
   });
 });
 

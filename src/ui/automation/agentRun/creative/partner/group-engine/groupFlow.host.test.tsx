@@ -34,6 +34,7 @@ import { AskProjectNextStep, type AskProjectNextStepSources } from '@/ui/automat
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import { askSetEngineConsentKey } from '@/ui/automation/agentRun/creative/partner/askSetEngineConsent';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
+import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GROUP_ENGINE_COPY } from './groupEngineCopy';
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
@@ -207,6 +208,8 @@ const OFFER = 'Try the same on the other 5 photos that need you for size with th
 const card = () => document.querySelector<HTMLElement>('[data-group-engine-card]');
 const phase = () => card()?.getAttribute('data-group-engine-card') ?? null;
 const keepAll = () => document.querySelector<HTMLButtonElement>('[data-ask-set-keep-all]');
+/** An image engine result ready in the set: its own Keep is the filled one. */
+const engineKeep = () => [...document.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep]')].find(button => button.className === ASK_PRIMARY_CLASS) ?? null;
 /** Photos that have reached the engine; a copy, so a later assertion cannot be satisfied by the array growing under it. */
 const sent = () => [...log.photos];
 
@@ -323,14 +326,14 @@ it('offer, approve, first photo alone, release, Stop, Keep All: sends only what 
   const pictures = document.querySelectorAll<HTMLImageElement>('[data-ask-set-tile] img');
   expect(pictures.length).toBeGreaterThan(0);
   for (const image of pictures) fireEvent.load(image);
-  await waitFor(() => expect(document.querySelector('[data-ask-set-engine-keep]')).not.toBeNull(), { timeout: 8_000 });
+  await waitFor(() => expect(engineKeep()).not.toBeNull(), { timeout: 8_000 });
   const keep = keepAll()!;
   expect(keep.disabled).toBe(true);
   expect(keep.textContent).toBe('Keep');
   fireEvent.click(keep);
   await settled();
   expect(log.applied).toEqual([]);
-  expect(document.querySelector('[data-ask-set-engine-keep]')).not.toBeNull();
+  expect(engineKeep()).not.toBeNull();
   expect(sent()).toEqual(atStop);
 });
 

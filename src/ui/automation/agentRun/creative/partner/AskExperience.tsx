@@ -367,7 +367,7 @@ export function AskExperience(props: AskExperienceProps) {
     const visibility = document.defaultView?.getComputedStyle(input).visibility;
     if (visibility !== 'hidden' && visibility !== 'collapse') input.focus({ preventScroll: true });
   };
-  /** Use as Draft's one path: the composing guard, the host's refusals in their own words, and the focus return. */
+  /** Put in Box's one path: the composing guard, the host's refusals in their own words, and the focus return. */
   const stageAsDraft = (owner: HTMLButtonElement, stage: () => AskRequestDraftResult) => {
     if (composingRef.current) { publishFailure(ASK_REQUEST_DRAFT_REFUSAL_COPY.composing); return; }
     const priorFocus = document.activeElement;
@@ -1309,7 +1309,7 @@ export function AskExperience(props: AskExperienceProps) {
     : nextWordsRow;
   // The discarded turn keeps a quiet Bring Back until the next request, a photo change or End Ask (the host holds the
   // draft in memory and releases it then); it restores the same draft, unkept, and writes nothing to History.
-  const bringBack = discardedTurn && props.discardedDraft ? <div className="flex px-1" data-ask-bring-back-row="true">
+  const bringBack = discardedTurn && props.discardedDraft ? <div className="flex shrink-0 px-1" data-ask-bring-back-row="true">
     <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
       // The button leaves with the discarded turn; focus goes on to the box, never to the page.
       const owned = document.activeElement === event.currentTarget;
@@ -1516,6 +1516,10 @@ export function AskExperience(props: AskExperienceProps) {
         else inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.editWords}</button></div> : null;
   // Refusal chips or starters take the outcome's seat before the retry chip; only the retry chip sets `outcome.retry`.
+  // The stopped sentence names Continue, so the button sits directly under it rather than in the band above the thread.
+  const continueShown = !setReviewOpen && view.actions.continue.enabled && view.decision?.kind !== 'permission';
+  const continueInOutcome = continueShown && view.execution === 'stopped' && outcomeLine !== null && outcomeLine === stageLine;
+  const continueButton = continueShown ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null;
   const outcomeChips = threadRefusalChips(failureOutcome === ASK_REFUSAL_COPY.unsupported) ?? (refusalStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
     {refusalStarters.map(starterButton)}</div> : null);
   const armedPendingKey = useRef<string | null>(null);
@@ -1631,7 +1635,7 @@ export function AskExperience(props: AskExperienceProps) {
   if (!holding) beforeKeyHeld.current = false;
 
   // More Options is three things in Essentials: Start Fresh, Apply to Other Photos… and Engine…. Pro keeps the view
-  // switcher, involvement, This Request and Reuse. Neither lists Stop (it is on the working row while something runs), a "Use as Draft" row per
+  // switcher, involvement, This Request and Reuse. Neither lists Stop (it is on the working row while something runs), a "Put in Box" row per
   // request ("Ask this again" on the bubble does that) or the engine's status and terminal command: Engine… opens the
   // engine's one door. Overturns the three-tab menu and the in-menu engine group.
   const essentials = experienceMode !== 'pro';
@@ -1748,8 +1752,8 @@ export function AskExperience(props: AskExperienceProps) {
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
         {!setReviewOpen && !simplifiedEmpty && !props.subjectBackgroundDraft ? slots?.sourceActions : null}
         {/* UX10 A2: only what is running or what answers the pending question sits above the box. */}
-        {!setReviewOpen && (view.actions.continue.enabled && view.decision?.kind !== 'permission' || markOffered && markAnswers) ? <div className="flex flex-wrap gap-3">
-          {view.actions.continue.enabled && view.decision?.kind !== 'permission' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null}
+        {!setReviewOpen && (continueShown && !continueInOutcome || markOffered && markAnswers) ? <div className="flex flex-wrap gap-3">
+          {continueInOutcome ? null : continueButton}
           {markOffered && markAnswers ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
         </div> : null}
       </div> : null}
@@ -1773,7 +1777,7 @@ export function AskExperience(props: AskExperienceProps) {
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
           nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack}
           nowTurn={taskWorkspaceActive ? <div ref={setEngineTurnAnchor} data-ask-engine-turn="true" className="grid min-w-0" /> : null}
-          outcome={outcomeLine === null ? null : { line: outcomeLine, action: outcomeChips ?? outcomeRetry, retry: outcomeChips === null && outcomeRetry !== null }}
+          outcome={outcomeLine === null ? null : { line: outcomeLine, action: outcomeChips ?? outcomeRetry ?? (continueInOutcome ? <div className="flex flex-wrap gap-2">{continueButton}</div> : null), retry: outcomeChips === null && outcomeRetry !== null }}
           showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <>{followUps}{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
             if (canDraftInRegion && latestWords.trim().length > 0) {
               beginAskAreaPendingRequest({
@@ -1833,20 +1837,23 @@ export function AskExperience(props: AskExperienceProps) {
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
     composer={<>
       {draftReplacement && (draftReplacement.hasPrevious || draftReplacement.notice) ? <section
-        className="grid gap-2 border-t border-border px-3 py-2 text-[12px] leading-5" aria-label={REPLACEMENT_COPY.previousWords}>
+        className="grid px-3 text-[12px] leading-5" aria-label={REPLACEMENT_COPY.previousWords}>
         {draftReplacement.notice ? <p className="text-secondary">{draftReplacement.notice}</p> : null}
         {draftReplacement.hasPrevious ? <>
-          <p className="text-secondary">{REPLACEMENT_COPY.retained}</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={ASK_CONTROL_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
+          <div data-ask-earlier-words="true" className="flex h-7 min-w-0 items-center justify-between gap-2">
+            <p className="min-w-0 truncate text-[12px] text-secondary">{REPLACEMENT_COPY.retained}</p>
+            <div className="flex shrink-0 items-center gap-1">
+            <button type="button" className={ASK_QUIET_ACTION_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
               aria-describedby={draftReplacement.restoreDisabledReason ? `${id}-restore-reason` : `${id}-draft-lifetime`}
               onClick={event => { if (!composingRef.current) draftReplacement.onReviewRestore(event.currentTarget); }}>{REPLACEMENT_COPY.reviewRestore}</button>
-            <button type="button" className={ASK_CONTROL_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
+            <button type="button" className={ASK_QUIET_ACTION_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
+              aria-label={REPLACEMENT_COPY.discard} title={REPLACEMENT_COPY.discard}
               aria-describedby={draftReplacement.restoreDisabledReason ? `${id}-restore-reason` : `${id}-draft-lifetime`}
-              onClick={event => discardPreviousDraft(event.currentTarget)}>{REPLACEMENT_COPY.discard}</button>
+              onClick={event => discardPreviousDraft(event.currentTarget)}>{REPLACEMENT_COPY.discardShort}</button>
+            </div>
           </div>
           {draftReplacement.restoreDisabledReason ? <p id={`${id}-restore-reason`} className="text-secondary">{draftReplacement.restoreDisabledReason}</p> : null}
-          <p id={`${id}-draft-lifetime`} className="text-[11px] leading-4 text-secondary">{REPLACEMENT_COPY.lifetime}</p>
+          <p id={`${id}-draft-lifetime`} className="sr-only">{REPLACEMENT_COPY.lifetime}</p>
         </> : null}
       </section> : null}
       {canRebindCurrentDraft ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
@@ -1882,7 +1889,7 @@ export function AskExperience(props: AskExperienceProps) {
         onIdeas={jobListSeated ? () => { if (jobListOpen) setJobListState('closed'); else openJobList(false); } : undefined}
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
-        keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} sendRoute={props.sendRoute} />
+        keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />
       {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : view.currentDraft?.graph ?? null} keep={keepControl} keptOperations={keptOperations}
         refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill}
         strengthLook={view.strength?.earlierLook ?? null}

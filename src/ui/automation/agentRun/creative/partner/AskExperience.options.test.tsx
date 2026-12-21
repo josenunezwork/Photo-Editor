@@ -62,7 +62,7 @@ it('leaves Apply to Other Photos… out of More Options while nothing kept can b
   expect(menu.querySelector('[aria-disabled="true"]')).toBeNull();
 });
 
-it('in Pro keeps the view switcher and the older workspace, but no engine command, Use as Draft rows or idle Stop', () => {
+it('in Pro keeps the view switcher and the older workspace, but no engine command, Put in Box rows or idle Stop', () => {
   useEditorStore.setState({ experienceMode: 'pro' });
   render(<AskExperience {...props()} />);
   const menu = openMenu();

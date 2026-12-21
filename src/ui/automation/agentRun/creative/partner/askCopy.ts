@@ -1,5 +1,5 @@
 import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
@@ -102,12 +102,12 @@ export const ASK_COPY = Object.freeze({
   engineReply: 'The image engine can try this change from your words.',
   openInEngine: 'Open in Image Engine',
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
-  markArea: 'Mark Area',
+  markArea: 'Brush on Photo',
   brushAreaOnPhoto: 'Brush on Photo',
   brushOverLettering: 'Brush Over Lettering',
   pointSubjectOnPhoto: 'Click Subject on Photo',
   pointSubjectPrompt: 'Click the subject you want to protect.',
-  pointAtLightingArea: 'Point to Area',
+  pointAtLightingArea: 'Click Area on Photo',
   pointAtLightingAreaHint: 'Click a neutral surface under the light you want to correct.',
   retouchTools: (target: string, engine: boolean) => engine
     ? `To remove the ${target}, use Healing Brush or Clone, or try the image engine.`
@@ -134,7 +134,7 @@ export const ASK_COPY = Object.freeze({
   /** Under a failed request: send the same words again, or put them back in the box to reword. */
   tryAgain: 'Try Again', editWords: 'Edit Words',
   answersWaitForWords: 'Send or clear your words to use these answers.',
-  useAsDraft: 'Use as Draft', reviewReplacement: 'Review Replacement…',
+  useAsDraft: 'Put in Box', reviewReplacement: 'Review Replacement…',
   reviewReplacementMeaning: 'Review this request before replacing your unsent words.',
   clearUnsentWords: 'Clear Unsent Words', latestRequest: 'Latest Request',
   tryRevision: 'Try This Revision',
@@ -153,7 +153,7 @@ export const ASK_COPY = Object.freeze({
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   withdraw: 'Remove',
   draftPreview: 'Draft Preview',
-  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking the draft…', readyNext: 'What next?',
+  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking the draft', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
   export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: `Export could not open. Try File → ${EXPORT_IMAGE_COPY.title}.`,
   kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
@@ -243,7 +243,7 @@ export const ASK_REQUEST_DRAFT_REFUSAL_COPY: Readonly<Record<AskRequestDraftRefu
   'checking-source': 'Wait for the photo check, then use an earlier request.',
   'pending-ingress': 'Use the waiting draft before choosing an earlier request.',
   composing: 'Finish typing, then try again',
-  unavailable: 'This request can’t be used as a draft here.',
+  unavailable: 'These words can’t go in the box here.',
 };
 
 export function askRequestLabel(ordinal: number): string {
@@ -315,13 +315,8 @@ export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1
 };
 
 export const ASK_SUPPORT_COPY: Readonly<Record<CreativeAssignmentSupportV1, string>> = {
-  executable: 'Supported change', 'needs-target': 'Needs a reviewed area', 'needs-clarification': 'Needs your answer',
-  guided: 'Needs another editing workflow', unsupported: 'Not supported here yet', 'already-satisfied': 'Already satisfied',
-};
-export const ASK_ASSESSMENT_COPY: Readonly<Record<CreativeAssignmentAssessmentV1, string>> = {
-  unattempted: 'Not checked yet', 'mechanically-verified': 'Edit verified', 'visually-supported': 'The previews of your photo support this',
-  'human-confirmed': 'Confirmed by you',
-  'needs-human-judgment': 'Needs your judgment', contradicted: 'This requirement was not met', unserved: 'Not completed',
+  executable: '', 'needs-target': 'Brush the part to change', 'needs-clarification': 'Needs your answer',
+  guided: 'Use the editor’s tool for this', unsupported: 'Can’t do this yet', 'already-satisfied': 'Already done',
 };
 
 export const ASK_ANNOUNCEMENT_COPY: Readonly<Record<NonNullable<CreativeAssignmentViewV1['announcement']>['code'], string>> = {
@@ -340,7 +335,7 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
   if (view.sourceStatus === 'unavailable') return ASK_COPY.sourceUnavailable;
   const phases: Readonly<Record<CreativeAssignmentViewV1['execution'], string>> = {
     idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
-    interpreting: 'Reading your request…', proposing: 'Choosing a direction…', rendering: 'Making your draft…',
+    interpreting: 'Reading your request', proposing: 'Planning the edit', rendering: 'Drafting the change',
     evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your choice is needed below.', 'pause-requested': 'Pausing after this step…',
     paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: ASK_COPY.stopping, stopped: `Stopped. ${ASK_COPY.resume}, or type a new request.`,
   };
@@ -576,7 +571,7 @@ export const ASK_THREAD_COPY = Object.freeze({
   pointCannot: 'I can’t tell which part you mean yet. Click it on the photo, or start from one of these.',
   cannot: 'I can’t make that change on this device yet.',
   healingBrush: 'Healing Brush',
-  point: 'Click It on the Photo',
+  point: 'Click It on Photo',
   engineAbsentSummary: 'Engine not in this build',
   showFullReply: 'Show the whole reply',
 });

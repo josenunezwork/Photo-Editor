@@ -28,7 +28,7 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
 import { MOTION_EASE, MOTION_MS, motionStill, playMotion, usePresence } from '@/ui/primitives/motion';
-import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, ASK_THREAD_COPY, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_COPY, ASK_SUPPORT_COPY, ASK_THREAD_COPY, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
 function normalizeUnmetWording(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
@@ -125,14 +125,18 @@ export function AskReply({ line, kind = 'reply', detail = null, action = null, r
   reveal?: boolean }>) {
   const { lineRef, rowRef } = useAskSpoken<HTMLParagraphElement, HTMLDivElement>(line, reveal);
   const marked = kind === 'kept' || kind === 'undone';
+  const keptNamed = kind === 'kept' && Boolean(detail);
   return line || action ? <div ref={rowRef} data-ask-thread-row="reply" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1">
     {/* Keep and Undo arrive with their mark; it draws only when the line itself was said (`reveal`). The mark is a
         sibling of the line (not a wrapper) because the scroll-into-view reads the line's parent as the row; its
         negative margin plus the row gap leaves 6 px, and the line gives up those 20 px so the two never wrap apart. */}
     {line && marked ? <AskTurnGlyph key={kind} kind={kind} size={14} drawn={reveal} className="-mr-1.5" /> : null}
+    {/* After Keep with a named change the row reads "✓ Warmer +26%  Undo": the change's name is the visible line and
+        "Kept." stays for screen readers only, because the photo's pill already says Kept beside its own Undo. */}
+    {keptNamed ? <p data-ask-kept-summary="true" className="min-w-0 max-w-[calc(100%-20px)] break-words text-[13px] leading-5 text-primary">{detail}</p> : null}
     {line ? <p ref={lineRef} data-ask-reply="true" data-ask-reply-kind={kind} data-ask-kept-receipt={kind === 'kept' ? 'true' : undefined}
-      className={`min-w-0 ${marked ? 'max-w-[calc(100%-20px)]' : 'max-w-full'} break-words text-[13px] leading-5 text-primary`}>{line}</p> : null}
-    {detail ? <p data-ask-kept-summary="true" className="min-w-0 break-words text-[12px] leading-5 text-secondary">{detail}</p> : null}
+      className={keptNamed ? 'sr-only' : `min-w-0 ${marked ? 'max-w-[calc(100%-20px)]' : 'max-w-full'} break-words text-[13px] leading-5 text-primary`}>{line}</p> : null}
+    {detail && !keptNamed ? <p data-ask-kept-summary="true" className="min-w-0 break-words text-[12px] leading-5 text-secondary">{detail}</p> : null}
     {action}
   </div> : null;
 }
@@ -190,13 +194,13 @@ export interface AskConversationProps {
   readonly outcome?: Readonly<{ line: string; action: ReactNode; retry: boolean }> | null;
   /** A sent request not yet in `messages`: listed last, as the latest request, and nothing else reads it. */
   readonly acknowledged?: Readonly<{ id: string; text: string }> | null;
-  /** More Options' Use as Draft path; when present, an opened step row offers Ask Again. */
+  /** More Options' Put in Box path; when present, an opened step row offers Ask Again. */
   readonly onUseRequestAsDraft?: (messageId: string, owner: HTMLButtonElement) => void;
   /** More Options' Review Replacement path, present while the box holds unsent words; Ask Again takes it then. */
   readonly onReviewRequestReplacement?: (messageId: string, owner: HTMLButtonElement) => void;
   readonly requestDraftDisabledReason?: string | null;
   readonly requestDraftReasonId?: string;
-  /** Puts an open part's words in the box, with Use as Draft's guards; when present, open rows can be clicked. */
+  /** Puts an open part's words in the box, with Put in Box's guards; when present, open rows can be clicked. */
   readonly onUseWordsAsDraft?: (words: string, owner: HTMLButtonElement) => void;
   /** Why words cannot go in the box right now (unsent words, composing); the open rows are then disabled. */
   readonly wordsDraftDisabledReason?: string | null;
@@ -509,6 +513,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   let latestRequestAt = -1;
   listed.forEach((message, index) => { if (message.role === 'user') latestRequestAt = index; });
   const latestRequestId = latestRequestAt >= 0 ? listed[latestRequestAt]!.id : null;
+  const latestDiscarded = latestRequestAt >= 0 && listed[latestRequestAt]!.discarded === true;
   const hasLaterOutcome = listed.length > 0 && listed[listed.length - 1]!.id !== latestRequestId;
   // The record: every turn before the latest request, one line each. The turn in progress: the latest request and
   // whatever followed it, in full. A thread with no request yet has no record.
@@ -582,7 +587,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
       data-ask-request={ordinal !== null ? 'true' : undefined}
       className={`${ordinal !== null ? 'focus-ring grid min-w-0 justify-items-end gap-1 rounded' : 'focus-ring min-w-0 px-1 text-secondary'}${mountedRows.current?.has(message.id) ? '' : ' animate-slide-up-fade'}`}>
-      {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
+      {ordinal === null ? <p className="sr-only text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
       {/* A request picked from a chip is drawn as that chip; only typed words look typed. */}
       {ordinal === null ? <p className="whitespace-pre-wrap break-words">{message.text}</p>
         : message.via === 'picked' ? <p data-ask-turn-pill="true" className="ml-auto inline-flex min-h-6 w-fit min-w-0 max-w-[85%] items-center gap-1.5 rounded-full bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-5 text-primary">
@@ -595,8 +600,10 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       </div> : null}
       {turnDetails(message)}
       {/* Once something followed the request, its reply is Ask's words under it, whole, at the left. */}
-      {message.discarded ? <div data-ask-turn-fate="discarded" className="flex min-w-0 items-start gap-1 justify-self-stretch">
-          <AskTurnMark fate="discarded" /><p className="min-w-0 flex-1 px-1 text-[11px] leading-5 text-muted">{ASK_STEP_COPY.state['not-kept']}</p></div>
+      {/* The latest discarded request carries its Bring Back (`nowBelow`) at the right edge of this same line. */}
+      {message.discarded ? <div data-ask-turn-fate="discarded" className="flex min-w-0 items-center gap-1 justify-self-stretch">
+          <AskTurnMark fate="discarded" /><p className="min-w-0 flex-1 px-1 text-[11px] leading-5 text-muted">{ASK_STEP_COPY.state['not-kept']}</p>
+          {message.id === latestRequestId && !waiting ? nowBelow : null}</div>
         : hasLaterOutcome && message.reply ? <div data-ask-turn-fate={fate ?? undefined} className="flex min-w-0 items-start gap-1 justify-self-stretch">
           {fate ? <AskTurnMark fate={fate} /> : null}
           <p className={`min-w-0 flex-1 whitespace-pre-wrap break-words px-1 text-left text-[13px] leading-5 ${fate === 'kept' ? 'text-primary' : 'text-secondary'}`}>{formatAskReplySentence(message.reply) ?? message.reply}</p></div> : null}
@@ -613,7 +620,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       : outcome ? <AskOutcome line={outcome.line} action={outcome.action} reveal={outcome.line !== spoken0.current.outcome} />
       : messages.length || view.brief ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
-    {waiting ? null : nowBelow}
+    {waiting || latestDiscarded ? null : nowBelow}
     <AskChangeList withdrawEnabled={view.actions['withdraw-clause'].enabled}
       onAnswer={onUseWordsAsDraft} answerDisabledReason={wordsDraftDisabledReason} open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: ASK_SUPPORT_COPY[clause.support],
         onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
@@ -666,7 +673,7 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
       <button type="button" aria-expanded={understoodOpen} aria-controls={understoodId} onClick={() => setUnderstoodOpen(open => !open)}
         className={ASK_MENU_ROW_CLASS}>{ASK_COPY.interpretation}</button>
       <ul id={understoodId} hidden={!understoodOpen} className={`${understoodOpen ? 'grid' : 'hidden'} gap-2 rounded bg-panel-raised p-3`}>{view.brief.clauses.map(clause => <li key={clause.clauseId}>
-        <p className="break-words">{clause.wording}</p><p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]} · {ASK_ASSESSMENT_COPY[clause.assessment]}</p>
+        <p className="break-words">{clause.wording}</p><p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]}</p>
       </li>)}</ul>
     </div> : null}
   </div>;

@@ -196,7 +196,7 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
     if (verb === 'Escape') await page.key('Escape');
     if (verb === 'Stop') {
       await page.send(step.slice(5));
-      await page.page.getByRole('button', { name: 'Stop', exact: true }).first().click({ timeout: 150 }).catch(() => undefined);
+      await page.page.getByRole('button', { name: /^Stop\b/ }).first().click({ timeout: 150 }).catch(() => undefined);
     }
     const look = await settle(step);
     if (verb === 'Discard' && before.bar && look.bar) await fail('Discard leaves the draft', asked, look.status);

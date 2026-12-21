@@ -44,7 +44,7 @@ describe('Ask working clock', () => {
     const { rerender } = render(view('Drafting…'));
     act(() => { vi.advanceTimersByTime(7000); });
     expect(clock()?.textContent).toBe('·\u00a00:07');
-    rerender(view('Checking the draft…'));
+    rerender(view('Checking the draft'));
     act(() => { vi.advanceTimersByTime(1000); });
     expect(clock()?.textContent).toBe('·\u00a00:08');
   });

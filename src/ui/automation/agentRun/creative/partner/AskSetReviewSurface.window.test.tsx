@@ -234,7 +234,7 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       expect(screen.getByRole('button', { name: COPY.keepAll(500) })).toBeTruthy();
 
       // Scrolling down updates the window to middle rows without growing DOM count.
-      grid.scrollTop = 10_000;
+      grid.scrollTop = 13_000;
       fireEvent.scroll(grid);
       const scrolledCards = grid.querySelectorAll('article[data-ask-set-tile]');
       expect(scrolledCards.length).toBeLessThanOrEqual(40);
@@ -333,11 +333,11 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
 
       // Scrolling the focused tile out of the window moves focus to a visible tile, not <body>.
       document.querySelector<HTMLButtonElement>('[data-ask-set-keep="3"]')!.focus();
-      grid.scrollTop = 10_000;
+      grid.scrollTop = 13_000;
       fireEvent.scroll(grid);
       await waitFor(() => expect(grid.querySelector('[data-ask-set-tile="3"]')).toBeNull());
       await waitFor(() => expect(Number(document.activeElement?.closest('[data-ask-set-tile]')?.getAttribute('aria-posinset'))).toBeGreaterThan(150));
-      expect(grid.scrollTop).toBe(10_000);
+      expect(grid.scrollTop).toBe(13_000);
     } finally {
       restoreGeometry();
     }
@@ -369,8 +369,8 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       fireEvent.keyDown(keepButton3, { key: 'k' });
       expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('t-3');
 
-      // Scroll to row ~10 and open 100% inspection on tile #55 (visible at scrollTop = 2700).
-      grid.scrollTop = 2700;
+      // Scroll to row ~10 and open 100% inspection on tile #55 (visible at scrollTop = 3500).
+      grid.scrollTop = 3500;
       fireEvent.scroll(grid);
       const inspection55: AskSetInspectionView = {
         tileId: 't-55', ordinal: 55, name: 'Photo 55.jpg', loading: false, width: 2000, height: 1500,
@@ -387,7 +387,7 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
           {...makeProps(makeView(tiles, { inspection: null }), { onKeepTile, onInspectTile100, onCloseInspection })}
         />,
       );
-      expect(grid.scrollTop).toBe(2700);
+      expect(grid.scrollTop).toBe(3500);
 
       // Step inside 100% InspectionOverlay to an unmounted tile (#250 -> ArrowRight -> #251) and close.
       const inspection250: AskSetInspectionView = {

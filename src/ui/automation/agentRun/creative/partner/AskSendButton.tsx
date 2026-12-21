@@ -3,7 +3,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'r
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { ASK_CORNER_SPARK } from '@/ui/primitives/askSpark';
-import { askKeyTitle } from '@/lib/shell/askKeys';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_SEND_COPY } from './askSendCopy';
 import { useAskStopOnce } from './AskStopControl';
@@ -135,6 +134,8 @@ export interface AskSendButtonProps {
    * here: the Ask panel's own key handler already stops a running request, and a second handler would stop twice.
    */
   readonly onStop?: (() => void) | null;
+  /** The running turn is the image engine's, so Stop's name says it stops the engine's request. Words only. */
+  readonly stopsEngine?: boolean;
 }
 
 /**
@@ -142,7 +143,7 @@ export interface AskSendButtonProps {
  * send this is (the glyph), that a pressed send is waiting (the ring), and that a press was refused (the nudge).
  * While an engine turn runs (`onStop`) the same button is Stop: the disc stays, quiet, and the glyph becomes a square.
  */
-export function AskSendButton({ label, sendable, composing, primary, empty, held, nudge, glyphRef, tooltip, reason, describedBy, onStop = null }: AskSendButtonProps) {
+export function AskSendButton({ label, sendable, composing, primary, empty, held, nudge, glyphRef, tooltip, reason, describedBy, onStop = null, stopsEngine = false }: AskSendButtonProps) {
   const stopping = onStop !== null;
   const stop = useAskStopOnce(onStop, stopping);
   const heldId = useId();
@@ -236,14 +237,14 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
     ? 'h-7 w-auto gap-1.5 whitespace-nowrap pl-2.5 pr-1.5 text-[12px] font-medium leading-4 [@media(pointer:coarse)]:h-11'
     : 'h-7 w-7 justify-center [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
   const sendClass = `group focus-ring ask-focus-ring relative isolate inline-flex shrink-0 items-center rounded-full bg-transparent mo-press disabled:cursor-not-allowed enabled:hover:-translate-y-px motion-reduce:enabled:hover:translate-y-0 [&[aria-disabled=true]]:cursor-default [&[aria-disabled=true]]:hover:translate-y-0 before:absolute before:inset-0 before:-z-10 before:rounded-full before:content-[''] motion-reduce:before:transition-none ${shape} ${disc} ${tone}`;
-  const stopName = stop.locked ? ASK_LIVE_LINE_COPY.stopping : ASK_LIVE_LINE_COPY.stop;
+  const stopName = stop.locked ? ASK_LIVE_LINE_COPY.stopping : stopsEngine ? ASK_LIVE_LINE_COPY.stopEngineRequest : ASK_LIVE_LINE_COPY.stopThisRequest;
   const glyphs = <span ref={liftRef} data-ask-send-lift="true" className="relative inline-flex items-center justify-center">
     <span ref={currentRef} key={face} className="inline-flex"><SendGlyph kind={face} glyphRef={stopping ? undefined : glyphRef} pressed={stop.locked} still={reduced} /></span>
     {leaving !== null && leaving !== face ? <LeavingGlyph key={`leaving-${leaving}`} kind={leaving} morph={leaving === 'stop' || face === 'stop'} /> : null}
   </span>;
   if (stopping) {
     // Its own test id: a script that means to send must not find this button and stop the turn instead.
-    return <Tooltip content={stop.locked ? ASK_LIVE_LINE_COPY.stopping : askKeyTitle(ASK_LIVE_LINE_COPY.stop, 'Esc')} side="top"><span
+    return <Tooltip content={stopName} side="top"><span
       className="relative inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11">
       <button ref={buttonRef} className={sendClass} data-testid="drive-ask-stop" data-ask-send-face="stop" data-ask-stop="true" type="button" aria-label={stopName}
         aria-keyshortcuts="Escape" aria-disabled={stop.locked || undefined} onClick={stop.press}>{glyphs}</button>

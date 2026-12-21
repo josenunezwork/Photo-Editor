@@ -151,9 +151,9 @@ The conversation stays available while you continue working in this session.
 
 With an empty composer, **Up arrow** recalls the last request without sending it. Further Up
 presses move through earlier requests; **Down arrow** moves forward and can return to an empty
-field. New text is not overwritten by recall. **Use as Draft** on a numbered request also lets
+field. New text is not overwritten by recall. **Put in Box** on a numbered request also lets
 you revise its words. If you already have unsent words, **Review Replacement…** compares them
-before **Replace Draft**; **Restore Previous Draft…** can recover the retained previous wording.
+before **Replace Words**; **Bring Back…** can recover the retained previous wording.
 These are text changes, separate from document Undo.
 
 **Clear Unsent Words** clears only the composer. **Cancel Pending Request** withdraws a request
@@ -190,7 +190,7 @@ alternative appears only when connected; no failed subject request sends your ph
 
 ### Mark and review an area yourself
 
-After preparing a checked draft, open **More Options → Mark Area**. Draw on the photo or enter
+After preparing a checked draft, open **More Options → Brush on Photo**. Draw on the photo or enter
 **Left**, **Top**, **Width** and **Height**, then choose **Preview Rectangle**. **Find Local Match**
 can suggest a boundary; inspect it before accepting. Skin is only a skin-pixel estimate, and the
 experimental sky estimate needs particular care.

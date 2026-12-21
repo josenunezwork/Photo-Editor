@@ -74,5 +74,5 @@ export const LOOK_CHANGE_COPY = Object.freeze({
   line: (kept: number): string => kept <= 0 ? ''
     : kept === 1 ? '1 kept photo would be redone. It stays as it is until you keep the new result.'
       : `${count(kept)} kept photos would be redone. They stay as they are until you keep the new results.`,
-  goBack: 'Go Back to the Previous Look' as const,
+  goBack: 'Go Back to the Previous Version' as const,
 });

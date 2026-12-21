@@ -10,8 +10,8 @@ export const PROJECT_METHODS_LAUNCH = 'Make These Consistent';
  */
 export const PROJECT_LOOKS_LAUNCH = 'Looks…';
 export const PROJECT_METHODS_LAUNCH_HINT = 'Your saved looks, or make one on a few photos and apply it to the rest. Nothing changes until you keep it.';
-export const APPLY_PROJECT_LOOK_LABEL = 'Apply project look…';
-export const APPLY_PROJECT_LOOK_UNSAVED = 'Save your edits to the project first.';
+export const APPLY_PROJECT_LOOK_LABEL = 'Apply a Look to This Photo…';
+export const APPLY_PROJECT_LOOK_UNSAVED = 'Save this photo to the project first.';
 
 const importGuards = new Map<string, () => boolean>();
 

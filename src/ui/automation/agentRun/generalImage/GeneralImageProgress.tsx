@@ -235,7 +235,7 @@ const PAUSE_CLASS = 'focus-ring -mx-1 inline-flex min-h-6 items-center rounded p
  * beside the rail. `variant="body"` is the opened body of Ask's live line (`AskEngineLiveLine`): it flows in place and
  * never draws a Stop, because there Stop sits on the composer's send button and two Stops must not show at once.
  */
-export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCancelHold, variant = 'pinned' }: Readonly<Pick<ProgressProps, 'view' | 'worker' | 'now'> & Partial<Pick<ProgressProps, 'allowanceMicros' | 'onPaceChange'>>> & { readonly onStop?: () => void; readonly onHold?: () => void; readonly onCancelHold?: () => void; readonly variant?: 'pinned' | 'body' }) {
+export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCancelHold, variant = 'pinned', inThread = false }: Readonly<Pick<ProgressProps, 'view' | 'worker' | 'now'> & Partial<Pick<ProgressProps, 'allowanceMicros' | 'onPaceChange'>>> & { readonly onStop?: () => void; readonly onHold?: () => void; readonly onCancelHold?: () => void; readonly variant?: 'pinned' | 'body'; readonly inThread?: boolean }) {
   const terminal = TERMINAL_PHASES.includes(view.phase);
   const recordedOutcome = !terminal && generalImageProgressFinished(view);
   const stage = generalImageLiveStage(view);
@@ -250,7 +250,9 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
   const body = variant === 'body';
   const stopShown = !body && !!onStop && running && generalImageProgressStopShown(view);
   return <section aria-label={COPY.progress} data-general-image-progress="true" data-general-image-progress-variant={variant}
-    className={body ? 'grid gap-1.5' : `sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : 'bg-panel'}`}>
+    // In Ask's thread the panel body is the reply column (4px sides) and scrolls with earlier turns, so the pinned block
+    // neither sticks, bleeds past the column, draws a rule nor paints a background there; its left edge is the reply text's.
+    className={body ? 'grid gap-1.5' : inThread ? 'grid gap-1.5 py-2' : `sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : 'bg-panel'}`}>
     {stage ? <div className="grid gap-1">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">

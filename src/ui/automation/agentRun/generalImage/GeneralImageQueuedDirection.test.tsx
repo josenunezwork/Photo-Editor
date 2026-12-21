@@ -40,6 +40,11 @@ describe('queuedDirectionHandOver', () => {
 });
 
 describe('queuedDirectionCaption', () => {
+  it('says when the words go in with one "Next:" form, and "resume" as the Resume button says', () => {
+    expect([ACTION_COPY.queuedWaitingForDraft, ACTION_COPY.queuedWithFirstDraft, ACTION_COPY.queuedOnContinue])
+      .toEqual(['Next: after this draft', 'Next: with the first draft', 'Next: when you resume']);
+    expect(ACTION_COPY.queuedTaken).toBe('Using this now');
+  });
   it('says when the words will count from the step the request is in', () => {
     expect(queuedDirectionCaption(view('experimenting'))).toBe(ACTION_COPY.queuedWaitingForDraft);
     expect(queuedDirectionCaption(view('reviewing'))).toBe(ACTION_COPY.queuedWaitingForDraft);

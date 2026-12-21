@@ -1998,7 +1998,7 @@ Results are keepable immediately on arrival while optional model review runs in 
 Keeping cancels in-flight review ([ADR 0107](adr/0107-engine-result-is-keepable-on-arrival.md)). A short,
 memory-only document-scoped chain supports follow-up refinements, `Try again`, local linear-light strength
 interpolation, and `Undo that` within the same allowance ([ADR 0116](adr/0116-engine-followup-chain.md)).
-Area edits marked from Ask (**Point at Object**, **Brush Area**, or any selection) use
+Area edits marked from Ask (**Click Object on Photo**, **Brush on Photo**, or any selection) use
 `src/lib/automation/generalImage/areaEdit.ts` to send a padded crop at the provider's best resolution and
 composite back at full document size through the feathered mask so outside pixels stay bit-identical (`maxDelta === 0`)
 ([ADR 0119](adr/0119-engine-area-edits-preserve-outside.md)). Whole-photo requests on large photographs (12–50 MP

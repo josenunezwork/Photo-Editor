@@ -308,7 +308,7 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
 });
 
 describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
-  it('reads as the person’s words, then Ask’s line; the interpretation lives in Pro’s More Options, with no Use as Draft rows', async () => {
+  it('reads as the person’s words, then Ask’s line; the interpretation lives in Pro’s More Options, with no Put in Box rows', async () => {
     const initialMode = useEditorStore.getState().experienceMode;
     useEditorStore.setState({ experienceMode: 'pro' });
     onTestFinished(() => { useEditorStore.setState({ experienceMode: initialMode }); });
@@ -323,7 +323,7 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(words.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(reply.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-    expect(within(options).queryByRole('button', { name: 'Use as Draft: Request 1' })).toBeNull();
+    expect(within(options).queryByRole('button', { name: 'Put in Box: Request 1' })).toBeNull();
     expect(within(options).getByText(ASK_COPY.interpretation)).not.toBeNull();
     expect(screen.getAllByText(ASK_COPY.interpretation)).toHaveLength(1);
     // The interpretation list stays folded under the real stylesheet, where `hidden` alone loses to `grid`.
@@ -335,6 +335,9 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(understood.hidden).toBe(false);
     expect(understood.className.split(/\s+/)).toContain('grid');
     expect(understood.className.split(/\s+/)).not.toContain('hidden');
+    // Each clause shows only what to do next, never the support state paired with an internal assessment.
+    expect(understood.textContent).not.toContain(' · ');
+    expect(understood.textContent).not.toContain('Edit verified');
     // The request keeps its number as its name for assistive technology and Latest Request.
     expect(screen.getByRole('listitem', { name: 'Request 1' })).not.toBeNull();
   });
@@ -727,7 +730,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     ...overrides,
   });
 
-  it('shows two unkept parts joined by · and labels Keep as "Keep · 2"', () => {
+  it('shows two unkept parts joined by · and still labels Keep as just "Keep"', () => {
     const graph = makeGraph([
       { kind: 'temperature', instanceId: 'op-warm', scope: whole, temperaturePermille: 230, tintPermille: 0 },
       { kind: 'brightness-contrast', instanceId: 'op-bc', scope: whole, brightnessPermille: -80, contrastPermille: 150 },
@@ -735,7 +738,8 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     render(<AskDraftBar {...base({ name: 'More contrast', graph })} />);
     expect(bar()!.querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer +23% · Contrast +15%');
     expect([...bar()!.querySelectorAll('[data-ask-result-draft-part]')].map(node => node.textContent)).toEqual(['Warmer +23%', 'Contrast +15%']);
-    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep · 2');
+    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep');
+    expect(bar()!.querySelector('[data-ask-result-keep-count]')).toBeNull();
   });
 
   it('names and counts only the changes a standing Keep does not already hold', () => {
@@ -758,7 +762,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
       { kind: 'vignette', instanceId: 'op-5', scope: whole, vignettePermille: -240 },
     ]);
     render(<AskDraftBar {...base({ graph })} />);
-    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep · 5');
+    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep');
     const more = bar()!.querySelector<HTMLButtonElement>('[data-ask-result-parts-more="true"]')!;
     expect(more).not.toBeNull();
     expect(more.textContent).toBe('+2');

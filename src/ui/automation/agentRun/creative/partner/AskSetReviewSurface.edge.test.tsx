@@ -208,7 +208,7 @@ describe('AskSetReviewSurface windowed grid and keyboard stepping defects', () =
     const restoreGeometry = installGridGeometry(1336, 720);
     try {
       // 60 tiles (5 cols -> 12 rows). Row 4 (tiles #21-#25) has an unmeasured engineQuestion tile on #22,
-      // so buildAskSetGridLayout reserves 260 + 84 = 344 px for row 4.
+      // so buildAskSetGridLayout reserves 340 + 84 = 424 px for row 4.
       const tiles = Array.from({ length: 60 }, (_, i) => (i === 21
         ? makeTile(i, {
           status: 'needs-engine',
@@ -238,8 +238,8 @@ describe('AskSetReviewSurface windowed grid and keyboard stepping defects', () =
       expect(layout.offsets[5]! - layout.offsets[4]! - ASK_SET_GRID_GAP)
         .toBe(ASK_SET_GRID_ESTIMATED_HEIGHT + ASK_SET_GRID_QUESTION_EXTRA_HEIGHT);
 
-      // Tile #21 measures at 260 px while #22 (with engineQuestion) is still unmeasured, so row 4's layout height
-      // stays 344 px (0 px real change). scrollTop must remain unchanged instead of jumping by -84 px.
+      // Tile #21 measures at 340 px while #22 (with engineQuestion) is still unmeasured, so row 4's layout height
+      // stays 424 px (0 px real change). scrollTop must remain unchanged instead of jumping by -84 px.
       const scrollBefore = grid.scrollTop;
       resizeCallback?.(
         [{ target: siblingCard, contentRect: { height: ASK_SET_GRID_ESTIMATED_HEIGHT } as DOMRectReadOnly } as unknown as ResizeObserverEntry],

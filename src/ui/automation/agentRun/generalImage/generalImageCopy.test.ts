@@ -30,3 +30,7 @@ it('limits the image-cap disclosure to requests with image sharing enabled',()=>
  expect(generalImageSpendCopy(1000,5000000,0,null)).not.toContain('image cap');
  expect(generalImageSpendCopy(1000,5000000,1000,250000)).toContain('could exceed the image cap');
 });
+
+it('announces the paused state with the same time-limit words the rail shows', () => {
+  expect(GENERAL_IMAGE_COPY.held).toBe('Paused. The time limit keeps running.');
+});

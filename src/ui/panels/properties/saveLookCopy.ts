@@ -36,7 +36,7 @@ export const LOOK_EXCLUSION_COPY: Readonly<Record<NonNullable<LookCaptureRow['ex
 };
 
 export function lookCapturePosition(index: number): string { return `Effect ${index + 1}`; }
-export function defaultLookName(layerName: string): string { return layerName.trim() ? `${layerName.trim()} Look` : SAVE_LOOK_COPY.custom; }
+export function defaultLookName(layerName: string): string { return layerName.trim() ? `${layerName.trim()} Preset` : SAVE_LOOK_COPY.custom; }
 export function lookCaptureState(enabled: boolean, strength: number): string {
   return `${enabled ? 'Enabled' : 'Disabled'} · ${Math.round(strength * 100)}% strength`;
 }

@@ -334,7 +334,7 @@ it('does not offer Open Projects for ordinary save failures', async () => {
   expect(screen.queryByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE })).toBeNull();
 });
 
-it('offers Apply project look… beside Saved to project. when the project has a non-stale Look and opens scoped to this photo', async () => {
+it('offers Apply a Look to This Photo… beside Saved to project. when the project has a non-stale Look and opens scoped to this photo', async () => {
   mocks.readProjectLookLabels.mockResolvedValue(new Map([
     [project.id, [{ methodId: 'look-1', name: 'White Catalogue', stale: false, contentDigest: 'd1' }]],
   ]));
@@ -349,6 +349,8 @@ it('offers Apply project look… beside Saved to project. when the project has a
 
   await screen.findByText(PROJECT_LINKED_COPY.saved);
   const applyButton = await screen.findByRole('button', { name: COPY.applyProjectLook });
+  // The label names its scope: it opens Looks for this one photo, not the whole project.
+  expect(applyButton.textContent).toBe('Apply a Look to This Photo…');
   expect(applyButton.getAttribute('aria-disabled')).toBeNull();
 
   fireEvent.click(applyButton);
@@ -358,7 +360,7 @@ it('offers Apply project look… beside Saved to project. when the project has a
   expect(takeProjectMethodsRequest(project.id)).toEqual({ projectId: project.id, targetPhotoIds: ['photo'] });
 });
 
-it('disables Apply project look… when unsaved edits remain and omits it when only stale Looks exist', async () => {
+it('disables Apply a Look to This Photo… when unsaved edits remain and omits it when only stale Looks exist', async () => {
   mocks.readProjectLookLabels.mockResolvedValueOnce(new Map([
     [project.id, [{ methodId: 'look-1', name: 'White Catalogue', stale: false }]],
   ]));
@@ -370,6 +372,7 @@ it('disables Apply project look… when unsaved edits remain and omits it when o
   const disabledApply = await screen.findByRole('button', { name: COPY.applyProjectLook });
   expect(disabledApply.getAttribute('aria-disabled')).toBe('true');
   expect(disabledApply.getAttribute('title')).toBe(COPY.saveBeforeApplyProjectLook);
+  expect(COPY.saveBeforeApplyProjectLook).toBe('Save this photo to the project first.');
   fireEvent.click(disabledApply);
   expect(useEditorStore.getState().hubOpen).toBe(false);
   expect(takeProjectMethodsRequest(project.id)).toBeNull();

@@ -76,7 +76,7 @@ describe('AskEngineLiveLine', () => {
   it('shows the elapsed time alone with no usual time, the stand-in label when asked, and a still Paused line', () => {
     const shown = render(<AskEngineLiveLine phase="reading" startedAt={0} usualMs={null} now={() => 42_000} standIn />);
     expect(time()).toBe('· 0:42');
-    expect(document.querySelector('[data-ask-live-stand-in]')!.textContent).toBe('Quick preview · engine result coming');
+    expect(document.querySelector('[data-ask-live-stand-in]')!.textContent).toBe('Quick preview · the engine’s result will replace it');
     // With nothing to open, the dots are a picture of the step, not a button.
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByRole('img', { name: COPY.stepOf(COPY.step.reading, 1, 4) })).toBeTruthy();

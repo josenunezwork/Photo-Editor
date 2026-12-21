@@ -11,12 +11,15 @@ export const ASK_LIVE_LINE_COPY = Object.freeze({
   finishing: 'Finishing',
   longer: 'longer than usual',
   keepWorking: 'You can keep working on the photo; the result will wait for you.',
-  standIn: 'Quick preview · engine result coming',
+  standIn: 'Quick preview · the engine’s result will replace it',
   stepOf: (step: string, index: number, count: number) => `${step}, step ${String(index)} of ${String(count)}`,
   showSteps: 'Show steps',
   hideSteps: 'Hide steps',
   steps: 'Steps',
   stop: 'Stop',
+  /** The Send seat's Stop is a glyph: its tooltip and accessible name say what it stops and that Esc does the same. */
+  stopThisRequest: 'Stop this request (Esc)',
+  stopEngineRequest: 'Stop the image engine’s request (Esc)',
   stopping: 'Stopping…',
 });
 

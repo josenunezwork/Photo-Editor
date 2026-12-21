@@ -34,6 +34,7 @@ import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askKeepInHistory } from './askDocumentConversations';
 import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_LIVE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askLiveLineCopy';
 import { ASK_STEP_COPY } from '@/ui/automation/agentRun/creative/partner/askStepCopy';
 import { ASK_OPEN_PHOTO_COPY } from '@/ui/automation/agentRun/creative/partner/askOpenPhotoCopy';
 import { ASK_ENGINE_CHIP_COPY } from '@/ui/automation/agentRun/creative/partner/askEngineChipCopy';
@@ -651,7 +652,7 @@ describe('Ask production workspace host', () => {
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
         // The header's engine chip comes first: a found engine needs a look, and its name holds its visible words.
         .toEqual([ASK_ENGINE_CHIP_COPY.tip.attention, ASK_COPY.showEditorPanels, // The job list above the box (engine jobs say they need the engine), then the box's Ideas, Add Image and Brush (Point left with live-photo).
-        'Clean up', 'White background', 'Remove something…Needs the image engine', 'Blur background', 'Add a shadowNeeds the image engine', 'Looks',
+        'Clean up', 'White background', 'Remove something…Needs the image engine', 'Blur background', 'Add a shadowNeeds the image engine', 'Styles',
         ASK_COMPOSER_COPY.ideas, ASK_COMPOSER_COPY.addImage, ASK_AREA_COPY.brushToolLabel, ASK_COPY.submit]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
       // Setup's button shares More Options' "Image Engine…" row name; none shows outside that menu.
@@ -3798,7 +3799,7 @@ describe('Stop, with the real coordinator behind Ask', () => {
     f.hold.render = true;
     await f.ask('add contrast');
     await waitFor(() => expect(f.view().execution).toBe('rendering'));
-    await f.press(ASK_COPY.stop);
+    await f.press(ASK_LIVE_LINE_COPY.stopThisRequest);
     await waitFor(() => expect(f.view().execution).toBe('stopped'));
     f.hold.render = false;
     await f.ask('make it warmer'); await f.idle();
@@ -3813,7 +3814,7 @@ describe('Stop, with the real coordinator behind Ask', () => {
     f.hold[stage === 'checking' ? 'evaluate' : 'render'] = true;
     await f.ask('make it warmer');
     await waitFor(() => expect(f.view().execution).toBe(stage === 'checking' ? 'evaluating' : 'rendering'));
-    await f.press(ASK_COPY.stop);
+    await f.press(ASK_LIVE_LINE_COPY.stopThisRequest);
     await waitFor(() => expect(f.view().execution).toBe('stopped'));
     f.hold.evaluate = f.hold.render = false;
     expect(await f.revisit()).toEqual(remembered ? ['brighten it', 'make it warmer'] : ['brighten it']);
@@ -3825,7 +3826,7 @@ describe('Stop, with the real coordinator behind Ask', () => {
     f.hold.render = true;
     await f.ask('make it warmer');
     await waitFor(() => expect(f.view().execution).toBe('rendering'));
-    await f.press(ASK_COPY.stop);
+    await f.press(ASK_LIVE_LINE_COPY.stopThisRequest);
     await waitFor(() => expect(f.view().execution).toBe('stopped'));
     f.hold.render = false;
     await f.press(ASK_COPY.resume); await f.idle();
@@ -3838,11 +3839,11 @@ describe('Stop, with the real coordinator behind Ask', () => {
     f.hold.render = f.hold.slow = true;
     await f.ask('make it warmer');
     await waitFor(() => expect(f.view().execution).toBe('rendering'));
-    await f.press(ASK_COPY.stop);
+    await f.press(ASK_LIVE_LINE_COPY.stopThisRequest);
     expect(f.view().execution).toBe('stopping');
     await f.ask('add contrast');
     expect(f.view().successor?.text).toBe('add contrast');
-    await f.press(ASK_COPY.stop);
+    await f.press(ASK_LIVE_LINE_COPY.stopThisRequest);
     expect(f.box().value).toBe('add contrast');
     await act(async () => { for (const end of f.ended) end(); });
     await waitFor(() => expect(f.view().execution).toBe('stopped'));
@@ -3914,7 +3915,7 @@ describe('Stop, with the real coordinator behind Ask', () => {
     await f.ask('make it warmer');
     expect(f.view().successor?.text).toBe('make it warmer');
     await act(async () => { fireEvent.change(f.box(), { target: { value: 'and sharper' } }); });
-    await f.press(ASK_COPY.stop);
+    await f.press(ASK_LIVE_LINE_COPY.stopThisRequest);
     expect(f.box().value).toBe('make it warmer\nand sharper');
     expect(screen.queryByText('make it warmer', { selector: '[data-ask-request] *' })).toBeNull();
     await act(async () => { f.latest().keep.settle(); });
@@ -3931,7 +3932,7 @@ describe('Stop, with the real coordinator behind Ask', () => {
     await f.ask('add contrast');
     await waitFor(() => expect(f.view().execution).toBe('rendering'));
     act(() => { beginAskAreaPendingRequest({ key: 'request-9', text: 'add contrast', prompt: 'Mark the part', mode: 'area' } as never); });
-    await f.press(ASK_COPY.stop);
+    await f.press(ASK_LIVE_LINE_COPY.stopThisRequest);
     expect(getAskAreaRawState().pendingRequest).toBeNull();
   });
 });

@@ -78,13 +78,22 @@ it('the group card stays drawn once the run has started, before any spend line e
   expect(screen.getByTestId('group-card')).not.toBeNull();
 });
 
-it('a ready image-engine result is named as kept one by one; a set with none says nothing', () => {
+it('a ready image-engine result stacks no strip above the photos: its own tile says how it is kept', () => {
   const ready = { status: 'ready' as const, afterUrl: 'blob:after', checked: true };
-  draw(view({ tiles: [tile(1, { ...ready, engineDraft: true }), tile(2, ready)] }));
-  expect(screen.getByText(KEEP_JOIN_COPY.engineOpenEach)).not.toBeNull();
-  cleanup();
-  draw(view({ tiles: [tile(1, ready), tile(2, ready)] }));
+  const { container } = draw(view({ tiles: [tile(1, { ...ready, engineDraft: true }), tile(2, ready)] }));
   expect(screen.queryByText(KEEP_JOIN_COPY.engineOpenEach)).toBeNull();
+  expect(container.querySelector('[data-ask-set-keep="1"]')!.className).toBe(ASK_PRIMARY_CLASS);
+});
+
+it('an image engine result draws no tick and its own Keep is the filled one; an ordinary draft keeps its tick', () => {
+  const ready = { status: 'ready' as const, afterUrl: 'blob:after', checked: true };
+  const { container } = draw(view({ tiles: [tile(1, { ...ready, engineDraft: true }), tile(2, ready)] }));
+  const engine = container.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
+  const plain = container.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
+  expect(engine.querySelector('input[type="checkbox"]')).toBeNull();
+  expect(plain.querySelector('input[type="checkbox"]')).not.toBeNull();
+  expect(engine.querySelector('[data-ask-set-keep="1"]')!.className).toBe(ASK_PRIMARY_CLASS);
+  expect(plain.querySelector('[data-ask-set-keep="2"]')!.className).not.toBe(ASK_PRIMARY_CLASS);
 });
 
 it('the group card is not wrapped in the cost strip, so its own border and padding are not doubled', () => {
@@ -250,7 +259,7 @@ it('replaces the stopped-task note on a came-back engine result with ready copy,
   }), <div data-testid="group-card" />);
   const stoppedNote = container.querySelector('[data-ask-set-note="1"]') as HTMLElement;
   expect(stoppedNote.textContent).not.toMatch(/task stopped/i);
-  expect(stoppedNote.textContent).toBe('Result ready. Open to keep it.');
+  expect(stoppedNote.textContent).toBe('Made by the image engine. Look at it, then Keep.');
   expect(stoppedNote.classList.contains('truncate')).toBe(false);
   expect(stoppedNote.classList.contains('whitespace-normal')).toBe(true);
   const summaryNote = container.querySelector('[data-ask-set-note="2"]') as HTMLElement;
@@ -280,7 +289,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
 
   expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 1 stopped · 2 not sent');
-  expect(shortStatus(container)).toBe('1 stopped · 2 not sent · 0 ticked to keep');
+  expect(shortStatus(container)).toBe('3 need you · 2 ready');
   expect(container.querySelector('[data-ask-set-note="3"]')?.textContent).toBe(COPY.noteStoppedWithEngine);
   expect(container.querySelector('[data-ask-set-note="4"]')?.textContent).toBe(COPY.noteNotSentYet);
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteNotSentYet);
@@ -292,7 +301,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
   expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 1 stopped · 1 not sent · 1 skipped');
-  expect(shortStatus(container)).toBe('1 stopped · 1 not sent · 0 ticked to keep');
+  expect(shortStatus(container)).toBe('2 need you · 2 ready');
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteSkippedManual);
 
   // While the engine is running again, the header uses the live wording instead of stopped counts.
@@ -301,7 +310,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
   expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 3 still with the image engine');
-  expect(shortStatus(container)).toBe('3 with the image engine · 0 ticked to keep');
+  expect(shortStatus(container)).toBe('2 ready');
 });
 
 it('the group card sits in its own strip with the fill, rule and inset, in Ask\'s column as over the canvas (before: flush to the column\'s edge)', () => {

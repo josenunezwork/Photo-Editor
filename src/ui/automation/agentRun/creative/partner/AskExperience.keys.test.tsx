@@ -311,7 +311,7 @@ describe('Ask review keys', () => {
   it('lists no Stop in More Options for a settled request, and its rows lead with a drawing', () => {
     render(<AskExperience {...props(creativeAssignmentViewFixtureV1())} />);
     const popover = document.querySelector<HTMLElement>('[data-ask-options-popover="true"]')!;
-    expect(within(popover).queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
+    expect(within(popover).queryByRole('button', { name: /^Stop\b/ })).toBeNull();
     expect(within(popover).getByRole('button', { name: ASK_COPY.latestRequest }).querySelector('[data-ask-option-glyph="latest-request"]')).not.toBeNull();
     const summary = document.querySelector('[data-ask-advanced="true"] > summary')!;
     expect(summary.querySelector('[data-ask-option-glyph="more-options"]')).not.toBeNull();

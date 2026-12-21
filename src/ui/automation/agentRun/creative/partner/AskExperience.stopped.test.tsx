@@ -14,6 +14,7 @@ import type { CreativePartnerProviderRequestV1 } from '@/lib/automation/agent/cr
 import { createCreativePartnerProviderHostV1 } from '@/ui/canvas/agent/partner/creativePartnerProviderHost';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 
 /*
  * Over the real coordinator, allowance and sharing review; only the photo work and the provider's answer are stand-ins.
@@ -107,7 +108,7 @@ async function setup(route: 'local' | 'model' = 'local') {
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
   };
   const press = async (name: string) => { const control = await screen.findByRole('button', { name }); await act(async () => { fireEvent.click(control); }); };
-  const stop = async () => { await press(ASK_COPY.stop); await waitFor(() => expect(client.getView().execution).toBe('stopped')); };
+  const stop = async () => { await press(ASK_LIVE_LINE_COPY.stopThisRequest); await waitFor(() => expect(client.getView().execution).toBe('stopped')); };
   const approve = async () => {
     await waitFor(() => expect(provider.controls.getView().review).not.toBeNull());
     await act(async () => { expect(provider.controls.approve(provider.controls.getView().review!.reviewId)).toBe(true); });
@@ -135,6 +136,19 @@ it('after Stop, a typed request starts and the stopped one is gone', async () =>
   expect(f.client.getView().currentDraft?.graph.operations.map(operation => operation.kind)).toEqual(['temperature']);
   await waitFor(() => expect(shown(STOPPED)).toHaveLength(0));
   expect(button(ASK_COPY.resume)).toBeNull();
+});
+
+it('after Stop, Continue sits directly under the stopped sentence, once, and not in the band above the thread', async () => {
+  const f = await setup();
+  f.hold.render = true;
+  await f.ask('brighten it');
+  await waitFor(() => expect(f.client.getView().execution).toBe('rendering'));
+  await f.stop();
+  await waitFor(() => expect(shown(STOPPED)).toHaveLength(1));
+  const row = shown(STOPPED)[0]!.closest('[data-ask-outcome="true"]');
+  expect(row).not.toBeNull();
+  expect(screen.getAllByRole('button', { name: ASK_COPY.resume })).toHaveLength(1);
+  expect(row!.contains(button(ASK_COPY.resume))).toBe(true);
 });
 
 it('after Stop, Continue still runs the stopped request', async () => {

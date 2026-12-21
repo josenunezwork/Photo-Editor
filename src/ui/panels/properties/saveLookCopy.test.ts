@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
 import { SaveLookWorkspace } from './SaveLookWorkspace';
-import { SAVE_LOOK_COPY, deleteLookText, savedLookText } from './saveLookCopy';
+import { SAVE_LOOK_COPY, defaultLookName, deleteLookText, savedLookText } from './saveLookCopy';
 
 afterEach(cleanup);
 
@@ -18,6 +18,11 @@ describe('Save Look copy', () => {
     expect(savedLookText('Warm')).toBe('Saved “Warm”.');
     expect(deleteLookText('Warm')).not.toMatch(/browser|storage/i);
     expect(deleteLookText(undefined)).not.toMatch(/browser|storage/i);
+  });
+
+  it('suggests a preset name, never the word the project uses for its looks', () => {
+    expect(defaultLookName('  Product  ')).toBe('Product Preset');
+    expect(defaultLookName('   ')).toBe('Custom Effect Preset');
   });
 
   it('explains the disabled Save when the name is empty', () => {

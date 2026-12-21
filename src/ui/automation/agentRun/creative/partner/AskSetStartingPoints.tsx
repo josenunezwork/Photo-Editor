@@ -302,7 +302,8 @@ export function AskSetStartingPoints({
     </div> : null}
 
     {rest.lookChanges.length > 0 ? <div role="group" aria-label={REST_COPY.lookChangesLabel} data-ask-project-look-changes="true"
-      className="flex flex-wrap gap-1.5">
+      className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] leading-4 text-secondary">{REST_COPY.lookChangesCaption}</span>
       {rest.lookChanges.map(option => <button key={option.id} type="button"
         data-ask-project-look-change={option.id}
         aria-disabled={!canChooseLookChange || undefined}

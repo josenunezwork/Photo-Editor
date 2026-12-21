@@ -114,7 +114,7 @@ afterEach(() => {
 });
 
 describe('Ask Set preparation cap and Project Look offer', () => {
-  it('refuses a project over MAX_ASK_SET_PHOTOS before reading thumbnails and offers Open Looks', async () => {
+  it('refuses a project over MAX_ASK_SET_PHOTOS before reading thumbnails and offers Looks…', async () => {
     const project = makeProject(MAX_ASK_SET_PHOTOS + 1);
     useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
     rememberProjectPhotoSelection(project.id, []);
@@ -141,6 +141,8 @@ describe('Ask Set preparation cap and Project Look offer', () => {
       run: expect.any(Function),
     });
     const action = showToast.mock.calls[0]![2] as { label: string; run: () => void };
+    // One door, one name: the same Looks dialog reads "Looks…" from the project header, Ask's steps and this reply.
+    expect(action.label).toBe('Looks…');
     act(() => action.run());
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useLibraryStore.getState().hubProjectId).toBe(project.id);

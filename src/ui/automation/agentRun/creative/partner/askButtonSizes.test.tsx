@@ -48,7 +48,7 @@ describe('Ask controls use one 28 px recipe', () => {
     render(<AskRequestOptions view={{ ...view, brief: { clauses: [{ clauseId: 'c', wording: 'Brighter', support: 'supported', assessment: 'ready' }] } } as never}
       messages={[{ id: 'm', role: 'user', text: 'make it brighter' }] as never} onUseRequestAsDraft={vi.fn()} />);
     expectCompact(screen.getByRole('button', { name: ASK_COPY.interpretation }));
-    expectCompact(screen.getByRole('button', { name: /Use as Draft/i }));
+    expectCompact(screen.getByRole('button', { name: /Put in Box/i }));
   });
 
   it('the More Options popover may grow to the status bar, never under it, at 1280 by 720', () => {
