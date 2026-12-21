@@ -508,7 +508,7 @@ describe('the mark on each reply', () => {
     const shown = render(<AskConversation view={view} messages={turns} reply={null} />);
     expect(document.querySelector<HTMLElement>('[data-ask-row-id="kept"]')!.dataset.askStep).toBe('undone');
     expect(document.querySelector('[data-ask-row-id="kept"] [data-ask-step-state]')!.textContent).toBe(ASK_STEP_COPY.state.undone);
-    expect(screen.getByRole('img', { name: 'Kept, then undone' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Undone' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Show in History' })).toBeNull();
     expect(screen.getByText('Warmer, +38 %').className).toContain('text-secondary');
     shown.unmount();

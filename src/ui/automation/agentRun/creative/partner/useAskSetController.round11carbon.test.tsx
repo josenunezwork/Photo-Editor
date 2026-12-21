@@ -507,7 +507,7 @@ it('Round 1 Finding 3 — UNDO-ROUNDTRIP (skipped failed photo): "make #2 warmer
   }
   await retryAndLand(hook, 1);
   expect({ undoReply: undo.sent, warmthOnRetry: hook.result.current.view.tiles[1]!.warmthScore }).toEqual({
-    undoReply: ['Reverted #2 only.'],
+    undoReply: ['Undid #2 only.'],
     warmthOnRetry: baselineWarmth,
   });
 });
