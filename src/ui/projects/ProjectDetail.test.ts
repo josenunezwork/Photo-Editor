@@ -163,7 +163,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // The button is gated on the visible set too: culling an empty filtered grid
     // would open an overlay that immediately closes itself.
     expect(PROJECT_DETAIL_SOURCE).toContain('{visibleDocuments.length > 0 ? (');
-    expect(PROJECT_DETAIL_SOURCE).toContain('photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)');
+    expect(PROJECT_DETAIL_SOURCE).toContain('photoQueryCullTooltip(photoQuery.query, visibleDocuments.length, photosOnly)');
   });
 
   it('counts edits only for the exact project/ref link of the live document', () => {

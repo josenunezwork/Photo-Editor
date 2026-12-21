@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { activeNonTitleFilterCount, ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { peelProjectDetailEscape } from './projectDetailEscape';
 import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoShownCount } from './projectPhotoQueryCopy';
+import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoCullTooltip, projectPhotoShownCount } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
@@ -28,6 +28,16 @@ function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOpti
 }
 
 describe('compact photo filters', () => {
+  it('says photos, not documents, in the help and date errors of a photos-only project', () => {
+    for (const text of [COPY.dateHelp(true), COPY.metadataHelp(true), COPY.invalidDates(true)]) {
+      expect(text).toContain('photo');
+      expect(text).not.toContain('document');
+    }
+    for (const text of [COPY.dateHelp(false), COPY.metadataHelp(false), COPY.invalidDates(false)]) expect(text).toContain('document');
+    expect(projectPhotoCullTooltip(true, 12, true)).toBe('Cull the 12 photos shown with the keyboard');
+    expect(projectPhotoCullTooltip(true, 12)).toBe('Cull the 12 documents shown with the keyboard');
+  });
+
   it('explains Remove All Project Rejects in one sentence that names no other button', () => {
     expect(COPY.removeRejectsHelp).toBe('Removes every reject in this project, including ones the filters hide.');
   });

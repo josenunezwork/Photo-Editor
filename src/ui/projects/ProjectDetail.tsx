@@ -3887,7 +3887,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1">
                 {visibleDocuments.length > 0 ? (
-                  <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)}
+                  <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length, photosOnly)}
                     open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
                     <button
                       aria-haspopup="dialog"

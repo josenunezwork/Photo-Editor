@@ -171,7 +171,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       </div>
       {summary && activeFilterCount > 0 ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
-        id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates}</p> : null}
+        id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates(photosOnly)}</p> : null}
       {expanded ? null : <ProjectPhotoQuickFilters onChange={onChange} pressedOnly query={query} />}
       <div hidden={!expanded} id={disclosureId}>
         <ProjectPhotoQuickFilters onChange={onChange} query={query} />
@@ -222,8 +222,8 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
                   onChange={changeTo} onInput={changeTo}
                   type="date" value={query.to} /></label>
             </div>
-            <p className="mt-2 text-[11px] leading-4 text-secondary" id={dateHelpId}>{COPY.dateHelp}</p>
-            <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.metadataHelp}</p>
+            <p className="mt-2 text-[11px] leading-4 text-secondary" id={dateHelpId}>{COPY.dateHelp(photosOnly)}</p>
+            <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.metadataHelp(photosOnly)}</p>
             {showSourceFields ? <ProjectSourceFilterFields query={query} inventory={sourceInventory} onChange={onChange} /> : null}
           </div>
         </div>

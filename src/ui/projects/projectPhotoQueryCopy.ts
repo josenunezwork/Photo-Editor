@@ -18,9 +18,10 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   from: 'From', to: 'To', anyFlag: 'Any flag', pick: 'Pick', reject: 'Reject', unflagged: 'Unflagged',
   anyRating: 'Any rating', unrated: 'Unrated', anyCamera: 'Any camera', unknownCamera: 'Unknown camera',
   anyCapture: 'Any capture date', knownCapture: 'Known capture date', unknownCapture: 'Unknown capture date',
-  dateHelp: 'Dates include both local calendar days. A date range excludes documents with an unknown capture date.',
-  metadataHelp: 'Unrated and unflagged describe stored metadata; they do not mean a document has never been reviewed.',
-  invalidDates: 'Enter valid dates to show matching documents.',
+  /** The three sentences that name what is shown take `photosOnly`, as the empty message does: a photos-only project says photos. */
+  dateHelp: (photosOnly = false) => `Dates include both local calendar days. A date range excludes ${photosOnly ? 'photos' : 'documents'} with an unknown capture date.`,
+  metadataHelp: (photosOnly = false) => `Unrated and unflagged describe stored metadata; they do not mean a ${photosOnly ? 'photo' : 'document'} has never been reviewed.`,
+  invalidDates: (photosOnly = false) => `Enter valid dates to show matching ${photosOnly ? 'photos' : 'documents'}.`,
   invertedDates: 'The From date must be on or before the To date.',
   empty: 'No documents match these filters.',
   removeRejects: 'Remove All Project Rejects',
@@ -79,8 +80,8 @@ export function projectPhotoFilterSummary(query: ProjectPhotoQuery): string {
   return parts.join(' · ');
 }
 
-export function projectPhotoCullTooltip(active: boolean, shown: number): string {
-  return active ? `Cull the ${countNoun(shown, 'document')} shown with the keyboard` : 'Cull this project with the keyboard';
+export function projectPhotoCullTooltip(active: boolean, shown: number, photosOnly = false): string {
+  return active ? `Cull the ${countNoun(shown, photosOnly ? 'photo' : 'document')} shown with the keyboard` : 'Cull this project with the keyboard';
 }
 
 export function projectPhotoRemoveRejectsBody(project: string, count: number): string {
