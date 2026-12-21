@@ -34,7 +34,7 @@ import { ASK_PROJECT_COPY, askProjectSaveLine } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
-import { askConversationNote } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
+import { askConversationNote, askProjectNeedYouCount, useAskProjectStillHeld } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
 import type { AskProjectKeptRequest } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import { AskDocumentWorkspace, type AskDocumentPort, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests } from './askDocumentConversations';
@@ -347,7 +347,8 @@ interface AskProjectWorkspaceBinding {
   readonly hasExportPlan: boolean;
   /** Writes one kept-fix line into the project thread for a Keep on one of its photos. */
   readonly recordKeptFix: (fix: Readonly<{ id: string; photoId: string; request: string }>) => void;
-  readonly controls: ReactNode;
+  /** The project's rows above a photo's turns; `kept` is whether the open photo's Keep stands (the pinned count drops it). */
+  readonly controls: (kept: boolean) => ReactNode;
   /** Records the request in the project thread and returns the message so an open photo can show it too. */
   readonly requestExport: (text: string) => AskMessage | null;
   readonly photoId: string | null;
@@ -419,16 +420,18 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const projectThreadVisible = project !== null && documentId === '';
   const photoProjectId = documentId ? getProjectDocumentLink(documentId)?.projectId ?? null : null;
   const savedProjectLook = useProjectSavedLookLabel(project && photoProjectId === project.id ? project.id : null);
-  const pinnedRow = project && documentId ? askProjectPinnedRow({ photoProjectId, project,
-    look: askProjectLookPort(project.id)?.summary?.() ?? savedProjectLook?.name ?? null, needYou: 0 }) : null;
+  const stillHeld = useAskProjectStillHeld(project && documentId && photoProjectId === project.id ? documentId : null);
+  const pinnedRowFor = (kept: boolean) => project && documentId ? askProjectPinnedRow({ photoProjectId, project,
+    look: askProjectLookPort(project.id)?.summary?.() ?? savedProjectLook?.name ?? null, needYou: askProjectNeedYouCount(stillHeld, kept) }) : null;
+  const pinnedRow = pinnedRowFor(false);
   const returnToProject = (projectId: string) => {
     useLibraryStore.getState().selectHubProject(projectId);
     useEditorStore.getState().setHubOpen(true);
   };
   const rules = mapProjectBriefRules(project?.brief);
   const projectSaveLine = projectThreadVisible ? askProjectSaveLine(storageFailed) : null;
-  const projectControls = project && (projectSaveLine || project.brief || pinnedRow) ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
-    <AskProjectPinnedRow row={pinnedRow} onReturnToProject={returnToProject} />
+  const projectControls = (kept: boolean) => project && (projectSaveLine || project.brief || pinnedRow) ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
+    <AskProjectPinnedRow row={pinnedRowFor(kept)} onReturnToProject={returnToProject} />
     {projectSaveLine ? <p className="text-[11px] text-secondary">{projectSaveLine}</p> : null}
     {project.brief ? <div className="grid gap-1 text-[11px] text-secondary" data-ask-project-brief="true"><span className="inline-flex h-6 w-fit items-center rounded-full bg-control-fill px-2.5 text-[12px] font-medium text-secondary">{ASK_PROJECT_COPY.following}</span>
       {rules.protectLabelColours ? <p>{ASK_PROJECT_COPY.labels}</p> : null}
@@ -3061,7 +3064,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           keptRequest: keptRepeat && keptRepeat.documentId === currentDocumentId ? keptRepeat.request : null,
           onRepeat: askSet.repeatKeptFix, perPhotoCostMicros: engineSetup?.allowImageServices ? null : estimate.costMicros,
         }),
-          project: projectWorkspace?.controls, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
+          project: projectWorkspace?.controls(keptUndo.available && !undone), engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
           submitLabel: draftHasWords ? askSubmitLabel({ route: submitRoute, needsAnswer: false, steer: false, engineOpen: submitRoute === 'engine' ? askSendEngineTargetFor(draft.text) : undefined }) : undefined,
           engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block pl-[13px] text-muted">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,

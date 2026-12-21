@@ -99,6 +99,31 @@ export async function readAskProjectNextStep(documentId: string, signal: AbortSi
   return { step, projectId: project.id, refId: link.refId, held };
 }
 
+/**
+ * How many photos of the open photo's run still need the person, for the pinned project row: the run's other held
+ * photos (`readAskProjectNextStep`'s `held`) plus this one until it is kept. Null while unread, for a photo no run
+ * held, or when the read fails. Reads only; the stores load on demand after Ask is open. `sources` must keep its
+ * identity across renders (a new object each render rereads without end).
+ */
+export function useAskProjectStillHeld(documentId: string | null, sources?: AskProjectNextStepSources): number | null {
+  const [read, setRead] = useState<{ documentId: string; others: number | null } | null>(null);
+  useEffect(() => {
+    if (!documentId) return;
+    const controller = new AbortController();
+    readAskProjectNextStep(documentId, controller.signal, sources).then(
+      result => { if (!controller.signal.aborted) setRead({ documentId, others: result ? result.held.length : null }); },
+      () => { if (!controller.signal.aborted) setRead({ documentId, others: null }); },
+    );
+    return () => controller.abort();
+  }, [documentId, sources]);
+  return documentId && read?.documentId === documentId ? read.others : null;
+}
+
+/** The pinned row's count: the other held photos, and this photo too until its Keep stands. */
+export function askProjectNeedYouCount(others: number | null, kept: boolean): number {
+  return others === null ? 0 : others + (kept ? 0 : 1);
+}
+
 interface AskProjectNextStepProps {
   readonly documentId: string;
   readonly kept: boolean;
@@ -148,7 +173,7 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
   return (
     <div data-ask-project-next-step={step.jobId} className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] leading-4 text-secondary">
       {plan && onRepeat ? <>
-        <p className="w-full">{COPY.more(plan.count, askProjectHoldPhrase(plan.reason), false)}</p>
+        <p className="w-full">{COPY.sameReason(askProjectHoldPhrase(plan.reason))}</p>
         <button type="button" className={OFFER_CLASS} aria-disabled={pressed || undefined} data-ask-project-repeat={plan.kind}
           onClick={() => {
             if (pressed) return;
