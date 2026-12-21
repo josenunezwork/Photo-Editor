@@ -75,8 +75,8 @@ it('does not count a held photo as ready, before or after Keep All Ready', async
   expect(nav.getByRole('link', { name: 'Ready (3)' })).toBeTruthy();
 
   fireEvent.click(card('a').getByRole('button', { name: REVIEW_COPY.hold }));
-  expect(screen.getByRole('region', { name: `${COPY.readySection(2)} · 1 held` })).toBeTruthy();
-  expect(nav.getByRole('link', { name: 'Ready (2) · 1 held' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: `${COPY.readySection(2)} · 1 set aside` })).toBeTruthy();
+  expect(nav.getByRole('link', { name: 'Ready (2) · 1 set aside' })).toBeTruthy();
   expect(nav.queryByRole('link', { name: 'Ready (3)' })).toBeNull();
 
   keep.mockImplementationOnce(async (_jobId: string, ordinals: readonly number[], _ports: unknown, notify: (ordinal: number, outcome: string, done: number) => Promise<void>) => {
@@ -94,8 +94,8 @@ it('does not count a held photo as ready, before or after Keep All Ready', async
   expect(keep.mock.calls[0]?.[1]).toEqual([1, 2]);
 
   // The held photo stays visible in the Ready section, but the tab no longer counts it as ready.
-  expect(await nav.findByRole('link', { name: 'Ready (0) · 1 held' })).toBeTruthy();
-  expect(screen.getByRole('region', { name: `${COPY.readySection(0)} · 1 held` })).toBeTruthy();
+  expect(await nav.findByRole('link', { name: 'Ready (0) · 1 set aside' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: `${COPY.readySection(0)} · 1 set aside` })).toBeTruthy();
   expect(screen.queryByRole('region', { name: COPY.readySection(1) })).toBeNull();
   expect(nav.queryByRole('link', { name: 'Ready (1)' })).toBeNull();
   expect(card('a').getByRole('button', { name: REVIEW_COPY.held }).getAttribute('aria-pressed')).toBe('true');
