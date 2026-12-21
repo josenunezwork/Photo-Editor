@@ -14,7 +14,7 @@ export function askProjectHoldPhrase(reason: ContextHoldReason): string | null {
 export const ASK_PROJECT_NEXT_STEP_COPY = {
   backToReview: 'Back to Review',
   /** Quiet way back to the project's grid under a kept photo; the run's results are on the grid, not in Review. */
-  backToProject: 'Back to project',
+  backToProject: 'Back to Project',
   /**
    * The offer's own one-line button: the kept request, drafted on the `count` other photos the sentence above it names.
    * An engine repeat sends each photo and may cost money, so its label says the Image Engine will do it and ends in an

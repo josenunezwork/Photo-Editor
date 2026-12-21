@@ -15,6 +15,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { AskProjectNextStep, askConversationNote, readAskProjectNextStep, type AskProjectNextStepSources } from './AskProjectNextStep';
+import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 
 const link = vi.hoisted(() => vi.fn());
 vi.mock('@/ui/projects/projectDocumentLinkage', () => ({ getProjectDocumentLink: link }));
@@ -200,8 +201,14 @@ describe('AskProjectNextStep', () => {
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={onLeave} sources={sources()} />);
     expect(await screen.findByText('4 more photos in this run need you for size.')).toBeTruthy();
     // The same return arrow as the arrival row's Back, so the two read as one control; the words carry the name.
-    const back = screen.getByRole('button', { name: 'Back to project' });
+    const back = screen.getByRole('button', { name: 'Back to Project' });
     expect(back.querySelector('svg[data-ask-glyph="return"]')?.getAttribute('aria-hidden')).toBe('true');
+    // The thread's 12 px quiet action, alone on its line at the right, after the sentence.
+    expect(back.className).toContain(ASK_QUIET_ACTION_CLASS);
+    expect(back.className).toContain('ml-auto');
+    expect(back.parentElement!.className).toBe('flex w-full');
+    expect(back.parentElement!.childElementCount).toBe(1);
+    expect(screen.getByText('4 more photos in this run need you for size.').compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Try the Same/u })).toBeNull();
     await userEvent.click(back);
     expect(useEditorStore.getState().hubOpen).toBe(true);
@@ -222,7 +229,7 @@ describe('AskProjectNextStep', () => {
     expect(sentence.tagName).toBe('P');
     expect(sentence.compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText('4 more photos in this run need you for size.')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Back to project' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to Project' })).toBeTruthy();
     await userEvent.dblClick(offer);
     expect(onRepeat).toHaveBeenCalledTimes(1);
     expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'set', needsConsent: false, words: 'make it bigger', refIds: ['r0', 'r1', 'r3', 'r4'], count: 4 });
@@ -284,9 +291,9 @@ describe('AskProjectNextStep', () => {
   it('hides after Undo, and shows nothing on a photo outside a project or when a read fails', async () => {
     const read = sources();
     const { rerender } = render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined} sources={read} />);
-    await screen.findByRole('button', { name: 'Back to project' });
+    await screen.findByRole('button', { name: 'Back to Project' });
     rerender(<AskProjectNextStep documentId="doc" kept undone onLeave={() => undefined} sources={read} />);
-    expect(screen.queryByRole('button', { name: 'Back to project' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to Project' })).toBeNull();
     cleanup();
 
     link.mockReturnValue(undefined);
