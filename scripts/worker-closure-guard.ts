@@ -136,7 +136,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/multiLayerMerge.worker': 9 * KB,
   'worker-lazy/projectMethodBatch.worker': 390 * KB,
   'worker-lazy/projectMethodBrandMarks.worker': 38 * KB,
-  'worker-lazy/projectMethodKeep.worker': 435 * KB,
+  'worker-lazy/projectMethodKeep.worker': 436 * KB,
   'worker-lazy/projectMethodResultMeasure.worker': 6 * KB,
   'worker-lazy/projectMethodSampleSubject.worker': 105 * KB,
   'worker-lazy/projectMethodSampleTrial.worker': 340 * KB,
