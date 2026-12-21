@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
+import { PROJECT_METHOD_COPY, PROJECT_METHOD_LEGACY_REASONS } from '@/lib/automation/project/jobs/projectMethodCopy';
 import {
-  CONTEXT_FAILED_CHECKS_COPY, CONTEXT_HOLD_REASONS, CONTEXT_OUTCOME_KINDS, CONTEXT_STALE_SOURCE_COPY,
+  CONTEXT_FAILED_CHECKS_COPY, CONTEXT_HOLD_REASONS, CONTEXT_LEGACY_STALE_SOURCE_COPY, CONTEXT_OUTCOME_KINDS, CONTEXT_STALE_SOURCE_COPY,
   normalizeHoldReason, type ContextHoldReason,
 } from './contextTypes';
 import { buildPhotoContext } from './photoContext';
@@ -39,6 +39,8 @@ const RAW_REASONS: ReadonlyArray<readonly [string, ContextHoldReason]> = [
   ['background-residual:glass-sweep', 'method-check-failed'],
   // The prepare step's Copy sentences.
   [PROJECT_METHOD_COPY.staleSource, 'stale-source'],
+  // Records saved before the reason was reworded.
+  [PROJECT_METHOD_LEGACY_REASONS.staleSource, 'stale-source'],
   [PROJECT_METHOD_COPY.failedChecks, 'failed-checks'],
 ];
 
@@ -74,6 +76,7 @@ describe('normalizeHoldReason', () => {
 
   it('keeps the inlined Copy in step with the project Copy', () => {
     expect(CONTEXT_STALE_SOURCE_COPY).toBe(PROJECT_METHOD_COPY.staleSource);
+    expect(CONTEXT_LEGACY_STALE_SOURCE_COPY).toBe(PROJECT_METHOD_LEGACY_REASONS.staleSource);
     expect(CONTEXT_FAILED_CHECKS_COPY).toBe(PROJECT_METHOD_COPY.failedChecks);
   });
 });

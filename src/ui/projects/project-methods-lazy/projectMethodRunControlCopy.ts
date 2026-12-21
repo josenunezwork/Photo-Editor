@@ -41,7 +41,7 @@ export const PROJECT_METHOD_RUN_CONTROL_COPY = {
   storageHold: 'Stopped because prepared results filled the room on this device. Free space, then Resume.',
   stoppedResumable: (done: number, total: number, remaining: number) =>
     `Stopped when the tab closed after ${done} of ${total}. Resume to prepare the remaining ${remaining}.`,
-  unavailableSource: 'A remaining photo changed, left this project or isn’t on this device. Apply the look again to continue.',
+  unavailableSource: 'A remaining photo changed, left this project or isn’t on this device. Run the look again to continue.',
   resumedWithUnreadable: (sources: readonly ProjectMethodUnreadableSource[]) => `Resumed. ${unreadableSummary(sources)}.`,
   noneReadable: (sources: readonly ProjectMethodUnreadableSource[]) => `None of the remaining photos can be read. ${unreadableSummary(sources)}.`,
   lostAccess: 'GIMPshop lost access to the folder. Grant access to resume.',
