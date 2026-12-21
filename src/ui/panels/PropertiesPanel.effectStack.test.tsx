@@ -518,3 +518,30 @@ it('surfaces Add Contact Shadow for an unlocked, unmasked raster layer without e
   expect(button.closest('[data-inspector-contact-shadow]')).not.toBeNull();
   expect(screen.getByRole('button', { name: /^Layer styles / }).getAttribute('aria-expanded')).toBe('false');
 });
+
+it('seats Add Contact Shadow as a quiet text row directly above Layer styles, and keeps Looks free of a repeated Presets label', () => {
+  act(() => {
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    persistInspectorDisclosurePrefs(DEFAULT_INSPECTOR_DISCLOSURE_PREFS);
+  });
+  render(
+    <CanvasActionsProvider>
+      <TooltipProvider>
+        <PropertiesPanel />
+      </TooltipProvider>
+    </CanvasActionsProvider>,
+  );
+  const button = screen.getByRole('button', { name: CONTACT_SHADOW_COPY.menu });
+  const row = button.closest('[data-inspector-contact-shadow]')!;
+  const layerStyles = screen.getByRole('button', { name: /^Layer styles / });
+  expect(row.nextElementSibling?.contains(layerStyles)).toBe(true);
+  expect(button.className).toContain('min-h-7');
+  expect(button.className).toContain('text-secondary');
+  expect(button.className).not.toContain('bg-button-fill');
+  expect(button.className).not.toContain('w-full rounded bg-');
+  expect(button.querySelector('svg')).not.toBeNull();
+  // The Looks help stays as the preset search's description for screen readers only.
+  const help = globalThis.document.getElementById('look-preset-audition-help')!;
+  expect(help.className).toContain('sr-only');
+  expect(screen.queryByText('Presets', { selector: 'span' })).toBeNull();
+});

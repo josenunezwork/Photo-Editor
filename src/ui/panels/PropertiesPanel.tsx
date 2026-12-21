@@ -1468,7 +1468,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         >
           <div className="bg-panel px-3 py-2">
           <div className="flex items-center gap-2">
-            <span className="shrink-0 text-[11px] text-secondary">Presets</span>
             <SearchInput
               className="h-7 min-w-0 flex-1"
               clearLabel="Clear look preset search"
@@ -1489,7 +1488,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               value={lookPresetSearch}
             />
           </div>
-          <p className="mt-1 text-[11px] leading-4 text-muted" id={LOOK_PRESET_AUDITION_HELP_ID}>
+          <p className="sr-only" id={LOOK_PRESET_AUDITION_HELP_ID}>
             Hover or focus to preview · click or press Enter to apply · Esc restores
           </p>
           <div aria-atomic="true" aria-live="polite" className="sr-only">
@@ -1590,18 +1589,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
       </div>
 
-      {active && activeLayer.type === 'raster' && activeLayer.visible && !activeLayer.locked && !activeLayer.clipToBelow ? (
-        <div className="px-3 pb-2" data-inspector-contact-shadow="true">
-          <button
-            className="btn btn-quiet focus-ring mo-press min-h-8 w-full rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-            onClick={() => void actions?.addContactShadow()}
-            type="button"
-          >
-            {CONTACT_SHADOW_COPY.menu}
-          </button>
-        </div>
-      ) : null}
-
       <InspectorDisclosure
         id="position"
         onOpenChange={(open) => setInspectorDisclosureOpen('position', open)}
@@ -1657,6 +1644,19 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         <BlendIfWidget active={active} documentId={document?.id ?? null} layer={activeLayer}
           previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)} />
       </InspectorDisclosure>
+
+      {active && activeLayer.type === 'raster' && activeLayer.visible && !activeLayer.locked && !activeLayer.clipToBelow ? (
+        <div data-inspector-contact-shadow="true">
+          <button
+            className="focus-ring mo-press inline-flex min-h-7 w-full items-center gap-1.5 rounded px-3 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            onClick={() => void actions?.addContactShadow()}
+            type="button"
+          >
+            <Plus aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            {CONTACT_SHADOW_COPY.menu}
+          </button>
+        </div>
+      ) : null}
 
       {activeLayer.type === 'raster' ? (
         <InspectorDisclosure
