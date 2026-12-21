@@ -47,6 +47,37 @@ export function countAskSetOutcomes(tiles: readonly CountedTile[]) {
   };
 }
 
+/** The review grid's three runs, drawn in this order: photos waiting on the person, then ready ones, then finished ones. */
+export type AskSetTileRun = 'need' | 'ready' | 'done';
+export const ASK_SET_TILE_RUNS: readonly AskSetTileRun[] = ['need', 'ready', 'done'];
+
+type RunTile = Pick<AskSetTileView, 'id' | 'status' | 'afterUrl' | 'skipped' | 'isReferenceSource' | 'subjectReview' | 'matteConfidence'
+  | 'noChange' | 'engineTaskOpen' | 'engineQuestion' | 'engineWholePhotoQuestion'>;
+
+/**
+ * Which run a tile is drawn in. "need" is the header's "need you" set read per tile: an engine question, a Check Edges,
+ * Choose the Product or Scene Photo badge, a Retry, or a stopped group's stopped / not sent photo. "done" is kept,
+ * skipped, undone, unchanged or a reference photo. Everything else (drafts, preparing, with the engine) is "ready".
+ * Only the drawing order reads this: `#N`, typed photo numbers, the 100% view's order and every Keep read photo order.
+ */
+export function askSetTileRun(tile: RunTile, stoppedWithEngineTileIds?: ReadonlySet<string>, notSentTileIds?: ReadonlySet<string>): AskSetTileRun {
+  if (tile.status === 'kept' || tile.status === 'undone' || tile.skipped || tile.isReferenceSource) return 'done';
+  if (isEngineQuestionTile(tile) || tile.status === 'error') return 'need';
+  if (tile.subjectReview === 'scene-photo' || tile.subjectReview === 'choose-product' || tile.subjectReview === 'check-edges'
+    || tile.matteConfidence === 'low') return 'need';
+  if (tile.status === 'needs-engine' && !tile.afterUrl && !tile.engineTaskOpen
+    && (stoppedWithEngineTileIds?.has(tile.id) || notSentTileIds?.has(tile.id))) return 'need';
+  return tile.noChange ? 'done' : 'ready';
+}
+
+/** The non-empty runs in drawing order, each keeping photo order inside it. */
+export function askSetTileRuns<T extends RunTile>(tiles: readonly T[], stoppedWithEngineTileIds?: ReadonlySet<string>,
+  notSentTileIds?: ReadonlySet<string>): { readonly run: AskSetTileRun; readonly tiles: readonly T[] }[] {
+  const byRun: Record<AskSetTileRun, T[]> = { need: [], ready: [], done: [] };
+  for (const tile of tiles) byRun[askSetTileRun(tile, stoppedWithEngineTileIds, notSentTileIds)].push(tile);
+  return ASK_SET_TILE_RUNS.filter(run => byRun[run].length > 0).map(run => ({ run, tiles: byRun[run] }));
+}
+
 /** `withEngine` and `waitingOnAnswer` are optional so callers that build counts by hand (and read no engine part) keep compiling. */
 export type AskSetReviewCounts = Omit<ReturnType<typeof countAskSetOutcomes>, 'withEngine' | 'waitingOnAnswer'> & {
   readonly withEngine?: number;

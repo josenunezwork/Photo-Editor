@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
-import { askSetProgress, countAskSetOutcomes } from './askSetProgress';
+import { askSetProgress, askSetTileRun, askSetTileRuns, countAskSetOutcomes } from './askSetProgress';
 import type { AskSetTileView } from './useAskSetController';
 
 function view(statuses: AskSetTileView['status'][], preparing = true) {
@@ -63,4 +63,37 @@ it('counts a skipped error photo once, as skipped, and an unskipped one as unava
   const open = countAskSetOutcomes([ready, error]);
   expect(open.unavailable).toBe(1);
   expect(open.skipped).toBe(0);
+});
+
+describe('review grid runs', () => {
+  const base = { status: 'ready' as AskSetTileView['status'], afterUrl: 'blob:after', skipped: false, isReferenceSource: false,
+    subjectReview: undefined, matteConfidence: 'high' as AskSetTileView['matteConfidence'], noChange: false,
+    engineTaskOpen: false, engineQuestion: undefined, engineWholePhotoQuestion: undefined };
+  const tile = (id: string, over: Partial<AskSetTileView> = {}) => ({ ...base, id, ...over }) as Parameters<typeof askSetTileRun>[0];
+
+  it('puts every photo that needs the person first and every finished one last', () => {
+    expect(askSetTileRun(tile('a'))).toBe('ready');
+    expect(askSetTileRun(tile('a', { status: 'preparing', afterUrl: null }))).toBe('ready');
+    expect(askSetTileRun(tile('a', { matteConfidence: 'low' }))).toBe('need');
+    expect(askSetTileRun(tile('a', { subjectReview: 'choose-product' }))).toBe('need');
+    expect(askSetTileRun(tile('a', { subjectReview: 'scene-photo' }))).toBe('need');
+    expect(askSetTileRun(tile('a', { status: 'error', afterUrl: null }))).toBe('need');
+    expect(askSetTileRun(tile('a', { status: 'needs-engine', afterUrl: null, engineQuestion: { text: 'Which?' } as AskSetTileView['engineQuestion'] }))).toBe('need');
+    const queued = tile('q', { status: 'needs-engine', afterUrl: null });
+    expect(askSetTileRun(queued)).toBe('ready');
+    expect(askSetTileRun(queued, new Set(['q']))).toBe('need');
+    expect(askSetTileRun(queued, undefined, new Set(['q']))).toBe('need');
+    expect(askSetTileRun({ ...queued, engineTaskOpen: true }, new Set(['q']))).toBe('ready');
+    expect(askSetTileRun(tile('a', { status: 'kept' }))).toBe('done');
+    expect(askSetTileRun(tile('a', { status: 'undone' }))).toBe('done');
+    expect(askSetTileRun(tile('a', { skipped: true, matteConfidence: 'low' }))).toBe('done');
+    expect(askSetTileRun(tile('a', { isReferenceSource: true }))).toBe('done');
+    expect(askSetTileRun(tile('a', { noChange: true }))).toBe('done');
+  });
+
+  it('keeps photo order inside each run and leaves empty runs out', () => {
+    const runs = askSetTileRuns([tile('1'), tile('2', { status: 'kept' }), tile('3', { matteConfidence: 'low' }), tile('4'), tile('5', { status: 'error', afterUrl: null })]);
+    expect(runs.map(run => [run.run, run.tiles.map(item => item.id)])).toEqual([['need', ['3', '5']], ['ready', ['1', '4']], ['done', ['2']]]);
+    expect(askSetTileRuns([tile('1'), tile('2')]).map(run => run.run)).toEqual(['ready']);
+  });
 });

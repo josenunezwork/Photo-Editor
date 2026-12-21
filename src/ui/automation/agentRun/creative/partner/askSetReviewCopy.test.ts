@@ -68,3 +68,12 @@ it('labels the bulk Keep "Keep N", with plain "Keep" at zero, and never calls th
   expect(COPY.includeCheckboxLabel(3, 'Mug')).toBe('Include #3 Mug');
   expect(COPY.replyIncludedTiles([1, 2])).toBe('Ticked #1, #2 to keep.');
 });
+
+describe('review grid run headings', () => {
+  it('names each run with its count', () => {
+    expect(COPY.runHeading.need(6)).toBe('6 need you');
+    expect(COPY.runHeading.need(1)).toBe('1 needs you');
+    expect(COPY.runHeading.ready(40)).toBe('40 ready');
+    expect(COPY.runHeading.done(4)).toBe('4 done');
+  });
+});

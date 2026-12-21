@@ -5,9 +5,11 @@ import * as copyFormat from '@/lib/shell/copyFormat';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_COMPARE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { countAskSetOutcomes } from './askSetProgress';
 import {
   ASK_SET_GRID_ESTIMATED_HEIGHT,
   ASK_SET_GRID_GAP,
+  ASK_SET_GRID_HEADING_HEIGHT,
   ASK_SET_GRID_QUESTION_EXTRA_HEIGHT,
   ASK_SET_GRID_WINDOW_THRESHOLD,
   askSetGridColumns,
@@ -277,9 +279,9 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       fireEvent.click(checkbox2);
       expect(onToggleChecked).toHaveBeenCalledExactlyOnceWith('t-2', false);
 
-      // Update ONLY tile #2 (e.g. Skip toggled) while passing brand-new parent callback closures.
+      // Update ONLY tile #2 (unticked: it stays in the ready run) while passing brand-new parent callback closures.
       shortenSpy.mockClear();
-      const updatedTiles = tiles.map((tile, index) => (index === 1 ? { ...tile, skipped: true, checked: false } : tile));
+      const updatedTiles = tiles.map((tile, index) => (index === 1 ? { ...tile, checked: false } : tile));
       rendered.rerender(
         <AskSetReviewSurface
           {...makeProps(makeView(updatedTiles), {
@@ -295,10 +297,19 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       expect(shortenSpy).toHaveBeenCalledTimes(1);
       expect(shortenSpy).toHaveBeenCalledWith('Photo 2.jpg', 24);
       expect(screen.getByRole('button', { name: COPY.keepAll(299) })).toBeTruthy();
-      // The skipped tile #2 swaps its checkbox for Include.
-      const tile2 = document.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
-      expect(within(tile2).queryByRole('checkbox')).toBeNull();
-      expect(within(tile2).getByRole('button', { name: `${COPY.includeOne} #2 Photo 2.jpg` })).toBeTruthy();
+      expect((within(document.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+      // Skipped, tile #2 moves to the "done" run after all 299 others, out of the mounted window, Keep count unchanged.
+      rendered.rerender(
+        <AskSetReviewSurface
+          {...makeProps(makeView(updatedTiles.map((tile, index) => (index === 1 ? { ...tile, skipped: true } : tile))), {
+            onToggleSkipTile: vi.fn(),
+            onToggleChecked: vi.fn(),
+          })}
+        />,
+      );
+      expect(document.querySelector('[data-ask-set-tile="2"]')).toBeNull();
+      expect(document.querySelector('[data-ask-set-run="ready"]')?.textContent).toBe(COPY.runHeading.ready(299));
+      expect(screen.getByRole('button', { name: COPY.keepAll(299) })).toBeTruthy();
       expect(onToggleSkip).not.toHaveBeenCalled();
     } finally {
       restoreGeometry();
@@ -496,6 +507,105 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       fireEvent.scroll(grid);
       expect(grid.querySelector('[data-ask-set-tile="250"]')).not.toBeNull();
       expect(document.querySelector('[data-ask-set-preview-presenters]')).toBeNull();
+    } finally {
+      restoreGeometry();
+    }
+  });
+});
+
+describe('AskSetReviewSurface draws photos that need the person first', () => {
+  it('lays out runs that each start a fresh row under a heading row', () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `t-${i + 1}`);
+    const layout = buildAskSetGridLayout(ids, 5, 300, ASK_SET_GRID_GAP, undefined, undefined, [2, 7, 1]);
+    // heading, [2], heading, [5], [2], heading, [1]
+    expect(layout.rows).toBe(7);
+    expect(Array.from(layout.headingRow)).toEqual([1, 0, 1, 0, 0, 1, 0]);
+    expect(Array.from(layout.rowStart)).toEqual([0, 0, 2, 2, 7, 9, 9, 10]);
+    expect(Array.from(layout.tileRow)).toEqual([1, 1, 3, 3, 3, 3, 3, 4, 4, 6]);
+    expect(layout.offsets[1]).toBe(ASK_SET_GRID_HEADING_HEIGHT + ASK_SET_GRID_GAP);
+    expect(layout.offsets[2]! - layout.offsets[1]!).toBe(300 + ASK_SET_GRID_GAP);
+    // A window starting at the second run's heading mounts from that run's first tile.
+    const range = computeAskSetGridRange(layout, 10, layout.offsets[2]!, 1, 0);
+    expect(range.startRow).toBe(2);
+    expect(range.startIndex).toBe(2);
+    // Scrolling to the second run's first tile from below brings its heading too.
+    expect(askSetRowScrollTarget(layout, 2, 0, 400, 5000, 'nearest')).toBe(layout.offsets[2]);
+    // Without runs the layout is today's: no headings, index / columns rows.
+    const plain = buildAskSetGridLayout(ids, 5, 300);
+    expect(plain.rows).toBe(2);
+    expect(Array.from(plain.headingRow)).toEqual([0, 0]);
+  });
+
+  it('orders tiles need you, ready, done under counted headings while #N, Keep count and the 100% view keep photo order', () => {
+    const tiles = [
+      makeTile(0),
+      makeTile(1, { status: 'kept', checked: false }),
+      makeTile(2, { matteConfidence: 'low' }),
+      makeTile(3, { status: 'error', afterUrl: null, checked: false }),
+      makeTile(4),
+      makeTile(5, { skipped: true, checked: false }),
+      makeTile(6, { noChange: true, checked: false }),
+      makeTile(7, { status: 'needs-engine', afterUrl: null, checked: false }),
+    ];
+    const onInspectTile100 = vi.fn();
+    const inspection1 = {
+      tileId: 't-1', ordinal: 1, name: 'Photo 1.jpg', loading: false, width: 2000, height: 1500,
+      beforeUrl: 'blob:before-1', afterUrl: 'blob:after-1', error: null,
+    } as AskSetInspectionView;
+    const rendered = render(<AskSetReviewSurface {...makeProps(makeView(tiles), { notSentTileIds: new Set(['t-8']), onInspectTile100 })} />);
+    const grid = document.querySelector<HTMLElement>('[data-ask-set-grid] > div')!;
+    const sequence = Array.from(grid.children).map(child => (child as HTMLElement).dataset.askSetRun
+      ? `[${child.textContent}]`
+      : `#${(child as HTMLElement).dataset.askSetTile}`);
+    expect(sequence).toEqual([
+      `[${COPY.runHeading.need(3)}]`, '#3', '#4', '#8',
+      `[${COPY.runHeading.ready(2)}]`, '#1', '#5',
+      `[${COPY.runHeading.done(3)}]`, '#2', '#6', '#7',
+    ]);
+    expect(Array.from(grid.querySelectorAll('[data-ask-set-ordinal]')).map(label => label.textContent)).toEqual(['#3', '#4', '#8', '#1', '#5', '#2', '#6', '#7']);
+    // The header counts in photo order, unchanged by drawing order: #1, #5 and the ticked Check Edges #3.
+    expect(countAskSetOutcomes(tiles).eligible).toBe(3);
+    expect(document.querySelector('[data-ask-set-keep-all]')?.textContent).toBe(COPY.keepAll(3));
+
+    // The 100% view still steps in photo order: #1 -> #2, not the next tile drawn.
+    rendered.rerender(<AskSetReviewSurface {...makeProps(makeView(tiles, { inspection: inspection1 }), { notSentTileIds: new Set(['t-8']), onInspectTile100 })} />);
+    fireEvent.keyDown(document.querySelector<HTMLElement>('[data-ask-set-inspection-viewport]')!, { key: 'ArrowRight' });
+    expect(onInspectTile100).toHaveBeenCalledExactlyOnceWith('t-2');
+  });
+
+  it('keeps focus on a tile that a Keep moves to the done run', () => {
+    const tiles = [makeTile(0), makeTile(1), makeTile(2)];
+    const rendered = render(<AskSetReviewSurface {...makeProps(makeView(tiles))} />);
+    document.querySelector<HTMLButtonElement>('[data-ask-set-keep="1"]')!.focus();
+    rendered.rerender(<AskSetReviewSurface {...makeProps(makeView(tiles.map((tile, index) => (index === 0 ? { ...tile, status: 'kept', checked: false, canUndo: true } : tile))))} />);
+    const grid = document.querySelector<HTMLElement>('[data-ask-set-grid] > div')!;
+    expect(grid.lastElementChild?.getAttribute('data-ask-set-tile')).toBe('1');
+    expect(document.activeElement?.closest('[data-ask-set-tile]')?.getAttribute('data-ask-set-tile')).toBe('1');
+  });
+
+  it('draws no heading for an empty run', () => {
+    render(<AskSetReviewSurface {...makeProps(makeView([makeTile(0), makeTile(1), makeTile(2, { status: 'kept', checked: false })]))} />);
+    expect(Array.from(document.querySelectorAll('[data-ask-set-run]')).map(heading => heading.textContent))
+      .toEqual([COPY.runHeading.ready(2), COPY.runHeading.done(1)]);
+  });
+
+  it('mounts a photo that needs the person at the top of a 300-photo windowed grid, with its heading', () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const restoreGeometry = installGridGeometry(1336, 720);
+    try {
+      const tiles = Array.from({ length: 300 }, (_, i) => makeTile(i, i === 289 ? { matteConfidence: 'low' } : {}));
+      render(<AskSetReviewSurface {...makeProps(makeView(tiles))} />);
+      const grid = document.querySelector<HTMLElement>('[data-ask-set-grid] > div')!;
+      const first = Array.from(grid.children).slice(0, 4).map(child => (child as HTMLElement).dataset.askSetRun ?? (child as HTMLElement).dataset.askSetTile);
+      expect(first).toEqual(['need', '290', 'ready', '1']);
+      expect(grid.querySelector('[data-ask-set-tile="290"]')?.getAttribute('aria-posinset')).toBe('1');
+      expect(grid.querySelector('[data-ask-set-tile="1"]')?.getAttribute('aria-posinset')).toBe('2');
+      expect(grid.querySelector('[data-ask-set-run="done"]')).toBeNull();
+      expect(screen.getByRole('button', { name: COPY.keepAll(300) })).toBeTruthy();
     } finally {
       restoreGeometry();
     }
