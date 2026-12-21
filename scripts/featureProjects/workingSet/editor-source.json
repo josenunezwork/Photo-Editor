@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2797fa6b775eb8a91f6cc696d2275d3f6dd4ccd2",
-  "editorRevision": "2797fa6b775eb8a91f6cc696d2275d3f6dd4ccd2",
+  "qualifiedBase": "dba084a1cb72a316419ef5f58b87fed5675ec80a",
+  "editorRevision": "dba084a1cb72a316419ef5f58b87fed5675ec80a",
   "files": [
     {
       "path": "index.html",
@@ -12036,8 +12036,8 @@
     },
     {
       "path": "src/tools/paint/gradient.ts",
-      "sha256": "7b230beded88e6c951d821007041bc7d44a5fdda0bcaa3996413d43f65ee37c4",
-      "bytes": 12384
+      "sha256": "c0ddc6119b8a10e7c7a1933249b82161e586cb61818ce053b6d69f21ff4d58be",
+      "bytes": 13326
     },
     {
       "path": "src/tools/paint/gradientRamp.ts",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "162e4e0adad1236df5c9e48948e0a3298eea38df50471084ee5d1bb93718f507",
-      "bytes": 392356
+      "sha256": "8459f7f4493e26888f9f0923ed1bf1793b33340da3da1655f9187b17a92af949",
+      "bytes": 392369
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
