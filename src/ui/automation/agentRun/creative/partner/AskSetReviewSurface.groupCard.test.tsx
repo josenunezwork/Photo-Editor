@@ -176,7 +176,7 @@ it('keeps focus on Skip/Include when the group locks mid-run and guards click', 
   expect(onToggleSkipTile).not.toHaveBeenCalled();
 });
 
-it('locks Skip on a ready tile when groupLocked is true with no waiting photos', () => {
+it('offers no Skip on a ready tile when groupLocked is true with no waiting photos', () => {
   const onToggleSkipTile = vi.fn();
   draw(view({
     engineRunning: false,
@@ -186,13 +186,11 @@ it('locks Skip on a ready tile when groupLocked is true with no waiting photos',
       tile(2, { status: 'ready', afterUrl: 'blob:after-2' }),
     ],
   }), <div data-testid="group-card" />, new Set(), { groupLocked: true, onToggleSkipTile });
-  const skip = screen.getByRole('button', { name: new RegExp(`^${COPY.skipOne} #2 `) }) as HTMLButtonElement;
-  expect(skip.disabled).toBe(false);
-  expect(skip.getAttribute('aria-disabled')).toBe('true');
-  const reasonId = skip.getAttribute('aria-describedby');
-  expect(reasonId).toBeTruthy();
-  expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.groupSkipLocked);
-  fireEvent.click(skip);
+  // An included ready tile has its checkbox as its only in/out control, so there is no Skip to lock.
+  const tile2 = document.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+  expect(within(tile2).getByRole('checkbox')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.skipOne} #2 `) })).toBeNull();
+  expect(screen.queryByText(COPY.groupSkipLocked)).toBeNull();
   expect(onToggleSkipTile).not.toHaveBeenCalled();
 });
 

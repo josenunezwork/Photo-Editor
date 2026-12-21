@@ -168,8 +168,10 @@ describe('AskSetReviewSurface', () => {
     fireEvent.click(within(tile1).getByRole('button', { name: /Keep #1/u }));
     expect(onKeepTile).toHaveBeenCalledWith('t-1');
 
-    fireEvent.click(within(tile1).getByRole('button', { name: /Skip #1/u }));
-    expect(onToggleSkipTile).toHaveBeenCalledWith('t-1');
+    // One in/out control per tile: an included tile offers its checkbox and no Skip button.
+    expect(within(tile1).getByRole('checkbox')).toBeTruthy();
+    expect(within(tile1).queryByRole('button', { name: /^(Skip|Include) #1/u })).toBeNull();
+    expect(workspace.querySelector('[data-ask-set-skip]')).toBeNull();
 
     fireEvent.click(within(tile1).getByRole('button', { name: /Inspect #1/u }));
     expect(onInspectTile100).toHaveBeenCalledWith('t-1');
