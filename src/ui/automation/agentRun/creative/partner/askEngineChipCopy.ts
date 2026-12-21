@@ -20,8 +20,8 @@ export const ASK_ENGINE_CHIP_COPY = Object.freeze({
   } satisfies Record<ShownKind, string | null>),
   /** The tip while the on engine is the replay stand-in: a scripted engine is never named as a real one that is on. */
   standInTip: ENGINE_STATE_WORDS.standIn,
-  imagesOn: 'Images on',
-  imagesOff: 'Images off',
+  imagesOn: 'Paid images on',
+  imagesOff: 'Paid images off',
 });
 
 /** The tip is the look's own words, then whether paid images are on once an engine is connected. */

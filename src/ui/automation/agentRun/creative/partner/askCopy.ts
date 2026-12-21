@@ -30,12 +30,10 @@ function withArticle(noun: string): string {
 }
 
 export const ASK_COPY = Object.freeze({
-  /** Badge label on Ask starter chips that may spend on paid image generation. */
-  paidBadge: 'Paid',
   /** Chip title for engine starters while the image route is open: the engine may finish them without an image call. */
-  starterMayUsePaid: 'May use paid image generation',
-  /** Chip title for removal starters while the image route is open: local removal may finish without a paid image call. */
-  starterUsesPaid: 'May use paid image generation',
+  starterMayUsePaid: 'May use paid images',
+  /** Chip title for starters that always use the image service. */
+  starterUsesPaid: 'Uses paid images',
   photoEditsOnly: 'I only edit photos. Try “brighter” or “white background”.',
   requestNotApplied: (reason: string) => `Not applied: ${reason} Your draft is unchanged.`,
   previousDraftStillReady: 'Couldn’t show that change. Your earlier draft is still on the photo.',
@@ -557,9 +555,9 @@ export const ASK_CLEAN_UP_TEXT_STARTER: AskStarter = Object.freeze({ id: 'clean-
 export const ASK_IMAGE_ROUTE_BLOCKED_COPY = Object.freeze({
   'consent-off': 'Remove uses paid image generation. Turn it on in Preferences.',
   'consent-declined': 'Remove uses paid image generation, which your last request turned off. Type a request to allow it again.',
-  'service-unavailable': 'Paid image generation isn’t set up on this engine, so Remove isn’t offered.',
-  'provider-error': 'Paid image generation is refusing requests, so Remove isn’t offered.',
-  'no-headroom': 'Your image limit is too low for Remove. Raise it when you send a request.',
+  'service-unavailable': 'This engine has no image service, so Remove is not offered.',
+  'provider-error': 'The image service is refusing requests, so Remove is not offered.',
+  'no-headroom': 'The spending limit is too small for Remove. Raise it when you send a request.',
   'scope-refused': null,
   unknown: null,
 } as const);

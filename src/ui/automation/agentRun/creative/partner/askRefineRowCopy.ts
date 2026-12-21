@@ -52,5 +52,5 @@ export const ASK_REFINE_ROW_COPY = Object.freeze({
     }),
   }),
   paidBadge: 'Paid',
-  paidTitle: 'May use paid image generation',
+  paidTitle: 'May use paid images',
 });

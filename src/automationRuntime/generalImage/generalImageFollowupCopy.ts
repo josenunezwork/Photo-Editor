@@ -2,7 +2,7 @@ export const GENERAL_IMAGE_FOLLOWUP_COPY = {
   steps: 'Your steps', original: 'Original', step: (step: number) => `Step ${String(step)}`,
   strength: 'Result strength', followup: 'Refine this result',
   less: 'A bit less', detail: 'Preserve fine detail', removal: 'Preserve surrounding texture', lighting: 'Soften the light', background: 'Blend the background edges', retry: 'Try again', undo: 'Undo that',
-  cost: (model: string, image: string) => `Model limit · ${model} left · Image limit · ${image} left`,
+  cost: (model: string, image: string) => `Model budget · ${model} left · Image budget · ${image} left`,
   unsupported: 'That change didn’t come out right, so your current result is still here. Try saying it another way, or mark the area to change.',
   unsupportedNext: 'Your current result is still here. Try saying it another way, or mark the area to change.',
   limit: 'There isn’t enough of your remaining limit for another pass; your current result is still here.',
