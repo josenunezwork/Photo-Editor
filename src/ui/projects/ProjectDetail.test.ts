@@ -283,7 +283,18 @@ describe('ProjectDetail empty-state and culling affordances', () => {
 
   it('calls the Ask instructions block Instructions for Ask with None yet when empty', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('Instructions for Ask');
-    expect(PROJECT_DETAIL_SOURCE).toContain("'None yet'");
+    expect(PROJECT_DETAIL_COPY.instructionsStatus).toEqual({ set: 'Set', decisionsOnly: 'Decisions only', none: 'None yet' });
+    expect(PROJECT_DETAIL_SOURCE).toContain('PROJECT_DETAIL_COPY.instructionsStatus.none');
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('Brief set');
+  });
+
+  it('gives the Instructions for Ask and Notes toggles the same 36 px height', () => {
+    for (const toggle of ['data-project-brief-toggle', 'data-project-notes-toggle']) {
+      const open = PROJECT_DETAIL_SOURCE.lastIndexOf('<button', PROJECT_DETAIL_SOURCE.indexOf(toggle));
+      const head = PROJECT_DETAIL_SOURCE.slice(open, PROJECT_DETAIL_SOURCE.indexOf(toggle));
+      expect(head, toggle).toContain('min-h-9');
+      expect(head, toggle).not.toContain('min-h-11');
+    }
     expect(PROJECT_DETAIL_SOURCE).not.toContain('Standing Project Brief');
   });
 

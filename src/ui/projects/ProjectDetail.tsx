@@ -4479,7 +4479,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button
           aria-controls="project-brief-editor"
           aria-expanded={briefOpen}
-          className="focus-ring flex min-h-11 w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className="focus-ring flex min-h-9 w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           data-project-brief-toggle="true"
           onClick={() => setBriefOpen((open) => !open)}
           type="button"
@@ -4489,7 +4489,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             Instructions for Ask
           </span>
           <span className="text-[11px] text-muted">
-            {project.brief ? 'Brief set' : project.decisions?.length ? 'Decisions only' : 'None yet'}
+            {project.brief ? PROJECT_DETAIL_COPY.instructionsStatus.set : project.decisions?.length ? PROJECT_DETAIL_COPY.instructionsStatus.decisionsOnly : PROJECT_DETAIL_COPY.instructionsStatus.none}
           </span>
         </button>
         {briefOpen ? (
@@ -4516,7 +4516,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button
           aria-controls="project-notes-input"
           aria-expanded={notesOpen}
-          className="focus-ring flex w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className="focus-ring flex min-h-9 w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           data-project-notes-toggle="true"
           onClick={() => setNotesOpen((open) => !open)}
           type="button"

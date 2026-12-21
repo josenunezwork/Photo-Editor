@@ -54,6 +54,8 @@ export const PROJECT_DETAIL_COPY = {
   notesSaving: 'Saving notes…',
   notesFailed: 'Notes could not be saved. Your draft remains available while this tab is open.',
   notesHeaderFailed: 'Save failed',
+  /** The status beside the Instructions for Ask toggle; the block's own name says what is set. */
+  instructionsStatus: { set: 'Set', decisionsOnly: 'Decisions only', none: 'None yet' },
   notesRetry: 'Retry Save',
   notesSaveFailedToast: 'Could not save the project notes. Your draft remains in this tab. Try saving again.',
   addDocumentFailed: 'Could not confirm the document was added. Check the project before trying again.',
