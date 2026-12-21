@@ -240,7 +240,7 @@ describe('a sample tile answers the click at once', () => {
 });
 
 describe('Start is one centred column', () => {
-  it('centres the door, the sample row and More in one 480 px column, with the More content opening under it', async () => {
+  it('centres the door, the sample row and More in one 480 px column, with the More drawer opening in the same column', async () => {
     const { container } = renderEntry();
     const door = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     const samples = container.querySelector<HTMLElement>('[data-start-sample-row="true"]')!;
@@ -250,8 +250,10 @@ describe('Start is one centred column', () => {
       expect(part.classList.contains('max-w-[480px]'), part.outerHTML.slice(0, 60)).toBe(true);
     }
     await userEvent.setup().click(moreButton());
-    // The specialist tools keep the page's full width; they are not squeezed into the door's column.
+    // The opened drawer shares the column's left edge, so every group heading lines up under the toggle.
     const more = container.querySelector<HTMLElement>('[data-start-more-actions="true"]')!;
-    expect(more.closest('.max-w-\\[480px\\]')).toBeNull();
+    const drawer = more.parentElement!;
+    expect(drawer.classList.contains('mx-auto')).toBe(true);
+    expect(drawer.classList.contains('max-w-[480px]')).toBe(true);
   });
 });
