@@ -447,7 +447,7 @@ function carryHistoryBaselineToken(previous: HistoryState, next: HistoryState): 
   setHistoryBaselineToken(next, historyBaselineToken(previous));
 }
 
-/** Stable identity for the earliest retained state (-1); regenerated only on create, clear, or front trim. */
+/** Stable identity for the earliest retained state (-1); regenerated on create, clear, front trim, or memory eviction. */
 export function historyBaselineToken(history: HistoryState): string {
   const existing = historyBaselineTokens.get(history);
   if (existing) {
@@ -1325,13 +1325,29 @@ function trimUndoStack(
       trimmed = trimmed.slice(victimIndex + 1);
       trimmedFront = true;
     } else {
-      plannedSpills.delete(victim);
-      retiredCommands.push(victim);
-      evictedForMemory += 1;
-      if (victimIndex === 0) {
-        trimmedFront = true;
+      // An older tile diff only restores onto its own result, which the victim's
+      // pixels now cover for good, so it leaves with the victim. A structural
+      // step in between is no shield: it may save only some layers (a
+      // non-destructive Crop saves masked adjustment layers, not the photo).
+      // Byte counts cannot tell a selection-only step from a zero-byte in-place
+      // edit (Flip Layer, Rotate 90), so every victim takes the older diffs.
+      const stranded = new Set<Command>([victim]);
+      for (let index = victimIndex - 1; index >= 0; index -= 1) {
+        const older = trimmed[index]!;
+        if (older.spill && !older.structuralSnapshot) {
+          stranded.add(older);
+        }
       }
-      trimmed = [...trimmed.slice(0, victimIndex), ...trimmed.slice(victimIndex + 1)];
+      for (const dropped of trimmed) {
+        if (stranded.has(dropped)) {
+          plannedSpills.delete(dropped);
+          retiredCommands.push(dropped);
+        }
+      }
+      evictedForMemory += stranded.size;
+      // Any lost step means the earliest state no longer matches the opened document.
+      trimmedFront = true;
+      trimmed = trimmed.filter((entry) => !stranded.has(entry));
     }
     memory = estimateRetainedMemory(trimmed, redoStack, plannedSpills);
   }
