@@ -506,7 +506,7 @@ operator-only command.
 strip, panels, and status bar, leaving a full-bleed canvas. A hint appears briefly — *Zen mode · F or
 Esc to exit* — and an **Exit zen mode** button sits at the top-right. **F** or **Escape** leaves.
 
-**Panels and the performance HUD.** **View ▸ Panels** collapses or restores the dock; **View ▸
+**Panels and the performance HUD.** **View ▸ All Panels** collapses or restores the dock; **View ▸
 Performance HUD** (Pro menu; Command Palette in Essentials) adds a frame-timing readout. Both are checkable view toggles.
 
 **The renderer error card.** If the rendering engine hits a fatal error, a centred alert explains it

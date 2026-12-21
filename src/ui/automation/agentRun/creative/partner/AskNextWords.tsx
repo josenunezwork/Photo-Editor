@@ -9,8 +9,8 @@ import type { AskSuggestionStack } from './askSuggestionFilter';
 // Motion tokens this row uses; a later lane swaps this const for the shared motion module.
 const MO = { swap: 160, stagger: 40, staggerSteps: 5, rise: 4, easeOut: 'cubic-bezier(0.2, 0, 0, 1)' } as const;
 
-/** Maximum edit suggestion chips in the single Next row after Keep. */
-export const ASK_KEPT_NEXT_EDIT_LIMIT = 2;
+/** Maximum edit suggestion chips in the single Next row after Keep: one, so the two that finish the job lead. */
+export const ASK_KEPT_NEXT_EDIT_LIMIT = 1;
 
 export type AskNextWordsProps = Readonly<{
   /** The turn these steps answer. The entrance plays when it changes, never on an ordinary re-render. */
@@ -40,8 +40,8 @@ export type AskNextWordsProps = Readonly<{
 }>;
 
 /**
- * Next steps after Keep or Discard: after Keep one row holds `Next:`, up to two filtered edit chips,
- * `Same on other photos…`, and `Export…`. Unkept drafts render nothing here because corrections live on the photo.
+ * Next steps after Keep or Discard: after Keep one row holds `Next:`, `Export…`, `Apply to Other Photos…`, and at
+ * most one filtered edit chip. Unkept drafts render nothing here because corrections live on the photo.
  */
 export function AskNextWords({
   turnId,
@@ -102,6 +102,18 @@ export function AskNextWords({
   if (!hasContent) return null;
   return <div ref={row} role="group" aria-label={ASK_NEXT_WORDS_COPY.group} data-ask-next-words={moment} className="flex flex-wrap items-center gap-2 px-1">
     {kept && hasKeptItems ? <span aria-hidden="true" className="text-[11px] text-muted">{ASK_NEXT_WORDS_COPY.keptLead}</span> : null}
+    {showExport ? <button type="button"
+      className={ASK_CHIP_CLASS}
+      data-ask-next-action="export" data-ask-export="true" data-ask-export-png={exportsPng ? 'true' : undefined}
+      aria-disabled={exportDisabled || undefined}
+      onClick={() => { if (!exportDisabled) onExport?.(); }}>
+      {exportsPng ? ASK_NEXT_WORDS_COPY.exportPng : ASK_NEXT_WORDS_COPY.exportPhoto}
+    </button> : null}
+    {showSameOnOtherPhotos ? <button type="button" className={ASK_CHIP_CLASS}
+      data-ask-next-action="same-on-other-photos" data-ask-apply-to-others="true"
+      onClick={onSameOnOtherPhotos}>
+      {ASK_NEXT_WORDS_COPY.sameOnOtherPhotos}
+    </button> : null}
     {chips.map(chip => <button type="button" key={chip.id} className={`${ASK_CHIP_CLASS} gap-1.5`} data-ask-next-word={chip.id}
       disabled={chip.id === 'edit-words' ? false : disabled} aria-describedby={chip.id === 'edit-words' ? undefined : describedBy}
       onClick={() => (chip.id === 'edit-words' ? onEdit : onSend)(chip.text)}>
@@ -110,17 +122,5 @@ export function AskNextWords({
       </span>
       {chip.label}
     </button>)}
-    {showSameOnOtherPhotos ? <button type="button" className={ASK_CHIP_CLASS}
-      data-ask-next-action="same-on-other-photos" data-ask-apply-to-others="true"
-      onClick={onSameOnOtherPhotos}>
-      {ASK_NEXT_WORDS_COPY.sameOnOtherPhotos}
-    </button> : null}
-    {showExport ? <button type="button"
-      className={ASK_CHIP_CLASS}
-      data-ask-next-action="export" data-ask-export="true" data-ask-export-png={exportsPng ? 'true' : undefined}
-      aria-disabled={exportDisabled || undefined}
-      onClick={() => { if (!exportDisabled) onExport?.(); }}>
-      {exportsPng ? ASK_NEXT_WORDS_COPY.exportPng : ASK_NEXT_WORDS_COPY.exportPhoto}
-    </button> : null}
   </div>;
 }

@@ -161,6 +161,7 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
   expect(screen.getByRole('heading', { name: PROJECTS_SECTION_COPY.emptyTitle })).toBeTruthy();
   expect(screen.getByText(PROJECTS_SECTION_COPY.emptyDescription)).toBeTruthy();
+  expect(PROJECTS_SECTION_COPY.emptyDescription).toBe('Bring in a folder of photos to review and edit together.');
   expect(empty.container.querySelector('[data-projects-empty] :not(button).border')).toBeNull();
   const trySamples = screen.getByRole('button', { name: FIRST_RUN_COPY.trySamples });
   expect(empty.container.querySelector('[data-projects-empty]')?.contains(trySamples)).toBe(true);

@@ -1482,7 +1482,7 @@ export function AskExperience(props: AskExperienceProps) {
   const failureOutcome = outcomeInConversation && statusShown && statusMessage !== null && statusMessage.text === sayFailure(currentFailure) && !engineReplyShown ? currentFailure : null;
   const stoppedOutcome = outcomeInConversation && !statusShown && !quietStage && !subjectBackgroundFailure && !simplifiedEmpty && view.execution === 'stopped' ? stageLine : null;
   const outcomeLine = areaWords(sayFailure(failureOutcome)) ?? stoppedOutcome;
-  // The refusal says "Try a starting point", so the photo's best few sit right under it.
+  // The refusal points to Ideas, so the photo's best few sit right under it.
   const refusalStarters = areaRefused && failureOutcome !== null && hasOpenPhoto ? ASK_REFUSAL_EXAMPLE_STARTERS.area
     : failureOutcome === ASK_REFUSAL_COPY.unsupported && hasOpenPhoto
     ? askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })

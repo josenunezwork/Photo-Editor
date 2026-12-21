@@ -354,6 +354,12 @@ export interface LayerRowMetaTextOptions {
    * and the stripe is not there to say it.
    */
   omitLabeledColor?: boolean;
+  /**
+   * With `omitDefaults`, drop "Group", "Clipped" and "Mask": the Layers row draws a folder, a clip arrow and a mask
+   * thumbnail beside them. On by default under `omitDefaults`; the status bar, which draws no such icons, passes
+   * `false` to keep the words.
+   */
+  omitIconWords?: boolean;
 }
 
 export function layerRowMetaText(
@@ -363,6 +369,7 @@ export function layerRowMetaText(
 ): string {
   const parts: string[] = [];
   const omitDefaults = options?.omitDefaults === true;
+  const omitIconWords = omitDefaults && options?.omitIconWords !== false;
 
   if (options?.blockedByGroup === true) {
     // First, because it is the one token that says the row is not on the canvas
@@ -371,7 +378,10 @@ export function layerRowMetaText(
   }
 
   if (layer.type === 'group') {
-    parts.push('Group');
+    // The folder icon beside the row already says "Group", so the grey line leaves it out when it omits defaults.
+    if (!omitIconWords) {
+      parts.push('Group');
+    }
 
     if (typeof groupChildCount === 'number') {
       parts.push(countNoun(groupChildCount, 'child', 'children'));
@@ -420,11 +430,12 @@ export function layerRowMetaText(
     }
   }
 
-  if (layer.clipToBelow && layer.type !== 'adjustment') {
+  // The clip arrow and the mask thumbnail beside the name already say "Clipped" and "Mask"; "Mask off" is news.
+  if (layer.clipToBelow && layer.type !== 'adjustment' && !omitIconWords) {
     parts.push('Clipped');
   }
 
-  if (layer.hasMask) {
+  if (layer.hasMask && !(omitIconWords && layer.maskEnabled)) {
     parts.push(layer.maskEnabled ? 'Mask' : 'Mask off');
   }
 

@@ -191,7 +191,6 @@ export function PreferencesDialog({
       onOpenChange={onOpenChange}
       open={open}
       returnFocusFallback={() => preferencesOpenerRef.current}
-      subtitle="Workspace, appearance, and editor defaults"
       surfaceWidthClass="w-[min(680px,calc(100vw-32px))]"
       title={COPY.title}
       tone="tool"
@@ -225,7 +224,7 @@ export function PreferencesDialog({
             <div className="space-y-1">
               <ToggleGroup
                 coarse="floor"
-                items={(['dark', 'light', 'system'] as const).map((mode) => ({
+                items={(['system', 'light', 'dark'] as const).map((mode) => ({
                   label: COPY.themes[mode],
                   value: mode,
                 }))}
@@ -304,8 +303,7 @@ export function PreferencesDialog({
           </div>
         </section>
         {desktopAccounts ? (
-          <section aria-labelledby="preferences-accounts-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
-            <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-accounts-heading">{ACCOUNTS_PREFERENCE_COPY.heading}</div>
+          <section aria-label={ACCOUNTS_PREFERENCE_COPY.heading} className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}

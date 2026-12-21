@@ -10,6 +10,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { layerContextMenuItems, LayersPanel } from './LayersPanel';
+import { LAYER_CLIPPING_WORKFLOW_COPY } from './layerClippingWorkflowCopy';
 
 afterEach(() => {
   cleanup();
@@ -33,6 +34,7 @@ function flatten(items: MenuItem[]): MenuItem[] {
 
 const plate = createRasterLayer({ id: 'words-plate', name: 'Plate', width: 100, height: 80 });
 const pixels = createRasterLayer({ id: 'words-pixels', name: 'Pixels', width: 100, height: 80 });
+const maskedPixels = createRasterLayer({ id: 'words-masked', name: 'Masked', width: 100, height: 80, hasMask: true });
 const text: Layer = {
   ...createRasterLayer({ id: 'words-text', name: 'Caption', width: 100, height: 40 }),
   text: createTextContent(100, 40),
@@ -79,7 +81,7 @@ describe('Layers row context menu words', () => {
 
   it('names rotation by direction and the clipping toggle in title case, like the menus', () => {
     const labels = flatten(menuFor(pixels)).map((item) => item.label);
-    expect(labels).toEqual(expect.arrayContaining(['Rotate 90° Left', 'Rotate 90° Right', 'Create Clipping Mask']));
+    expect(labels).toEqual(expect.arrayContaining(['Rotate 90° Left', 'Rotate 90° Right', 'Clip to Layer Below']));
     expect(labels).not.toContain('Create clipping mask');
   });
 
@@ -148,7 +150,7 @@ describe('Layers row context menu words', () => {
     expect(shortcutOf(pixelItems, 'delete')).toBe('Delete');
     expect(shortcutOf(pixelItems, 'clipping-toggle')).toBe(SHORTCUTS.toggleClippingMask);
     expect(shortcutOf(pixelItems, 'group')).toBe(SHORTCUTS.groupLayer);
-    expect(shortcutOf(pixelItems, 'mask-overlay')).toBe(SHORTCUTS.peekBeforeEffects);
+    expect(shortcutOf(flatten(menuFor(maskedPixels)), 'mask-overlay')).toBe(SHORTCUTS.peekBeforeEffects);
 
     const group = createGroupLayer({ id: 'words-group', name: 'Group', width: 100, height: 80 });
     const groupItems = flatten(menuFor(group));
@@ -206,12 +208,52 @@ describe('Layers row context menu words', () => {
     expectShortcut('Duplicate', SHORTCUTS.duplicateLayer);
     expectShortcut('Merge Down', SHORTCUTS.mergeDown);
     expectShortcut('Delete', 'Delete');
-    expectShortcut('Create Clipping Mask', SHORTCUTS.toggleClippingMask);
+    expectShortcut('Clip to Layer Below', SHORTCUTS.toggleClippingMask);
 
     const groupsTrigger = screen.getByRole('menuitem', { name: 'Groups' });
     groupsTrigger.focus();
     fireEvent.keyDown(groupsTrigger, { key: 'ArrowRight' });
     await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(2));
     expectShortcut('Group Layer', SHORTCUTS.groupLayer);
+  });
+
+  describe('Masks submenu follows the mask state', () => {
+    const masksOf = (layer: Layer, hasSelection = false) => menuFor(layer, hasSelection).find((item) => item.label === 'Masks')?.children ?? [];
+
+    it('lists only what can start a mask when the layer has none', () => {
+      expect(masksOf(pixels, true).map((item) => item.label)).toEqual([
+        'Reveal All', 'Hide All', 'Reveal Selection', 'Hide Selection', 'Paste Mask', 'Select and Mask…',
+      ]);
+      expect(masksOf(pixels).map((item) => item.action)).toEqual([
+        'mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted', 'mask-paste', 'mask-refine',
+      ]);
+    });
+
+    it('drops the four create items and groups the rest in five blocks when the layer has a mask', () => {
+      const children = masksOf(maskedPixels, true);
+      const blocks: string[][] = [[]];
+      for (const item of children) {
+        if (item.label === '-') blocks.push([]);
+        else blocks[blocks.length - 1]!.push(item.action ?? item.label);
+      }
+      expect(blocks).toEqual([
+        ['mask-toggle', 'mask-link', 'mask-invert'],
+        ['mask-select-replace', 'mask-select-add', 'mask-select-subtract', 'mask-select-intersect'],
+        ['mask-copy', 'mask-paste', 'mask-copy-to'],
+        ['mask-feather', 'mask-density', 'mask-refine', 'mask-alone', 'mask-overlay'],
+        ['mask-apply', 'mask-delete'],
+      ]);
+    });
+  });
+
+  it('says clipping one way: Clip to Layer Below / Release Clip, a Clipping submenu and Review Clipping…', () => {
+    const clipped = { ...pixels, id: 'words-clipped', clipToBelow: true } satisfies Layer;
+    const labelOf = (layer: Layer) => flatten(menuFor(layer)).find((item) => item.action === 'clipping-toggle')?.label;
+    expect(labelOf(pixels)).toBe('Clip to Layer Below');
+    expect(labelOf(clipped)).toBe('Release Clip');
+    const topLevel = menuFor(adjustment).map((item) => item.label);
+    expect(topLevel).toContain('Clipping');
+    expect(topLevel).not.toContain('Clipping & Scope');
+    expect(LAYER_CLIPPING_WORKFLOW_COPY.launcher).toBe('Review Clipping…');
   });
 });

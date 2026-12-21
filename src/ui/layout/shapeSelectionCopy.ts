@@ -2,6 +2,9 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 
 export const SHAPE_SELECTION_COPY = {
   launch: 'Create Shape Selection…',
+  /** The options bar button's visible label; `launchAria` stays its accessible name. */
+  launchShort: 'Exact size…',
+  launchAria: 'Exact size selection…',
   tooltip: 'Create a rectangle or ellipse at an exact position',
   unavailable: 'Open an image and choose Marquee to create a shape selection',
   loading: 'Loading shape selection controls…',

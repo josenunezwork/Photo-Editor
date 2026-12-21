@@ -80,7 +80,7 @@ describe('recovery checkpoints after a save', () => {
     expect(offered && isTiledRecoverySession(offered) ? offered.document.name : null).toBe('Poster after save');
     expect(offered ? recoveryCheckpointNewerThanSave(offered) : null).toBe(true);
     expect(RECOVERY_STARTUP_NOTICE_COPY.single(offered!.name, '2 min ago', recoveryCheckpointNewerThanSave(offered!)))
-      .toBe('Recovery copy of “Poster after save” from an earlier session (2 min ago). It has edits newer than the saved photo.');
+      .toBe('Unsaved work on “Poster after save” from 2 min ago. Newer than the saved photo.');
   });
 
   it('keeps a checkpoint written after the save when cleanup runs late', async () => {
@@ -110,6 +110,7 @@ describe('recovery checkpoints after a save', () => {
 
   it('does not say newer when no save is known', () => {
     expect(RECOVERY_STARTUP_NOTICE_COPY.single('Poster', 'just now'))
-      .toBe('Recovery copy of “Poster” from an earlier session (just now).');
+      .toBe('Unsaved work on “Poster” from a moment ago.');
+    expect(RECOVERY_STARTUP_NOTICE_COPY.waiting(3)).toBe('Unsaved work on 3 documents from an earlier session.');
   });
 });

@@ -318,7 +318,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Threshold' }));
   });
 
-  it('shows Denoise controls and changed settings with human labels', async () => {
+  it('shows Denoise controls with human labels and the line that says what Apply changes', async () => {
     const copy = DENOISE_PHOTO_ACTION_COPY;
     renderDialog(
       <PhotoActionDialog
@@ -335,7 +335,9 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     for (const label of Object.values(copy.params)) {
       expect(screen.getByRole('slider', { name: label })).toBeTruthy();
     }
-    expect(screen.getByText(`${copy.title} (${copy.params.patchRadius} 1 px, ${copy.params.searchRadius} 4 px, ${copy.params.h} 48)`)).toBeTruthy();
+    // The History-text Details row went with filter-dialog-consequence; the History label's own
+    // human wording is pinned in wholeLayerFilterParams.test.ts. What the dialog shows now is one line.
+    expect(screen.getByText("Changes this layer's pixels. Undo once to put them back.")).toBeTruthy();
     await expectControlToReceiveFocus(screen.getByRole('slider', { name: copy.params.patchRadius }));
   });
 

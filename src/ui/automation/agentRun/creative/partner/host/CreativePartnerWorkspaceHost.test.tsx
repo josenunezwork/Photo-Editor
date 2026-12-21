@@ -1214,7 +1214,9 @@ describe('Ask production workspace host', () => {
       mounted.rerender(<CreativePartnerWorkspaceHost active presentation="column" />);
       const discard = await screen.findByRole('button', { name: ASK_COPY.discard });
       fireEvent.click(discard);
-      expect(await screen.findByText(ASK_STEP_COPY.state['not-kept'])).toBeTruthy();
+      // The pill on the photo says the same word, so look for it in the thread.
+      const discarded = await screen.findAllByText(ASK_STEP_COPY.state['not-kept']);
+      expect(discarded.filter(element => element.closest('[data-ask-kept-pill]') === null).length).toBeGreaterThan(0);
       expect(screen.queryByText(ASK_COPY.replyUndone)).toBeNull();
     } finally {
       workspace.remove();

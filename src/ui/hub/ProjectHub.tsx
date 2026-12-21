@@ -60,7 +60,7 @@ import {
   showHubSearch,
   projectPageContinueTabs,
 } from './hubModel';
-import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
@@ -179,10 +179,10 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
   const text = notice ? splitRecoveryNoticeMessage(notice.message) : null;
   return (
     <div aria-label={notice ? RECOVERY_STARTUP_NOTICE_COPY.region : undefined}
-      className={notice ? 'mx-3 mt-2 flex min-h-9 min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary' : 'contents'}
+      className={notice ? 'mx-3 mt-2 flex min-h-9 min-w-0 items-center gap-2 rounded-panel bg-panel py-1.5 pl-3 pr-1 text-[13px] text-primary' : 'contents'}
       data-recovery-startup-notice={notice ? notice.kind : undefined} role={notice ? 'region' : undefined}>
       {notice ? <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} /> : null}
-      <p aria-live="polite" className={notice ? 'min-w-0 flex-1 truncate text-[13px] text-primary' : 'sr-only'} role="status" title={notice?.message}>
+      <p aria-live="polite" className={notice ? 'min-w-0 flex-1 line-clamp-2 text-[13px] text-primary' : 'sr-only'} role="status" title={notice?.message}>
         {text ? (text.secondary ? <><span>{text.primary}</span><span className="text-secondary">{text.secondary}</span></> : text.primary) : ''}
       </p>
       {notice ? (
@@ -193,8 +193,8 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
             <button aria-disabled={notice.busy} className={GHOST}
               onClick={() => { if (!notice.busy) notice.onReview?.(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.reviewCopy}</button>
           ) : null}
-          <button aria-disabled={notice.busy} className={GHOST}
-            onClick={() => { if (!notice.busy) notice.onDismiss(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.dismiss}</button>
+          <button aria-disabled={notice.busy} aria-label={RECOVERY_STARTUP_NOTICE_COPY.dismiss} className={ICON_GHOST}
+            onClick={() => { if (!notice.busy) notice.onDismiss(); }} title={RECOVERY_STARTUP_NOTICE_COPY.dismiss} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </span>
       ) : null}
     </div>
@@ -952,7 +952,7 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-expanded={searchActive}
               aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
               autoComplete="off"
-              className="control-field focus-ring h-7 w-[168px] rounded bg-control-fill pl-7 pr-7 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[200px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
+              className="control-field focus-ring h-7 w-[168px] rounded bg-control-fill pl-7 pr-7 text-[12px] text-primary placeholder-shown:pr-2 transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[200px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
               data-hub-search
               onChange={(event) => {
                 setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);

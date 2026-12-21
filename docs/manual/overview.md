@@ -134,7 +134,7 @@ closing your last document does:
 - the Home button at the left of the document tab strip (**Back to the Project Hub**);
 - closing the last open tab.
 
-While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** starts with the hub's own **New Project…** and **Import Folder…**, then offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**. Every
+While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** starts with the hub's own **New Project…** and **Import Folder…**, then offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Copies…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**. Every
 other command stays registered — the command palette still finds and describes them — but it holds
 them disabled with the reason "Return to the editor to use this command", and the global keymap
 yields too: only **Cmd+K**, **Cmd+/**, **Cmd+,**, **Cmd+N**, **Cmd+O**, **Cmd+S** (when a project photo is open), **Cmd+Shift+P**, and **?** / **F1** still fire from the hub.
@@ -166,7 +166,7 @@ converts a file.
 
 - the **Essentials** / **Pro** control in the top bar (its accessible name reads
   "Switch to *X* workspace. Current workspace: *Y*.");
-- **View ▸ Use Essentials Workspace** or **View ▸ Use Pro Workspace**;
+- **Search Commands (Cmd+K) → Use Essentials Workspace** or **Use Pro Workspace**;
 - **Edit ▸ Preferences…** under **Workspace**, which shows both options with their descriptions —
   Essentials: "Focused tools, core panels, and guided workflows."; Pro: "Full tools, precision
   panels, and automation."
@@ -352,17 +352,17 @@ pixels and starts with empty Undo history. **Copy diagnostic details** puts a re
 clipboard for sharing yourself.
 
 **Recovery copies are available.** On the next boot a notice at the top of the Hub names the
-document and age, or gives the number of documents. The notice offers **Restore** and **Dismiss**
+document and age, or gives the number of documents. The notice offers **Restore** and **Not Now** (×)
 (and **Review…** on a single-copy notice).
 A browser download request can leave a recovery copy available for the same document.
-**Restore** opens **Review Recovery Checkpoints** — or, for a single checkpoint, restores it directly.
-**Dismiss** hides the notice for this session and keeps the checkpoints; the Hub's **Review Recovery
-Checkpoints** button and **File ▸ Review Recovery Checkpoints…** (also in Search Commands) still offer them. A checkpoint list that could not be read is stated in the same
+**Restore** opens **Review Recovery Copies** — or, for a single checkpoint, restores it directly.
+**Not Now** hides the notice for this session and keeps the checkpoints; the Hub's **Review Recovery
+Copies** button and **File ▸ Review Recovery Copies…** (also in Search Commands) still offer them. A checkpoint list that could not be read is stated in the same
 notice. The review says that visible pixels, masks and selection
 come back; **About recovery** adds that they are 8-bit and that Undo history and full float precision
 do not survive. **Restore** restores the checked checkpoints, or every offered one when none is
 checked, and its label says which; **Delete…** follows the same rule and opens a review before
-**Delete Reviewed Checkpoints** confirms. **Not Now** closes it like the header ×. Older records without an exact saved identity stay available to
+**Delete Reviewed Recovery Copies** confirms. **Not Now** closes it like the header ×. Older records without an exact saved identity stay available to
 restore but cannot be deleted here.
 Failed chosen rows stay checked; unchosen rows remain available. You can reopen it from **Open Documents**
 or the Hub even with a document open. Closing leaves undecided checkpoints stored and does not stop

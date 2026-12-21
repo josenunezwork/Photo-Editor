@@ -161,6 +161,32 @@ describe('ScheduleRunDialog', () => {
     expect(screen.queryByText(COPY.timePast)).toBeNull();
   });
 
+  it('lists waiting runs first, puts the reason under the tick, and keeps the subtitle to the photo count', async () => {
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
+      { id: 'r1', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'waiting' },
+    ]));
+    await openDialog();
+    const scheduled = screen.getByRole('region', { name: COPY.scheduledHeading });
+    const tick = screen.getByRole('checkbox', { name: UNATTENDED_COPY.scheduleTick });
+    const reason = screen.getByText(UNATTENDED_COPY.scheduleTickFirst);
+    const catchUp = screen.getByRole('checkbox', { name: COPY.catchUp });
+    const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(scheduled, screen.getByText(COPY.look))).toBe(true);
+    expect(before(tick, reason)).toBe(true);
+    expect(before(reason, catchUp)).toBe(true);
+    expect(scheduled.className).not.toContain('border-t');
+    expect(COPY.subtitle('Shop', 24)).toBe('Shop · 24 photos');
+    const onDevice = screen.getByText('Photos stay on this device. Nothing is uploaded.');
+    expect(onDevice.closest('details')).toBeNull();
+    expect(before(screen.getByText(COPY.subtitle(project.name, project.documents.length)), onDevice)).toBe(true);
+  });
+
+  it('shows no Scheduled section when nothing is scheduled', async () => {
+    await openDialog();
+    expect(screen.queryByRole('region', { name: COPY.scheduledHeading })).toBeNull();
+    expect(screen.queryByText('Nothing is scheduled.')).toBeNull();
+  });
+
   it('keeps Schedule Run unavailable until the box is ticked, and says why', async () => {
     await openDialog();
     const button = screen.getByRole('button', { name: COPY.schedule });
@@ -231,13 +257,13 @@ describe('ScheduleRunDialog', () => {
     expect(scheduled.getMinutes()).toBe(0);
   });
 
-  it('uses a kit Switch for openAtLogin and writes the setting on click', async () => {
+  it('uses a Checkbox for openAtLogin and writes the setting on click', async () => {
     fake.login = {
       get: vi.fn(async () => ({ ok: true, value: { openAtLogin: false } })),
       set: vi.fn(async ({ openAtLogin }: { openAtLogin: boolean }) => ({ ok: true, value: { openAtLogin } })),
     };
     await openDialog();
-    const loginSwitch = screen.getByRole('switch', { name: COPY.openAtLogin });
+    const loginSwitch = screen.getByRole('checkbox', { name: COPY.openAtLogin });
     await act(async () => { fireEvent.click(loginSwitch); });
     expect(fake.login.set).toHaveBeenCalledWith({ openAtLogin: true });
   });
@@ -252,7 +278,7 @@ describe('ScheduleRunDialog', () => {
     render(<StrictMode><ScheduleRunDialog project={project} /></StrictMode>);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Schedule…|Scheduled/u })); });
     await act(async () => { await Promise.resolve(); });
-    const loginSwitch = screen.getByRole('switch', { name: COPY.openAtLogin }) as HTMLInputElement;
+    const loginSwitch = screen.getByRole('checkbox', { name: COPY.openAtLogin }) as HTMLInputElement;
     expect(loginSwitch.checked).toBe(false);
 
     await act(async () => { fireEvent.click(loginSwitch); });

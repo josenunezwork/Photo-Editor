@@ -37,7 +37,7 @@ Three ways, all equivalent:
 - The launcher in the top bar. On wide windows it is a search box labelled **Search commands** in Pro
   and **What do you want to do?** in Essentials, with the shortcut printed on the right. Below the
   `lg` breakpoint it collapses to a magnifier button.
-- **Edit ▸ Command Palette…**
+- **Edit ▸ Search Commands…**
 
 **Esc** closes it, and so does the **×** button in the palette's header; the **Esc** key printed
 beside that **×** is the palette's only Esc hint. Cmd/Ctrl+K does *not* close
@@ -709,7 +709,7 @@ deferred; it will not run later.
 
 **Every editor command in the palette says "Return to the editor to use this command".**
 The Project Hub is open. Return to the editor with **Cmd/Ctrl+Shift+P**, or pick one of the hub-safe
-commands (New Project, Import Folder, New, Open, Open Recent, Review Recovery Checkpoints, Open Folder in Tabs, Prepare Image Sizes, Make Marketplace-Ready Images, Preferences, Appearance, and Help).
+commands (New Project, Import Folder, New, Open, Open Recent, Review Recovery Copies, Open Folder in Tabs, Prepare Image Sizes, Make Marketplace-Ready Images, Preferences, Appearance, and Help).
 
 **Undo did nothing.**
 Same three boundaries: focus is in a text control that owns its own undo, the Project Hub is open, or

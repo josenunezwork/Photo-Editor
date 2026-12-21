@@ -6,7 +6,9 @@ import {
 import { RETURN_REVIEW_PAGE_SIZE } from './bookmarkReturnReviewModel';
 import { useBookmarkReturnReview } from './useBookmarkReturnReview';
 
-const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-2 py-1 text-left text-[11px] font-medium text-primary transition-colors hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+// The one filled button on the card is the return itself; everything else is quiet.
+const CONTROL = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-2 py-1 text-left text-[11px] font-medium text-secondary transition-colors hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
+const SUBMIT = 'btn btn-solid focus-ring mo-press min-h-8 rounded border border-action-border bg-action px-2 py-1 text-left text-[11px] font-medium text-on-action transition-colors hover:bg-action-hover [@media(pointer:coarse)]:min-h-11';
 
 export function HistoryBookmarkReturnReview(props: BookmarkReturnReviewProps) {
   const controller = useBookmarkReturnReview(props);
@@ -48,7 +50,7 @@ export function HistoryBookmarkReturnReview(props: BookmarkReturnReviewProps) {
         </> : null}
       </> : null}
       <div className="flex flex-col gap-1">
-        <button aria-disabled={!ready} className={CONTROL} onClick={() => { if (ready) controller.submit(); }} type="button">{COPY.submit}</button>
+        <button aria-disabled={!ready} className={SUBMIT} onClick={() => { if (ready) controller.submit(); }} type="button">{COPY.submit}</button>
         <button className={CONTROL} onClick={controller.refresh} type="button">{COPY.refresh}</button>
         <button className={CONTROL} onClick={event => controller.showCurrent(event.currentTarget)} type="button">
           {props.filtering ? COPY.inspectFiltered : COPY.inspect}

@@ -92,10 +92,10 @@ export const ASK_COPY = Object.freeze({
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
   optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'How Ask runs' },
-  starters: 'Starting points', moreMoods: 'More Starting Points',
+  starters: 'Ideas', moreMoods: 'More Ideas',
   subjectBackground: 'Subject and background', withEngine: 'With the image engine',
   followUpHint: 'Try: more · less · undo that · with grain',
-  quickEditsCan: 'Try a starting point, or describe another change.',
+  quickEditsCan: 'Pick one of these, or describe another change.',
   // UX14 A: the photo, not the request, is what the quick edits refused, and the answer is what to do to the photo.
   quickEditsNeedOpaque: 'This photo has transparent areas. Add a filled background, choose Flatten Image, then ask again.',
   sendToEngine: 'Send to Image Engine', engineCanMeaning: 'The image engine edits the photo as you see it.',
@@ -274,7 +274,7 @@ export const ASK_LAYER_FROM_AREA_REFUSAL_COPY: Readonly<Record<LayerFromAreaRefu
 
 export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {
   'invalid-input': 'I couldn’t read that request. Edit your words and send again.',
-  unsupported: 'I can’t make part of this change yet. Try a starting point.',
+  unsupported: 'I can’t make part of this change yet. Open Ideas to see what works on this photo.',
   'mark-removal-not-isolated': 'I couldn’t isolate the mark on a plain background.',
   'mask-hides-photo': 'The mask on this photo hides part of it, so I can only change its look, crop it or turn it. Choose Apply Layer Mask, then ask again.',
   'turn-hides-backdrop': 'I can’t turn a photo with a see-through background and add a vignette, grain or pixel pattern in one step. Turn it and Keep, then ask for the look.',
@@ -573,10 +573,10 @@ export const ASK_THREAD_COPY = Object.freeze({
   removeCannot: (target: string, engine: boolean) => engine
     ? `I can’t remove the ${target} on this device. Paint it out with the Healing Brush, or send it to the image engine.`
     : `I can’t remove the ${target} on this device. Paint it out with the Healing Brush.`,
-  pointCannot: 'I can’t tell which part you mean yet. Point at it on the photo, or start from one of these.',
+  pointCannot: 'I can’t tell which part you mean yet. Click it on the photo, or start from one of these.',
   cannot: 'I can’t make that change on this device yet.',
   healingBrush: 'Healing Brush',
-  point: 'Point',
+  point: 'Click It on the Photo',
   engineAbsentSummary: 'Engine not in this build',
   showFullReply: 'Show the whole reply',
 });

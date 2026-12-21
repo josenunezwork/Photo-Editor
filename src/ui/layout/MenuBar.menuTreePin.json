@@ -21,7 +21,7 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Checkpoints…",
+            "label": "Review Recovery Copies…",
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",
@@ -122,48 +122,34 @@
             "commandId": "editor.file.make-marketplace-ready-images",
             "sideEffect": "external",
             "opensDialog": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Copy to Clipboard",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.file.copy-to-clipboard",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy to Clipboard at Scale",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "children": [
-              {
-                "label": "Copy to Clipboard at 75%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-75-percent",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy to Clipboard at 50%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-50-percent",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy to Clipboard at 25%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-25-percent",
-                "sideEffect": "external"
-              }
-            ]
           }
         ],
         "label": "File",
         "paletteOnly": [
+          {
+            "label": "Copy to Clipboard",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard"
+          },
+          {
+            "label": "Copy to Clipboard at 75%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-75-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 50%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-50-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 25%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-25-percent"
+          },
           {
             "label": "Export OpenRaster (.ora)",
             "disabled": true,
@@ -203,9 +189,10 @@
       {
         "items": [
           {
-            "label": "Command Palette…",
+            "label": "Search Commands…",
             "shortcut": "Ctrl+K",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -223,17 +210,6 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.redo"
-          },
-          {
-            "label": "Step Backward",
-            "disabled": true,
-            "disabledReason": "Nothing to undo"
-          },
-          {
-            "label": "Step Forward",
-            "shortcut": "Ctrl+Y",
-            "disabled": true,
-            "disabledReason": "Nothing to redo"
           },
           {
             "label": "Clear History",
@@ -537,6 +513,22 @@
         ],
         "label": "Edit",
         "paletteOnly": [
+          {
+            "label": "Step Backward",
+            "disabled": true,
+            "disabledReason": "Nothing to undo",
+            "commandId": "editor.edit.step-backward"
+          },
+          {
+            "label": "Step Forward",
+            "disabled": true,
+            "disabledReason": "Nothing to redo",
+            "commandId": "editor.edit.step-forward"
+          },
+          {
+            "label": "Command Palette",
+            "commandId": "editor.edit.command-palette"
+          },
           {
             "label": "Copy Editor Handoff Pack",
             "commandId": "editor.edit.copy-editor-handoff-pack"
@@ -1054,29 +1046,34 @@
             "label": "New Adjustment Layer",
             "children": [
               {
-                "label": "New Curves Adjustment Layer",
+                "label": "Curves",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Levels Adjustment Layer",
+                "label": "Levels",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Exposure Adjustment Layer",
+                "label": "Exposure",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Hue-Saturation Adjustment Layer",
+                "label": "Hue-Saturation",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New White Balance Adjustment Layer",
+                "label": "White Balance",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -1567,52 +1564,60 @@
             "label": "Labels",
             "children": [
               {
-                "label": "Label: None",
+                "label": "None",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Red",
+                "label": "Red",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Orange",
+                "label": "Orange",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Yellow",
+                "label": "Yellow",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Green",
+                "label": "Green",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Blue",
+                "label": "Blue",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Purple",
+                "label": "Purple",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Gray",
+                "label": "Gray",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -1780,6 +1785,36 @@
         ],
         "label": "Layer",
         "paletteOnly": [
+          {
+            "label": "New Curves Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-curves-adjustment-layer"
+          },
+          {
+            "label": "New Levels Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-levels-adjustment-layer"
+          },
+          {
+            "label": "New Exposure Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-exposure-adjustment-layer"
+          },
+          {
+            "label": "New Hue-Saturation Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-hue-saturation-adjustment-layer"
+          },
+          {
+            "label": "New White Balance Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-white-balance-adjustment-layer"
+          },
           {
             "label": "Stamp Visible",
             "disabled": true,
@@ -1959,6 +1994,54 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.copy-text-svg"
+          },
+          {
+            "label": "Label: None",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-none"
+          },
+          {
+            "label": "Label: Red",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-red"
+          },
+          {
+            "label": "Label: Orange",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-orange"
+          },
+          {
+            "label": "Label: Yellow",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-yellow"
+          },
+          {
+            "label": "Label: Green",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-green"
+          },
+          {
+            "label": "Label: Blue",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-blue"
+          },
+          {
+            "label": "Label: Purple",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-purple"
+          },
+          {
+            "label": "Label: Gray",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-gray"
           }
         ]
       },
@@ -2081,12 +2164,13 @@
             "commandId": "editor.select.alpha-to-selection"
           },
           {
-            "label": "Toggle Quick Mask",
+            "label": "Quick Mask",
             "shortcut": "Shift+Q",
             "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document before toggling the quick mask",
-            "commandId": "editor.select.toggle-quick-mask"
+            "commandId": "editor.select.toggle-quick-mask",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -2456,7 +2540,7 @@
             "label": "-"
           },
           {
-            "label": "Panels",
+            "label": "All Panels",
             "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
@@ -2465,21 +2549,6 @@
             "shortcut": "F",
             "checked": false,
             "commandId": "editor.view.toggle-zen-mode"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Use Essentials Workspace",
-            "checked": true,
-            "disabled": true,
-            "disabledReason": "Essentials workspace is already active"
-          },
-          {
-            "label": "Use Pro Workspace",
-            "checked": false,
-            "disabled": false,
-            "disabledReason": "Pro workspace is already active"
           },
           {
             "label": "Appearance",
@@ -2504,6 +2573,16 @@
         ],
         "label": "View",
         "paletteOnly": [
+          {
+            "label": "Use Essentials Workspace",
+            "disabled": true,
+            "disabledReason": "Essentials workspace is already active",
+            "commandId": "editor.view.use-essentials-workspace"
+          },
+          {
+            "label": "Use Pro Workspace",
+            "commandId": "editor.view.use-pro-workspace"
+          },
           {
             "label": "Switch to Light Theme",
             "commandId": "editor.view.toggle-theme"
@@ -2754,7 +2833,7 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Checkpoints…",
+            "label": "Review Recovery Copies…",
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",
@@ -2883,63 +2962,54 @@
             "opensDialog": true
           },
           {
-            "label": "Try Sample",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Editable Type",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Live Stack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Text as Code",
-            "sideEffect": "external",
-            "menuOnly": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Copy to Clipboard",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.file.copy-to-clipboard",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy to Clipboard at Scale",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
+            "label": "Samples",
             "children": [
               {
-                "label": "Copy to Clipboard at 75%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-75-percent",
+                "label": "Try Sample",
                 "sideEffect": "external"
               },
               {
-                "label": "Copy to Clipboard at 50%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-50-percent",
+                "label": "Try Sample: Editable Type",
                 "sideEffect": "external"
               },
               {
-                "label": "Copy to Clipboard at 25%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.file.copy-to-clipboard-at-25-percent",
+                "label": "Try Sample: Live Stack",
                 "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Text as Code",
+                "sideEffect": "external",
+                "menuOnly": true
               }
             ]
           }
         ],
         "label": "File",
         "paletteOnly": [
+          {
+            "label": "Copy to Clipboard",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard"
+          },
+          {
+            "label": "Copy to Clipboard at 75%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-75-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 50%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-50-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 25%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.copy-to-clipboard-at-25-percent"
+          },
           {
             "label": "Try Sample: Handoff",
             "commandId": "editor.file.try-sample-handoff"
@@ -2949,9 +3019,10 @@
       {
         "items": [
           {
-            "label": "Command Palette…",
+            "label": "Search Commands…",
             "shortcut": "Ctrl+K",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -2969,17 +3040,6 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.redo"
-          },
-          {
-            "label": "Step Backward",
-            "disabled": true,
-            "disabledReason": "Nothing to undo"
-          },
-          {
-            "label": "Step Forward",
-            "shortcut": "Ctrl+Y",
-            "disabled": true,
-            "disabledReason": "Nothing to redo"
           },
           {
             "label": "Clear History",
@@ -3283,6 +3343,22 @@
         ],
         "label": "Edit",
         "paletteOnly": [
+          {
+            "label": "Step Backward",
+            "disabled": true,
+            "disabledReason": "Nothing to undo",
+            "commandId": "editor.edit.step-backward"
+          },
+          {
+            "label": "Step Forward",
+            "disabled": true,
+            "disabledReason": "Nothing to redo",
+            "commandId": "editor.edit.step-forward"
+          },
+          {
+            "label": "Command Palette",
+            "commandId": "editor.edit.command-palette"
+          },
           {
             "label": "Copy Editor Handoff Pack",
             "commandId": "editor.edit.copy-editor-handoff-pack"
@@ -3800,29 +3876,34 @@
             "label": "New Adjustment Layer",
             "children": [
               {
-                "label": "New Curves Adjustment Layer",
+                "label": "Curves",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Levels Adjustment Layer",
+                "label": "Levels",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Exposure Adjustment Layer",
+                "label": "Exposure",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New Hue-Saturation Adjustment Layer",
+                "label": "Hue-Saturation",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "New White Balance Adjustment Layer",
+                "label": "White Balance",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -4509,52 +4590,60 @@
             "label": "Labels",
             "children": [
               {
-                "label": "Label: None",
+                "label": "None",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Red",
+                "label": "Red",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Orange",
+                "label": "Orange",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Yellow",
+                "label": "Yellow",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Green",
+                "label": "Green",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Blue",
+                "label": "Blue",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Purple",
+                "label": "Purple",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Gray",
+                "label": "Gray",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -4723,6 +4812,36 @@
         "label": "Layer",
         "paletteOnly": [
           {
+            "label": "New Curves Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-curves-adjustment-layer"
+          },
+          {
+            "label": "New Levels Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-levels-adjustment-layer"
+          },
+          {
+            "label": "New Exposure Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-exposure-adjustment-layer"
+          },
+          {
+            "label": "New Hue-Saturation Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-hue-saturation-adjustment-layer"
+          },
+          {
+            "label": "New White Balance Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.new-white-balance-adjustment-layer"
+          },
+          {
             "label": "Rotate Layer 90° CCW",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -4733,6 +4852,54 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.rotate-layer-90-cw"
+          },
+          {
+            "label": "Label: None",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-none"
+          },
+          {
+            "label": "Label: Red",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-red"
+          },
+          {
+            "label": "Label: Orange",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-orange"
+          },
+          {
+            "label": "Label: Yellow",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-yellow"
+          },
+          {
+            "label": "Label: Green",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-green"
+          },
+          {
+            "label": "Label: Blue",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-blue"
+          },
+          {
+            "label": "Label: Purple",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-purple"
+          },
+          {
+            "label": "Label: Gray",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-gray"
           }
         ]
       },
@@ -4854,12 +5021,13 @@
             "commandId": "editor.select.alpha-to-selection"
           },
           {
-            "label": "Toggle Quick Mask",
+            "label": "Quick Mask",
             "shortcut": "Shift+Q",
             "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document before toggling the quick mask",
-            "commandId": "editor.select.toggle-quick-mask"
+            "commandId": "editor.select.toggle-quick-mask",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -5229,7 +5397,7 @@
             "label": "-"
           },
           {
-            "label": "Panels",
+            "label": "All Panels",
             "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
@@ -5258,21 +5426,6 @@
             "sideEffect": "external"
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Use Essentials Workspace",
-            "checked": false,
-            "disabled": false,
-            "disabledReason": "Essentials workspace is already active"
-          },
-          {
-            "label": "Use Pro Workspace",
-            "checked": true,
-            "disabled": true,
-            "disabledReason": "Pro workspace is already active"
-          },
-          {
             "label": "Appearance",
             "children": [
               {
@@ -5295,6 +5448,16 @@
         ],
         "label": "View",
         "paletteOnly": [
+          {
+            "label": "Use Essentials Workspace",
+            "commandId": "editor.view.use-essentials-workspace"
+          },
+          {
+            "label": "Use Pro Workspace",
+            "disabled": true,
+            "disabledReason": "Pro workspace is already active",
+            "commandId": "editor.view.use-pro-workspace"
+          },
           {
             "label": "Switch to Light Theme",
             "commandId": "editor.view.toggle-theme"
@@ -5528,7 +5691,7 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Checkpoints…",
+            "label": "Review Recovery Copies…",
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",
@@ -5646,59 +5809,46 @@
             "opensDialog": true
           },
           {
-            "label": "Try Sample",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Editable Type",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Live Stack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Text as Code",
-            "sideEffect": "external",
-            "menuOnly": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Copy to Clipboard",
-            "disabled": false,
-            "commandId": "editor.file.copy-to-clipboard",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy to Clipboard at Scale",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
+            "label": "Samples",
             "children": [
               {
-                "label": "Copy to Clipboard at 75%",
-                "disabled": false,
-                "commandId": "editor.file.copy-to-clipboard-at-75-percent",
+                "label": "Try Sample",
                 "sideEffect": "external"
               },
               {
-                "label": "Copy to Clipboard at 50%",
-                "disabled": false,
-                "commandId": "editor.file.copy-to-clipboard-at-50-percent",
+                "label": "Try Sample: Editable Type",
                 "sideEffect": "external"
               },
               {
-                "label": "Copy to Clipboard at 25%",
-                "disabled": false,
-                "commandId": "editor.file.copy-to-clipboard-at-25-percent",
+                "label": "Try Sample: Live Stack",
                 "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Text as Code",
+                "sideEffect": "external",
+                "menuOnly": true
               }
             ]
           }
         ],
         "label": "File",
         "paletteOnly": [
+          {
+            "label": "Copy to Clipboard",
+            "commandId": "editor.file.copy-to-clipboard"
+          },
+          {
+            "label": "Copy to Clipboard at 75%",
+            "commandId": "editor.file.copy-to-clipboard-at-75-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 50%",
+            "commandId": "editor.file.copy-to-clipboard-at-50-percent"
+          },
+          {
+            "label": "Copy to Clipboard at 25%",
+            "commandId": "editor.file.copy-to-clipboard-at-25-percent"
+          },
           {
             "label": "Try Sample: Handoff",
             "commandId": "editor.file.try-sample-handoff"
@@ -5708,9 +5858,10 @@
       {
         "items": [
           {
-            "label": "Command Palette…",
+            "label": "Search Commands…",
             "shortcut": "Ctrl+K",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -5728,17 +5879,6 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.redo"
-          },
-          {
-            "label": "Step Backward",
-            "disabled": true,
-            "disabledReason": "Nothing to undo"
-          },
-          {
-            "label": "Step Forward",
-            "shortcut": "Ctrl+Y",
-            "disabled": true,
-            "disabledReason": "Nothing to redo"
           },
           {
             "label": "Clear History",
@@ -6038,6 +6178,22 @@
         ],
         "label": "Edit",
         "paletteOnly": [
+          {
+            "label": "Step Backward",
+            "disabled": true,
+            "disabledReason": "Nothing to undo",
+            "commandId": "editor.edit.step-backward"
+          },
+          {
+            "label": "Step Forward",
+            "disabled": true,
+            "disabledReason": "Nothing to redo",
+            "commandId": "editor.edit.step-forward"
+          },
+          {
+            "label": "Command Palette",
+            "commandId": "editor.edit.command-palette"
+          },
           {
             "label": "Copy Editor Handoff Pack",
             "commandId": "editor.edit.copy-editor-handoff-pack"
@@ -6543,24 +6699,29 @@
             "label": "New Adjustment Layer",
             "children": [
               {
-                "label": "New Curves Adjustment Layer",
-                "disabled": false
+                "label": "Curves",
+                "disabled": false,
+                "menuOnly": true
               },
               {
-                "label": "New Levels Adjustment Layer",
-                "disabled": false
+                "label": "Levels",
+                "disabled": false,
+                "menuOnly": true
               },
               {
-                "label": "New Exposure Adjustment Layer",
-                "disabled": false
+                "label": "Exposure",
+                "disabled": false,
+                "menuOnly": true
               },
               {
-                "label": "New Hue-Saturation Adjustment Layer",
-                "disabled": false
+                "label": "Hue-Saturation",
+                "disabled": false,
+                "menuOnly": true
               },
               {
-                "label": "New White Balance Adjustment Layer",
-                "disabled": false
+                "label": "White Balance",
+                "disabled": false,
+                "menuOnly": true
               }
             ]
           },
@@ -7246,52 +7407,60 @@
             "label": "Labels",
             "children": [
               {
-                "label": "Label: None",
+                "label": "None",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Red",
+                "label": "Red",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Orange",
+                "label": "Orange",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Yellow",
+                "label": "Yellow",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Green",
+                "label": "Green",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Blue",
+                "label": "Blue",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Purple",
+                "label": "Purple",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
-                "label": "Label: Gray",
+                "label": "Gray",
                 "checked": false,
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               }
             ]
           },
@@ -7460,6 +7629,26 @@
         "label": "Layer",
         "paletteOnly": [
           {
+            "label": "New Curves Adjustment Layer",
+            "commandId": "editor.layer.new-curves-adjustment-layer"
+          },
+          {
+            "label": "New Levels Adjustment Layer",
+            "commandId": "editor.layer.new-levels-adjustment-layer"
+          },
+          {
+            "label": "New Exposure Adjustment Layer",
+            "commandId": "editor.layer.new-exposure-adjustment-layer"
+          },
+          {
+            "label": "New Hue-Saturation Adjustment Layer",
+            "commandId": "editor.layer.new-hue-saturation-adjustment-layer"
+          },
+          {
+            "label": "New White Balance Adjustment Layer",
+            "commandId": "editor.layer.new-white-balance-adjustment-layer"
+          },
+          {
             "label": "Rotate Layer 90° CCW",
             "disabled": true,
             "disabledReason": "Select a raster or text layer first",
@@ -7470,6 +7659,54 @@
             "disabled": true,
             "disabledReason": "Select a raster or text layer first",
             "commandId": "editor.layer.rotate-layer-90-cw"
+          },
+          {
+            "label": "Label: None",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-none"
+          },
+          {
+            "label": "Label: Red",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-red"
+          },
+          {
+            "label": "Label: Orange",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-orange"
+          },
+          {
+            "label": "Label: Yellow",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-yellow"
+          },
+          {
+            "label": "Label: Green",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-green"
+          },
+          {
+            "label": "Label: Blue",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-blue"
+          },
+          {
+            "label": "Label: Purple",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-purple"
+          },
+          {
+            "label": "Label: Gray",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.label-gray"
           }
         ]
       },
@@ -7588,12 +7825,13 @@
             "commandId": "editor.select.alpha-to-selection"
           },
           {
-            "label": "Toggle Quick Mask",
+            "label": "Quick Mask",
             "shortcut": "Shift+Q",
             "checked": false,
             "disabled": false,
             "disabledReason": "Open or create a document before toggling the quick mask",
-            "commandId": "editor.select.toggle-quick-mask"
+            "commandId": "editor.select.toggle-quick-mask",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -7955,7 +8193,7 @@
             "label": "-"
           },
           {
-            "label": "Panels",
+            "label": "All Panels",
             "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
@@ -7984,21 +8222,6 @@
             "sideEffect": "external"
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Use Essentials Workspace",
-            "checked": false,
-            "disabled": false,
-            "disabledReason": "Essentials workspace is already active"
-          },
-          {
-            "label": "Use Pro Workspace",
-            "checked": true,
-            "disabled": true,
-            "disabledReason": "Pro workspace is already active"
-          },
-          {
             "label": "Appearance",
             "children": [
               {
@@ -8021,6 +8244,16 @@
         ],
         "label": "View",
         "paletteOnly": [
+          {
+            "label": "Use Essentials Workspace",
+            "commandId": "editor.view.use-essentials-workspace"
+          },
+          {
+            "label": "Use Pro Workspace",
+            "disabled": true,
+            "disabledReason": "Pro workspace is already active",
+            "commandId": "editor.view.use-pro-workspace"
+          },
           {
             "label": "Switch to Light Theme",
             "commandId": "editor.view.toggle-theme"
@@ -8253,7 +8486,7 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Checkpoints…",
+            "label": "Review Recovery Copies…",
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",

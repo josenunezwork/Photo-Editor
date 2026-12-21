@@ -158,6 +158,13 @@ const ViewBarFitButton = memo(function ViewBarFitButton({ disabled, keyShortcut,
 
 const COARSE_BUTTON_CLASS = '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
+/**
+ * The zoom field's notice floats 40 px above the bar's own bottom inset, as a sibling: inside the bar it
+ * widened the bar and the width the bar publishes, so the bell and the bottom action bar jumped sideways.
+ * It offsets from the bar's seat rather than repeating its arithmetic: the seat is declared once, in canvasCornerSeats.
+ */
+const VIEW_BAR_NOTICE_STYLE = { bottom: `calc(${VIEW_BAR_BOTTOM_INSET_STYLE.bottom} + 40px)` } as const;
+
 /** Plain-word copy for the hold-to-peek state, built from the published shortcut constant. */
 const CANVAS_VIEW_BAR_COPY = {
   peekBeforeEffectsLabel: `Show effects again (release ${SHORTCUTS.peekBeforeEffects})`,
@@ -232,6 +239,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
   const zoomInputMeta = canvasHudZoomInputMeta(hasDocument);
 
   return (
+    <>
     <div
       className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-floating p-1 shadow-xl shadow-black/20 ring-1 ring-inset ring-border sm:max-w-[calc(100%-5.25rem)] [@media(min-width:700px)_and_(pointer:coarse)]:gap-0.5"
       // Every interactive control in here carries the product's 44 px coarse
@@ -316,7 +324,8 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
         tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsTooltip : comparisonHudTooltip}
       />
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
-      {zoomDraft.notice ? <p className="max-w-[220px] shrink-0 truncate text-[11px] text-secondary" id={zoomDraft.noticeId} role="status" title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
     </div>
+    {zoomDraft.notice ? <p className="absolute right-3 z-20 max-w-[220px] truncate rounded bg-elevated px-2 py-1 text-[11px] text-secondary shadow-md" id={zoomDraft.noticeId} role="status" style={VIEW_BAR_NOTICE_STYLE} title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
+    </>
   );
 });

@@ -218,7 +218,7 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
   'magnetic-contrast': {
     ariaLabel: 'Magnetic lasso edge contrast',
     defaultValue: 50,
-    label: 'Edge',
+    label: 'Contrast',
     tooltip: 'Edge contrast scales how strongly faint edges attract the magnetic path',
   },
   'selection-feather': {
@@ -421,7 +421,7 @@ export function marqueeStyleToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Fixed size marquee style',
       label: 'Fixed',
-      tooltip: 'Click to place a selection of the exact width and height set below',
+      tooltip: 'Click to place a selection with the Width and Height set in this bar',
       value: 'fixed-size',
     },
   ];
@@ -558,7 +558,7 @@ export function bucketScopeToggleItems(): ToolToggleOptionMeta[] {
     },
     {
       ariaLabel: 'Fill all similar pixels',
-      label: 'Similar',
+      label: 'All',
       tooltip: 'Fill every matching pixel in the sampled source, even if separated',
       value: 'off',
     },
@@ -626,7 +626,7 @@ export function gradientBlendSpaceToggleItems(): ToolToggleOptionMeta[] {
     },
     {
       ariaLabel: 'Blend gradient colors in linear light',
-      label: 'Linear',
+      label: 'Linear light',
       tooltip: 'Interpolate gradient colors in linear-light RGB for smoother light ramps',
       value: 'linear',
     },
@@ -684,22 +684,22 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-/** Layer/Merged sample source, shared by Clone and Healing; `tool` picks the verb. */
+/** Merged/Layer sample source (Merged first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing; `tool` picks the verb. */
 export function cloneSampleSourceToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
   const verb = tool === 'heal' ? 'Heal' : 'Clone';
   const sample = tool === 'heal' ? 'Sample healing texture' : 'Sample clone pixels';
   return [
     {
-      ariaLabel: verb + ' from the active layer',
-      label: 'Layer',
-      tooltip: sample + ' from the active raster layer only',
-      value: 'layer',
-    },
-    {
       ariaLabel: verb + ' from the merged visible image',
       label: 'Merged',
       tooltip: sample + ' from the visible merged composite',
       value: 'merged',
+    },
+    {
+      ariaLabel: verb + ' from the active layer',
+      label: 'Layer',
+      tooltip: sample + ' from the active raster layer only',
+      value: 'layer',
     },
   ];
 }
@@ -1044,9 +1044,6 @@ export function healToolGuideText(options: PaintToolOptions): string {
     options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : cloneSourceRoutesBrief(),
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
-    roundedInteger(healEffectiveDiameter(options.brushSize, options.healAutomatic === true)) + ' px',
-    'Hardness ' + roundedPercent(healEffectiveHardness(options.healHardness, options.healAutomatic === true)),
-    'Opacity ' + roundedPercent(options.brushOpacity),
   ].join(' · ');
 }
 

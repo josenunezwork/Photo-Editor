@@ -483,6 +483,23 @@ const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
   'Superpixel Mosaic…': { label: 'Cell Mosaic…' },
   // Keeps the "Try Sample:" prefix, which Essentials reads to move the sample rows to the palette.
   'Try Sample: Handoff': { label: 'Try Sample: Text as Code' },
+  // The bar button reads "Search Commands"; the checked row is a noun like the rest of the checked rows.
+  'Command Palette…': { label: 'Search Commands…' },
+  'Toggle Quick Mask': { label: 'Quick Mask' },
+  // Layer ▸ Labels and Layer ▸ New Adjustment Layer: the submenu already says what the row is.
+  'Label: None': { label: 'None' },
+  'Label: Red': { label: 'Red' },
+  'Label: Orange': { label: 'Orange' },
+  'Label: Yellow': { label: 'Yellow' },
+  'Label: Green': { label: 'Green' },
+  'Label: Blue': { label: 'Blue' },
+  'Label: Purple': { label: 'Purple' },
+  'Label: Gray': { label: 'Gray' },
+  'New Curves Adjustment Layer': { label: 'Curves' },
+  'New Levels Adjustment Layer': { label: 'Levels' },
+  'New Exposure Adjustment Layer': { label: 'Exposure' },
+  'New Hue-Saturation Adjustment Layer': { label: 'Hue-Saturation' },
+  'New White Balance Adjustment Layer': { label: 'White Balance' },
 };
 
 /** Essentials' "Open Scopes Panel in Pro Workspace" rows read "Open Scopes in Pro"; the registered title keeps the long form. */
@@ -521,7 +538,7 @@ const ESSENTIALS_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = 
  */
 const ESSENTIALS_PALETTE_ONLY_LABELS = new Set([
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
-  'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange', 'Try Sample',
+  'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange', 'Try Sample', 'Samples',
 ]);
 
 function essentialsPaletteOnlyRow(label: string): boolean {
@@ -743,23 +760,28 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
   paletteLauncherRef: RefObject<HTMLButtonElement>;
 }) {
   const paletteLauncher = commandPaletteLauncherMeta(commandCount, SHORTCUTS.commandPalette, experienceMode);
-  const workspaceItems = EXPERIENCE_MODE_OPTIONS.map((option) => ({ label: option.label, value: option.value }));
+  // Each segment says what choosing it gives, whichever mode is current.
+  const workspaceItems = EXPERIENCE_MODE_OPTIONS.map((option) => ({
+    label: option.label,
+    value: option.value,
+    tooltip: option.value === 'essentials'
+      ? 'Layers, Adjust, History and Color. Hides Scopes, Navigator, Channels, Project and Automation.'
+      : 'Every panel and tool.',
+  }));
   const [paletteTooltipOpen, setPaletteTooltipOpen] = useState(false);
   return (
     <>
     {hubOpen ? null : (
-      <Tooltip content={experienceModeOption(experienceMode === 'pro' ? 'essentials' : 'pro').description} side="bottom">
-        <div className="mr-2 shrink-0" data-experience-mode={experienceMode}>
-          <ToggleGroup
-            items={workspaceItems}
-            label="Workspace"
-            onValueChange={(value) => {
-              if (value !== experienceMode) launch.changeExperienceMode(value as ExperienceMode);
-            }}
-            value={experienceMode}
-          />
-        </div>
-      </Tooltip>
+      <div className="mr-2 shrink-0" data-experience-mode={experienceMode}>
+        <ToggleGroup
+          items={workspaceItems}
+          label="Workspace"
+          onValueChange={(value) => {
+            if (value !== experienceMode) launch.changeExperienceMode(value as ExperienceMode);
+          }}
+          value={experienceMode}
+        />
+      </div>
     )}
     <Tooltip
       content={paletteLauncher.tooltip}
@@ -2532,7 +2554,7 @@ export function MenuBar() {
 
     if (state.experienceMode === 'essentials') {
       state.setExperienceMode('pro');
-      actions?.showToast('Pro workspace enabled for the Automation panel.', 'success');
+      actions?.showToast('Pro workspace on, for the Automation panel', 'success');
     }
 
     if (!state.showPanels) {
@@ -2696,7 +2718,7 @@ export function MenuBar() {
 
       if (state.experienceMode === 'essentials') {
         state.setExperienceMode('pro');
-        actions?.showToast('Pro workspace enabled for the ' + panelLabels[panel] + ' panel.', 'success');
+        actions?.showToast('Pro workspace on, for the ' + panelLabels[panel] + ' panel', 'success');
       }
 
       if (!state.showPanels) {
@@ -2927,7 +2949,7 @@ export function MenuBar() {
           // focus return of the next unrelated dialog.
           { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => { rememberDialogOpener(null); actions?.openFilePicker(); } },
           { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
-          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Checkpoints…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
+          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
           { label: START_SECTION_COPY.openFolderInTabs + '…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => { rememberDialogOpener(null); actions?.openFolderPicker(); } },
           { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => { rememberDialogOpener(null); actions?.placeFilePicker(); } },
           {
@@ -2985,15 +3007,23 @@ export function MenuBar() {
           { label: '-' },
           { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
           { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
-          { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
-          // Each sample tour item replaces the open document with a fetched
-          // sample, so they carry File's external class explicitly rather than
-          // inheriting it from a group-name regex.
-          ...sampleTourItems.map((item) => ({
-            label: item.commandTitle,
-            sideEffect: 'external' as const,
-            onSelect: () => openSampleTourCommand(item),
-          })),
+          {
+            label: 'Samples',
+            children: [
+              { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
+              // Each sample tour item replaces the open document with a fetched
+              // sample, so they carry File's external class explicitly rather than
+              // inheriting it from a group-name regex.
+              ...sampleTourItems.map((item) => ({
+                label: item.commandTitle,
+                sideEffect: 'external' as const,
+                onSelect: () => openSampleTourCommand(item),
+              })),
+            ],
+          },
+        ],
+        // Copy Composite (Edit) is the same action under another name.
+        paletteOnly: [
           { label: '-' },
           {
             commandId: 'editor.file.copy-to-clipboard',
@@ -3028,8 +3058,6 @@ export function MenuBar() {
           { label: '-' },
           { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: () => undo('press') },
           { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
-          { label: 'Step Backward', disabled: !canUndo, onSelect: () => undo('press') },
-          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: () => redo('press') },
           { label: 'Clear History', sideEffect: 'destructive', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {
@@ -3199,6 +3227,11 @@ export function MenuBar() {
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: '-' },
           { label: 'Preferences…', opensDialog: true, shortcut: SHORTCUTS.preferences, onSelect: () => setPreferencesDialogOpen(true) },
+        ],
+        // Step Backward and Step Forward run the same handlers as Undo and Redo; Ctrl+Y is bound in keymap.ts.
+        paletteOnly: [
+          { label: 'Step Backward', disabled: !canUndo, onSelect: () => undo('press') },
+          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: () => redo('press') },
         ],
       },
       {
@@ -4087,7 +4120,7 @@ export function MenuBar() {
             onSelect: toggleCompareEffects,
           },
           { label: '-' },
-          { commandId: 'editor.view.toggle-panels', label: 'Panels', checked: showPanels, standaloneToggle: true, onSelect: togglePanels },
+          { commandId: 'editor.view.toggle-panels', label: 'All Panels', checked: showPanels, standaloneToggle: true, onSelect: togglePanels },
           { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
           { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
           {
@@ -4099,7 +4132,18 @@ export function MenuBar() {
             onSelect: () => actions?.beginPixelProvenanceInspection(),
           },
           { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
-          { label: '-' },
+          {
+            label: APPEARANCE_COPY.menu,
+            children: APPEARANCE_CHOICES.map(({ value, label }) => ({
+              humanOnly: true,
+              label,
+              checked: appearance.theme === value,
+              onSelect: () => setAppearanceTheme(value),
+            })),
+          },
+        ],
+        paletteOnly: [
+          // The bar's Essentials | Pro toggle and Preferences ▸ Workspace are the workspace controls.
           {
             checked: experienceMode === 'essentials',
             label: 'Use Essentials Workspace',
@@ -4114,17 +4158,6 @@ export function MenuBar() {
             disabledReason: 'Pro workspace is already active',
             onSelect: () => changeExperienceMode('pro'),
           },
-          {
-            label: APPEARANCE_COPY.menu,
-            children: APPEARANCE_CHOICES.map(({ value, label }) => ({
-              humanOnly: true,
-              label,
-              checked: appearance.theme === value,
-              onSelect: () => setAppearanceTheme(value),
-            })),
-          },
-        ],
-        paletteOnly: [
           // Appearance above is the one theme control in the menu; this quick
           // flip stays for the palette and recipes.
           {
@@ -5030,6 +5063,7 @@ export function MenuBar() {
                 values={photoActionValues}
               />
             ) : null}
+            title={photoAction ? (plainMenuLabel(photoAction.label + '…')?.label ?? photoAction.label + '…').replace(/…$/u, '') : undefined}
             values={photoActionValues}
           />
           <NewGuideDialog

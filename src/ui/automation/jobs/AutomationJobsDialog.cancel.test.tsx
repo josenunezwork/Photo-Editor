@@ -294,7 +294,7 @@ describe('cancelling a live batch', () => {
     // Nothing on the row waits on the outstanding write either.
     expect(
       (screen.getByRole('button', {
-        name: 'Pause After Current Target',
+        name: 'Pause After This Photo',
       }) as HTMLButtonElement).disabled,
     ).toBe(false);
   });

@@ -67,6 +67,7 @@ const FAMILY_PINS: ReadonlyArray<readonly [ToolFamily, readonly ToolId[]]> = [
   ['channel-restricted', ['brush', 'pencil', 'eraser', 'bucket', 'dodgeBurn', 'sponge']],
   ['channel-unrestricted', ['gradient', 'clone', 'heal', 'blurSharpen', 'smudge', 'liquify']],
   ['layer-pixels-only', ['clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify']],
+  ['essentials-group-end', ['transform', 'crop', 'gradient', 'picker']],
 ];
 
 function keyShortcut(id: ToolId): { key: string; shift: boolean; exactShift: boolean } | null {
@@ -301,7 +302,7 @@ describe('tool registry families', () => {
     });
   }
 
-  it('declares no family beyond the nine the consumers read', () => {
+  it('declares no family beyond the ones the consumers read', () => {
     const declared = new Set(TOOL_DEFINITIONS.flatMap((tool) => tool.families));
 
     expect([...declared].sort()).toEqual(FAMILY_PINS.map(([family]) => family).sort());

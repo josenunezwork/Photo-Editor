@@ -51,8 +51,8 @@ Picking the other workspace switches immediately and raises a success notificati
 *Pro workspace on* (or *Essentials workspace on*). The choice is stored on this
 device and applied on the next boot.
 
-This is the same switch as the top-bar Essentials/Pro control and **View ▸ Use Essentials
-Workspace** / **View ▸ Use Pro Workspace**. The top-bar control's tooltip names what you are
+This is the same switch as the top-bar Essentials/Pro control and **Search Commands (Cmd+K) → Use Essentials
+Workspace** / **Use Pro Workspace**. The top-bar control's tooltip names what you are
 switching to before you press it — *Switch to Pro workspace*, then **Pro** and its description,
 *Full tools, precision panels, and automation.* See
 [Overview and first run](overview.md) for what actually differs between the two.
@@ -83,7 +83,7 @@ are available in Search Commands. A hidden destination is revealed; on a narrow 
 opens. Destinations available only in Pro read **in Pro** in the Essentials menu (and **in Pro Workspace** in Search Commands) before switching workspaces.
 The existing **Focus … Panel** actions stay in Search Commands to isolate one panel when that is useful.
 
-Up to three checkboxes and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **View ▸ Panels** rather than Preferences):
+Up to three checkboxes and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **View ▸ All Panels** rather than Preferences):
 
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |

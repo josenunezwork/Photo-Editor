@@ -1,6 +1,6 @@
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import type { LucideIcon } from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 
 import {
@@ -41,7 +41,7 @@ import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } fr
 import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
-import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
+import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolHasFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { toolTooltipMeta } from '@/lib/shell/toolHints';
 import { useAskAreaHint } from './askAreaHint';
@@ -611,21 +611,26 @@ export function Toolbar() {
           const meta = metaFor(tool.id);
 
           return (
-            <ToolRailButton
-              active={document !== null && activeTool === tool.id}
-              ariaLabel={meta.ariaLabel}
-              hasDocument={document !== null}
-              hint={meta.hint}
-              icon={tool.icon}
-              id={tool.id}
-              key={tool.id}
-              label={meta.label}
-              onFocusStop={handleStopFocus}
-              onSelect={setActiveTool}
-              registerStop={registerStop}
-              shortcut={meta.shortcut}
-              tabbable={tabbableStopKey === tool.id}
-            />
+            <Fragment key={tool.id}>
+              <ToolRailButton
+                active={document !== null && activeTool === tool.id}
+                ariaLabel={meta.ariaLabel}
+                compact={experienceMode === 'essentials'}
+                hasDocument={document !== null}
+                hint={meta.hint}
+                icon={tool.icon}
+                id={tool.id}
+                label={meta.label}
+                onFocusStop={handleStopFocus}
+                onSelect={setActiveTool}
+                registerStop={registerStop}
+                shortcut={meta.shortcut}
+                tabbable={tabbableStopKey === tool.id}
+              />
+              {experienceMode === 'essentials' && toolHasFamily(tool.id, 'essentials-group-end') ? (
+                <span aria-hidden="true" className="hidden h-px w-7 shrink-0 bg-border [@media(min-height:761px)]:block" />
+              ) : null}
+            </Fragment>
           );
         })}
         {/*
@@ -756,6 +761,7 @@ export function Toolbar() {
 const ToolRailButton = memo(function ToolRailButton({
   active,
   ariaLabel,
+  compact,
   hasDocument,
   hint,
   icon: Icon,
@@ -769,6 +775,8 @@ const ToolRailButton = memo(function ToolRailButton({
 }: {
   active: boolean;
   ariaLabel: string;
+  /** Essentials in a window 760 px tall or less: 32 px buttons so the 12 tools fit without chevrons. */
+  compact: boolean;
   hasDocument: boolean;
   hint: string;
   icon: LucideIcon;
@@ -797,7 +805,7 @@ const ToolRailButton = memo(function ToolRailButton({
         activeMarkOutside
         aria-disabled={!hasDocument}
         aria-keyshortcuts={ariaKeyShortcut(shortcut)}
-        className={clsx('relative', !hasDocument && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
+        className={clsx('relative', compact && '[@media(max-height:760px)]:h-8', !hasDocument && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
         {...{ [GLIDE_TARGET_ATTRIBUTE]: id }}
         label={hasDocument ? ariaLabel : ariaLabel + '. ' + TOOLBAR_COPY.noDocument}
         onClick={hasDocument ? () => onSelect(id) : undefined}

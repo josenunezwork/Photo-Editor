@@ -71,7 +71,7 @@ const UI = {
   loadingLooks: 'Loading saved Looks…',
   folderHeading: 'Folder',
   statusHeading: 'Status',
-  activityHeading: 'Activity',
+  activityHeading: 'Photos',
   stateWatching: 'Watching',
   statePaused: 'Paused',
   statWaiting: 'Waiting',
@@ -513,11 +513,14 @@ function HotFolderPanelBody({ folders, project, opener }: {
                         {status.kind === 'paused' ? UI.statePaused : UI.stateWatching}
                       </span>
                     </div>
-                    <p className="text-[12px] leading-5 text-secondary">
-                      {status.kind === 'paused'
-                        ? COPY.paused(status.reason, active.grantName, active.outputSubfolder)
-                        : runningLookName && tick.on ? UNATTENDED_COPY.folderOn(active.grantName, runningLookName) : COPY.watchingNoLook(active.grantName)}
-                    </p>
+                    {status.kind === 'paused' ? (
+                      <p className="text-[12px] leading-5 text-secondary">
+                        {COPY.paused(status.reason, active.grantName, active.outputSubfolder)}
+                      </p>
+                    ) : runningLookName && tick.on ? (
+                      // With the tick on this is the only line naming the Look that runs by itself; keep it.
+                      <p className="text-[12px] leading-5 text-secondary">{UNATTENDED_COPY.folderOn(active.grantName, runningLookName)}</p>
+                    ) : null}
                     {tick.on === false && status.waiting > 0 ? (
                       <p className="text-[12px] leading-5 text-primary">{UNATTENDED_COPY.waiting(status.waiting)}</p>
                     ) : null}
@@ -601,16 +604,6 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   {blocked === COPY.chooseFolderFirst ? (
                     <p className="text-[11px] leading-4 text-muted" id={reasonId}>{blocked}</p>
                   ) : null}
-                  {grant ? (
-                    <UnattendedTick
-                      busy={tick.busy}
-                      failed={tick.failed ?? false}
-                      folderName={grant.name}
-                      on={tick.on}
-                      onChange={tick.onChange}
-                      variant="popover"
-                    />
-                  ) : null}
                 </div>
 
                 <div className="space-y-1.5">
@@ -627,6 +620,17 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     <p className="text-[11px] leading-4 text-muted" id={reasonId}>{blocked}</p>
                   ) : null}
                 </div>
+
+                {grant ? (
+                  <UnattendedTick
+                    busy={tick.busy}
+                    failed={tick.failed ?? false}
+                    folderName={grant.name}
+                    on={tick.on}
+                    onChange={tick.onChange}
+                    variant="popover"
+                  />
+                ) : null}
 
                 <label className="block space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.outputFolder}</span>

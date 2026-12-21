@@ -87,7 +87,7 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
 
 ### Sample documents
 
-**File ▸ Try Sample** (in the Pro File menu; in **Search Commands** in Essentials) opens a layered demo with masks, effects, and editable pixels. The three
+**Try Sample** (in the Pro File menu; in **Search Commands (Cmd+K) → Try Sample** in Essentials) opens a layered demo with masks, effects, and editable pixels. The three
 guided variants — **Editable type**, **Live stack**, **Handoff ready** — open the same sample and
 focus the relevant panel (Adjust, Layers, Adjust respectively). In the Pro File menu they are
 titled **Try Sample: Editable Type**, **Try Sample: Live Stack**, and **Try Sample: Text as Code**
@@ -214,7 +214,7 @@ away from that action. Reduced-motion preferences apply to tab scrolling.
 memory. Search by name or choose **Unsaved only** to narrow the list. Filtering keeps each tab's
 original position number. Selecting a result closes the navigator only after that tab becomes
 active; a refused switch leaves the list available. The same navigator is available in the Hub.
-Its **Review Recovery Checkpoints** action also works when no document is open.
+Its **Review Recovery Copies** action also works when no document is open.
 
 You can also open the finder through **Window → Open Documents…** or Search Commands, including
 from the Hub or Zen. With search focused, **Up/Down** inspect results and **Enter** requests the
@@ -724,8 +724,8 @@ coordinates and text. They travel with the project, never with the picture.
 
 ### Clipboard output
 
-**File ▸ Copy to Clipboard** copies the composite as a native-size PNG. **File ▸ Copy to Clipboard
-at Scale** offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste
+**Search Commands (Cmd+K) → Copy to Clipboard** copies the composite as a native-size PNG. **Copy to Clipboard
+at Scale** (same place) offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste
 Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 
 ## Format chooser: which one do I want?
@@ -746,17 +746,17 @@ Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 
 While you have unsaved changes, the editor writes a private crash checkpoint to browser storage a
 couple of seconds after you pause editing. On the next load, when eligible checkpoints are waiting,
-a one-line notice at the top of the Hub (above the Start drop area) tells you — "Unsaved work from an
-earlier session: 3 documents." — with **Restore** and **Dismiss**. Nothing opens over the app, and the
-notice never takes focus. **Restore** opens **Review Recovery Checkpoints**; with exactly one
-checkpoint the notice names it ("…: “Tote bag”, 23 hr ago."), offers **Review…** beside **Restore**
-and **Dismiss**, and **Restore** restores that one
-directly, followed by the usual restore message. **Dismiss** hides the notice for this session and
+a one-line notice at the top of the Hub (above the Start drop area) tells you — "Unsaved work on 3
+documents from an earlier session." — with **Restore** and **Not Now** (×). Nothing opens over the app, and the
+notice never takes focus. **Restore** opens **Review Recovery Copies**; with exactly one
+checkpoint the notice names it ("Unsaved work on “Tote bag” from 23 hr ago."), offers **Review…** beside **Restore**
+and **Not Now**, and **Restore** restores that one
+directly, followed by the usual restore message. **Not Now** hides the notice for this session and
 keeps every checkpoint. If the checkpoint list could not be read, the notice says so and offers
-**Review Checkpoints**, where **Retry Reading** lives. If the editor is on screen when the list is
+**Review…**, where **Retry Reading** lives. If the editor is on screen when the list is
 read, the same line arrives as a notification. Open the review at any time from **File ▸ Review
-Recovery Checkpoints…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
-the Project Hub's **Review Recovery Checkpoints** button, including while another document is open.
+Recovery Copies…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
+the Project Hub's **Review Recovery Copies** button, including while another document is open.
 
 Each row names its saved document state and age. The footer is **Not Now · Delete… · Restore**;
 **Not Now** closes the review like the header ×. The review says that a restore brings back visible
@@ -771,7 +771,7 @@ restore; with none checked it restores all offered checkpoints (**Restore All 3*
 starts with none selected; Select All and Clear Selection help adjust the set when more than one
 checkpoint is offered, and a single checkpoint needs no checking. **Delete…** with none checked
 reviews every offered checkpoint. Deletion starts
-only after **Delete Reviewed Checkpoints**. Closing leaves undecided checkpoints stored; it does
+only after **Delete Reviewed Recovery Copies**. Closing leaves undecided checkpoints stored; it does
 not stop a Restore or confirmed deletion already started.
 
 During restoration, each admitted row shows whether it is waiting, restoring, restored, skipped
@@ -782,7 +782,7 @@ choose Restore again only when you want another attempt. Scalar results stay vis
 close or refresh. A result marked unconfirmed does not establish rollback or unchanged pixels.
 
 A storage read failure is shown as unavailable or unconfirmed recovery information, rather than an
-empty checkpoint list. Use **Retry Reading** after a failure or **Refresh Checkpoints** while idle;
+empty checkpoint list. Use **Retry Reading** after a failure or **Refresh Recovery Copies** while idle;
 either one is the small control beside the checkpoint count above the list.
 During refresh, previous rows remain visible as previous results and cannot be restored or deleted.
 A failed refresh keeps that read-only context available.
@@ -840,7 +840,7 @@ Press **Cmd/Ctrl+K** for the command palette and search for the action rather th
 - `save project` → Save to Projects / Save Project, Save Project File, and Save Project As…
 - `export image` or `export as` → the Export Image dialog
 - `quick export` → Quick Export and Quick Export PNG
-- `recovery` or `autosave` → Review Recovery Checkpoints…
+- `recovery` or `autosave` → Review Recovery Copies…
 - `openraster` or `photoshop` → the Layered Interchange exports
 - `close document` → Close Document
 - `sample` → Try Sample and the three guided tours

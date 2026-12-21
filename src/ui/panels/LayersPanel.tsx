@@ -36,7 +36,6 @@ import {
   ImagePlus,
   Layers,
   Lock,
-  MoreHorizontal,
   MoveVertical,
   Paintbrush,
   Pencil,
@@ -462,7 +461,7 @@ function contextMenuItems(
       action: 'clipping-toggle',
       disabled: !layer.clipToBelow && !canClip,
       disabledReason: !layer.clipToBelow && !canClip ? 'Needs a raster or group below' : undefined,
-      label: layer.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+      label: layer.clipToBelow ? 'Release Clip' : 'Clip to Layer Below',
       shortcut: SHORTCUTS.toggleClippingMask,
     }]),
     { label: '-' },
@@ -949,6 +948,21 @@ function contextMenuItems(
     ...(layer.type === 'group' ? take('group-pass-through', 'group-normal') : []),
   ];
 
+  // The Masks submenu follows the layer's mask state: with no mask only what can start one (plus Paste Mask and
+  // Select and Mask…) is listed, and with a mask the four create items go and the rest sit in five blocks.
+  const maskItems: LayerContextMenuItem[] = layer.hasMask
+    ? (() => {
+        const blocks = [
+          take('mask-toggle', 'mask-link', 'mask-invert'),
+          take('mask-select-replace', 'mask-select-add', 'mask-select-subtract', 'mask-select-intersect'),
+          take('mask-copy', 'mask-paste', 'mask-copy-to'),
+          take('mask-feather', 'mask-density', 'mask-refine', 'mask-alone', 'mask-overlay'),
+          take('mask-apply', 'mask-delete'),
+        ];
+        return blocks.flatMap((block, index) => (index === 0 ? block : [{ label: '-' }, ...block]));
+      })()
+    : take('mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted', 'mask-paste', 'mask-refine');
+
   // A submenu earns its arrow only with two or more children: one child is inlined, so a
   // pixel layer's lone clipping toggle sits in the menu itself, not one hop away.
   const submenu = (label: string, children: LayerContextMenuItem[], keepSingle = false): LayerContextMenuItem[] => (
@@ -959,7 +973,7 @@ function contextMenuItems(
     ...common.slice(0, 5),
     { label: '-' },
     ...common.slice(5),
-    ...submenu('Clipping & Scope', clippingAndScope),
+    ...submenu('Clipping', clippingAndScope),
     { label: '-' },
     ...submenu('Transform', transform),
     ...submenu('Align & Snap', alignAndSnap),
@@ -971,7 +985,7 @@ function contextMenuItems(
     ...submenu('Copy as Code', handoff),
     ...submenu('Groups', groups),
     ...submenu('Labels', takePrefix('label:')),
-    ...submenu('Masks', takePrefix('mask-')),
+    ...submenu('Masks', maskItems),
     // Only pixel and text layers draw styles; the store refuses the rest with a reason.
     ...submenu('Layer Styles', layer.type === 'raster' ? takePrefix('style-') : []),
   ];
@@ -995,7 +1009,7 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
   'flip-layer-horizontal', 'flip-layer-vertical', 'center-text', 'fit-text-canvas', 'fit-text-bounds',
 ]);
 
-const LAYER_TOOLS_LABEL = 'More layer tools';
+const LAYER_TOOLS_LABEL = 'Layer tools';
 
 /** A footer tooltip with its registry shortcut; a refusal reason stays bare. */
 function tooltipWithShortcut(tooltip: string, shortcut: string, available: boolean): string {
@@ -2293,19 +2307,7 @@ export function LayersPanel() {
     </Tooltip>
   );
 
-  const moreButton = (
-    <Dropdown
-      align="end"
-      items={[{ disabled: !document, disabledReason: !document ? layerStackCopyMeta.tooltip : undefined, label: 'Copy Summary', onSelect: copyLayerStackSummary }]}
-      trigger={(
-        <IconButton label="More layer actions" size="sm">
-          <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-        </IconButton>
-      )}
-      triggerTooltip="More layer actions"
-    />
-  );
-  const headerButtons = <>{findButton}{moreButton}</>;
+  const headerButtons = <>{findButton}</>;
 
   // One identity for the panel's life, so a memoised row skips every layer
   // action that does not change its own props (see LayerRow).
@@ -2849,7 +2851,7 @@ export function LayersPanel() {
                   type="button"
                 >
                   <CornerDownRight aria-hidden="true" className="h-3.5 w-3.5" />
-                  {activeLayer?.clipToBelow ? 'Unclip' : 'Clip'}
+                  {activeLayer?.clipToBelow ? 'Release' : 'Clip'}
                 </button>
               </span>
             </Tooltip>
@@ -3009,6 +3011,14 @@ export function LayersPanel() {
                 onClose={maskReuseWorkflow.close} onMakeSelection={maskReuseWorkflow.makeSelection}
                 readDocument={maskReuseWorkflow.readDocument} review={maskReuseWorkflow.presentation.review} />
             ) : null}
+
+            <LayerWorkflowLauncher
+              disabled={!document}
+              icon={Copy}
+              label="Copy Summary"
+              onOpen={copyLayerStackSummary}
+              tooltip={layerStackCopyMeta.tooltip}
+            />
           </div>
         </div>
       </details>
@@ -3431,6 +3441,18 @@ const LayerRow = memo(function LayerRow({
 }: LayerRowProps) {
   const VisibilityIcon = layer.visible ? Eye : EyeOff;
   const lockMeta = layerPanelLockActionMeta(layer);
+  // The row's lock button exists only while the layer is locked, so Unlock removes the focused control. When it held
+  // focus, hand focus to the row's first control so the keyboard stays in the row instead of dropping to the page.
+  const lockFocusRowRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const rowElement = lockFocusRowRef.current;
+    if (layer.locked || !rowElement) return;
+    lockFocusRowRef.current = null;
+    const focused = rowElement.ownerDocument.activeElement;
+    if (rowElement.isConnected && (!focused || focused === rowElement.ownerDocument.body)) {
+      rowElement.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    }
+  }, [layer.locked]);
   const groupHasChildren = (groupChildCount ?? 0) > 0;
   const groupVisuallyExpanded = groupHasChildren && (forceExpanded || !layer.collapsed);
   const FolderIcon = groupVisuallyExpanded ? FolderOpen : Folder;
@@ -3597,7 +3619,7 @@ const LayerRow = memo(function LayerRow({
                   <Tooltip content={'Clipped to ' + (clippingBaseName ?? 'the sibling below')} side="left">
                     <span
                       aria-label={'Clipped to ' + (clippingBaseName ?? 'the sibling below')}
-                      className="grid h-5 w-5 shrink-0 place-items-center text-accent-hover"
+                      className="grid h-5 w-3.5 shrink-0 place-items-center text-accent-hover"
                       role="img"
                     >
                       <CornerDownRight aria-hidden="true" className="h-3.5 w-3.5" />
@@ -3634,7 +3656,7 @@ const LayerRow = memo(function LayerRow({
                     aria-label={layer.name}
                     aria-current={active ? 'true' : undefined}
                     className={clsx(
-                      'focus-ring min-h-5 min-w-0 flex-1 rounded px-1 text-left text-[12px] font-medium leading-5 [@media(pointer:coarse)]:min-h-6 [@media(pointer:coarse)]:leading-6 group-hover:pr-7 group-focus-within:pr-7 [@media(pointer:coarse)]:pr-7',
+                      'focus-ring min-h-5 min-w-0 flex-1 rounded px-1 text-left text-[12px] font-medium leading-5 [@media(pointer:coarse)]:min-h-6 [@media(pointer:coarse)]:leading-6',
                       matchedSearch ? 'text-accent-hover' : 'text-primary',
                     )}
                     onClick={(event) => {
@@ -3672,8 +3694,8 @@ const LayerRow = memo(function LayerRow({
                 <Tooltip content="Rename layer" side="left">
                   <button
                     aria-label={'Rename ' + layer.name}
-                    // The name makes room for the pencil on hover, focus, and touch so it cannot cover a copy suffix.
-                    className="focus-ring absolute right-0 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded bg-hover text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                    // The pencil is drawn over the last 24px of the name with a fade, so the name keeps its full width.
+                    className="focus-ring absolute right-0 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded bg-gradient-to-l from-hover from-60% to-transparent text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
                     onClick={(event) => {
                       event.stopPropagation();
                       handlers.onRenameStart(layer);
@@ -3742,30 +3764,31 @@ const LayerRow = memo(function LayerRow({
           </span>
           <span className="grid place-items-center" role="gridcell">
             {/*
-              The only Lock control used to sit inside the find popover's Layer Tools, which renders 0x0 until the
-              search button opens it. The toggle lives in the lock track instead: always on a locked row, and on
-              an unlocked row only while it is hovered or holds focus, because this `auto` track collapses to
-              nothing when empty and that is the name width LayersPanel.rowWidth.test.ts pins.
+              A row shows a lock only when the layer is locked, so it can be unlocked in place. Locking an unlocked
+              layer is "Lock" in the context menu, and the `auto` track stays empty (zero width) on every other row,
+              which is the name width LayersPanel.rowWidth.test.ts pins.
             */}
-            <Tooltip content={lockMeta.tooltip} side="left">
-              <button
-                aria-label={lockMeta.ariaLabel}
-                aria-pressed={layer.locked}
-                className={clsx(
-                  'focus-ring h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
-                  layer.locked ? 'grid text-muted' : 'hidden text-secondary group-focus-within:grid group-hover:grid',
-                )}
-                data-layer-row-lock="true"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  handlers.onToggleLock(layer, event.currentTarget);
-                }}
-                tabIndex={focusable ? 0 : -1}
-                type="button"
-              >
-                {layer.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
-              </button>
-            </Tooltip>
+            {layer.locked ? (
+              <Tooltip content={lockMeta.tooltip} side="left">
+                <button
+                  aria-label={lockMeta.ariaLabel}
+                  aria-pressed={layer.locked}
+                  className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  data-layer-row-lock="true"
+                  // Only a move to another control forgets the row: a blur fired by Unlock removing the button has no relatedTarget.
+                  onBlur={(event) => { if (event.relatedTarget) lockFocusRowRef.current = null; }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handlers.onToggleLock(layer, event.currentTarget);
+                  }}
+                  onFocus={(event) => { lockFocusRowRef.current = event.currentTarget.closest<HTMLElement>('[data-layer-id]'); }}
+                  tabIndex={focusable ? 0 : -1}
+                  type="button"
+                >
+                  <Lock aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
+            ) : null}
           </span>
         </div>
       </ContextMenu.Trigger>
@@ -3834,7 +3857,7 @@ interface LayerWorkflowLauncherProps {
   disabled: boolean;
   icon: LucideIcon;
   label: string;
-  launcherRef: RefObject<HTMLButtonElement>;
+  launcherRef?: RefObject<HTMLButtonElement>;
   onOpen: () => void;
   tooltip: string;
 }

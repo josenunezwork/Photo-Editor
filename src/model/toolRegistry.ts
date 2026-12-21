@@ -63,7 +63,12 @@ export type ToolFamily =
    * effect brushes, Healing Brush and Liquify. Gradient, Bucket and the plain brushes paint a mask.
    * The canvas cursor and hint name the refusal from this family before the press makes it.
    */
-  | 'layer-pixels-only';
+  | 'layer-pixels-only'
+  /**
+   * The last tool of each Essentials rail group: in a window taller than 760 px the toolbar draws a
+   * hairline after each member, so a tool that moves between groups moves its divider with it.
+   */
+  | 'essentials-group-end';
 
 export type ToolShortcut =
   | {
@@ -116,7 +121,7 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Free transform',
     shortcut: { kind: 'chord', chord: 'Cmd+T' },
     toolbarGroup: 'essentials',
-    families: ['direct-manipulation'],
+    families: ['direct-manipulation', 'essentials-group-end'],
   },
   {
     id: 'marquee',
@@ -154,7 +159,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Crop',
     shortcut: { kind: 'key', key: 'c' },
     toolbarGroup: 'essentials',
-    families: ['direct-manipulation'],
+    families: ['direct-manipulation', 'essentials-group-end'],
   },
   {
     id: 'brush',
@@ -190,7 +195,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Gradient',
     shortcut: { kind: 'key', key: 'g' },
     toolbarGroup: 'essentials',
-    families: ['quick-mask-paused', 'channel-unrestricted'],
+    families: ['quick-mask-paused', 'channel-unrestricted', 'essentials-group-end'],
   },
   {
     id: 'clone',
@@ -286,7 +291,7 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Color picker',
     shortcut: { kind: 'key', key: 'i' },
     toolbarGroup: 'essentials',
-    families: [],
+    families: ['essentials-group-end'],
   },
   {
     id: 'zoom',

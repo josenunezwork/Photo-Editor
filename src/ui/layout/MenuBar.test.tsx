@@ -368,8 +368,11 @@ describe('image clipboard scale commands', () => {
     const user = userEvent.setup();
     render(<MenuBar />);
 
-    await user.click(screen.getByRole('button', { name: 'Copy to Clipboard' }));
-    await user.click(screen.getByRole('button', { name: 'Copy to Clipboard at 75%' }));
+    // File's copy rows are palette-only: Edit ▸ Copy Composite is the same action in the menus.
+    expect(capturedMenu('File').some((item) => item.label.startsWith('Copy to Clipboard'))).toBe(false);
+    const paletteRun = (id: string) => act(() => { void registeredCommands.current.find((command) => command.id === id)?.run(); });
+    paletteRun('editor.file.copy-to-clipboard');
+    paletteRun('editor.file.copy-to-clipboard-at-75-percent');
     await user.click(screen.getByRole('button', { name: 'Copy Composite at 50%' }));
     await user.click(screen.getByRole('button', { name: 'Cut Pixels' }));
     await user.click(screen.getByRole('button', { name: 'Cut Pixels at 25%' }));
@@ -406,12 +409,18 @@ describe('history commands', () => {
       for (const match of [
         (item: TestDropdownItem) => item.commandId === 'editor.edit.undo',
         (item: TestDropdownItem) => item.commandId === 'editor.edit.redo',
-        (item: TestDropdownItem) => item.label === 'Step Backward',
-        (item: TestDropdownItem) => item.label === 'Step Forward',
       ]) {
         const row = findRow(edit, match);
         expect(row?.onSelect).toBeTypeOf('function');
         act(() => { row?.onSelect?.(); });
+      }
+      // The two Step rows left the menu for the palette, same handlers, same command ids.
+      expect(findRow(edit, (item) => item.label === 'Step Backward')).toBeUndefined();
+      expect(findRow(edit, (item) => item.label === 'Step Forward')).toBeUndefined();
+      for (const id of ['editor.edit.step-backward', 'editor.edit.step-forward']) {
+        const command = registeredCommands.current.find((entry) => entry.id === id);
+        expect(command, id).toBeDefined();
+        act(() => { void command?.run(); });
       }
 
       expect(undo.mock.calls).toEqual([['press'], ['press']]);
@@ -677,7 +686,7 @@ describe('File on the Project Hub', () => {
       const file = capturedMenu('File');
       expect(file.map(item => item.label)).toEqual([
         'New Project…', 'Import Folder…', '-',
-        'New…', 'Open…', 'Open Recent…', 'Review Recovery Checkpoints…', 'Open Folder in Tabs…',
+        'New…', 'Open…', 'Open Recent…', 'Review Recovery Copies…', 'Open Folder in Tabs…',
         'Prepare Image Sizes…', 'Make Marketplace-Ready Images…',
       ]);
       file[0]!.onSelect!();
@@ -1656,12 +1665,10 @@ describe('menu information architecture', () => {
 
     // Free Transform and Preferences… used to sit 26 rows further down.
     expect(edit.map(menuRowShape).map(historyLabel)).toEqual([
-      'Command Palette…',
+      'Search Commands…',
       '-',
       'Undo',
       'Redo',
-      'Step Backward',
-      'Step Forward',
       'Clear History',
       '-',
       'Cut Pixels',
@@ -1816,7 +1823,7 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
   it.each([
     ['editor.view.toggle-rulers', 'Rulers', 'showRulers', 'Hide Rulers', 'Show Rulers'],
     ['editor.view.toggle-snap-to-guides', 'Snap to Guides', 'snapToGuides', 'Disable Snap to Guides', 'Enable Snap to Guides'],
-    ['editor.view.toggle-panels', 'Panels', 'showPanels', 'Hide Panels', 'Show Panels'],
+    ['editor.view.toggle-panels', 'All Panels', 'showPanels', 'Hide Panels', 'Show Panels'],
     ['editor.view.toggle-performance-hud', 'Performance HUD', 'showPerfHud', 'Hide Performance HUD', 'Show Performance HUD'],
   ] as const)('%s reads "%s" with a check, and the palette keeps the action title', (id, label, key, onTitle, offTitle) => {
     for (const on of [true, false]) {
@@ -2398,7 +2405,7 @@ describe('menu clicks populate recent commands', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Denoise…' }));
     fireEvent.click(screen.getByRole('button', { name: 'Local Contrast…' }));
     fireEvent.click(screen.getByRole('button', { name: /^Select Object…/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Command Palette…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search Commands…' }));
 
     expect(loadRecentCommands()).toEqual([
       'editor.select.sam2',
@@ -2441,12 +2448,12 @@ describe('File and View task regrouping', () => {
     };
 
     const fileSections = splitSections(capturedMenu('File'));
-    expect(fileSections).toHaveLength(5);
+    expect(fileSections).toHaveLength(4);
     expect(fileSections[0]).toEqual([
       'New…',
       'Open…',
       'Open Recent…',
-      'Review Recovery Checkpoints…',
+      'Review Recovery Copies…',
       'Open Folder in Tabs…',
       'Place as Layer…',
       'Replace Contents…',
@@ -2462,15 +2469,18 @@ describe('File and View task regrouping', () => {
     expect(fileSections[3]?.slice(0, 3)).toEqual([
       'Prepare Image Sizes…',
       'Make Marketplace-Ready Images…',
-      'Try Sample',
+      'Samples',
     ]);
-    expect(fileSections[4]).toEqual([
-      'Copy to Clipboard',
-      'Copy to Clipboard at Scale',
+    const samples = capturedMenu('File').find((item) => item.label === 'Samples');
+    expect(samples?.children?.map((item) => item.label)).toEqual([
+      'Try Sample',
+      'Try Sample: Editable Type',
+      'Try Sample: Live Stack',
+      'Try Sample: Text as Code',
     ]);
 
     const viewSections = splitSections(capturedMenu('View'));
-    expect(viewSections).toHaveLength(4);
+    expect(viewSections).toHaveLength(3);
     expect(viewSections[0]).toEqual([
       'Zoom In',
       'Zoom Out',
@@ -2488,21 +2498,22 @@ describe('File and View task regrouping', () => {
       'Before and After',
     ]);
     expect(viewSections[2]).toEqual([
-      'Panels',
+      'All Panels',
       'Zen Mode',
       'Performance HUD',
       'Inspect Pixel Provenance',
       'Copy Navigator View Summary',
-    ]);
-    expect(viewSections[3]).toEqual([
-      'Use Essentials Workspace',
-      'Use Pro Workspace',
       'Appearance',
     ]);
+    // The bar toggle and Preferences switch workspaces; the commands stay registered for the palette and recipes.
+    expect(capturedMenu('View').some((item) => item.label.startsWith('Use '))).toBe(false);
+    for (const id of ['editor.view.use-essentials-workspace', 'editor.view.use-pro-workspace']) {
+      expect(registeredCommands.current.some((command) => command.id === id), id).toBe(true);
+    }
   });
 });
 
-describe('Review Recovery Checkpoints in File menu and Command Search', () => {
+describe('Review Recovery Copies in File menu and Command Search', () => {
   afterEach(() => { recoveryInventory.read.mockImplementation(async () => ({ status: 'read', sessions: [] })); });
 
   function reviewEntry(): PaletteCommand | undefined {
@@ -2512,7 +2523,7 @@ describe('Review Recovery Checkpoints in File menu and Command Search', () => {
   it.each([
     ['editor', false],
     ['Project Hub', true],
-  ] as const)('exposes File → Review Recovery Checkpoints… and finds it via "recovery" on the %s when a copy waits', async (_surface, hubOpen) => {
+  ] as const)('exposes File → Review Recovery Copies… and finds it via "recovery" on the %s when a copy waits', async (_surface, hubOpen) => {
     recoveryInventory.read.mockImplementation(async () => ({ status: 'read', sessions: [{ tabId: 'closed-tab' }] }));
     const reviewRecoveryCheckpoints = vi.fn();
     canvasActionsMock.current = { reviewRecoveryCheckpoints };
@@ -2531,7 +2542,7 @@ describe('Review Recovery Checkpoints in File menu and Command Search', () => {
     expect(recentIndex).toBeGreaterThanOrEqual(0);
     expect(fileItems[recentIndex + 1]).toMatchObject({
       commandId: 'editor.file.review-recovery-checkpoints',
-      label: 'Review Recovery Checkpoints…',
+      label: 'Review Recovery Copies…',
       sideEffect: 'view',
     });
 
@@ -2547,7 +2558,7 @@ describe('Review Recovery Checkpoints in File menu and Command Search', () => {
         (entry) => entry.command.id === 'editor.file.review-recovery-checkpoints',
       )?.command;
       expect(match, query).toMatchObject({
-        title: 'Review Recovery Checkpoints',
+        title: 'Review Recovery Copies',
         group: 'File',
         humanOnly: true,
         enabled: true,
@@ -2557,7 +2568,7 @@ describe('Review Recovery Checkpoints in File menu and Command Search', () => {
     act(() => { reviewEntry()!.run(); });
     expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(1);
     expect(capturedMenu('File')[recentIndex + 1]!.disabled).toBe(false);
-    await user.click(screen.getByRole('button', { name: /^Review Recovery Checkpoints…/ }));
+    await user.click(screen.getByRole('button', { name: /^Review Recovery Copies…/ }));
     expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(2);
   });
 

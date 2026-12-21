@@ -143,7 +143,7 @@ export function statusBarLayerMeta(layer: Layer | null, groupChildCount?: number
   // `omitDefaults` for rounds; this was the one place the tokens were
   // unconditional. `rowMeta` above stays whole for what is SPOKEN and what the
   // tooltip shows, which are never truncated.
-  const visibleMeta = layerRowMetaText(layer, groupChildCount, { omitDefaults: true });
+  const visibleMeta = layerRowMetaText(layer, groupChildCount, { omitDefaults: true, omitIconWords: false });
   const groupDetail = layer.type === 'group' ? layerRowMetaTooltip(layer, groupChildCount) : null;
   const visibility = layer.visible ? 'visible' : 'hidden';
   const lockState = layer.locked ? 'locked' : 'unlocked';

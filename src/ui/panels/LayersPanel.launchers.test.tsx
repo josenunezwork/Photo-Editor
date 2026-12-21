@@ -76,7 +76,7 @@ function renderLayersPanel(options: { withDocument?: boolean; masked?: boolean; 
 
 function openLayerTools() {
   fireEvent.click(screen.getByRole('button', { name: 'Find' }));
-  fireEvent.click(screen.getByText('More layer tools', { selector: 'summary' }));
+  fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
 }
 
 function classTokens(element: Element): string[] {

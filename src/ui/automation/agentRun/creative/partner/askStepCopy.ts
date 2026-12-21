@@ -15,7 +15,7 @@ export const ASK_STEP_COPY = {
   state: {
     kept: 'Kept',
     draft: 'Draft',
-    'not-kept': 'Not kept',
+    'not-kept': 'Discarded',
     replaced: 'Replaced',
     undone: 'Undone',
     'no-change': 'No change',
@@ -23,7 +23,7 @@ export const ASK_STEP_COPY = {
     note: '',
   },
   /** Neighbouring tries that left nothing on the photo, as one line. */
-  foldNotKept: (count: number): string => `${countNoun(count, 'try', 'tries')} not kept`,
+  foldNotKept: (count: number): string => `${countNoun(count, 'draft')} discarded`,
   foldReplaced: (count: number): string => `${countNoun(count, 'draft')} replaced`,
   foldNoChange: (count: number): string => `${countNoun(count, 'request')}, no change`,
   foldMixed: (count: number): string => `${countNoun(count, 'try', 'tries')}, none kept`,

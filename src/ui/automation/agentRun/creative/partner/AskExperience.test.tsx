@@ -252,9 +252,9 @@ describe('Ask controlled continuity and admission', () => {
     mounted.rerender(<AskExperience {...props({ view: { ...base, publication: 'committed' }, messages, onInput, onDraftChange })} />);
     expect(screen.getByText(ASK_COPY.keptReceipt)).toBeTruthy();
     expect(document.querySelectorAll('[data-ask-next-words]')).toHaveLength(1);
-    expect(document.querySelector('[data-ask-next-words="kept"]')?.textContent).toContain('More Vibrant');
-    fireEvent.click(screen.getByRole('button', { name: 'More Vibrant' }));
-    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Make it more vibrant', context: base.inputContext }));
+    expect(document.querySelector('[data-ask-next-words="kept"]')?.textContent).toContain('More Contrast');
+    fireEvent.click(screen.getByRole('button', { name: 'More Contrast' }));
+    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Increase contrast', context: base.inputContext }));
     const discarded = { ...base, currentDraft: null, presentation: 'live-document' as const };
     mounted.rerender(<AskExperience {...props({ view: discarded, messages: [{ ...messages[0], discarded: true }], onInput, onDraftChange })} />);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.tryAgain }));

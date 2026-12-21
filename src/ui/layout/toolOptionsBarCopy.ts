@@ -42,6 +42,15 @@ export const toolOptionsBarCopy = {
     { value: 'flow', label: 'Flow only' },
     { value: 'off', label: 'Off' },
   ],
+  /**
+   * More rows whose control prints its own name (a SliderField, a CompactNumber, or the Reverse and Dither
+   * buttons): the left caption stays as an empty column so the controls stay aligned (the row keeps its aria-label).
+   */
+  moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
+    'paint-smoothing', 'paint-spacing', 'paint-flow', 'paint-opacity', 'paint-hardness',
+    'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
+    'gradient-reverse', 'gradient-dither',
+  ]),
   /** The caption and group name each movable group carries inside More. */
   moreGroupLabels: {
     'paint-guide': 'Summary',
@@ -50,7 +59,7 @@ export const toolOptionsBarCopy = {
     'paint-smoothing': 'Smoothing',
     'paint-spacing': 'Spacing',
     'paint-symmetry': 'Symmetry',
-    'paint-blend-mode': 'Blend mode',
+    'paint-blend-mode': 'Mode',
     'paint-flow': 'Flow',
     'paint-opacity': 'Opacity',
     'paint-hardness': 'Hardness',
@@ -91,10 +100,18 @@ export const toolOptionsBarCopy = {
   quickMaskPaintState: 'Quick Mask · Selection mask',
   quickMaskPausedState: 'Quick Mask · Paused · ' + SHORTCUTS.quickMask,
   exitQuickMask: 'Exit Quick Mask',
+  gradientReverseLabel: 'Reverse',
+  gradientReverseAria: 'Reverse gradient',
+  gradientReverseTooltip: 'Swap the gradient start and end colors for the next drag',
+  gradientDitherLabel: 'Dither',
+  gradientDitherTooltip: 'Add subtle noise to reduce visible banding in smooth gradients',
   cropAspectRatio: 'Crop aspect ratio',
-  cropStartCanvas: 'Start from Canvas',
-  cropStartSelection: 'Start from Selection',
-  cropStartCanvasHint: 'Start a crop preview from the full canvas, or return to the existing preview',
+  cropStartCaption: 'Start from',
+  cropStartCanvas: 'Whole photo',
+  cropStartCanvasAria: 'Start from whole photo',
+  cropStartSelection: 'Selection',
+  cropStartSelectionAria: 'Start from selection',
+  cropStartCanvasHint: 'Start a crop preview from the whole photo, or return to the existing preview',
   cropStartSelectionHint: 'Start a crop preview from the current selection’s rectangular bounds; selection stays unchanged until Apply',
   cropSelectionUnavailableHint: 'Make a selection to start from its rectangular bounds',
   cropEntryUnavailableHint: 'Return to an available canvas to start a crop preview',
@@ -115,8 +132,8 @@ export const toolOptionsBarCopy = {
   cloneSourceArm: 'Set source',
   cloneSourceArmTooltip: 'Set the clone source with the next canvas press',
   healSourceArmTooltip: 'Set the healing source with the next canvas press',
-  cloneSourceNeeded: 'Set a source first',
-  healSourceNeeded: 'Set a source first',
+  cloneSourceNeeded: 'No source yet',
+  healSourceNeeded: 'No source yet',
   /** The Healing hint that used to be the status line; it names the platform's own key. */
   healSourceHint: (platform?: string) => `${altModifierWord(platform)}+click to set source`,
   cloneSourcePicking: 'Click the photo to sample',
@@ -183,7 +200,7 @@ export const toolOptionsBarCopy = {
 
   healModeLabel: 'Healing mode',
   healAutomaticLabel: 'Spot Healing',
-  healSampledLabel: 'Healing Brush',
+  healSampledLabel: 'Sampled',
   healSourceRequired: `Choose a source — ${CLONE_SOURCE_ROUTES}.`,
   healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
 
@@ -200,6 +217,8 @@ export const toolOptionsBarCopy = {
   brushTipsHeading: 'Brush tips',
   noDocumentRegion: 'Tool options unavailable without a document',
   ready: 'Ready',
+  /** Caption before the bare width × height figure Move and Free Transform show after their position fields. */
+  geometrySizeCaption: 'Size',
   altModifier: altModifierWord,
   directSelectGuide: (platform?: string) =>
     `Drag an anchor or its handles on the active shape or path layer. ${altModifierWord(platform)}-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin.`,

@@ -334,10 +334,10 @@ Six built-in styles ship with the app:
 - **To the selected text layer**: open **Type styles** in the Adjust panel and click the style.
   This is one History step labelled `Apply <style> text style`.
 - **To the next layer you create**: use the **Type style preset** dropdown at the left of the
-  Text tool options bar. It groups **Current** (`Type style`, meaning "manual"), **Built-in**,
+  Text tool options bar. It groups **Current** (`No preset`, meaning "manual"), **Built-in**,
   and **Custom**. Choosing a style rewrites the tool options; the dropdown shows the matching
   style's name whenever the current tool options and foreground color match it exactly, and
-  falls back to `Type style` otherwise.
+  falls back to `No preset` otherwise.
 - **From the command palette** (Cmd+K / Ctrl+K): the **Type Style Presets** group holds
   *Apply Hero Type Style*, *Apply Poster Type Style*, *Apply Editorial Type Style*,
   *Apply Caption Type Style*, *Apply Annotation Type Style*, and *Apply Mono Label Type
@@ -452,7 +452,7 @@ in the Layers panel. Success toasts read
 `Copied text content`, `Copied text CSS`, `Copied text HTML`, `Copied text HTML and CSS`,
 `Copied text SVG`; failures read `Could not copy text …`.
 
-The **File ▸ Try Sample: Text as Code** menu item (Command Palette: **Try Sample: Handoff**) opens the layered sample with the Adjust panel focused on
+The **Try Sample: Text as Code** row (Pro File menu; Essentials: **Search Commands (Cmd+K) → Try Sample: Text as Code**; registered as **Try Sample: Handoff**) opens the layered sample with the Adjust panel focused on
 exactly this workflow.
 
 ---

@@ -70,13 +70,13 @@ export async function estimateBrowserStorage(): Promise<BrowserStorageEstimate |
 export const LIBRARY_STORAGE_COPY = Object.freeze({
   get bestEffort(): string {
     return storesProjectsInDesktopApp()
-      ? 'Projects are named collections of your documents, stored on this Mac.'
-      : 'Projects are named collections of your documents, saved in this browser on this device. Your browser can clear that storage if space runs low, so keep a file copy of anything you cannot lose.';
+      ? 'Projects are stored on this Mac.'
+      : 'Projects are saved in this browser, and the browser can clear them when space runs low. Keep a file copy of anything you cannot lose.';
   },
   get persisted(): string {
     return storesProjectsInDesktopApp()
-      ? 'Projects are named collections of your documents, stored on this Mac.'
-      : 'Projects are named collections of your documents, saved in this browser on this device. This browser has agreed to keep that storage, so it will not be cleared to make space.';
+      ? 'Projects are stored on this Mac.'
+      : 'Projects are saved in this browser, which has agreed not to clear them to make space.';
   },
   /** Dock-tooltip fragment: appended after "N saved projects". No terminal period. */
   get dockFragment(): string {

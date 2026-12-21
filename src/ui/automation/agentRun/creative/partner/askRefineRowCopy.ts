@@ -18,10 +18,10 @@ export const ASK_REFINE_ROW_COPY = Object.freeze({
   lessText: ASK_REFINE_TURN_WORDS.less,
   more: 'More',
   moreText: ASK_REFINE_TURN_WORDS.more,
-  onlyHere: 'Only here',
+  onlyHere: 'Only Here',
   onlyHereHint: 'Click what should change',
-  tryAgain: 'Try again',
-  moreMenu: 'More…',
+  tryAgain: 'Try Again',
+  moreMenu: 'Refine…',
   moreMenuName: 'More ways to refine this draft',
   wrongSubject: 'Wrong subject? Click it',
   fixOne: (note: string): string => {

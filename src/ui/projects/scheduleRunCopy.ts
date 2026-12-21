@@ -8,8 +8,9 @@ export const SCHEDULE_RUN_COPY = {
   title: 'Schedule a run',
   subtitle: (projectName: string, photoCount: number): string =>
     photoCount > 0
-      ? `${projectName} · ${countNoun(photoCount, 'photo')} · runs locally`
+      ? `${projectName} · ${countNoun(photoCount, 'photo')}`
       : 'Runs a saved Look locally while the app is open',
+  onDevice: 'Photos stay on this device. Nothing is uploaded.',
   close: 'Close schedule dialog',
   cancel: 'Close',
   done: 'Done',
@@ -38,7 +39,6 @@ export const SCHEDULE_RUN_COPY = {
   cancelRun: 'Cancel Run',
   cancelRunLabel: (look: string, when: string) => `Cancel the ${look} run at ${when}`,
   scheduledHeading: 'Scheduled',
-  none: 'Nothing is scheduled.',
   savedLookFallback: 'Saved Look',
   detailsSummary: 'How scheduled runs work',
   detailLocalLabel: 'Photos stay on this device',

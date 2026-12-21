@@ -1,5 +1,5 @@
 export const BLEND_IF_REVIEW_COPY = {
-  launch: 'Edit Ranges…',
+  launch: 'Edit ranges…',
   loading: 'Opening Blend If ranges…',
   closeLoading: 'Close Range Review',
   loadFailed: 'Could not open. The quick controls still work.',

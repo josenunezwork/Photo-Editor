@@ -361,7 +361,7 @@ describe('MenuBar command count, focus return, and menu state on Hub transition'
 
       // 1. Open Edit menu and choose Command Palette…
       await user.click(editTrigger);
-      const commandPaletteMenuItem = await screen.findByRole('menuitem', { name: /Command Palette/ });
+      const commandPaletteMenuItem = await screen.findByRole('menuitem', { name: /Search Commands/ });
       await user.click(commandPaletteMenuItem);
 
       // Wait for lazy CommandPalette to open, then close it with Escape.
@@ -475,7 +475,7 @@ describe('MenuBar command count, focus return, and menu state on Hub transition'
     const user = userEvent.setup();
     const editTrigger = screen.getByRole('menuitem', { name: 'Edit' });
     await user.click(editTrigger);
-    const paletteItem = await screen.findByRole('menuitem', { name: /Command Palette/ });
+    const paletteItem = await screen.findByRole('menuitem', { name: /Search Commands/ });
     await user.click(paletteItem);
     expect(loadRecentCommands()).not.toContain('editor.edit.command-palette');
     expect(localStorage.getItem(RECENT_COMMANDS_STORAGE_KEY)).toBeNull();

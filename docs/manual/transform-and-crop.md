@@ -300,9 +300,9 @@ strong verticals on this device, **Draw horizon** lets you draw along one, and *
 keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
 shows, even after you moved it, so Straighten works with masked looks and groups too.
 
-For precise entry without drawing first, choose **Start from Canvas** or **Start from Selection**.
+For precise entry without drawing first, choose **Start from → Whole photo** or **Start from → Selection**.
 The existing crop fields open with those exact bounds; the aspect preset does not refit the initial
-box. Starting from Canvas again focuses the existing fields and preserves unfinished text. Starting
+box. Starting from the whole photo again focuses the existing fields and preserves unfinished text. Starting
 from Selection requires an active selection and does not replace an existing preview. Starting a
 preview changes no document pixels or History; **Apply crop** remains the committing action.
 
@@ -313,7 +313,7 @@ the offered crop command. The available commands are **Crop: Square (1:1)**, **C
 **Crop: 4:5**, **Crop: 3:2**, **Crop: 16:9**, **Crop: 9:16** and **Crop: Original Ratio**.
 They select Crop and start a centred frame fitted inside the current canvas. Adjust the frame
 before choosing **Apply crop**; starting a preset changes no document pixels or History.
-**Cancel crop** leaves the document as it was. This differs from **Start from Canvas**, which
+**Cancel crop** leaves the document as it was. This differs from **Start from → Whole photo**, which
 uses the exact canvas bounds instead of fitting them to the chosen ratio.
 
 **Modifiers and keys:**

@@ -155,8 +155,8 @@ describe('MenuBar checkable item semantics', () => {
     expect(rows.filter((row) => row.standaloneToggle).length).toBeGreaterThan(0);
   });
 
-  it('declares Toggle Quick Mask as a standalone toggle', () => {
-    const quickMask = captureRows().filter((row) => row.path.endsWith('▸ Toggle Quick Mask'));
+  it('declares Quick Mask as a standalone toggle', () => {
+    const quickMask = captureRows().filter((row) => row.path.endsWith('▸ Quick Mask'));
 
     expect(quickMask.length).toBeGreaterThan(0);
     expect(quickMask.every((row) => row.standaloneToggle)).toBe(true);

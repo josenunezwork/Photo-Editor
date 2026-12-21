@@ -196,10 +196,10 @@ const branchExpectations = {
   },
   magneticLasso: {
     present: () => screen.getByLabelText('Magnetic lasso edge source'),
-    absent: () => screen.queryByLabelText('Magic wand tolerance preview'),
+    absent: () => screen.queryByLabelText('Magic wand threshold preview'),
   },
   wand: {
-    present: () => screen.getByLabelText('Magic wand tolerance preview'),
+    present: () => screen.getByLabelText('Magic wand threshold preview'),
     absent: () => screen.queryByLabelText('Magnetic lasso edge source'),
   },
   crop: {
@@ -278,11 +278,11 @@ const branchExpectations = {
     absent: () => screen.queryByRole('combobox', { name: 'Crop aspect ratio' }),
   },
   zoom: {
-    present: () => screen.getByText('Ready'),
+    present: () => screen.getByText(/^Click to zoom in, .*-click to zoom out, drag to frame an area; Esc cancels\.$/u),
     absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
   },
   hand: {
-    present: () => screen.getByText('Ready'),
+    present: () => screen.getByText('Drag to pan the canvas; Space temporarily pans from most tools.'),
     absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
   },
 } satisfies Record<ToolId, BranchExpectation>;
@@ -456,7 +456,19 @@ describe('ToolOptionsBar overflow into More', () => {
         'paint-spacing',
         'paint-smoothing',
       ]);
-      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Blend mode', 'Symmetry', 'Flow', toolOptionsBarCopy.brushPressure, 'Spacing', 'Smoothing']);
+      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Mode', 'Symmetry', 'Flow', toolOptionsBarCopy.brushPressure, 'Spacing', 'Smoothing']);
+      // Each More row names itself once: slider rows leave the left caption empty (the slider prints its own
+      // label) and select rows hide their inline caption inside More.
+      const captionOf = (id: string) => popover.querySelector(`[data-options-group="${id}"] > span`)?.textContent;
+      expect(captionOf('paint-flow')).toBe('');
+      expect(captionOf('paint-spacing')).toBe('');
+      expect(captionOf('paint-smoothing')).toBe('');
+      expect(captionOf('paint-symmetry')).toBe('Symmetry');
+      expect(captionOf('paint-blend-mode')).toBe('Mode');
+      for (const id of ['paint-blend-mode', 'paint-symmetry']) {
+        const inline = popover.querySelector(`[data-options-group="${id}"] > :not(span)`)?.querySelector('span');
+        expect(inline?.className, id).toContain('[[data-options-more-content]_&]:hidden');
+      }
       const flow = within(popover).getByRole('slider', { name: 'Brush flow' });
       expect(within(popover).getByRole('combobox', { name: 'Symmetry painting mode' })).not.toBeNull();
       expect(within(popover).getByRole('spinbutton', { name: 'Brush spacing' })).not.toBeNull();
@@ -514,9 +526,29 @@ describe('ToolOptionsBar overflow into More', () => {
       expect(barGroups()).toEqual(['text-color']);
       width = 1000;
       act(() => ResizeObserverMock.notify());
-      expect(barGroups()).toEqual(['text-style-preset', 'text-font', 'text-color', 'text-line-height', 'text-emphasis', 'text-alignment']);
+      expect(barGroups()).toEqual(['text-style-preset', 'text-font', 'text-color', 'text-emphasis', 'text-alignment', 'text-line-height']);
       expect(screen.getByRole('textbox')).not.toBeNull();
       expect(screen.getByRole('spinbutton', { name: 'Text font size' })).not.toBeNull();
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('names the Gradient Reverse and Dither rows once inside More: the button carries the word', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('gradient');
+    const rect = layOutRow(() => 0);
+
+    try {
+      act(() => ResizeObserverMock.notify());
+      await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.more }));
+      const popover = screen.getByRole('dialog', { name: toolOptionsBarCopy.moreLabel('Gradient') });
+      for (const [id, word] of [['gradient-reverse', 'Reverse'], ['gradient-dither', 'Dither']] as const) {
+        const row = popover.querySelector(`[data-options-group="${id}"]`);
+        expect(row?.getAttribute('aria-label')).toBe(word);
+        expect(row?.querySelector(':scope > span')?.textContent, id).toBe('');
+        expect(row?.querySelector('button')?.textContent).toBe(word);
+      }
     } finally {
       rect.mockRestore();
     }
@@ -680,20 +712,16 @@ describe('ToolOptionsBar tool-switch announcement', () => {
     expect(announced(switched)).not.toBe(before);
   });
 
-  it('announces a tool switch with no document open, beside the explanation that never changes', () => {
+  it('announces a tool switch with no document open from the one identity region', () => {
     useEditorStore.getState().setActiveTool('brush');
     renderBar();
 
     const bar = screen.getByRole('region', { name: 'Tool options unavailable without a document' });
     const identity = screen.getByLabelText(`${TOOL_LABELS.brush} tool, shortcut ${TOOL_SHORTCUTS.brush}`);
-    const explanation = screen
-      .getAllByRole('status')
-      .find((node) => node.textContent?.includes('Open, paste, or create a document to use tool options.'));
 
-    // Two regions, two jobs: the explanation is static and so never speaks
-    // after mount; the identity is the one that changes on a tool switch.
-    expect(explanation).toBeDefined();
-    expect(liveRegions(bar)).toEqual([identity, explanation]);
+    // The status bar already says how to start; this bar keeps only the dimmed tool identity.
+    expect(liveRegions(bar)).toEqual([identity]);
+    expect(bar.textContent).not.toContain('Open, paste, or create a document');
 
     setTool('eraser');
     expect(
@@ -710,10 +738,8 @@ describe('ToolOptionsBar branch routing', () => {
     const region = screen.getByRole('region', { name: 'Tool options unavailable without a document' });
     expect(region.getAttribute('aria-disabled')).toBe('true');
     expect(region.getAttribute('data-document-state')).toBe('empty');
-    // Two status regions now share this bar, so name the one under test by its
-    // content: `status` takes its name from the author, never from content.
-    expect(screen.getAllByRole('status').map((node) => node.textContent).join(' '))
-      .toContain('Open, paste, or create a document to use tool options.');
+    // The instruction lives once, in the status bar; the options bar says it no second time.
+    expect(region.textContent).not.toContain('to use tool options');
     expect(screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`)).not.toBeNull();
     expect(screen.queryByRole('button', { name: brushTipTriggerName() })).toBeNull();
     expect(screen.queryByRole('slider', { name: 'Brush size' })).toBeNull();
@@ -756,17 +782,17 @@ describe('ToolOptionsBar branch routing', () => {
   // tools that have no branch of their own, which `expectedBranchFamily` already declares as
   // `null`. A tool added tomorrow with controls but no exclusion fails here, which is the drift
   // that actually happens.
-  it('shows the Ready fallback for exactly the tools that have no controls of their own', () => {
+  it('shows the tool hint fallback for exactly the tools that have no controls of their own', () => {
     renderReadyBar('move');
 
     for (const tool of TOOL_IDS) {
       setTool(tool);
-      const fallback = screen.queryByText('Ready');
+      const fallback = screen.getByRole('region', { name: /^.+ options$/u }).querySelector('div.min-w-0.truncate.text-secondary');
 
       if (expectedBranchFamily[tool] === null) {
-        expect(fallback, `${tool} has no controls, so it should show the Ready fallback`).not.toBeNull();
+        expect(fallback, `${tool} has no controls, so it should show the hint fallback`).not.toBeNull();
       } else {
-        expect(fallback, `${tool} renders its own ${expectedBranchFamily[tool]} controls and must not also show Ready`).toBeNull();
+        expect(fallback, `${tool} renders its own ${expectedBranchFamily[tool]} controls and must not also show the hint fallback`).toBeNull();
       }
     }
   });
@@ -884,6 +910,12 @@ describe('Direct Selection guide pill', () => {
     expect(screen.queryByText('Ready')).toBeNull();
   });
 
+  it('never prints the bare word Ready for Zoom or Hand: the tool hint fills the bar', () => {
+    renderReadyBar('zoom');
+    expect(screen.queryByText('Ready')).toBeNull();
+    expect(screen.getByText(/^Click to zoom in, /u).className).toContain('truncate');
+  });
+
   it('names the vector layer it is acting on and the live anchor selection', () => {
     renderDirectSelect(SQUARE);
 
@@ -999,7 +1031,7 @@ describe('selection and fill controls', () => {
 
     await clickEnabled(user, 'Select only contiguous matching pixels');
     await clickEnabled(user, 'Use 8-way diagonal connectivity');
-    await clickEnabled(user, 'Hide magic wand tolerance preview');
+    await clickEnabled(user, 'Hide magic wand threshold preview');
     expect(useEditorStore.getState().toolOptions).toMatchObject({
       wandContiguous: true,
       wandDiagonal: true,
@@ -1014,7 +1046,7 @@ describe('selection and fill controls', () => {
 
     setOptions({ wandThreshold: 42, wandPreview: true });
     expect(threshold.value).toBe('42');
-    expect(screen.getByRole('radio', { name: 'Show magic wand tolerance preview' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Show magic wand threshold preview' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('keeps bucket and gradient opacity shared while routing their branch-specific toggles independently', async () => {
@@ -1036,8 +1068,12 @@ describe('selection and fill controls', () => {
 
     setTool('gradient');
     expect(screen.getByRole('slider', { name: 'Fill opacity' }).getAttribute('aria-valuenow')).toBe('0');
-    await clickEnabled(user, 'Reverse gradient direction');
-    await clickEnabled(user, 'Use clean gradient ramp');
+    expect(screen.getByRole('button', { name: 'Reverse gradient' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Dither' }).getAttribute('aria-pressed')).toBe('true');
+    await clickEnabled(user, 'Reverse gradient');
+    await clickEnabled(user, 'Dither');
+    expect(screen.getByRole('button', { name: 'Reverse gradient' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Dither' }).getAttribute('aria-pressed')).toBe('false');
     expect(useEditorStore.getState().toolOptions).toMatchObject({
       bucketContiguous: false,
       gradientDither: false,
@@ -1244,17 +1280,93 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
   });
 
-  // The pill printed the stored enum while the ToggleGroup two controls to its
-  // left rendered the product word for the same value.
-  it('reads the Liquify pill in the words its own mode toggle renders', () => {
+  // Text bar: Style, Font, Size, Color, Bold/Italic, Alignment, Line height, Tracking, then the placeholder field.
+  it('orders the Text bar with the placeholder field last and names the unmatched preset "No preset"', () => {
+    renderReadyBar('text');
+    const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Text') });
+    const all = Array.from(region.querySelectorAll('*'));
+    const order = [
+      screen.getByRole('combobox', { name: 'Type style preset' }),
+      screen.getByRole('button', { name: 'Text color' }),
+      screen.getByRole('spinbutton', { name: compactToolNumberMeta('text-line-height').ariaLabel }),
+      screen.getByRole('spinbutton', { name: compactToolNumberMeta('text-letter-spacing').ariaLabel }),
+      screen.getByRole('textbox', { name: textPlacementCopy.newTextDefaults }),
+    ].map((element) => all.indexOf(element));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('No preset');
+  });
+
+  // Crop's five equal-weight text controls: Ratio, Custom, Flip, then one "Start from" pair in photo words.
+  it('puts the crop start buttons behind a Start from caption in photo words, keeping full accessible names', () => {
+    renderReadyBar('crop');
+    const whole = screen.getByRole('button', { name: 'Start from whole photo' });
+    const selection = screen.getByRole('button', { name: 'Start from selection' });
+    expect(whole.textContent).toBe('Whole photo');
+    expect(selection.textContent).toBe('Selection');
+    expect(whole.parentElement?.textContent).toBe('Start fromWhole photoSelection');
+    expect(screen.getByRole('button', { name: 'Flip' }).textContent).toBe('Flip');
+    expect(toolOptionsBarCopy.cropStartCanvasHint).toContain('the whole photo');
+    expect(toolOptionsBarCopy.cropStartCanvasHint).not.toMatch(/canvas/iu);
+    const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Crop') });
+    const all = Array.from(region.querySelectorAll('*'));
+    expect(all.indexOf(screen.getByRole('button', { name: 'Flip' }))).toBeLessThan(all.indexOf(whole));
+  });
+
+  // Gradient: Shape, Color, Opacity, Space, then Reverse and Dither as two on/off buttons.
+  it('orders the gradient bar Opacity before Space, with Reverse and Dither as pressed buttons', () => {
+    renderReadyBar('gradient');
+    const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Gradient') });
+    const at = (element: HTMLElement) => Array.from(region.querySelectorAll('*')).indexOf(element);
+    const opacity = screen.getByRole('slider', { name: 'Fill opacity' });
+    const space = screen.getByRole('radio', { name: 'Blend gradient colors in sRGB space' });
+    const reverse = screen.getByRole('button', { name: 'Reverse gradient' });
+    const dither = screen.getByRole('button', { name: 'Dither' });
+    expect(at(opacity)).toBeLessThan(at(space));
+    expect(at(space)).toBeLessThan(at(reverse));
+    expect(at(reverse)).toBeLessThan(at(dither));
+    expect(screen.getByRole('radio', { name: 'Blend gradient colors in linear light' }).textContent).toBe('Linear light');
+    expect(screen.queryByRole('radio', { name: 'Use normal gradient direction' })).toBeNull();
+  });
+
+  // One option, one name: the wand preview reads Preview / No preview and calls its number a threshold.
+  it('names the wand preview switch Preview and No preview, and the Magnetic Lasso number Contrast', () => {
+    renderReadyBar('wand');
+    expect(screen.getByRole('radio', { name: 'Show magic wand threshold preview' }).textContent).toBe('Preview');
+    expect(screen.getByRole('radio', { name: 'Hide magic wand threshold preview' }).textContent).toBe('No preview');
+    expect(document.body.innerHTML).not.toMatch(/tolerance/iu);
+    cleanup();
+
+    renderReadyBar('magneticLasso');
+    expect(compactToolNumberMeta('magnetic-contrast').label).toBe('Contrast');
+  });
+
+  // Marquee's nine controls overflowed 1280 px: short visible words, the full names stay the accessible names.
+  it('prints the Marquee subject, background and shape buttons in short words under a Select caption', () => {
+    renderReadyBar('marquee');
+
+    const subject = screen.getByRole('button', { name: 'Select Subject' });
+    const background = screen.getByRole('button', { name: 'Select Background' });
+    expect(subject.textContent).toBe('Subject');
+    expect(background.textContent).toBe('Background');
+    expect(subject.parentElement?.textContent).toBe('SelectSubjectBackground');
+    const shape = screen.getByRole('button', { name: 'Exact size selection…' });
+    expect(shape.textContent).toBe('Exact size…');
+    expect(screen.queryByText('Create Shape Selection…')).toBeNull();
+  });
+
+  // The guide pills that repeated the controls beside them are gone: Liquify, Text and Color Picker.
+  it('shows no repeated-value guide pill on Liquify, Text or Color Picker', () => {
     renderReadyBar('liquify');
+    expect(screen.queryByText(/^Liquify · /)).toBeNull();
+    cleanup();
 
-    expect(screen.getByText(/^Liquify · Push · size /)).not.toBeNull();
-    expect(screen.queryByText(/Liquify · push/)).toBeNull();
+    renderReadyBar('text');
+    expect(screen.queryByText(/ · Line | · Track /u)).toBeNull();
+    cleanup();
 
-    setOptions({ liquifyMode: 'twirl' });
-    expect(screen.getByText(/^Liquify · Twirl · size /)).not.toBeNull();
-    expect(screen.queryByText(/Liquify · twirl/)).toBeNull();
+    renderReadyBar('picker');
+    expect(screen.queryByText(/samples foreground/u)).toBeNull();
   });
 });
 
@@ -1443,6 +1555,8 @@ describe('preset and specialist controls', () => {
     const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Move') });
 
     expect(within(region).getByText('128 × 96 px').className).toContain('text-secondary');
+    // The bare figure carries a caption, so it is not read as a stray number.
+    expect(within(region).getByText('Size').nextElementSibling?.textContent).toBe('128 × 96 px');
     expect(region.textContent).not.toContain('Move · ');
     expect(region.textContent).not.toContain('x 0, y 0');
 
@@ -1978,11 +2092,12 @@ describe('the brush-tip picker says which tip is chosen', () => {
 });
 
 describe('clone and healing say the source state in the same words', () => {
-  it('reads "Set a source first" then "Source set" for both tools, with the key hint as Healing\'s tooltip', () => {
-    expect(toolOptionsBarCopy.cloneSourceNeeded).toBe('Set a source first');
-    expect(toolOptionsBarCopy.healSourceNeeded).toBe('Set a source first');
+  it('reads "No source yet" then "Source set" for both tools, with the key hint as Healing\'s tooltip', () => {
+    expect(toolOptionsBarCopy.cloneSourceNeeded).toBe('No source yet');
+    expect(toolOptionsBarCopy.healSourceNeeded).toBe('No source yet');
     expect(toolOptionsBarCopy.cloneSourceReady).toBe('Source set');
     expect(toolOptionsBarCopy.healSourceReady).toBe('Source set');
+    expect(toolOptionsBarCopy.healSampledLabel).toBe('Sampled');
     // The hint names the platform's own key (Option on a Mac), not a fixed "Alt".
     expect(toolOptionsBarCopy.healSourceHint('MacIntel')).toBe('Option+click to set source');
     expect(toolOptionsBarCopy.healSourceHint('Win32')).toBe('Alt+click to set source');

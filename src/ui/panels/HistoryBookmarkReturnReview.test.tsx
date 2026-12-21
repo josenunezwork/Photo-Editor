@@ -55,6 +55,15 @@ async function open(bookmark: HistoryBookmark) {
 }
 
 describe('named return review native replay', () => {
+  it('says what will happen in plain words and fills only the return button', async () => {
+    const bookmark = bookmarkHere(); edit(); edit();
+    const submit = await open(bookmark);
+    expect(screen.getByText('These steps will be undone or redone to reach the bookmark.')).toBeTruthy();
+    expect(submit.textContent).toBe('Return to this step');
+    const filled = screen.getAllByRole('button').filter(button => button.className.includes('bg-action'));
+    expect(filled).toEqual([submit]);
+  });
+
   it('confirms document-then-cursor Undo steps and consumes the exact gesture', async () => {
     const bookmark = bookmarkHere(); edit(); edit();
     const submit = await open(bookmark);

@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 
+import { automationJobsEmptyPresentation } from './automationJobsCopy';
+
 import {
   AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS,
   AUTOMATION_JOBS_EMPTY_COPY,
@@ -578,9 +580,11 @@ describe('Jobs degraded-health presentation', () => {
         automationJobsHealth({ ...clear, runnerUnavailable: true }),
       ),
     ).toBeNull();
-    expect(AUTOMATION_JOBS_EMPTY_COPY).toContain('Options → Apply Recipe…');
-    expect(AUTOMATION_JOBS_EMPTY_COPY).toContain('Looks…');
+    expect(AUTOMATION_JOBS_EMPTY_COPY).toBe('Runs you start from a project show up here.');
     expect(AUTOMATION_JOBS_EMPTY_COPY).not.toMatch(/canary|Automate Project/i);
+    expect(automationJobsEmptyPresentation(0, false).heading).toBe('No activity yet');
+    expect(automationJobsEmptyPresentation(2, true).heading).toBe('Activity could not be read');
+    expect(automationJobsEmptyPresentation(0, true).heading).toBe('Activity is not available right now');
   });
 
   it('makes refresh feedback depend on both settlement and the current store health', () => {
