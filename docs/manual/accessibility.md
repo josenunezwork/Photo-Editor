@@ -140,12 +140,12 @@ nudge the active layer behind you.
 **Pro workspace.** Each panel header is a real `<button>` with `aria-expanded` and `aria-controls`,
 so collapsing and expanding a panel is a normal keyboard toggle and the state is announced. The whole
 36 px header row is the collapse control, not just the text inside it, so pointing anywhere on the
-'Layers' or 'Inspector' strip hits the toggle. Two resize separators are keyboard-operable:
+'Layers' or 'Adjust' strip hits the toggle. Two resize separators are keyboard-operable:
 
 | Separator | Its accessible name | Keys |
 | --- | --- | --- |
 | Dock width | *Resize panel dock, N px wide* | ← → adjust by 16 px, Shift+← → by 48 px, Home 240 px, End 420 px |
-| Pro group split | *Resize Pro dock groups, N% stack and M% Inspector* | ↑ ↓ adjust by 4%, Shift+↑ ↓ by 12%, Home and End to the limits |
+| Pro group split | *Resize Pro dock groups, N% stack and M% Adjust and tools* | ↑ ↓ adjust by 4%, Shift+↑ ↓ by 12%, Home and End to the limits |
 
 Both are `role="separator"` with `aria-valuenow` / `aria-valuemin` / `aria-valuemax`, both reset to
 their default on double-click, and both carry a keymap boundary so that the arrow keys they do *not*
@@ -162,7 +162,7 @@ a screen-reader-only hint reading *Arrow keys switch panels*. One panel is shown
 (and the command palette also keeps **Focus <panel> Panel**). **Go to** moves keyboard focus to the
 named panel's header in Pro or its selected tab in Essentials while preserving other open panels;
 **Focus** in the command palette expands the requested panel in Pro and collapses the other dock
-panels. Both still work when that panel is already selected, and open the Inspector drawer on narrow screens
+panels. Both still work when that panel is already selected, and open the Adjust drawer on narrow screens
 if it is closed. Ordinary **Window ▸ Panels** commands retain their existing reveal behavior. **Focus Automation Panel** reveals its current destination and keeps the normal menu focus return.
 
 ### Returning to the work you were inspecting
@@ -419,7 +419,7 @@ never moves focus off what you were doing.
 
 ### Panels and dialogs
 
-The History panel announces its own notices politely. The Inspector announces look-preset
+The History panel announces its own notices politely. The Adjust panel announces look-preset
 auditions and adjustment recovery outcomes. Its recovery status stays mounted through Finish,
 Cancel and Keep Current State; preview value updates do not each produce an announcement. A
 successful recovery action can return focus from its still-focused numeric editor or button to the

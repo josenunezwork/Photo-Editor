@@ -1,13 +1,13 @@
 # Text and vector layers
 
-**Quick start:** use Text, Pen, or Shape to create editable content, adjust it in the Inspector, and rasterize only when a pixel-only command requires it.
+**Quick start:** use Text, Pen, or Shape to create editable content, adjust it in the Adjust panel, and rasterize only when a pixel-only command requires it.
 
 This chapter covers editable type, the font browser, Type Styles, and the Shape and Pen
 tools. It is the manual's only home for that material.
 
 Everything described here runs entirely in the browser. Nothing in this chapter is
 Pro-workspace only, hosted-build only, or gated behind a flag: the Text, Pen, and Shape
-tools, the Inspector sections, the Type Styles, and the handoff snippets behave identically
+tools, the Adjust panel sections, the Type Styles, and the handoff snippets behave identically
 in the Essentials and Pro workspaces. The only visible difference is toolbar placement —
 Essentials keeps **Text** directly on the toolbar and puts **Pen** and **Shape** under
 **More tools**, with their normal shortcuts intact. Pro shows all three on the toolbar.
@@ -25,14 +25,14 @@ Every text layer has a layer-wide default style: content, font family, font size
 (`left` / `center` / `right` / `justify`), bold, italic, optional numeric font weight and width,
 letter spacing, line height, baseline shift, underline, strikethrough, caps, paragraph spacing and
 indent, bounded-box width/height and overflow, and an x/y position in layer-local pixels. The stored
-sidecar can also preserve bounded character-style runs and paragraph overrides. The Inspector edits
+sidecar can also preserve bounded character-style runs and paragraph overrides. The Adjust panel edits
 these layer defaults; imported mixed runs remain represented rather than being erased from the
 model.
 
 Consequences worth knowing before you start:
 
 - **Point text and text boxes are distinct.** Point text has no fixed box and breaks only at typed
-  newlines. Set **Box W** and **Box H** in the Inspector to make a bounded text box; its width wraps
+  newlines. Set **Box W** and **Box H** in the Adjust panel to make a bounded text box; its width wraps
   words, and **Visible**, **Clip**, or **Auto-fit** controls overflow. **Return to point text** removes
   that box.
 - **`y` is the top of the first line**, not a baseline. Each following line sits
@@ -156,13 +156,13 @@ On Windows and Linux it reads *Esc cancels · Ctrl+Enter keeps*.
   and start a new text edit; unlocking does not resume the retained draft.
 
 Only the **content** is editable here. Typography lives in the options bar (for the next new
-layer) and in the Inspector (for the selected layer).
+layer) and in the Adjust panel (for the selected layer).
 
 ---
 
-## Editing text in the Inspector
+## Editing text in the Adjust panel
 
-Select a text layer and the Inspector shows a **Text** section. Its header shows the
+Select a text layer and the Adjust panel shows a **Text** section. Its header shows the
 rounded `x, y` position and a copy button (**Copy text layer content**).
 
 Controls, in order:
@@ -221,7 +221,7 @@ unlocked layer's editor still opens.
 
 ## Formatting selected words
 
-In the Inspector content field, select a word or phrase and choose **Format Selected Text…**.
+In the Adjust panel content field, select a word or phrase and choose **Format Selected Text…**.
 Finish any content edit or composition first. The review shows the captured phrase and layer,
 including mixed formatting where the selection crosses style ranges.
 
@@ -240,13 +240,13 @@ need a connection.
 
 ## The font browser
 
-The Inspector's **Font** control is the full font browser. It opens a popover with a search
+The Adjust panel's **Font** control is the full font browser. It opens a popover with a search
 field, a local-font status row, and a grouped, keyboard-navigable list.
 
-Note the boundary: **the font browser is only in the Inspector.** The Text tool options bar
+Note the boundary: **the font browser is only in the Adjust panel.** The Text tool options bar
 and the **Add Text Layer…** dialog use a four-entry list — *Sans (Inter)*, *Serif*, *Mono*,
 *Display*. To use any other family, create the layer first and change its font in the
-Inspector.
+Adjust panel.
 
 ### The built-in list
 
@@ -331,7 +331,7 @@ Six built-in styles ship with the app:
 
 ### Applying one
 
-- **To the selected text layer**: open **Type styles** in the Inspector and click the style.
+- **To the selected text layer**: open **Type styles** in the Adjust panel and click the style.
   This is one History step labelled `Apply <style> text style`.
 - **To the next layer you create**: use the **Type style preset** dropdown at the left of the
   Text tool options bar. It groups **Current** (`Type style`, meaning "manual"), **Built-in**,
@@ -374,7 +374,7 @@ an uncertain deletion; applied document typography stays unchanged.
 
 ### Searching styles
 
-The Inspector's Type Styles disclosure has a search field (*Search Type Styles*,
+The Adjust panel's Type Styles disclosure has a search field (*Search Type Styles*,
 placeholder *Search type styles…*) with a `visible/total` counter. It matches style id,
 label, font label and raw stack, alignment, weight wording, color (either case), and phrases
 such as `size 72`, `line 1.08`, `track -1`, `tracking -1`, `type style`, and `typography`.
@@ -401,7 +401,7 @@ Under **Layer ▸ Specialist Tools ▸ Text** (Pro menu; Command Palette in Esse
 - **Fit Text to Canvas Width**, **Fit Text to Selection Width**
 
 The Layers panel row context menu carries *Center text in canvas*, *Fit text to canvas
-width*, and *Fit text to canvas*. The Inspector's quick-action row carries the canvas
+width*, and *Fit text to canvas*. The Adjust panel's quick-action row carries the canvas
 variants.
 
 Fitting works by measuring the rendered glyph coverage, choosing a font size within the
@@ -419,7 +419,7 @@ with Selection** combine it with the current selection; the subtract and interse
 require an existing selection.
 
 The same four entries are on the text-layer context menu in the Layers panel, and *Text to
-selection* is one of the Inspector quick actions. Unlike the other text commands, **this one
+selection* is one of the Adjust panel quick actions. Unlike the other text commands, **this one
 works on a locked layer** — it reads pixels rather than changing them.
 
 If the text renders nothing at all (empty content, or type scrolled fully off-canvas), the
@@ -429,7 +429,7 @@ command produces no selection and no History entry.
 
 ## Developer handoff: copying type as code
 
-The Inspector's **Developer handoff** disclosure previews and copies the selected text layer
+The Adjust panel's **Developer handoff** disclosure previews and copies the selected text layer
 in five formats. Its summary line shows what you are about to get: the literal string
 `literal content` for Text, or the generated CSS selector for the others.
 
@@ -452,7 +452,7 @@ in the Layers panel. Success toasts read
 `Copied text content`, `Copied text CSS`, `Copied text HTML`, `Copied text HTML and CSS`,
 `Copied text SVG`; failures read `Could not copy text …`.
 
-The **File ▸ Try Sample: Text as Code** menu item (Command Palette: **Try Sample: Handoff**) opens the layered sample with the Inspector focused on
+The **File ▸ Try Sample: Text as Code** menu item (Command Palette: **Try Sample: Handoff**) opens the layered sample with the Adjust panel focused on
 exactly this workflow.
 
 ---
@@ -460,7 +460,7 @@ exactly this workflow.
 ## Rasterizing text
 
 **Layer ▸ Specialist Tools ▸ Text ▸ Rasterize Text Layer** (Pro menu; Command Palette in Essentials — also *Rasterize text* on the Layers panel context
-menu, and the last Inspector quick action) drops the text sidecar and keeps the pixels. The
+menu, and the last Adjust quick action) drops the text sidecar and keeps the pixels. The
 layer keeps its id, its type, and everything else about it.
 
 - It refuses a locked layer (*Unlock the active text layer first*) and any layer with no text.
@@ -488,7 +488,7 @@ Colors are captured once, at creation: **fill takes the foreground swatch, strok
 background swatch.** The options bar states this rather than hiding it — the guide chip reads
 `Fill-only: foreground` in the default configuration, or e.g. `Fill: foreground · Stroke:
 background 4 px`. After creation the layer owns its colors and you edit them in the
-Inspector, not here.
+Adjust panel, not here.
 
 Defaults are fill-on, stroke-off, width 4, kind Rect. The tool's status hint reads: *Drag to
 draw a shape layer; Shift constrains to a square or circle.*
@@ -580,7 +580,7 @@ layer first`, and the Status Bar hint says the same thing. With one active it na
 the layer and the anchor selection — `Edit anchors · Shape layer · Background · 4 anchors · none
 selected` before you click, and `Edit anchors · Shape layer · Background · Anchor 3 of 4 · corner`
 after. A locked layer reads `Edit anchors · Unlock the active vector layer first`. Every fragment is
-worded the way the Inspector's vector section words it.
+worded the way the Adjust panel's vector section words it.
 
 Each committed gesture is one named History step — *Move anchor*, *Move handle*, *Nudge
 anchor* — and the layer re-rasterizes exactly as every other vector edit does. Edits go
@@ -592,7 +592,7 @@ For exact positions, select an anchor and choose **Edit Anchor…** in Tool Opti
 names its shape, subpath and anchor, and uses positions in layer pixels, measured before the
 layer's scale, rotation and perspective. Choose the anchor or one of its incoming/outgoing
 handles, then enter X/Y values; fractions and negative values are allowed, from −1,000,000 to
-1,000,000 px. A handle the anchor does not have yet cannot be edited here; use the Inspector's
+1,000,000 px. A handle the anchor does not have yet cannot be edited here; use the Adjust panel's
 Convert controls to create it first.
 
 Moving an anchor carries its handles. Moving a handle can keep the opposite handle aligned while
@@ -605,10 +605,10 @@ open, close it and select the anchor again.
 If an Apply cannot be confirmed, check the layer and History before trying again.
 The dialog does not retry or undo an unconfirmed change by itself.
 
-The Inspector's vector section reflects the selection (for example `Anchor 2 of 9 · smooth`)
+The Adjust panel's vector section reflects the selection (for example `Anchor 2 of 9 · smooth`)
 and provides an anchor navigator as well as two anchor commands. The navigator follows the ordered
 live anchor list: select an anchor there, then use its four 1 px nudge controls or the canvas arrow
-keys. It uses the existing Direct Selection state, so the canvas and Inspector stay on the same
+keys. It uses the existing Direct Selection state, so the canvas and Adjust stay on the same
 anchor. Its Convert and Delete controls remain available without a canvas pointer hit.
 
 - **Convert anchor** — corner → smooth derives handles from the neighbouring anchors (one
@@ -624,7 +624,7 @@ Not available yet: inserting a new anchor on a segment, and multi-anchor selecti
 
 ## Editing a vector layer
 
-Select a shape or path layer and the Inspector shows a **Shape layer** or **Path layer**
+Select a shape or path layer and the Adjust panel shows a **Shape layer** or **Path layer**
 section, headed by a summary such as `2 shapes · 9 anchors`.
 
 Controls:
@@ -698,7 +698,7 @@ sidecar. It refuses a locked layer (*Unlock the active vector layer first*) and 
 with no geometry (*Select a shape or path layer first*).
 
 Both vector commands also appear on the Layers panel row context menu as *Rasterize vector
-layer* and *Vector path to selection*, and in the Inspector's vector section.
+layer* and *Vector path to selection*, and in the Adjust panel's vector section.
 
 ---
 
@@ -838,7 +838,7 @@ The page is not a secure context. Load the app over HTTPS or from localhost.
 
 **A color edit in the vector section appears to do nothing.**
 Vector content is validated all-or-nothing, and an unparseable color makes the whole edit a
-no-op. The Inspector normalizes swatch values to `#rrggbb` to prevent this; if you are
+no-op. The Adjust panel normalizes swatch values to `#rrggbb` to prevent this; if you are
 driving the store from automation, normalize the color yourself.
 
 **A Type Style you saved is gone after a reload.**

@@ -219,7 +219,7 @@ describe('resolveContextualCommands', () => {
       'editor.layer.center-text-in-canvas',
     ]);
     expect(suggestions[0]?.label).toBe('Edit Text');
-    expect(suggestions[0]?.rationale).toBe('Edit the text, its font, and its color in the Inspector.');
+    expect(suggestions[0]?.rationale).toBe('Edit the text, its font, and its color in the Adjust panel.');
   });
 
   it('falls through to layout and handoff when text properties are already focused', () => {

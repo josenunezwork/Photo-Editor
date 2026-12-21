@@ -289,7 +289,7 @@ const importAutomationRecipes = () => import('@/lib/automation/recipe/recipes');
 
 const panelLabels: Record<PanelId, string> = {
   layers: 'Layers',
-  properties: 'Inspector',
+  properties: 'Adjust',
   history: 'History',
   color: 'Color',
   scopes: 'Scopes',

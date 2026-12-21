@@ -320,7 +320,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'project hub': 'projects home library gallery start screen workspace',
   'open documents': 'tabs switcher open files window list',
   'focus layers panel': 'dock layer stack reveal panels',
-  'focus inspector panel': 'dock inspector settings controls text handoff solo reveal panels',
+  'focus adjust panel': 'dock inspector settings controls text handoff solo reveal panels',
   'focus history panel': 'dock undo timeline edits solo reveal panels',
   'focus color panel': 'dock swatches palette colors solo reveal panels',
   'focus scopes panel': 'dock histogram waveform rgb parade vectorscope scopes analysis solo reveal panels',
@@ -478,7 +478,7 @@ export function commandAliasKeywords(title: string): string | undefined {
   const key = normalizeAliasTitle(title)
     .replace(/^blur \/ sharpen$/, 'blur / sharpen brush')
     .replace(/^compare effects$/, 'show before and after')
-    .replace(/^focus properties panel$/, 'focus inspector panel')
+    .replace(/^focus (properties|inspector) panel$/, 'focus adjust panel')
     .replace(/^toggle (scopes|navigator) panel$/, 'hide $1 panel');
   return COMMAND_ALIASES[key];
 }

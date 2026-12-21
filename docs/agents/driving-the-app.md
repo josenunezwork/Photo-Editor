@@ -84,9 +84,9 @@ the words change. `src/driver/drivingDoc.test.ts` checks this table against the 
 | `layers-add` | The add-layer button in the Layers footer (absent with no photo open). |
 | `history-record` | Record in History, before a recording starts. |
 | `automation-sheet` | The recorded-automation sheet, once Stop opens it; found by its Name field because the sheet file is being redesigned elsewhere. Fragile: reached by accessible name or a library attribute. |
-| `inspector-effects-header` | The Inspector row above the effects list. |
+| `inspector-effects-header` | The Adjust panel row above the effects list. |
 | `inspector-add` | The Add button that opens the effects picker; reached by the Radix popover attribute, which src does not write. Fragile: reached by accessible name or a library attribute. |
-| `inspector-search` | Inspector search for filters and adjustments. Fragile: reached by accessible name or a library attribute. |
+| `inspector-search` | Adjust panel search for filters and adjustments. Fragile: reached by accessible name or a library attribute. |
 | `hub-nav` | A hub rail section button (absent in the compact rail); the first one in the document. |
 | `hub-try-samples` | The hub button that opens the sample project. Fragile: reached by accessible name or a library attribute. |
 | `project-grid` | The grid of project cards on the projects screen. |

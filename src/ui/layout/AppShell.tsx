@@ -2209,7 +2209,7 @@ function NarrowPanelDockSheet({
 }) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(open);
-  const title = context === 'automation' ? 'Automation' : 'Inspector';
+  const title = context === 'automation' ? 'Automation' : 'Adjust';
   const detail =
     context === 'automation'
       ? 'Local workflows, recipes, and handoffs'
@@ -2433,9 +2433,9 @@ function NarrowPanelDockOpenButton({
           : STAGE_FLOATING_BUTTON_CLASS
       }
     >
-      <Tooltip content="Open the Inspector as a temporary drawer" side="left">
+      <Tooltip content="Open the Adjust panel as a temporary drawer" side="left">
         <button
-          aria-label="Open Inspector drawer"
+          aria-label="Open Adjust drawer"
           className="btn btn-quiet focus-ring mo-press inline-flex min-h-11 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[11px] font-medium text-primary shadow-xl shadow-black/25 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           data-narrow-panel-sheet-trigger="true"
           onClick={onClick}
@@ -2446,7 +2446,7 @@ function NarrowPanelDockOpenButton({
             aria-hidden="true"
             className="h-3.5 w-3.5 text-accent"
           />
-          Inspector
+          Adjust
         </button>
       </Tooltip>
     </div>

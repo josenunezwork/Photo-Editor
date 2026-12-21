@@ -436,7 +436,7 @@ describe('explicit panel focus commands (Go to Panel)', () => {
     render(<MenuBar />);
 
     try {
-      const command = screen.getByRole('button', { name: 'Go to Inspector Panel' });
+      const command = screen.getByRole('button', { name: 'Go to Adjust Panel' });
       expect((command as HTMLButtonElement).disabled).toBe(false);
       expect(command.getAttribute('data-manages-focus-on-close')).toBe('true');
       await user.click(command);
