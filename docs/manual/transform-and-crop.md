@@ -53,7 +53,7 @@ adjustment layers cannot carry one.
 | Flip Horizontal / Vertical (document) | Image ▸ Flip Horizontal / Flip Vertical | — | `Flip`, or `mirror`, `reflect` |
 | Rotate 90° CW / CCW / 180° (document) | Image ▸ Rotate 90° CW / Rotate 90° CCW / Rotate 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
 | Crop to Selection | Image ▸ Crop to Selection | — | `Crop to Selection`, or `trim`, `frame`, `selected area` |
-| Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° Left` / `Right` (palette: `Rotate Layer 90° CCW` / `CW`), `Flip Layer Horizontal`, … |
+| Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° Left` / `Right` (also found as `Rotate Layer 90° CCW` / `CW`), `Flip Layer Horizontal`, … |
 | Center / Align / Snap layer | Layer ▸ Align & Snap ▸ … | — | `Center Layer in Canvas`, `Align Layer Left`, `Align Layer to Selection Bottom`, `Snap Layer to Canvas Top Left`, `Snap Layer to Selection Center Right`, … |
 
 The command palette is `Cmd/Ctrl+K` in both workspaces. Every entry above is also reachable from
@@ -268,7 +268,7 @@ target, or is already inside it.
 **Reset Layer Transform** returns the layer to offset `0,0`, rotation `0`, display size equal to
 source size, and no perspective quad. It is a no-op when the layer is already in that state.
 
-**Rotate Layer 90° Left / Right** (palette: **Rotate Layer 90° CCW / CW**) and **Flip Layer Horizontal / Vertical** are different from each other
+**Rotate Layer 90° Left / Right** (also found as **Rotate Layer 90° CCW / CW**) and **Flip Layer Horizontal / Vertical** are different from each other
 in an important way:
 
 - The layer **rotations** add ±90° to the layer's rotation *metadata*. They do not swap the layer's

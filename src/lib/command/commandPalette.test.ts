@@ -141,13 +141,57 @@ describe('rankPaletteCommands', () => {
     expect(commandPaletteQueryInsight(matches, title)?.primaryTitle).toBe(title);
   });
 
-  it('keeps runnable matches first when an unavailable title is only a partial request', () => {
-    const exact = command({ id: 'disabled', title: 'Undo Something', group: 'Edit', enabled: false });
+  it('ranks an unavailable title word above a runnable alias and keeps it active with its reason (class before availability)', () => {
+    const titled = command({ id: 'disabled', title: 'Undo Something', group: 'Edit', enabled: false, disabledReason: 'Open or create a document first' });
     const alias = command({ id: 'alias', title: 'Copy Summary', group: 'Edit', keywords: 'undo' });
-    const matches = rankPaletteCommands([exact, alias], 'undo');
-    expect(matches[0]?.command).toBe(alias);
-    expect(matches[firstActiveResultIndex(matches)]?.command.enabled).toBe(true);
-    expect(commandPaletteQueryInsight(matches, 'undo')?.primaryTitle).toBe(alias.title);
+    const matches = rankPaletteCommands([alias, titled], 'undo');
+    expect(matches.map((match) => [match.command.id, match.matchClass])).toEqual([['disabled', 0], ['alias', 1]]);
+    expect(firstActiveResultIndex(matches)).toBe(0);
+    expect(firstSelectableIndex(matches)).toBe(1);
+    expect(commandPaletteQueryInsight(matches, 'undo')?.primaryTitle).toBe(titled.title);
+  });
+
+  it('keeps runnable matches first within one match class', () => {
+    const dead = command({ id: 'dead', title: 'Undo', group: 'Edit', enabled: false });
+    const live = command({ id: 'live', title: 'Undo History Panel', group: 'Window' });
+    const matches = rankPaletteCommands([dead, live], 'und');
+    expect(matches.map((match) => [match.command.id, match.matchClass])).toEqual([['live', 0], ['dead', 0]]);
+    expect(firstActiveResultIndex(matches)).toBe(0);
+  });
+
+  it('ranks a whole-word alias above a mid-word title, the group and a partial alias', () => {
+    const midWord = command({ id: 'mid', title: 'Prepare Image Sizes', group: 'File' });
+    const aliased = command({ id: 'alias', title: 'Free Transform', group: 'Edit', keywords: 'resize scale' });
+    const matches = rankPaletteCommands([midWord, aliased], 'resize');
+    expect(matches.map((match) => [match.command.id, match.matchClass])).toEqual([['alias', 1], ['mid', 2]]);
+  });
+
+  it('activates the first runnable row when row 0 is not named directly', () => {
+    const deadAlias = command({ id: 'dead', title: 'Copy Summary', group: 'Edit', enabled: false, keywords: 'undo history' });
+    const liveAlias = command({ id: 'live', title: 'Copy Report', group: 'Edit', keywords: 'undo' });
+    const matches = rankPaletteCommands([deadAlias, liveAlias], 'undo');
+    expect(matches.map((match) => match.matchClass)).toEqual([1, 1]);
+    expect(firstActiveResultIndex(matches)).toBe(matches.findIndex((match) => match.command.id === 'live'));
+  });
+
+  it('runs the partial-word alias fallback only when no title matches at all', () => {
+    const exposure = command({ id: 'exposure', title: 'Exposure', group: 'Image', enabled: false });
+    const workspace = command({ id: 'workspace', title: 'Use Pro Workspace', group: 'Window', keywords: 'experienced' });
+    expect(rankPaletteCommands([exposure, workspace], 'exp').map((match) => match.command.id)).toEqual(['exposure']);
+    // With no title to name, the partial alias still finds the command.
+    expect(rankPaletteCommands([workspace], 'exp').map((match) => [match.command.id, match.matchClass])).toEqual([['workspace', 2]]);
+  });
+
+  it('ranks the shown words as the title when the palette prints a display title, and keeps the catalogue words as a keyword', () => {
+    const clahe = command({ id: 'editor.image.adaptive-equalize-clahe', title: 'Adaptive Equalize (CLAHE)', group: 'Image' });
+    const display = (entry: PaletteCommand) => entry.id === clahe.id ? 'Local Contrast' : entry.title;
+    const local = rankPaletteCommands([clahe], 'local', 60, [], display);
+    expect(local[0]).toMatchObject({ command: clahe, matchClass: 0, ranges: [[0, 5]] });
+    const old = rankPaletteCommands([clahe], 'clahe', 60, [], display);
+    expect(old[0]).toMatchObject({ command: clahe, matchClass: 1, matchHint: { kind: 'keyword', label: 'clahe' } });
+    expect(rankPaletteCommands([clahe], 'adaptive equalize (clahe)', 60, [], display)[0]?.exactTitle).toBe(true);
+    // Ask passes no display title and still ranks the catalogue title.
+    expect(rankPaletteCommands([clahe], 'clahe')[0]).toMatchObject({ matchClass: 0, ranges: [[19, 24]] });
   });
 
   it('returns every command in order for an empty query (enabled first)', () => {
@@ -539,7 +583,8 @@ describe('commandPaletteRecentCommandItems', () => {
   it('returns recent commands in persisted order with accessible labels', () => {
     expect(commandPaletteRecentCommandItems(commands, ['edit:handoff', 'file:new'])).toEqual([
       {
-        ariaLabel: 'Recent command Copy Editor Handoff Pack, Edit, shortcut Shift+Cmd+H',
+        // The chip prints the menu's plain words; the stored id and the catalogue title are unchanged.
+        ariaLabel: 'Recent command Copy Full Editor Report, Edit, shortcut Shift+Cmd+H',
         caption: 'Shift+Cmd+H',
         command: commands[1],
         disabledReason: null,

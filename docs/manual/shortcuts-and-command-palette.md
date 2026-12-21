@@ -107,7 +107,8 @@ Each command is matched against three things, in this order of preference:
    reaches Black & White, `brightness and contrast` reaches Brightness-Contrast, `mirror` reaches
    Flip Horizontal, `negative` reaches Invert, `demo` reaches the Try Sample commands. Explicit
    alias words are preferred before partial or fuzzy fallback (so `text` does not pull in texture
-   filters), and `blur` prefers **Gaussian Blur** regardless of recent brush use (while explicit
+   filters), and the partial fallback runs only when no title matches at all (so `exp` lists
+   Exposure and the Export commands, not every command with an alias containing *exp*), and `blur` prefers **Gaussian Blur** regardless of recent brush use (while explicit
    brush requests still find **Blur / Sharpen Brush**). The word
    *and* is read as the ampersand and the slash the menu titles use, so typing a command's name the
    way you say it finds it. When a match
@@ -139,7 +140,17 @@ for all ratios.
 
 An **exact title match** stays first and selected with its reason even when it is currently
 unavailable (pressing Enter when Undo has empty History leaves the document and clipboard alone).
-Otherwise, results are sorted **runnable commands first**, then by score. Recently used commands get a small
+Otherwise results are sorted by how directly the words name the command: first a title where your
+letters start the title or one of its words, a shortcut, or a curated phrase; then a whole alias
+word; then a mid-word title hit, the group, or part of an alias word. Within each of those,
+**runnable commands come first**, then the stronger score. When the first row is in the first of
+those classes it is selected even if unavailable, so its reason shows; otherwise the first runnable
+row is selected.
+
+Rows print the same plain words as the menus (**Local Contrast**, **Rotate Layer 90° Left**, **Copy
+Full Editor Report**). The registered names those commands keep for Ask, recipes and pins
+(**Adaptive Equalize (CLAHE)**, **Rotate Layer 90° CCW**, **Copy Editor Handoff Pack**) still find
+them, and the row then shows *matches “clahe”*. Recently used commands get a small
 ranking bonus that decays with age. The visible list holds **60** rows per page, but the complete
 filtered corpus is retained: **Next** and **Previous** make results beyond the first page reachable.
 The count always covers the full filtered corpus, not merely the visible page, and appears once.
@@ -225,7 +236,9 @@ Unavailable Favorites and Recents also remain reachable with Tab so you can read
 shortcut, and group. Clicking or pressing Enter or Space on these chips keeps the palette open
 without running or recording the command. While the Project Hub is open, specific prerequisites
 remain visible; a general editor-only command explains whether you need a document or need to
-return to the editor.
+return to the editor. Opened on the Hub with nothing typed, Search Commands lists only what runs
+there, and the line under the search field counts the rest (*450 more commands need an open
+document. Type to find one.*); any typed word finds them again.
 
 ### Favorites (pinning)
 
@@ -346,7 +359,7 @@ acceptance limits.
 | Clear or close search | Esc |
 
 Cmd/Ctrl+Shift+P is the "Project" mnemonic because Shift+Cmd/Ctrl+H — the natural "Hub" chord — is
-already taken by **Copy Full Editor Report** (Command Palette: **Copy Editor Handoff Pack**). The same route is on **Window ▸ Project Hub**.
+already taken by **Copy Full Editor Report** (Search Commands also finds it by its registered name, **Copy Editor Handoff Pack**). The same route is on **Window ▸ Project Hub**.
 
 ### Document Tabs
 

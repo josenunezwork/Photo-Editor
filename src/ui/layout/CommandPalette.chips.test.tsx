@@ -368,6 +368,63 @@ describe('CommandPalette row meta', () => {
   });
 });
 
+describe('CommandPalette home on the Project Hub', () => {
+  const open: PaletteCommand = { enabled: true, group: 'File', id: 'file.open', run: vi.fn(), title: 'Open' };
+  const newProject: PaletteCommand = { enabled: true, group: 'File', id: 'file.new-project', run: vi.fn(), title: 'New Project' };
+  const waiting = (reason: string): PaletteCommand[] => [1, 2, 3].map((n) => (
+    { disabledReason: reason, enabled: false, group: 'Image', id: 'image.wait-' + n, run: vi.fn(), title: 'Waiting Command ' + n }
+  ));
+  const shownTitles = () => screen.getAllByRole('option').map((row) => row.textContent ?? '');
+
+  it.each([
+    [menuCommandsCopy.openOrCreateDocument, '3 more commands need an open document. Type to find one.'],
+    [menuCommandsCopy.returnToEditor, '3 more commands work in the editor. Type to find one.'],
+  ])('lists only what runs with nothing typed, counts the rest on the reason line, and any typed word finds them (%s)', (reason, line) => {
+    // The Hub with no photo says "open document"; the Hub over an open photo says "return to the editor".
+    renderPalette([...waiting(reason), open, newProject], 'pro', { hasDocument: reason === menuCommandsCopy.returnToEditor });
+
+    expect(shownTitles()).toEqual([expect.stringContaining('Open'), expect.stringContaining('New Project')]);
+    expect(screen.getByText(line).parentElement!.className).toContain('h-7');
+    expect(screen.queryByText('Dimmed commands need an open document.')).toBeNull();
+    expect(document.body.textContent).not.toContain('Showing 1–');
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'waiting' } });
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
+  it('lists everything in the editor with a document open, though a few rows still say they need one', () => {
+    renderPalette([...waiting(menuCommandsCopy.openOrCreateDocument), open]);
+    expect(screen.getAllByRole('option')).toHaveLength(4);
+    expect(document.body.textContent).not.toContain('Type to find one.');
+  });
+
+  it('lists everything with nothing typed when no row waits on a document or the editor', () => {
+    const other: PaletteCommand = { disabledReason: 'Select a layer first', enabled: false, group: 'Layer', id: 'layer.dead', run: vi.fn(), title: 'Dead Command' };
+    renderPalette([other, open]);
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(document.body.textContent).not.toContain('Type to find one.');
+  });
+});
+
+describe('CommandPalette plain titles', () => {
+  const clahe: PaletteCommand = { enabled: true, group: 'Image', id: 'editor.image.adaptive-equalize-clahe', run: vi.fn(), title: 'Adaptive Equalize (CLAHE)' };
+
+  it('prints the menu words, lights the typed letters in them, and finds the registered words as a keyword', () => {
+    renderPalette([clahe]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'local' } });
+    const row = screen.getByRole('option');
+    expect(row.textContent).toContain('Local Contrast');
+    expect(row.textContent).not.toContain('Adaptive Equalize');
+    expect(row.querySelector('mark')?.textContent).toBe('Local');
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'clahe' } });
+    const found = screen.getByRole('option');
+    expect(found.textContent).toContain('Local Contrast');
+    expect(within(found).getByText('matches “clahe”')).toBeTruthy();
+  });
+});
+
 describe('CommandPalette group chip strip', () => {
   it('is one 40 px non-wrapping line with All and at most the four largest groups, and no sideways scroll', () => {
     const groups = ['File', 'Edit', 'Layer', 'Filter', 'Select', 'View', 'Text', 'Tools', 'Window', 'Help'];

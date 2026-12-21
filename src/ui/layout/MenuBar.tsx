@@ -152,6 +152,7 @@ import { menuPhotoActionCommand } from './menuPhotoActionCommand';
 import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { PLAIN_MENU_LABEL_WORDS } from '@/lib/shell/plainMenuLabels';
 import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
@@ -462,47 +463,12 @@ interface WorkspaceMenu { label: string; items: DropdownItem[]; paletteOnly?: Dr
  * Menu rows whose shown label is plainer than the registered title (an algorithm name, a CW/CCW direction, an internal
  * pack name). The row becomes `menuOnly` and the original moves to the menu's palette-only list, so the registered
  * title and id do not change (saved recipes, Ask, automation) and the old words stay in the palette row, where
- * searching for them still finds the command. The new words are palette keywords in `commandAliases.ts`.
+ * searching for them still finds the command. The new words are palette keywords in `commandAliases.ts`. The table
+ * lives in `plainMenuLabels.ts` so Search Commands prints the same words.
  */
-const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
-  'Adaptive Equalize (CLAHE)…': { label: 'Local Contrast…' },
-  [DENOISE_PHOTO_ACTION_COPY.title + '…']: { label: 'Denoise…' },
-  'Retinex (MSRCR)…': { label: 'Even Out Lighting…' },
-  'Edge-Preserving Smooth (Anisotropic)…': { label: 'Edge-Preserving Smooth…' },
-  'Total Variation Denoise…': { label: 'Flatten Noise…' },
-  'Ink Sketch (XDoG)…': { label: 'Ink Sketch…' },
-  'Stipple (Weighted Voronoi)…': { label: 'Stipple…' },
-  'Painterly (Anisotropic Kuwahara)…': { label: 'Painterly…' },
-  'Scanlines (CRT)': { label: 'CRT Scanlines' },
-  'Copy Editor Handoff Pack': { label: 'Copy Full Editor Report' },
-  'Copy Automation Recipe Pack': { label: 'Copy Recipes' },
-  'Copy LLM Automation Prompt': { label: 'Copy AI Prompt' },
-  'Download Automation Recipe Pack': { label: 'Download Recipes' },
-  'Rotate Layer 90° CCW': { label: 'Rotate Layer 90° Left' },
-  'Rotate Layer 90° CW': { label: 'Rotate Layer 90° Right' },
-  'Median Filter…': { label: 'Remove Specks…' },
-  'Quantize Colors…': { label: 'Reduce Colors…' },
-  'Superpixel Mosaic…': { label: 'Cell Mosaic…' },
-  // Keeps the "Try Sample:" prefix, which Essentials reads to move the sample rows to the palette.
-  'Try Sample: Handoff': { label: 'Try Sample: Text as Code' },
-  // The bar button reads "Search Commands"; the checked row is a noun like the rest of the checked rows.
-  'Command Palette…': { label: 'Search Commands…' },
-  'Toggle Quick Mask': { label: 'Quick Mask' },
-  // Layer ▸ Labels and Layer ▸ New Adjustment Layer: the submenu already says what the row is.
-  'Label: None': { label: 'None' },
-  'Label: Red': { label: 'Red' },
-  'Label: Orange': { label: 'Orange' },
-  'Label: Yellow': { label: 'Yellow' },
-  'Label: Green': { label: 'Green' },
-  'Label: Blue': { label: 'Blue' },
-  'Label: Purple': { label: 'Purple' },
-  'Label: Gray': { label: 'Gray' },
-  'New Curves Adjustment Layer': { label: 'Curves' },
-  'New Levels Adjustment Layer': { label: 'Levels' },
-  'New Exposure Adjustment Layer': { label: 'Exposure' },
-  'New Hue-Saturation Adjustment Layer': { label: 'Hue-Saturation' },
-  'New White Balance Adjustment Layer': { label: 'White Balance' },
-};
+const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = Object.fromEntries(
+  Object.entries(PLAIN_MENU_LABEL_WORDS).map(([original, label]) => [original, { label }]),
+);
 
 /** Essentials' "Open Scopes Panel in Pro Workspace" rows read "Open Scopes in Pro"; the registered title keeps the long form. */
 const PRO_PANEL_ROW = /^(Open|Focus|Go to) (.+) Panel in Pro Workspace$/u;

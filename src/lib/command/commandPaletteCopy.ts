@@ -1,19 +1,26 @@
 import { currentPlatformLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
+import { countNoun } from '@/lib/shell/copyFormat';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
+import { stripMenuCommandTitle } from '@/lib/shell/menuCommands';
+import { PLAIN_MENU_LABEL_WORDS, plainMenuWordsNeedSubmenu } from '@/lib/shell/plainMenuLabels';
 
 import type { PaletteCommand } from './commandPaletteCore';
 
 export const COMMAND_PALETTE_SHORTCUT_MATCH_COPY = 'Shortcut match';
 
 /**
- * Display-only names, keyed by catalogue title: the palette prints the File
- * menu's words for these commands. The catalogue title stays the automation
- * identity (AGENTS.md rule 6) and is what ranking, ids and Ask read.
+ * Display-only names, keyed by catalogue title: the palette prints the menu's
+ * plain words for these commands and ranks on them, with the catalogue title
+ * kept as a search keyword ("clahe" still finds Local Contrast). The catalogue
+ * title stays the automation identity (AGENTS.md rule 6): ids, pins, recents
+ * and Ask read it.
  */
-export const COMMAND_PALETTE_DISPLAY_TITLES: Readonly<Record<string, string>> = {
-  'Try Sample: Handoff': 'Try Sample: Text as Code',
-};
+export const COMMAND_PALETTE_DISPLAY_TITLES: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(PLAIN_MENU_LABEL_WORDS)
+    .filter(([registered]) => !plainMenuWordsNeedSubmenu(registered))
+    .map(([registered, plain]) => [stripMenuCommandTitle(registered), stripMenuCommandTitle(plain)]),
+);
 
 export function commandPaletteDisplayTitle(command: { readonly title: string }): string {
   return Object.hasOwn(COMMAND_PALETTE_DISPLAY_TITLES, command.title)
@@ -35,6 +42,14 @@ export function commandPaletteSharedReasonLine(reason: string | null): string | 
   return reason !== null && Object.hasOwn(COMMAND_PALETTE_SHARED_REASON_LINES, reason)
     ? COMMAND_PALETTE_SHARED_REASON_LINES[reason] ?? null
     : null;
+}
+
+/** The reason line when the palette opens with nothing typed and lists only what runs; `count` is the rows left out. */
+export function commandPaletteHiddenReasonLine(count: number, reason: string): string {
+  const what = reason === menuCommandsCopy.returnToEditor
+    ? (count === 1 ? 'works in the editor' : 'work in the editor')
+    : (count === 1 ? 'needs an open document' : 'need an open document');
+  return `${countNoun(count, 'more command')} ${what}. Type to find one.`;
 }
 
 export const COMMAND_PALETTE_CONTINUITY_COPY = {

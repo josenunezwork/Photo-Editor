@@ -226,7 +226,7 @@ applied result match exactly.
 | Glow | Bloom bright areas with soft radius, strength, and threshold controls. | Radius (8), Strength (0.7), Threshold (0.4) |
 | Halftone | Translate tones into angled print-style dots with adjustable dot size. | Dot size (8 px), Angle (45°) |
 | Oil Paint | Smooth pixels into painterly strokes with a controllable sampling radius. | Radius (4, 1…6) |
-| CRT Scanlines *(palette: Scanlines (CRT))* | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0.4), Line size (2 px), RGB shift (1.5 px) |
+| CRT Scanlines *(also found as Scanlines (CRT))* | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0.4), Line size (2 px), RGB shift (1.5 px) |
 | Comic | Flatten color levels and emphasize edges for a comic-book treatment. | Levels (4, 2…8), Edge (2) |
 | Sketch | Turn luminance detail into a pencil-like drawn line treatment. | Strength (2, 0.2…5) |
 | Dither | Reduce tones into patterned steps for retro ordered-dither output. | Levels (3, 2…8) |
@@ -311,30 +311,30 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 
 | Menu item | Algorithm | Default settings |
 | --- | --- | --- |
-| Image ▸ Repair & Detail ▸ Local Contrast… *(palette: Adaptive Equalize (CLAHE))* | Contrast-Limited Adaptive Histogram Equalization (Zuiderveld 1994), applied to luma so hue and saturation do not shift | 8 × 8 tiles, clip limit 2.5 |
+| Image ▸ Repair & Detail ▸ Local Contrast… *(also found as Adaptive Equalize (CLAHE))* | Contrast-Limited Adaptive Histogram Equalization (Zuiderveld 1994), applied to luma so hue and saturation do not shift | 8 × 8 tiles, clip limit 2.5 |
 | Image ▸ Repair & Detail ▸ Equalize | Global per-channel histogram equalization via the cumulative histogram; transparent pixels are excluded and left untouched | none |
 | Image ▸ Repair & Detail ▸ Dehaze… | Dark Channel Prior haze removal (He, Sun & Tang 2009) | patch radius 7, haze retention 0.95, smoothing radius 12 |
-| Image ▸ Repair & Detail ▸ Even Out Lighting… *(palette: Retinex (MSRCR))* | Multi-Scale Retinex with Colour Restoration (Jobson et al. 1997) plus a simplest-colour-balance tail clip; lifts shadow detail and neutralises casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
-| Image ▸ Repair & Detail ▸ Denoise… *(palette: Denoise (Non-Local Means))* | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and colour noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
-| Image ▸ Repair & Detail ▸ Flatten Noise… *(palette: Total Variation Denoise)* | ROF variational denoising via Chambolle's projection; flattens noise while keeping edges, giving a faintly cartoon finish | lambda 14, 40 iterations |
-| Image ▸ Repair & Detail ▸ Remove Specks… *(palette: Median Filter)* | Classic order-statistic rank filter; removes salt-and-pepper / impulse noise and dust that averaging denoisers smear | radius 1 (3 × 3 window) |
+| Image ▸ Repair & Detail ▸ Even Out Lighting… *(also found as Retinex (MSRCR))* | Multi-Scale Retinex with Colour Restoration (Jobson et al. 1997) plus a simplest-colour-balance tail clip; lifts shadow detail and neutralises casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
+| Image ▸ Repair & Detail ▸ Denoise… *(also found as Denoise (Non-Local Means))* | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and colour noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
+| Image ▸ Repair & Detail ▸ Flatten Noise… *(also found as Total Variation Denoise)* | ROF variational denoising via Chambolle's projection; flattens noise while keeping edges, giving a faintly cartoon finish | lambda 14, 40 iterations |
+| Image ▸ Repair & Detail ▸ Remove Specks… *(also found as Median Filter)* | Classic order-statistic rank filter; removes salt-and-pepper / impulse noise and dust that averaging denoisers smear | radius 1 (3 × 3 window) |
 | Image ▸ Repair & Detail ▸ Surface Blur… | Bilateral filter (Tomasi & Manduchi 1998); smooths texture and noise while keeping strong edges crisp | spatial radius 4, range sigma 30 |
-| Image ▸ Repair & Detail ▸ Edge-Preserving Smooth… *(palette: Edge-Preserving Smooth (Anisotropic))* | Perona–Malik anisotropic diffusion; diffusion stops at edges | 15 iterations, kappa 20, lambda 0.2 |
+| Image ▸ Repair & Detail ▸ Edge-Preserving Smooth… *(also found as Edge-Preserving Smooth (Anisotropic))* | Perona–Malik anisotropic diffusion; diffusion stops at edges | 15 iterations, kappa 20, lambda 0.2 |
 
 ### Stylize and artistic
 
 | Menu item | Algorithm | Default settings |
 | --- | --- | --- |
-| Image ▸ Artistic ▸ Painterly… *(palette: Painterly (Anisotropic Kuwahara))* | Anisotropic Kuwahara (Kyprianidis et al. 2009): elliptical, structure-tensor-oriented sectors, so brush strokes bend around contours | radius 6, tensor radius 2, anisotropy 2 |
-| Image ▸ Artistic ▸ Ink Sketch… *(palette: Ink Sketch (XDoG))* | eXtended difference-of-Gaussians with a soft `tanh` threshold; hand-drawn ink / charcoal line art | sigma 1.2, k 1.6, sharpen 18, epsilon 0.5, phi 12 |
+| Image ▸ Artistic ▸ Painterly… *(also found as Painterly (Anisotropic Kuwahara))* | Anisotropic Kuwahara (Kyprianidis et al. 2009): elliptical, structure-tensor-oriented sectors, so brush strokes bend around contours | radius 6, tensor radius 2, anisotropy 2 |
+| Image ▸ Artistic ▸ Ink Sketch… *(also found as Ink Sketch (XDoG))* | eXtended difference-of-Gaussians with a soft `tanh` threshold; hand-drawn ink / charcoal line art | sigma 1.2, k 1.6, sharpen 18, epsilon 0.5, phi 12 |
 | Image ▸ Artistic ▸ Crosshatch Sketch… | Tonal pen-and-ink crosshatching; darkness is built from the density of overlaid hatch sets at engraving angles | spacing 5 px, line width 1.2 px |
-| Image ▸ Artistic ▸ Stipple… *(palette: Stipple (Weighted Voronoi))* | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 0.05, 6 iterations, dot radius 1.4 |
+| Image ▸ Artistic ▸ Stipple… *(also found as Stipple (Weighted Voronoi))* | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 0.05, 6 iterations, dot radius 1.4 |
 | Image ▸ Artistic ▸ CMYK Halftone… | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white. **A look, not a separation** — the result is RGB and the app has no CMYK output. | cell size 6 px |
 | Image ▸ Artistic ▸ Low Poly… | Bowyer–Watson Delaunay triangulation of a jittered grid plus edge points, each triangle flat-filled from its centroid | cell size 40, jitter 0.5, 1 edge point per cell, seed 1 |
-| Image ▸ Artistic ▸ Cell Mosaic… *(palette: Superpixel Mosaic)* | SLIC superpixels (Achanta et al. 2012) recoloured by region average — a stained-glass abstraction | region size 28, compactness 12, 10 iterations |
+| Image ▸ Artistic ▸ Cell Mosaic… *(also found as Superpixel Mosaic)* | SLIC superpixels (Achanta et al. 2012) recoloured by region average — a stained-glass abstraction | region size 28, compactness 12, 10 iterations |
 | Image ▸ Artistic ▸ Pixel Sort… | Glitch-art luminance-span sorting; mid-tones melt into streaks while bright/dark structure anchors | horizontal, luma band 60–200, ascending |
 | Image ▸ Artistic ▸ Pixel Art… | Box-downscale to a small grid, median-cut adaptive palette, nearest-neighbour upscale | 128-cell long edge, 24 colours |
-| Image ▸ Artistic ▸ Reduce Colors… *(palette: Quantize Colors)* | Median-cut adaptive-palette quantization (Heckbert 1982 — the GIF algorithm), full resolution | 16 colours |
+| Image ▸ Artistic ▸ Reduce Colors… *(also found as Quantize Colors)* | Median-cut adaptive-palette quantization (Heckbert 1982 — the GIF algorithm), full resolution | 16 colours |
 | Command Palette: Dither (Floyd–Steinberg) | Error-diffusion dithering (7/3/5/1 ÷16 kernel) onto a median-cut adaptive palette (palette-only; **Filter ▸ Stylize ▸ Dither** is the menu Dither row) | 16 colours |
 
 ### Analysis and technical

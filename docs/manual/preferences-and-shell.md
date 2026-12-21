@@ -253,7 +253,7 @@ not mark the document dirty.
 
 ### Three ways to get it
 
-- **Edit ▸ Share Details ▸ Copy Full Editor Report** (in the command palette: **Copy Editor Handoff Pack**, or searches such as
+- **Edit ▸ Share Details ▸ Copy Full Editor Report** (Search Commands also finds it as **Copy Editor Handoff Pack**, or by searches such as
   `editor handoff pack` or `review workspace document`)
 - **Shift+Cmd/Ctrl+H**
 - The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
@@ -425,7 +425,7 @@ changes. Once there are unsaved changes, one slot is reserved for **Save Project
 **"Shift+Cmd/Ctrl+H did nothing."** The global keymap stands down in three places: inside a text
 field or rich editor, inside the Automation workspace, and while the **Project Hub** is
 open (only the palette, Ask, Preferences, New, Open, Save for an open project photo, the Hub toggle, and the cheat sheet stay live there). Click the canvas
-first. The palette entry **Copy Editor Handoff Pack** is still listed while the Hub is open, but
+first. Its Search Commands row, **Copy Full Editor Report**, is still listed while the Hub is open, but
 disabled with *Return to the editor first*.
 
 **"The handoff pack says 'No document open' everywhere."** It does that on purpose rather than

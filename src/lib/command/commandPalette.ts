@@ -4,6 +4,7 @@ import { commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askE
 import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY, commandPaletteDisplayTitle } from '@/lib/command/commandPaletteCopy';
 import {
   fuzzyMatch,
+  joinCommandKeywords,
   type FuzzyMatch,
   type MatchRange,
   type PaletteCommand,
@@ -40,7 +41,17 @@ export interface PaletteCommandMatch {
   ranges: MatchRange[];
   /** Optional visible cue when a hidden keyword/alias produced the match. */
   matchHint?: PaletteCommandMatchHint;
+  /** Set for a typed query only; see `PaletteMatchClass`. */
+  matchClass?: PaletteMatchClass;
 }
+
+/**
+ * How directly a typed query names a command; it outranks availability, so on the Project Hub an unavailable
+ * "Exposure" still sits above an available command that only a hidden keyword found.
+ * 0: a title match whose first matched letter starts the title or a word of it, a shortcut chord, or a whole
+ *    `COMMAND_PHRASES` phrase. 1: a whole-word alias. 2: a mid-word title, the group, or a partial-word alias.
+ */
+export type PaletteMatchClass = 0 | 1 | 2;
 
 export type PaletteCommandMatchHint =
   | { kind: 'keyword'; label: string }
@@ -364,14 +375,21 @@ function strongestCandidate(candidates: readonly MatchCandidate[]): MatchCandida
  * Filter and rank commands for a query. With an empty query every command is
  * returned in declaration order (runnable commands first). Otherwise commands
  * are fuzzy-matched against the title, group and keywords; a complete modifier
- * chord also matches the shortcut displayed by the command. Runnable commands
- * and stronger matches surface first, after any exact title request.
+ * chord also matches the shortcut displayed by the command. Order: an exact
+ * title request, then match class (`PaletteMatchClass`), then runnable before
+ * unavailable, then score, then declaration order.
+ *
+ * `displayTitle` is the palette's own: when it names a command differently from
+ * its catalogue title, the shown words rank as the title (so `ranges` index the
+ * shown title) and the catalogue title becomes a keyword. Ask leaves it out and
+ * ranks catalogue titles; `match.command` is always the registered command.
  */
 export function rankPaletteCommands(
   commands: readonly PaletteCommand[],
   query: string,
   limit = 60,
   recentCommandIds: readonly string[] = [],
+  displayTitle?: (command: PaletteCommand) => string,
 ): PaletteCommandMatch[] {
   const trimmed = query.trim();
   const recentRanks = recencyRankMap(recentCommandIds);
@@ -391,13 +409,19 @@ export function rankPaletteCommands(
 
   const queryChord = shortcutChord(trimmed, true);
   const normalizedQuery = trimmed.toLowerCase().replace(/\s+/g, ' ');
-  const wordMatches = commands.map(command => bestKeywordMatch(trimmed, command.keywords));
+  const searched = commands.map(command => {
+    const title = displayTitle?.(command) ?? command.title;
+    return { title, keywords: title === command.title ? command.keywords : joinCommandKeywords(command.keywords, command.title) };
+  });
+  const titleMatches = searched.map(({ title }) => fuzzyMatch(trimmed, title));
+  const wordMatches = searched.map(({ keywords }) => bestKeywordMatch(trimmed, keywords));
   // Intentional words and phrases exclude incidental alias substrings. Partial
-  // and fuzzy aliases remain available when the query has no explicit result.
-  const hasExplicitMatch = wordMatches.some(Boolean) || commands.some(command => {
+  // and fuzzy aliases run only when nothing is named by a word, a phrase or any
+  // title: "exp" finds Exposure, so no alias that merely contains "exp" joins it.
+  const hasExplicitMatch = wordMatches.some(Boolean) || titleMatches.some(Boolean) || commands.some((command, index) => {
     const queryWords = normalizedQuery.split(/[^\p{L}\p{N}°:]+/u).filter(Boolean);
     return commandPhraseRank(command.title, trimmed) !== null
-      || queryWords.length > 0 && [command.title, command.group].some(text => {
+      || queryWords.length > 0 && [searched[index]!.title, command.group].some(text => {
         const words = text.toLowerCase().split(/[^\p{L}\p{N}°:]+/u);
         return fuzzyMatch(trimmed, text) !== null && queryWords.every(word => words.includes(word));
       });
@@ -408,17 +432,22 @@ export function rankPaletteCommands(
     exactTitle: boolean;
     hint?: PaletteCommandMatchHint;
     index: number;
+    matchClass: PaletteMatchClass;
     ranges: MatchRange[];
     score: number;
   }> = [];
 
   commands.forEach((command, index) => {
-    const titleMatch = fuzzyMatch(trimmed, command.title);
+    const { title, keywords } = searched[index]!;
+    const titleMatch = titleMatches[index] ?? null;
     const groupMatch = fuzzyMatch(trimmed, command.group);
-    const keywordMatch = wordMatches[index] ?? (hasExplicitMatch ? null : bestKeywordMatch(trimmed, command.keywords, true));
+    const wordMatch = wordMatches[index] ?? null;
+    const keywordMatch = wordMatch ?? (hasExplicitMatch ? null : bestKeywordMatch(trimmed, keywords, true));
     const candidates: MatchCandidate[] = [];
+    let matchClass: PaletteMatchClass = 2;
 
     if (titleMatch) {
+      if (startsWord(title, titleMatch.ranges[0]?.[0] ?? 0)) matchClass = 0;
       candidates.push({
         priority: 2,
         ranges: titleMatch.ranges,
@@ -436,6 +465,7 @@ export function rankPaletteCommands(
     }
 
     if (keywordMatch) {
+      if (wordMatch && matchClass > 1) matchClass = 1;
       candidates.push({
         hint: { kind: 'keyword', label: keywordMatch.label },
         priority: 0,
@@ -446,10 +476,12 @@ export function rankPaletteCommands(
 
     const phraseRank = commandPhraseRank(command.title, trimmed);
     if (phraseRank !== null) {
+      matchClass = 0;
       candidates.push({ hint: { kind: 'keyword', label: trimmed }, priority: 4, ranges: [], score: 200 - phraseRank });
     }
 
     if (queryChord && command.shortcut && shortcutChord(command.shortcut, true) === queryChord) {
+      matchClass = 0;
       candidates.push({
         hint: { kind: 'shortcut' },
         priority: 3,
@@ -465,11 +497,13 @@ export function rankPaletteCommands(
     }
 
     const recentScore = recencyBonus(recentRanks, command.id);
+    const isExactTitle = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ') === normalizedQuery;
 
     matches.push({
       command,
-      exactTitle: titleMatch !== null && command.title.trim().toLowerCase().replace(/\s+/g, ' ') === normalizedQuery,
+      exactTitle: titleMatch !== null && isExactTitle(title) || title !== command.title && isExactTitle(command.title),
       hint: strongest.hint,
+      matchClass,
       score: strongest.score + recentScore,
       ranges: strongest.ranges,
       index,
@@ -477,16 +511,22 @@ export function rankPaletteCommands(
   });
 
   return matches
-    .sort((a, b) => Number(b.exactTitle) - Number(a.exactTitle) || byEnabledThen(a, b, b.score - a.score))
+    .sort((a, b) => Number(b.exactTitle) - Number(a.exactTitle) || a.matchClass - b.matchClass || byEnabledThen(a, b, b.score - a.score))
     .slice(0, limit)
-    .map(({ command, exactTitle, hint, score, ranges }) => ({
+    .map(({ command, exactTitle, hint, matchClass, score, ranges }) => ({
       ...(exactTitle ? { exactTitle: true as const } : {}),
       command,
       recent: recentRanks.has(command.id),
       score,
       ranges,
       matchHint: hint,
+      matchClass,
     }));
+}
+
+/** Whether `index` is the first letter of `text` or of a word in it. */
+function startsWord(text: string, index: number): boolean {
+  return index === 0 || !/[\p{L}\p{N}]/u.test(text[index - 1] ?? '');
 }
 
 /** First selectable (enabled) match index, or `-1` when none can run. */
@@ -495,11 +535,12 @@ export function firstSelectableIndex(matches: readonly PaletteCommandMatch[]): n
 }
 
 /**
- * An exact request stays active with its reason. Otherwise prefer runnable
- * commands, or the first disabled row when none can run.
+ * An exact request, or a first row the query names directly (class 0), stays
+ * active with its reason. Otherwise prefer runnable commands, or the first
+ * disabled row when none can run.
  */
 export function firstActiveResultIndex(matches: readonly PaletteCommandMatch[]): number {
-  if (matches[0]?.exactTitle) return 0;
+  if (matches[0]?.exactTitle || matches[0]?.matchClass === 0) return 0;
 
   const firstSelectable = firstSelectableIndex(matches);
 
@@ -791,7 +832,7 @@ export function commandPaletteSuggestedQueryItems(
 
   return suggestedQueriesForMode(mode)
     .map((item) => {
-      const results = rankPaletteCommands(commands, item.query, commands.length);
+      const results = rankPaletteCommands(commands, item.query, commands.length, [], commandPaletteDisplayTitle);
       const resultCount = results.length;
       const resultLabel = pluralize(resultCount, 'command');
 

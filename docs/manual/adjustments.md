@@ -83,11 +83,11 @@ The `.gimpshop` native project format is the only save path that keeps the nodes
 The **Image** menu mixes two different kinds of command. The four **Auto** commands at the top and the
 **Tone** and **Color** submenus below them append editable nodes. A second block of destructive
 filters, gathered into the **Repair & Detail** and **Artistic** submenus at the foot of the menu —
-**Local Contrast…** (palette: **Adaptive Equalize (CLAHE)**), **Dehaze…**, **Match Color to Reference…**,
-**Match Color to Layer Below**, **Surface Blur…**, **Denoise…** (palette: **Denoise (Non-Local Means)**),
-**Even Out Lighting…** (palette: **Retinex (MSRCR)**), **Edge-Preserving Smooth…**, **Flatten Noise…**
-(palette: **Total Variation Denoise**), **Remove Specks…** (palette: **Median Filter**), **Equalize**,
-**Pixel Sort…**, **Reduce Colors…** (palette: **Quantize Colors**), **Cell Mosaic…** (palette: **Superpixel Mosaic**),
+**Local Contrast…** (also found as **Adaptive Equalize (CLAHE)**), **Dehaze…**, **Match Color to Reference…**,
+**Match Color to Layer Below**, **Surface Blur…**, **Denoise…** (also found as **Denoise (Non-Local Means)**),
+**Even Out Lighting…** (also found as **Retinex (MSRCR)**), **Edge-Preserving Smooth…**, **Flatten Noise…**
+(also found as **Total Variation Denoise**), **Remove Specks…** (also found as **Median Filter**), **Equalize**,
+**Pixel Sort…**, **Reduce Colors…** (also found as **Quantize Colors**), **Cell Mosaic…** (also found as **Superpixel Mosaic**),
 **Low Poly…**, **Ink Sketch…**, **Stipple…**, **Painterly…**, **CMYK Halftone…**, **Crosshatch Sketch…**,
 and **Pixel Art…** (plus **Dither (Floyd–Steinberg)** in the Command Palette, and **Canny Edges…** and
 **Normal Map…**, which close the Pro menu as top-level rows because they produce a map rather than a treatment) — writes pixels
