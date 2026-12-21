@@ -191,13 +191,13 @@ describe('HotFolderPanel', () => {
     expect(popover.textContent).not.toContain(COPY.watchingNoLook('Old'));
   });
 
-  it('does not repeat the folder name in a sentence while watching, but keeps the reason when paused', async () => {
+  it('names the Look that runs by itself once ticked, drops the bare watching sentence, and keeps the reason when paused', async () => {
     runAs({ kind: 'watching', ...counts });
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
     await openRunningPanel(COPY.launchWatching);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     const text = screen.getByRole('dialog').textContent ?? '';
-    expect(text).not.toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
+    expect(text).toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
     expect(text).not.toContain(COPY.watchingNoLook('Old'));
     expect((screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Old') }) as HTMLInputElement).checked).toBe(true);
     cleanup();

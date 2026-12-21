@@ -411,6 +411,8 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
     findEnabledLooksLauncher()?.click();
   };
 
+  // The running Look's name, from the running config; null while Looks load or when it is no longer saved.
+  const runningLookName = active ? looks?.find(look => look.value === active.methodId)?.label ?? null : null;
   const folderGone = status.kind === 'paused' && status.reason === 'gone';
 
   // The watched folder was moved or deleted: pick it again and keep the same Look and output folder.
@@ -503,6 +505,9 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
                       <p className="text-[12px] leading-5 text-secondary">
                         {COPY.paused(status.reason, active.grantName, active.outputSubfolder)}
                       </p>
+                    ) : runningLookName && tick.on ? (
+                      // With the tick on this is the only line naming the Look that runs by itself; keep it.
+                      <p className="text-[12px] leading-5 text-secondary">{UNATTENDED_COPY.folderOn(active.grantName, runningLookName)}</p>
                     ) : null}
                     {tick.on === false && status.waiting > 0 ? (
                       <p className="text-[12px] leading-5 text-primary">{UNATTENDED_COPY.waiting(status.waiting)}</p>
