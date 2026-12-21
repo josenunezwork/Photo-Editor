@@ -3,7 +3,7 @@ import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/p
 import { describe, expect, it } from 'vitest';
 import {
   ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_MORE_MOODS,
-  ASK_STARTERS, ASK_SUBJECT_STARTERS, askCanvasStatusLine, askStageCopy,
+  ASK_REFUSAL_COPY, ASK_STARTERS, ASK_SUBJECT_STARTERS, askCanvasStatusLine, askStageCopy,
 } from './askCopy';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -84,5 +84,24 @@ describe('the cannot-do reply', () => {
     expect(reply.startsWith('Ask can’t make this change on this device.')).toBe(true);
     expect(ASK_COPY.connectEngine).toBe('Turn On Image Engine…');
     expect(ASK_COPY.connectEngine).not.toMatch(/\(/u);
+  });
+});
+
+describe('refusal and recovery copy', () => {
+  it('says what happened and names only a step available in that state', () => {
+    expect(ASK_REFUSAL_COPY['invalid-input']).toBe('I couldn’t read that request. Edit your words and send again.');
+    expect(ASK_REFUSAL_COPY['stale-attempt']).toBe('The photo changed while I was working. Send your request again.');
+    expect(ASK_REFUSAL_COPY['stale-frame']).toBe('This draft is out of date. Discard it and send your request again.');
+    // Continue From This Photo is hidden when sourceStatus is unchanged and disabled whenever publication is uncertain,
+    // so the uncertain-Keep sentence ends after what happened rather than naming an unavailable control.
+    expect(ASK_COPY.recovery).toBe('I couldn’t confirm the last Keep.');
+    expect(ASK_REFUSAL_COPY['recovery-required']).toBe(ASK_COPY.recovery);
+    expect(ASK_ANNOUNCEMENT_COPY['recovery-required']).toBe(ASK_COPY.recovery);
+    expect(ASK_COPY.recovery).not.toContain(ASK_COPY.reconcile);
+    for (const line of [ASK_REFUSAL_COPY['invalid-input'], ASK_REFUSAL_COPY['stale-attempt'], ASK_REFUSAL_COPY['stale-frame'], ASK_COPY.recovery]) {
+      expect(line).not.toMatch(/\breview\b/iu);
+    }
+    const uncertain = creativeAssignmentViewFixtureV1({ publication: 'uncertain' });
+    expect(askStageCopy(uncertain)).toBe(ASK_COPY.recovery);
   });
 });

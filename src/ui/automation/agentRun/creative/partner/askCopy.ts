@@ -166,7 +166,7 @@ export const ASK_COPY = Object.freeze({
   successorBlocked: 'Your next words are saved. Resolve this issue to continue.',
   stop: 'Stop', stopping: 'Stopping…', resume: 'Continue',
   sourceChanged: 'The photo changed. Your words are kept.',
-  reconcile: 'Continue From This Photo', recovery: 'The last change could not be confirmed. Review the known outcome before continuing.',
+  reconcile: 'Continue From This Photo', recovery: 'I couldn’t confirm the last Keep.',
   sourceUnavailable: 'Return to this photo or choose another one.',
   contextUnavailable: 'No project details yet.',
   activityUnavailable: 'No activity yet.',
@@ -275,7 +275,7 @@ export const ASK_LAYER_FROM_AREA_REFUSAL_COPY: Readonly<Record<LayerFromAreaRefu
 };
 
 export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {
-  'invalid-input': 'Review your request before sending it.',
+  'invalid-input': 'I couldn’t read that request. Edit your words and send again.',
   unsupported: 'Ask can’t make part of this change yet. Try a starting point.',
   'mark-removal-not-isolated': 'I couldn’t isolate the mark on a plain background.',
   'mask-hides-photo': 'The mask on this photo hides part of it, so Ask can only change its look, crop it or turn it. Choose Apply Layer Mask, then ask again.',
@@ -284,8 +284,8 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'needs-target': 'Choose and review an area for this part of your request.',
   'needs-clarification': 'A detail in your request needs your answer.',
   'stale-source': ASK_COPY.sourceChanged,
-  'stale-attempt': 'The work changed. Review this draft before continuing.',
-  'stale-frame': 'The displayed draft is no longer current. Review the current draft before keeping it.',
+  'stale-attempt': 'The photo changed while I was working. Send your request again.',
+  'stale-frame': 'This draft is out of date. Discard it and send your request again.',
   'stale-region': 'Review this area again on the current photo.',
   'stale-context': 'The saved context this draft used changed, so the draft was withdrawn. Your words are kept.',
   'ownership-changed': 'Your photo changed. Continue from the photo you see now.',
