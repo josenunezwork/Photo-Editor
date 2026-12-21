@@ -60,7 +60,7 @@ function section(selector: string): HTMLElement {
 
 function openAdjustmentPicker(): HTMLInputElement {
   fireEvent.click(within(section('[data-inspector-primary="effects"]')).getByRole('button', { name: 'Add' }));
-  return screen.getByRole<HTMLInputElement>('textbox', { name: 'Search filters and adjustments' });
+  return screen.getByRole<HTMLInputElement>('textbox', { name: 'Search adjustments' });
 }
 
 function openLayerStylePicker(): HTMLInputElement {
@@ -113,7 +113,7 @@ describe('Inspector search clear buttons keep focus in their field', () => {
   it('adjustments picker ×', () => {
     renderInspector();
     const search = openAdjustmentPicker();
-    clearWith(search, () => screen.getByRole('button', { name: 'Clear filter search' }));
+    clearWith(search, () => within(search.parentElement!).getByRole('button', { name: 'Clear search' }));
   });
 
   it('adjustments picker empty state', () => {

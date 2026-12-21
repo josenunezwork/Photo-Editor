@@ -230,11 +230,11 @@ contributing its own alpha, so the run must terminate at a raster layer or a gro
 
 ### From the Inspector
 
-Press **Add** in the Adjustments & Filters header. The first control is **Import 3D LUT…**. Beneath
-it, the popover opens with focus in a search box labelled *Search filters and adjustments*
-(placeholder *"Search filters & adjustments…"*). The searchable list deliberately excludes 3D LUT,
+Press **Add** in the Adjustments & Filters header. The popover opens with focus in a search box
+labelled *Search adjustments* (placeholder *"Search adjustments…"*); **Import 3D LUT…** sits at the
+bottom, after the results. The searchable list deliberately excludes 3D LUT,
 so a counter to the right shows visible-over-total out of 61, e.g. `12/61`; an **×** clears the query
-(*Clear filter search*).
+(*Clear search*).
 
 Keyboard flow inside the popover:
 

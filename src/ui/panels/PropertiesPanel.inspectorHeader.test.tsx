@@ -106,10 +106,15 @@ describe('selected adjustment', () => {
 
     const results = document.getElementById('inspector-effect-stack-results')!;
     expect(results.className).toContain('sr-only');
-    expect(screen.getByText('Runs top to bottom.')).toBeTruthy();
+    // A two-row stack needs no search box: the block stays mounted but hidden, and the order line is the input's title.
+    const search = screen.getByRole('searchbox', { hidden: true, name: EFFECT_WORKSPACE_COPY.searchLabel });
+    expect(search.closest('div[hidden]')).not.toBeNull();
+    expect(search.getAttribute('title')).toBe('Runs top to bottom.');
+    expect(screen.queryByText('Runs top to bottom.')).toBeNull();
     expect(document.body.textContent).not.toContain('shown of');
 
-    fireEvent.change(screen.getByRole('searchbox', { name: EFFECT_WORKSPACE_COPY.searchLabel }), { target: { value: 'expo' } });
+    fireEvent.change(search, { target: { value: 'expo' } });
+    expect(search.closest('div[hidden]')).toBeNull();
     expect(results.className).not.toContain('sr-only');
     expect(results.textContent).toBe('1 of 2 shown');
   });
