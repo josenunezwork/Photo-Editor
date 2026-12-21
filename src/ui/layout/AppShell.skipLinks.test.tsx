@@ -180,7 +180,10 @@ describe('AppShell skip links', () => {
     });
 
     const link = screen.getAllByRole('link')[0];
-    expect(link.textContent?.trim()).toBe('Skip to Project Hub');
+    expect(link.textContent?.trim()).toBe('Skip to Projects');
+    // A plain border: the focus ring is the only accent on the link.
+    expect(link.className).toContain('border-border');
+    expect(link.className).not.toContain('border-accent');
     expect(link.getAttribute('href')).toBe('#project-hub');
     const hub = document.querySelector<HTMLElement>('#project-hub');
     hub?.focus();

@@ -333,7 +333,7 @@ const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex
  * on nothing.
  */
 const SKIP_LINK_CLASS =
-  'focus-ring pointer-events-auto -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
+  'focus-ring pointer-events-auto -translate-y-16 rounded border border-border bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
 
 /**
  * Isolate every sibling branch around the active Agent sheet without ever
@@ -1305,7 +1305,7 @@ export function AppShell() {
               */}
               <div className={SKIP_LINK_ROW_CLASS}>
                 <a className={SKIP_LINK_CLASS} href={hubOpen ? '#project-hub' : '#canvas-workspace'}>
-                  {hubOpen ? 'Skip to Project Hub' : 'Skip to canvas'}
+                  {hubOpen ? 'Skip to Projects' : 'Skip to canvas'}
                 </a>
                 {askSkipLinkMounted ? (
                   <a className={SKIP_LINK_CLASS} href="#ask-composer" onClick={focusAskComposer}>
