@@ -491,7 +491,7 @@ import {
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
 } from './overlay/overlayPainters';
-import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -11303,7 +11303,7 @@ export function CanvasView() {
           className={EDITOR_NOTICE_CLASS + ' border-ask bg-ask-muted'}
           data-transient-document-preview-chip="true"
         >
-          <AskGlyph className="shrink-0" name="spark" size={14} tone="ask" />
+          <AskMark size={14} tone="ask" />
           <span className="min-w-0 truncate">{transientDocumentPreviewState.visualLabel}</span>
         </div>
       ) : null}

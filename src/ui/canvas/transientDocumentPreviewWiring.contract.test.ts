@@ -176,14 +176,15 @@ describe('CanvasView transient-document preview wiring', () => {
     expect(notice).not.toContain('<Scan');
   });
 
-  it('draws the Ask preview chip with the Ask spark glyph, keeping Sparkles for Looks', () => {
+  // AskMark is the Ask spark glyph drawn the same (askGlyphs' `spark` is AskMark itself); askGlyphs lives in a lazy
+  // Ask chunk, so importing it here would pull that chunk into boot.
+  it('draws the Ask preview chip with the Ask spark, keeping Sparkles for Looks', () => {
     const chip = source.slice(
       source.indexOf('{transientDocumentPreviewState ? ('),
       source.indexOf('data-transient-document-preview-chip="true"') + 400,
     );
-    expect(chip).toContain('<AskGlyph');
-    expect(chip).toContain('name="spark"');
-    expect(chip).toContain('tone="ask"');
+    expect(chip).toContain('<AskMark size={14} tone="ask" />');
+    expect(source).not.toContain("from '@/ui/primitives/askGlyphs'");
     expect(chip).not.toContain('<Sparkles');
   });
 
