@@ -1370,8 +1370,8 @@ function rasterizeClippedDabToBacking(backing: StrokeCoverageBacking, dab: Brush
 
 // ── 9. Dab Stamping ─────────────────────────────────────────────────────────
 
-function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null, directionAngle: number): void {
-  const pressure = dabPressure(sample.pressure);
+function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: BrushOptions, selection: Selection | null, directionAngle: number): void {
+  const pressure = dabPressure(pointerSample.pressure);
   const mode = options.pressureMode ?? 'size-and-flow';
   const sizePressure = mode === 'flow' || mode === 'off' ? 1 : pressure;
   const flowPressure = mode === 'size' || mode === 'off' ? 1 : pressure;
@@ -1388,6 +1388,15 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
   const hardness = options.kind === 'pencil' ? 1 : Math.min(1, Math.max(0, options.hardness / 100));
   const pencil = options.kind === 'pencil';
   const backing = strokeCoverageBackings.get(stroke);
+  // A dab at the 1 px floor is centred on the pixel under the pointer: only that pixel
+  // centre can fall inside a 0.5 px radius, so an off-centre click would paint nothing.
+  const sample = radiusX <= 0.5 || radiusY <= 0.5
+    ? {
+        x: radiusX <= 0.5 ? Math.floor(pointerSample.x) + 0.5 : pointerSample.x,
+        y: radiusY <= 0.5 ? Math.floor(pointerSample.y) + 0.5 : pointerSample.y,
+        pressure: pointerSample.pressure,
+      }
+    : pointerSample;
 
   // Under a selection only a deferred stroke with a translation-only clip takes the dab
   // list: the GPU multiplies each dab by the selection texel. Everything else is stamped

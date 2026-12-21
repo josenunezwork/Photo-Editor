@@ -76,6 +76,35 @@ describe('brush, pencil and eraser edge cases at document boundaries', () => {
     }
   });
 
+  it('paints the pixel under a 1 px click wherever inside that pixel it lands', () => {
+    const corners = [[10.05, 10.05], [10.95, 10.05], [10.05, 10.95], [10.95, 10.95]] as const;
+    for (const kind of ['pencil', 'brush', 'eraser'] as const) {
+      for (const deferCpuRaster of [false, true]) {
+        for (const [x, y] of corners) {
+          const label = `${kind} defer=${deferCpuRaster} (${x}, ${y})`;
+          const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x, y, pressure: 1 }, brushOptions({ size: 1, kind, deferCpuRaster }), null);
+          expect(strokeHasCoverage(stroke), label).toBe(true);
+          expect(strokeCoverageAt(stroke, 10, 10), label).toBe(1);
+          expect(strokeDirtyRect(stroke), label).toEqual({ x: 10, y: 10, w: 1, h: 1 });
+        }
+      }
+    }
+  });
+
+  it('leaves no gaps when a 1 px pencil is dragged along a diagonal at 100% spacing', () => {
+    // The last pixel is left to the dab walk's spacing (no dab lands exactly on the end point).
+    const missing: string[] = [];
+    for (const deferCpuRaster of [false, true]) {
+      for (const offset of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+        const options = brushOptions({ size: 1, kind: 'pencil', spacing: 100, deferCpuRaster });
+        const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 2 + offset, y: 2 + offset, pressure: 1 }, options, null);
+        extendBrushStroke(stroke, { x: 20 + offset, y: 20 + offset, pressure: 1 }, options, null);
+        for (let i = 2; i < 20; i += 1) if (strokeCoverageAt(stroke, i, i) !== 1) missing.push(`defer=${deferCpuRaster} +${offset}: ${i}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
   it('handles a very large brush size at the document corner and clamps bounds to the drawable', () => {
     const stroke = beginBrushStroke(
       16,
