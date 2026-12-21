@@ -1,10 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { issueGeneralImageFrameKeep, verifyGeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { issueLayerProgramFrameKeep } from '@/lib/automation/generalImage/layerProgramKeep';
+import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
+import type { LayerProgram, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createCanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
-import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCanvasPort, GeneralImageCapture, GeneralImageSourceBinding } from '@/lib/automation/generalImage/types';
 import { issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
+import { useEditorStore } from '@/state/editorStore';
+import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
 import { createAskSetEngineCanvas } from './askSetEngineCanvas';
 
 const capture: GeneralImageCapture = {
@@ -85,6 +91,92 @@ describe('Ask set engine canvas', () => {
     expect(verifyGeneralImageFrameKeep(committed.frameKeep!, framed.binding, framed.asset, pixels)).toBe(false);
     expect(committed.frameKeep).toMatchObject({ transform, requestedSize: output, subjectMask: null });
   });
+
+  it('rebinds the generative region scope of a frame receipt to the region key Keep restores', async () => {
+    const keepBinding = { ...capture.binding, generation: 3 };
+    const restore = vi.fn(async () => 'keep-region');
+    const host: GeneralImageCanvasPort = {
+      capture: vi.fn().mockResolvedValue({ ...capture, binding: keepBinding }),
+      registerCanonicalRegion: vi.fn().mockResolvedValueOnce('preview-region').mockResolvedValueOnce('other-region'),
+      deferCanonicalRegion: vi.fn(async () => restore),
+      publish: vi.fn().mockResolvedValue({ status: 'published' }),
+    };
+    const canvas = subject(host);
+    const region = await createCanonicalApprovedRegion(Uint8Array.of(255), 1, 1);
+    const key = (await canvas.registerCanonicalRegion!({ binding: capture.binding, region, origin: 'engine' }))!;
+    const other = (await canvas.registerCanonicalRegion!({ binding: capture.binding, region, origin: 'engine' }))!;
+    const transform = planGeneralImageFrame({ width: 1, height: 1 }, { width: 1, height: 1 }, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 }, null)!;
+    const pixels = Object.freeze(encodeGeneralImagePixels(1, 1, Uint8Array.of(9, 9, 9, 255))!);
+    const issue = (canonicalRegionKey: string, requiresWholePhotoGrant: boolean) => issueGeneralImageFrameKeep({
+      binding: capture.binding, source: capture.asset, pixels, transform, requestedSize: null, subjectMask: null,
+      generativeRegionScope: { canonicalRegionKey, requiresWholePhotoGrant } });
+    const keep = (frameKeep: ReturnType<typeof issue>) => canvas.publish({ ...request, pixels, areaEdit: true, canonicalRegionKey: key, frameKeep });
+
+    for (const requiresWholePhotoGrant of [false, true]) {
+      vi.mocked(host.publish).mockClear();
+      await expect(keep(issue(key, requiresWholePhotoGrant))).resolves.toEqual({ status: 'published' });
+      const committed = vi.mocked(host.publish).mock.calls[0]![0];
+      // The host applies the scope only when it names the region it is handed.
+      expect(committed.canonicalRegionKey).toBe('keep-region');
+      expect(committed.frameKeep!.generativeRegionScope).toEqual({ canonicalRegionKey: 'keep-region', requiresWholePhotoGrant });
+      expect(verifyGeneralImageFrameKeep(committed.frameKeep!, keepBinding, capture.asset, pixels)).toBe(true);
+    }
+
+    // A scope for another region is never moved onto the kept one: the host falls back to its own measurement.
+    vi.mocked(host.publish).mockClear();
+    await expect(keep(issue(other, false))).resolves.toEqual({ status: 'published' });
+    expect(vi.mocked(host.publish).mock.calls[0]![0].frameKeep).not.toHaveProperty('generativeRegionScope');
+
+    // An unissued copy carrying a scope is refused before the host sees it.
+    vi.mocked(host.publish).mockClear();
+    await expect(keep({ ...issue(key, false) })).resolves.toEqual({ status: 'invalid' });
+    expect(host.publish).not.toHaveBeenCalled();
+  });
+
+  it('keeps a region draft on the real canvas host when its generative scope needs no whole-photo permission', async () => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({ resourceBridge: null });
+    const width = 320, height = 240;
+    const data = new Uint8Array(width * height * 4).fill(255);
+    for (let p = 0; p < data.length; p += 4) data[p] = data[p + 1] = data[p + 2] = (p / 4) % width < 100 ? 145 : 48;
+    const { port } = createLargeDocumentHost(width, height, data);
+    const signal = new AbortController().signal;
+    const run = (await port.capture(signal, options))!;
+    const document = useEditorStore.getState().document!;
+    const visit = async <T,>(action: (canvas: GeneralImageCanvasPort, target: Pick<GeneralImageSourceBinding, 'documentId' | 'revision'>, isActive: () => boolean) => Promise<T>) =>
+      action(port, { documentId: document.id, revision: document.revision }, () => true);
+    const canvas = createAskSetEngineCanvas({ captured: run, captureOptions: options, previewSignal: signal,
+      withPreviewSource: visit, withKeepTarget: visit, sourceCurrent: async () => true });
+
+    // The pixel-lock witness covers every step, so it is the whole photo; the generative part of the draft is not.
+    const working = { width: run.asset.width, height: run.asset.height };
+    const region = await createCanonicalApprovedRegion(new Uint8Array(working.width * working.height).fill(255), working.width, working.height);
+    const key = (await canvas.registerCanonicalRegion!({ binding: run.binding, region, origin: 'engine', workingCoordinates: true }))!;
+    expect(key).toBeTruthy();
+    const alpha = Uint8Array.from({ length: working.width * working.height }, (_, i) => i % working.width >= 100 ? 255 : 0);
+    const atlas: PartAtlas = { workingSize: working, nativeSize: { width, height }, getMask: () => null,
+      isReliable: () => true, listParts: () => ['bar'], listPicks: () => [] };
+    const program: LayerProgram = { programId: 'scope-keep', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], post: [], attempts: [], reframe: null,
+      pre: [{ id: 'lift', kind: 'adjust', where: { part: 'bar' }, node: { type: 'exposure', params: { exposure: 1 } } }] };
+    const execution = await executeLayerProgram({ program, atlas, target: 'preview', cache: createLayerRenderCache(),
+      workingSource: { ...working, data: decodeGeneralImagePixels(run.asset)! }, runSource: vi.fn(),
+      resolveMatte: () => ({ roi: { x: 0, y: 0, ...working }, alpha, band: new Uint8Array(alpha.length), reliable: true }), signal });
+    const issued = issueLayerProgramFrameKeep({ binding: run.binding, sourcePixels: run.asset, execution, nativeSize: { width, height } })!;
+    const keep = (scope: { canonicalRegionKey: string; requiresWholePhotoGrant: boolean } | null) => canvas.publish({
+      binding: run.binding, pixels: issued.pixels, name: 'Lift', form: 'replacement', areaEdit: true, canonicalRegionKey: key, signal,
+      frameKeep: issueGeneralImageFrameKeep({ ...issued.frameKeep, ...(scope ? { generativeRegionScope: scope } : {}) }) });
+
+    // Without a scope, and with one that asks for it, the whole-photo region still needs the person's permission.
+    expect(await keep(null)).toEqual({ status: 'invalid', reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
+    expect(await keep({ canonicalRegionKey: key, requiresWholePhotoGrant: true })).toEqual({ status: 'invalid', reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    expect(await keep({ canonicalRegionKey: key, requiresWholePhotoGrant: false })).toMatchObject({ status: 'published' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  }, 30_000);
 
   it('refuses a changed source before publication', async () => {
     const host: GeneralImageCanvasPort = { capture: vi.fn().mockResolvedValue({ ...capture, asset: { ...capture.asset, rgbaBase64: 'AQAA/w==' } }), publish: vi.fn() };

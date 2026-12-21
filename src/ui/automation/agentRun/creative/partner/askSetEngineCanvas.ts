@@ -146,12 +146,23 @@ export function createAskSetEngineCanvas(input: {
           if (receipt && !verifyGeneralImageUpscaleKeep(receipt, captured.binding, captured.asset, request.pixels)) return { status: 'invalid' as const };
           const frame = request.frameKeep;
           if (frame && !verifyGeneralImageFrameKeep(frame, captured.binding, captured.asset, request.pixels)) return { status: 'invalid' as const };
+          // The frame receipt's generative scope names its region by the Run's key, and the host applies the scope
+          // only to the key it is handed. Keep restores the region under a new key, so the scope moves with it; a
+          // scope naming any other region is dropped, never moved, and the host then measures the region itself.
+          const rebindFrame = (keep: NonNullable<typeof frame>) => {
+            const { generativeRegionScope: scope, ...unscoped } = keep;
+            return issueGeneralImageFrameKeep({
+              ...unscoped, binding: current.binding, source: current.asset,
+              ...(scope && canonicalRegionKey && scope.canonicalRegionKey === request.canonicalRegionKey
+                ? { generativeRegionScope: Object.freeze({ canonicalRegionKey, requiresWholePhotoGrant: scope.requiresWholePhotoGrant }) } : {}),
+            });
+          };
           return canvas.publish({
             ...request,
             binding: current.binding,
             ...(request.canonicalRegionKey !== undefined ? { canonicalRegionKey } : {}),
             ...(receipt ? { upscaleKeep: issueGeneralImageUpscaleKeep(current.binding, current.asset, request.pixels) } : {}),
-            ...(frame ? { frameKeep: issueGeneralImageFrameKeep({ ...frame, binding: current.binding, source: current.asset }) } : {}),
+            ...(frame ? { frameKeep: rebindFrame(frame) } : {}),
           });
         });
         return result ?? { status: 'stale' };
