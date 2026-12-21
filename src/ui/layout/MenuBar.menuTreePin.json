@@ -2883,21 +2883,26 @@
             "opensDialog": true
           },
           {
-            "label": "Try Sample",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Editable Type",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Live Stack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Text as Code",
-            "sideEffect": "external",
-            "menuOnly": true
+            "label": "Samples",
+            "children": [
+              {
+                "label": "Try Sample",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Editable Type",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Live Stack",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Text as Code",
+                "sideEffect": "external",
+                "menuOnly": true
+              }
+            ]
           },
           {
             "label": "-"
@@ -5646,21 +5651,26 @@
             "opensDialog": true
           },
           {
-            "label": "Try Sample",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Editable Type",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Live Stack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Text as Code",
-            "sideEffect": "external",
-            "menuOnly": true
+            "label": "Samples",
+            "children": [
+              {
+                "label": "Try Sample",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Editable Type",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Live Stack",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Text as Code",
+                "sideEffect": "external",
+                "menuOnly": true
+              }
+            ]
           },
           {
             "label": "-"

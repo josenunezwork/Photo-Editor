@@ -59,7 +59,7 @@ import { useEditorStore } from '@/state/editorStore';
 const ESSENTIALS_HIDDEN = [
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
   'Canny Edges…', 'Normal Map…', 'SAM 3.1 Object…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange',
-  'Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Text as Code', 'Try Sample: Handoff',
+  'Samples', 'Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Text as Code', 'Try Sample: Handoff',
 ];
 const ALGORITHM_IN_PARENS = /\([^)]*\b[A-Z]{3,}\b[^)]*\)|\((?:Non-Local Means|Anisotropic Kuwahara)\)/u;
 

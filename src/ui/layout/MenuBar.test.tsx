@@ -2402,7 +2402,14 @@ describe('File and View task regrouping', () => {
     expect(fileSections[3]?.slice(0, 3)).toEqual([
       'Prepare Image Sizes…',
       'Make Marketplace-Ready Images…',
+      'Samples',
+    ]);
+    const samples = capturedMenu('File').find((item) => item.label === 'Samples');
+    expect(samples?.children?.map((item) => item.label)).toEqual([
       'Try Sample',
+      'Try Sample: Editable Type',
+      'Try Sample: Live Stack',
+      'Try Sample: Text as Code',
     ]);
     expect(fileSections[4]).toEqual([
       'Copy to Clipboard',

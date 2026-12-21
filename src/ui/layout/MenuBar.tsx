@@ -520,7 +520,7 @@ const ESSENTIALS_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = 
  */
 const ESSENTIALS_PALETTE_ONLY_LABELS = new Set([
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
-  'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange', 'Try Sample',
+  'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange', 'Try Sample', 'Samples',
 ]);
 
 function essentialsPaletteOnlyRow(label: string): boolean {
@@ -2978,15 +2978,20 @@ export function MenuBar() {
           { label: '-' },
           { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
           { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
-          { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
-          // Each sample tour item replaces the open document with a fetched
-          // sample, so they carry File's external class explicitly rather than
-          // inheriting it from a group-name regex.
-          ...sampleTourItems.map((item) => ({
-            label: item.commandTitle,
-            sideEffect: 'external' as const,
-            onSelect: () => openSampleTourCommand(item),
-          })),
+          {
+            label: 'Samples',
+            children: [
+              { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
+              // Each sample tour item replaces the open document with a fetched
+              // sample, so they carry File's external class explicitly rather than
+              // inheriting it from a group-name regex.
+              ...sampleTourItems.map((item) => ({
+                label: item.commandTitle,
+                sideEffect: 'external' as const,
+                onSelect: () => openSampleTourCommand(item),
+              })),
+            ],
+          },
           { label: '-' },
           {
             commandId: 'editor.file.copy-to-clipboard',
