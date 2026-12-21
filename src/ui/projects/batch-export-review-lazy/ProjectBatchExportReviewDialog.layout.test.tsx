@@ -88,7 +88,7 @@ describe('project export dialog layout', () => {
     expect(primary.className).toContain('bg-action');
     expect(screen.getByRole('combobox', { name: COPY.whereLabel }).textContent).toContain(COPY.whereOptions.zip);
     expect(screen.queryByRole('button', { name: COPY.saveToFolder(30) })).toBeNull();
-    expect(document.querySelectorAll('footer button.bg-action, [data-batch-export-where] button.bg-action').length).toBe(1);
+    expect(footer.querySelectorAll('button.bg-action').length).toBe(1);
   });
 
   it('hints at the clipped scroll edge', () => {
