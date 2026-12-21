@@ -55,14 +55,13 @@ it('offers Run the 3 Left for a stopped run that cannot resume and hands over ex
   expect(onRunRest).toHaveBeenCalledWith(['c', 'd', 'e']);
 });
 
-it('offers the same action in the More menu', async () => {
+it('does not repeat the action in the More menu', async () => {
   setJob({});
-  const onRunRest = vi.fn();
-  renderReview(onRunRest);
+  renderReview(vi.fn());
   await screen.findByRole('button', { name: REVIEW_COPY.runRest(3) });
-  fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.moreLabel }), { key: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: new RegExp(REVIEW_COPY.runRest(3)) }));
-  expect(onRunRest).toHaveBeenCalledWith(['c', 'd', 'e']);
+  // Run the N Left was the only thing this state put in More, so the menu itself is gone.
+  expect(screen.getAllByRole('button', { name: REVIEW_COPY.runRest(3) })).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: REVIEW_COPY.moreLabel })).toBeNull();
 });
 
 it('leaves out photos removed from the project and hides the action at zero', async () => {
