@@ -575,19 +575,19 @@ export function ToolOptionsBar() {
               {group('wand-preview', <ToggleGroup
                 items={[
                   {
-                    ariaLabel: 'Show magic wand tolerance preview',
+                    ariaLabel: 'Show magic wand threshold preview',
                     label: 'Preview',
                     tooltip: 'Show a provisional selection while the pointer is over the canvas',
                     value: 'on',
                   },
                   {
-                    ariaLabel: 'Hide magic wand tolerance preview',
-                    label: 'Hidden',
+                    ariaLabel: 'Hide magic wand threshold preview',
+                    label: 'No preview',
                     tooltip: 'Hide the provisional selection until the wand is clicked',
                     value: 'off',
                   },
                 ]}
-                label="Magic wand tolerance preview"
+                label="Magic wand threshold preview"
                 onValueChange={(value) => updateToolOptions({ wandPreview: value === 'on' })}
                 value={options.wandPreview ? 'on' : 'off'}
               />)}

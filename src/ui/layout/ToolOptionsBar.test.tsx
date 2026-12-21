@@ -196,10 +196,10 @@ const branchExpectations = {
   },
   magneticLasso: {
     present: () => screen.getByLabelText('Magnetic lasso edge source'),
-    absent: () => screen.queryByLabelText('Magic wand tolerance preview'),
+    absent: () => screen.queryByLabelText('Magic wand threshold preview'),
   },
   wand: {
-    present: () => screen.getByLabelText('Magic wand tolerance preview'),
+    present: () => screen.getByLabelText('Magic wand threshold preview'),
     absent: () => screen.queryByLabelText('Magnetic lasso edge source'),
   },
   crop: {
@@ -1005,7 +1005,7 @@ describe('selection and fill controls', () => {
 
     await clickEnabled(user, 'Select only contiguous matching pixels');
     await clickEnabled(user, 'Use 8-way diagonal connectivity');
-    await clickEnabled(user, 'Hide magic wand tolerance preview');
+    await clickEnabled(user, 'Hide magic wand threshold preview');
     expect(useEditorStore.getState().toolOptions).toMatchObject({
       wandContiguous: true,
       wandDiagonal: true,
@@ -1020,7 +1020,7 @@ describe('selection and fill controls', () => {
 
     setOptions({ wandThreshold: 42, wandPreview: true });
     expect(threshold.value).toBe('42');
-    expect(screen.getByRole('radio', { name: 'Show magic wand tolerance preview' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Show magic wand threshold preview' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('keeps bucket and gradient opacity shared while routing their branch-specific toggles independently', async () => {
@@ -1248,6 +1248,18 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions[field]).toBe(max);
     fireEvent.keyDown(slider, { key: 'Home' });
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
+  });
+
+  // One option, one name: the wand preview reads Preview / No preview and calls its number a threshold.
+  it('names the wand preview switch Preview and No preview, and the Magnetic Lasso number Contrast', () => {
+    renderReadyBar('wand');
+    expect(screen.getByRole('radio', { name: 'Show magic wand threshold preview' }).textContent).toBe('Preview');
+    expect(screen.getByRole('radio', { name: 'Hide magic wand threshold preview' }).textContent).toBe('No preview');
+    expect(document.body.innerHTML).not.toMatch(/tolerance/iu);
+    cleanup();
+
+    renderReadyBar('magneticLasso');
+    expect(compactToolNumberMeta('magnetic-contrast').label).toBe('Contrast');
   });
 
   // Marquee's nine controls overflowed 1280 px: short visible words, the full names stay the accessible names.

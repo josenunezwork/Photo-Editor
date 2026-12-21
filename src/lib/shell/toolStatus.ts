@@ -218,7 +218,7 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
   'magnetic-contrast': {
     ariaLabel: 'Magnetic lasso edge contrast',
     defaultValue: 50,
-    label: 'Edge',
+    label: 'Contrast',
     tooltip: 'Edge contrast scales how strongly faint edges attract the magnetic path',
   },
   'selection-feather': {
@@ -421,7 +421,7 @@ export function marqueeStyleToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Fixed size marquee style',
       label: 'Fixed',
-      tooltip: 'Click to place a selection of the exact width and height set below',
+      tooltip: 'Click to place a selection with the Width and Height set in this bar',
       value: 'fixed-size',
     },
   ];
@@ -558,7 +558,7 @@ export function bucketScopeToggleItems(): ToolToggleOptionMeta[] {
     },
     {
       ariaLabel: 'Fill all similar pixels',
-      label: 'Similar',
+      label: 'All',
       tooltip: 'Fill every matching pixel in the sampled source, even if separated',
       value: 'off',
     },

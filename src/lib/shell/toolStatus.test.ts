@@ -335,7 +335,7 @@ describe('selection toggle metadata', () => {
       {
         ariaLabel: 'Fixed size marquee style',
         label: 'Fixed',
-        tooltip: 'Click to place a selection of the exact width and height set below',
+        tooltip: 'Click to place a selection with the Width and Height set in this bar',
         value: 'fixed-size',
       },
     ]);
@@ -447,7 +447,7 @@ describe('bucket toggle metadata', () => {
       },
       {
         ariaLabel: 'Fill all similar pixels',
-        label: 'Similar',
+        label: 'All',
         tooltip: 'Fill every matching pixel in the sampled source, even if separated',
         value: 'off',
       },
