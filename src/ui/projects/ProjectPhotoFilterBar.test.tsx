@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { activeNonTitleFilterCount, ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { peelProjectDetailEscape } from './projectDetailEscape';
 import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoCullTooltip, projectPhotoShownCount } from './projectPhotoQueryCopy';
+import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoCullTooltip, projectPhotoFilterSummary, projectPhotoShownCount } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
@@ -82,6 +82,11 @@ describe('compact photo filters', () => {
     fireEvent.click(both.container.querySelector('[data-project-photo-disclosure]') as HTMLElement);
     expect(screen.getByRole('button', { name: COPY.picks }).getAttribute('aria-pressed')).toBe('true');
     expect(both.container.querySelector('[data-project-photo-summary]')).not.toBeNull();
+  });
+
+  it('calls the title field a name: the search label and the summary say name, never title', () => {
+    expect(COPY.titleLabel).toBe('Find by name');
+    expect(projectPhotoFilterSummary({ ...EMPTY_PROJECT_PHOTO_QUERY, title: 'shoe' })).toBe('Name contains “shoe”');
   });
 
   it('names the Look filter values as the tile does: Kept, Ready, Fixed; Held also finds what was set aside', () => {

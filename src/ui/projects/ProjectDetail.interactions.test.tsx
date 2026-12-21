@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { IDBFactory } from 'fake-indexeddb';
 import { loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
 import * as libraryDb from '@/lib/library/libraryDb';
@@ -125,6 +126,18 @@ describe('Project Detail view controls', () => {
     const restored = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
     expect(within(restored.getByRole('group', { name: PROJECT_GRID_COPY.size })).getByRole('button', { name: 'L' }).getAttribute('aria-pressed')).toBe('true');
     expect((restored.getByRole('switch', { name: PROJECT_GRID_COPY.square }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('sorts by Name, not Title, and still saves the sort as title', () => {
+    const shown = project('project-1', [{ ...versionedDocument(), width: 4000, height: 3000 }]);
+    renderDetail(shown);
+    const trigger = screen.getByRole('combobox', { name: PROJECT_DETAIL_COPY.sortName(true) });
+    act(() => { trigger.focus(); });
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(screen.queryByRole('option', { name: 'Title' })).toBeNull();
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    chooseSelectOption(trigger, 'Name');
+    expect(readProjectGridView(shown.id)).toMatchObject({ sort: 'title' });
   });
 
   it('shows the shortcut hints on hover, focus and activation', async () => {

@@ -6,7 +6,7 @@ import {
 } from './projectSourceDiscoveryCopy';
 
 export const PROJECT_PHOTO_QUERY_COPY = {
-  titleLabel: 'Filter document titles', titlePlaceholder: 'Find a photo in this project…',
+  titleLabel: 'Find by name', titlePlaceholder: 'Find a photo in this project…',
   photoTitlePlaceholder: 'Find a photo…',
   filters: 'Filters', clear: 'Clear Filters', group: 'Project photo filters',
   quickFilters: 'Common photo filters', moreFilters: 'More Filters',
@@ -51,7 +51,7 @@ export function projectPhotoMinimumRating(rating: number): string {
 export function projectPhotoFilterSummary(query: ProjectPhotoQuery): string {
   const copy = PROJECT_PHOTO_QUERY_COPY;
   const parts: string[] = [];
-  if (query.title.trim()) parts.push(`Title contains “${query.title.trim()}”`);
+  if (query.title.trim()) parts.push(`Name contains “${query.title.trim()}”`);
   if (query.size !== 'any') {
     parts.push(`${copy.size}: ${query.size === 'under-500' ? copy.under500 : query.size === 'under-1000' ? copy.under1000 : copy.atLeast1000}`);
   }
