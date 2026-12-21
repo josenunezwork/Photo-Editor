@@ -441,7 +441,10 @@ export class LayerStyleRenderer {
   private readonly maxCacheBytes: number;
   private readonly styleCache = new Map<string, CachedStyleEntry>();
   private readonly gradientBoundsCache = new Map<string, CachedGradientBounds>();
-  /** Style slots whose last frame used a box measured before the current content (a live edit). */
+  /**
+   * Style slots that showed a box older than their content since the last settle. A later fresh measure does not
+   * remove them (an exact read is offscreen, and group/adjustment caches above may still hold the stale frame).
+   */
   private readonly staleBoundsSlots = new Set<string>();
   private readonly layerSlotKeys = new Map<string, Set<string>>();
   private readonly textureHandleIds = new WeakMap<WebGLTexture, number>();
@@ -771,8 +774,6 @@ export class LayerStyleRenderer {
       this.staleBoundsSlots.add(slotKey);
       return cached.box.texture;
     }
-    // An exact (offscreen) measure does not fix what the screen shows, so the slot still owes a settle frame.
-    if (!exactSpatialOps) this.staleBoundsSlots.delete(slotKey);
     if (!cached) {
       cached = { layerId, fullKey: '', box: this.createBoundsTarget(1, 1) };
       this.gradientBoundsCache.set(slotKey, cached);

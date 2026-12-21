@@ -315,7 +315,7 @@ export class Compositor {
   private readonly layerStyles: LayerStyleRenderer;
   /** Set by the canvas owner: renders one more frame once a live edit that showed stale style bounds goes quiet. */
   onSettleFrame = null as (() => void) | null;
-  private readonly liveEdits = new Map<string, { atMs: number; live: boolean }>();
+  private readonly liveEdits = new Map<string, { atMs: number; liveUntilMs: number }>();
   private liveEditTimer = null as ReturnType<typeof setTimeout> | null;
   private static readonly LIVE_EDIT_QUIET_MS = 150;
   private readonly presentProgram: Program;
@@ -3221,7 +3221,6 @@ export class Compositor {
     this.thumbnailSamplerChild = null;
     this.thumbnailSamplerInUse = false;
     this.programWarmup?.dispose();
-    if (this.liveEditTimer) clearTimeout(this.liveEditTimer);
     this.cancelStrokeBackupWarm();
     this.creativeGpuProof?.dispose();
     this.creativeGpuProof = null;
@@ -7360,7 +7359,7 @@ export class Compositor {
           maskTexture: rawMask,
           effectsKey: this.resizingLayerId === layer.id ? `${effectsKey}|resizing` : effectsKey,
           exactSpatialOps: this.ops.isExactSpatialOps?.() ?? false,
-          liveEdit: Boolean(this.onSettleFrame) && this.liveEdits.get(layer.id)?.live === true,
+          liveEdit: Boolean(this.onSettleFrame) && (this.liveEdits.get(layer.id)?.liveUntilMs ?? 0) > performance.now(),
         });
       }
       this.layerStyles?.invalidateLayer(layer.id);
@@ -8022,7 +8021,8 @@ export class Compositor {
     if (!this.onSettleFrame) return;
     const atMs = performance.now();
     const previous = this.liveEdits.get(layerId);
-    this.liveEdits.set(layerId, { atMs, live: previous !== undefined && atMs - previous.atMs < Compositor.LIVE_EDIT_QUIET_MS });
+    const quietMs = previous !== undefined && atMs - previous.atMs < Compositor.LIVE_EDIT_QUIET_MS ? Compositor.LIVE_EDIT_QUIET_MS : 0;
+    this.liveEdits.set(layerId, { atMs, liveUntilMs: atMs + quietMs }); // each layer goes quiet on its own clock
     if (this.liveEditTimer) clearTimeout(this.liveEditTimer);
     this.liveEditTimer = setTimeout(() => {
       this.liveEditTimer = null;
