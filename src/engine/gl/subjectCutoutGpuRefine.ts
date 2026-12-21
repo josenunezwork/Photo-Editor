@@ -59,12 +59,16 @@ precision highp int;
 precision highp sampler2D;
 uniform sampler2D uSource;
 uniform sampler2D uCoarse;
+uniform sampler2D uHard;
+uniform int uHold;
 uniform ivec2 uSize;
 uniform ivec2 uGrid;
-out float outAlpha;
+// r: refined alpha. With uHold, also g: evidence weight, b: held coverage (see refineSubjectCutout hardCoverage).
+out vec4 outAlpha;
 ${colorManagementGLSL}
 void main() {
   ivec2 coord = ivec2(gl_FragCoord.xy);
+  float hard = uHold == 1 ? texelFetch(uHard, coord, 0).r : 0.0;
   float gx = clamp((float(coord.x) + 0.5) * float(uGrid.x) / float(uSize.x) - 0.5, 0.0, float(uGrid.x - 1));
   float gy = clamp((float(coord.y) + 0.5) * float(uGrid.y) / float(uSize.y) - 0.5, 0.0, float(uGrid.y - 1));
   int x0 = int(floor(gx));
@@ -93,11 +97,11 @@ void main() {
     }
   }
   if (stencilAllZero) {
-    outAlpha = 0.0;
+    outAlpha = vec4(0.0, 0.0, hard, 0.0);
     return;
   }
   if (stencilAllOpaque) {
-    outAlpha = 1.0;
+    outAlpha = vec4(1.0, 0.0, hard, 0.0);
     return;
   }
 
@@ -143,6 +147,7 @@ void main() {
   vec3 bLin = vec3(0.0);
   float fTrueW = 0.0;
   vec3 fTrueLin = vec3(0.0);
+  int maxDistance2 = 0;
 
   for (int dy = 0; dy < 5; dy++) {
     int yy = yyMin + dy;
@@ -155,7 +160,9 @@ void main() {
       vec3 cellSrgb255 = floor(cell.rgb * 255.0 + 0.5);
       float sampleAlpha = floor(cell.a * 255.0 + 0.5);
       vec3 diffSrgb = srcSrgb255 - cellSrgb255;
-      int distBin = min(6099, int(dot(diffSrgb, diffSrgb)) >> 5);
+      int distance2 = int(dot(diffSrgb, diffSrgb));
+      maxDistance2 = max(maxDistance2, distance2);
+      int distBin = min(6099, distance2 >> 5);
       float spatial = (float(xx) - gx) * (float(xx) - gx) + dy2;
       float spBin = min(32.0, floor(spatial * 2.0 + 0.5));
       float spWeight = exp(-spBin / 3.0);
@@ -226,7 +233,8 @@ void main() {
       }
     }
   }
-  outAlpha = floor(clamp(val, 0.0, 255.0) + 0.5) / 255.0;
+  int weight = clamp(((maxDistance2 - 36) * 255 + 182) / 364, 0, 255);
+  outAlpha = vec4(floor(clamp(val, 0.0, 255.0) + 0.5) / 255.0, float(weight) / 255.0, hard, 0.0);
 }`;
 }
 
@@ -259,9 +267,17 @@ precision highp float;
 precision highp int;
 precision highp sampler2D;
 uniform sampler2D uInput;
+uniform sampler2D uHeld;
+uniform int uHold;
 uniform ivec2 uSize;
 uniform int uRadius;
 out vec4 outColor;
+int heldBlend(int feathered, int x, int y) {
+  vec4 held = texelFetch(uHeld, ivec2(x, y), 0);
+  int weight = int(floor(held.g * 255.0 + 0.5));
+  int hard = int(floor(held.b * 255.0 + 0.5));
+  return (weight * feathered + (255 - weight) * hard + 127) / 255;
+}
 void main() {
   ivec2 outCoord = ivec2(gl_FragCoord.xy);
   int baseX = outCoord.x * 4;
@@ -284,6 +300,10 @@ void main() {
     sums += ivec4(a0, a1, a2, a3) * w;
   }
   ivec4 rounded = (sums * 2 + ivec4(denom)) / (2 * denom);
+  if (uHold == 1) {
+    rounded = ivec4(heldBlend(rounded.x, x0, outCoord.y), heldBlend(rounded.y, x1, outCoord.y),
+      heldBlend(rounded.z, x2, outCoord.y), heldBlend(rounded.w, x3, outCoord.y));
+  }
   outColor = vec4(rounded) / 255.0;
 }`;
 
@@ -393,6 +413,9 @@ function destroyTarget(gl: WebGL2RenderingContext, target: ScratchFbo | null): v
   gl.deleteTexture(target.texture);
 }
 
+/** The coarse colour grid; `hardCoverage` is the CPU twin's (`refineSubjectCutout`): full-size coverage kept where the photo is flat. */
+export type SubjectCutoutGpuGrid = Readonly<{ width: number; height: number; hardCoverage?: Uint8Array }>;
+
 /**
  * Evaluates edge-aware subject cutout refinement and separable triangular feathering on the GPU
  * directly from the resident linear-light source texture, reading back a single packed 1-byte-per-pixel
@@ -427,13 +450,15 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
   const renderPackedTarget = (
     sourceTexture: Texture,
     seed: Uint8Array,
-    grid: Readonly<{ width: number; height: number }>,
+    grid: SubjectCutoutGpuGrid,
     radius: number,
   ): { packedTarget: ScratchFbo; packedWidth: number } | null => {
     if (!vao || !coarseProg || !refineProg || !featherHProg || !featherVProg) return null;
     const width = sourceTexture.width;
     const height = sourceTexture.height;
     let seedTex: WebGLTexture | null = null;
+    let hardTex: WebGLTexture | null = null;
+    const hold = grid.hardCoverage !== undefined;
     let coarseTarget: ScratchFbo | null = null;
     let refinedTarget: ScratchFbo | null = null;
     let horizTarget: ScratchFbo | null = null;
@@ -457,8 +482,27 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
         if (typeof prevUnpackAlign === 'number') gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevUnpackAlign);
       }
 
+      if (grid.hardCoverage) {
+        hardTex = gl.createTexture();
+        if (!hardTex) return null;
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, hardTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const prevUnpackAlign = gl.getParameter(gl.UNPACK_ALIGNMENT) as number | null;
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        try {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, grid.hardCoverage);
+        } finally {
+          if (typeof prevUnpackAlign === 'number') gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevUnpackAlign);
+        }
+      }
+
       coarseTarget = createTarget(gl, grid.width, grid.height, gl.RGBA8, gl.RGBA);
-      refinedTarget = createTarget(gl, width, height, gl.R8, gl.RED);
+      // Held coverage needs the evidence weight and the held value beside the refined alpha until the last pass.
+      refinedTarget = hold ? createTarget(gl, width, height, gl.RGBA8, gl.RGBA) : createTarget(gl, width, height, gl.R8, gl.RED);
       horizTarget = createTarget(gl, width, height, gl.R8, gl.RED);
       const packedWidth = Math.ceil(width / 4);
       packedTarget = createTarget(gl, packedWidth, height, gl.RGBA8, gl.RGBA);
@@ -495,6 +539,12 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
       gl.bindTexture(gl.TEXTURE_2D, coarseTarget.texture);
       gl.uniform1i(gl.getUniformLocation(refineProg, 'uSource'), 0);
       gl.uniform1i(gl.getUniformLocation(refineProg, 'uCoarse'), 1);
+      gl.uniform1i(gl.getUniformLocation(refineProg, 'uHold'), hold ? 1 : 0);
+      if (hold) {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, hardTex);
+        gl.uniform1i(gl.getUniformLocation(refineProg, 'uHard'), 2);
+      }
       gl.uniform2i(gl.getUniformLocation(refineProg, 'uSize'), width, height);
       gl.uniform2i(gl.getUniformLocation(refineProg, 'uGrid'), grid.width, grid.height);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -502,6 +552,8 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
       coarseTarget = null;
       gl.deleteTexture(seedTex);
       seedTex = null;
+      if (hardTex) gl.deleteTexture(hardTex);
+      hardTex = null;
 
       // Pass 2: horizontal triangular feather into R8.
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, horizTarget.framebuffer);
@@ -513,8 +565,10 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
       gl.uniform2i(gl.getUniformLocation(featherHProg, 'uSize'), width, height);
       gl.uniform1i(gl.getUniformLocation(featherHProg, 'uRadius'), radius);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      destroyTarget(gl, refinedTarget);
-      refinedTarget = null;
+      if (!hold) {
+        destroyTarget(gl, refinedTarget);
+        refinedTarget = null;
+      }
 
       // Pass 3: vertical triangular feather + 4-pixel byte pack into ceil(W / 4) × H RGBA8.
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, packedTarget.framebuffer);
@@ -523,6 +577,12 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, horizTarget.texture);
       gl.uniform1i(gl.getUniformLocation(featherVProg, 'uInput'), 0);
+      gl.uniform1i(gl.getUniformLocation(featherVProg, 'uHold'), hold ? 1 : 0);
+      if (hold && refinedTarget) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, refinedTarget.texture);
+        gl.uniform1i(gl.getUniformLocation(featherVProg, 'uHeld'), 1);
+      }
       gl.uniform2i(gl.getUniformLocation(featherVProg, 'uSize'), width, height);
       gl.uniform1i(gl.getUniformLocation(featherVProg, 'uRadius'), radius);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -540,13 +600,14 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
       destroyTarget(gl, refinedTarget);
       destroyTarget(gl, coarseTarget);
       if (seedTex) gl.deleteTexture(seedTex);
+      if (hardTex) gl.deleteTexture(hardTex);
     }
   };
 
   const validateInputs = (
     sourceTexture: Texture,
     seed: Uint8Array,
-    grid: Readonly<{ width: number; height: number }>,
+    grid: SubjectCutoutGpuGrid,
   ): { width: number; height: number; radius: number } | 'copy-seed' | null => {
     const width = sourceTexture.width;
     const height = sourceTexture.height;
@@ -564,6 +625,7 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
       || grid.width > width
       || grid.height > height
       || (seed.length !== grid.width * grid.height && seed.length !== width * height)
+      || (grid.hardCoverage !== undefined && grid.hardCoverage.length !== width * height)
     ) {
       return null;
     }
@@ -624,7 +686,7 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
     refine(
       sourceTexture: Texture,
       seed: Uint8Array,
-      grid: Readonly<{ width: number; height: number }>,
+      grid: SubjectCutoutGpuGrid,
     ): Uint8Array | null {
       const checked = validateInputs(sourceTexture, seed, grid);
       if (!checked) return null;
@@ -674,7 +736,7 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
     async refineAsync(
       sourceTexture: Texture,
       seed: Uint8Array,
-      grid: Readonly<{ width: number; height: number }>,
+      grid: SubjectCutoutGpuGrid,
       signal?: AbortSignal,
     ): Promise<Uint8Array | null> {
       if (signal?.aborted) return null;
