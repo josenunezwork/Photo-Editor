@@ -166,3 +166,8 @@ describe('one name for the image engine', () => {
       .toEqual(['Image Engine found', 'Image Engine needs a fix', 'Image Engine paused', 'Image Engine full', 'Image Engine working']);
   });
 });
+
+it('names the limits form once: the door has no second "Spending Limits…" label beside the form link', async () => {
+  const { ENGINE_DOOR_COPY } = await import('./engineDoorCopy');
+  expect(Object.values(ENGINE_DOOR_COPY)).not.toContain('Spending Limits…');
+});
