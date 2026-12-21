@@ -8,10 +8,12 @@ describe('refinementApplyBlockedReason', () => {
     }
     expect(COPY.zeroRadius).toBe('Enter a radius above 0 px.');
   });
-  it('allows any radius above 0 and Refine Edge at 0 (it still refines the edge)', () => {
+  it('allows any radius above 0', () => {
     for (const kind of ['feather', 'grow', 'shrink', 'smooth', 'border', 'edge'] as const) {
       expect(refinementApplyBlockedReason(kind, 1)).toBeNull();
     }
-    expect(refinementApplyBlockedReason('edge', 0)).toBeNull();
+  });
+  it('blocks Refine Edge at 0 px: it would return the selection unchanged', () => {
+    expect(refinementApplyBlockedReason('edge', 0)).toBe('Nothing to refine: raise Radius or change a setting.');
   });
 });
