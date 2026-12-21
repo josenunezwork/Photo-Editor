@@ -333,9 +333,10 @@ export function PanelDock({
     return () => { observer.disconnect(); children.disconnect(); };
   }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, prioritizeAdjustment, collapsedPanels.color, historyReserve, historyRowHeight, historyFooterHeight]);
   // History's row and counters line, measured under a placed divider too: the line wraps in a narrow dock.
+  // Color's priority folds History and unmounts its body, so the measure follows that fold as well.
   useLayoutEffect(() => {
     const dock = proDockRef.current;
-    if (!dock || collapsedPanels.history) return;
+    if (!dock || collapsedPanels.history || colorPriority) return;
     const measure = () => {
       const viewport = dock.querySelector<HTMLElement>('[data-pro-dock-scroll][aria-label="History"]');
       const row = viewport?.querySelector<HTMLElement>('[data-history-key]')?.getBoundingClientRect().height;
@@ -349,7 +350,7 @@ export function PanelDock({
     const observer = new ResizeObserver(measure);
     observer.observe(footer);
     return () => observer.disconnect();
-  }, [experienceMode, collapsedPanels.history, collapsedPanels.layers, hasDocument, layerCount]);
+  }, [experienceMode, collapsedPanels.history, colorPriority, collapsedPanels.layers, hasDocument, layerCount]);
   // The Inspector never scrolls sideways: a focus scroll after an overflowing field cut every label's start.
   useEffect(() => {
     const dock = proDockRef.current;
