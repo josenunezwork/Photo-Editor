@@ -195,7 +195,7 @@ describe('hub search result total', () => {
     renderHub(projects);
     typeQuery('sunset');
 
-    await userEvent.setup().click(screen.getByRole('button', { name: /Documents 25/ }));
+    await userEvent.setup().click(screen.getByRole('button', { name: /Photos 25/ }));
 
     expect(screen.getAllByRole('option')).toHaveLength(20);
     expect(screen.getAllByRole('option').every((row) => row.textContent?.includes('Sunset document'))).toBe(true);
@@ -210,10 +210,10 @@ describe('hub search result total', () => {
     const search = typeQuery('sunset');
 
     expect(screen.getAllByRole('option')).toHaveLength(20);
-    await user.click(screen.getByRole('button', { name: 'Show 20 more results' }));
+    await user.click(screen.getByRole('button', { name: 'Show 20 more' }));
     expect(screen.getAllByRole('option')).toHaveLength(40);
     expect(document.activeElement).toBe(search);
-    screen.getByRole('button', { name: 'Show 5 more results' }).focus();
+    screen.getByRole('button', { name: 'Show 5 more' }).focus();
     await user.keyboard('{Enter}');
     expect(screen.getAllByRole('option')).toHaveLength(45);
     expect(document.activeElement).toBe(search);
@@ -238,7 +238,7 @@ describe('hub search result total', () => {
     listbox.scrollTop = 120;
     scrollIntoView.mockClear();
 
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Show 20 more results' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show 20 more' }));
 
     expect(listbox.scrollTop).toBe(120);
     expect(scrollIntoView).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ describe('hub search result total', () => {
   it('resets the visible page when the query changes', async () => {
     renderHub(sunsets(25));
     const search = typeQuery('sunset');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Show 5 more results' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show 5 more' }));
     expect(screen.getAllByRole('option')).toHaveLength(25);
 
     fireEvent.change(search, { target: { value: 'sunset 2' } });
@@ -270,7 +270,7 @@ describe('hub search result total', () => {
     fireEvent.keyDown(search, { key: 'ArrowDown' });
     fireEvent.keyDown(search, { key: 'ArrowDown' });
     fireEvent.keyDown(search, { key: 'ArrowDown' });
-    await userEvent.setup().click(screen.getByRole('button', { name: /Documents 1/ }));
+    await userEvent.setup().click(screen.getByRole('button', { name: /Photos 1/ }));
     fireEvent.keyDown(search, { key: 'Enter' });
 
     expect(useLibraryStore.getState().hubProjectId).toBe('document-project');
@@ -374,6 +374,18 @@ describe('hub search kind filter with no matches', () => {
     expect(screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.kindDocument })).toBeTruthy();
     expect(PROJECT_HUB_SEARCH_COPY.documentsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindDocument);
     expect(PROJECT_HUB_SEARCH_COPY.projectsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindProject);
+  });
+
+  it('names the kinds with the field’s nouns: Projects, Photos, Recent', () => {
+    expect(PROJECT_HUB_SEARCH_COPY.kindDocument).toBe('Photos');
+    expect(PROJECT_HUB_SEARCH_COPY.kindRecent).toBe('Recent');
+    expect(PROJECT_HUB_SEARCH_COPY.ariaLabel).toBe('Search projects, photos, and recent files');
+    expect(PROJECT_HUB_SEARCH_COPY.truncated(20, 45, 'x')).toBe('Showing 20 of 45 for “x”.');
+    expect(PROJECT_HUB_SEARCH_COPY.showMore(20)).toBe('Show 20 more');
+    expect(PROJECT_HUB_SEARCH_COPY.resultCount(3, 'x')).toBe('3 results for “x”');
+    renderHub(documentOnly());
+    typeQuery('harbor');
+    expect(screen.getByRole('group', { name: 'Photos' })).toBeTruthy();
   });
 });
 

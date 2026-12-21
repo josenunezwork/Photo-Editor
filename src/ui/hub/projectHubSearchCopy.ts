@@ -1,10 +1,10 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 /** One word per kind, shared by the filter chips, the group headings and the empty-kind sentence. */
-const KIND_WORDS = Object.freeze({ project: 'Projects', document: 'Documents', recent: 'Recents' });
+const KIND_WORDS = Object.freeze({ project: 'Projects', document: 'Photos', recent: 'Recent' });
 
 export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
-  ariaLabel: 'Search projects, documents, and recents',
+  ariaLabel: 'Search projects, photos, and recent files',
   kindLabel: 'Show search results',
   kindAll: 'All',
   kindProject: KIND_WORDS.project,
@@ -26,9 +26,9 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   showAll: (count: number) => (count === 1 ? 'Show 1 result' : `Show all ${count.toString()} results`),
   /** The uncut case: every match is on screen, so the count is the truth. */
   resultCount: (shown: number, query: string) =>
-    `${shown.toString()} search ${shown === 1 ? 'result' : 'results'} for “${query}”`,
+    `${countNoun(shown, 'result')} for “${query}”`,
   /** The remaining count makes the separate Show More control's effect clear. */
   truncated: (shown: number, total: number, query: string) =>
-    `Showing ${countNoun(shown, 'result')} of ${countNoun(total, 'match', 'matches')} for “${query}”.`,
-  showMore: (count: number) => `Show ${countNoun(count, 'more result', 'more results')}`,
+    `Showing ${shown.toString()} of ${total.toString()} for “${query}”.`,
+  showMore: (count: number) => `Show ${count.toString()} more`,
 });
