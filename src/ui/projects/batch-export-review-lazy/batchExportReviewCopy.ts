@@ -96,7 +96,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   moreOptionsSummary: (conflict: string | null, list: boolean, audit: boolean) => {
     const on = [list ? 'list (CSV)' : '', audit ? 'audit (CSV)' : ''].filter(Boolean).join(' and ');
     const extra = on ? on.charAt(0).toUpperCase() + on.slice(1) : '';
-    const clash = conflict ? `If a name is taken: ${conflict.charAt(0).toLowerCase() + conflict.slice(1)}` : '';
+    const clash = conflict ? `If a file is already there: ${conflict.charAt(0).toLowerCase() + conflict.slice(1)}` : '';
     return [clash, extra].filter(Boolean).join(' · ') || 'Nothing extra';
   },
   includeFixedLabel: (count: number) => `Include ${countNoun(count, 'photo')} you fixed`,
@@ -174,7 +174,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   } satisfies Record<BatchExportBackground, string>,
   jpegBackgroundHelp: 'JPEG fills transparent areas with white by default.',
   alphaBackgroundHelp: 'Automatic keeps transparency.',
-  namingLabel: 'Naming pattern',
+  namingLabel: 'File names',
   namingPatterns: {
     title: 'Photo name — name.ext',
     sku: 'Name files by SKU — sku.ext',
@@ -185,7 +185,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     template: 'Custom — build your own name',
   } satisfies Record<BatchExportNamingPattern, string>,
   template: {
-    label: 'Name pattern',
+    label: 'Pattern',
     defaultText: '{title}-{seq}',
     insertLabel: 'Insert',
     insertPrompt: 'Insert a part…',
@@ -200,7 +200,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       height: 'Height in pixels',
     } satisfies Record<NameTemplateToken, string>,
     help: 'Type text and insert parts. {seq:2} pads the number to 2 digits. {position} numbers each SKU’s images 1, 2, 3.',
-    firstNames: 'First names',
+    firstNames: 'File name preview',
     sameName: 'Every photo gets the same name, so a number is added: name (2), name (3)…',
     problem: (error: NameTemplateError) => {
       switch (error.kind) {
@@ -221,7 +221,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     placeholder: 'For example {sku}',
     insertLabel: 'Insert into subfolder',
     help: 'Puts each photo in a subfolder named from these parts, one level deep. Leave it empty to keep every file together.',
-    firstPaths: 'First files',
+    firstPaths: 'File name preview',
     downloadsRefused: 'Downloads (not with a subfolder)',
     problem: (error: FolderTemplateError) => {
       switch (error.kind) {
@@ -250,9 +250,9 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   includeExportAuditLabel: 'Also write an export audit (CSV)',
   includeExportAuditHelp: 'Lists every photo in this review, including any not exported. It stays on this device and is not a release approval.',
   prefixLabel: 'Custom prefix',
-  prefixPlaceholder: 'Enter a filename prefix…',
-  suffixLabel: 'Filename suffix (optional)',
-  previewLabel: 'Filename preview',
+  prefixPlaceholder: 'Text before each name',
+  suffixLabel: 'Text after each name (optional)',
+  previewLabel: 'File name preview',
   previewMore: (example: string, remaining: number) =>
     remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,
   cancel: 'Cancel',
@@ -287,7 +287,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   couldNotDecode: 'This photo could not be read. Open it in the editor to check the file.',
   linkedCompositeMissing: 'The linked file has no saved flattened image.',
   zipWriteFailed: 'The ZIP could not be finished. Try again.',
-  zipFileNameTooLong: 'The filename is too long for the ZIP.',
+  zipFileNameTooLong: 'The file name is too long for the ZIP.',
   zipStorageUnavailable: 'This browser could not open temporary storage for the ZIP. Check site storage permissions and try again.',
 
   confirm: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,

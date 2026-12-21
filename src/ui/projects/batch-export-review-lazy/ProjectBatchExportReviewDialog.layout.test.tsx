@@ -62,9 +62,9 @@ describe('project export dialog layout', () => {
     show();
     const disclosure = document.querySelector('[data-batch-export-also-write]')!;
     expect(disclosure.querySelector('[data-batch-export-conflict]')).not.toBeNull();
-    expect(disclosure.querySelector('[data-batch-export-also-write-summary]')!.textContent).toBe('If a name is taken: keep both');
+    expect(disclosure.querySelector('[data-batch-export-also-write-summary]')!.textContent).toBe('If a file is already there: keep both');
     expect(disclosure.querySelector('button')!.textContent).toContain(COPY.groups.moreOptions);
-    expect(COPY.moreOptionsSummary('Keep both', true, false)).toBe('If a name is taken: keep both · List (CSV)');
+    expect(COPY.moreOptionsSummary('Keep both', true, false)).toBe('If a file is already there: keep both · List (CSV)');
   });
 
   it('shows the kept-look line only when a count is non-zero', () => {
