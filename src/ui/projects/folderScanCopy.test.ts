@@ -10,6 +10,7 @@ import {
   folderScanUnreadableSubfoldersNotice,
   folderScanWasTruncated,
   importFolderTooltip,
+  projectIngestScanning,
 } from './folderScanCopy';
 
 describe('folderScanWasTruncated', () => {
@@ -46,13 +47,13 @@ describe('folderScanUnreadableSubfoldersNotice', () => {
 describe('folderScanLimitNotice', () => {
   it('does not claim an ingest completed before the scanned files are added', () => {
     expect(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES)).toBe(
-      'The folder scan reached the limit of 5000 images.',
+      'The folder scan reached the limit of 5000 photos.',
     );
     expect(folderScanLimitNotice('tabs')).toBe('Opened the first 200 images from that folder.');
   });
 
   it('states the bound it was actually given', () => {
-    expect(folderScanLimitNotice('ingest', 50)).toContain('limit of 50 images');
+    expect(folderScanLimitNotice('ingest', 50)).toContain('limit of 50 photos');
     expect(folderScanLimitNotice('tabs', 50)).toContain('the first 50 images');
   });
 
@@ -71,7 +72,7 @@ describe('folderScanLimitNotice', () => {
 
 describe('the folder tooltips state the bound', () => {
   it('replaces the "every image" promise with the cap', () => {
-    expect(addFolderTooltip()).toBe('Add up to 5000 images from a folder');
+    expect(addFolderTooltip()).toBe('Add up to 5000 photos from a folder');
     expect(importFolderTooltip()).toBe('Open up to 200 supported images from a folder as tabs');
   });
 
@@ -80,5 +81,11 @@ describe('the folder tooltips state the bound', () => {
       expect(copy.endsWith('.')).toBe(false);
       expect(copy).not.toContain('every');
     }
+  });
+});
+
+describe('project import says photos', () => {
+  it('counts what a folder scan found as photos', () => {
+    expect(projectIngestScanning(12)).toBe('Scanning folder… 12 photos found');
   });
 });

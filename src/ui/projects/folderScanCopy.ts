@@ -23,7 +23,7 @@ export function projectIngestAdding(done: number, total: number): string {
 }
 
 export function projectIngestScanning(found: number): string {
-  return `Scanning folder… ${countNoun(found, 'image')} found`;
+  return `Scanning folder… ${countNoun(found, 'photo')} found`;
 }
 
 /**
@@ -50,10 +50,10 @@ export function folderScanLimitNotice(
   kind: FolderScanKind,
   cap: number = DIRECTORY_SCAN_MAX_FILES,
 ): string {
-  const count = countNoun(cap, 'image');
+  // Projects hold photos; a folder opened as tabs is editor documents, so that sentence keeps "image".
   return kind === 'ingest'
-    ? `The folder scan reached the limit of ${count}.`
-    : `Opened the first ${count} from that folder.`;
+    ? `The folder scan reached the limit of ${countNoun(cap, 'photo')}.`
+    : `Opened the first ${countNoun(cap, 'image')} from that folder.`;
 }
 
 export function folderScanDepthNotice(skipped: number, maxDepth: number): string {
@@ -66,7 +66,7 @@ export function folderScanUnreadableSubfoldersNotice(skipped: number): string {
 
 /** The "Add folder…" tooltip, which states the bound the walk enforces. */
 export function addFolderTooltip(cap: number = PROJECT_FOLDER_SCAN_MAX_FILES): string {
-  return `Add up to ${countNoun(cap, 'image')} from a folder`;
+  return `Add up to ${countNoun(cap, 'photo')} from a folder`;
 }
 
 /** The hub's "Import folder" tooltip, which states the same bound. */
