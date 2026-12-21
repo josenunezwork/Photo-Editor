@@ -25,6 +25,8 @@ export const cropActionStripCopy = {
   yField: 'Y',
   widthField: 'Width',
   heightField: 'Height',
+  /** A typed number the box cannot hold: "Width must be 1 px or more." The crop is left as it was. */
+  belowMinimum: (field: string, minimum: number) => `${field} must be ${minimum} px or more.`,
   liveHint: 'Drag the box or its handles · arrows move it · Enter applies · Esc cancels',
   analysing: 'Looking for a horizon…',
   apply: 'Apply crop',

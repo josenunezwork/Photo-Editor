@@ -54,6 +54,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const [finishFields, setFinishFields] = useState(false);
   // Why a typed number became a different one; the next change replaces it.
   const [clampNote, setClampNote] = useState('');
+  // Why a typed number was not taken at all; the field still shows it, and the next change replaces this.
+  const [refusal, setRefusal] = useState('');
   const [analysing, setAnalysing] = useState(false);
   const [autoMessage, setAutoMessage] = useState('');
   // The Auto line describes one proposal for one crop: anything that replaces
@@ -69,6 +71,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     if (idle) {
       clearAutoMessage();
       setClampNote('');
+      setRefusal('');
     }
   }
 
@@ -79,7 +82,10 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     const complete = fields.length === 4 && fields.every((field) => (
       field.value.trim() !== '' && !field.validity.badInput && Number.isFinite(field.valueAsNumber)
     ));
+    // A refused number is still in its field with its reason showing: Apply must not crop to the old box under it.
+    if (fields.some((field) => field.valueAsNumber < Number(field.min))) return false;
     if (!complete) {
+      setRefusal('');
       setFinishFields(true);
       return false;
     }
@@ -109,8 +115,10 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     setClampNote(clampNoticeText(field, typed, kept, cropActionStripCopy.unit));
   };
 
+  const refuse = (field: string, minimum: number) => setRefusal(cropActionStripCopy.belowMinimum(field, minimum));
+
   const status = idle ? cropActionStripCopy.idle : finishFields ? cropActionStripCopy.finishFields
-    : clampNote ? clampNote
+    : refusal ? refusal : clampNote ? clampNote
       : drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing
         : autoMessage || cropActionStripCopy.liveHint;
 
@@ -123,6 +131,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       onChangeCapture={() => {
         setFinishFields(false);
         setClampNote('');
+        setRefusal('');
       }}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
@@ -177,6 +186,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               label="X"
               max={Math.max(0, documentSize.width - rect.w)}
               onClamp={(typed, kept) => noteClamp(cropActionStripCopy.xField, typed, kept)}
+              onRefuse={() => refuse(cropActionStripCopy.xField, 0)}
               onValue={(x) => onRectChange({ ...rect, x })}
               value={Math.round(rect.x)}
             />
@@ -185,6 +195,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               label="Y"
               max={Math.max(0, documentSize.height - rect.h)}
               onClamp={(typed, kept) => noteClamp(cropActionStripCopy.yField, typed, kept)}
+              onRefuse={() => refuse(cropActionStripCopy.yField, 0)}
               onValue={(y) => onRectChange({ ...rect, y })}
               value={Math.round(rect.y)}
             />
@@ -192,7 +203,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               accessibleLabel={cropActionStripCopy.width}
               label="W"
               max={documentSize.width}
+              min={1}
               onClamp={(typed, kept) => noteClamp(cropActionStripCopy.widthField, typed, kept)}
+              onRefuse={() => refuse(cropActionStripCopy.widthField, 1)}
               onValue={(w) => onRectChange({ ...rect, w }, 'width')}
               value={Math.round(rect.w)}
             />
@@ -200,7 +213,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               accessibleLabel={cropActionStripCopy.height}
               label="H"
               max={documentSize.height}
+              min={1}
               onClamp={(typed, kept) => noteClamp(cropActionStripCopy.heightField, typed, kept)}
+              onRefuse={() => refuse(cropActionStripCopy.heightField, 1)}
               onValue={(h) => onRectChange({ ...rect, h }, 'height')}
               value={Math.round(rect.h)}
             />
