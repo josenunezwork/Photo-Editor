@@ -1039,7 +1039,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       id="source-provenance"
       onOpenChange={(open) => setInspectorDisclosureOpen('source-provenance', open)}
       open={inspectorDisclosures['source-provenance']}
-      summary={activeLayer.sourceProvenance ? 'From file' : 'No file details'}
+      summary={activeLayer.sourceProvenance ? 'From file' : 'Not from a file'}
       title="Source file"
     >
       <RasterSourceDetails layer={activeLayer} />
@@ -1695,12 +1695,8 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
   if (!provenance) {
     return (
       <div aria-label="Raster source provenance" data-source-link-state="not-linked" role="group">
-        <div className="flex items-center gap-1.5 px-3 pt-2 text-[11px] uppercase tracking-normal text-muted">
-          <FileImage aria-hidden="true" className="h-3.5 w-3.5" />
-          No original-file metadata
-        </div>
         <p className="px-3 py-2 text-[11px] leading-4 text-muted">
-          Not linked to a file on disk, so it cannot reload from one.
+          This layer was not opened from a file.
         </p>
       </div>
     );
@@ -1717,11 +1713,6 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
       data-source-link-state={provenance.capabilities.linkedFile}
       role="group"
     >
-      <div className="flex items-center gap-1 px-3 pt-2">
-        <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[11px] uppercase tracking-normal text-primary">
-          Embedded pixels
-        </span>
-      </div>
       <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1.5 px-3 py-2 text-[11px] leading-4">
         <dt className="text-muted">Imported</dt>
         <dd className="text-secondary">{provenance.importMode === 'open' ? 'Opened as document' : 'Placed as layer'}</dd>
@@ -1746,7 +1737,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
         </dd>
       </dl>
       <p className="border-t border-border bg-panel px-3 py-2 text-[11px] leading-4 text-muted">
-        The decoded pixels travel with this document. The original encoded file bytes and a live file handle are not retained; updating from disk requires reimporting the file.
+        The picture is saved inside this document. To pick up changes to the file, open it again.
       </p>
     </div>
   );
