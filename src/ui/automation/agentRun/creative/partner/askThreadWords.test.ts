@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_AREA_COPY } from './area/askAreaCopy';
-import { ASK_COPY, ASK_THREAD_COPY } from './askCopy';
+import { ASK_COMPOSER_COPY } from './askComposerCopy';
+import { ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY } from './askCopy';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
 import { ASK_OFFER_COPY } from './askOfferCopy';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
@@ -36,5 +37,15 @@ describe('Ask names each action once', () => {
     expect(ASK_COPY.openInEngine).toBe('Review and Send…');
     expect(ASK_NEXT_WORDS_COPY.sameOnOtherPhotos).toBe(ASK_OFFER_COPY.applyToOthers);
     expect(ASK_NEXT_WORDS_COPY.sameOnOtherPhotos).toBe('Apply to Other Photos…');
+  });
+});
+
+// Refusals point at the control by its on-screen name, Ideas.
+describe('Ask refusals name Ideas', () => {
+  it('says Ideas, not starting point', () => {
+    expect(ASK_REFUSAL_COPY.unsupported).toBe('I can’t make part of this change yet. Open Ideas to see what works on this photo.');
+    expect(ASK_COPY.quickEditsCan).toBe('Pick one of these, or describe another change.');
+    expect(ASK_COPY.starters).toBe(ASK_COMPOSER_COPY.ideas);
+    expect(ASK_COPY.moreMoods).toBe('More Ideas');
   });
 });
