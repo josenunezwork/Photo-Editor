@@ -120,6 +120,7 @@ import {
   HISTORY_BOOKMARK_NAME_HEADING,
   HISTORY_BOOKMARK_NAME_INPUT_LABEL,
   HISTORY_BOOKMARK_NAME_REQUIRED_TOAST,
+  HISTORY_BOOKMARK_COUNT_SHOWN_FROM,
   HISTORY_BOOKMARK_NEW_BUTTON,
   HISTORY_BOOKMARK_RENAME_SUBMIT,
   HISTORY_BOOKMARK_RENAME_TITLE,
@@ -1440,11 +1441,6 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           />
         </div>
       ) : null}
-      {hasDocument && !filtering && entries.length === 1 ? <div className="px-3 py-2 text-[11px] leading-4 text-secondary" data-history-first-edit="true">
-              <p>{FIRST_RUN_EMPTY_COPY.historyFirstEdit}</p>
-              {__AGENT_RUNS__ ? <button type="button" className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
-                onClick={() => openAskEntry(__AGENT_RUNS__)}>{FIRST_RUN_EMPTY_COPY.historyAsk}</button> : null}
-            </div> : null}
       <div
         aria-label={HISTORY_TIMELINE_LABEL}
         aria-orientation={emptyState ? undefined : 'vertical'}
@@ -1509,10 +1505,16 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           </>
         )}
       </div>
+      {hasDocument && !filtering && entries.length === 1 ? <div className="py-2 text-[11px] leading-4 text-secondary" data-history-first-edit="true">
+              <p>{FIRST_RUN_EMPTY_COPY.historyFirstEdit}</p>
+              {__AGENT_RUNS__ ? <button type="button" className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+                onClick={() => openAskEntry(__AGENT_RUNS__)}>{FIRST_RUN_EMPTY_COPY.historyAsk}</button> : null}
+            </div> : null}
+      {/* With only the opening step there is nothing to count or bookmark yet, so the footer counts and the Bookmarks card wait for the first edit. */}
       {hasDocument ? (
         <div aria-label="History statistics" className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] text-muted" role="group">
           {/* Words name the two counters ("12 undo · 3 redo"); the glyphs read like the Undo and Redo buttons above. */}
-          <span className="whitespace-nowrap">
+          {entries.length === 1 ? <span /> : <span className="whitespace-nowrap">
             <span title={historyFooterUndoTitle(stats.undoCount)}>
               <span className="numeric text-secondary">{stats.undoCount.toString()}</span> {HISTORY_FOOTER_UNDO_LABEL}
             </span>
@@ -1520,11 +1522,11 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
             <span title={historyFooterRedoTitle(stats.redoCount)}>
               <span className="numeric text-secondary">{stats.redoCount.toString()}</span> {HISTORY_FOOTER_REDO_LABEL}
             </span>
-          </span>
+          </span>}
           <HistoryMemoryStat meta={memoryMeta} />
         </div>
       ) : null}
-      {hasDocument ? (
+      {hasDocument && !(entries.length === 1 && snapshotDiscovery.bookmarks.length === 0 && !bookmarkNotice && bookmarkStorageState === 'persistent') ? (
         <HistoryBookmarks
           bookmarks={snapshotDiscovery.bookmarks}
           createDisabled={activeBookmarks.length >= MAX_HISTORY_BOOKMARKS}
@@ -1683,9 +1685,11 @@ function HistoryBookmarks({
           >
             <CircleHelp aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
-          <span role="group" aria-label={historySnapshotRetentionCount(retainedCount, MAX_HISTORY_BOOKMARKS)} className="numeric text-[11px] text-muted">
-            {retainedCount.toString()}/{MAX_HISTORY_BOOKMARKS.toString()}
-          </span>
+          {retainedCount >= HISTORY_BOOKMARK_COUNT_SHOWN_FROM ? (
+            <span role="group" aria-label={historySnapshotRetentionCount(retainedCount, MAX_HISTORY_BOOKMARKS)} className="numeric text-[11px] text-muted">
+              {retainedCount.toString()} of {MAX_HISTORY_BOOKMARKS.toString()}
+            </span>
+          ) : null}
         </div>
         <Tooltip content={createLabel} side="left">
           <button

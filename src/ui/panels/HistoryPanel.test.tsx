@@ -18,6 +18,7 @@ import {
 import {
   HISTORY_BOOKMARKS_HEADING,
   HISTORY_BOOKMARK_CREATE_SUBMIT,
+  HISTORY_BOOKMARK_COUNT_SHOWN_FROM,
   HISTORY_BOOKMARK_CREATE_TITLE,
   HISTORY_BOOKMARK_RENAME_SUBMIT,
   HISTORY_BOOKMARK_RENAME_TITLE,
@@ -49,7 +50,7 @@ import {
 } from './historyPanelCopy';
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
-import { createHistoryBookmark, reconcileHistoryBookmarks, type HistoryBookmark } from '@/lib/history/historyBookmarks';
+import { createHistoryBookmark, persistHistoryBookmarks, reconcileHistoryBookmarks, type HistoryBookmark } from '@/lib/history/historyBookmarks';
 import { createHistoryState } from '@/state/history';
 import { HISTORY_MEMORY_RELEASE_WARNING, historyMemoryUsageMeta } from '@/lib/history/historySummary';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
@@ -1052,6 +1053,8 @@ describe('HistoryPanel bookmark and action continuity', () => {
     const original = createBlankDocument(8, 8, 'Bookmark departure');
     useEditorStore.getState().setDocument(original);
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    // The Bookmarks card waits for the first edit.
+    addHistoryCommands(1);
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
     const nameField = screen.getByLabelText('History bookmark name') as HTMLInputElement;
@@ -1380,10 +1383,59 @@ describe('HistoryPanel accessible names', () => {
   });
 });
 
+describe('History opening state and bookmark count', () => {
+  it('shows the first-edit hint flush with the timeline, below the opening row, with no counts or Bookmarks card', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Opening only'));
+    const { container } = render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    const hint = container.querySelector<HTMLElement>('[data-history-first-edit="true"]')!;
+    expect(hint.className).not.toContain('px-3');
+    const timeline = screen.getByLabelText(HISTORY_TIMELINE_LABEL);
+    expect(timeline.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('region', { name: HISTORY_BOOKMARKS_HEADING })).toBeNull();
+    expect(screen.queryByText(/0 undo/)).toBeNull();
+
+    addHistoryCommands(1);
+    expect(screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING })).toBeTruthy();
+    expect(container.querySelector('[data-history-first-edit="true"]')).toBeNull();
+    expect(screen.getByRole('group', { name: 'History statistics' }).textContent).toContain('undo');
+  });
+
+  it('keeps the bookmark count out of sight until 20 of 24 are used', () => {
+    expect(HISTORY_BOOKMARK_COUNT_SHOWN_FROM).toBe(20);
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Count quiet'));
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    addHistoryCommands(1);
+    const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
+    expect(within(section).queryByText('0/24')).toBeNull();
+    expect(within(section).queryByText(/ of 24$/)).toBeNull();
+  });
+});
+
+describe('History bookmark count at the limit', () => {
+  it('reads "20 of 24" once 20 bookmarks are used', () => {
+    const doc = createBlankDocument(8, 8, 'Count loud');
+    useEditorStore.getState().setDocument(doc);
+    addHistoryCommands(1);
+    let bookmarks: HistoryBookmark[] = [];
+    for (let index = 0; index < HISTORY_BOOKMARK_COUNT_SHOWN_FROM; index += 1) {
+      const created = createHistoryBookmark(bookmarks, useEditorStore.getState().history, 'Mark ' + index.toString(), { id: 'bm-' + index.toString(), now: index + 1 });
+      expect(created.bookmark).not.toBeNull();
+      bookmarks = created.bookmarks;
+    }
+    persistHistoryBookmarks(doc.id, bookmarks);
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
+    expect(within(section).getByText('20 of 24')).toBeTruthy();
+  });
+});
+
 describe('History Bookmarks read in two short sentences and one line', () => {
   it('shows the one-sentence explainer beside New and no empty line', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark calm'));
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    addHistoryCommands(1);
 
     const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
     expect(within(section).getByText(HISTORY_SNAPSHOT_EXPLAINER)).toBeTruthy();
@@ -1398,6 +1450,7 @@ describe('History Bookmarks read in two short sentences and one line', () => {
   it('places Bookmarks after the timeline and the statistics row, not above the timeline', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark order'));
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    addHistoryCommands(1);
 
     const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
     const stats = screen.getByRole('group', { name: 'History statistics' });

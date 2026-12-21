@@ -252,9 +252,9 @@ describe('the History panel speaks in steps and bookmarks, not engineering words
     expect(HISTORY_SNAPSHOT_REFRESH_LABEL).toBe('Refresh steps');
     expect(HISTORY_TIMELINE_RETURN_SHOW).toBe('Show current step');
     expect(HISTORY_TIMELINE_RETURN_SHOW_FILTERED).toBe('Clear filters and show current step');
-    expect(HISTORY_BOOKMARK_CREATE_TITLE).toBe('Create history bookmark');
+    expect(HISTORY_BOOKMARK_CREATE_TITLE).toBe('Add bookmark');
     expect(HISTORY_BOOKMARK_RENAME_TITLE).toBe('Rename history bookmark');
-    expect(HISTORY_BOOKMARK_CREATE_SUBMIT).toBe('Create bookmark');
+    expect(HISTORY_BOOKMARK_CREATE_SUBMIT).toBe('Add bookmark');
     expect(HISTORY_BOOKMARK_RENAME_SUBMIT).toBe('Save name');
     expect(HISTORY_BOOKMARK_RETURN_REVIEW_COPY.title).toBe('Preview the return');
     expect(HISTORY_BOOKMARK_RETURN_REVIEW_COPY.launch).toBe('Preview the return');
