@@ -25,7 +25,9 @@ export const ACCOUNTS_COPY = Object.freeze({
   /** Cancels a Forget; not 'Keep', which is the editor's word for applying a draft to the photo. */
   keep: 'Don’t forget',
   forgetFailed: 'Couldn’t forget this key. Try again.',
-  keyUse: 'The image engine may use this key (it can then spend on image generation)',
+  keyUse: 'Let the image engine use this key',
+  /** The switch's second line, read as its description: the cost is said in the open, not in a bracket. */
+  keyUseSpend: 'It can then spend on image generation with this key.',
   restartToUse: 'Restart the engine to use it.',
   forgetSwitchKept: 'This key was forgotten, but the image engine setting for this provider could not be turned off. It will apply to the next key you save.',
   keyUseFailed: 'Couldn’t change this setting. Try again.',

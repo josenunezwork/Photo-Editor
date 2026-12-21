@@ -93,6 +93,11 @@ describe('DesktopAccountsDialog', () => {
     expect(screen.getByRole('option', { name: 'OpenAI API key · costs per request' })).toBeTruthy();
     // The key-use switch shows the shell's value, off.
     expect(screen.getByRole('switch', { name: COPY.keyUse }).getAttribute('aria-checked')).toBe('false');
+    // The name is the label alone; the cost is the muted second line, read as the switch's description.
+    const keyUse = screen.getByRole('switch', { name: 'Let the image engine use this key' });
+    const spend = document.getElementById(keyUse.getAttribute('aria-describedby')!);
+    expect(spend?.textContent).toBe('It can then spend on image generation with this key.');
+    expect(spend?.className.split(' ')).toEqual(expect.arrayContaining(['block', 'text-muted']));
   });
 
   it('speaks plainly: no versions, a next step for Can’t tell, not-signed-in planners marked, no Terminal command by default', async () => {
