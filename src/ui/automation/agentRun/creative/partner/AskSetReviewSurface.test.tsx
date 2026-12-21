@@ -502,7 +502,8 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
     const originals = project.documents.map(photo => ({ ...photo, source: { kind: 'snapshot' as const, tileDocumentId: `before-${photo.id}` } }));
     const view = makeView({ projectLook: { project, samples: originals.map(photo => ({ photo })), isCurrent: () => true,
       settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } } } });
-    render(<TooltipProvider><AskSetReviewSurface {...surfaceProps(view)} /></TooltipProvider>);
+    const onOpenProjectLooks = vi.fn();
+    render(<TooltipProvider><AskSetReviewSurface {...surfaceProps(view)} onOpenProjectLooks={onOpenProjectLooks} /></TooltipProvider>);
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: LOOK_COPY.action }));
     const accept = await screen.findByRole<HTMLButtonElement>('button', { name: LOOK_COPY.acceptAndSave });
@@ -520,7 +521,15 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
       expect(await readSavedProjectMethods(project.id)).toEqual({ methods: [] });
       return;
     }
-    expect(await screen.findByText(LOOK_COPY.saved('Shop white'))).toBeTruthy();
+    const notice = await screen.findByText(LOOK_COPY.saved('Shop white'));
+    expect(notice.textContent).toBe('Saved “Shop white” as a look for this project. These photos change only when you Keep.');
+    // The saved line is drawn like the notices above it and leads on to the project's Looks dialog.
+    const line = notice.closest('[data-ask-set-saved-look]') as HTMLElement;
+    expect(line.className.split(' ')).toEqual(expect.arrayContaining(['shrink-0', 'border-b', 'border-border', 'bg-panel', 'px-3', 'py-1.5']));
+    const looks = within(line).getByRole('button', { name: 'Looks…' });
+    expect(onOpenProjectLooks).not.toHaveBeenCalled();
+    fireEvent.click(looks);
+    expect(onOpenProjectLooks).toHaveBeenCalledExactlyOnceWith(project.id);
     const saved = await readSavedProjectMethods(project.id);
     expect(saved?.methods).toMatchObject([{ name: 'Shop white',
       versions: [{ version: { version: 1 }, proof: { trials: expect.arrayContaining(sources.map(source =>

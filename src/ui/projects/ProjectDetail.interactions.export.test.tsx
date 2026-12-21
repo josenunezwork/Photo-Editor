@@ -468,6 +468,15 @@ it('opens the same Looks dialog from the band’s Looks… before any look, thro
   expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_COPY.title })).toBeTruthy();
 });
 
+it('opens the header\u2019s Looks dialog, not Make These Consistent, for a queued Looks request from Ask', async () => {
+  const shown = project('methods-ask-looks', ['a1', 'a2', 'a3'].map(id => ({ ...versionedDocument(), id, title: id })));
+  useLibraryStore.setState({ projects: [shown] });
+  renderDetail(shown);
+  act(() => requestProjectMethods(shown.id, { looks: true }));
+  expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_COPY.title })).toBeTruthy();
+  expect(screen.queryByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
+});
+
 it('opens ProjectMethodsDialog scoped to one photo on targetPhotoIds even if a Review return was queued', async () => {
   const shown = project('methods-target-photo', ['t1', 't2', 't3'].map(id => ({ ...versionedDocument(), id, title: id })));
   useLibraryStore.setState({ projects: [shown] });

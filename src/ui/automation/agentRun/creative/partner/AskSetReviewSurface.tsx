@@ -96,6 +96,8 @@ export interface AskSetReviewSurfaceProps {
   readonly notSentTileIds?: ReadonlySet<string>;
   /** True while the governing group run is locked, even when no queued tiles are waiting their turn. */
   readonly groupLocked?: boolean;
+  /** Opens the project's Looks dialog; the line shown after Save as Look offers it as "Looks…". */
+  readonly onOpenProjectLooks?: (projectId: string) => void;
 }
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1497,6 +1499,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     stoppedWithEngineTileIds,
     notSentTileIds,
     groupLocked: groupLockedProp,
+    onOpenProjectLooks,
   } = props;
   const headingId = useId();
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
@@ -1506,7 +1509,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [confirmClose, setConfirmClose] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
-  const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string } | null>(null);
+  const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string; readonly projectId: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
   const closeCancelRef = useRef<HTMLButtonElement>(null);
   const surfaceRef = useRef<HTMLElement>(null);
@@ -1913,7 +1916,11 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       </header>
 
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
-      {savedLook?.intent === view.intent ? <p role="status" className="px-3 py-2 text-[12px] text-primary">{LOOK_COPY.saved(savedLook.name)}</p> : null}
+      {savedLook?.intent === view.intent ? <div data-ask-set-saved-look="true" className="flex shrink-0 items-center gap-2 border-b border-border bg-panel px-3 py-1.5">
+        <p role="status" className="min-w-0 flex-1 text-[12px] text-primary">{LOOK_COPY.saved(savedLook.name)}</p>
+        {onOpenProjectLooks ? <button type="button" className={`${BUTTON_GHOST} shrink-0`}
+          onClick={() => onOpenProjectLooks(savedLook.projectId)}>{LOOK_COPY.openLooks}</button> : null}
+      </div> : null}
 
       {view.preparing && view.tiles.length > 0 ? (
         <div className="h-1 w-full shrink-0 bg-input" aria-hidden="true">
@@ -2054,7 +2061,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       <p role="status" className="text-[12px]">{LOOK_COPY.preparing}</p>
     </Dialog>}>
       <AskSetProjectLookSave offer={lookOffer} onClose={() => setLookOffer(null)} onSaved={name => {
-        setSavedLook({ intent: view.intent, name });
+        setSavedLook({ intent: view.intent, name, projectId: lookOffer.project.id });
         setLookOffer(null);
       }} />
     </Suspense> : null}

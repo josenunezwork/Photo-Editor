@@ -27,6 +27,8 @@ export function projectMethodImportBusy(projectId: string): boolean {
 export interface ProjectMethodsRequestOptions {
   readonly repeatGoal?: string;
   readonly targetPhotoIds?: readonly string[];
+  /** Open the dialog the way the project header's Looks… does, rather than as Make These Consistent. */
+  readonly looks?: true;
 }
 
 let pending: ({ readonly projectId: string } & ProjectMethodsRequestOptions) | null = null;
@@ -38,6 +40,7 @@ export function requestProjectMethods(projectId: string, options?: string | Proj
     : {
       ...(options?.repeatGoal ? { repeatGoal: options.repeatGoal } : {}),
       ...(options?.targetPhotoIds?.length ? { targetPhotoIds: [...options.targetPhotoIds] } : {}),
+      ...(options?.looks ? { looks: true as const } : {}),
     };
   // A one-photo Look request from the editor takes precedence over a queued Review return from Open in Editor.
   if (normalized.targetPhotoIds?.length) {

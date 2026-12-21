@@ -2,10 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { groupEngineSendSink } from '@/lib/automation/project/groupEngine/groupSendRecord';
 import { photoDeliveryHeadWitness } from '@/lib/library/projectDeliveryLedger';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
+import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { publishGroupEngineBoard } from '@/ui/projects/group-engine/groupEngineBoard';
+import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { AskSetReviewSurface, askSetStoppedGroupStatus, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { useAskSetController } from './useAskSetController';
 import { takeAskSetRequest, type AskSetRequest } from './useDeferredAskSet';
@@ -115,6 +117,12 @@ export function AskSetRuntime(props: {
     stoppedWithEngineTileIds={group.stoppedTileIds}
     notSentTileIds={group.notSentTileIds}
     groupLocked={group.locked}
+    // The project header's Looks… dialog, reached the way Ask's Make These Consistent reaches the page: queue, show the project.
+    onOpenProjectLooks={projectId => {
+      requestProjectMethods(projectId, { looks: true });
+      useLibraryStore.getState().selectHubProject(projectId);
+      useEditorStore.getState().setHubOpen(true);
+    }}
     groupCard={group.governing ? (group.card ? <GroupEngineCard view={group.card} onApprove={group.approve} onRelease={group.release}
       onFirstShown={group.firstShown} onStop={group.stopHere} onNotNow={group.notNow} onOpenFirst={group.openFirst}
       onOpenEngine={() => { if (group.card) props.engineCost?.onOpenEngine(group.card.words); }}
