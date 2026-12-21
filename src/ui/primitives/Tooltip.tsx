@@ -59,7 +59,9 @@ function TooltipRoot({ children, content, onOpenChange, open, shortcut, side = '
       delayDuration={250}
       onOpenChange={(next) => {
         const allowed = next && !hasExpandedMenu(trigger);
-        setInternalOpen(allowed);
+        // Held shut (open={false}), Radix reports the focus that opens but never the blur that closes, so an
+        // open recorded then would show the moment the hold lifts, beside whatever tooltip is really wanted.
+        setInternalOpen(allowed && open !== false);
         onOpenChange?.(allowed);
       }}
       open={!menuExpanded && (open ?? internalOpen)}

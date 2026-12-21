@@ -198,6 +198,12 @@ interface ExportPreviewState {
 
 const EXPORT_PREVIEW_MAX_EDGE = 960;
 const EXPORT_PREVIEW_DETAIL_THRESHOLD = 2048;
+/** A large 16-bit TIFF is pictured small; Actual pixels shows this centre region of it, read at document scale. */
+const DEEP_REGION_WIDTH = 640;
+const DEEP_REGION_HEIGHT = 400;
+const DEEP_REGION_LABEL = 'Region at actual pixels';
+const DEEP_ACTUAL_PIXELS_SCOPE_REASON = 'A 16-bit TIFF this large shows actual pixels only when exporting the whole image.';
+const DEEP_ACTUAL_PIXELS_FAILED_REASON = 'A full-size region of this 16-bit TIFF could not be read for the preview.';
 /** How long a changed setting (a Quality drag) must hold before the preview encodes it. */
 const EXPORT_PREVIEW_SETTLE_MS = 120;
 /** Why Compare Formats is off while the preview is only estimated from sample tiles of a larger output. */
@@ -266,6 +272,8 @@ export function ExportDialog({
   const [limitNotice, setLimitNotice] = useState<HeldClampNotice | null>(null);
   const sizeGuard = useDraftSubmitGuard();
   const [samplePreview, setSamplePreview] = useState<string | null>(null);
+  const [deepRegion, setDeepRegion] = useState<string | null>(null);
+  const deepRegionCacheRef = useRef<{ key: string; dataUrl: string } | null>(null);
   const pixelsCacheRef = useRef<{ key: string; pixels: PixelBuffer } | null>(null);
   // The export-size pixels resampled from pixelsCacheRef: Quality and format changes encode these again.
   const resampledCacheRef = useRef<{ key: string; pixels: PixelBuffer } | null>(null);
@@ -337,6 +345,8 @@ export function ExportDialog({
     if (sampleObjectUrlRef.current) URL.revokeObjectURL(sampleObjectUrlRef.current);
     sampleObjectUrlRef.current = null;
     setSamplePreview(null);
+    setDeepRegion(null);
+    deepRegionCacheRef.current = null;
     const url = previewObjectUrlRef.current;
     previewObjectUrlRef.current = null;
     if (url && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
@@ -599,7 +609,7 @@ export function ExportDialog({
   const estimateEligibility = exportEstimateEligibility(scopedSourceWidth, scopedSourceHeight, activeTarget.scale, previewOptions.squareSize);
   // The preview snapshot is 8-bit; measuring a 16-bit encode from it would lie.
   const deepMeasurementNote = deepColor
-    ? 'Encoded size is not measured for 16-bit TIFF: the live preview snapshot is 8-bit.'
+    ? 'The file size is not shown for 16-bit TIFF because the preview works in 8-bit color.'
     : null;
   const formatPlan = buildExportFormatSetPlan({
     ...fileChoices, fileName: exportFileName,
@@ -704,6 +714,14 @@ export function ExportDialog({
   const presetPickerValue = selectedPreset && (selectedPresetIsModified || !presetInventory.selectedAvailable)
     ? EXPORT_PRESET_MODIFIED : presetInventory.selected?.id ?? EXPORT_PRESET_NONE;
   const showNativeRegion = previewAt100 && samplePreview !== null && sourceCurrent;
+  // Mirrors the preview's capture: above 2048 px a 16-bit TIFF is pictured at 960 px, so only deepRegion is actual pixels.
+  const deepPictureBounded = deepColor && Math.max(documentWidth ?? 0, documentHeight ?? 0) > EXPORT_PREVIEW_DETAIL_THRESHOLD;
+  const showDeepRegion = previewAt100 && deepPictureBounded && deepRegion !== null && sourceCurrent;
+  const actualPixelsUnavailable = !deepPictureBounded ? null : exportScope !== 'document' ? DEEP_ACTUAL_PIXELS_SCOPE_REASON
+    : displayedPreview.status === 'ready' && deepRegion === null ? DEEP_ACTUAL_PIXELS_FAILED_REASON : null;
+  useEffect(() => {
+    if (actualPixelsUnavailable) setPreviewAt100(false);
+  }, [actualPixelsUnavailable]);
   const previewStatusText = sourceReason ?? (showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : avifSupportPending
     ? EXPORT_AVIF_PENDING_COPY.previewLabel
     : displayedPreview.status === 'loading'
@@ -713,7 +731,7 @@ export function ExportDialog({
         : displayedPreview.status === 'ready'
           ? ''
           : 'Live export preview is idle.');
-  const previewAssetLabel = !sourceCurrent ? '' : showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : avifSupportPending
+  const previewAssetLabel = !sourceCurrent ? '' : showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : showDeepRegion ? DEEP_REGION_LABEL : avifSupportPending
     ? EXPORT_AVIF_PENDING_COPY.previewLabel
     : avifExportBlocked
       ? ''
@@ -846,6 +864,8 @@ export function ExportDialog({
       if (sampleObjectUrlRef.current) URL.revokeObjectURL(sampleObjectUrlRef.current);
       sampleObjectUrlRef.current = null;
       setSamplePreview(null);
+      setDeepRegion(null);
+      deepRegionCacheRef.current = null;
       regionCacheRef.current = null;
       pixelsCacheRef.current = null;
       resampledCacheRef.current = null;
@@ -901,6 +921,7 @@ export function ExportDialog({
       if (sampleObjectUrlRef.current) URL.revokeObjectURL(sampleObjectUrlRef.current);
       sampleObjectUrlRef.current = null;
       setSamplePreview(null);
+      setDeepRegion(null);
     };
     const clearShownPreview = () => {
       replacePreviewObjectUrl(null);
@@ -939,6 +960,8 @@ export function ExportDialog({
       ? EXPORT_PREVIEW_MAX_EDGE
       : readsPixels || deepColor ? Math.min(Math.max(64, maxSourceEdge), EXPORT_PREVIEW_DETAIL_THRESHOLD)
         : Math.max(64, maxSourceEdge);
+    // That small picture is no view of actual pixels, so a large 16-bit TIFF also reads a centre region at document scale.
+    const deepRegionWanted = deepColor && exportScope === 'document' && maxSourceEdge > EXPORT_PREVIEW_DETAIL_THRESHOLD;
     // Full-size pixels are read once per source and scope, whatever the format or size.
     const pixelsKey = previewSource;
     const snapshotKey = [review.generation, exportScope, backgroundForFormat, captureMaxEdge].join(':');
@@ -1113,6 +1136,28 @@ export function ExportDialog({
 
           if (canceled || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
 
+          let deepRegionUrl = null as string | null;
+          const regionDocument = deepRegionWanted ? review.expectation.document.deref() : undefined;
+          if (regionDocument) {
+            const width = Math.min(DEEP_REGION_WIDTH, regionDocument.width);
+            const height = Math.min(DEEP_REGION_HEIGHT, regionDocument.height);
+            const regionKey = [review.generation, backgroundForFormat].join(':');
+            if (deepRegionCacheRef.current?.key === regionKey) deepRegionUrl = deepRegionCacheRef.current.dataUrl;
+            else {
+              const region = await snapshotComposite({
+                background: backgroundForFormat, documentId: documentId ?? undefined, expectedDocument: regionDocument,
+                expectedRevision: documentRevision ?? undefined, maxBytes: 4_000_000, maxEdge: Math.max(width, height), scope: 'document',
+                rect: { x: Math.floor((regionDocument.width - width) / 2), y: Math.floor((regionDocument.height - height) / 2), width, height },
+              }).catch(() => null);
+              if (canceled || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
+              // Only a region read 1:1 is shown as actual pixels; a scaled-down one is no better than the picture.
+              if (region?.dataUrl && region.width === width && region.height === height) {
+                deepRegionUrl = region.dataUrl;
+                deepRegionCacheRef.current = { key: regionKey, dataUrl: region.dataUrl };
+              }
+            }
+          }
+
           if (!snapshot) {
             throw new Error('The compositor did not return an export preview.');
           }
@@ -1184,6 +1229,7 @@ export function ExportDialog({
             };
             setPreview(settledPreview);
             clearSamplePreview();
+            setDeepRegion(deepRegionUrl);
             setRegionEstimate(nextRegionEstimate);
             settledPreviewSourceRef.current = previewSource;
 
@@ -1680,7 +1726,10 @@ export function ExportDialog({
     source: { width: scopedSourceWidth, height: scopedSourceHeight, unavailableReason: scopedDimensionsReason ?? displayedPreview.error
       ?? (documentId ? EXPORT_WORKSPACE_COPY.dimensionsPending : EXPORT_WORKSPACE_COPY.dimensionsNoDocument) },
   };
-  const previewUrl = showNativeRegion ? samplePreview : actualPixelsBlob
+  const previewUrl = showNativeRegion ? samplePreview : showDeepRegion ? deepRegion
+    // Never the small picture under an Actual pixels label: nothing until the region arrives.
+    : previewAt100 && deepPictureBounded ? null
+    : actualPixelsBlob
     ? actualPixelsAsset?.blob === actualPixelsBlob ? actualPixelsAsset.url : null
     : displayedPreview.dataUrl;
   const canScrollPreview = previewAt100 && previewUrl !== null;
@@ -1703,7 +1752,7 @@ export function ExportDialog({
       role={canScrollPreview ? 'region' : undefined} tabIndex={canScrollPreview ? 0 : undefined}>
       {previewUrl ? <div className={clsx(!previewAt100 && 'absolute inset-5 flex items-center justify-center')}>
         <img
-          alt={showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : (documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
+          alt={showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : showDeepRegion ? DEEP_REGION_LABEL : (documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
           className={clsx('rounded-sm shadow-xl shadow-black/25 transition-opacity', previewAt100 ? 'max-w-none' : 'max-h-full max-w-full object-contain',
             previewUpdating && 'opacity-60')}
           draggable={false}
@@ -1902,7 +1951,8 @@ export function ExportDialog({
 
                 <div className="space-y-2">
                   <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.previewMode}
-                    items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels }]}
+                    items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels,
+                      disabled: actualPixelsUnavailable !== null, disabledReason: actualPixelsUnavailable ?? undefined }]}
                     value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
                   <div className="text-[11px] text-muted" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   {displayedPreview.error ? <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}

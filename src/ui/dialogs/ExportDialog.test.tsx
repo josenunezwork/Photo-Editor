@@ -3273,3 +3273,79 @@ describe('Export preview of an output over 2048 px, whose overview arrives after
     expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-encoded-bytes')).toBe(String(file(0.81).size));
   });
 });
+
+describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 2026-12-20)', () => {
+  const REGION_URL = 'data:image/png;base64,cmVnaW9u';
+  afterEach(() => {
+    cleanup();
+    localStorage.removeItem('gimpshop:export-last-used:v1');
+  });
+  const deepActions = (region: 'returns' | 'refuses') => {
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' }, bitDepth: 16 });
+    const actions = createCanvasActions(true);
+    vi.mocked(actions.snapshotComposite).mockImplementation(async (request) => {
+      if (!request?.rect) return { ...createSnapshot(), width: 960, height: 640, sourceWidth: 6000, sourceHeight: 4000 };
+      if (region === 'refuses') return null;
+      const { width, height } = request.rect;
+      return { blob: new Blob([new Uint8Array(4)], { type: 'image/png' }), dataUrl: REGION_URL, width, height, sourceWidth: 6000, sourceHeight: 4000 };
+    });
+    return actions;
+  };
+
+  it('shows a true 1:1 region of the output under Actual pixels, never the bounded 960 px picture', async () => {
+    const user = userEvent.setup({ delay: null });
+    const actions = deepActions('returns');
+    renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
+    await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
+    await user.click(screen.getByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels }));
+    const shown = await waitFor(() => {
+      const img = document.querySelector('[data-export-preview-frame] img');
+      expect(img?.getAttribute('src')).toBe(REGION_URL);
+      return img!;
+    });
+    expect(shown.className).toContain('max-w-none');
+    // The region is read at document scale: its rect is captured with no downscale.
+    const regionCalls = vi.mocked(actions.snapshotComposite).mock.calls.map(([request]) => request).filter((request) => request?.rect);
+    expect(regionCalls.length).toBeGreaterThan(0);
+    for (const request of regionCalls) {
+      expect(request!.scope).toBe('document');
+      expect(request!.maxEdge).toBeGreaterThanOrEqual(Math.max(request!.rect!.width, request!.rect!.height));
+    }
+    // Fit goes back to the whole picture.
+    await user.click(screen.getByRole('radio', { name: EXPORT_FLOW_COPY.fit }));
+    expect(document.querySelector('[data-export-preview-frame] img')?.getAttribute('src')).toBe(createSnapshot().dataUrl);
+  });
+
+  it('turns Actual pixels off with a plain reason when no 1:1 region of a large 16-bit TIFF can be read', async () => {
+    renderExportDialog({ actions: deepActions('refuses'), documentWidth: 6000, documentHeight: 4000 });
+    await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
+    const actual = await screen.findByRole('button', { name: /^Actual pixels \(100%\)\. Unavailable: .+\./u });
+    expect(actual.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels })).toBeNull();
+  });
+
+  it('shows one tooltip at a time at the bit-depth control when 16-bit locks the size field', async () => {
+    const user = userEvent.setup({ delay: null });
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
+    renderExportDialog({ actions: createCanvasActions(true), documentWidth: 6000, documentHeight: 4000 });
+    // Export opens with the size field focused.
+    expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }));
+    await user.click(screen.getByRole('radio', { name: '16-bit' }));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const tooltips = screen.queryAllByRole('tooltip').map((tooltip) => tooltip.textContent ?? '');
+    expect(tooltips.filter((text) => text.includes(EXPORT_WORKSPACE_COPY.deepNative))).toEqual([]);
+    expect(tooltips.length).toBeLessThanOrEqual(1);
+  });
+
+  it('says why 16-bit TIFF has no file size in one full plain sentence', async () => {
+    renderExportDialog({ actions: deepActions('returns'), documentWidth: 6000, documentHeight: 4000 });
+    await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
+    const card = document.querySelector('[data-export-encoded-bytes]')!;
+    expect(card.querySelector('.numeric')!.textContent).toBe('—');
+    const reason = card.querySelector('.numeric')!.nextElementSibling!.textContent!;
+    expect(reason).toMatch(/^[A-Z][^:;]*\.$/u);
+    expect(reason).not.toMatch(/snapshot|encoded size/iu);
+  });
+});
