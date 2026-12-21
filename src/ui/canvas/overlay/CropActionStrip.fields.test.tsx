@@ -103,6 +103,7 @@ describe('CropActionStrip number fields', () => {
     fireEvent.change(width(), { target: { value: '-10' } });
     fireEvent.blur(width());
     expect(width().value).toBe('80');
+    expect(status()).toBe(cropActionStripCopy.liveHint);
     fireEvent.keyDown(width(), { key: 'Enter' });
     expect(onApply).toHaveBeenCalledExactlyOnceWith(rect);
   });

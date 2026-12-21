@@ -128,6 +128,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       className="flex w-full min-w-0 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-panel px-2 pt-1"
       data-crop-preview={idle ? undefined : 'true'}
       data-crop-strip-idle={idle ? 'true' : undefined}
+      // A refused field shows the box value again on blur, so its reason no longer describes anything.
+      onBlurCapture={() => setRefusal('')}
       onChangeCapture={() => {
         setFinishFields(false);
         setClampNote('');
