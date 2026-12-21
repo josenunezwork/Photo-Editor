@@ -650,7 +650,7 @@ const SetTileCard = memo(function SetTileCard({
     : isStoppedWithEngine
       ? COPY.noteStoppedWithEngine
       : isNotSent
-        ? COPY.noteNotSentYet
+        ? COPY.noteGroupNotSent
         : isReadyEngineDraft && tile.note === STOPPED_DRAFT_RETAINED_NOTE
           ? COPY.noteEngineDraftReady
           : needsEngine && !tile.engineTaskOpen && tile.note === COPY.noteWaitingForEngine && !hasRunEngineAbove

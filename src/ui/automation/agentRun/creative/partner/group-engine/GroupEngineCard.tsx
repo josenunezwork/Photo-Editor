@@ -17,6 +17,8 @@ export interface GroupEngineCardProps {
   readonly onStop: (cause: 'person' | 'not-right') => void;
   readonly onNotNow: () => void;
   readonly onOpenFirst: () => void;
+  /** A stopped card's "Send the Other N": back to the offer for the unsent photos. Absent, the stopped card offers no send. */
+  readonly onOfferAgain?: () => void;
   readonly onOpenEngine: () => void;
   /** Optional override for jumping to a tile waiting on an answer; by default scrolls and focuses it in the set review. */
   readonly onJumpToTile?: (tileId: string, ordinal: number) => void;
@@ -200,7 +202,7 @@ function jumpToTileInReview(cardRoot: HTMLElement | null, ordinal: number, fallb
  * A mark turns only while the image engine is working (`first-sending`, `rest-sending` with active work), and it
  * fills only by results that came back; a card waiting solely on the person's answer, finished or stopped shows none.
  */
-export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onStop, onNotNow, onOpenFirst, onOpenEngine, onJumpToTile, hideSpent = false, standIn = false }: GroupEngineCardProps): ReactElement | null {
+export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onStop, onNotNow, onOpenFirst, onOfferAgain, onOpenEngine, onJumpToTile, hideSpent = false, standIn = false }: GroupEngineCardProps): ReactElement | null {
   const baseId = useId();
   const nameId = `${baseId}-name`;
   const count = view.members.length;
@@ -313,7 +315,13 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
             ? <p>{COPY.didNotComeBack(view.failed)}</p> : null}
           {spent === null ? null : <p>{COPY.spent(spent)}</p>}
         </div>
-        {openFirst}
+        {onOfferAgain && view.notSent > 0
+          // The one filled button: it only opens a new offer, whose own Try It asks again with the cost and recipients.
+          ? <div className={ROW}>
+            <button type="button" className={ASK_PRIMARY_CLASS} onClick={onOfferAgain}>{COPY.release(view.notSent)}</button>
+            {view.cameBack > 0 ? <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={onOpenFirst}>{COPY.openFirst}</button> : null}
+          </div>
+          : openFirst}
       </>);
   }
 }
