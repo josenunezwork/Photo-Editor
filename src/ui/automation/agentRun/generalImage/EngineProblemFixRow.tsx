@@ -4,6 +4,7 @@ import { Check, Copy } from 'lucide-react';
 import type { GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { usePrefersReducedMotion } from '@/ui/primitives/compareSplit';
@@ -162,7 +163,7 @@ function CheckAgain({ className, arrived, label }: Readonly<{ className: string;
   };
   return <button ref={button} type="button" data-engine-problem-fix-action="check-again" data-engine-problem-checking={busy ? 'true' : undefined}
     aria-busy={busy || undefined} className={`${className} w-fit gap-1.5`} onClick={() => void check()}>
-    <span ref={glyph} aria-hidden="true" className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">{busy ? <BusyMark size={14} /> : <AgainGlyph />}</span>
+    <span ref={glyph} aria-hidden="true" className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">{busy ? <BusyMark size={14} /> : <AskGlyph name="retry" size={14} />}</span>
     {busy ? COPY.checking : label}
   </button>;
 }
@@ -188,15 +189,6 @@ function ClockGlyph() {
     fill="none" stroke="currentColor" strokeWidth={STROKE_14} strokeLinecap="round" strokeLinejoin="round">
     <circle data-draw="" cx="8" cy="8" r="5.75" pathLength={1} strokeDasharray="1" />
     <path data-draw="" d="M8 4.75V8L10.25 9.5" pathLength={1} strokeDasharray="1" />
-  </svg>;
-}
-
-/** The shared again arc with the corner spark as its arrowhead: look again. Local until the shared glyph module lands. */
-function AgainGlyph() {
-  return <svg aria-hidden="true" focusable="false" data-engine-again-glyph="true" viewBox="0 0 16 16" width="14" height="14" className="shrink-0"
-    fill="none" stroke="currentColor" strokeWidth={STROKE_14} strokeLinecap="round" strokeLinejoin="round">
-    <path d="M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41" />
-    <path d="M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z" fill="currentColor" strokeWidth={0.75} />
   </svg>;
 }
 
