@@ -201,7 +201,7 @@ describe('DocumentTabStrip', () => {
     ] }));
     const tab = screen.getByRole('tab', { name: 'photo (3), unsaved changes' });
     expect(tab.querySelector('img')?.getAttribute('src')).toBe(preview);
-    expect(tab.title).toContain(DOCUMENT_TAB_STRIP_COPY.origin(origin));
+    expect(tab.title).toBe('photo (3) · ' + DOCUMENT_TAB_STRIP_COPY.origin(origin));
     fireEvent.click(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }));
     const row = await screen.findByRole('option');
     expect(row.querySelector('img')?.getAttribute('src')).toBe(preview);
@@ -262,7 +262,7 @@ describe('DocumentTabStrip', () => {
     expect((active as HTMLButtonElement).disabled).toBe(false);
     expect(active.getAttribute('aria-selected')).toBe('true');
     expect(active.getAttribute('tabindex')).toBe('0');
-    expect(active.getAttribute('title')).toBe('Ready second draft, unsaved changes · 2.0 MB live session');
+    expect(active.getAttribute('title')).toBe('Ready second draft');
     expect(screen.getByRole('tab', { name: 'Renamed first draft' }).getAttribute('aria-selected')).toBe('false');
     expect(screen.queryByRole('tab', { name: 'Pending title' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Create a new blank document tab' }).getAttribute('aria-disabled')).toBeNull();

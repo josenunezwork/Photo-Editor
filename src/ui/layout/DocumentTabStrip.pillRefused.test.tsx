@@ -88,18 +88,12 @@ describe('DocumentTabStrip recording pill when the switch is refused', () => {
   });
 });
 
-describe('DocumentTabStrip tab tooltip memory', () => {
-  it('reads a 4.5 GiB tab as 4.5 GB, with the strip formatter', () => {
+describe('DocumentTabStrip tab tooltip', () => {
+  it('names the document and nothing about memory: that stays in the strip status', () => {
     render(ui(makeActions('tab-a', vi.fn() as never, makeTabs(4.5 * 1024 ** 3))));
     const tab = document.getElementById('document-tab-tab-a') as HTMLElement;
-    expect(tab.title).toContain('4.5 GB');
-    expect(tab.title).not.toContain('4608');
-  });
-
-  it('never shows 0.0 MB for a small live session', () => {
-    render(ui(makeActions('tab-a', vi.fn() as never, makeTabs(2048))));
-    const tab = document.getElementById('document-tab-tab-a') as HTMLElement;
-    expect(tab.title).not.toContain('0.0 MB');
-    expect(tab.title).toContain('2.0 KB');
+    expect(tab.title).not.toContain('live session');
+    expect(tab.title).not.toContain('GB');
+    expect(tab.title).not.toContain('unsaved');
   });
 });

@@ -3,7 +3,6 @@ import { ChevronLeft, ChevronRight, FilePlus2, Files, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
-import { formatBytes } from '@/lib/document/documentStats';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { openProjectHub } from '@/lib/shell/projectHub';
@@ -396,7 +395,7 @@ export function DocumentTabStrip() {
                 }}
                 role="tab"
                 tabIndex={active ? 0 : -1}
-                title={[label, DOCUMENT_TAB_STRIP_COPY.origin(tab.origin), tab.memoryBytes > 0 ? `${formatBytes(tab.memoryBytes)} live session` : ''].filter(Boolean).join(' · ')}
+                title={[tab.title, DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ')}
                 type="button"
               >
                 <span aria-hidden="true" className="grid h-5 w-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
