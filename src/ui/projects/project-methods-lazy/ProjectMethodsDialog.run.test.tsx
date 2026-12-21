@@ -604,7 +604,7 @@ it.each([false, true])('blocks a stale look in the list or a direct new-photos c
   const stale = { ...await staleSampleTestLook(saved.version, saved.proof), stale: true };
   ports.saved.mockResolvedValue({ methods: [{ ...method, versions: [stale] }] });
   mount({ project, selectedIds: [], newPhotos: direct ? { methodId: method.methodId, photoIds: ids.slice(3) } : undefined });
-  await screen.findByText(COPY.staleLook);
+  await screen.findByText(COPY.editorUpdatedLook);
   expect(screen.getAllByRole('button', { name: COPY.retryStaleLook })).toHaveLength(1);
   for (const name of [COPY.run, COPY.apply, COPY.applyNew(2)]) expect(screen.queryByRole('button', { name })).toBeNull();
   expect(ports.readSource).not.toHaveBeenCalled();

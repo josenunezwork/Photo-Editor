@@ -1662,7 +1662,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   <ProjectMethodReviewMenu ariaDescribedBy={titleId} triggerClassName={GHOST} items={rowMenuItems} side="bottom" triggerDataAttribute="data-project-method-saved-menu" />
                 </div>
               </div>
-              {latest.stale ? <p className="text-[12px] text-secondary">{COPY.staleLook}</p> : null}
+              {latest.stale ? <p className="text-[12px] text-secondary">{COPY.editorUpdatedLook}</p> : null}
               {latest.version.definition.schema === 'general-image-method-v6' ? (
                 <ProjectMethodCapabilitySteps
                   approvedMarginMarks={
@@ -2019,7 +2019,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           ) : null}
         </> : null}
         {runTarget?.stale ? <>
-          <p className="text-[12px] text-secondary">{COPY.staleLook}</p>
+          <p className="text-[12px] text-secondary">{COPY.editorUpdatedLook}</p>
           {!fixedScope && !runTarget.offlineOnly && runMethod && runEntry ? <button className={`${PRIMARY} w-fit`} onClick={() => void retryStale(runMethod, runEntry)} type="button">{COPY.retryStaleLook}</button> : null}
         </> : <>
           {runScopeOptions.length === 1

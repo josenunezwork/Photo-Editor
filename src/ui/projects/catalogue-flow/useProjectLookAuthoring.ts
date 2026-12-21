@@ -629,7 +629,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
         });
       }
     } catch (error) {
-      if (!signal.aborted && live.current && trialRun.current === runId) setMessage(error instanceof Error && error.message === COPY.staleLook ? COPY.staleLook : COPY.saveRefused);
+      if (!signal.aborted && live.current && trialRun.current === runId) setMessage(error instanceof Error && error.message === COPY.staleLook ? COPY.editorUpdatedLook : COPY.saveRefused);
     } finally {
       if (!signal.aborted && live.current && trialRun.current === runId) setTrialProgress(null);
     }

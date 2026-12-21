@@ -10,7 +10,6 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
   useAutomationJobCoordinator: () => ({ requestJobControl: vi.fn() }),
@@ -80,8 +79,8 @@ it('names an earlier look on its card, keeps the editor sentence for an editor u
   fireEvent.click(keepAll);
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(card('b').getByText(COPY.keptWithEarlierLookOne)).toBeTruthy());
-  expect(card('b').queryByText(STALE_PROJECT_LOOK_MESSAGE)).toBeNull();
-  expect(card('c').getByText(STALE_PROJECT_LOOK_MESSAGE)).toBeTruthy();
+  expect(card('b').queryByText(COPY.editorUpdatedLook)).toBeNull();
+  expect(card('c').getByText(COPY.editorUpdatedLook)).toBeTruthy();
   const banner = document.querySelector<HTMLElement>('[data-project-method-earlier-look]')!;
   expect(banner.textContent).toContain(COPY.earlierLookBanner);
   fireEvent.click(within(banner).getByRole('button', { name: COPY.applyUpdatedLook }));
