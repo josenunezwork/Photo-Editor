@@ -108,9 +108,9 @@ in control.
 
 Open the **Adjust** panel. Its main card is titled **Adjustments & Filters**, with a subtitle
 showing the active layer's name and kind (`Raster layer`, `Adjustment layer`, `Group layer`,
-`Text layer`, or the vector kind). The dock badge for the Adjust panel reads `Raster`, `Adjustment`,
-`Text`, or `Group` and its tooltip spells out the live count, for example *"Raster layer Background;
-3 live effects and 1 layer style"*.
+`Text layer`, or the vector kind). The dock badge for the Adjust panel is the number of adjustments on
+that layer (hidden at zero), and its tooltip spells out the count, for example *"Background · 3
+adjustments and 1 layer style"*.
 
 The card keeps the selected effect close to its controls:
 

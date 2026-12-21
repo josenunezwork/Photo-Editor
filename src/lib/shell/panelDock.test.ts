@@ -598,9 +598,11 @@ describe('panelDockBadgeShowsLabel', () => {
     expect(shows('color', { hasDocument: true })).toBe(false);
   });
 
-  it('shows a count above zero or a kind', () => {
+  it('shows a count above zero', () => {
     expect(shows('layers', { hasDocument: true, layerCount: 7, visibleLayerCount: 7 })).toBe(true);
-    expect(shows('properties', { activeLayerKind: 'text', activeLayerName: 'Headline', hasDocument: true })).toBe(true);
+    expect(shows('properties', { activeLayerKind: 'text', activeLayerName: 'Headline', effectCount: 1, hasDocument: true })).toBe(true);
+    // A layer kind alone says nothing: the Adjust badge is the adjustment count.
+    expect(shows('properties', { activeLayerKind: 'text', activeLayerName: 'Headline', hasDocument: true })).toBe(false);
     expect(shows('history', { historyUndoCount: 1 })).toBe(true);
     expect(shows('history', { historyRedoCount: 1 })).toBe(true);
     expect(shows('color', { recentColorCount: 1 })).toBe(true);
@@ -643,21 +645,29 @@ describe('panelDockBadgeMeta', () => {
 
   it('summarizes the active layer effect stack', () => {
     expect(panelDockBadgeMeta('properties', baseInput)).toEqual({
-      ariaLabel: 'Raster layer Retouch, 2 live effects and 1 layer style',
-      label: 'Raster',
+      ariaLabel: 'Raster layer Retouch, 2 adjustments and 1 layer style',
+      label: '2',
       tone: 'active',
-      tooltip: 'Raster layer Retouch; 2 live effects and 1 layer style',
+      tooltip: 'Retouch · 2 adjustments and 1 layer style',
     });
     expect(panelDockBadgeMeta('properties', { ...baseInput, activeLayerKind: 'text', styleCount: 0 })).toEqual({
-      ariaLabel: 'Text layer Retouch, 2 live effects',
-      label: 'Text',
+      ariaLabel: 'Text layer Retouch, 2 adjustments',
+      label: '2',
       tone: 'active',
-      tooltip: 'Text layer Retouch; 2 live effects',
+      tooltip: 'Retouch · 2 adjustments',
     });
+    // The badge is the adjustment count, never the layer kind; at zero it is muted so the header hides it.
     expect(panelDockBadgeMeta('properties', { ...baseInput, activeLayerKind: 'adjustment', styleCount: 0 })).toMatchObject({
-      label: 'Adjustment',
+      label: '2',
       tone: 'active',
     });
+    expect(panelDockBadgeMeta('properties', { ...baseInput, effectCount: 0, styleCount: 0 })).toEqual({
+      ariaLabel: 'Raster layer Retouch, 0 adjustments',
+      label: '0',
+      tone: 'muted',
+      tooltip: 'Retouch · 0 adjustments',
+    });
+    expect(panelDockBadgeShowsLabel({ tone: panelDockBadgeMeta('properties', { ...baseInput, effectCount: 0 }).tone })).toBe(false);
     expect(panelDockBadgeMeta('properties', { ...baseInput, activeLayerKind: null, activeLayerName: null, effectCount: 0, styleCount: 0 })).toEqual({
       ariaLabel: 'No active layer',
       label: '—',

@@ -629,15 +629,16 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
           ? 'Group'
           : 'Raster';
     const targetDescription = targetLabel + ' layer ' + input.activeLayerName;
-    const label = countNoun(input.effectCount, 'live effect');
+    const label = countNoun(input.effectCount, 'adjustment');
     const styleLabel = countNoun(input.styleCount, 'layer style');
     const detail = input.styleCount > 0 ? label + ' and ' + styleLabel : label;
 
     return {
       ariaLabel: targetDescription + ', ' + detail,
-      label: targetLabel,
-      tone: 'active',
-      tooltip: targetDescription + '; ' + detail,
+      // The count, not the layer kind: the panel body says "Adjustments", and a kind never changes as the person works.
+      label: input.effectCount.toString(),
+      tone: input.effectCount > 0 ? 'active' : 'muted',
+      tooltip: input.activeLayerName + ' · ' + detail,
     };
   }
 
