@@ -150,6 +150,37 @@ describe('searchLibrary recent kind matching', () => {
     const entries: RecentFileEntry[] = [{ id: 'export:final.webp', name: 'final.webp', kind: 'export', timestamp: 1 }];
     expect(searchLibrary([], 'port', entries)).toEqual([]);
   });
+
+  it('lists a recent for its kind only on the whole kind word, and says so', () => {
+    const entries = [recent('Q1.zz', 'export', 2), recent('Q2.zz', 'image', 1)];
+    for (const prefix of ['e', 'ex', 'exp', 'expor', 'i', 'im', 'imag', 'proj']) {
+      expect(searchLibrary([], prefix, entries)).toEqual([]);
+    }
+    const [byKind] = searchLibrary([], 'Export', entries);
+    expect(byKind).toMatchObject({ kind: 'recent', recentKind: 'export', kindOnly: true, titleRanges: [] });
+    expect(searchLibrary([], 'image', entries).map((result) => result.title)).toEqual(['Q2.zz']);
+  });
+
+  it('keeps name matches unchanged and unflagged when the name also matches', () => {
+    const entries = [recent('export draft.webp', 'export', 2), recent('expo.png', 'image', 1)];
+    const results = searchLibrary([], 'exp', entries);
+    expect(results.map((result) => result.title).sort()).toEqual(['expo.png', 'export draft.webp']);
+    expect(results.some((result) => result.kind === 'recent' && result.kindOnly)).toBe(false);
+    const [both] = searchLibrary([], 'export', entries);
+    expect(both).toMatchObject({ title: 'export draft.webp', titleRanges: [[0, 6]] });
+    expect(both?.kind === 'recent' && both.kindOnly).toBeFalsy();
+  });
+});
+
+describe('searchLibrary notes-only projects', () => {
+  it('marks a project found only through its notes, and not one found by name', () => {
+    const results = searchLibrary([
+      project({ id: 'by-notes', name: 'Unrelated', notes: 'harbor shoot' }),
+      project({ id: 'by-name', name: 'Harbor', notes: 'harbor harbor' }),
+    ], 'harbor');
+    expect(results.map((result) => [result.kind === 'project' ? result.projectId : null, result.kind === 'project' ? result.notesOnly : null]))
+      .toEqual([['by-name', undefined], ['by-notes', true]]);
+  });
 });
 
 describe('searchLibraryPage', () => {

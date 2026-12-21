@@ -335,7 +335,7 @@ export function ProjectHub(props: ProjectHubProps) {
   }, [mobileSearchOpen]);
 
   const trimmedQuery = query.trim();
-  // Group for display (Projects above Documents) but keep one flat, display-ordered
+  // Group for display (Projects, Photos, Recent, then notes-only projects) but keep one flat, display-ordered
   // list so the roving index and the rendered rows share a coordinate space.
   // `matchTotal` is the uncapped count from the same scan; the rendered page can
   // grow without changing the search scan or its stable result ordering.
@@ -347,12 +347,13 @@ export function ProjectHub(props: ProjectHubProps) {
       searchResultLimit,
     ), [searchableProjects, props.recentPreview, query, searchKind, searchResultLimit]);
   const { total: matchTotal, kindTotals } = searchPage;
-  const projectResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'project'), [searchPage]);
+  const projectResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'project' && !result.notesOnly), [searchPage]);
+  const notesResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'project' && result.notesOnly), [searchPage]);
   const documentResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'document'), [searchPage]);
   const recentResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'recent'), [searchPage]);
   const orderedResults = useMemo(
-    () => [...projectResults, ...documentResults, ...recentResults],
-    [projectResults, documentResults, recentResults],
+    () => [...projectResults, ...documentResults, ...recentResults, ...notesResults],
+    [projectResults, documentResults, recentResults, notesResults],
   );
   const orderedResultIds = useMemo(() => orderedResults.map(hubSearchResultId), [orderedResults]);
   const orderedResultIdentity = orderedResultIds.join('|');
@@ -564,7 +565,12 @@ export function ProjectHub(props: ProjectHubProps) {
         ) : null}
         {result.kind === 'recent' && result.recentKind ? (
           <span className="block min-w-0 truncate text-[11px] text-muted">
-            {PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind)}
+            {result.kindOnly
+              ? highlightRanges(PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind), [[
+                  PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind).length - result.recentKind.length,
+                  PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind).length,
+                ]])
+              : PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind)}
           </span>
         ) : null}
         {result.snippet ? (
@@ -1077,6 +1083,14 @@ export function ProjectHub(props: ProjectHubProps) {
                             {PROJECT_HUB_SEARCH_COPY.recentsGroup}
                           </div>
                           {recentResults.map(renderSearchRow)}
+                        </div>
+                      ) : null}
+                      {notesResults.length ? (
+                        <div aria-label={PROJECT_HUB_SEARCH_COPY.notesGroup} role="group">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+                            {PROJECT_HUB_SEARCH_COPY.notesGroup}
+                          </div>
+                          {notesResults.map(renderSearchRow)}
                         </div>
                       ) : null}
                     </>
