@@ -5,7 +5,7 @@
 .ask-stage {
   display: grid;
   grid-template-rows: 1fr;
-  transition: opacity 160ms var(--ease-out), filter 160ms var(--ease-out);
+  transition: opacity var(--mo-swap) var(--ease-out), filter var(--mo-swap) var(--ease-out);
 }
 
 /* Typing: the looks step back but stay clickable. */
@@ -19,7 +19,7 @@
 .ask-stage[data-ask-stage='typing']:focus-within {
   opacity: 1;
   filter: none;
-  transition-duration: 120ms;
+  transition-duration: var(--mo-exit);
 }
 
 /* Sent: the content fades on exit while the row closes over enter, so the first message rising from the composer
@@ -29,7 +29,7 @@
   grid-template-rows: 0fr;
   opacity: 0;
   pointer-events: none;
-  transition: grid-template-rows 240ms var(--ease-out), opacity 120ms var(--ease-in);
+  transition: grid-template-rows var(--mo-enter) var(--ease-out), opacity var(--mo-exit) var(--ease-in);
 }
 
 .ask-stage[data-ask-stage='folding'] > .ask-stage-inner {
