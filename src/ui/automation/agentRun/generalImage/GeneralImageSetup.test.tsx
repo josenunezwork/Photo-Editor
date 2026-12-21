@@ -178,6 +178,14 @@ describe('GeneralImageSetup', () => {
     const first = render(<GeneralImageSetup {...props()} />); expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy(); first.unmount();
     render(<GeneralImageSetup {...props()} goal="" requestFromAsk />); expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy(); expect(screen.queryByRole('button', { name: COPY.changeRequest })).toBeNull();
   });
+  it('sums up a started request on one line, without the engine’s raw identifiers', () => {
+    const { rerender } = render(<GeneralImageSetup {...props()} mode="summary" locked />);
+    const summary = screen.getByRole('region', { name: COPY.summary });
+    expect(within(summary).getByText(/^Spending limit: \$5\.00 · Previews off · Image service off$/)).toBeTruthy();
+    rerender(<GeneralImageSetup {...props()} sharePreviews allowImageServices mode="summary" locked />);
+    expect(within(summary).getByText(/^Spending limit: \$5\.00 · Previews shared · Image service on$/)).toBeTruthy();
+    expect(summary.textContent).not.toContain('worker');
+  });
   it('shows the captured source as the intake hero and keeps the expanded summary locked', () => { render(<GeneralImageSetup {...props()} assets={[source]} mode="summary" locked />); expect(screen.getByText(COPY.summary)).toBeTruthy(); expect(screen.queryByRole('region', { name: COPY.photoAndAssets })).toBeNull(); fireEvent.click(screen.getByRole('button', { name: COPY.showSetup })); expect(screen.getByText(/Original photo/)).toBeTruthy(); expect(screen.getByLabelText(COPY.goal).hasAttribute('disabled')).toBe(true); expect(screen.getByRole('combobox', { name: PROGRESS_COPY.pace }).getAttribute('aria-disabled')).toBe('true'); expect(screen.getByRole('button', { name: COPY.remove }).hasAttribute('disabled')).toBe(true); expect(screen.queryByRole('button', { name: COPY.useCurrentPhoto })).toBeNull(); });
   it('collapses automatically when an editable setup becomes a running summary', () => { const rendered = render(<GeneralImageSetup {...props()} />); expect(screen.getByRole('region', { name: COPY.photoAndAssets })).toBeTruthy(); rendered.rerender(<GeneralImageSetup {...props()} mode="summary" />); expect(screen.queryByRole('region', { name: COPY.photoAndAssets })).toBeNull(); });
   it('explains the protection mask with the edit area before capture and after a source is selected', () => {
@@ -226,7 +234,7 @@ describe('GeneralImageSetup', () => {
   });
   it('retains the model allowance and routing in a locked task summary', () => {
     render(<GeneralImageSetup {...props()} worker={worker} mode="summary" locked />);
-    expect(screen.getByText(COPY.modelAllowance('$5.00'))).toBeTruthy();
+    expect(screen.getByText(text => text.startsWith(`${COPY.modelAllowance('$5.00')} · `))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
     expect(screen.getByText(generalImageRoutingSummary(worker)!)).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: COPY.maximumModelCost }).hasAttribute('disabled')).toBe(true);
