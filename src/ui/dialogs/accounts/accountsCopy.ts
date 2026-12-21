@@ -164,7 +164,7 @@ export function plannerReadinessLine(readiness: PlannerReadiness): string | null
     case 'not-installed': return `Ask is set to plan with ${name}, but ${name} isn’t installed on this Mac, so Ask can’t plan.`;
     case 'not-signed-in': return `Ask is set to plan with ${name}, but ${name} isn’t signed in, so Ask can’t plan yet.`;
     case 'cant-tell': return `Ask is set to plan with ${name}, but this app can’t confirm ${name} is signed in, so Ask may not work. Open Terminal and run ${CLI_COMMAND[readiness.cli ?? 'claude']} once to sign in, then check again.`;
-    case 'key-refused': return `Ask is set to plan with your ${name}, but the provider refused that key. Save a new key above.`;
+    case 'key-refused': return `Ask is set to plan with your ${name}, but the provider refused that key. Save a new key below.`;
   }
 }
 

@@ -138,13 +138,8 @@ export function DesktopAccountsDialog({
       <div ref={bodyRef} tabIndex={-1} className="grid gap-4 pt-2 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
         {readiness !== null && setup !== null ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}
           checking={state.checkingClis} actions={actions} onCheck={checkClis} onSetup={setSetup} /> : null}
-        {host.keys !== null ? <Section heading={COPY.keysHeading} id="accounts-keys" glyph={<Glyph icon={Lock} name="lock" />}>
-          {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
-          {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
-            saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
-            loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
-            onStored={reloadKeys} onSetup={setSetup} onTested={onTested} />)}
-        </Section> : null}
+        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} onRecheck={reloadSetup} clis={clis ?? undefined}
+          confirmed={readiness?.kind === 'ready'} /> : null}
         {host.accounts !== null ? <Section heading={COPY.clisHeading} id="accounts-clis" glyph={<Glyph icon={SquareTerminal} name="terminal" />}>
           {state.clis === 'unreadable' ? <p role="status">{COPY.clisUnreadable}</p> : null}
           {state.clis !== null && state.clis !== 'unreadable' ? DESKTOP_ACCOUNT_CLIS.map(id => {
@@ -152,8 +147,13 @@ export function DesktopAccountsDialog({
             return cli ? <CliRow key={id} cli={cli} checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null;
           }) : null}
         </Section> : null}
-        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} onRecheck={reloadSetup} clis={clis ?? undefined}
-          confirmed={readiness?.kind === 'ready'} /> : null}
+        {host.keys !== null ? <Section heading={COPY.keysHeading} id="accounts-keys" glyph={<Glyph icon={Lock} name="lock" />}>
+          {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
+          {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
+            saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
+            loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
+            onStored={reloadKeys} onSetup={setSetup} onTested={onTested} />)}
+        </Section> : null}
       </div>
     </Dialog>
   );

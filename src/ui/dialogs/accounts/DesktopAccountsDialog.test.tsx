@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopAccountList, DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import { ACCOUNTS_COPY as COPY, KEY_TEST_COPY, SANDBOX_COPY, type KeyTestResult } from './accountsCopy';
+import { ACCOUNTS_COPY as COPY, KEY_TEST_COPY, SANDBOX_COPY, plannerReadinessLine, type KeyTestResult } from './accountsCopy';
 import { DesktopAccountsDialog } from './DesktopAccountsDialog';
 import type { DesktopAccountsActions } from './desktopAccountsActions';
 import type { AccountsKeyStore } from './useDesktopAccounts';
@@ -76,6 +76,13 @@ const row = (selector: string) => document.querySelector(selector) as HTMLElemen
 afterEach(() => { cleanup(); current.host = null; vi.clearAllMocks(); });
 
 describe('DesktopAccountsDialog', () => {
+  it('orders the sections Image engine, AI command-line tools, API keys, and points a refused key below', async () => {
+    await mount(fakeHost());
+    expect([...document.querySelectorAll('[data-accounts-section]')].map(section => section.querySelector('h3')?.textContent))
+      .toEqual(['Image engine', 'AI command-line tools', 'API keys']);
+    expect(plannerReadinessLine({ kind: 'unconfirmed', planner: 'openai', reason: 'key-refused', cli: null, switchTo: null })).toContain('Save a new key below.');
+  });
+
   it('renders key, AI tool and engine rows from the shell', async () => {
     await mount(fakeHost());
     expect(within(row('[data-key-row="openai"]')).getByTitle('Saved · ends in 0000')).toBeTruthy();
