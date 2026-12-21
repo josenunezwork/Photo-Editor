@@ -649,7 +649,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
 
     return {
       ariaLabel: undoLabel + ' and ' + redoLabel + (memoryPercentLabel ? ', history memory ' + memoryPercentLabel : ''),
-      label: input.historyUndoCount.toString() + '/' + input.historyRedoCount.toString(),
+      // "12 steps", not "12/3": a slash reads as a fraction above a footer that says "12 undo · 3 redo".
+      label: countNoun(input.historyUndoCount, 'step'),
       tone: input.historyUndoCount + input.historyRedoCount > 0 ? 'active' : 'muted',
       // The tab tooltip opens beside the dock tabs, so it stays one short line; the memory share is
       // in the History footer and the accessible name.
