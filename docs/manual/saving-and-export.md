@@ -28,7 +28,7 @@ reached disk, so the app names the destination in its success message.
 | To hand layers to GIMP, Krita, MyPaint | **File ▸ Layered Interchange ▸ Export OpenRaster (.ora)…** (Pro menu; Command Palette in Essentials) | Approximated |
 | To hand layers to Photoshop | **File ▸ Layered Interchange ▸ Export Photoshop (.psd)…** (Pro menu; Command Palette in Essentials) | Approximated |
 | Exact appearance, editability not needed, but in `.ora` | **File ▸ Layered Interchange ▸ Export OpenRaster — Flattened (.ora)…** | No — one raster layer |
-| To paste into another app right now | **File ▸ Copy to Clipboard** (PNG) | No |
+| To paste into another app right now | **Search Commands (Cmd+K) → Copy to Clipboard** (PNG) | No |
 | To move a whole Library project to another device | Project Hub ▸ project ▸ **Project options ▸ Back Up Project…** (`.gimpshoproj`) | Per document |
 
 Most File-menu items are available in both the **Essentials** and **Pro** workspaces; **File ▸
@@ -778,7 +778,7 @@ above 512 MB is likewise refused rather than handed over.
 
 ## Clipboard delivery
 
-- **File ▸ Copy to Clipboard** and **Edit ▸ Copy Composite** (`Cmd+C`) put the full visible composite
+- **Search Commands (Cmd+K) → Copy to Clipboard** and **Edit ▸ Copy Composite** (`Cmd+C`) put the full visible composite
   on the system clipboard as a PNG at native size.
 - **Copy to Clipboard at Scale** and **Copy Composite at Scale** offer **75%**, **50%**, and **25%**
   submenus.

@@ -334,7 +334,7 @@ an automation run), close and reopen the dialog to resample.
 
 ## Quick Mask
 
-**Select ▸ Toggle Quick Mask** (**Shift+Q**) turns the selection into an image you paint instead of
+**Select ▸ Quick Mask** (**Shift+Q**) turns the selection into an image you paint instead of
 an outline you drag. The menu item carries a checkmark while it is on. It needs an open document;
 the shortcut does nothing in the Project Hub.
 

@@ -73,7 +73,7 @@ paint pixels."**
 
 ### While Quick Mask is on
 
-**Select ▸ Toggle Quick Mask** (**Shift+Q**) reroutes painting. Brush, Pencil, and Eraser paint the
+**Select ▸ Quick Mask** (**Shift+Q**) reroutes painting. Brush, Pencil, and Eraser paint the
 selection mask itself, and every other raster-writing tool — Bucket Fill, Gradient, Clone, Healing
 Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and Liquify — refuses before touching anything.
 The first time you try one, you get a single toast per Quick Mask session:

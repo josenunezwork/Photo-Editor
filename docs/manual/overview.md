@@ -166,7 +166,7 @@ converts a file.
 
 - the **Essentials** / **Pro** control in the top bar (its accessible name reads
   "Switch to *X* workspace. Current workspace: *Y*.");
-- **View ▸ Use Essentials Workspace** or **View ▸ Use Pro Workspace**;
+- **Search Commands (Cmd+K) → Use Essentials Workspace** or **Use Pro Workspace**;
 - **Edit ▸ Preferences…** under **Workspace**, which shows both options with their descriptions —
   Essentials: "Focused tools, core panels, and guided workflows."; Pro: "Full tools, precision
   panels, and automation."

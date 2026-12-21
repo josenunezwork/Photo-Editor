@@ -452,7 +452,7 @@ in the Layers panel. Success toasts read
 `Copied text content`, `Copied text CSS`, `Copied text HTML`, `Copied text HTML and CSS`,
 `Copied text SVG`; failures read `Could not copy text …`.
 
-The **File ▸ Try Sample: Text as Code** menu item (Command Palette: **Try Sample: Handoff**) opens the layered sample with the Adjust panel focused on
+The **Try Sample: Text as Code** row (Pro File menu; Essentials: **Search Commands (Cmd+K) → Try Sample: Text as Code**; registered as **Try Sample: Handoff**) opens the layered sample with the Adjust panel focused on
 exactly this workflow.
 
 ---

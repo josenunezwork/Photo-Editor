@@ -73,7 +73,7 @@ alternate* are listed in its **Edit** section.
 *Redo Gaussian Blur* rather than a bare verb. When there is nothing to reverse, the item is disabled
 with the reason **Nothing to undo** or **Nothing to redo**.
 
-**Edit ▸ Step Backward** and **Edit ▸ Step Forward** are Photoshop-style aliases for the same two
+**Search Commands (Cmd+K) → Step Backward** and **Step Forward** are Photoshop-style aliases for the same two
 actions. *Step Forward* also displays the **Ctrl+Y** shortcut.
 
 ### Command palette

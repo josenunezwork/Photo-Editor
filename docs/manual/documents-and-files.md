@@ -87,7 +87,7 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
 
 ### Sample documents
 
-**File ▸ Try Sample** (in the Pro File menu; in **Search Commands** in Essentials) opens a layered demo with masks, effects, and editable pixels. The three
+**Try Sample** (in the Pro File menu; in **Search Commands (Cmd+K) → Try Sample** in Essentials) opens a layered demo with masks, effects, and editable pixels. The three
 guided variants — **Editable type**, **Live stack**, **Handoff ready** — open the same sample and
 focus the relevant panel (Adjust, Layers, Adjust respectively). In the Pro File menu they are
 titled **Try Sample: Editable Type**, **Try Sample: Live Stack**, and **Try Sample: Text as Code**
@@ -724,8 +724,8 @@ coordinates and text. They travel with the project, never with the picture.
 
 ### Clipboard output
 
-**File ▸ Copy to Clipboard** copies the composite as a native-size PNG. **File ▸ Copy to Clipboard
-at Scale** offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste
+**Search Commands (Cmd+K) → Copy to Clipboard** copies the composite as a native-size PNG. **Copy to Clipboard
+at Scale** (same place) offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste
 Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 
 ## Format chooser: which one do I want?
