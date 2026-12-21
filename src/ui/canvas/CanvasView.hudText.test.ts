@@ -5,6 +5,7 @@ import {
   pickedColorDetailText,
   rotationAngleText,
 } from './canvasHudText';
+import { transformMeasurement } from './CanvasView';
 
 const deg = (value: number) => value * Math.PI / 180;
 
@@ -45,5 +46,24 @@ describe('canvas HUD text', () => {
     expect(hudPanelWidth([20, 30], 49, 1000, 120)).toBe(120);
     expect(hudPanelWidth([400], 49, 300, 120)).toBe(288);
     expect(hudPanelWidth([Number.NaN, 50], 16, 1000)).toBe(66);
+  });
+
+  it('measures a transformed quad by its own sides and seats the chip off what is on screen', () => {
+    // A 100 x 60 box turned 30 degrees about (100, 80): its sides stay 100 x 60.
+    const c = Math.cos(deg(30)), s = Math.sin(deg(30));
+    const turn = (x: number, y: number) => ({ x: 100 + c * (x - 100) - s * (y - 80), y: 80 + s * (x - 100) + c * (y - 80) });
+    const turned = [turn(50, 50), turn(150, 50), turn(150, 110), turn(50, 110)] as const;
+    const measured = transformMeasurement(turned);
+    expect(Math.round(measured.size.w)).toBe(100);
+    expect(Math.round(measured.size.h)).toBe(60);
+    const xs = turned.map(({ x }) => x), ys = turned.map(({ y }) => y);
+    expect(measured.rect.x).toBeCloseTo(Math.min(...xs));
+    expect(measured.rect.y).toBeCloseTo(Math.min(...ys));
+    expect(measured.rect.x + measured.rect.w).toBeCloseTo(Math.max(...xs));
+    expect(measured.rect.y + measured.rect.h).toBeCloseTo(Math.max(...ys));
+
+    // A corner drag that doubled the width reads the new size, not the source box.
+    const stretched = transformMeasurement([{ x: 10, y: 20 }, { x: 210, y: 20 }, { x: 210, y: 80 }, { x: 10, y: 80 }]);
+    expect(stretched).toEqual({ rect: { x: 10, y: 20, w: 200, h: 60 }, size: { w: 200, h: 60 } });
   });
 });
