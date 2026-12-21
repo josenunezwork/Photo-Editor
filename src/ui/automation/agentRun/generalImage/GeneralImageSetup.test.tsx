@@ -75,6 +75,12 @@ describe('GeneralImageSetup', () => {
     rendered.rerender(<GeneralImageSetup {...input} pairingAddress={address} sharePreviews={false} allowImageServices={false} worker={serviceWorker} />);
     expect(screen.getByRole('status').textContent).toBe(COPY.workerReady);
     expect(document.activeElement).toBe(screen.getByRole('status'));
+    // Good news the header dot already gives: a quiet line with no rule under it. Every other state keeps the rule.
+    expect(COPY.workerReady).toBe('Engine on.');
+    expect(screen.getByRole('status').className).toContain('text-[11px] leading-4 text-secondary');
+    expect(rendered.container.querySelector('[data-general-image-step="connect"]')!.className).toBe('grid gap-1');
+    rendered.rerender(<GeneralImageSetup {...input} pairingAddress={address} sharePreviews={false} allowImageServices={false} worker={null} pairing />);
+    expect(rendered.container.querySelector('[data-general-image-step="connect"]')!.className).toBe('grid gap-1 border-b border-border pb-3');
   });
 
   it('shows one engine line, the request with its attach row, a closed Limits row and the sharing sentence, with no numbered steps', () => {

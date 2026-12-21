@@ -130,14 +130,14 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
     </details>;
     return <section aria-labelledby={`${id}-title`} className="grid gap-3 animate-pop-in">
       <h4 id={`${id}-title`} className="sr-only">{COPY.setup}</h4>
-      <section aria-label={COPY.stepConnect} data-general-image-step="connect" className="grid gap-1 border-b border-border pb-3">
+      <section aria-label={COPY.stepConnect} data-general-image-step="connect" className={engineState === 'connected' ? 'grid gap-1' : 'grid gap-1 border-b border-border pb-3'}>
         {showReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting || pairing || pairAfterAddressChange.current}
           disabled={props.locked || props.loadingAsset} onReconnect={reconnectEngine} />
           // No engine yet: the engine door's body, whose one button starts it (desktop) or copies its start command
           // (browser); the address field lives only inside the door's fix state.
           : engineState === 'not-running' && connection.phase !== 'connected'
             ? <div data-general-image-engine-status="not-running"><EngineDoorSeat statusRef={connectStatus} onStart={startDesktopEngine} address={addressField} addressLabel={engineSetup.addressDisclosure} addressOpen={!appEngine && props.addressOpen === true} /></div>
-            : <p ref={connectStatus} tabIndex={-1} role="status" data-general-image-engine-status={engineState} className="flex items-start gap-2 text-[12px] leading-5 text-primary">
+            : <p ref={connectStatus} tabIndex={-1} role="status" data-general-image-engine-status={engineState} className={`flex items-start gap-2 ${engineState === 'connected' ? 'text-[11px] leading-4 text-secondary' : 'text-[12px] leading-5 text-primary'}`}>
               <span aria-hidden="true" className="inline-flex h-5 w-4 shrink-0 items-center justify-center"><EngineSignal tone={engineState === 'replay' || engineState === 'connected' ? 'ready' : engineState === 'connecting' || engineState === 'not-running' ? 'checking' : 'action'} live={connected} still={engineState === 'not-running'} /></span>
               {engineState === 'replay' ? <span>{ENGINE_CONNECTION_COPY.replay}</span> : engineState === 'connected' ? <span>{COPY.workerReady}</span> : engineState === 'connecting' ? <span>{COPY.engineConnecting}</span> : engineState === 'model-missing' ? <span>{ENGINE_CONNECTION_COPY.modelMissing} {ENGINE_CONNECTION_COPY.providerSetup}</span> : <span>{COPY.workerUnavailable}</span>}
             </p>}

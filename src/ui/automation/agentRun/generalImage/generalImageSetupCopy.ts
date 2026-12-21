@@ -37,7 +37,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   pairingMeaning: 'Printed by the engine when it starts. Connecting does not share images.',
   checkWorker: 'Connect',
   checkingWorker: 'Checking…',
-  workerReady: 'Engine connected.',
+  workerReady: 'Engine on.',
   workerUnavailable: 'The engine is not connected.',
   photoAndAssets: 'Photo and Assets',
   useCurrentPhoto: 'Use Current Photo',
