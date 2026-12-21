@@ -8,6 +8,7 @@ import { retryableSurface, LazySurfaceBoundary, LazySurfaceFailure, SeparateSusp
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
+import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 
 const render = (node: ReactNode) => {
   const result = renderReact(<TooltipProvider>{node}</TooltipProvider>);
@@ -181,6 +182,8 @@ describe('retryable lazy surfaces', () => {
     expect(frame.textContent).not.toMatch(/8-bit|precision/u);
     expect(within(frame).getAllByRole('button').map((button) => button.textContent)).toEqual([COPY[primaryKey], COPY.close]);
     expect(primary.className).toContain('bg-action');
+    expect(primary.className).toBe(BUTTON_PRIMARY_LARGE);
+    expect(within(frame).getByRole('button', { name: COPY.close }).className).toBe(BUTTON_GHOST_LARGE);
   });
 
   it('uses the mounted canvas writer and awaits even an explicitly accepted unsafe reload', async () => {

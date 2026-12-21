@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearDiagnostics, DIAGNOSTIC_MESSAGES, getDiagnostics } from '@/lib/platform/errorLog';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { LazyBoundary, LAZY_BOUNDARY_CHECKPOINT_TIMEOUT_MS, LAZY_BOUNDARY_COPY } from '@/ui/LazyBoundary';
+import { BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 
 /** Stands in for the outer AppErrorBoundary so a re-throw has somewhere to land. */
 class CatchAll extends Component<{ children: ReactNode }, { caught: Error | null }> {
@@ -83,6 +84,7 @@ describe('LazyBoundary', () => {
     // A fixed `h-8` would win the cascade and clip the taller row, so the old
     // class must be removed rather than supplemented.
     expect(reload.className).not.toMatch(/(^| )h-8( |$)/u);
+    expect(reload.className).toBe(BUTTON_PRIMARY_LARGE);
   });
 
   it('records the chunk failure as a preload diagnostic', () => {

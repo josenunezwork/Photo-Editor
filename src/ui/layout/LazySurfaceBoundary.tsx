@@ -2,6 +2,7 @@ import { Children, Component, createElement, Suspense, useEffect, useState, type
 import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { checkpointThenReload, isStaleChunkError, retryableLazy } from '@/lib/platform/retryableLazy';
 import { flushRecoveryCheckpoint, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
+import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
 
@@ -75,7 +76,7 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
 }
 
 const SURFACE_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
-const SURFACE_PRIMARY_BUTTON_CLASS = 'btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover';
+const SURFACE_PRIMARY_BUTTON_CLASS = BUTTON_PRIMARY_LARGE;
 
 function SurfaceFrame({ name, onClose, presentation = 'inline', children }: Pick<LazySurfaceBoundaryProps, 'name' | 'onClose' | 'presentation' | 'children'>) {
   return presentation === 'dialog'
@@ -126,7 +127,7 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
     return () => { active = false; };
   }, [canOfferReload, checkpoint]);
   const unprotected = !result?.ok;
-  const buttonClass = SURFACE_BUTTON_CLASS;
+  const buttonClass = BUTTON_GHOST_LARGE;
   if (canOfferReload) {
     // What happened, what is safe, one action: a reload is the only remedy that can work here, so it is the
     // primary; Close (or Try Again for a seat with no Close) stays quiet beside it.

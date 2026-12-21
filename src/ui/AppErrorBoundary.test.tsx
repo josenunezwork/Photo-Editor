@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearDiagnostics, DIAGNOSTIC_MESSAGES, getDiagnostics } from '@/lib/platform/errorLog';
 import { AppErrorBoundary, APP_ERROR_BOUNDARY_COPY } from '@/ui/AppErrorBoundary';
+import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 
 function Thrower({ error }: { error: Error }): never {
   throw error;
@@ -53,6 +54,9 @@ describe('AppErrorBoundary', () => {
       // supplement is not enough: the old class has to be gone.
       expect(action.className).not.toMatch(/(^| )h-8( |$)/u);
     }
+    // The shared 32 px dialog recipes: the filled Reload, and a ghost beside it.
+    expect(screen.getByRole('button', { name: 'Reload' }).className).toBe(BUTTON_PRIMARY_LARGE);
+    expect(screen.getByRole('button', { name: 'Copy diagnostic details' }).className).toBe(BUTTON_GHOST_LARGE);
   });
 
   it('records the throw once as a boundary diagnostic', () => {
