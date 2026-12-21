@@ -168,8 +168,10 @@ describe('AskSetReviewSurface', () => {
     fireEvent.click(within(tile1).getByRole('button', { name: /Keep #1/u }));
     expect(onKeepTile).toHaveBeenCalledWith('t-1');
 
-    fireEvent.click(within(tile1).getByRole('button', { name: /Leave Out #1/u }));
-    expect(onToggleSkipTile).toHaveBeenCalledWith('t-1');
+    // One in/out control per tile: an included tile offers its checkbox and no Skip button.
+    expect(within(tile1).getByRole('checkbox')).toBeTruthy();
+    expect(within(tile1).queryByRole('button', { name: /^(Skip|Include) #1/u })).toBeNull();
+    expect(workspace.querySelector('[data-ask-set-skip]')).toBeNull();
 
     fireEvent.click(within(tile1).getByRole('button', { name: /Inspect #1/u }));
     expect(onInspectTile100).toHaveBeenCalledWith('t-1');
@@ -1012,57 +1014,5 @@ describe('Close Review and Escape guard for live image engine work', () => {
       tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true })],
     })} />);
     expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('labels the tile leave-out control as Leave Out, toggles to Include with a distinct Left Out badge and note, and updates the header status', () => {
-    const onToggleSkipTile = vi.fn();
-    render(
-      <AskSetReviewSurface
-        {...surfaceProps(makeView({
-          tiles: [
-            makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg' }),
-            makeTile({
-              id: 't-2',
-              ordinal: 2,
-              name: 'left-out.jpg',
-              skipped: true,
-              checked: false,
-              note: ASK_SET_REVIEW_COPY.noteSkippedManual,
-            }),
-            makeTile({
-              id: 't-3',
-              ordinal: 3,
-              name: 'scene.jpg',
-              afterUrl: null,
-              checked: false,
-              matteConfidence: 'low',
-              subjectReview: 'scene-photo',
-              note: ASK_SET_REVIEW_COPY.noteScenePhoto,
-            }),
-          ],
-        }))}
-        onToggleSkipTile={onToggleSkipTile}
-      />,
-    );
-
-    const tile1 = document.querySelector('[data-ask-set-tile="1"]') as HTMLElement;
-    const leaveOutButton = within(tile1).getByRole('button', { name: 'Leave Out #1 shoe-01.jpg' });
-    expect(leaveOutButton.textContent).toBe('Leave Out');
-    fireEvent.click(leaveOutButton);
-    expect(onToggleSkipTile).toHaveBeenCalledWith('t-1');
-
-    const tile2 = document.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
-    const includeButton = within(tile2).getByRole('button', { name: 'Include #2 left-out.jpg' });
-    expect(includeButton.textContent).toBe('Include');
-    expect(within(tile2).getAllByText('Left Out')).toHaveLength(1);
-    expect(tile2.querySelector('[data-ask-set-note="2"]')?.textContent).toBe('Left out — unchanged');
-
-    const tile3 = document.querySelector('[data-ask-set-tile="3"]') as HTMLElement;
-    expect(tile3.querySelector('[data-ask-set-note="3"]')?.textContent)
-      .toBe('No product was isolated. The original is shown. Leave it out to keep it as-is.');
-
-    const status = screen.getByRole('status').textContent ?? '';
-    expect(status).toContain('1 left out');
-    expect(status).not.toMatch(/\bskipped\b/i);
   });
 });

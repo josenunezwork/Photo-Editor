@@ -385,7 +385,7 @@ export function resolveSetFollowUp(
     return {
       kind: 'resolved',
       ordinals: blurry,
-      action: { type: 'skip', reasonNote: 'Left out — blurry' },
+      action: { type: 'skip', reasonNote: 'Skipped — blurry' },
       focusOrdinals: blurry,
       targetedBy: 'subset',
     };
@@ -399,7 +399,7 @@ export function resolveSetFollowUp(
     return {
       kind: 'resolved',
       ordinals: uncertain,
-      action: { type: 'skip', reasonNote: 'Left out — edges need a check' },
+      action: { type: 'skip', reasonNote: 'Skipped — low-confidence matte' },
       focusOrdinals: uncertain,
       targetedBy: 'subset',
     };

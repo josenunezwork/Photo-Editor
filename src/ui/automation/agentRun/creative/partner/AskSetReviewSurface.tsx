@@ -625,7 +625,8 @@ const SetTileCard = memo(function SetTileCard({
       className={`flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-3 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' ? (
+        {/* One in/out control per tile: the checkbox while included, the Include button once skipped. */}
+        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' && !tile.skipped ? (
           <Checkbox
             label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
@@ -824,19 +825,19 @@ const SetTileCard = memo(function SetTileCard({
             >
               {COPY.sendToEngine}
             </button> : null}
-            <button
+            {tile.skipped ? <button
               type="button"
               data-ask-set-skip={tile.ordinal}
-              aria-label={`${tile.skipped ? COPY.includeOne : COPY.skipOne} #${tile.ordinal} ${tile.name}`}
+              aria-label={`${COPY.includeOne} #${tile.ordinal} ${tile.name}`}
               aria-describedby={groupSkipReason ? skipLockReasonId : undefined}
               // aria-disabled, not disabled: native disabled drops focus when the group locks mid-run.
               aria-disabled={skipUnavailable || undefined}
               onClick={() => { if (!skipUnavailable) onToggleSkip(tile.id); }}
               className={BUTTON_GHOST_WRAPPING}
             >
-              {tile.skipped ? COPY.includeOne : COPY.skipOne}
-            </button>
-            {groupSkipReason ? <span id={skipLockReasonId} className="whitespace-normal text-[11px] leading-4 text-secondary">{groupSkipReason}</span> : null}
+              {COPY.includeOne}
+            </button> : null}
+            {tile.skipped && groupSkipReason ? <span id={skipLockReasonId} className="whitespace-normal text-[11px] leading-4 text-secondary">{groupSkipReason}</span> : null}
           </>
         ) : null}
       </div> : queuedSkippable ? <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">

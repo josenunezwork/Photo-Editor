@@ -110,8 +110,7 @@ it('a queued group photo waiting its turn says Waiting without Include, while a 
   expect(waitingNote.classList.contains('truncate')).toBe(false);
   expect(waitingNote.classList.contains('whitespace-normal')).toBe(true);
   expect(screen.queryByText(COPY.noteWaitingForEngine)).toBeNull();
-  expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(1);
-  expect(screen.getAllByText(COPY.noteSkippedManual)).toHaveLength(1);
+  expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(2);
   expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.includeOne} #3 `) })).toBeNull();
   expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.skipOne} #3 `) })).toBeNull();
   const include = screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #4 `) }) as HTMLButtonElement;
@@ -177,7 +176,7 @@ it('keeps focus on Skip/Include when the group locks mid-run and guards click', 
   expect(onToggleSkipTile).not.toHaveBeenCalled();
 });
 
-it('locks Skip on a ready tile when groupLocked is true with no waiting photos', () => {
+it('offers no Skip on a ready tile when groupLocked is true with no waiting photos', () => {
   const onToggleSkipTile = vi.fn();
   draw(view({
     engineRunning: false,
@@ -187,13 +186,11 @@ it('locks Skip on a ready tile when groupLocked is true with no waiting photos',
       tile(2, { status: 'ready', afterUrl: 'blob:after-2' }),
     ],
   }), <div data-testid="group-card" />, new Set(), { groupLocked: true, onToggleSkipTile });
-  const skip = screen.getByRole('button', { name: new RegExp(`^${COPY.skipOne} #2 `) }) as HTMLButtonElement;
-  expect(skip.disabled).toBe(false);
-  expect(skip.getAttribute('aria-disabled')).toBe('true');
-  const reasonId = skip.getAttribute('aria-describedby');
-  expect(reasonId).toBeTruthy();
-  expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.groupSkipLocked);
-  fireEvent.click(skip);
+  // An included ready tile has its checkbox as its only in/out control, so there is no Skip to lock.
+  const tile2 = document.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+  expect(within(tile2).getByRole('checkbox')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.skipOne} #2 `) })).toBeNull();
+  expect(screen.queryByText(COPY.groupSkipLocked)).toBeNull();
   expect(onToggleSkipTile).not.toHaveBeenCalled();
 });
 
@@ -289,7 +286,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     groupCard={<div data-testid="group-card" />} stoppedWithEngineTileIds={stoppedIds} notSentTileIds={notSentIds}
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
-  expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 1 stopped · 1 not sent · 1 left out');
+  expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 1 stopped · 1 not sent · 1 skipped');
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteSkippedManual);
 
   // While the engine is running again, the header uses the live wording instead of stopped counts.

@@ -126,13 +126,12 @@ it('sends nothing before Approve, keeps waiting photos out of Skipped, and ignor
   // The two queued group photos waiting their turn say Waiting and do not offer Include.
   expect(screen.getAllByText(COPY.waitingTurnBadge)).toHaveLength(2);
   expect(screen.getAllByText(COPY.noteWaitingTurn)).toHaveLength(2);
-  // Only the person-skipped photo (#4) shows the Left Out badge and manual leave-out note (distinct, never duplicated).
+  // Only the person-skipped photo (#4) shows Skipped (its badge and note).
   const skippedTile = document.querySelector('[data-ask-set-tile="4"]')!;
   expect(skippedTile.textContent).toContain(COPY.skippedBadge);
-  expect(skippedTile.textContent).toContain(COPY.noteSkippedManual);
   expect(document.querySelector('[data-ask-set-tile="2"]')!.textContent).not.toContain(COPY.skippedBadge);
   expect(document.querySelector('[data-ask-set-tile="3"]')!.textContent).not.toContain(COPY.skippedBadge);
-  expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(1);
+  expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(2);
 
   // Only the photo the person actually skipped offers Include, and clicking it while locked does nothing.
   const before = made.calls.length;
@@ -146,7 +145,7 @@ it('sends nothing before Approve, keeps waiting photos out of Skipped, and ignor
   expect(made.calls.slice(before)).toEqual([]);
 });
 
-it('locks Skip on a ready tile and keeps focus when a one-photo group run has no waiting photos', async () => {
+it('offers no Skip on an included ready tile and sends nothing extra when a one-photo group run has no waiting photos', async () => {
   const oneRef = ['photo-2'];
   const readyRef = 'photo-ready';
   made.view = {
@@ -170,26 +169,15 @@ it('locks Skip on a ready tile and keeps focus when a one-photo group run has no
     bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
   await settle();
 
-  const skip = screen.getByRole('button', { name: new RegExp(`^${COPY.skipOne} #2 `) }) as HTMLButtonElement;
-  expect(skip.getAttribute('aria-disabled')).toBeNull();
-  skip.focus();
-  expect(document.activeElement).toBe(skip);
+  const skipName = new RegExp(`^${COPY.skipOne} #2 `);
+  expect(screen.queryByRole('button', { name: skipName })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
   await settle();
   expect(made.calls.filter(call => call.startsWith('start:'))).toEqual(['start:consent-key']);
   expect(screen.queryAllByText(COPY.waitingTurnBadge)).toHaveLength(0);
-  expect(document.activeElement).toBe(skip);
-  expect(skip.disabled).toBe(false);
-  expect(skip.getAttribute('aria-disabled')).toBe('true');
-  const reasonId = skip.getAttribute('aria-describedby');
-  expect(reasonId).toBeTruthy();
-  expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.groupSkipLocked);
-
-  const before = made.calls.length;
-  fireEvent.click(skip);
-  await settle();
-  expect(made.calls.slice(before)).toEqual([]);
+  expect(screen.queryByRole('button', { name: skipName })).toBeNull();
+  expect(screen.queryByText(COPY.groupSkipLocked)).toBeNull();
 });
 
 it('guards beforeunload while a group run is sending or a tile holds an unkept engine draft, and clears when idle or kept', async () => {

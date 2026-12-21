@@ -48,7 +48,7 @@ function props(current: AskSetSessionView): AskSetReviewSurfaceProps {
 const engineCost = { connectionState: 'connected' as const, perPhotoCostMicros: 40_000, spendingLimitMicros: 500_000,
   onOpenEngine: vi.fn(), consentKey: 'policy', recipients: 'Example provider', sharePreviews: false, imageServiceEnabled: false };
 
-it('names an engine error on its tile, offers Retry for that photo, and lets Skip work', () => {
+it('names an engine error on its tile, offers Retry for that photo, and shows Include once a failed photo is skipped', () => {
   const failed = tile({ id: 'failed', ordinal: 1, name: 'Mug', status: 'error', afterUrl: null, checked: false,
     engineRetry: true, note: COPY.noteEngineSourceUnreadable });
   const unprepared = tile({ id: 'unprepared', ordinal: 2, name: 'Lamp', status: 'error', afterUrl: null, checked: false,
@@ -64,13 +64,17 @@ it('names an engine error on its tile, offers Retry for that photo, and lets Ski
 
   fireEvent.click(within(first).getByRole('button', { name: COPY.retryLabel(1, 'Mug') }));
   expect(onRetryTile).toHaveBeenCalledExactlyOnceWith('failed');
-  // Only a photo the engine stopped on can be retried; a preview failure has Skip only.
+  // Only a photo the engine stopped on can be retried; a preview failure offers no Retry and no Skip button.
   expect(second.querySelector('[data-ask-set-retry]')).toBeNull();
+  expect(second.querySelector('[data-ask-set-skip]')).toBeNull();
 
-  const skip = within(second).getByRole('button', { name: `${COPY.skipOne} #2 Lamp` }) as HTMLButtonElement;
-  expect(skip.disabled).toBe(false);
-  fireEvent.click(skip);
-  expect(onToggleSkipTile).toHaveBeenCalledExactlyOnceWith('unprepared');
+  // Once skipped (typed "skip #2"), the failed photo shows Include as its one control.
+  render(<AskSetReviewSurface {...props(view([{ ...unprepared, id: 'skipped', ordinal: 3, skipped: true }]))}
+    onToggleSkipTile={onToggleSkipTile} />);
+  const include = screen.getByRole('button', { name: `${COPY.includeOne} #3 Lamp` }) as HTMLButtonElement;
+  expect(include.disabled).toBe(false);
+  fireEvent.click(include);
+  expect(onToggleSkipTile).toHaveBeenCalledExactlyOnceWith('skipped');
 });
 
 it('hides Retry while the engine runs', () => {
