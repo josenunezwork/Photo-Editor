@@ -271,6 +271,7 @@ describe('CommandPalette words with a query', () => {
     expect(star(exportCmd.id).className).not.toContain(' opacity-0');
     expect(star(third.id).className).toContain(' opacity-0');
     expect(star(third.id).className).toContain('hover:opacity-100');
+    expect(star(third.id).className).toContain('focus-visible:opacity-100');
     expect(star(third.id).getAttribute('aria-label')).toBe('Pin Export Third');
     expect(star(hiddenCmd.id).className).not.toContain(' opacity-0');
     expect(star(hiddenCmd.id).className).toContain('text-accent-hover');

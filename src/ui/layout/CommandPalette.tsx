@@ -1114,8 +1114,8 @@ export function CommandPalette({
                       aria-label={(favorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(match.command)}
                       aria-pressed={favorite}
                       className={clsx(
-                        'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary hover:opacity-100',
-                        // One visible star per unpinned row at most: the active row's (the footer Pin acts on it too).
+                        'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary hover:opacity-100 focus-visible:opacity-100',
+                        // One visible star per unpinned row at most: the active row's (the footer Pin acts on it too). A Tabbed-to star shows itself.
                         favorite ? 'text-accent-hover' : index === activeIndex ? 'text-muted opacity-55' : 'text-muted opacity-0',
                       )}
                       data-command-palette-favorite-toggle={match.command.id}
