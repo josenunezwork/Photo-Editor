@@ -74,3 +74,17 @@ describe('askProjectNextStep', () => {
     expect(askProjectNextStep(base(over as Partial<AskProjectNextStepInput>))).toBeNull();
   });
 });
+
+describe('the repeat offer words', () => {
+  it('is a short one-line button, singular for one photo, and names the Image Engine when it may send photos', () => {
+    expect(ASK_PROJECT_NEXT_STEP_COPY.repeat(3, false)).toBe('Try the Same on 3 Photos');
+    expect(ASK_PROJECT_NEXT_STEP_COPY.repeat(1, false)).toBe('Try the Same on 1 Photo');
+    expect(ASK_PROJECT_NEXT_STEP_COPY.repeat(3, true)).toBe('Try the Same on 3 Photos with the Image Engine…');
+    expect(ASK_PROJECT_NEXT_STEP_COPY.repeat(1, true)).toBe('Try the Same on 1 Photo with the Image Engine…');
+  });
+
+  it('says the count above the button without "in this run"', () => {
+    expect(ASK_PROJECT_NEXT_STEP_COPY.more(3, 'size', false)).toBe('3 more photos need you for size.');
+    expect(ASK_PROJECT_NEXT_STEP_COPY.more(1, null, false)).toBe('1 more photo needs you for the same reason.');
+  });
+});

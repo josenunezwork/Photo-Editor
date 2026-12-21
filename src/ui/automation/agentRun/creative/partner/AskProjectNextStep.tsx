@@ -145,7 +145,8 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
   const pressed = pressedOn === shown;
   return (
     <div data-ask-project-next-step={step.jobId} className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] leading-4 text-secondary">
-      {plan && onRepeat ? (
+      {plan && onRepeat ? <>
+        <p className="w-full">{COPY.more(plan.count, askProjectHoldPhrase(plan.reason), false)}</p>
         <button type="button" className={OFFER_CLASS} aria-disabled={pressed || undefined} data-ask-project-repeat={plan.kind}
           onClick={() => {
             if (pressed) return;
@@ -154,9 +155,9 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
             const started = onRepeat(plan);
             if (started instanceof Promise) void started.then(ok => { if (!ok) setPressedOn(current => (current === shown ? null : current)); });
           }}>
-          {COPY.repeat(plan.count, askProjectHoldPhrase(plan.reason), plan.needsConsent)}
+          {COPY.repeat(plan.count, plan.needsConsent)}
         </button>
-      ) : <p>{step.label}</p>}
+      </> : <p>{step.label}</p>}
       <button type="button" className={QUIET_CLASS} onClick={() => openProjectHub({ section: 'projects', projectId, onApplied: onLeave })}>
         <AskReturnArrow size={14} />{COPY.backToProject}
       </button>

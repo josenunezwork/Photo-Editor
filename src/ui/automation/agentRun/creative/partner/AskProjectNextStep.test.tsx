@@ -202,7 +202,7 @@ describe('AskProjectNextStep', () => {
     // The same return arrow as the arrival row's Back, so the two read as one control; the words carry the name.
     const back = screen.getByRole('button', { name: 'Back to project' });
     expect(back.querySelector('svg[data-ask-glyph="return"]')?.getAttribute('aria-hidden')).toBe('true');
-    expect(screen.queryByRole('button', { name: /Try the same/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Try the Same/u })).toBeNull();
     await userEvent.click(back);
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useLibraryStore.getState().hubProjectId).toBe(PROJECT.id);
@@ -216,8 +216,11 @@ describe('AskProjectNextStep', () => {
     const onLeave = vi.fn();
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={onLeave} sources={sources()}
       keptRequest={{ words: 'make it bigger', madeBy: 'device' }} onRepeat={onRepeat} />);
-    const offer = await screen.findByRole('button', { name: 'Try the same on the other 4 photos that need you for size' });
-    // The offer replaces the count line; the quiet way back stays.
+    const offer = await screen.findByRole('button', { name: 'Try the Same on 4 Photos' });
+    // The offer splits into a plain sentence and a one-line button; the run's count line gives way to it; the way back stays.
+    const sentence = screen.getByText('4 more photos need you for size.');
+    expect(sentence.tagName).toBe('P');
+    expect(sentence.compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText('4 more photos in this run need you for size.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Back to project' })).toBeTruthy();
     await userEvent.dblClick(offer);
@@ -233,7 +236,8 @@ describe('AskProjectNextStep', () => {
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined}
       sources={sources({ fixes: () => [{ jobId: 'run', ordinal: 0 }] })} perPhotoCostMicros={50_000}
       keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} />);
-    const offer = await screen.findByRole('button', { name: 'Try the same on the other 3 photos that need you for size with the image engine' });
+    const offer = await screen.findByRole('button', { name: 'Try the Same on 3 Photos with the Image Engine…' });
+    expect(screen.getByText('3 more photos need you for size.')).toBeTruthy();
     await userEvent.click(offer);
     expect(onRepeat).toHaveBeenCalledTimes(1);
     expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 3, total: 150_000, refIds: ['r1', 'r3', 'r4'] });
@@ -264,7 +268,7 @@ describe('AskProjectNextStep', () => {
       sources={{ database: database([jobWithHeads]), notes: () => [{ jobId: 'run', notes: refs.map((_, ordinal) => note('run', ordinal, SIZE)) }],
         decisions: () => [], fixes: () => [] }}
       perPhotoCostMicros={50_000} keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} />);
-    const offer = await screen.findByRole('button', { name: 'Try the same on the other 3 photos that need you for size with the image engine' });
+    const offer = await screen.findByRole('button', { name: 'Try the Same on 3 Photos with the Image Engine…' });
     await userEvent.click(offer);
     expect(onRepeat).toHaveBeenCalledTimes(1);
     expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 3, total: 150_000, refIds: ['r1', 'r3', 'r4'] });
@@ -274,7 +278,7 @@ describe('AskProjectNextStep', () => {
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined} keptRequest={{ words: 'bigger', madeBy: 'device' }}
       onRepeat={vi.fn()} sources={sources({ fixes: () => [0, 1, 3, 4].map(ordinal => ({ jobId: 'run', ordinal })) })} />);
     expect(await screen.findByText('That was the last photo that needed you for size in this run.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Try the same/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Try the Same/u })).toBeNull();
   });
 
   it('hides after Undo, and shows nothing on a photo outside a project or when a read fails', async () => {
@@ -347,7 +351,7 @@ describe('askConversationNote (the host slot)', () => {
     const onRepeat = vi.fn();
     render(<>{askConversationNote({ savedNote: saved, documentId: 'doc', kept: true, undone: false, onLeave: () => undefined,
       keptRequest: { words: 'bigger', madeBy: 'device' }, onRepeat })}</>);
-    await userEvent.click(await screen.findByRole('button', { name: 'Try the same on the other 2 photos that need you for size' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Try the Same on 2 Photos' }));
     expect(onRepeat).toHaveBeenCalledWith(expect.objectContaining({ refIds: ['r0', 'r1'], count: 2 }));
     vi.restoreAllMocks();
   });
