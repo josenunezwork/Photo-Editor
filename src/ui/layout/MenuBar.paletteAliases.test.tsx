@@ -166,7 +166,7 @@ describe('command palette aliases for rows that left the menu', () => {
     render(<MenuBar />);
 
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'Command Palette…' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Search Commands…' }));
 
       await waitFor(() => {
         const latest = paletteSnapshots[paletteSnapshots.length - 1] ?? [];
