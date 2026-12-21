@@ -129,6 +129,20 @@ describe('brush, pencil and eraser edge cases at document boundaries', () => {
     expect(strokeCoverageAt(stroke, 16, 20)).toBe(1);
   });
 
+  it('paints the pixel under a corner click at every size below the 1.5 px regime, pressure tapers included', () => {
+    const misses: string[] = [];
+    for (const kind of ['pencil', 'brush', 'eraser'] as const) {
+      for (const [size, pressure] of [[1, 1], [1.1, 1], [1.2, 1], [1.3, 1], [1.4, 1], [2, 0.6], [2, 0.65]] as const) {
+        for (const [x, y] of [[10.05, 10.05], [10.95, 10.95], [10.05, 10.95]] as const) {
+          const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x, y, pressure }, brushOptions({ size, kind }), null);
+          // Pressure also scales flow, so a tapered dab lands at its pressure, not 1.
+          if (Math.abs(strokeCoverageAt(stroke, 10, 10) - pressure) > 1e-6) misses.push(`${kind} ${size}@${pressure} (${x}, ${y})`);
+        }
+      }
+    }
+    expect(misses).toEqual([]);
+  });
+
   it('handles a very large brush size at the document corner and clamps bounds to the drawable', () => {
     const stroke = beginBrushStroke(
       16,
