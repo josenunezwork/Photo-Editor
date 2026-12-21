@@ -255,7 +255,7 @@ it('warns about the 12-version limit before trials and lets the person free a sl
   const saveButton = screen.getByRole('button', { name: COPY.saveVersion }) as HTMLButtonElement;
   await waitFor(() => expect(saveButton.disabled).toBe(false));
 
-  // Hitting quota keeps the person on Proof with accepted samples intact and offers inline Manage Versions.
+  // Hitting quota keeps the person on Proof with accepted samples intact and offers inline Show Versions.
   await user.click(saveButton);
   await screen.findByText(COPY.saveQuota);
   const manageBtn = await screen.findByRole('button', { name: COPY.manageVersions });
