@@ -604,7 +604,7 @@ describe('commandPaletteFooterMeta', () => {
     );
 
     expect(commandPaletteFooterMeta(matches, 2, 'export', 0)).toEqual({
-      resultSummary: '2 results · 1 disabled',
+      resultSummary: '2 results · 1 unavailable',
       runHint: 'Enter to run Quick Export PNG',
     });
   });
@@ -619,7 +619,7 @@ describe('commandPaletteFooterMeta', () => {
     );
 
     expect(commandPaletteFooterMeta(page, 62, 'matching command', 0, 62, 2).resultSummary)
-      .toBe('62 results · 2 disabled');
+      .toBe('62 results · 2 unavailable');
   });
 
   it('names the selected disabled command instead of offering to run it', () => {
@@ -629,8 +629,8 @@ describe('commandPaletteFooterMeta', () => {
     );
 
     expect(commandPaletteFooterMeta(matches, 1, 'export', 0)).toEqual({
-      resultSummary: '1 result · 1 disabled',
-      runHint: 'Export As unavailable',
+      resultSummary: '1 result · 1 unavailable',
+      runHint: 'Unavailable',
     });
   });
 
@@ -649,8 +649,8 @@ describe('commandPaletteFooterMeta', () => {
     );
 
     expect(commandPaletteFooterMeta(matches, 1, 'export', 0)).toEqual({
-      resultSummary: '1 result · 1 disabled',
-      runHint: 'Export As unavailable - Open or create a document first',
+      resultSummary: '1 result · 1 unavailable',
+      runHint: 'Open or create a document first',
     });
   });
 
@@ -661,8 +661,8 @@ describe('commandPaletteFooterMeta', () => {
     );
 
     expect(commandPaletteFooterMeta(matches, 1, 'export', -1)).toEqual({
-      resultSummary: '1 result · 1 disabled',
-      runHint: 'No runnable command',
+      resultSummary: '1 result · 1 unavailable',
+      runHint: 'Choose a command',
     });
   });
 });
@@ -692,7 +692,7 @@ describe('commandPaletteQueryInsight', () => {
       matchSource: 'Title match',
       primaryGroup: 'Layer',
       primaryTitle: 'New Layer',
-      resultSummary: '2 runnable results',
+      resultSummary: '2 results',
     });
   });
 
@@ -707,7 +707,7 @@ describe('commandPaletteQueryInsight', () => {
       matchSource: 'Alias: eyedropper',
       primaryGroup: 'Tools',
       primaryTitle: 'Color Picker',
-      resultSummary: '1 runnable result',
+      resultSummary: '1 result',
     });
   });
 
@@ -725,7 +725,7 @@ describe('commandPaletteQueryInsight', () => {
       matchSource: 'File match',
       primaryGroup: 'File',
       primaryTitle: 'New Document',
-      resultSummary: '1 runnable result · 1 unavailable result',
+      resultSummary: '2 results, 1 unavailable',
     });
   });
 
@@ -740,7 +740,7 @@ describe('commandPaletteQueryInsight', () => {
 
     expect(commandPaletteQueryInsight(matches, 'export')?.primaryTitle).toBe('Quick Export PNG');
     expect(commandPaletteQueryInsight(matches, 'export')?.resultSummary).toBe(
-      '1 runnable result · 1 unavailable result',
+      '2 results, 1 unavailable',
     );
   });
 });

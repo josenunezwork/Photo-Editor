@@ -870,11 +870,6 @@ export function CommandPalette({
 
           {queryInsight || groupFilter !== null ? (
             <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-3 py-2 text-[11px] text-secondary">
-              {queryInsight ? <>
-              <span className="numeric leading-none text-muted">
-                {queryInsight.resultSummary}
-              </span>
-              </> : null}
               <span className="flex min-w-0 flex-wrap items-center gap-1">
                 {groupFilterItems.map((item) => (
                   <button
@@ -1150,7 +1145,6 @@ export function CommandPalette({
                 >
                   {COMMAND_PALETTE_PAGE_COPY.previousLabel}
                 </button>
-                <span className="numeric text-muted">{COMMAND_PALETTE_PAGE_COPY.pageLabel(paginationMeta.page + 1, paginationMeta.pageCount)}</span>
                 <button
                   aria-label={COMMAND_PALETTE_PAGE_COPY.nextAriaLabel}
                   className="btn btn-ghost focus-ring mo-press rounded px-2 py-1 font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"

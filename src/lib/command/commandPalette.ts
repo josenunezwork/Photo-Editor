@@ -568,14 +568,14 @@ export function commandPaletteFooterMeta(
       ? pluralize(totalCommands, 'command')
       : matches.length.toString() + ' of ' + pluralize(totalCommands, 'command')
     : pluralize(totalMatchCount, 'result');
-  const resultSummary = totalDisabledCount > 0 ? resultBase + ' · ' + totalDisabledCount.toString() + ' disabled' : resultBase;
+  const resultSummary = totalDisabledCount > 0 ? resultBase + ' · ' + totalDisabledCount.toString() + ' unavailable' : resultBase;
   const selected = activeIndex >= 0 ? matches[activeIndex] : undefined;
   const selectedDisabledReason = selected ? normalizedDisabledReason(selected.command) : null;
   const runHint = selected?.command.enabled
     ? 'Enter to run ' + selected.command.title
     : selected
-      ? selected.command.title + ' unavailable' + (selectedDisabledReason ? ' - ' + selectedDisabledReason : '')
-      : 'No runnable command';
+      ? selectedDisabledReason ?? 'Unavailable'
+      : 'Choose a command';
 
   return {
     resultSummary,
@@ -692,8 +692,9 @@ export function commandPaletteQueryInsight(
 
   const runnableCount = matches.filter((match) => match.command.enabled).length;
   const unavailableCount = matches.length - runnableCount;
-  const resultSummary = pluralize(runnableCount, 'runnable result')
-    + (unavailableCount > 0 ? ' · ' + pluralize(unavailableCount, 'unavailable result') : '');
+  // Spoken only (the live region): the "All N" chip is the one visible count.
+  const resultSummary = pluralize(matches.length, 'result')
+    + (unavailableCount > 0 ? ', ' + unavailableCount.toString() + ' unavailable' : '');
 
   return {
     groupBreakdown: commandGroupBreakdown(matches),

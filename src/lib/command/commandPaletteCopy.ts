@@ -75,7 +75,6 @@ export const COMMAND_PALETTE_PAGE_COPY = {
   navigationAriaLabel: 'Command result pages',
   nextAriaLabel: 'Next command result page',
   nextLabel: 'Next',
-  pageLabel: (page: number, pageCount: number) => 'Page ' + page + ' of ' + pageCount,
   previousAriaLabel: 'Previous command result page',
   previousLabel: 'Previous',
   summary: (start: number, end: number, total: number) => 'Showing ' + start + '–' + end + ' of ' + total,

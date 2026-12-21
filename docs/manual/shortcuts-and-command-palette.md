@@ -24,8 +24,8 @@ the same enabled state, and the same reason when it cannot run.
 That has a practical consequence: **the total number of commands is not a fixed number.** It changes
 with your saved presets and with which surface is on screen. The app tells you the live figure in two
 places — the palette launcher's tooltip (*Search N commands, tools, filters, and menus (Cmd+K)*) and
-the palette itself, which states the count once: in the page bar (*Showing 1–60 of N*) when the
-results run past one page, otherwise in the footer.
+the palette itself, which states the count once: the **All N** chip, and the page bar
+(*Showing 1–60 of N*) when the results run past one page.
 
 ---
 
@@ -141,10 +141,8 @@ Otherwise, results are sorted **runnable commands first**, then by score. Recent
 ranking bonus that decays with age. The visible list holds **60** rows per page, but the complete
 filtered corpus is retained: **Next** and **Previous** make results beyond the first page reachable.
 The count always covers the full filtered corpus, not merely the visible page, and appears once.
-When the results fit on one page, the footer counts them (*N results*, plus *- M disabled* when some
-cannot run; with an empty search box, the *N of M commands* form reports the full catalog). When they
-run past one page, the page bar above the list carries the count (*Showing 1–60 of N*) and the
-footer keeps only *M disabled* when some cannot run.
+The **All N** chip carries the count; the footer carries none. When the results run past one page,
+the page bar above the list adds *Showing 1–60 of N* with **Previous** and **Next**.
 
 If the available commands or aliases update while you browse, the highlighted command keeps its
 identity. An unavailable command remains inspectable with its reason. If it disappears, Enter stays
@@ -163,9 +161,8 @@ keep their normal review and consent steps.
 
 As soon as a query returns results, an insight strip appears above the list:
 
-- **Best <command title>** — the top runnable result.
 - A badge naming why it matched: **Title match**, **Alias: <word>**, or **<Group> match**.
-- A count: *N runnable results - M unavailable results*.
+- A count: the **All N** filter chip is the one visible count. Screen readers hear *N results* or *N results, M unavailable*.
 - **Filter chips**: **All** and every matching group, each with its own count. Click one to restrict
   the list to that group. Typing anything new clears the filter.
 
@@ -220,7 +217,7 @@ Disabled commands stay in the results. They are dimmed, marked `aria-disabled`, 
 with the reason — sentences like *Open or create a document before aligning a layer* or *Unlock the
 active layer before aligning it*. A command with no stated reason reads **Unavailable**.
 
-You can still arrow onto a disabled row, and the footer explains it: *<title> unavailable - <reason>*.
+You can still arrow onto a disabled row, and the footer explains it by reading the reason alone (or *Unavailable* when none is stated).
 Enter does nothing there. A disabled command is not a queued command; nothing happens later.
 
 Unavailable Favorites and Recents also remain reachable with Tab so you can read their reason,
@@ -704,7 +701,7 @@ editable control — this is why Ask declares a keymap boundary around itself.
 **The command I searched for is greyed out.**
 Read the badge on the row. The reasons are specific sentences — *Open or create a document before …*,
 *Unlock the active layer before …*, *Make a selection before …*, *Automation is already focused*. The
-footer repeats it for the highlighted row: *<title> unavailable - <reason>*. A disabled command is not
+footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.
 
 **Every editor command in the palette says "Return to the editor to use this command".**

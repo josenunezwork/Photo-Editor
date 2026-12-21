@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -265,7 +265,8 @@ describe('CommandPalette unavailable-reason chip', () => {
     renderPalette([disabled]);
 
     const row = screen.getByRole('option', { name: /Delete Layer/ });
-    const chip = screen.getByText(disabled.disabledReason ?? '');
+    // The footer reads the same reason for the active row; the chip is the one inside the row.
+    const chip = within(row).getByText(disabled.disabledReason ?? '');
     const title = screen.getByText(disabled.title);
     const group = screen.getByText(disabled.group);
     // Rows spell the chord through the sheet's formatter, so the cap reads the viewer's platform.
@@ -446,6 +447,39 @@ describe('CommandPalette complete result corpus', () => {
     expect(screen.queryByRole('option', { name: /Matching Alpha/ })).toBeNull();
     expect(delta.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('combobox').getAttribute('aria-activedescendant')).toBe('command-option-0');
+  });
+});
+
+describe('CommandPalette counts', () => {
+  const rows = (): PaletteCommand[] => Array.from({ length: 62 }, (_, index): PaletteCommand => ({
+    disabledReason: 'Needs a layer',
+    enabled: index !== 0,
+    group: 'Layer',
+    id: 'layer.count.' + index,
+    run: vi.fn(),
+    title: 'Counted Layer Command ' + index,
+  }));
+
+  it('shows the size of a search once: the All chip, with no summary strip and no "Page x of y"', () => {
+    renderPalette(rows());
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'counted layer command' } });
+
+    expect(screen.getByRole('button', { name: /^Filter command palette to all 62 results/ }).textContent).toContain('62');
+    const dialog = screen.getByRole('dialog').textContent ?? '';
+    expect(dialog).not.toContain('runnable');
+    expect(dialog).not.toMatch(/Page \d+ of \d+/);
+    expect(dialog).not.toMatch(/disabled/i);
+    expect(screen.getByText('Showing 1–60 of 62')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Previous command result page' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Next command result page' })).toBeTruthy();
+  });
+
+  it('reads the reason alone in the footer when the active row is unavailable', () => {
+    renderPalette(rows());
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'counted layer command 0' } });
+
+    expect(footerText()).toContain('Needs a layer');
+    expect(footerText()).not.toContain('unavailable -');
   });
 });
 
