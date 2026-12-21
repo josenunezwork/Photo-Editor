@@ -76,7 +76,6 @@ import { Select } from '@/ui/primitives/Select';
 import { localValueGesture } from '@/ui/primitives/energyEdge';
 import { FillBar } from '@/ui/panels/properties/custom/FillBar';
 import {
-  DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
@@ -1088,6 +1087,25 @@ export function ProjectBatchExportReviewDialog({
     </>
   ) : null;
 
+  // Save to sits in the body, directly above More options, so a Folder choice and the file-exists choice it brings are read together.
+  // When the single-preset settings are collapsed it follows the edit-settings toggle instead, so it is always mounted once.
+  const whereGroup = (
+    <div className={GROUP_CLASS} data-batch-export-where="true">
+      <div className="grid gap-1">
+        <span className="text-[11px] font-medium text-secondary">{COPY.whereLabel}</span>
+        <Select
+          className={SELECT_CLASS}
+          disabled={picking}
+          label={COPY.whereLabel}
+          onChange={(value) => setWhereChoice(value as WhereKind)}
+          options={whereSelectOptions}
+          value={where}
+        />
+      </div>
+      {showConflictOutside ? conflictControl : null}
+    </div>
+  );
+
   // The label when nothing unfinished goes out; the button reserves its width so ticking photos does not move the footer.
   const primaryLabel = severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
     : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count);
@@ -1103,15 +1121,7 @@ export function ProjectBatchExportReviewDialog({
               {COPY.presets.save}
             </button>
           ) : <span aria-hidden="true" />}
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2" data-batch-export-where="true">
-            <Select
-              className={`${DIALOG_ACTION_HEIGHT_CLASS} w-36`}
-              disabled={picking}
-              label={COPY.whereLabel}
-              onChange={(value) => setWhereChoice(value as WhereKind)}
-              options={whereSelectOptions}
-              value={where}
-            />
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={picking} onClick={onCancel} type="button">
               {COPY.cancel}
             </button>
@@ -1244,12 +1254,6 @@ export function ProjectBatchExportReviewDialog({
         )}
         </div>
 
-        {showConflictOutside ? (
-          <div className={GROUP_CLASS}>
-            {conflictControl}
-          </div>
-        ) : null}
-
         {severalActive ? (
           <div className="grid gap-1.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-several-summary="true">
             <span className={GROUP_LABEL_CLASS}>{COPY.presets.several.summaryTitle}</span>
@@ -1287,6 +1291,8 @@ export function ProjectBatchExportReviewDialog({
             <span className={GROUP_LABEL_CLASS}>{COPY.presets.several.editSettings}</span>
           </button>
         ) : null}
+
+        {showSingleSettings ? null : whereGroup}
 
         {showSingleSettings ? (
         <div className="grid gap-4" id={severalActive ? `${formId}-edit-preset-body` : undefined}>
@@ -1532,6 +1538,8 @@ export function ProjectBatchExportReviewDialog({
         )}
 
         </div>
+
+        {showSingleSettings ? whereGroup : null}
 
         <div data-batch-export-also-write="true">
         <button

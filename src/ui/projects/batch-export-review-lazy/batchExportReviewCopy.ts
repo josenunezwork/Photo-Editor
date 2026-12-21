@@ -257,7 +257,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,
   cancel: 'Cancel',
   saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
-  whereLabel: 'Where',
+  whereLabel: 'Save to',
   whereOptions: {
     downloads: 'Downloads',
     zip: 'One ZIP file',

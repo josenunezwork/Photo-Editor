@@ -75,14 +75,15 @@ describe('project export dialog layout', () => {
     expect(document.querySelector('[data-batch-export-appearance]')!.textContent).toContain('30 photos with a kept look');
   });
 
-  it('ends in the Save as preset link, one Where choice, a quiet Cancel and one primary export action', () => {
+  it('ends in the Save as preset link, a quiet Cancel and one primary export action, with Save to in the body', () => {
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     show();
-    const footer = document.querySelector('[data-batch-export-confirm]')!.closest('[data-batch-export-where]')!.parentElement!;
+    const footer = document.querySelector('[data-batch-export-confirm]')!.parentElement!.parentElement!;
     const buttons = [...footer.querySelectorAll('button')];
     expect(buttons.map(button => button.getAttribute('role') ?? button.textContent)).toEqual([
-      COPY.presets.save, 'combobox', COPY.cancel, COPY.zip(30),
+      COPY.presets.save, COPY.cancel, COPY.zip(30),
     ]);
+    expect(footer.querySelector('[role="combobox"]')).toBeNull();
     const primary = screen.getByRole('button', { name: COPY.zip(30) });
     expect(primary.className).toContain('bg-action');
     expect(screen.getByRole('combobox', { name: COPY.whereLabel }).textContent).toContain(COPY.whereOptions.zip);
