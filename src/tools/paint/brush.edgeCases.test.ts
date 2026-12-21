@@ -9,8 +9,8 @@ import {
   strokeDirtyRect,
   strokeHasCoverage,
   type BrushOptions,
-  type BrushTip,
 } from './brush';
+import type { BrushTip } from './brushTip';
 import { mirrorSourceSamples } from './symmetry';
 
 function brushOptions(overrides: Partial<BrushOptions> = {}): BrushOptions {
@@ -168,6 +168,19 @@ describe('brush, pencil and eraser edge cases at document boundaries', () => {
   it('keeps the 1 px Pencil snapped to a solid pixel', () => {
     const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 10.3, y: 10.4, pressure: 1 }, brushOptions({ size: 1, kind: 'pencil' }), null);
     expect(strokeCoverageAt(stroke, 10, 10)).toBe(1);
+  });
+
+  it('lands a mirrored 1 px dab on the mirrored pixel when the pointer sits on a pixel boundary', () => {
+    const layer = { offset: { x: 0, y: 0 }, rotation: 0, size: { w: 32, h: 32 }, sourceSize: { w: 32, h: 32 } };
+    for (const kind of ['pencil', 'brush'] as const) {
+      const options = brushOptions({ size: 1, kind });
+      const sample = { x: 10, y: 6, pressure: 1 };
+      const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, sample, options, null);
+      for (const mirror of mirrorSourceSamples(layer, 32, 32, sample, 'both')) forkBrushStroke(stroke, mirror, options, null);
+      const painted: string[] = [];
+      for (let y = 0; y < 32; y += 1) for (let x = 0; x < 32; x += 1) if (strokeCoverageAt(stroke, x, y) > 0) painted.push(`${x},${y}`);
+      expect(painted, kind).toEqual(['10,6', '21,6', '10,25', '21,25']);
+    }
   });
 
   it('handles a very large brush size at the document corner and clamps bounds to the drawable', () => {

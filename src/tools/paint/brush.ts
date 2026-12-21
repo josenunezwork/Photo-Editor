@@ -304,6 +304,12 @@ export interface BrushSample {
   x: number;
   y: number;
   pressure: number;
+  /**
+   * Set on a symmetry mirror image reflected across that axis: a 1 px dab exactly on a
+   * pixel boundary then takes the pixel before it, the mirror of the original's pick.
+   */
+  mirroredX?: boolean;
+  mirroredY?: boolean;
 }
 
 export interface StrokeBounds {
@@ -531,6 +537,8 @@ export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, opti
         x: stroke.last.x + dx * t,
         y: stroke.last.y + dy * t,
         pressure: stroke.last.pressure + (sample.pressure - stroke.last.pressure) * t,
+        ...(sample.mirroredX ? { mirroredX: true } : {}),
+        ...(sample.mirroredY ? { mirroredY: true } : {}),
       },
       options,
       selection,
@@ -1663,15 +1671,15 @@ const SMALL_DAB_POINTER_PIXEL_REACH = 0.75;
  * position; the pull fades out continuously and is gone from a radius of about 0.94 px.
  */
 function smallDabCentre(pointer: BrushSample, radiusX: number, radiusY: number, pencil: boolean): BrushSample {
-  const axis = (value: number, radius: number): number => {
-    const pixelCentre = Math.floor(value) + 0.5;
+  const axis = (value: number, radius: number, mirrored: boolean | undefined): number => {
+    const pixelCentre = (mirrored ? Math.ceil(value) - 1 : Math.floor(value)) + 0.5;
     if (pencil) return radius < Math.SQRT1_2 ? pixelCentre : value;
     const keep = Math.min(1, SMALL_DAB_POINTER_PIXEL_REACH * radius / Math.SQRT1_2);
     return keep >= 1 ? value : pixelCentre + (value - pixelCentre) * keep;
   };
-  const x = axis(pointer.x, radiusX);
-  const y = axis(pointer.y, radiusY);
-  return x === pointer.x && y === pointer.y ? pointer : { x, y, pressure: pointer.pressure };
+  const x = axis(pointer.x, radiusX, pointer.mirroredX);
+  const y = axis(pointer.y, radiusY, pointer.mirroredY);
+  return x === pointer.x && y === pointer.y ? pointer : { ...pointer, x, y };
 }
 
 function brushValue(normalizedDistance: number, normalizedEdge: number, exponent: number): number {

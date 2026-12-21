@@ -184,7 +184,7 @@ describe('mirrorSourceSamples', () => {
     const layer = identityLayer(4, 4); // centre = (2, 2)
     const sample: BrushSample = { x: 0.5, y: 1, pressure: 0.42 };
     expect(mirrorSourceSamples(layer, 4, 4, sample, 'vertical')).toEqual([
-      { x: 3.5, y: 1, pressure: 0.42 },
+      { x: 3.5, y: 1, pressure: 0.42, mirroredX: true },
     ]);
   });
 
