@@ -74,4 +74,39 @@ describe('recent files slice and the library store', () => {
     expect(state.recentFiles).toBeUndefined();
     expect(loadRecentFiles().map((entry) => entry.id)).toEqual([stuck.id]);
   });
+
+  it('keeps the entry and its saved file access when the shortened list cannot be stored', async () => {
+    memoryWindow();
+    rememberRecentFile({ name: 'stays.png', kind: 'image' });
+    const stays = { id: 'image:stays.png', updatedAt: 1 } as RecentAsset;
+    useLibraryStore.setState({ recentAssets: { [stays.id]: stays } });
+    vi.mocked(deleteRecentAsset).mockClear();
+    const storage = (window as unknown as { localStorage: Storage }).localStorage;
+    const setItem = storage.setItem;
+    storage.setItem = () => { throw new Error('quota'); };
+    let state = {} as RecentFilesSliceState;
+    const slice = createRecentFilesSlice({ set: (partial) => { state = { ...state, ...partial }; } });
+
+    await expect(slice.removeRecentFile({ id: stays.id })).resolves.toBe(false);
+    storage.setItem = setItem;
+    expect(deleteRecentAsset).not.toHaveBeenCalled();
+    expect(Object.keys(useLibraryStore.getState().recentAssets)).toEqual([stays.id]);
+    expect(state.recentFiles).toBeUndefined();
+    expect(loadRecentFiles().map((entry) => entry.id)).toEqual([stays.id]);
+  });
+
+  it('keeps session-only entries the browser refused to store when another entry is removed', async () => {
+    memoryWindow();
+    rememberRecentFile({ name: 'old.png', kind: 'image' });
+    const storage = (window as unknown as { localStorage: Storage }).localStorage;
+    const setItem = storage.setItem;
+    storage.setItem = () => { throw new Error('quota'); };
+    const session = rememberRecentFile({ name: 'fresh.png', kind: 'image' });
+    storage.setItem = setItem;
+    let state = { recentFiles: session } as RecentFilesSliceState;
+    const slice = createRecentFilesSlice({ set: (partial) => { state = { ...state, ...partial }; }, get: () => state });
+
+    await expect(slice.removeRecentFile({ id: 'image:old.png' })).resolves.toBe(true);
+    expect(state.recentFiles.map((entry) => entry.id)).toEqual(['image:fresh.png']);
+  });
 });
