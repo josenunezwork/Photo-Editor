@@ -36,12 +36,7 @@ export interface AskGlyphProps {
 
 export { ASK_GLYPH_STROKE_PX } from './askSpark';
 
-/**
- * The tick and the cross drawn bare, with no ring round them: they fill the glyph's own box (the ring's inside
- * drawings are a third of it and turn to a blob when used alone). Same stroke as the rest of the family.
- */
-export const ASK_BARE_TICK_PATH = 'M3.25 8.5l3 3 6.5-7';
-export const ASK_BARE_CROSS_PATH = 'M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5';
+export { ASK_BARE_CROSS_PATH, ASK_BARE_TICK_PATH } from './askSpark';
 
 const MO = { enter: 240, arrive: 320, swap: 160, stagger: 40, staggerSteps: 5, sparkDelay: 200, halfTempo: 1200 } as const;
 /** The app's ease-out (`--ease-out`), spelled out because Web Animations cannot read the custom property. */

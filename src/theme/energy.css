@@ -63,7 +63,7 @@
 
 /* Work ended: the edge stays mounted for `--energy-settle` (EnergyEdge holds it) and fades out in 160 ms. */
 .energy-edge[data-energy-leaving='true'] {
-  animation: energy-leave 160ms var(--ease-in) both;
+  animation: energy-leave var(--mo-swap) var(--ease-in) both;
 }
 
 /* Outside the frame only: an outer shadow never tints a pixel of the photo it surrounds. */

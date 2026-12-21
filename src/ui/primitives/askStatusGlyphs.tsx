@@ -63,3 +63,15 @@ export function AskStatusGlyph({ state, size = 14, motion, className }: Readonly
     {state === 'cannot' ? <path d={ASK_CROSS_PATH} /> : null}
   </svg>;
 }
+
+/**
+ * The selected-thumbnail check: a 12 px Ask-coloured disc ringed in the panel colour with the one tick inside. Both
+ * filmstrips draw it, each under its own data attribute (`dataAttribute`) and corner classes (`className`).
+ */
+export function AskSelectedCheck({ dataAttribute, className }: Readonly<{ dataAttribute: string; className?: string }>) {
+  return <svg aria-hidden="true" {...{ [dataAttribute]: 'true' }} viewBox="0 0 16 16" width={12} height={12}
+    {...(className ? { className } : {})}>
+    <circle cx="8" cy="8" r="7.25" fill="var(--ask)" stroke="var(--bg-panel)" strokeWidth="1.5" />
+    <path d={ASK_TICK_PATH} fill="none" stroke="var(--bg-panel)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
+}

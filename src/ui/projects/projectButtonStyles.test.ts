@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import * as styles from './projectButtonStyles';
 
 const recipes = Object.entries(styles) as Array<[string, string]>;
@@ -9,6 +10,12 @@ const classes = (recipe: string) => recipe.split(' ');
 /** Every export that is a whole button. `FOCUS_CARD` is a tile; the rest of the exports are lines, labels and links. */
 const BUTTONS = ['PRIMARY', 'TINTED', 'SECONDARY', 'SECONDARY_LIFTED', 'GHOST', 'TOOLBAR_GHOST', 'ASK', 'GHOST_TOGGLE', 'DANGER_GHOST',
   'ICON_GHOST', 'CARD_KEEP', 'CHIP', 'ON_PHOTO_CHIP'] as const;
+
+describe('section heading', () => {
+  it('is the dialog section label, so a project page and a dialog share one heading look', () => {
+    expect(styles.SECTION_HEADING).toBe(DIALOG_SECTION_LABEL_CLASS);
+  });
+});
 
 describe('project button recipes', () => {
   it('exports only class strings, with no class twice', () => {
@@ -57,6 +64,11 @@ describe('project button recipes', () => {
       expect(classes(styles[name]), name).toContain('btn');
       expect(styles[name], name).not.toMatch(/disabled:(?:opacity|cursor)/);
     }
+  });
+
+  it('greys a disabled text link, which has no `.btn` to draw it', () => {
+    expect(classes(styles.TEXT_LINK)).not.toContain('btn');
+    expect(classes(styles.TEXT_LINK)).toEqual(expect.arrayContaining(['disabled:text-[var(--button-disabled-text)]', 'disabled:no-underline']));
   });
 
   it('uses the bare radius and never an opacity modifier on a colour token', () => {

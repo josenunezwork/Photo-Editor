@@ -21,7 +21,7 @@ import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogueBandCopy';
 import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
 import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
-import { BAND_LINE_PACKED, DANGER_GHOST, SECONDARY, TEXT_LINK } from './projectButtonStyles';
+import { BAND_LINE_PACKED, DANGER_GHOST, SECONDARY, SECTION_HEADING, TEXT_LINK } from './projectButtonStyles';
 import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
@@ -60,7 +60,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Images, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Images, Pin, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -3483,7 +3483,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     }}
                     sideOffset={6}
                   >
-                    <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold text-secondary">
+                    <div className={`mb-1.5 flex items-center gap-1.5 px-0.5 ${SECTION_HEADING}`}>
                       <History aria-hidden="true" className="h-3.5 w-3.5" />
                       Versions
                     </div>
@@ -3582,7 +3582,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                   onClick={() => { if (!working) beginRestoreVersion(ref, version, description); }}
                                   type="button"
                                 >
-                                  <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                                  <History aria-hidden="true" className="h-3.5 w-3.5" />
                                 </button>
                               </Tooltip>
                             </li>
@@ -4509,13 +4509,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button
           aria-controls="project-brief-editor"
           aria-expanded={briefOpen}
-          className="focus-ring flex min-h-9 w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className="focus-ring flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           data-project-brief-toggle="true"
           onClick={() => setBriefOpen((open) => !open)}
           type="button"
         >
           <BriefChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-          <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">
+          <span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>
             Instructions for Ask
           </span>
           <span className="text-[11px] text-muted">
@@ -4546,13 +4546,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button
           aria-controls="project-notes-input"
           aria-expanded={notesOpen}
-          className="focus-ring flex min-h-9 w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className="focus-ring flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           data-project-notes-toggle="true"
           onClick={() => setNotesOpen((open) => !open)}
           type="button"
         >
           <NotesChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-          <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">Notes</span>
+          <span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>Notes</span>
           {notesSession?.status === 'failed' ? (
             <span className="rounded bg-danger-surface px-1.5 py-0.5 text-[11px] text-secondary">
               {PROJECT_DETAIL_COPY.notesHeaderFailed}
@@ -4582,7 +4582,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {notesSession ? (
               <div
                 aria-live="polite"
-                className={`mt-2 flex flex-wrap items-center gap-2 rounded px-2.5 py-2 text-[11px] text-secondary ${notesSession.status === 'failed' ? 'bg-danger-surface' : 'bg-panel'}`}
+                className={`mt-2 flex flex-wrap items-center gap-2 text-[11px] text-secondary ${notesSession.status === 'failed' ? 'rounded bg-danger-surface px-2.5 py-2' : ''}`}
                 data-project-notes-status={notesSession.status}
                 id="project-notes-status"
                 role="status"

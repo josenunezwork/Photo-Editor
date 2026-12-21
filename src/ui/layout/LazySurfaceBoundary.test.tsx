@@ -8,6 +8,7 @@ import { retryableSurface, LazySurfaceBoundary, LazySurfaceFailure, SeparateSusp
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
+import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 
 const render = (node: ReactNode) => {
   const result = renderReact(<TooltipProvider>{node}</TooltipProvider>);
@@ -136,6 +137,18 @@ describe('retryable lazy surfaces', () => {
     expect(checkpoint).not.toHaveBeenCalled();
   });
 
+  it('keeps a lone Try Again and Close in the quiet fill, and only a Close beside the filled Try Again takes the ghost', () => {
+    const { unmount } = render(<LazySurfaceFailure name="Ask" offerReload={false} onRetry={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: COPY.retry }).className).toContain('bg-button-fill');
+    expect(screen.getByRole('button', { name: COPY.close }).className).toContain('bg-button-fill');
+    expect(screen.getByRole('button', { name: COPY.retry }).className).not.toBe(BUTTON_GHOST_LARGE);
+    unmount();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    render(<LazySurfaceFailure name="Ask" offerReload={false} onRetry={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: COPY.retry }).className).toBe(BUTTON_PRIMARY_LARGE);
+    expect(screen.getByRole('button', { name: COPY.close }).className).toBe(BUTTON_GHOST_LARGE);
+  });
+
   it('uses typographic apostrophes in lazy surface copy', () => {
     expect(COPY.message('Export')).toContain('Couldn’t');
     expect(COPY.stillFailing('Export')).toContain('couldn’t');
@@ -181,6 +194,8 @@ describe('retryable lazy surfaces', () => {
     expect(frame.textContent).not.toMatch(/8-bit|precision/u);
     expect(within(frame).getAllByRole('button').map((button) => button.textContent)).toEqual([COPY[primaryKey], COPY.close]);
     expect(primary.className).toContain('bg-action');
+    expect(primary.className).toBe(BUTTON_PRIMARY_LARGE);
+    expect(within(frame).getByRole('button', { name: COPY.close }).className).toBe(BUTTON_GHOST_LARGE);
   });
 
   it('uses the mounted canvas writer and awaits even an explicitly accepted unsafe reload', async () => {

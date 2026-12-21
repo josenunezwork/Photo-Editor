@@ -836,3 +836,15 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect(workspace.querySelector('[data-ask-draft-bar-ghost]')).toBeNull();
   });
 });
+
+it('draws the 1:1 loupe button at Ask’s 1.5 px stroke, not the default 2 px', () => {
+  render(<AskDraftBar {...{
+    name: 'Brightened selected area', keepLabel: ASK_COPY.keep, onDiscard: vi.fn(), discardDisabled: false,
+    beforeAvailable: true, holding: false, onHoldChange: vi.fn(),
+    keep: { canKeep: true, checking: false, pending: false, samePhoto: false, reason: null, failure: null, keep: vi.fn() },
+    spotlight: { frameId: 'first', capture: vi.fn() },
+  } as AskDraftBarProps} />);
+  const svg = screen.getByRole('button', { name: ASK_COPY.seamLoupe }).querySelector('svg')!;
+  // absoluteStrokeWidth scales the attribute so the drawn line is 1.5 px at 14 px: 1.5 * 24 / 14.
+  expect(Number(svg.getAttribute('stroke-width'))).toBeCloseTo(1.5 * 24 / 14, 5);
+});

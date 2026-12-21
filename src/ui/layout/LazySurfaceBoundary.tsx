@@ -2,6 +2,7 @@ import { Children, Component, createElement, Suspense, useEffect, useState, type
 import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { checkpointThenReload, isStaleChunkError, retryableLazy } from '@/lib/platform/retryableLazy';
 import { flushRecoveryCheckpoint, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
+import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
 
@@ -75,7 +76,7 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
 }
 
 const SURFACE_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover';
-const SURFACE_PRIMARY_BUTTON_CLASS = 'btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover';
+const SURFACE_PRIMARY_BUTTON_CLASS = BUTTON_PRIMARY_LARGE;
 
 function SurfaceFrame({ name, onClose, presentation = 'inline', children }: Pick<LazySurfaceBoundaryProps, 'name' | 'onClose' | 'presentation' | 'children'>) {
   return presentation === 'dialog'
@@ -126,7 +127,6 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
     return () => { active = false; };
   }, [canOfferReload, checkpoint]);
   const unprotected = !result?.ok;
-  const buttonClass = SURFACE_BUTTON_CLASS;
   if (canOfferReload) {
     // What happened, what is safe, one action: a reload is the only remedy that can work here, so it is the
     // primary; Close (or Try Again for a seat with no Close) stays quiet beside it.
@@ -146,7 +146,7 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
               return next.ok || unprotected;
             }, reload).then(() => setSaving(false));
           }}>{saving ? COPY.saving : unprotected ? COPY.unsafeReload : COPY.reloadToUpdate}</button>
-          {secondary ? <button type="button" className={buttonClass} aria-disabled={saving && secondary.run === onRetry || undefined}
+          {secondary ? <button type="button" className={BUTTON_GHOST_LARGE} aria-disabled={saving && secondary.run === onRetry || undefined}
             onClick={() => { if (!(saving && secondary.run === onRetry)) secondary.run(); }}>{secondary.label}</button> : null}
         </div>
       </div>
@@ -159,12 +159,15 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
       : showBackOnline
         ? COPY.backOnline(name)
         : COPY.message(name);
-  const retryButtonClass = showOffline || showBackOnline ? SURFACE_PRIMARY_BUTTON_CLASS : buttonClass;
+  const retryIsPrimary = showOffline || showBackOnline;
+  const retryButtonClass = retryIsPrimary ? SURFACE_PRIMARY_BUTTON_CLASS : SURFACE_BUTTON_CLASS;
+  // Only a Close beside the filled Try Again takes the 32 px ghost; without a primary both keep the quiet fill.
+  const closeButtonClass = onRetry && retryIsPrimary ? BUTTON_GHOST_LARGE : SURFACE_BUTTON_CLASS;
   const body = <div className="space-y-3 text-[12px] text-primary">
     <p role="alert" className="leading-5 text-secondary">{message}</p>
     <div className="flex flex-wrap gap-2">
       {onRetry ? <button type="button" className={retryButtonClass} onClick={onRetry}>{COPY.retry}</button> : null}
-      {onClose ? <button type="button" className={buttonClass} onClick={onClose}>{COPY.close}</button> : null}
+      {onClose ? <button type="button" className={closeButtonClass} onClick={onClose}>{COPY.close}</button> : null}
     </div>
   </div>;
   return <SurfaceFrame name={name} onClose={onClose} presentation={presentation}>{body}</SurfaceFrame>;

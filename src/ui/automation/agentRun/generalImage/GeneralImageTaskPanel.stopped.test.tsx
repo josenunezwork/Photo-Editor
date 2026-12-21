@@ -204,6 +204,9 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     const lastResult = card.querySelector('[data-general-image-terminal-last-result="true"]')!;
     expect(lastResult).toBeTruthy();
     expect(lastResult.textContent).toContain('Locker glass draft 1.');
+    // The row sits flat inside the card: no second filled box around it, and the spend line above it is untouched.
+    expect(lastResult.className).not.toMatch(/bg-panel|rounded|(^|\s)p-2/);
+    expect(card.querySelector('[data-general-image-terminal-spend="true"]')).toBeTruthy();
 
     // ENGINEPANEL (replaces Ruling 6's plain Start Again): the box's Continue Request is the one way to continue, so the
     // card offers no Start Again; Keep This Result is strictly the ONE accent button in the panel.

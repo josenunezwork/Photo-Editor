@@ -1,0 +1,50 @@
+// @vitest-environment jsdom
+// Pick and Reject read apart before either is pressed: a tick and a cross, never two grey flags.
+import { IDBFactory } from 'fake-indexeddb';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { saveProject } from '@/lib/library/libraryDb';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
+import { CullMode } from './CullMode';
+
+vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite: vi.fn(async () => null) }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => null }));
+Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
+
+const initial = useLibraryStore.getState();
+beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); useLibraryStore.setState(initial); });
+
+async function open(): Promise<void> {
+  const ids = ['a', 'b'];
+  const doc = (id: string): LibraryDocumentRef => ({ id, title: `Photo ${id}`, width: 8, height: 8, layerCount: 1, thumbnail: null, addedAt: 1,
+    source: { kind: 'handle', handle: { kind: 'file', name: `${id}.jpg` } as FileSystemFileHandle } });
+  const project = await saveProject({ id: 'flag-icons', name: 'Flags', createdAt: 1, updatedAt: 1, documents: ids.map(doc) });
+  useLibraryStore.setState({ hydrated: true, projects: [project], cullRequest: { source: 'library', projectId: 'flag-icons', initialIndex: 0, documentIds: ids } });
+  await act(async () => { render(<CullMode />); });
+}
+
+const iconOf = (button: HTMLElement) => button.querySelector('svg');
+
+it('draws Pick as a tick and Reject as a cross, with no fill class, and keeps the star the same size', async () => {
+  await open();
+  const pick = screen.getByRole('button', { name: 'Flag as pick' });
+  const reject = screen.getByRole('button', { name: 'Flag as reject' });
+  expect(iconOf(pick)!.getAttribute('class')).toContain('lucide-check');
+  expect(iconOf(reject)!.getAttribute('class')).toContain('lucide-x');
+  expect(iconOf(pick)!.getAttribute('class')).not.toBe(iconOf(reject)!.getAttribute('class'));
+
+  fireEvent.click(pick);
+  await act(async () => { await Promise.resolve(); });
+  expect(iconOf(pick)!.getAttribute('class')).toContain('text-accent');
+  expect(iconOf(pick)!.getAttribute('class')).not.toContain('fill-');
+
+  fireEvent.click(reject);
+  await act(async () => { await Promise.resolve(); });
+  expect(iconOf(reject)!.getAttribute('class')).toContain('text-danger');
+  expect(iconOf(reject)!.getAttribute('class')).not.toContain('fill-');
+
+  const star = document.querySelector('[data-cull-rating-star="1"] svg')!;
+  expect(star.getAttribute('class')).toContain('h-3.5 w-3.5');
+});

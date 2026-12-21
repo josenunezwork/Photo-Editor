@@ -9,7 +9,7 @@ import { DialogChecklist, type DialogFact, type DialogTone } from './dialogParts
 
 /** Same press feel and height as every other dialog action: 32 px on a fine pointer, 44 px on touch. */
 const CONFIRM_PRESS_CLASS =
-  'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98]';
+  'mo-press transition-[color,background-color,box-shadow] duration-[var(--motion-fast)] ease-pro';
 
 /** Quiet Cancel: no border, no fill until hovered. */
 export const CONFIRM_CANCEL_BUTTON_CLASS =

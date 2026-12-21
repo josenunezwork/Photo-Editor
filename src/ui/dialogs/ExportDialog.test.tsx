@@ -739,8 +739,9 @@ describe('ExportDialog', () => {
     const header = screen.getByRole('heading', { name: EXPORT_IMAGE_COPY.title }).closest('[class*="justify-between"]');
     const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('section');
     const columns = screen.getByRole('region', { name: 'Live export preview' }).parentElement;
-    expect(leftInset(presetRow)).toBe('5');
-    expect(leftInset(columns)).toBe('5');
+    // 16 px (px-4): the body, its header and the footer share one inset.
+    expect(leftInset(presetRow)).toBe('4');
+    expect(leftInset(columns)).toBe('4');
     expect(leftInset(header)).toBe(leftInset(presetRow));
   });
 
@@ -2491,7 +2492,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     await waitFor(() => expect(screen.getByRole('dialog').querySelector('form')?.getAttribute('aria-busy')).toBe('false'));
     if (status === 'download-requested') {
-      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB')).parentElement!.className).toContain('px-5');
+      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB')).parentElement!.className).toContain('px-4');
       expect(screen.queryByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeNull();
       expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
       await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));

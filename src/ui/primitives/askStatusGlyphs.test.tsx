@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ASK_TICK_PATH, AskStatusGlyph, askStatusStrokeWidth, type AskStatusSize, type AskStatusState } from './askStatusGlyphs';
+import { ASK_TICK_PATH, AskSelectedCheck, AskStatusGlyph, askStatusStrokeWidth, type AskStatusSize, type AskStatusState } from './askStatusGlyphs';
 
 const STATES: readonly AskStatusState[] = ['open', 'pending', 'met', 'review', 'look', 'cannot'];
 const SIZES: readonly AskStatusSize[] = [12, 14, 16, 20, 24, 32];
@@ -139,5 +139,20 @@ describe('AskStatusGlyph', () => {
         `<span style="display:inline-flex;gap:6px;align-items:center">${([12, 14, 16] as const).map((z) => renderToStaticMarkup(<AskStatusGlyph state={s} size={z} />)).join('')}</span>`).join('')}</div>`).join('')}</section>`).join('');
     mkdirSync('.tmp/ask-glyphs', { recursive: true });
     writeFileSync('.tmp/ask-glyphs/status.html', `<!doctype html><meta charset="utf-8"><body style="font:12px sans-serif;margin:0"><p style="padding:8px">${STATES.join(' | ')}</p>${sections}</body>`);
+  });
+});
+
+describe('AskSelectedCheck', () => {
+  it('is the one 12 px selected tick: ring 7.25, the shared tick path, 1.5 stroke, its own data attribute and classes', () => {
+    render(<AskSelectedCheck className="absolute right-0.5 top-0.5" dataAttribute="data-demo-check" />);
+    const svg = document.querySelector<SVGSVGElement>('svg[data-demo-check="true"]')!;
+    expect(svg.getAttribute('width')).toBe('12');
+    expect(svg.getAttribute('height')).toBe('12');
+    expect(svg.getAttribute('class')).toBe('absolute right-0.5 top-0.5');
+    expect(svg.getAttribute('aria-hidden')).toBe('true');
+    expect(svg.querySelector('circle')!.getAttribute('r')).toBe('7.25');
+    expect(svg.querySelector('circle')!.getAttribute('stroke-width')).toBe('1.5');
+    expect(svg.querySelector('path')!.getAttribute('d')).toBe(ASK_TICK_PATH);
+    expect(svg.querySelector('path')!.getAttribute('stroke-width')).toBe('1.5');
   });
 });

@@ -380,7 +380,7 @@ export function Select({
                       {groupIndex > 0 ? (
                         <SelectPrimitive.Separator className="my-1 h-px bg-border" />
                       ) : null}
-                      <SelectPrimitive.Label className="px-2 py-1 text-[10px] uppercase tracking-normal text-secondary">
+                      <SelectPrimitive.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                         {group.label}
                       </SelectPrimitive.Label>
                       {group.options.map((option) => (
@@ -406,7 +406,7 @@ export function Select({
               <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
             </SelectPrimitive.ScrollDownButton>
             {previewEnabled ? (
-              <div className="pointer-events-none shrink-0 border-t border-border px-2 py-1.5 text-[10px] text-secondary">
+              <div className="pointer-events-none shrink-0 border-t border-border px-2 py-1.5 text-[11px] text-secondary">
                 <span aria-hidden="true">{previewFooterLabel}</span>
                 <span aria-atomic="true" aria-live="polite" className="sr-only">
                   {previewAnnouncement}

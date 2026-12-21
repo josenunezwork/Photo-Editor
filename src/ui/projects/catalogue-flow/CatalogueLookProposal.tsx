@@ -11,7 +11,7 @@ import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { handBuiltSettingsOf, HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
@@ -357,8 +357,6 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
 const SEGMENT = 'focus-ring control-segment inline-flex h-6 items-center justify-center rounded-[6px] px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent aria-pressed:bg-elevated aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]';
 // The ways back from a widened margin: small, rounded and quiet, so the status line stays one line high.
 const SUGGESTION = 'focus-ring inline-flex h-6 items-center rounded-full bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)]';
-/** A quiet text button: no fill, no border; the strip's one filled button stays the primary. */
-const QUIET_TEXT = 'focus-ring inline-flex min-h-7 items-center rounded px-1 text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:no-underline [@media(pointer:coarse)]:min-h-11';
 const TRACK = 'control-segmented inline-flex gap-0.5 overflow-hidden rounded bg-control-fill p-0.5';
 
 function sizeChipLabel(choice: LookSizeChoice): string {
@@ -573,7 +571,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // Every photo left alone: no primary, because it would start a run on nothing.
   const nothingToRun = proposal.runCount === 0;
   const stuckHeld = !ready && step.kind === 'stuck';
-  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2 [container-type:inline-size]`}
+  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-2 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2 [container-type:inline-size]`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
     {/* One row while the panel itself is wide enough (LOOK_ONE_ROW_MIN_WIDTH), never taller than the layout's limit.
         Narrower, by the window or by Ask open beside the page, the column wraps under the pairs and nothing is capped. */}
@@ -599,7 +597,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           when they arrive. */}
       {nothingToShow ? null : <div className="flex min-h-[18px] min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5" data-catalogue-look-proposal-summary-line>
         {shown ? <p className="min-w-0 text-[12px] leading-[18px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(shown)}</p> : null}
-        {chips.canUndo ? <button className={`${QUIET_TEXT} -my-1.5 text-[11px]`} data-catalogue-look-undo disabled={!proposal.canAdjust}
+        {chips.canUndo ? <button className={TEXT_LINK} data-catalogue-look-undo disabled={!proposal.canAdjust}
           onClick={() => proposal.undoChange()} type="button">{COPY.undoChange}</button> : null}
       </div>}
       {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
@@ -618,7 +616,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
         {/* The way out sits after its own reason, so the quiet row under the primary keeps to one line. */}
         {logoUncertain ? <p data-catalogue-look-proposal-logo-why>{COPY.keepLogosWhy}{' '}
-          <button className={GHOST} data-catalogue-look-proposal-keep-logos disabled={!proposal.canAdjust} onClick={keepLogos} type="button">
+          <button className={TEXT_LINK} data-catalogue-look-proposal-keep-logos disabled={!proposal.canAdjust} onClick={keepLogos} type="button">
             {COPY.keepLogos}
           </button></p> : null}
       </div>
@@ -635,14 +633,14 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       {nothingToShow ? null : inStripLine && leftAloneLineShows(inStripLine) ? <LeftAloneLine {...inStripLine} variant="in-strip" />
         : nothingToRun ? null : <p className="text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-kept>{COPY.untilKept}</p>}
       {/* The filled primary stands alone; the quieter choices share one row under it, Not Now at its right end. */}
-      <div className="flex flex-wrap items-center gap-x-1">
-        {onChangeWithAsk ? <button aria-disabled={committing || undefined} className={`${GHOST} -ml-3`} data-catalogue-look-proposal-change-with-ask
+      <div className="-mx-3 flex flex-wrap items-center gap-x-1">
+        {onChangeWithAsk ? <button aria-disabled={committing || undefined} className={GHOST} data-catalogue-look-proposal-change-with-ask
           onClick={() => { if (!committing) onChangeWithAsk(proposal.handoff); }} type="button">{COPY.changeWithAsk}</button> : null}
         {/* The one-click changes and the exact numbers, closed until asked for, so the strip stays one row. */}
-        {!nothingToShow && adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className="focus-ring inline-flex min-h-7 items-center gap-0.5 rounded px-1 text-[11px] text-secondary underline decoration-dotted underline-offset-2 hover:text-primary"
+        {!nothingToShow && adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className={GHOST}
           data-catalogue-look-adjust onClick={() => setAdjustOpen(open => !open)} type="button">
           {COPY.adjust}<span aria-hidden="true" className={`inline-block transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`}>›</span></button> : null}
-        <button className={`${QUIET_TEXT} ml-auto`} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
+        <button className={`${GHOST} ml-auto`} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
       </div>
     </div>
     </div>

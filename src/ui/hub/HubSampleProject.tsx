@@ -41,7 +41,7 @@ export function HubSampleTile({ kind, label, busyLabel, busy, blocked = false, h
     <button aria-busy={busy || undefined} aria-disabled={busy || blocked} aria-label={label}
       className="group focus-ring min-w-0 rounded text-left aria-disabled:opacity-50 data-[busy=true]:opacity-100"
       data-busy={busy ? 'true' : undefined} data-sample-tile={kind} type="button" {...button}>
-      <span aria-hidden="true" className="block aspect-[8/5] w-full origin-center overflow-hidden rounded border-2 border-transparent transition-transform duration-[1600ms] ease-out group-hover:brightness-110 group-data-[busy=true]:scale-[1.06] group-data-[busy=true]:border-accent motion-reduce:transform-none motion-reduce:transition-none">{picture}</span>
+      <span aria-hidden="true" className="block aspect-[8/5] w-full origin-center overflow-hidden rounded border-2 border-transparent transition-[filter,transform,border-color] duration-[var(--motion-slow)] ease-pro group-hover:brightness-[1.04] group-data-[busy=true]:scale-[1.06] group-data-[busy=true]:border-accent motion-reduce:transform-none motion-reduce:transition-none">{picture}</span>
       <span className="mt-2 block text-[12px] text-secondary group-hover:text-primary group-data-[busy=true]:text-primary">{busy ? busyLabel : label}</span>
     </button>
   );

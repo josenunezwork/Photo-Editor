@@ -8,6 +8,7 @@ import {
   DIALOG_PINNED_FOOTER_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
   DIALOG_TITLE_CLASS,
+  DIALOG_OVERLAY_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import type { GroupDecisionSnapshot } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as COPY } from './projectMethodGroupDecisionCopy';
@@ -50,7 +51,7 @@ export function ProjectMethodGroupDecision({ snapshot, busy, onConfirm, onClose,
 
   return <Dialog.Root open>
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
+      <Dialog.Overlay className={DIALOG_OVERLAY_CLASS} />
       <Dialog.Content className={dialogSurfaceClass({})}
         data-gimpshop-focus-layer="true"
         onCloseAutoFocus={event => { event.preventDefault(); returnFocus(); }}

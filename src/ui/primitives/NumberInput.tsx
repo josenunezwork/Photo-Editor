@@ -154,7 +154,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       {unit ? (
         <span className={clsx('relative flex min-w-0 items-center', variant === 'inline' ? 'shrink-0' : 'flex-1')}>
           {field}
-          <span aria-hidden="true" className="pointer-events-none absolute right-2 select-none text-[10px] text-muted" data-number-unit="">{unit}</span>
+          <span aria-hidden="true" className="pointer-events-none absolute right-2 select-none text-[11px] text-muted" data-number-unit="">{unit}</span>
         </span>
       ) : field}
     </label>

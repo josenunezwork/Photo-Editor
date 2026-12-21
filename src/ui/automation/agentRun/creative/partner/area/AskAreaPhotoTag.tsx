@@ -262,7 +262,7 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
               <button key={row.job.id} type="button" data-ask-area-tag-row={row.job.id} title={paid ? ASK_AREA_COPY.menuPaidTooltip : undefined} aria-disabled={disabled || undefined} className={ITEM}
                 onClick={act(() => chooseJob?.(row.job))}>
                 {row.job.label}
-                {paid ? <span aria-hidden="true" data-ask-area-tag-paid="true" className="ml-1 rounded-full border border-border px-1 text-[9px] leading-3 text-secondary">{ASK_AREA_COPY.menuPaid}</span> : null}
+                {paid ? <span aria-hidden="true" data-ask-area-tag-paid="true" className="ml-1 rounded-full border border-border px-1.5 text-[11px] leading-3 text-secondary">{ASK_AREA_COPY.menuPaid}</span> : null}
               </button>
             );
           })}

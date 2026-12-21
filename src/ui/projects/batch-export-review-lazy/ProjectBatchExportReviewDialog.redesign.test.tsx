@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { GHOST } from '@/ui/projects/projectButtonStyles';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { EXPORT_LAYOUT_COPY, ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
@@ -40,6 +41,12 @@ describe('Export Photos dialog language', () => {
     expect(formats.map(card => card.textContent)).toEqual((['jpeg', 'png', 'webp'] as const)
       .map(format => COPY.formats[format] + EXPORT_LAYOUT_COPY.formatHints[format]));
     expect(formats.filter(card => card.getAttribute('aria-checked') === 'true')).toHaveLength(1);
+    // Label and hint only: a file, font or globe icon says nothing true about a format. The one icon a card may
+    // carry is the selection tick on the chosen card.
+    for (const card of formats) {
+      expect(card.querySelectorAll('svg')).toHaveLength(card.getAttribute('aria-checked') === 'true' ? 1 : 0);
+      expect(card.querySelector('svg')?.getAttribute('class') ?? 'lucide-check').toMatch(/lucide-check/);
+    }
   });
 
   it('moves the size helpers under Details and keeps the file-size help tied to its field', () => {
@@ -67,7 +74,8 @@ describe('Export Photos dialog language', () => {
     const link = document.querySelector<HTMLButtonElement>('[data-batch-export-save-preset]')!;
     expect(link.textContent).toBe(COPY.presets.save);
     expect(link.className).not.toContain('bg-action');
-    expect(link.className).toContain('ml-auto');
+    // It stands alone at the end of the row, so it is the ghost button, not a text link.
+    expect(link.className).toBe(`${GHOST} ml-auto`);
     const presetRow = document.querySelector('[data-batch-export-presets]')!;
     expect(presetRow.contains(link)).toBe(true);
     // The photo strip comes first, then the Photos group, then the preset controls.

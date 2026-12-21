@@ -295,6 +295,15 @@ export function BatchTargetSplitCompareDialog({
                 role="group"
               >
                 <button
+                  aria-pressed={effectiveMode === 'side-by-side'}
+                  className={`${SEGMENT_BUTTON} ${effectiveMode === 'side-by-side' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  onClick={() => setMode('side-by-side')}
+                  type="button"
+                >
+                  <Columns2 aria-hidden="true" className="h-3.5 w-3.5" />
+                  {COPY.compareSideBySide}
+                </button>
+                <button
                   aria-pressed={effectiveMode === 'split'}
                   className={`${SEGMENT_BUTTON} ${effectiveMode === 'split' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
                   disabled={!canSplit}
@@ -303,15 +312,6 @@ export function BatchTargetSplitCompareDialog({
                 >
                   <SplitSquareHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
                   {COPY.compareSplit}
-                </button>
-                <button
-                  aria-pressed={effectiveMode === 'side-by-side'}
-                  className={`${SEGMENT_BUTTON} ${effectiveMode === 'side-by-side' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
-                  onClick={() => setMode('side-by-side')}
-                  type="button"
-                >
-                  <Columns2 aria-hidden="true" className="h-3.5 w-3.5" />
-                  {COPY.compareSideBySide}
                 </button>
                 <button
                   aria-pressed={effectiveMode === 'before'}

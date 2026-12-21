@@ -17,6 +17,8 @@ import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
 import type { ProjectMenuOpener } from './projectMenuOpener';
+import { DANGER_GHOST } from './projectButtonStyles';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 const LOOK_DIGEST = 'a'.repeat(64);
 const fake = vi.hoisted(() => ({
@@ -182,6 +184,16 @@ describe('HotFolderPanel', () => {
     expect(popover.textContent).not.toContain(COPY.watchingNoLook('Old'));
   });
 
+  it('opens as an anchored popover: pop keyframe from the popover origin, never the centred-dialog one', async () => {
+    runAs({ kind: 'watching', ...counts });
+    await openRunningPanel(COPY.launchWatching);
+    const cls = screen.getByRole('dialog').className;
+    expect(cls).toContain('data-[state=open]:animate-pop-in');
+    expect(cls).toContain('data-[state=closed]:animate-pop-out');
+    expect(cls).toContain('origin-[var(--radix-popover-content-transform-origin)]');
+    expect(cls).not.toContain('animate-dialog-in');
+  });
+
   it('does not name another Look when the running Look is gone', async () => {
     runAs({ kind: 'watching', ...counts });
     fake.read.mockResolvedValueOnce({ methods: [{ methodId: 'look-2', name: 'Soft Shadow', versions: [{}] }] });
@@ -205,6 +217,12 @@ describe('HotFolderPanel', () => {
     runAs({ kind: 'paused', reason: 'too-many', ...counts });
     await openRunningPanel(COPY.launch);
     expect(screen.getByRole('dialog').textContent).toContain(COPY.paused('too-many', 'Old', runningConfig.outputSubfolder));
+  });
+
+  it('draws Stop Watching as the footer danger ghost at the left', async () => {
+    runAs({ kind: 'watching', ...counts });
+    await openRunningPanel(COPY.launchWatching);
+    expect(screen.getByRole('button', { name: COPY.stop }).className).toBe(`${DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`);
   });
 
   it('puts the unattended tick after the Look field while setting up', async () => {

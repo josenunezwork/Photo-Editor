@@ -4,6 +4,7 @@ import { MoreHorizontal } from 'lucide-react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
+import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { Checkbox, Tooltip } from '@/ui/primitives';
 import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
 import { MOTION_EASE } from '@/ui/primitives/motion';
@@ -166,7 +167,7 @@ function ProjectRunDoneGlyph() {
   }, []);
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className="shrink-0" data-project-run-glyph="done" style={{ color: 'var(--success)' }}>
     <circle {...glyphStroke} r={GLYPH_RING} style={{ opacity: 0.35 }} />
-    <path ref={stroke} d="M5 8.4L7.1 10.5L11.2 5.7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+    <path ref={stroke} d={ASK_TICK_PATH} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
       pathLength={100} strokeDasharray="100" />
   </svg>;
 }
@@ -520,7 +521,7 @@ function ProjectGridTileView({
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Tooltip content={PROJECT_GRID_COPY.details(ref.title)} open={detailsOpen ? false : undefined} side="top">
             <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
-              className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button></Popover.Trigger>
+              className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100"><MoreHorizontal aria-hidden="true" className="h-4 w-4" /></button></Popover.Trigger>
           </Tooltip>
           {detailsOpen ? <Popover.Portal container={pane.current}><Popover.Content
             onOpenAutoFocus={event => { if (call(actions => actions.versionsOpen(ref))) event.preventDefault(); }}

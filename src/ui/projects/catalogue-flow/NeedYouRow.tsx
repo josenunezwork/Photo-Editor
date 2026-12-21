@@ -328,7 +328,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   </>;
 
   return (
-    <section aria-labelledby={held.length > 0 ? headingId : setAsideId} className="mt-3 rounded-panel bg-panel px-3 py-2" data-need-you-row="true">
+    <section aria-labelledby={held.length > 0 ? headingId : setAsideId} className="mt-2 rounded-panel bg-panel px-3 py-2" data-need-you-row="true">
       {held.length > 0 ? (
         <h2 id={headingId} className="sr-only numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-need-you-heading="true">
           {COPY.heading(held.length)}

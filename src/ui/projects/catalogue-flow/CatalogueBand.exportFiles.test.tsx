@@ -26,6 +26,7 @@ vi.mock('@/ui/projects/batch-export-review-lazy/export-record/ExportRecordSheet'
 });
 
 import { LAZY_SURFACE_COPY } from '@/ui/layout/lazySurfaceCopy';
+import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { CatalogueBand, catalogueExportFileRows, useCatalogueDelivery, type CatalogueBandHandlers, type CatalogueExportFiles } from './CatalogueBand';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
@@ -104,6 +105,8 @@ describe('CatalogueBand: Show Files beside the last export', () => {
     const { rerender } = render(<CatalogueBand model={catalogueStage({ ...delivered, delivery: { ...delivered.delivery, changed: 2 } })}
       details={{}} exportFiles={files} handlers={handlers()} />);
     expect(screen.getByRole('button', { name: COPY.showFiles })).toBeTruthy();
+    // A control inside the status line is the one text link, with no extra padding or underline offset of its own.
+    expect(screen.getByRole('button', { name: COPY.showFiles }).className).toBe(`${TEXT_LINK} shrink-0`);
     rerender(<CatalogueBand model={catalogueStage(delivered)} details={{}} exportFiles={null} handlers={handlers()} />);
     expect(screen.queryByRole('button', { name: COPY.showFiles })).toBeNull();
     rerender(<CatalogueBand model={catalogueStage(base)} details={{}} exportFiles={files} handlers={handlers()} />);

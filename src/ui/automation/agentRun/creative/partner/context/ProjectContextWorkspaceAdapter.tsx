@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -742,7 +743,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
           });
         }}
         onCancel={() => { retireInstructionRequest(); dispatchInstruction({ type: 'reset', draft: null }); }} />}
-      {inspected.payload.reference && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || selection.active}
+      {inspected.payload.reference && <button type="button" className={BUTTON_DANGER_GHOST} disabled={state.busy || selection.active}
         onClick={() => { if (!selection.active && inspected.payload.reference) void controller.deleteReference(inspected.payload.reference.exampleId); }}>{COPY.deleteReference}</button>}
       <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy}
         onClick={() => { retireInstructionRequest(); setDismissedInspectionId(inspectedRecordId); replaceRenaming(null);
@@ -757,11 +758,11 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       <p className="text-[12px] text-secondary">{COPY.forgetOnlyProject}</p>
       {confirmingForget ? <><p className="text-[12px] text-secondary">{COPY.forgetConfirmMeaning}</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || !available.enabled}
-            onClick={() => { setConfirmingForget(false); void controller.forgetProjectContext(); }}>{COPY.forgetConfirm}</button>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy} onClick={() => setConfirmingForget(false)}>{COPY.forgetCancel}</button>
+          <button type="button" className={BUTTON_DANGER_GHOST} disabled={state.busy || !available.enabled}
+            onClick={() => { setConfirmingForget(false); void controller.forgetProjectContext(); }}>{COPY.forgetConfirm}</button>
         </div></>
-        : <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || !available.enabled || selection.active}
+        : <button type="button" className={BUTTON_DANGER_GHOST} disabled={state.busy || !available.enabled || selection.active}
           onClick={() => { if (!selection.active) setConfirmingForget(true); }}>{COPY.forgetAction}</button>}
     </details>}
     {allowGlobalErase && <details className="space-y-2 rounded bg-panel-raised p-3"><summary className="focus-ring -mx-1.5 min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer rounded px-1.5 py-1 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.eraseAllTitle}</summary>

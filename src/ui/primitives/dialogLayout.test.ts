@@ -11,12 +11,14 @@ import {
   DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS,
   DIALOG_FOOTER_CLASS,
   DIALOG_HEADER_CLASS,
+  DIALOG_OVERLAY_CLASS,
   DIALOG_PINNED_FOOTER_CLASS,
   DIALOG_PRIMARY_LIFT_CLASS,
   DIALOG_SPLIT_FOOTER_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
   DIALOG_SURFACE_CLASS,
   DIALOG_TITLE_CLASS,
+  dialogSurfaceClass,
 } from './dialogLayout';
 
 /** Every product `.ts`/`.tsx` under `src/`, excluding this module and all tests. */
@@ -161,6 +163,22 @@ describe('dialog layout classes', () => {
     expect(DIALOG_SURFACE_CLASS).toContain('overflow-hidden');
   });
 
+  it('animates every dialogSurfaceClass caller in and out, centred, from the shared base', () => {
+    for (const cls of [DIALOG_SURFACE_CLASS, dialogSurfaceClass({ widthClass: 'w-[480px]' })]) {
+      expect(cls).toContain('data-[state=open]:animate-dialog-in');
+      expect(cls).toContain('data-[state=closed]:animate-dialog-out');
+      expect(cls).toContain('-translate-x-1/2');
+    }
+  });
+
+  it('fades every dialog backdrop: no Dialog.Overlay is a bare, instant bg-black/55', () => {
+    expect(DIALOG_OVERLAY_CLASS).toContain('data-[state=open]:animate-fade-in');
+    expect(DIALOG_OVERLAY_CLASS).toContain('data-[state=closed]:animate-fade-out');
+    const instant = productSources(resolve(__dirname, '../..')).filter((path) =>
+      /Overlay className="[^"]*bg-black\/55(?![^"]*animate-fade-in)[^"]*"/u.test(readFileSync(path, 'utf8')));
+    expect(instant.map((path) => relative(resolve(__dirname, '../..'), path))).toEqual([]);
+  });
+
   it('keeps dialog content scrollable without moving the header', () => {
     expect(DIALOG_SURFACE_CLASS).toContain('flex-col');
     expect(DIALOG_HEADER_CLASS).toContain('shrink-0');
@@ -263,9 +281,18 @@ describe('dialog layout classes', () => {
     expect(DIALOG_PRIMARY_LIFT_CLASS).toContain('inset_0_1px_0');
     // The shared focus ring owns box-shadow while focus-visible; the lift must not replace it.
     expect(DIALOG_PRIMARY_LIFT_CLASS.startsWith('[&:not(:focus-visible)]:')).toBe(true);
-    expect(submit).toContain('active:scale-[.98]');
+    // One press: the shared `mo-press` class, never a per-button scale.
+    expect(submit).toContain('mo-press');
+    expect(DIALOG_SUBMIT_BUTTON_CLASS).not.toMatch(/active:scale|\btransform\b/);
     // Press motion runs on the motion token, which collapses under reduced motion.
     expect(submit).toContain('duration-[var(--motion-fast)]');
+  });
+
+  it('presses dialog buttons with the one shared mo-press class', () => {
+    for (const buttonClass of [DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS]) {
+      expect(buttonClass.split(' ')).toContain('mo-press');
+      expect(buttonClass).not.toContain('active:scale-[.98]');
+    }
   });
 
   it('uses the flat .btn contract and 13 px footer labels with no faded disabled overrides', () => {

@@ -3,7 +3,8 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
-import { PRIMARY } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
@@ -309,7 +310,7 @@ function DropLandingRail({ done, total }: { done: number; total: number }) {
     <span aria-hidden="true" className="flex min-w-0 max-w-[420px] flex-1 items-center gap-3">
       <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-border"
         data-done={done} data-hub-drop-rail="true" data-total={total}>
-        <span className="absolute inset-y-0 left-0 rounded-full bg-accent transition-[width] duration-300 ease-pro motion-reduce:transition-none"
+        <span className="absolute inset-y-0 left-0 rounded-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
           style={{ width: `${(fraction * 100).toFixed(2)}%` }} />
       </span>
       <span className="numeric shrink-0 text-secondary">{START_SECTION_COPY.dropProjectCount(done, total)}</span>
@@ -1487,13 +1488,13 @@ export function ProjectsSection() {
           ) : null}
           <p className={landingInView.phase === 'adding' ? 'sr-only' : 'min-w-0 flex-1 text-primary'} role="status">{dropLandingStatus(landingInView)}</p>
           {landingInView.phase === 'adding' || landingInView.phase === 'stopping' ? (
-            <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline [@media(pointer:coarse)]:min-h-11"
+            <button className={GHOST}
               disabled={landingInView.phase === 'stopping'} onClick={landingInView.stop} type="button">{START_SECTION_COPY.dropProjectStop}</button>
           ) : null}
           {landingInView.projectId === null && queuedDrops > 0 ? (
             <>
               <span className="text-secondary" role="status">{START_SECTION_COPY.dropProjectQueued(queuedDrops)}</span>
-              <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+              <button className={GHOST}
                 onClick={() => {
                   if (landingInView.phase === 'adding') landingInView.stop();
                   clearPendingDropProjects();
@@ -1548,7 +1549,7 @@ export function ProjectsSection() {
             </p>
             {canRetryLoad ? (
               <button
-                className="btn btn-quiet focus-ring mo-press mt-4 inline-flex h-8 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                className={`${SECONDARY} mt-4`}
                 data-projects-retry="true"
                 onClick={() => void hydrateLibrary()}
                 type="button"
@@ -1626,7 +1627,7 @@ export function ProjectsSection() {
                   })}
                   {statusFilterActive ? (
                     <button
-                      className="focus-ring inline-flex h-7 items-center rounded px-2 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:h-10"
+                      className={TEXT_LINK}
                       data-project-status-reset="true"
                       onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
                       type="button"
@@ -1757,7 +1758,7 @@ export function ProjectsSection() {
                     )
                     : 'No projects match the current filters.'}</p>
                   <button
-                    className="btn btn-quiet focus-ring mo-press mt-3 inline-flex h-8 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                    className={`${SECONDARY} mt-3`}
                     data-project-filter-reset="true"
                     onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
                     type="button"
@@ -1769,21 +1770,20 @@ export function ProjectsSection() {
 
               {remoteProjects.length > 0 ? (
                 <section aria-label="Projects in the cloud" data-remote-project-section="true">
-                  <h3 className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-secondary">
-                    <Cloud aria-hidden="true" className="h-3.5 w-3.5" />
+                  <h3 className={`${DIALOG_SECTION_LABEL_CLASS} mb-2`}>
                     In cloud
                   </h3>
                   <div
-                    className="grid gap-3"
-                    style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}
+                    className="grid gap-x-6 gap-y-8"
+                    style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
                   >
                     {remoteProjects.map((remote) => (
                       <div
-                        className="flex flex-col overflow-hidden rounded border border-dashed border-border bg-panel-raised opacity-70"
+                        className="flex flex-col overflow-hidden rounded opacity-70"
                         data-remote-project-card={remote.id}
                         key={remote.id}
                       >
-                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-inset">
+                        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset">
                           {remote.status === 'readable' && remote.thumbnail ? (
                             <img alt="" className="h-full w-full object-contain" src={remote.thumbnail} />
                           ) : (
@@ -1807,7 +1807,6 @@ export function ProjectsSection() {
                             <span>{remote.status === 'readable'
                               ? countNoun(remote.documentCount, 'document')
                               : CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL}</span>
-                            <span data-remote-project-badge="true">In cloud</span>
                           </div>
                           <RemoteProjectActions
                             onDialogOpenChange={setCloudDialogOpen}

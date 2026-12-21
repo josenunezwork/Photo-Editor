@@ -53,8 +53,8 @@
 	  textarea,
 	  [role='button'],
 	  [role='menuitem'] {
-	    transition-duration: 150ms;
-	    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+	    transition-duration: var(--motion-fast);
+	    transition-timing-function: var(--ease-out);
 	  }
 
   ::selection {
@@ -887,6 +887,18 @@
 
 /* ADR 0112: fill distinguishes neutral controls; semantic actions keep their own fills. */
 @layer utilities {
+  /* Every Radix popper (menus, popovers, context menus) grows from its anchor corner and leaves in 120 ms,
+     unless it names its own animate-* class. Tooltips report data-state delayed-open, so they never match. */
+  [data-side][data-state='open']:not([class*='animate-']) {
+    animation: pop-in var(--motion-fast) var(--ease-out);
+    transform-origin: var(--radix-popper-transform-origin);
+  }
+
+  [data-side][data-state='closed']:not([class*='animate-']) {
+    animation: pop-out var(--motion-fast) var(--ease-in);
+    transform-origin: var(--radix-popper-transform-origin);
+  }
+
   :root:not([data-theme='light']) :where(.bg-panel, .bg-panel-raised):not(:is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track)) {
     --control-fill: var(--bg-input);
     --control-track-fill: var(--bg-input);

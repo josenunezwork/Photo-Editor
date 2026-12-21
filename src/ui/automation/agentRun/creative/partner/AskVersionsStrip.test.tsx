@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { AskVersionsStrip, type AskVersion } from './AskVersionsStrip';
 import { ASK_VERSIONS_COPY as COPY } from './askVersionsCopy';
 import { ASK_VERSION_ORIGINAL_ID, ASK_VERSIONS_EMPTY, askVersionsReducer, type AskVersionsSelection } from './askVersionsSelection';
@@ -39,13 +40,27 @@ describe('versions strip', () => {
     const { container } = render(<AskVersionsStrip original={original} versions={versions} selectedId="v3" onPreview={vi.fn()} onSelect={vi.fn()} />);
     const tiles = [...container.querySelectorAll('[data-ask-version]')];
     expect(tiles.map(node => node.getAttribute('data-ask-version'))).toEqual([ASK_VERSION_ORIGINAL_ID, 'v1', 'v2', 'v3']);
-    expect(tiles.map(node => node.textContent)).toEqual([COPY.original, 'On device', 'Enhanced · $0.13', '']);
+    expect(tiles.map(node => node.textContent)).toEqual([COPY.original, 'On device', 'Enhanced$0.13', '']);
     for (const node of tiles) expect(node.querySelector('button')!.className).toContain('h-12 w-12');
+    // A caption is 11 px and never wider than its 48 px tile, however long the label.
+    const caption = tile(container, 'v2').querySelector('span.truncate')!;
+    expect(caption.className).toContain('text-[11px]');
+    expect(caption.className).toContain('max-w-12');
+    expect(caption.textContent).toBe('Enhanced');
+    // The price is its own line with no truncation or width cap, so it never leaves view.
+    const price = tile(container, 'v2').querySelector('[data-ask-version-price]')!;
+    expect(price.textContent).toBe('$0.13');
+    expect(price.className).toContain('whitespace-nowrap');
+    expect(price.className).not.toMatch(/truncate|max-w-|overflow-hidden|text-ellipsis/);
+    expect(price.closest('.truncate, .overflow-hidden')).toBeNull();
+    expect(tile(container, 'v1').querySelector('[data-ask-version-price]')).toBeNull();
     expect(tile(container, 'v2').querySelector('[data-ask-version-clock]')).toBeTruthy();
     expect(tile(container, 'v1').querySelector('[data-ask-version-clock]')).toBeNull();
     expect(screen.getByRole('button', { name: `${COPY.version('2', 'Enhanced · $0.13')}, ${COPY.improving}` })).toBeTruthy();
     expect(tileButton(container, 'v3').getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelectorAll('[data-ask-version-check]').length).toBe(1);
+    // One shared tick, not a hand-typed copy.
+    expect(container.querySelector('[data-ask-version-check] path')!.getAttribute('d')).toBe(ASK_TICK_PATH);
     expect(container.querySelector('[data-ask-versions-more]')).toBeNull();
   });
 

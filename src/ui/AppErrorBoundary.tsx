@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 import { recordDiagnostic, serializeDiagnostics } from '@/lib/platform/errorLog';
+import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 
 /*
  * Top-level React error boundary.
@@ -201,14 +202,14 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
           </p>
           <div className="mt-4 flex items-center justify-end gap-2">
             <button
-              className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+              className={BUTTON_GHOST_LARGE}
               onClick={this.handleCopy}
               type="button"
             >
               Copy diagnostic details
             </button>
             <button
-              className="btn btn-solid focus-ring mo-press min-h-8 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+              className={BUTTON_PRIMARY_LARGE}
               onClick={this.handleReload}
               type="button"
             >

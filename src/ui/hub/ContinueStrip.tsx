@@ -8,6 +8,7 @@ import { useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState'
 
 import { CONTINUE_STRIP_COPY } from './continueStripCopy';
 import { continueStripCards } from './hubModel';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -78,7 +79,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
       className="animate-slide-up-fade border-b border-border bg-panel px-4 py-3"
       data-hub-continue="true"
     >
-      <div className="mb-2 text-[11px] font-medium uppercase tracking-normal text-muted">Continue editing</div>
+      <div className={`mb-2 ${DIALOG_SECTION_LABEL_CLASS}`}>Continue editing</div>
       {hasRightOverflow ? <p className="sr-only" id="hub-continue-scroll-hint">{CONTINUE_STRIP_COPY.scrollHint}</p> : null}
       <div className="relative">
         <div

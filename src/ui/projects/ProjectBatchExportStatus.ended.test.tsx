@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
+import { GHOST } from './projectButtonStyles';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
 import type { ProjectBatchExportView } from './useProjectBatchExportWorkflow';
 
@@ -25,6 +26,7 @@ describe('ended export status', () => {
     render(<ProjectBatchExportStatus view={view} onStop={vi.fn()} onDismiss={onDismiss} />);
     const buttons = screen.getAllByRole('button');
     expect(buttons.map(b => b.textContent)).toEqual([COPY.dismiss]);
+    expect(buttons[0]!.className).toBe(GHOST);
     expect(screen.getAllByText(COPY[view.phase]).some(n => n.tagName !== 'BUTTON')).toBe(true);
     fireEvent.click(buttons[0]!);
     expect(onDismiss).toHaveBeenCalledTimes(1);
@@ -47,6 +49,8 @@ describe('ended export status', () => {
     const { container } = render(<ProjectBatchExportStatus view={base} onStop={onStop} />);
     const stop = screen.getByRole('button');
     expect(stop.textContent).toBe(COPY.running);
+    // Stopping keeps the photos already written, so Stop is a ghost, not a fill or red.
+    expect(stop.className).toBe(GHOST);
     expect(stop.getAttribute('aria-disabled')).toBe('false');
     fireEvent.click(stop);
     expect(onStop).toHaveBeenCalledTimes(1);
@@ -72,6 +76,7 @@ describe('ended export status', () => {
     const b = screen.getByRole('button') as HTMLButtonElement;
     expect(b.textContent).toBe(COPY.stopping);
     expect(b.disabled).toBe(false);
+    expect(b.className).toBe(GHOST);
     expect(b.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(b);
     expect(onStop).not.toHaveBeenCalled();

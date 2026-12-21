@@ -5,8 +5,14 @@ import { useId } from 'react';
 // One lifted surface (docs/design/dialog-language.md): no border, the shadow ring is its edge.
 // `outline-none` suppresses the browser outline when the `tabIndex={-1}` panel takes fallback
 // focus without affecting `.focus-ring` outlines on controls inside.
+// The enter/exit classes ride on the base because their keyframes restate the -50%/-50% centring
+// transform: every surface built here is centred the same way, so every caller animates.
 const DIALOG_SURFACE_BASE =
-  'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog outline-none';
+  'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out';
+
+/** The one backdrop: dims the page with the same 120 ms fade in and out for every dialog. */
+export const DIALOG_OVERLAY_CLASS =
+  'fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
 
 export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(420px,calc(100vw-24px))]';
 
@@ -90,7 +96,7 @@ export const DIALOG_SCROLL_HINT_STYLE = {
 
 /** Buttons and cards press in; `--motion-fast` collapses under reduced motion. */
 const PRESS_CLASS =
-  'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98]';
+  'mo-press transition-[color,background-color,box-shadow] duration-[var(--motion-fast)] ease-pro';
 
 /*
  * Dialog action buttons are 44px for the hand the device actually has, and the

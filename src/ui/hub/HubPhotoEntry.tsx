@@ -6,10 +6,12 @@ import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/empt
 import { clearHubOpenTransitionFrame, setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
+import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubSampleProject, HubSampleTile } from './HubSampleProject';
 import samplePhotoUrl from './sample-citrus.jpg';
 import { PHOTOS_IMPORT_COPY, photosImportNotice, START_SECTION_COPY } from './startSectionCopy';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 /** Extra content for the More groups: loose buttons join a group's row; `presets` and `samples` sit under their group's row. */
 export interface HubMoreGroups {
@@ -43,13 +45,13 @@ export interface HubPhotoEntryProps {
 const HUB_ENTRY_MORE_ID = 'empty-start-more-options';
 const SAMPLE_PHOTO_FILE = 'Citrus still life.jpg';
 const WARM = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
-export const HUB_QUIET_BUTTON = 'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center gap-2 rounded px-3 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
+export const HUB_QUIET_BUTTON = `${BUTTON_GHOST} gap-2`;
 
 /** One titled group in the More drawer: the heading style Start already uses, a wrapping row, then anything that sits under the row. */
 function MoreGroup({ title, children, after }: { title: string; children: ReactNode; after?: ReactNode }) {
   return (
     <section aria-label={title}>
-      <h3 className="mb-2 text-[11px] font-medium uppercase tracking-normal text-secondary">{title}</h3>
+      <h3 className={`mb-2 ${DIALOG_SECTION_LABEL_CLASS}`}>{title}</h3>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
       {after}
     </section>
@@ -158,10 +160,10 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       {/* The door, the samples, More and its opened drawer share one centred 480 px column, so group headings start
           at the toggle's left edge. Left-aligned, the column sat against one edge of a 960 px block and the page read as lopsided. */}
       <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border-2 border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
-        <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
+        <h2 className="text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <Tooltip content="Choose photos or a .gimpshop project from this device" side="bottom">
-            <button className={`focus-ring inline-flex h-7 items-center rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent ? 'bg-action text-on-action hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
+            <button className={prominent ? BUTTON_PRIMARY : BUTTON_SECONDARY} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
               {FIRST_RUN_COPY.choose}
             </button>
           </Tooltip>
@@ -175,7 +177,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       </div>
 
       <section aria-label={FIRST_RUN_COPY.sampleRow} className="mx-auto mt-6 max-w-[480px]" data-start-sample-row="true">
-        <h3 className="mb-3 text-[13px] font-medium text-primary">{FIRST_RUN_COPY.sampleRow}</h3>
+        <h3 className={`mb-3 ${DIALOG_SECTION_LABEL_CLASS}`}>{FIRST_RUN_COPY.sampleRow}</h3>
         <div className="grid grid-cols-2 gap-5">
           <HubSampleTile blocked={!actions || busyTile === 'project'} busy={busyTile === 'photo'} busyLabel={FIRST_RUN_COPY.samplePhotoOpening}
             kind="photo" label={FIRST_RUN_COPY.samplePhoto}

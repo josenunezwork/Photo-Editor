@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { VectorGeometrySnapshot, VectorGeometryVisit } from '@/ui/layout/useVectorAnchorGeometryWorkflow';
 
+import { VECTOR_ANCHOR_GEOMETRY_COPY as COPY } from '@/ui/layout/vectorAnchorGeometryCopy';
 import { VectorAnchorGeometryDialog } from './VectorAnchorGeometryDialog';
 
 afterEach(cleanup);
@@ -51,6 +52,13 @@ describe('VectorAnchorGeometryDialog Enter and Apply', () => {
     expect(describedBy && document.getElementById(describedBy)?.textContent).toBe(invalid);
     fireEvent.click(button);
     expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('reads Reset at the left, then Done, then the filled Apply last, in Tab order too', () => {
+    mount();
+    const footer = screen.getByRole('dialog').querySelector('.bg-dialog-footer')!;
+    expect([...footer.querySelectorAll('button')].map(button => button.textContent)).toEqual([COPY.reset, COPY.done, COPY.apply]);
+    expect(footer.querySelector('button')!.classList.contains('mr-auto')).toBe(true);
   });
 
   it('pins the footer outside the scrolling body on the elevated animated surface', () => {

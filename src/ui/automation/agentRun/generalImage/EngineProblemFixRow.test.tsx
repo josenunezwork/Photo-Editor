@@ -43,6 +43,8 @@ describe('EngineProblemFixRow: a usage limit counts down to Check Again', () => 
     await wakes(1);
     expect(chip()).toBeNull();
     expect(screen.getByRole('button', { name: COPY.checkAgain })).toBeTruthy();
+    // The one shared again glyph, not a local copy.
+    expect(screen.getByRole('button', { name: COPY.checkAgain }).querySelector('svg[data-ask-glyph="retry"]')).not.toBeNull();
     // The flip only offers the re-check; nothing is checked until the person asks.
     expect(discover).not.toHaveBeenCalled();
   });

@@ -66,7 +66,7 @@ import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { Download, FileImage, FileType2, Globe } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
@@ -99,7 +99,7 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
 import { EXPORT_RECORD_COPY } from './export-record/exportRecordCopy';
-import { GHOST, RESERVE_LABEL, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { DANGER_GHOST, GHOST, RESERVE_LABEL, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Classes and Preview Strip       — Shared classes, icons, and the small photo strip.
@@ -129,9 +129,6 @@ const INLINE_NOTE_CLASS =
   'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary';
 const CALLOUT_CLASS =
   'flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary';
-/** A quiet text link: the preset row's "Save as preset…". */
-const LINK_CLASS =
-  'focus-ring rounded px-1 text-[12px] font-medium text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline';
 
 /**
  * New words for the re-laid Export Photos dialog. They live beside the JSX because batchExportReviewCopy.ts is being
@@ -149,7 +146,6 @@ export const EXPORT_LAYOUT_COPY = {
   namingDetails: 'Name details',
 } as const;
 
-const FORMAT_ICONS = { jpeg: FileImage, png: FileType2, webp: Globe } as const;
 const PREVIEW_STRIP_MAX = 6;
 
 function ExportPreviewThumb({ photo }: { photo: LibraryDocumentRef }) {
@@ -343,7 +339,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, linkSl
         {chosen && !confirmingDelete ? (
           <button
             aria-label={COPY.presets.deleteLabel(chosen.name)}
-            className={GHOST}
+            className={DANGER_GHOST}
             onClick={() => { setConfirmingId(chosen.id); setStatus(null); }}
             ref={deleteRef}
             type="button"
@@ -352,7 +348,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, linkSl
           </button>
         ) : null}
         {showSaveLink && canSave ? (
-          <button className={`${LINK_CLASS} ml-auto`} data-batch-export-save-preset="true" disabled={disabled}
+          <button className={`${GHOST} ml-auto`} data-batch-export-save-preset="true" disabled={disabled}
             onClick={() => { setNaming(true); setProblem(null); setStatus(null); }} type="button">
             {COPY.presets.save}
           </button>
@@ -368,17 +364,17 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, linkSl
           }}
         >
           <p className={META_CLASS} id={`${id}-delete-body`}>{COPY.presets.deleteConfirmBody(chosen.name)}</p>
+          <button className={GHOST} onClick={cancelDelete} type="button">{COPY.presets.deleteCancel}</button>
           <button
             aria-describedby={`${id}-delete-body`}
             aria-label={COPY.presets.deleteConfirmLabel(chosen.name)}
             autoFocus
-            className={SECONDARY}
+            className={DANGER_GHOST}
             onClick={confirmDelete}
             type="button"
           >
             {COPY.presets.deleteConfirm}
           </button>
-          <button className={GHOST} onClick={cancelDelete} type="button">{COPY.presets.deleteCancel}</button>
         </div>
       ) : null}
       {status ? <p className={META_CLASS} role="status">{status}</p> : null}
@@ -1056,7 +1052,7 @@ export function ProjectBatchExportReviewDialog({
   }, [keptScope, scopeId, scopeOptions]);
 
   const formatChoices: DialogChoice<BatchExportFormat>[] = (Object.keys(COPY.formats) as BatchExportFormat[]).map(format => ({
-    value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format], icon: FORMAT_ICONS[format],
+    value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format],
   }));
 
   const showConflictOutside = canPickFolder && where === 'folder';
@@ -1254,7 +1250,7 @@ export function ProjectBatchExportReviewDialog({
         ) : null}
         {lookOnlyMode || (resume && !resumedSeveral?.ids.length) ? null : (
           <ExportSeveralPresets
-            downloadsChosen={whereChoice === 'downloads'} linkClassName={LINK_CLASS} linkSlot={presetLinkSlot}
+            downloadsChosen={whereChoice === 'downloads'} linkClassName={GHOST} linkSlot={presetLinkSlot}
             onChange={setSeveralIds} tickedIds={severalIds}
           />
         )}

@@ -229,7 +229,7 @@ export function ScopesPanel() {
             items={[{ label: 'Copy summary', onSelect: copyScopeSampleSummary }]}
             trigger={(
               <IconButton className="h-7 w-7" label="More scope actions" size="sm">
-                <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+                <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
               </IconButton>
             )}
             triggerTooltip="More scope actions"

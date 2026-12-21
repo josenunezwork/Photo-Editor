@@ -405,3 +405,12 @@ it('centres small photos on the dark field without shifting on Before/After or s
   fireEvent.click(named(COPY.inspectBottom));
   expect(scrollToSpy).toHaveBeenLastCalledWith({ left: 1400, top: 2500 });
 });
+
+it('draws the jump and pager icons at Ask’s 1.5 px stroke', () => {
+  render(<AskSetReviewSurface {...props(inspection('t-2', 2, false), vi.fn(), vi.fn())} />);
+  for (const label of [COPY.inspectTop, COPY.inspectCenter, COPY.inspectBottom, COPY.inspectPrevious, COPY.inspectNext]) {
+    const svg = named(label).querySelector('svg')!;
+    // absoluteStrokeWidth scales the attribute so the drawn line is 1.5 px at 16 px: 1.5 * 24 / 16.
+    expect(Number(svg.getAttribute('stroke-width')), label).toBeCloseTo(1.5 * 24 / 16, 5);
+  }
+});

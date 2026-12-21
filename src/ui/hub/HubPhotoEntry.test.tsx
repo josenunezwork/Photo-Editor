@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
 import { clearHubOpenTransitionFrame, getHubOpenTransitionFrame, registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
+import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubPhotoEntry, type HubPhotoEntryProps } from './HubPhotoEntry';
@@ -38,6 +40,17 @@ const pendingFetch = () => {
   return { fetch, finish: (value: unknown) => finish(value) };
 };
 
+describe('Start headings use the house type scale', () => {
+  it('shows the sample row heading as a section label and the title at 20 px', () => {
+    renderEntry();
+    const sample = screen.getByRole('heading', { name: FIRST_RUN_COPY.sampleRow });
+    for (const token of DIALOG_SECTION_LABEL_CLASS.split(' ')) expect(sample.classList.contains(token)).toBe(true);
+    const title = screen.getByRole('heading', { name: FIRST_RUN_COPY.dropHere });
+    expect(title.classList.contains('text-[20px]')).toBe(true);
+    expect(title.classList.contains('tracking-tight')).toBe(false);
+  });
+});
+
 describe('Start has one door', () => {
   it('names the Choose Photos… tooltip in the same words as the button', async () => {
     renderEntry();
@@ -63,8 +76,16 @@ describe('Start has one door', () => {
     const choose = within(target).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
     expect([...container.querySelectorAll('[data-start-primary]')]).toEqual([choose]);
+    // The shared recipe: 28 px with a 12 px label, the same size as the folder import beside it.
+    expect(choose.className).toBe(BUTTON_PRIMARY);
+    expect(within(target).getByRole('button', { name: START_SECTION_COPY.importFolderAsProject }).className).toBe(`${BUTTON_GHOST} gap-2`);
     await userEvent.setup().click(choose);
     expect(input.onOpenFilePicker).toHaveBeenCalledOnce();
+  });
+
+  it('draws a not-prominent Choose… in the secondary fill', () => {
+    renderEntry({ prominent: false });
+    expect(screen.getByRole('button', { name: FIRST_RUN_COPY.choose }).className).toBe(BUTTON_SECONDARY);
   });
 
   it('keeps the folder import beside Choose… as a quiet control, and leaves it out with no folder picker', async () => {
@@ -192,7 +213,8 @@ describe('a sample tile answers the click at once', () => {
     expect(picture.className).toContain('group-data-[busy=true]:border-accent');
     expect(picture.className).toContain('motion-reduce:transform-none');
     expect(picture.className).toContain('motion-reduce:transition-none');
-    expect(picture.className).toContain('transition-transform');
+    // The sample tile transitions transform with its hover brighten and busy border (hubMotion's sample-tile-hover).
+    expect(picture.className).toContain('transition-[filter,transform,border-color]');
     expect(picture.className).not.toMatch(/transition-(?:all|colors)|transition\b(?!-)/);
   });
 

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
 import { AskContextPanel } from './AskContextPanel';
 import type { AskContextPanelProps } from './contextPresentationTypes';
 import { contextManifestFixture, contextRecordFixture } from './contextUiFixtures';
@@ -15,6 +16,13 @@ function props(): AskContextPanelProps {
 }
 
 describe('authoritative Context presentation', () => {
+  it('draws Delete in the danger ghost and leaves Inspect and Remove From This Ask as Ask controls', () => {
+    render(<AskContextPanel {...props()} />);
+    expect(screen.getByRole('button', { name: new RegExp(`^${COPY.deleteSavedDirection} Soft amber$`) }).className).toBe(BUTTON_DANGER_GHOST);
+    expect(screen.getByRole('button', { name: new RegExp(`^${COPY.inspect} Soft amber$`) }).className).toBe(ASK_CONTROL_CLASS);
+    expect(screen.getByRole('button', { name: new RegExp(`^${COPY.remove} Soft amber$`) }).className).toBe(ASK_CONTROL_CLASS);
+  });
+
   it('keeps saved, included and actually consumed meanings separate', () => {
     const input = props();
     const { rerender } = render(<AskContextPanel {...input} />);

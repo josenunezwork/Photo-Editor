@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { AskSelectedCheck } from '@/ui/primitives/askStatusGlyphs';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 import { ASK_VERSIONS_COPY as COPY } from './askVersionsCopy';
 import { ASK_VERSION_ORIGINAL_ID, askVersionsVisibleIds } from './askVersionsSelection';
@@ -34,10 +35,7 @@ const THUMB_IMAGE = 'h-full w-full object-cover checkerboard';
 
 /** Selected is shape as well as colour: the gliding Ask ring and this small check in the corner. */
 function SelectedCheck() {
-  return <svg aria-hidden="true" data-ask-version-check="true" viewBox="0 0 16 16" className="absolute right-0.5 top-0.5 h-3 w-3">
-    <circle cx="8" cy="8" r="7.25" fill="var(--ask)" stroke="var(--bg-panel)" strokeWidth="1.5" />
-    <path d="M5.2 8.3l2 2 3.6-4" fill="none" stroke="var(--bg-panel)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>;
+  return <AskSelectedCheck className="absolute right-0.5 top-0.5" dataAttribute="data-ask-version-check" />;
 }
 
 /** A try that is still improving: a clock in the corner, so the tile is keepable now and visibly not final. */
@@ -73,9 +71,26 @@ function Tile({ id, name, caption, thumbnail, thumbnailUrl, selected, previewed,
       {improving ? <ImprovingClock /> : null}
       {arrived ? <span aria-hidden="true" data-ask-version-dot="true" className="absolute left-0.5 top-0.5 h-2 w-2 rounded-full border border-[var(--bg-panel)] bg-ask" /> : null}
     </button>
-    <span aria-hidden="true" className={`h-3 whitespace-nowrap text-[10px] leading-3 ${selected ? 'text-primary' : 'text-secondary'}`}>{caption ?? ''}</span>
+    <Caption caption={caption} selected={selected} />
   </div>;
 }
+
+/**
+ * The tile's words under it. The name truncates to the 48 px tile; whatever follows the caller's " · " (a price such
+ * as "$0.13") gets its own line that never truncates, so a price never leaves view. Do not fold it back into the
+ * truncating line: at 11 px "Enhanced · $0.13" cuts to "Enhan…" and the price disappears.
+ */
+function Caption({ caption, selected }: Readonly<{ caption: string | undefined; selected: boolean }>) {
+  const tone = selected ? 'text-primary' : 'text-secondary';
+  const split = caption ? caption.indexOf(CAPTION_SEPARATOR) : -1;
+  if (caption === undefined || split < 0) return <span aria-hidden="true" className={`h-4 max-w-12 truncate text-[11px] leading-4 ${tone}`}>{caption ?? ''}</span>;
+  return <span aria-hidden="true" className="grid justify-items-center">
+    <span className={`h-4 max-w-12 truncate text-[11px] leading-4 ${tone}`}>{caption.slice(0, split)}</span>
+    <span data-ask-version-price="true" className={`h-4 whitespace-nowrap text-[11px] leading-4 tabular-nums ${tone}`}>{caption.slice(split + CAPTION_SEPARATOR.length)}</span>
+  </span>;
+}
+
+const CAPTION_SEPARATOR = ' · ';
 
 /**
  * The versions of the result on the photo: Original first, then one tile per version that exists. Hover, focus or

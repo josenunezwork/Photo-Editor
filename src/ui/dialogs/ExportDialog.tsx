@@ -1842,9 +1842,9 @@ export function ExportDialog({
             }
           }}
         >
-          {/* The shared header insets 12 px; this body insets 20 px (px-5), so the header starts where the body does.
+          {/* The shared header insets 12 px; this body insets 16 px (px-4), the same as the footer, so the header starts where the body does.
               The right stays 12 px: the close button's own padding puts its glyph on the body's right edge. */}
-          <div className="flex min-h-11 shrink-0 items-center justify-between pl-5 pr-3">
+          <div className="flex min-h-11 shrink-0 items-center justify-between pl-4 pr-3">
             <div className="flex min-w-0 items-center gap-3">
               <DialogIconTile icon={Download} tone="tool" />
               {/* The source line under the header names the document, so the header carries the title alone (UX12). */}
@@ -1868,7 +1868,7 @@ export function ExportDialog({
               void submit(partialBatch ? remainingRevision ? 'revised' : 'remaining' : 'fresh');
             }}
           >
-            {successfulCompletion || (simple && !sourceReason) ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pb-1 pt-0">
+            {successfulCompletion || (simple && !sourceReason) ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 pb-1 pt-0">
               <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-[12px] leading-4">
                 <h3 className="font-medium text-secondary">{EXPORT_SOURCE_REVIEW_COPY.title}</h3>
                 {source ? <p className="break-words text-secondary">{exportReviewedSourceLabel(source, exportScope)}</p> : null}
@@ -1886,13 +1886,13 @@ export function ExportDialog({
                 type="button"
               >{EXPORT_SOURCE_REVIEW_COPY.refresh}</button>}
             </section>}
-            {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-3">
+            {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
               <p className="min-w-0 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
               <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
                 className="btn btn-quiet focus-ring mo-press min-h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
             </div> : null}
-            {!successfulCompletion ? <section className="shrink-0 space-y-2 px-5 py-2">
+            {!successfulCompletion ? <section className="shrink-0 space-y-2 px-4 py-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-secondary">
                 <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'shrink-0')}>{EXPORT_FLOW_COPY.presets}</span>
                 <Select
@@ -1920,7 +1920,7 @@ export function ExportDialog({
               {presetSaveNotice ? <p className="text-[11px] text-secondary" role="status">{presetSaveNotice}</p> : null}
             </section> : null}
             <div id="export-completion-details" style={successfulCompletion && !completionDetailsOpen ? { display: 'none' } : undefined}
-              className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-5 pb-5 pt-3 md:grid-cols-[minmax(0,1fr)_360px]">
+              className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-4 pb-4 pt-3 md:grid-cols-[minmax(0,1fr)_360px]">
               <section
                 aria-label="Live export preview"
                 className={clsx('flex min-w-0 flex-col gap-2', '[@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}

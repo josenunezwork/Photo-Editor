@@ -302,7 +302,7 @@ else: *Reload the page, then choose Try Again.* — with **Try Again**. Except w
 is switched off, a line above the cause says *Your projects are still saved on this device.*
 
 **In cloud.** In a hosted, signed-in build, projects backed up from another device but not
-yet present here appear in a separate **In cloud** group of dimmed, dashed cards with
+yet present here appear in a separate **In cloud** group of dimmed cards with
 **Download** and delete actions.
 
 ## Inside a project

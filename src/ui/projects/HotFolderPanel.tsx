@@ -40,7 +40,7 @@ import {
   DialogStatRow,
   type DialogFact,
 } from '@/ui/primitives/dialogParts';
-import { GHOST } from './projectButtonStyles';
+import { DANGER_GHOST, GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
 import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
@@ -59,8 +59,7 @@ const INLINE_CONTROL_BUTTON_CLASS =
   'focus-ring inline-flex h-7 shrink-0 items-center justify-center rounded bg-elevated px-2.5 text-[12px] font-medium text-primary [box-shadow:0_1px_2px_rgba(0,0,0,0.16),0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98] [@media(pointer:coarse)]:min-h-11';
 const SECONDARY_FOOTER_BUTTON_CLASS =
   `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
-const DANGER_FOOTER_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto rounded px-2.5 text-[12px] font-medium text-ai-error-raised transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-danger-surface active:scale-[.98]`;
+const DANGER_FOOTER_BUTTON_CLASS = `${DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`;
 
 const UI = {
   close: 'Close watch folder dialog',
@@ -464,7 +463,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
           aria-describedby={subtitleId}
           aria-labelledby={titleId}
           onCloseAutoFocus={event => menuOpener.onCloseAutoFocus(event, headerShown)}
-          className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
+          className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             focusInitialTarget();

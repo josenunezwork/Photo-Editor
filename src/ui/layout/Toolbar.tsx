@@ -13,13 +13,13 @@ import {
   Crop,
   Droplets,
   Eraser,
-  Ellipsis,
   Fingerprint,
   Focus,
   Frame,
   Hand,
   Lasso,
   Magnet,
+  MoreHorizontal,
   MousePointer2,
   Move,
   PaintBucket,
@@ -678,7 +678,7 @@ export function Toolbar() {
                   ref={registerStop(TOOLBAR_MORE_STOP_KEY)}
                   tabIndex={tabbableStopKey === TOOLBAR_MORE_STOP_KEY ? 0 : -1}
                 >
-                  <Ellipsis aria-hidden="true" className="h-4 w-4" />
+                  <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
                 </IconButton>
               )}
               triggerDisabled={document === null}

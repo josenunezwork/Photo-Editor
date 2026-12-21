@@ -1,6 +1,7 @@
 import { PanelsLeftRight, X } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import type { AskBody, AskExperienceProps } from './askPresentationTypes';
 import { AskInvolvementControl } from './AskInvolvementControl';
@@ -35,7 +36,8 @@ const COMPACT_INVOLVEMENT_MEANING = ASK_SHORT_CHROME.hideMeaningLine;
  * is the tinted fill, never a slab. The More Options summary uses the same class.
  */
 export const ASK_HEADER_ICON_CLASS = 'btn btn-ghost focus-ring inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-const ASK_HEADER_TEXT_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
+/** The shared ghost with tighter sides; replaced rather than appended, because an appended `px-2` loses to `px-3` in the stylesheet. */
+const ASK_HEADER_TEXT_CLASS = BUTTON_GHOST.replace('px-3', 'px-2');
 
 export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selectedArea' | 'onInput' | 'onShowEditorPanels' | 'onRequestPeek' | 'onClose' | 'sourceLabel' | 'canAdmitCurrentPhoto'> {
   readonly titleId: string;

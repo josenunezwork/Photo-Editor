@@ -16,6 +16,8 @@ describe('AskPanelRail Ask launch', () => {
     expect(document.querySelectorAll('[data-ask-panel-rail] svg[data-ask-mark-live]').length).toBe(1);
     expect(screen.getAllByRole('button')[0]).toBe(button);
     for (const name of ['Layers', 'Adjust', 'History', 'Color']) expect(screen.getByRole('button', { name })).not.toBeNull();
+    // The Layers panel is one icon everywhere: the same Layers the panel header draws, not Layers3.
+    expect(screen.getByRole('button', { name: 'Layers' }).querySelector('svg')?.getAttribute('class')).toMatch(/lucide-layers\b(?!-)/);
   });
 
   it('engages on hover and focus, and lets go on leave and blur', () => {

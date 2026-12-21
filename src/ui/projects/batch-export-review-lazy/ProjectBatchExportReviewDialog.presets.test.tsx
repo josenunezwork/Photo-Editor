@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { BATCH_EXPORT_PRESETS_STORAGE_KEY, readBatchExportPresets } from '@/lib/library/batchExportPresets';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { DANGER_GHOST, GHOST } from '@/ui/projects/projectButtonStyles';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
@@ -121,9 +122,15 @@ it('names the delete button Delete, keeps its full accessible name, and still as
   await saveAs(user, 'Site');
   const del = screen.getByRole('button', { name: COPY.presets.deleteLabel('Site') });
   expect(del.textContent).toBe('Delete');
+  expect(del.className).toBe(DANGER_GHOST);
   await user.click(del);
   expect(readBatchExportPresets()).toHaveLength(1);
   expect(screen.getByText(COPY.presets.deleteConfirmBody('Site'))).toBeTruthy();
+  // The confirm row reads Cancel, then the red destructive action last.
+  const confirm = screen.getByRole('button', { name: COPY.presets.deleteConfirmLabel('Site') });
+  expect(confirm.className).toBe(DANGER_GHOST);
+  const keep = screen.getByRole('button', { name: COPY.presets.deleteCancel });
+  expect(keep.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('puts the preset row after the Photos group', () => {
@@ -204,7 +211,7 @@ it('lists a stored preset whose id looks like a placeholder as an ordinary prese
   expect(presetShown()).toBe('Legacy');
 });
 
-it('draws Export with Several Presets… as a quiet link on the preset row, right of Save as Preset…', async () => {
+it('draws Export with Several Presets… as a ghost button on the preset row, right of Save as Preset…', async () => {
   const user = userEvent.setup();
   renderDialog();
   await saveAs(user, 'Site');
@@ -212,8 +219,8 @@ it('draws Export with Several Presets… as a quiet link on the preset row, righ
   const link = screen.getByRole('button', { name: COPY.presets.several.open });
   const row = document.querySelector('[data-batch-export-presets="true"]')!;
   expect(row.contains(link)).toBe(true);
-  expect(link.className).toContain('text-[12px]');
-  expect(link.className).toContain('underline');
+  // It stands alone in the row, so it is the ghost button: 12 px label, no underline.
+  expect(link.className).toBe(GHOST);
   const save = screen.getByRole('button', { name: COPY.presets.save });
   expect(save.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await user.click(link);

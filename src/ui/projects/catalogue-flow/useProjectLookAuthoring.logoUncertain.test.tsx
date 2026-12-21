@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { ProjectMethodSampleCard } from '@/ui/projects/project-methods-lazy/ProjectMethodProof';
@@ -166,6 +167,8 @@ it('offers Keep Logos As They Are after its reason only when a stuck sample was 
   expect(why.textContent).toBe(`${COPY.keepLogosWhy} ${COPY.keepLogos}`);
   const keep = screen.getByRole('button', { name: COPY.keepLogos });
   expect(why.contains(keep)).toBe(true);
+  // A control inside its reason sentence is the one text link, not a 28 px button.
+  expect(keep.className).toBe(TEXT_LINK);
   const quietRow = document.querySelector('[data-catalogue-look-proposal-dismiss]')!.parentElement!;
   expect(quietRow.contains(keep)).toBe(false);
   fireEvent.click(keep);

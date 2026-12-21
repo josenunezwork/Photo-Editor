@@ -305,6 +305,23 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).not.toContain('Standing Project Brief');
   });
 
+  it('sets Instructions for Ask, Notes and Versions in the one section heading', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain('<span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>\n            Instructions for Ask');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>Notes</span>');
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/\$\{SECTION_HEADING\}`\}>\s*<History[^>]*\/>\s*Versions/);
+  });
+
+  it('keeps the Notes and Instructions rows flat: no fill on the header buttons, a fill on the save status only when it failed', () => {
+    for (const toggle of ['data-project-brief-toggle', 'data-project-notes-toggle']) {
+      const open = PROJECT_DETAIL_SOURCE.lastIndexOf('<button', PROJECT_DETAIL_SOURCE.indexOf(toggle));
+      const head = PROJECT_DETAIL_SOURCE.slice(open, PROJECT_DETAIL_SOURCE.indexOf(toggle));
+      expect(head, toggle).not.toMatch(/(^|\s)bg-control-fill(\s|")/);
+      expect(head, toggle).toContain('hover:bg-control-fill-hover');
+    }
+    expect(PROJECT_DETAIL_SOURCE).toContain("${notesSession.status === 'failed' ? 'rounded bg-danger-surface px-2.5 py-2' : ''}");
+    expect(PROJECT_DETAIL_SOURCE).not.toContain("'bg-danger-surface' : 'bg-panel'");
+  });
+
   it('includes HEIC/HEIF extensions in the Add Photos fallback file picker accept list', () => {
     const accepted = PROJECT_FILE_INPUT_ACCEPT.split(',');
     expect(accepted).toContain('.heic');
