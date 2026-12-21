@@ -387,9 +387,14 @@ it('keeps the dialog open with its message when the run is refused', async () =>
   expect(takeClosedProjectMethodRun('shop')).toBeNull();
 });
 
-it('Watch Here keeps the in-dialog running view instead of returning to the page', async () => {
+it('Apply and Watch Here keeps the in-dialog running view instead of returning to the page', async () => {
   takeClosedProjectMethodRun('shop');
   const { onClose } = await openWholeProjectApply();
+  // It starts the run, so its label says so; Apply Look stays the one primary beside it.
+  const watch = screen.getByRole('button', { name: 'Apply and Watch Here' });
+  expect(watch.classList.contains('bg-action')).toBe(false);
+  expect(watch.nextElementSibling?.textContent).toBe(COPY.run);
+  expect(watch.nextElementSibling?.classList.contains('bg-action')).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: RUNNING_COPY.watchHere }));
   await waitFor(() => expect(document.querySelector('[data-review-job="scoped-review"]')).not.toBeNull());
   expect(onClose).not.toHaveBeenCalled();

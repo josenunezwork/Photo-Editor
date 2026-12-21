@@ -22,5 +22,5 @@ export const PROJECT_METHOD_RUNNING_COPY = {
   slotReady: (title: string) => `${title} · Ready`,
   slotHeld: (title: string) => `${title} · Needs you`,
   runInBackground: 'Run in Background',
-  watchHere: 'Watch Here',
+  watchHere: 'Apply and Watch Here',
 } as const;
