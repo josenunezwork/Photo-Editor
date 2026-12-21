@@ -108,6 +108,19 @@ describe('AskEngineTaskLiveLine', () => {
     expect(onHold).toHaveBeenCalledTimes(1);
   });
 
+  it('puts a given Stop at the row\u2019s end, which stops once and never opens the row; none while paused', () => {
+    const onStop = vi.fn();
+    const shown = render(<AskEngineTaskLiveLine view={view()} worker={null} now={() => 43_000} onStop={onStop} parts={<p>parts</p>} />);
+    const stop = document.querySelector<HTMLButtonElement>('[data-ask-live-words] [data-ask-live-stop] [data-ask-stop]')!;
+    expect(stop.textContent).toContain(COPY.stop);
+    fireEvent.click(stop);
+    fireEvent.click(stop);
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(row().getAttribute('data-ask-live-open')).toBe('false');
+    shown.rerender(<AskEngineTaskLiveLine view={view({ phase: 'held', holdRequested: true, activeRequest: null })} worker={null} now={() => 43_000} onStop={onStop} />);
+    expect(document.querySelector('[data-ask-live-stop]')).toBeNull();
+  });
+
   it('draws nothing once the task is no longer working', () => {
     render(<AskEngineTaskLiveLine view={view({ phase: 'published', activeRequest: null })} worker={null} />);
     expect(document.querySelector('[data-ask-engine-live-line]')).toBeNull();

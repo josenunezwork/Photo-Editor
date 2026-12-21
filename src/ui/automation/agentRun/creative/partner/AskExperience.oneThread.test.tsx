@@ -33,10 +33,12 @@ function Thread({ engine, onInput, onSendToEngine, onEngineFollowUp }: Readonly<
   onSendToEngine: (text: string) => void; onEngineFollowUp?: (text: string) => boolean }>) {
   const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
   const [turn, setTurn] = useState<GeneralImageLiveTurn | null>(null);
-  const seat = useMemo(() => ({ onLiveTurn: setTurn }), []);
+  const composerHoldsWords = draft.text.trim().length > 0;
+  const seat = useMemo(() => ({ onLiveTurn: setTurn, composerHoldsWords }), [composerHoldsWords]);
   const queue = onEngineFollowUp ?? (turn ? (text: string) => turn.queue(text) : undefined);
+  // As the host does: the live turn's row takes the reply's seat and its Stop is the send seat's.
   return <AskExperience {...props({ draft, onDraftChange: setDraft, onInput, onSendToEngine, messages: earlier, taskWorkspaceActive: true,
-    onEngineFollowUp: queue, slots: { workspaceSwitch: <GeneralImageThreadContext.Provider value={seat}>{engine}</GeneralImageThreadContext.Provider> } })} />;
+    onEngineFollowUp: queue, engineTurn: turn ? { live: turn.live ?? null, onStop: turn.stop } : null, slots: { workspaceSwitch: <GeneralImageThreadContext.Provider value={seat}>{engine}</GeneralImageThreadContext.Provider> } })} />;
 }
 
 const box = () => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')!;
@@ -128,9 +130,49 @@ describe('one thread: the engine turn is the Now turn of the same thread, with t
     await waitFor(() => expect(document.querySelector('[data-general-image-phase="planning"]')).not.toBeNull());
     // The line says exactly the image cap the run was started with.
     expect(task.controller.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: imageCap }));
-    const line = document.querySelector('[data-ask-turn-route="engine"]');
-    expect(line?.textContent).toBe(said);
-    expect(document.querySelector('[data-general-image-progress]')?.nextElementSibling).toBe(line);
+    const line = await waitFor(() => { const found = document.querySelector('[data-ask-turn-route="engine"]'); expect(found?.textContent).toBe(said); return found; });
+    // The run is live, so the rail is the thread's one row and the line sits directly under it.
+    expect(document.querySelector('[data-ask-now-reply] [data-ask-engine-live-line]')?.nextElementSibling).toBe(line);
+  });
+
+  it('draws a live run as one row in the reply\'s seat whose dots open the rail; the panel keeps no rail, requirements or tries of its own', async () => {
+    window.history.replaceState(null, '', `/#engine=${'ab'.repeat(32)}`);
+    act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+    act(() => { useEditorStore.setState({ document: createBlankDocument(4, 4, 'Photo') }); });
+    const task = makeController();
+    render(<Thread onInput={vi.fn()} onSendToEngine={vi.fn()} engine={<GeneralImageTaskPanel initialGoal="Replace the background with a beach" confirmFromAsk onClose={vi.fn()}
+      pairWorker={vi.fn(async () => ({ controller: task.controller, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => capture)} />} />);
+    const send = await screen.findByRole('button', { name: SEND_COPY.sendWithPhoto }) as HTMLButtonElement;
+    await waitFor(() => expect(send.disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(document.querySelector('[data-general-image-phase="planning"]')).not.toBeNull());
+    act(() => { task.setView({ ...task.controller.getSnapshot(), startedAt: Date.now(), requirements: [{ id: 'r1', text: 'Beach behind the subject', status: 'open', step: null, basis: 'model' },
+      { id: 'r2', text: 'Keep the subject sharp', status: 'open', step: null, basis: 'model' }] }); });
+
+    const row = await waitFor(() => { const found = document.querySelector<HTMLElement>('[data-ask-now-reply] [data-ask-engine-live-line]'); expect(found).not.toBeNull(); return found!; });
+    const panel = document.querySelector<HTMLElement>('[data-general-image-task]')!;
+    expect(panel.querySelector('[data-general-image-progress]')).toBeNull();
+    expect(panel.querySelector('[data-general-image-rail]')).toBeNull();
+    expect(panel.querySelector('[data-general-image-live-requirements]')).toBeNull();
+    expect(panel.querySelector('[data-general-image-tries]')).toBeNull();
+    // The rail's Stop moved onto the row; the panel draws none. With an empty box the send seat is the turn's Stop, so the
+    // row has none; once the box holds words the seat is Send and the row draws the one Stop. One press sends one stop.
+    expect(panel.querySelector('[data-ask-stop]')).toBeNull();
+    expect(row.querySelector('[data-ask-live-stop]')).toBeNull();
+    fireEvent.change(box(), { target: { value: 'softer shadow' } });
+    const stops = await waitFor(() => { const found = row.querySelectorAll<HTMLButtonElement>('[data-ask-live-stop] [data-ask-stop]'); expect(found).toHaveLength(1); return found; });
+    fireEvent.click(stops[0]!);
+    fireEvent.click(stops[0]!);
+    expect(task.controller.stop).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(row.querySelector('[data-ask-live-dots]')!);
+    await waitFor(() => expect(row.querySelector('[data-ask-live-body] [data-general-image-rail]')).not.toBeNull());
+    expect(row.querySelector('[data-ask-live-body] [data-general-image-live-requirements]')).not.toBeNull();
+    expect(panel.querySelector('[data-general-image-rail]')).toBeNull();
+
+    // Once the run is no longer live the row leaves the reply's seat.
+    act(() => { task.setView({ ...task.controller.getSnapshot(), phase: 'stopped', activeRequest: null }); });
+    await waitFor(() => expect(document.querySelector('[data-ask-engine-live-line]')).toBeNull());
   });
 });
 

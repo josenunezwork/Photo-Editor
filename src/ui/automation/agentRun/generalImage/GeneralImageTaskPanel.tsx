@@ -115,6 +115,7 @@ import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralI
 import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageQuestionTimeLeft, generalImageServiceHoldCopy, generalImageStopNotice, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { GeneralImageThreadContext, type GeneralImageLiveTurn } from './generalImageThreadSeat';
+import { createGeneralImageThreadLiveLineSource, GeneralImageThreadLiveLine } from './GeneralImageThreadLiveLine';
 export { GeneralImageThreadContext, type GeneralImageLiveTurn, type GeneralImageThreadSeat } from './generalImageThreadSeat';
 
 export interface GeneralImageTaskPanelProps {
@@ -1886,13 +1887,29 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     },
     stop: () => { revisionHandoff?.session.stop(); state.controller?.stop(); },
   };
+  // In the thread a live run is one row (Ask's live line) in the reply's seat; its dots open this panel's rail, Pause
+  // and requirements in place. The row reads this source, so the host is handed one element per run, not a prop per tick.
+  const [liveLineSource] = useState(createGeneralImageThreadLiveLineSource);
   // Keyed on the stable callback, not the seat object, which changes whenever Ask's box gains or loses words.
   const onLiveTurn = threadSeat?.onLiveTurn;
   useEffect(() => {
     if (!onLiveTurn || !runLive) return undefined;
-    onLiveTurn({ queue: text => liveTurnRef.current?.queue(text) ?? false, stop: () => liveTurnRef.current?.stop() });
+    onLiveTurn({ queue: text => liveTurnRef.current?.queue(text) ?? false, stop: () => liveTurnRef.current?.stop(),
+      live: <GeneralImageThreadLiveLine source={liveLineSource} /> });
     return () => onLiveTurn(null);
-  }, [onLiveTurn, runLive]);
+  }, [onLiveTurn, runLive, liveLineSource]);
+  const composerHoldsWords = threadSeat?.composerHoldsWords ?? false;
+  useLayoutEffect(() => {
+    const current = state.view;
+    // The rail's Stop moves onto the row under the rail's own condition, and in the thread that rail drew it only while
+    // Ask's box holds words (the send seat is Stop otherwise), so the column keeps exactly one Stop. The route line
+    // rides under the row, as it sat under the rail.
+    liveLineSource.write(inThread && runLive && current ? { view: current, worker: state.worker, imageServiceAllowed: Boolean(allowImageServices && imageService),
+      now: Date.now, onStop: generalImageProgressStopShown(current) && composerHoldsWords ? () => liveTurnRef.current?.stop() : undefined,
+      onHold: () => state.controller?.hold(), onCancelHold: () => void resume(null),
+      parts: <GeneralImageLiveRequirements requirements={current.requirements} activeRequirementIds={current.activeRequirementIds} />,
+      routeLine: state.worker !== null ? engineTurnRouteLine : null } : null);
+  });
   const latestVerdict = view?.layerProgramVerdict ?? null;
   const tryStates = useMemo(() => generalImageTryStates(view, latestVerdict), [view, latestVerdict]);
   const repairDoubt = runLive && latestVerdict && (latestVerdict.state === 'look' || latestVerdict.state === 'partial')
@@ -2531,14 +2548,18 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                   <GeneralImagePreviewImage pixels={view.source} assetId={`${view.taskId}-quote-source`} role="source" className="h-full w-full" alt="" />
                   <img src={liveAreaOverlayUrl} alt="" className="absolute inset-0 h-full w-full object-contain" />
                 </> : null} /> : null}
-              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
+              {/* In the thread a live run's rail, requirements and tries are the live row's (the host seats it); only
+                  the final-minute warning stays here, so it shows while that row is closed. */}
+              {inThread && runLive ? <GeneralImageProgress variant="notices" view={view} worker={state.worker} now={Date.now} />
+                : <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
-                onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} inThread={inThread} composerHoldsWords={threadSeat?.composerHoldsWords ?? false} />
+                onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} inThread={inThread} composerHoldsWords={composerHoldsWords} />}
               {/* In Ask's thread, under the rail for the whole run and on its result: this run went to the engine (a local
-                  controller has no worker and says nothing), with the image allowance it actually holds. */}
-              {inThread && state.worker !== null && engineTurnRouteLine !== null ? <p data-ask-turn-route="engine" className="min-w-0 break-words px-1 text-[11px] leading-4 text-secondary">{engineTurnRouteLine}</p> : null}
-              {runLive ? <GeneralImageLiveRequirements requirements={view.requirements} activeRequirementIds={view.activeRequirementIds} /> : null}
-              {runLive ? <GeneralImageTriesStrip candidates={view.candidates} states={tryStates}
+                  controller has no worker and says nothing), with the image allowance it actually holds. While the run
+                  is live the rail is the thread's live row, and the line sits under that row instead (`routeLine`). */}
+              {inThread && !runLive && state.worker !== null && engineTurnRouteLine !== null ? <p data-ask-turn-route="engine" className="min-w-0 break-words px-1 text-[11px] leading-4 text-secondary">{engineTurnRouteLine}</p> : null}
+              {runLive && !inThread ? <GeneralImageLiveRequirements requirements={view.requirements} activeRequirementIds={view.activeRequirementIds} /> : null}
+              {runLive && !inThread ? <GeneralImageTriesStrip candidates={view.candidates} states={tryStates}
                 drafting={generalImageRailStep(view) === 'painting'} selectedId={presentedSelected?.id ?? null}
                 busy={!!view.transitionPending || loadingAsset || pairing}
                 onSelect={candidateId => state.controller?.selectCandidate(candidateId)}

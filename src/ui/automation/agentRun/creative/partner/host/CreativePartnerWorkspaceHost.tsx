@@ -613,7 +613,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [localUpscaleOpen, setLocalUpscaleOpen] = useState(false);
   // The engine's turn sits in Ask's thread; while its run is live it lends the box its queue and the send seat its Stop.
   const [engineLiveTurn, setEngineLiveTurn] = useState<GeneralImageLiveTurn | null>(null);
-  // Same test as AskExperience's `composerStop` (`draft.text.trim()`), so the rail's Stop shows exactly while the send seat's does not.
+  // Same test as AskExperience's `composerStop` (`draft.text.trim()`), so the live row's (or rail's) Stop shows exactly while the send seat's does not.
   const composerHoldsWords = draft.text.trim().length > 0;
   const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, composerHoldsWords }), [composerHoldsWords]);
   const askAreaEngineOverlayActive = useAskAreaEngineOverlayActive();
@@ -3000,7 +3000,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onEngineFollowUp={engineFollowUp}
-        engineTurn={generalImageOpen && engineLiveTurn ? { live: null, onStop: engineLiveTurn.stop } : null}
+        engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}
         turnRoute={generalImageOpen ? null : deviceTurnLine}
         hideEditorPanels={hubOpen}
         onShowEditorPanels={() => {

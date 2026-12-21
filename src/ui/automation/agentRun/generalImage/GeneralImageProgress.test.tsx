@@ -260,6 +260,23 @@ describe('GeneralImageProgress', () => {
     expect(line.querySelector('.lucide')).toBeNull();
   });
 
+  it('in Ask\u2019s thread keeps the final-minute warning in the panel (notices) and out of the live row\u2019s opened body', () => {
+    const warned = view({ deadlineAt: 31_000 });
+    const notices = render(<ProgressLine variant="notices" view={warned} worker={null} now={() => 1_000} />);
+    expect(notices.container.querySelector('[data-general-image-deadline-warning]')).not.toBeNull();
+    expect(notices.container.querySelector('[data-general-image-rail]')).toBeNull();
+    expect(notices.container.querySelector('[data-general-image-pause-row]')).toBeNull();
+    expect(notices.container.querySelector('[data-ask-stop]')).toBeNull();
+    expect(notices.container.querySelector('[data-general-image-progress]')!.className).not.toContain('sticky');
+    notices.unmount();
+    const body = render(<ProgressLine variant="body" view={warned} worker={null} now={() => 1_000} onHold={vi.fn()} />);
+    expect(body.container.querySelector('[data-general-image-rail]')).not.toBeNull();
+    expect(body.container.querySelector('[data-general-image-deadline-warning]')).toBeNull();
+    body.unmount();
+    // Nothing to warn about: the notices draw nothing at all.
+    expect(render(<ProgressLine variant="notices" view={view({ deadlineAt: null })} worker={null} now={() => 1_000} />).container.innerHTML).toBe('');
+  });
+
   it('gives a fresh draft its sentence even when the critic starts right after it', () => {
     resetGeneralImageStepTracks();
     vi.useFakeTimers();

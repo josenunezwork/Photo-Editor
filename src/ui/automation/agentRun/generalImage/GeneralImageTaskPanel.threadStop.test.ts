@@ -14,9 +14,12 @@ it('hands the rail the same "box holds words" test that turns the send seat back
   expect(ASK).toContain('props.engineTurn ? taskWorkspaceActive && draft.text.trim() ? null : props.engineTurn.onStop');
   expect(HOST).toContain('const composerHoldsWords = draft.text.trim().length > 0;');
   expect(HOST).toContain('({ onLiveTurn: setEngineLiveTurn, composerHoldsWords }), [composerHoldsWords]');
-  expect(HOST).toContain('engineTurn={generalImageOpen && engineLiveTurn ? { live: null, onStop: engineLiveTurn.stop } : null}');
+  expect(HOST).toContain('engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}');
   expect(HOST).toContain('taskWorkspaceActive={generalImageOpen}');
-  expect(PANEL).toContain('inThread={inThread} composerHoldsWords={threadSeat?.composerHoldsWords ?? false} />');
+  expect(PANEL).toContain('const composerHoldsWords = threadSeat?.composerHoldsWords ?? false;');
+  expect(PANEL).toContain('inThread={inThread} composerHoldsWords={composerHoldsWords} />');
+  // In the thread a live run's rail is the live row, which carries the rail's Stop under the same words test.
+  expect(PANEL).toContain('onStop: generalImageProgressStopShown(current) && composerHoldsWords ? () => liveTurnRef.current?.stop() : undefined');
   // The live turn is handed over once per run, not again each time the box gains or loses a word.
-  expect(PANEL).toContain('}, [onLiveTurn, runLive]);');
+  expect(PANEL).toContain('}, [onLiveTurn, runLive, liveLineSource]);');
 });
