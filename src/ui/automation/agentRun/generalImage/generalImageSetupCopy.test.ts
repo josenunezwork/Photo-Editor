@@ -58,3 +58,10 @@ it('keeps developer npm/Terminal text on the web and omits npm/Terminal on deskt
     addressDisclosure: 'Advanced',
   });
 });
+
+it('calls what the engine made a draft and its log entries steps', () => {
+  expect(PROGRESS.repairRound(2)).toBe('draft 2');
+  expect(PROGRESS.attempts(3)).toBe('Work log (3)');
+  expect(PROGRESS.attemptMeaning(3, 2)).toBe('3 steps recorded on this device. 2 steps since the latest accepted verdict or the request’s start.');
+  expect(PROGRESS.attemptEntry(1, 'experiment', 'candidate').startsWith('Step 1 · ')).toBe(true);
+});
