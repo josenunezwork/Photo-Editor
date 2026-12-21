@@ -3374,6 +3374,7 @@ export function CanvasView() {
         resources: compositor.resources,
         uploadImageToLayer: (layerId, source) => compositor.uploadImageToLayer(layerId, source),
         clearLayer: (layerId, color) => compositor.clearLayer(layerId, color),
+        uploadPixelsToLayer: (layerId, width, height, pixels) => compositor.uploadPixelsToLayer(layerId, width, height, pixels),
       }),
       release: releasePreparedContextReopen,
       publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),

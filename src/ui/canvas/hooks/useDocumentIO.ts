@@ -1037,6 +1037,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             startContext: runtimeOptions.startContext ?? null,
             transitionToken: runtimeOptions.transitionToken,
             initialSavedSelections: project.savedSelections,
+            reopenSource: { kind: 'project', file },
           },
         );
         setViewport(project.viewport);
@@ -1133,7 +1134,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
         }
 
-        setLoadedDocument(runtimeProject.document, { dirty: false, savedProjectName: null, transitionToken });
+        setLoadedDocument(runtimeProject.document, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'openraster', file } });
         const warningSummary = openRasterWarningSummary(project.warnings);
         deferOpenPublication(options, () => {
           if (options.recordRecent !== false) {
@@ -1253,7 +1254,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
         }
 
-        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
+        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'photoshop', file, layeredTiff: Boolean(layeredTiff) } });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
           compositor.disposeLayerResource(resourceId);
