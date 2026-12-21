@@ -44,12 +44,12 @@ beforeEach(async () => {
 });
 afterEach(() => { cleanup(); document.querySelectorAll('footer').forEach(footer => footer.remove()); vi.restoreAllMocks(); useAutomationJobsStore.setState({ jobs: [] }); });
 
-it('offers Run the 3 Left for a stopped run that cannot resume and hands over exactly those photos', async () => {
+it('offers Apply to the 3 Left for a stopped run that cannot resume and hands over exactly those photos', async () => {
   setJob({});
   const onRunRest = vi.fn();
   renderReview(onRunRest);
   const button = await screen.findByRole('button', { name: REVIEW_COPY.runRest(3) });
-  expect(button.textContent).toBe('Run the 3 Left');
+  expect(button.textContent).toBe('Apply to the 3 Left');
   fireEvent.click(button);
   expect(onRunRest).toHaveBeenCalledTimes(1);
   expect(onRunRest).toHaveBeenCalledWith(['c', 'd', 'e']);

@@ -127,7 +127,7 @@ const RUN = {
   },
 } as unknown as AutomationJobRecord;
 const KEPT_WORDS = 'Remove the white label band from the jar';
-const OFFER = 'Try the same on the other 4 held for size with the image engine';
+const OFFER = 'Try the same on the other 4 photos that need you for size with the image engine';
 const groupCard = () => document.querySelector('[data-group-engine-card]');
 
 /** A canvas session that accepts words and drafts nothing: the set path never reaches it. */

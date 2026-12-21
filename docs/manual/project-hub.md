@@ -129,7 +129,7 @@ Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to op
 photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
 visible document tab, even if other documents are already open.
 
-Start offers two more samples, and neither makes a project. **Or try a sample** shows two illustrated
+Start offers two more samples, and neither makes a project. **Or Try a Sample** shows two illustrated
 scenes, *Citrus still life* and *Evening hills*; choosing one opens that single photo in the editor.
 **Open Sample Document** opens a layered demo document in the editor.
 
@@ -221,7 +221,7 @@ The **Projects** section is a full-content view of every project and every docum
 it. It is available in both the Essentials and Pro workspaces — creating, renaming,
 deleting, notes, colour tags, ratings, analytics, culling, archives, and opening documents
 need no workspace switch. The Pro-only extras are the dockable **Project** panel described at
-the end of this chapter, its **Export all documents** batch, and the Automation panel's
+the end of this chapter, its **Export all photos** batch, and the Automation panel's
 project-batch tooling (see [Automation recipes](automation-recipes.md#project-batch-automation-queue-to-jobs)).
 
 When you have no projects yet, **Start** also shows a one-line footer card — *"Projects keep
@@ -340,7 +340,7 @@ its name:
 | **Copy the Command…** | Copy a saved-look command-line invocation for a folder of photos. |
 | **Open Command-Line Results…** | Import CLI saved-look results as their own project. |
 | **Apply Recipe…** | Opens the Run Recipe workflow to queue a saved recipe across project photos. |
-| **Run Automation…** | Runs a recorded History automation across project photos. |
+| **Run Recipe…** | Runs a recorded History automation across project photos. |
 | **Project Activity…** | Opens Automation Jobs filtered to this project. |
 | **Archive Project** | Moves the project to the Archived view on this device. |
 | **Add “*document*”** | Shown when a document is open in the editor; captures that document into this project. |
@@ -380,7 +380,7 @@ and the local delete is not performed, so you are never left with an orphaned cl
 
 **Looks…** opens the Saved Looks and catalogue consistency workflow (needs at least 3 photos). To
 queue a deterministic recipe or run a recorded automation across the project, open **Project options
-▸ Apply Recipe…** or **Project options ▸ Run Automation…** (both disabled while files are still
+▸ Apply Recipe…** or **Project options ▸ Run Recipe…** (both disabled while files are still
 being added).
 
 **An empty project** shows *"Drop photos or a folder here"* with the body *"Your original files stay
@@ -1009,7 +1009,7 @@ preference.
 
 Per project row the panel offers **Open in the Projects browser** (which opens the hub on
 that project), **Add current document**, **Save version** (only when the active document
-was opened from that project's snapshot), **Export all documents**, **Rename
+was opened from that project's snapshot), **Export all photos**, **Rename
 project**, and **Delete project**. Individual documents can be opened or removed from the
 rows below. **New Project** sits in the panel header.
 

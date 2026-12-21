@@ -2481,7 +2481,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (sources.length === 0 && preSkipped.length === 0) {
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
           reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: owner.scanLimitReached }) ?? false;
-        if (!published && !limitReached) projectImportFeedback(() => actions?.showToast('No supported images found in that folder.', 'info'));
+        if (!published && !limitReached) projectImportFeedback(() => actions?.showToast('No supported photos were found in that folder.', 'info'));
         return;
       }
       await runIngest(owner, sources, preSkipped);

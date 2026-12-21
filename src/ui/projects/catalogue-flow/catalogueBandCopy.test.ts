@@ -78,3 +78,8 @@ describe('catalogue band copy: kept so far and all settled', () => {
     expect(COPY.allSettledBreakdown(0, 9)).toBe('9 left as they were');
   });
 });
+
+it('names the bulk Keep "Keep N", the same label Ask uses', () => {
+  expect(COPY.keepAllReady(12)).toBe('Keep 12');
+  expect(COPY.keepReady(12)).toBe('Keep 12');
+});

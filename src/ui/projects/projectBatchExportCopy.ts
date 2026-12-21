@@ -10,8 +10,8 @@ const exportPaceText = ({ perMinute, secondsLeft }: ExportPace) =>
   (perMinute >= 1 ? `about ${Math.round(perMinute)} a minute · ` : '') + exportTimeLeft(secondsLeft);
 
 export const PROJECT_BATCH_EXPORT_COPY = {
-  tooltip: 'Export all documents',
-  label: (projectName: string) => 'Export all documents in ' + projectName,
+  tooltip: 'Export all photos',
+  label: (projectName: string) => 'Export all photos in ' + projectName,
   status: 'Project Export',
   requestedPhotos: (count: number) => `${countNoun(count, 'photo')} ${savesGoStraightToDownloads() ? 'saved' : 'sent'} to Downloads`,
   details: 'Export details',
@@ -22,9 +22,9 @@ export const PROJECT_BATCH_EXPORT_COPY = {
     keep: 'Keep Exporting',
     stop: 'Stop and Leave',
   },
-  dismiss: 'Dismiss',
+  dismiss: 'Done',
   selected: 'Selected',
-  all: 'All Documents',
+  all: 'All Photos',
   photoScopes: {
     all: 'All photos',
     'except-rejects': 'All except rejects',
@@ -51,9 +51,9 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   unconfirmedDetail: 'Export stopped without a complete result. Check Downloads before starting another export.',
   unconfirmedFolderDetail: 'Export stopped without a complete result. Check the chosen folder before starting another export.',
   unconfirmedZipDetail: 'Export stopped without a complete result. The ZIP was not saved; try again.',
-  scope: (name: string, scope: string, total: number) => `“${name}” · ${scope} · ${countNoun(total, 'document')}`,
+  scope: (name: string, scope: string, total: number) => `“${name}” · ${scope} · ${countNoun(total, 'photo')}`,
   progress: (done: number, total: number, requested: number, title?: string) =>
-    `${done.toString()} of ${countNoun(total, 'document')} processed · ${countNoun(requested, 'download request')}${title ? ` · Preparing “${title}”…` : ''}`,
+    `${done.toString()} of ${countNoun(total, 'photo')} processed · ${countNoun(requested, 'download request')}${title ? ` · Preparing “${title}”…` : ''}`,
   result: (requested: number, failed: number, unrequested: number) =>
     `${countNoun(requested, 'download')} started · ${countNoun(failed, 'photo')} to check · ${countNoun(unrequested, 'photo')} not exported.`,
   deliveryProgress: (done: number, total: number, title?: string) =>

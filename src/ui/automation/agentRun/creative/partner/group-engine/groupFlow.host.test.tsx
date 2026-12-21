@@ -203,7 +203,7 @@ function AskNote({ cost = engineCost }: { readonly cost?: AskSetEngineCostSummar
   </>;
 }
 
-const OFFER = 'Try the same on the other 5 held for size with the image engine';
+const OFFER = 'Try the same on the other 5 photos that need you for size with the image engine';
 const card = () => document.querySelector<HTMLElement>('[data-group-engine-card]');
 const phase = () => card()?.getAttribute('data-group-engine-card') ?? null;
 const keepAll = () => document.querySelector<HTMLButtonElement>('[data-ask-set-keep-all]');
@@ -326,7 +326,7 @@ it('offer, approve, first photo alone, release, Stop, Keep All: sends only what 
   await waitFor(() => expect(document.querySelector('[data-ask-set-engine-keep]')).not.toBeNull(), { timeout: 8_000 });
   const keep = keepAll()!;
   expect(keep.disabled).toBe(true);
-  expect(keep.textContent).toBe('Keep All');
+  expect(keep.textContent).toBe('Keep');
   fireEvent.click(keep);
   await settled();
   expect(log.applied).toEqual([]);

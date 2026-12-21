@@ -62,3 +62,9 @@ it('speaks of photos, not targets, in the batch summary and the results buttons'
   expect(AUTOMATION_JOB_TARGET_RESULTS_COPY.review).toBe('Review Results');
   expect(AUTOMATION_JOB_TARGET_RESULTS_COPY.download).toBe('Download Results CSV');
 });
+
+it('names photos waiting on the person "need you", the same name as Review and the project page', async () => {
+  const { ACTIVITY_COPY } = await import('./automationJobsCopy');
+  expect(ACTIVITY_COPY.attentionCount(1)).toBe('1 needs you');
+  expect(ACTIVITY_COPY.attentionCount(3)).toBe('3 need you');
+});

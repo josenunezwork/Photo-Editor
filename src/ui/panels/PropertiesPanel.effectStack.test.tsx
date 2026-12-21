@@ -142,7 +142,7 @@ describe('PropertiesPanel effect stack', () => {
     const save = button('Save 2 effects as a look preset');
     expect(save.hasAttribute('disabled')).toBe(false);
     fireEvent.click(save);
-    const dialog = screen.getByRole('dialog', { name: 'Save Look' });
+    const dialog = screen.getByRole('dialog', { name: 'Save Effect Preset' });
     expect(dialog.textContent).toContain(lookChosenCount(2));
     expect(dialog.textContent).toContain(LOOK_EXCLUSION_COPY.lut);
 
@@ -158,14 +158,14 @@ describe('PropertiesPanel effect stack', () => {
     fireEvent.click(button(SAVE_LOOK_COPY.done));
 
     fireEvent.click(button('Save 2 effects as a look preset'));
-    const nextDialog = screen.getByRole('dialog', { name: 'Save Look' });
+    const nextDialog = screen.getByRole('dialog', { name: 'Save Effect Preset' });
     const beforeCount = useEditorStore.getState().customPresets.length;
     const staleSubmit = nextDialog.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(staleSubmit).not.toBeNull();
     staleSubmit?.addEventListener('click', () => useEditorStore.getState().newDocument(160, 90, 'transparent'), { once: true });
     fireEvent.click(staleSubmit as HTMLButtonElement);
     expect(useEditorStore.getState().customPresets).toHaveLength(beforeCount);
-    expect(screen.queryByRole('dialog', { name: 'Save Look' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Save Effect Preset' })).toBeNull();
   });
 
   it('discards a numeric effect draft when the same node IDs move to another document', () => {

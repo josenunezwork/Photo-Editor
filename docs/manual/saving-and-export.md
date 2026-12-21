@@ -831,7 +831,7 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   A browser-request error may follow an actual request, so inspect downloads before retrying.
   Archives read stored sources sequentially and exclude saved versions, Undo and live unsaved edits.
 
-The docked **Project** panel offers the same **Export all documents** batch, and that panel is
+The docked **Project** panel offers the same **Export all photos** batch, and that panel is
 **Pro-workspace only** — in Essentials the menu entry reads *"Open Project in Pro"* (and *"Open Project Panel in Pro Workspace"* in Search Commands).
 
 **Cloud backup** is hosted-build only, per-project, off by default, and absent from standalone

@@ -16,8 +16,8 @@ describe('set progress', () => {
     expect(askSetProgress(view(['ready', 'ready', 'preparing']))).toBe(COPY.preparingProgress(2, 3));
   });
   it('shows ready once every tile settles, including when a preparation flag arrives late', () => {
-    expect(askSetProgress(view(['ready', 'ready', 'ready']))).toBe('3 drafts · 3 in Keep All');
-    expect(askSetProgress(view(['ready', 'error'], false))).toBe('1 draft · 1 in Keep All · 1 unavailable');
+    expect(askSetProgress(view(['ready', 'ready', 'ready']))).toBe('3 drafts · 3 ticked to keep');
+    expect(askSetProgress(view(['ready', 'error'], false))).toBe('1 draft · 1 ticked to keep · 1 unavailable');
   });
   it('says the look model is downloading before the first photo is prepared, and nothing once it is cached or a photo is in', () => {
     const download = { loaded: 88_000_000, total: 176_000_000 };
@@ -26,7 +26,7 @@ describe('set progress', () => {
     expect(askSetProgress(view(['preparing', 'preparing']), null)).toBe(COPY.preparingProgress(0, 2));
     expect(askSetProgress(view(['preparing', 'preparing']))).toBe(COPY.preparingProgress(0, 2));
     expect(askSetProgress(view(['ready', 'preparing']), download)).toBe(COPY.preparingProgress(1, 2));
-    expect(askSetProgress(view(['ready', 'ready'], false), download)).toBe('2 drafts · 2 in Keep All');
+    expect(askSetProgress(view(['ready', 'ready'], false), download)).toBe('2 drafts · 2 ticked to keep');
   });
 });
 

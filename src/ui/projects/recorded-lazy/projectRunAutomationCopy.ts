@@ -1,17 +1,17 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
-/** The project menu's "Run Automation…" label; its own module so the menu does not load the automation code. */
+/** The project menu's "Run Recipe…" label; its own module so the menu does not load the automation code. */
 export const PROJECT_RUN_AUTOMATION_MENU_COPY = Object.freeze({
-  label: 'Run Automation…',
+  label: 'Run Recipe…',
 });
 
 export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   ...PROJECT_RUN_AUTOMATION_MENU_COPY,
-  title: 'Run Automation',
+  title: 'Run Recipe',
   description: 'You review the results before anything is kept.',
-  empty: 'No automations yet. Record one from History.',
-  unreadable: "Your saved automations couldn't be read.",
-  close: 'Cancel',
+  empty: 'No recipes yet. Record one from History.',
+  unreadable: "Your saved recipes couldn't be read.",
+  close: 'Close',
   dismiss: 'Close',
   openInEditor: 'Open in editor',
   /** Why a chosen automation can't run on a whole project, known from its steps before any photo is read. */
@@ -127,5 +127,5 @@ export type ProjectRunAutomationBlockerV1 = 'adds-text' | 'resizes-canvas' | 'ne
 
 /** The quiet line for stored rows this version skips (kept in storage, never shown as choices). */
 export function projectRunAutomationUnreadableRowsCopy(count: number): string {
-  return `${count} saved automation${count === 1 ? '' : 's'} can't be opened in this version.`;
+  return `${count} saved ${count === 1 ? 'recipe' : 'recipes'} can't be opened in this version.`;
 }

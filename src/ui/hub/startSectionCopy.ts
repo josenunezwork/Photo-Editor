@@ -41,7 +41,7 @@ export const START_SECTION_COPY = Object.freeze({
     return [lead, 'Your files are unchanged.', 'Try photos in JPEG, PNG, WebP, HEIC or TIFF.'].join(' ');
   },
   openInTabs: 'Open in tabs instead',
-  sampleHeading: 'Or try a sample',
+  sampleHeading: 'Or Try a Sample',
   sampleDescription: 'Two illustrated scenes to explore.',
   sampleCitrus: 'Citrus still life',
   sampleLandscape: 'Evening hills',

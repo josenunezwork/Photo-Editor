@@ -19,9 +19,9 @@ export const JOB_START_EDITOR_COPY = Object.freeze({
   invalid: `Enter a whole-minute delay from ${countNoun(1, 'minute')} through seven days.`,
   elapsed: 'The displayed time has passed. Edit the delay or choose a preset to resolve a new time before saving.',
   horizon: 'The displayed time is outside the allowed seven-day horizon. Explicitly revise the delay before saving.',
-  changed: 'The job or this review is no longer current. Return to Jobs and open a new review.',
+  changed: 'The run or this review is no longer current. Return to Activity and open a new review.',
   save: 'Save Earliest Start',
-  close: 'Return to Jobs',
+  close: 'Return to Activity',
   clear: 'Use Start Now on the queued row to remove a saved floor. Removing it does not establish that execution started.',
   presetsList: [
     { minutes: 1, label: countNoun(1, 'Minute') },

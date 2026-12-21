@@ -19,7 +19,7 @@ const base = (over: Partial<AskProjectNextStepInput> = {}): AskProjectNextStepIn
 describe('askProjectNextStep', () => {
   it('counts the other photos held for the same reason in the same run', () => {
     expect(askProjectNextStep(base())).toEqual({
-      label: '4 more photos in this run are held for size.', jobId: 'job-1', remaining: 4, reason: SIZE,
+      label: '4 more photos in this run need you for size.', jobId: 'job-1', remaining: 4, reason: SIZE,
     });
   });
 
@@ -27,7 +27,7 @@ describe('askProjectNextStep', () => {
     // Ordinal 1 has a Review decision, ordinal 3 a fix; ordinal 5 is held for the cutout, not size.
     const step = askProjectNextStep(base({ settledOrdinals: new Set([1, 3]) }));
     expect(step?.remaining).toBe(2);
-    expect(step?.label).toBe('2 more photos in this run are held for size.');
+    expect(step?.label).toBe('2 more photos in this run need you for size.');
   });
 
   it('does not count notes from another run', () => {
@@ -37,11 +37,11 @@ describe('askProjectNextStep', () => {
 
   it('says it was the last one when nothing else is held for that reason', () => {
     const step = askProjectNextStep(base({ settledOrdinals: new Set([0, 1, 3, 4]) }));
-    expect(step).toEqual({ label: 'That was the last photo held for size in this run.', jobId: 'job-1', remaining: 0, reason: SIZE });
+    expect(step).toEqual({ label: 'That was the last photo that needed you for size in this run.', jobId: 'job-1', remaining: 0, reason: SIZE });
   });
 
   it('uses the singular for one more photo', () => {
-    expect(askProjectNextStep(base({ settledOrdinals: new Set([0, 1, 3]) }))?.label).toBe('1 more photo in this run is held for size.');
+    expect(askProjectNextStep(base({ settledOrdinals: new Set([0, 1, 3]) }))?.label).toBe('1 more photo in this run needs you for size.');
   });
 
   it('counts nothing for an unknown reason', () => {
@@ -56,12 +56,12 @@ describe('askProjectNextStep', () => {
   ] as const)('names the check reason %s in its own words', (reason, words) => {
     expect(askProjectHoldPhrase(reason)).toBe(words);
     expect(askProjectHoldPhrase(reason)).toBe(holdReasonPhrase(reason));
-    expect(askProjectNextStep(base({ notes: [note(2, reason), note(3, reason)] }))?.label).toBe(`1 more photo in this run is held for ${words}.`);
+    expect(askProjectNextStep(base({ notes: [note(2, reason), note(3, reason)] }))?.label).toBe(`1 more photo in this run needs you for ${words}.`);
   });
 
   it('names a reason with no plain name as the same reason', () => {
     const step = askProjectNextStep(base({ notes: [note(2, 'duplicate-helper'), note(3, 'duplicate-helper')] }));
-    expect(step?.label).toBe('1 more photo in this run is held for the same reason.');
+    expect(step?.label).toBe('1 more photo in this run needs you for the same reason.');
   });
 
   it.each([

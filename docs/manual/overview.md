@@ -70,7 +70,7 @@ decoder. The worker caches each on that first load, so they keep working offline
    this device and makes them into a project. Below them sit **Open File**, **Import from Photos…**
    (desktop app only), **New Project**, **Paste Image** and **New Canvas** (choose size, DPI, and
    fill). Drop one photo anywhere on Start to open it, or several to start a project. To look around
-   before using your own photo, **Or try a sample** opens one of two illustrated scenes in the
+   before using your own photo, **Or Try a Sample** opens one of two illustrated scenes in the
    editor, and **Open Sample Document** loads a layered demo with groups, a mask, live effects,
    layer styles, and editable text. **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
    document) and the rest are under **More starting options**.

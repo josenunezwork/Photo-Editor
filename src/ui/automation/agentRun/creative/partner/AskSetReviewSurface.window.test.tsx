@@ -452,10 +452,10 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       // Tiles #91-#100 are off-screen (not mounted in the viewport window).
       expect(grid.querySelector('[data-ask-set-tile="91"]')).toBeNull();
       expect(grid.querySelector('[data-ask-set-tile="97"]')).toBeNull();
-      // 120 total - 10 ineligible off-screen tiles = exactly 110 in Keep All.
+      // 120 total - 10 ineligible off-screen tiles = exactly 110 ticked to keep.
       expect(screen.getByRole('button', { name: COPY.keepAll(110) })).toBeTruthy();
       const status = screen.getByRole('status').textContent ?? '';
-      expect(status).toContain('110 in Keep All');
+      expect(status).toContain('110 ticked to keep');
       expect(status).toContain('1 edge check');
       expect(status).toContain('1 needs a product choice');
       expect(status).toContain('1 scene photo');

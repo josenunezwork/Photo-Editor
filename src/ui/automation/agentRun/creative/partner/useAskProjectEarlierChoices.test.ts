@@ -16,7 +16,7 @@ import {
 } from './useAskProjectEarlierChoices';
 
 const PROJECT = { id: 'p1', createdAt: 10, documents: [] } as unknown as LibraryProject;
-const KEEP_LINE = 'Earlier in this project you chose Keep Size for 4 of 4 photos held for size.';
+const KEEP_LINE = 'Earlier in this project you chose Keep Size for 4 of 4 photos that needed you for size.';
 
 /** A Method job of `look` created at `createdAt`, whose targets are `refs` (ordinal = index). */
 const job = (id: string, createdAt: number, refs: readonly string[], look = 'look-1') => ({
