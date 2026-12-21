@@ -61,19 +61,19 @@ describe('layer histogram follows the selection rows', () => {
           bottom: await both(base, selection(height, height / 2, height)),
           // Layer moved down 32 px in a 128-px document: document rows 32-64 are its dark top half.
           offsetTop: await both(offsetLayer, selection(128, 32, 64)),
-          // Document rows 0-32 sit above the offset layer: nothing selected on it.
+          // Document rows 0-32 sit above the offset layer: no sample is selected, so the whole layer is measured.
           offsetMiss: await both(offsetLayer, selection(128, 0, 32)),
         };
       });
 
       const half = (width: number, height: number) => (width * height) / 2;
-      const selectedHalf = half(80, 64) * 255;
+      const selectedHalf = half(80, 64);
       for (const path of ['sync', 'async'] as const) {
         expect(result.none[path]).toEqual({ dark: half(80, 64), bright: half(80, 64), sampleCount: 80 * 64 });
         expect(result.top[path]).toEqual({ dark: selectedHalf, bright: 0, sampleCount: selectedHalf });
         expect(result.bottom[path]).toEqual({ dark: 0, bright: selectedHalf, sampleCount: selectedHalf });
         expect(result.offsetTop[path]).toEqual({ dark: selectedHalf, bright: 0, sampleCount: selectedHalf });
-        expect(result.offsetMiss[path]).toEqual({ dark: 0, bright: 0, sampleCount: 0 });
+        expect(result.offsetMiss[path]).toEqual(result.none[path]);
       }
     } finally { await page.close(); }
   }, 60_000);

@@ -2,9 +2,12 @@ import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
 import type { Selection } from '@/model/Selection';
 
 /**
- * Selection coverage (0-255) for each pixel of a layer sample grid. `toDocument`
- * maps sample-grid coordinates to document space; `bottomUp` reads rows in
- * WebGL readback order (row 0 is the bottom of the layer).
+ * Which pixels of a layer sample grid the selection covers (1 = at least half
+ * covered). `toDocument` maps sample-grid coordinates to document space;
+ * `bottomUp` reads rows in WebGL readback order (row 0 is the bottom of the
+ * layer). Returns null, meaning the whole layer, when no sample centre lands in
+ * the selection: a selection thinner than the sample spacing would otherwise
+ * leave nothing to measure.
  */
 export function selectionSampleWeights(
   selection: Selection,
@@ -12,7 +15,8 @@ export function selectionSampleWeights(
   height: number,
   toDocument: (x: number, y: number, out: { x: number; y: number }) => boolean,
   bottomUp = false,
-): Uint8Array {
+): Uint8Array | null {
+  let selected = 0;
   const weights = new Uint8Array(width * height);
   const point = { x: 0, y: 0 };
   for (let row = 0; row < height; row += 1) {
@@ -23,16 +27,19 @@ export function selectionSampleWeights(
       const iy = Math.floor(point.y);
       if (ix < 0 || iy < 0 || ix >= selection.width || iy >= selection.height) continue;
       const coverage = selection.data[iy * selection.width + ix] ?? 0;
-      weights[row * width + x] = Math.round(Math.min(1, Math.max(0, coverage)) * 255);
+      if (coverage >= 0.5) {
+        weights[row * width + x] = 1;
+        selected += 1;
+      }
     }
   }
-  return weights;
+  return selected > 0 ? weights : null;
 }
 
 /**
- * Counts opaque pixels into channel bins. With `weights` (one 0-255 coverage
- * per pixel) each pixel counts by its weight, so the histogram describes only
- * the selected pixels; `sampleCount` is then the weight sum.
+ * Counts opaque pixels into channel bins. With `weights` (one
+ * per pixel, 0 or 1) only weighted pixels count, so the histogram describes only
+ * the selected pixels at the same scale as an unselected one.
  */
 export function histogramFromPixels(pixels: Uint8Array, bins: number, weights: Uint8Array | null = null): HistogramData {
   const histogram = emptyHistogramData(bins);
