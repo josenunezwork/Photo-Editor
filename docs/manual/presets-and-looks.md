@@ -114,7 +114,7 @@ The help line under the search box states the interaction exactly:
 
 While a preview is live the chip is highlighted and a HUD appears at the top of the canvas
 reading, for example, `Previewing Vivid · 2 editable nodes`. Screen readers get the same
-information plus `Press Enter or Space to apply, or Escape to restore.`
+information plus `Enter or Space applies. Esc restores.`
 
 **Ending a preview.** Move the pointer away, move focus away, or press `Escape`. Pressing
 `Escape` on the chip also announces `Vivid preview canceled. Original appearance restored.`

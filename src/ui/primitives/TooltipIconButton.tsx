@@ -7,6 +7,8 @@ import { Tooltip } from './Tooltip';
 
 interface TooltipIconButtonProps extends IconButtonProps {
   side?: 'top' | 'right' | 'bottom' | 'left';
+  /** The key hint, shown as the tooltip's chip (see Tooltip). */
+  shortcut?: string;
   tooltip: ReactNode;
 }
 
@@ -19,6 +21,7 @@ export function TooltipIconButton({
   className,
   disabled = false,
   label,
+  shortcut,
   side = 'right',
   size = 'md',
   tooltip,
@@ -33,7 +36,7 @@ export function TooltipIconButton({
   const buttonProps = disabled ? { 'aria-disabled': 'true' as const } : props;
 
   return (
-    <Tooltip content={tooltip} side={side}>
+    <Tooltip content={tooltip} shortcut={shortcut} side={side}>
       <IconButton
         active={active}
         className={clsx(

@@ -94,7 +94,7 @@ describe('geometry progress outside isolated editor chrome', () => {
     expect(dialog.textContent).toContain('studio-vase-blue · 960 × 720');
     expect(dialog.textContent).toContain('Flip Horizontal…');
     expect(dialog.textContent).toContain('65%');
-    expect(dialog.textContent).toContain('Press Esc to cancel');
+    expect(dialog.textContent).toContain('Esc cancels');
 
     const status = screen.getByRole('status');
     expect(status.textContent).toBe(busyWorkAnnouncement(label));
@@ -121,7 +121,7 @@ describe('geometry progress outside isolated editor chrome', () => {
     expect(progress.getAttribute('aria-valuenow')).toBeNull();
     expect(screen.getByRole('status').textContent).toBe(busyWorkAnnouncement(geometryEditRestoringMessage));
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByRole('dialog', { name: geometryEditProgressTitle }).textContent).not.toContain('Press Esc to cancel');
+    expect(screen.getByRole('dialog', { name: geometryEditProgressTitle }).textContent).not.toContain('Esc cancels');
 
     rerender(<GeometryProgressDialog work={{ label: 'Restoring…', cancel: null }} />);
     const dialog = screen.getByRole('dialog', { name: geometryEditProgressTitle });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { AskStopControl } from './AskStopControl';
 
@@ -34,12 +34,15 @@ describe('AskStopControl', () => {
     expect(button.querySelector('circle')?.getAttribute('stroke-dashoffset')).toBe('0');
   });
 
-  it('adds the Escape hint only when asked', () => {
+  it('adds the Escape hint only when asked', async () => {
     reduce(false);
     const { rerender } = render(<AskStopControl onStop={vi.fn()} label="Stop" stoppingLabel="Stopping…" />);
     expect(screen.getByRole('button').getAttribute('aria-keyshortcuts')).toBeNull();
     rerender(<AskStopControl onStop={vi.fn()} label="Stop" stoppingLabel="Stopping…" keyHint />);
     expect(screen.getByRole('button').getAttribute('aria-keyshortcuts')).toBe('Escape');
-    expect(screen.getByRole('button').getAttribute('title')).toBe('Stop (Esc)');
+    // The hint is a tooltip that shows on keyboard focus, not a native title.
+    expect(screen.getByRole('button').getAttribute('title')).toBeNull();
+    act(() => { screen.getByRole('button').focus(); });
+    await waitFor(() => { expect(document.querySelector('[data-gimpshop-tooltip]')?.textContent).toContain('Stop (Esc)'); });
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
@@ -155,12 +155,19 @@ describe('engine result review keys', () => {
     expect(input.onKeep).toHaveBeenCalledExactlyOnceWith('human');
   });
 
-  it('names the keys on its own Keep and Discard', () => {
+  it('names the keys on its own Keep and Discard', async () => {
     mount(props(), { onDiscard: vi.fn() });
     const keep = screen.getByRole('button', { name: COPY.keep });
     expect(keep.getAttribute('aria-keyshortcuts')).toBe('K');
-    expect(keep.getAttribute('title')).toBe(`${COPY.keep} (K)`);
-    expect(screen.getByRole('button', { name: COPY.discardResult }).getAttribute('aria-keyshortcuts')).toBe('Escape');
+    const discard = screen.getByRole('button', { name: COPY.discardResult });
+    expect(discard.getAttribute('aria-keyshortcuts')).toBe('Escape');
+    // Tooltips that show on keyboard focus, not native titles.
+    expect(keep.getAttribute('title')).toBeNull();
+    expect(discard.getAttribute('title')).toBeNull();
+    act(() => { keep.focus(); });
+    await waitFor(() => { expect(document.querySelector('[data-gimpshop-tooltip]')?.textContent).toContain(`${COPY.keep} (K)`); });
+    act(() => { discard.focus(); });
+    await waitFor(() => { expect(document.querySelector('[data-gimpshop-tooltip]')?.textContent).toContain(`${COPY.discardResult} (Esc)`); });
   });
 
   it('Escape closes an open 1:1 loupe first from anywhere in Ask, and the next Escape discards as before', () => {

@@ -710,6 +710,13 @@ describe('typed words on this device', () => {
       expect(animate).not.toHaveBeenCalled();
     });
 
+    it('lights the request surface with the shared field ring, not a bespoke glow', () => {
+      render(<Request localOnly={false} />);
+      const cls = document.querySelector('[data-project-method-request-surface]')!.className;
+      expect(cls).toContain('focus-ring-within');
+      expect(cls).not.toContain('textarea:focus-visible');
+    });
+
     it('lights the surface border only while the request is worked on, and not as Ask work', () => {
       const idle = render(<Request localOnly={false} />);
       expect(document.querySelector('[data-project-method-request-surface] [data-energy-live]')).toBeNull();

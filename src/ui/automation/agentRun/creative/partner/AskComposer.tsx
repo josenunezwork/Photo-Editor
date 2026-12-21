@@ -3,7 +3,7 @@ import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useSt
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askAreaToolChord, askHoverOutlinesChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askKeyTitle, ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
-import { shortcutDisplayLabel } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
 import { AskTip } from './AskTip';
 import { AskSendButton, launchAskSendGlyph, type AskSendHeld } from './AskSendButton';
@@ -587,7 +587,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         type="button" aria-label={ASK_COPY.clearUnsentWords} aria-hidden={text.length > 0 ? undefined : true} disabled={compositionActive || text.length === 0}
         onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
       <AskSendButton label={submitLabel} wordsKind={submitKind} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
-        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} stopsEngine={stopsEngine} />
+        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutGlyphLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} stopsEngine={stopsEngine} />
     </div>
     </div>
     {/* The route line slides in: the row opens from nothing when the line arrives. The wrapper cancels the form's gap and

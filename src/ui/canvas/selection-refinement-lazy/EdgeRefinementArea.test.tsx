@@ -88,6 +88,8 @@ describe('EdgeRefinementArea', () => {
     const overlay = host.querySelector('[data-refine-edge-area]') as HTMLDivElement;
     expect(overlay).not.toBeNull();
     expect(document.activeElement).toBe(overlay);
+    // The overlay takes Tab focus, so keyboard focus draws the canvas ring on it.
+    expect(overlay.className).toContain('focus-visible:shadow-[inset_0_0_0_2px_var(--accent-hover)]');
 
     fireEvent.keyDown(overlay, { key: 'ArrowRight' });
     fireEvent.keyDown(overlay, { key: 'ArrowDown', shiftKey: true });

@@ -3,6 +3,7 @@ import { ASK_ARIA_KEYS, askComposerEnterKeeps, askEscapeClosesOverlay, askKeyAct
 import type { KeyboardEvent } from 'react';
 import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { AskTip } from '@/ui/automation/agentRun/creative/partner/AskTip';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
@@ -263,15 +264,15 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       {/* While the progress rail shows Stop it also shows the pause, so the run has one control group. */}
       {active && !props.selected && !props.stopInProgress ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
       {!answering || freshTaskRequired ? stopAction : null}
-      {result && !props.resultOnPhoto ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onDiscard}
-        title={askKeyTitle(COPY.discardResult, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discardResult}</button> : null}
+      {result && !props.resultOnPhoto ? <AskTip content={askKeyTitle(COPY.discardResult, 'Esc')}><button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onDiscard}
+        aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discardResult}</button></AskTip> : null}
       {newTaskAvailable && !result ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
       {result && props.selected && !retry && !providerRefused && !props.resultOnPhoto && props.onRequestRetry ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || props.resultSwapPending} onClick={props.onRequestRetry}>{RESULT_COPY.fixSomething}</button> : null}
       {continuation && view?.canContinue && someRemain ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
       {continuation && props.refiningResult && view?.canContinue ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow} onClick={() => props.onContinue(false)}>{COPY.continueAssignment}</button> : null}
       {result && !freshTaskRequired && view?.canProceed ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
-      {(held || result || active || phase === 'stopped') && canKeep && !props.resultOnPhoto ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}
-        title={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{COPY.keep}</button> : null}
+      {(held || result || active || phase === 'stopped') && canKeep && !props.resultOnPhoto ? <AskTip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)}><button type="button" {...(props.keepDescriptionId ? { 'aria-describedby': props.keepDescriptionId } : {})} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}
+        aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{COPY.keep}</button></AskTip> : null}
       {result && props.checkedAlternative && !props.resultOnPhoto ? <button type="button" data-general-image-checked-alternative="true" className={ASK_PRIMARY_CLASS} disabled={fenced} onClick={props.checkedAlternative.onShow}>{props.checkedAlternative.label}</button> : null}
       {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} onClick={props.onRetry}>{ACTION_COPY.tryAgain}</button> : null}
     </div> : null}

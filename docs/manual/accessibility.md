@@ -388,8 +388,7 @@ technology reliably announces:
   name, so reaching it reads the instructions once and moving it does not repeat them;
 - entering and leaving the Before/After comparison, including *Showing Before effects. Release
   Backslash to return to After.* while you hold `\`;
-- auditioning a look preset — *Previewing <preset>. <node>. Press Enter or Space to apply, or Escape
-  to restore.*;
+- auditioning a look preset — *Previewing <preset>. <node>. Enter or Space applies. Esc restores.*;
 - entering and leaving an effect solo preview;
 - scrubbing history — *Previewing history state: <label>. Release or move focus away to restore the
   current canvas.*

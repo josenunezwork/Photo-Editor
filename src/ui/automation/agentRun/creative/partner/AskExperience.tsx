@@ -18,7 +18,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { ASK_JOB_SET_STRIP_PHOTOS } from './askJobListCopy';
 import { ASK_SHORTCUT_HINTS, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore } from '@/lib/shell/askKeys';
-import { shortcutDisplayLabel } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePartner/assignmentLifecycle';
@@ -1718,7 +1718,7 @@ export function AskExperience(props: AskExperienceProps) {
         <summary className="focus-ring flex h-7 w-full cursor-pointer list-none items-center justify-between rounded px-2 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill [&::-webkit-details-marker]:hidden">{ASK_COPY.keys}
           <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-secondary transition-transform duration-150 [details[data-ask-keys][open]_&]:rotate-90" /></summary>
         <dl className="mt-1 grid px-2 grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-[11px] leading-5 text-secondary">
-          {ASK_SHORTCUT_HINTS.map(hint => <Fragment key={hint.action}><dt><kbd className="font-sans text-primary">{shortcutDisplayLabel(hint.shortcut)}</kbd></dt><dd>{hint.action}</dd></Fragment>)}
+          {ASK_SHORTCUT_HINTS.map(hint => <Fragment key={hint.action}><dt><kbd className="font-sans text-primary">{shortcutGlyphLabel(hint.shortcut)}</kbd></dt><dd>{hint.action}</dd></Fragment>)}
         </dl>
       </details>}
       </div>

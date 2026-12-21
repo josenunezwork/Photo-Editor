@@ -957,6 +957,9 @@ describe('CullMode persistence', () => {
     const tooltipId = document.querySelector('[role="tooltip"]')?.id;
     expect(tooltipId).toBeTruthy();
     expect(close.getAttribute('aria-describedby')).toBe(tooltipId);
+    // The key is the tooltip's chip, not parentheses in the sentence.
+    expect(document.querySelector('[role="tooltip"] kbd[data-tooltip-shortcut]')?.textContent).toBe('Esc');
+    expect(document.querySelector('[role="tooltip"]')?.textContent).not.toContain('(');
 
     // When a save fails, Close switches back to the blocked description.
     await user.unhover(close);
