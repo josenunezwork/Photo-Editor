@@ -7,7 +7,7 @@
 // parent-grid px^2 of variance (0.75 from downsample + 0.75 from upsample), summing across L
 // steps to `0.5 * (4^L - 1)` full-resolution px^2; subtracting that variance from `sigma^2` keeps
 // the composite impulse response within 1/255 of the exact full-resolution Gaussian everywhere,
-// including clamped borders and alpha cutouts, while export still runs the exact FIR path.
+// including clamped borders and alpha cutouts. Export runs the exact FIR path within a tap budget.
 //
 // Pure CPU functions keep level selection, border-padded dimensions, and variance compensation
 // directly unit-testable. Axes are planned independently so anisotropic blurs never blur or
@@ -15,6 +15,20 @@
 
 // Largest sigma handled directly at full resolution; larger radii step into the padded pyramid.
 export const GAUSSIAN_DIRECT_SIGMA_MAX = 8;
+
+/**
+ * Most texture fetches one exact export pass may run (width * height * kernel taps). A 24 MP
+ * export at sigma 250 would be ~39 billion per pass and can trip the GPU watchdog; past this
+ * budget export takes the live-view route, whose pyramid stays within 1/255 of the exact FIR.
+ */
+export const EXACT_GAUSSIAN_MAX_PASS_TAPS = 250_000_000;
+
+/** Whether both exact direct FIR passes (half-widths from `gaussianHalfUnbounded`) fit the export budget. */
+export function exactGaussianDirectFits(width: number, height: number, halfX: number, halfY: number): boolean {
+  const pixels = Math.max(0, width) * Math.max(0, height);
+  const taps = (half: number) => (half > 0 ? 2 * half + 1 : 0);
+  return pixels * Math.max(taps(halfX), taps(halfY)) <= EXACT_GAUSSIAN_MAX_PASS_TAPS;
+}
 
 // Smallest axis extent that shrinks strictly under `paddedHalfExtent(n) = ceil((n + 1) / 2) + 2`.
 export const GAUSSIAN_MIN_REDUCE_EXTENT = 7;

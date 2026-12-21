@@ -30,7 +30,7 @@ import {
   stringParam,
   tuple3Param,
 } from './curveMath';
-import { gaussianPyramidPlan } from './gaussianPyramid';
+import { exactGaussianDirectFits, gaussianPyramidPlan } from './gaussianPyramid';
 import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
 import {
@@ -1395,7 +1395,7 @@ export class OpExecutor {
       return this.copyToTemp(source, width, height);
     }
 
-    if (this.exactSpatialOps) {
+    if (this.exactSpatialOps && exactGaussianDirectFits(width, height, gaussianHalfUnbounded(xSigma), gaussianHalfUnbounded(ySigma))) {
       return this.applyGaussianBlurDirect(source, width, height, xSigma, ySigma, true, true, true);
     }
 
@@ -2588,21 +2588,23 @@ export class OpExecutor {
 
   private applyHighPass(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     const radius = Math.max(0.5, numberParam(node, 'radius', 10));
-    const blurred = this.applyGaussianBlur(source, width, height, radius, radius);
-    try {
-      return leasePass(this.pool, width, height, (target) => {
+    // Shares the `gauss:` key with Unsharp Mask: dragging Strength (effect opacity) reuses the blur.
+    return this.withIntermediateBlur(
+      `gauss:${String(radius)}`,
+      width,
+      height,
+      () => this.applyGaussianBlur(source, width, height, radius, radius),
+      (blurredTexture) => leasePass(this.pool, width, height, (target) => {
         const program = this.program('high-pass', highPassFragmentShader);
         target.bind();
         program.use();
         source.bind(0);
-        blurred.texture.bind(1);
+        blurredTexture.bind(1);
         program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
         program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
         this.quad.drawFullscreen(program);
-      });
-    } finally {
-      this.pool.release(blurred);
-    }
+      }),
+    );
   }
 
   private applyComic(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {

@@ -391,3 +391,135 @@ describe('fast spatial ops numerical parity against exact reference paths', () =
     }
   }, 60_000);
 });
+
+describe('exact export Gaussian over the tap budget', () => {
+  it('routes past-budget exports through the live pyramid within 1/255 of the exact FIR', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(host.url);
+      const report = await page.evaluate(async () => {
+        const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }, registry, pyramid, curveMath, color] = await Promise.all([
+          (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('./executor')>,
+          (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
+          (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
+          (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
+          (0, eval)('import("/src/engine/ops/registry.ts")') as Promise<typeof import('./registry')>,
+          (0, eval)('import("/src/engine/ops/gaussianPyramid.ts")') as Promise<typeof import('./gaussianPyramid')>,
+          (0, eval)('import("/src/engine/ops/curveMath.ts")') as Promise<typeof import('./curveMath')>,
+          (0, eval)('import("/src/lib/color/color.ts")') as Promise<typeof import('@/lib/color/color')>,
+        ]);
+
+        // Smallest frame where sigma 300 exceeds the budget (420 x 320 x 1951 taps = 262M per pass).
+        const width = 420;
+        const height = 320;
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl2', { premultipliedAlpha: false });
+        if (!gl || !gl.getExtension('EXT_color_buffer_float')) {
+          throw new Error('WebGL2 float framebuffer unavailable');
+        }
+        const formats = { internalFormat: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT };
+        const pool = new FboPool(gl, formats);
+        const quad = new FullscreenQuad(gl);
+        const executor = new OpExecutor(gl, formats, pool, quad);
+        const privateExecutor = executor as unknown as {
+          applyGaussianBlurDirect: (s: InstanceType<typeof Texture>, w: number, h: number, sx: number, sy: number, p: boolean, u: boolean, unbounded: boolean) => { texture: unknown; bind: () => void };
+        };
+
+        const srcData = new Float32Array(width * height * 4);
+        for (let y = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1) {
+            const idx = (y * width + x) * 4;
+            const border = x < 2 || y < 2 || x >= width - 2 || y >= height - 2;
+            const step = x > 190 ? 0.85 : 0.08;
+            srcData[idx] = border ? 0.95 : step;
+            srcData[idx + 1] = (y / (height - 1)) * 0.6 + 0.2;
+            srcData[idx + 2] = border ? 0.7 : 0.9 - step * 0.7;
+            srcData[idx + 3] = Math.hypot(x - 300, y - 160) < 40 ? 0.2 : 1.0;
+          }
+        }
+        const source = new Texture(gl, { width, height, ...formats });
+        source.uploadPixels(srcData, gl.RGBA, gl.FLOAT);
+
+        const read = (bind: () => void): Float32Array => {
+          bind();
+          const out = new Float32Array(width * height * 4);
+          gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, out);
+          return out;
+        };
+        const viaEffects = (exact: boolean, sx: number, sy: number): { pixels: Float32Array; ms: number } => {
+          const node = registry.createAdjustmentNode('gaussian-blur');
+          node.params = { stdDevX: sx, stdDevY: sy };
+          const run = () => {
+            const t0 = performance.now();
+            const res = executor.applyEffects(source, [node], width, height);
+            try {
+              const pixels = read(() => res.framebuffer!.bind());
+              return { pixels, ms: performance.now() - t0 };
+            } finally {
+              executor.release(res);
+            }
+          };
+          return exact ? executor.withExactSpatialOps(run) : run();
+        };
+        const exactFir = (sx: number, sy: number): { pixels: Float32Array; ms: number } => {
+          const t0 = performance.now();
+          const fb = privateExecutor.applyGaussianBlurDirect(source, width, height, sx, sy, true, true, true);
+          try {
+            const pixels = read(() => fb.bind());
+            return { pixels, ms: performance.now() - t0 };
+          } finally {
+            pool.release(fb as never);
+          }
+        };
+
+        const rows: Array<{ sx: number; sy: number; overBudget: boolean; exactVsLive: number; maxLin: number; maxSrgb: number; exportMs: number; firMs: number }> = [];
+        try {
+          for (const [sx, sy] of [[300, 300], [300, 40]] as const) {
+            const overBudget = !pyramid.exactGaussianDirectFits(width, height, curveMath.gaussianHalfUnbounded(sx), curveMath.gaussianHalfUnbounded(sy));
+            const exported = viaEffects(true, sx, sy);
+            const live = viaEffects(false, sx, sy);
+            const reference = exactFir(sx, sy);
+            let exactVsLive = 0;
+            let maxLin = 0;
+            let maxSrgb = 0;
+            for (let i = 0; i < exported.pixels.length; i += 4) {
+              const ea = exported.pixels[i + 3]!;
+              const ra = reference.pixels[i + 3]!;
+              maxLin = Math.max(maxLin, Math.abs(ea - ra));
+              for (let c = 0; c < 4; c += 1) {
+                exactVsLive = Math.max(exactVsLive, Math.abs(exported.pixels[i + c]! - live.pixels[i + c]!));
+              }
+              for (let c = 0; c < 3; c += 1) {
+                const ep = exported.pixels[i + c]! * ea;
+                const rp = reference.pixels[i + c]! * ra;
+                maxLin = Math.max(maxLin, Math.abs(ep - rp));
+                maxSrgb = Math.max(maxSrgb, Math.abs(
+                  color.linearToSrgbChannel(Math.max(0, Math.min(1, ep)))
+                  - color.linearToSrgbChannel(Math.max(0, Math.min(1, rp))),
+                ));
+              }
+            }
+            rows.push({ sx, sy, overBudget, exactVsLive, maxLin, maxSrgb, exportMs: exported.ms, firMs: reference.ms });
+          }
+          return rows;
+        } finally {
+          executor.dispose();
+          source.destroy();
+          pool.dispose();
+          quad.destroy();
+        }
+      });
+
+      console.info('exact-export over budget', JSON.stringify(report));
+      for (const row of report) {
+        expect(row.overBudget, `(${row.sx}, ${row.sy}) exceeds the budget`).toBe(true);
+        // Export took the live route, not the multi-hundred-million-tap direct pass.
+        expect(row.exactVsLive, `export equals live at (${row.sx}, ${row.sy})`).toBe(0);
+        expect(row.maxLin, `linear err at (${row.sx}, ${row.sy})`).toBeLessThanOrEqual(1 / 255);
+        expect(row.maxSrgb, `sRGB err at (${row.sx}, ${row.sy})`).toBeLessThanOrEqual(1 / 255);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+});
