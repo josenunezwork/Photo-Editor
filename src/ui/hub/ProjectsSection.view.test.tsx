@@ -285,6 +285,13 @@ describe('what the Projects pane shows while the library loads', () => {
     tiles.forEach((tile) => {
       expect(tile.getAttribute('aria-hidden')).toBe('true');
     });
+
+    // The skeleton has the real grid's shape (24/32 px gaps, 224 px columns, floating-radius covers), so the swap moves nothing.
+    const grid = tiles[0].parentElement as HTMLElement;
+    expect(grid.className).toContain('gap-x-6');
+    expect(grid.className).toContain('gap-y-8');
+    expect(grid.style.gridTemplateColumns).toContain('224px');
+    expect(tiles[0].firstElementChild?.className).toContain('rounded-floating');
   });
 
   it('retires the skeleton once the library has hydrated', async () => {

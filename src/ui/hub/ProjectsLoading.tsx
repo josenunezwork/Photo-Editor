@@ -17,12 +17,12 @@ export function ProjectsLoading() {
               so no tile reaches past the content's right edge. */}
           <p className="sr-only">{PROJECTS_SECTION_COPY.loading}</p>
           <div
-            className="grid gap-3"
-            style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(210px, 100%), 1fr))' }}
+            className="grid gap-x-6 gap-y-8"
+            style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(224px, 100%), 1fr))' }}
           >
             {[0, 1, 2, 3, 4, 5].map((index) => (
               <div aria-hidden="true" data-projects-loading-tile="true" key={index}>
-                <div className="relative aspect-[4/3] overflow-hidden rounded bg-control-track">
+                <div className="relative aspect-[4/3] overflow-hidden rounded-floating bg-control-track">
                   <SkeletonSheen index={index} />
                 </div>
                 <SkeletonLabelBar index={index} />
