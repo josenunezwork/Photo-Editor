@@ -2,7 +2,7 @@ import type { ProjectHeldPhotoRun } from '@/lib/automation/project/jobs/projectM
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
-import { clearFixes, recordFixesReplacing } from '@/ui/projects/projectMethodFixes';
+import { clearFixes, recordFixesReplacing, type EvictedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';
 
 /**
  * A held photo kept from Ask's set review is the person fixing it with Ask, as much as Fix with Ask in the editor is:
@@ -22,6 +22,8 @@ export interface AskSetHeldFix {
    * drops the receipt and its Undo together, so the saved ledger never needs to carry it.
    */
   readonly replaced: ProjectMethodFix | null;
+  /** Other results' records this Keep's write dropped at the ledger's bound; absent when it dropped none. Memory only. */
+  readonly evicted?: EvictedProjectMethodFixes;
 }
 
 type JobsReader = Pick<AutomationJobsDatabase, 'list' | 'listItems'>;
@@ -51,7 +53,7 @@ export function recordAskSetHeldFix(project: Pick<LibraryProject, 'id' | 'create
     [{ fix: { jobId: held.jobId, ordinal: held.ordinal, kind: 'ask', recordedHead: held.recordedHead }, photo: saved }], storage, now);
   const record = written?.records[0];
   return record ? { projectId: project.id, projectCreatedAt: project.createdAt, jobId: record.jobId, ordinal: record.ordinal,
-    decidedAt: record.decidedAt, replaced: written.replaced[0] ?? null } : null;
+    decidedAt: record.decidedAt, replaced: written.replaced[0] ?? null, ...(written.evicted ? { evicted: written.evicted } : {}) } : null;
 }
 
 /**
@@ -60,5 +62,5 @@ export function recordAskSetHeldFix(project: Pick<LibraryProject, 'id' | 'create
  */
 export function undoAskSetHeldFix(fix: AskSetHeldFix, storage?: Pick<Storage, 'getItem' | 'setItem'>): boolean {
   return clearFixes({ id: fix.projectId, createdAt: fix.projectCreatedAt }, fix.jobId,
-    [{ ordinal: fix.ordinal, kind: 'ask', decidedAt: fix.decidedAt, ...(fix.replaced ? { restore: fix.replaced } : {}) }], storage);
+    [{ ordinal: fix.ordinal, kind: 'ask', decidedAt: fix.decidedAt, ...(fix.replaced ? { restore: fix.replaced } : {}) }], storage, fix.evicted);
 }
