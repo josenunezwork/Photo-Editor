@@ -120,3 +120,11 @@ describe('one voice across Ask replies', () => {
     expect(ASK_REFUSAL_COPY['turn-hides-backdrop']).toMatch(/^I can’t /u);
   });
 });
+
+describe('composer guidance and copy twins', () => {
+  it('points to the card above without unseen labels and drops unused copy twins', () => {
+    expect(ASK_COPY.engineIdleComposer).toBe('Start this request in the card above.');
+    expect('firstScreen' in ASK_COPY).toBe(false);
+    expect('areaStarters' in ASK_COPY).toBe(false);
+  });
+});

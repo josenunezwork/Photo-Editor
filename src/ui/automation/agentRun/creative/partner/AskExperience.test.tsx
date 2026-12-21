@@ -19,7 +19,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
+import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnKey } from './askTurnFate';
 import { rememberAskKeepReceipt, type AskKeptUndoReceipt } from './host/askDocumentConversations';
@@ -122,9 +122,9 @@ describe('Ask controlled continuity and admission', () => {
     show(ready);
     const spoken = status.firstElementChild;
     show({ ...ready, viewRevision: ready.viewRevision + 1, announcement: { id: 'ready-new-revision', code: 'draft-ready' } });
-    show({ ...ready, reply: { ...reply, text: ASK_FOLLOW_UPS[0]!.label }, strength: { percent: 110 } });
+    show({ ...ready, reply: { ...reply, text: 'A bit more' }, strength: { percent: 110 } });
     expect(status.firstElementChild).toBe(spoken);
-    const second = [...first, { id: 'request-2', role: 'user' as const, text: ASK_FOLLOW_UPS[0]!.text }];
+    const second = [...first, { id: 'request-2', role: 'user' as const, text: 'A bit more' }];
     show({ ...working, announcement: { id: 'working-2', code: 'working' } }, second);
     show({ ...ready, announcement: { id: 'ready-2', code: 'draft-ready' } }, second);
     show({ ...ready, refusal: 'unsupported' }, second);

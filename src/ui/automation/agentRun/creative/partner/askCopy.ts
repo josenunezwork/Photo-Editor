@@ -93,8 +93,6 @@ export const ASK_COPY = Object.freeze({
   moreOptions: 'More Options',
   optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'How Ask runs' },
   starters: 'Starting points', moreMoods: 'More Starting Points',
-  firstScreen: 'Describe a change, or pick one below. Nothing changes until you Keep.',
-  areaStarters: 'What should change here? Nothing changes until you Keep.',
   subjectBackground: 'Subject and background', withEngine: 'With the image engine',
   followUpHint: 'Try: more · less · undo that · with grain',
   quickEditsCan: 'Try a starting point, or describe another change.',
@@ -144,7 +142,7 @@ export const ASK_COPY = Object.freeze({
   shortcut: 'Shift+Enter for a new line',
   writeRequest: 'Describe a change before sending',
   /** Shown on Ask's bottom box while the engine panel is open without a live run to queue into. */
-  engineIdleComposer: 'Use the box above to continue, or the Send card to start.',
+  engineIdleComposer: 'Start this request in the card above.',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',
@@ -506,23 +504,6 @@ export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([
   { id: 'autumn', label: 'Autumn', text: 'autumn', property: 'autumn' },
   { id: 'moody', label: 'Moody', text: 'moody', property: 'moody' },
   { id: 'matte-fade', label: 'Matte Fade', text: 'matte fade', look: 'matte fade' },
-]);
-
-/**
- * MAGIC1 A2: the likely next words after a draft. A chip sends its words through the box's own path, so what it does is
- * exactly what typing them does (the language lane's follow-up reader decides).
- */
-export const ASK_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'more', label: 'A bit more', text: 'A bit more' }),
-  Object.freeze({ id: 'less', label: 'A bit less', text: 'A bit less' }),
-  Object.freeze({ id: 'undo', label: 'Undo that', text: 'Undo that' }),
-]);
-
-export const ASK_CROP_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'tighter', label: 'A bit tighter', text: 'A bit tighter' }),
-  Object.freeze({ id: 'wider', label: 'Wider', text: 'Wider' }),
-  Object.freeze({ id: 'landscape', label: 'Make it landscape', text: 'Make it landscape' }),
-  Object.freeze({ id: 'undo', label: 'Undo that', text: 'Undo that' }),
 ]);
 
 /** Requests for the image engine; offered only while it is connected, because the on-device edits cannot serve them. */
