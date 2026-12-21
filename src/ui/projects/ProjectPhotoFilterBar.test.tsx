@@ -84,6 +84,13 @@ describe('compact photo filters', () => {
     expect(both.container.querySelector('[data-project-photo-summary]')).not.toBeNull();
   });
 
+  it('names the Look filter values as the tile does: Kept, Ready, Fixed', () => {
+    expect([COPY.anyLookState, COPY.keptLook, COPY.readyLook, COPY.heldLook, COPY.needsCheckLook, COPY.fixedLook, COPY.noLookYet])
+      .toEqual(['Any', 'Kept', 'Ready', 'Held', 'Needs you', 'Fixed', 'No look yet']);
+    const { container } = render(<Filters initialQuery={{ lookState: 'kept' }} />);
+    expect(container.querySelector('[data-project-photo-summary]')?.textContent).toBe('Look: Kept');
+  });
+
   it('puts the quick chips first in the open drawer and More Filters below the Size/Shape/Look row', () => {
     render(<Filters />);
     fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
