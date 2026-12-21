@@ -23,8 +23,8 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     full: 'Engine full',
     lost: 'Engine connection lost',
     working: 'Engine working',
-    onImagesOn: 'Engine on · image service ready',
-    onImagesOff: 'Engine on · no image service',
+    onImagesOn: 'Engine on · paid images on',
+    onImagesOff: 'Engine on · paid images off',
     replay: 'Stand-in engine · replay',
   }),
   sentence: Object.freeze({
