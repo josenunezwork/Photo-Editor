@@ -343,7 +343,7 @@ describe('DesktopAccountsDialog focus and Forget question', () => {
     expect(document.activeElement).toBe(button(COPY.forget));
   });
 
-  it('Escape on the question answers Keep and leaves the dialog open', async () => {
+  it('Escape on the question answers Don’t forget and leaves the dialog open', async () => {
     const f = fakeHost();
     current.host = f.host;
     const onOpenChange = vi.fn();
