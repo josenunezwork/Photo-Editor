@@ -933,3 +933,13 @@ it('lets the opened What leaves this device text span the card, with More option
   const more = within(row as HTMLElement).getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.moreOptions });
   expect(more.className.split(' ')).toEqual(expect.arrayContaining(['absolute', 'right-0', 'top-1.5']));
 });
+
+it('names the way to the whole setup form Full setup, so it is not confused with the form’s own More options fold', () => {
+  const onMoreOptions = vi.fn();
+  render(<GeneralImageSendCard goal="Remove an object" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={onMoreOptions} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Full setup' }));
+  expect(onMoreOptions).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.moreOptions })).toBeNull();
+  expect(GENERAL_IMAGE_SETUP_COPY.moreOptions).toBe('More options');
+});

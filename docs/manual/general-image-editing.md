@@ -28,7 +28,7 @@ editing is enabled. This applies to either Send button. A short written instruct
 picture; for a removal it names the object to remove and up to three things beside it, and it no
 longer carries reviewer notes or follow-up text. The Send click captures the current
 photo and starts the request with the choices shown. Ask remembers the request setup in this tab.
-**What leaves this device** holds the full disclosure for the card. **More options** opens the full setup for references, masks, edit area, limits and sharing.
+**What leaves this device** holds the full disclosure for the card. **Full setup** opens the full setup for references, masks, edit area, limits and sharing.
 
 In the full setup, **Use Current Photo** explicitly captures the composite before submission.
 **Add Reference** and **Add Mask** attach images, and **Edit Area** chooses how the selection is
