@@ -182,7 +182,7 @@ describe('history memory ceiling and spilled structural snapshots', () => {
     }).not.toThrow();
   });
 
-  it('keeps older tile diffs when the evicted step only changed the selection', () => {
+  it('also retires older tile diffs when the evicted step looks selection-only', () => {
     const disposeBrush = vi.fn();
     const disposeSelect1 = vi.fn();
     const shared = new ArrayBuffer(60);
@@ -199,8 +199,10 @@ describe('history memory ceiling and spilled structural snapshots', () => {
     }));
 
     expect(disposeSelect1).toHaveBeenCalledTimes(1);
-    expect(disposeBrush).not.toHaveBeenCalled();
-    expect(history.undoStack.map((entry) => entry.label)).toEqual(['Brush', 'Select 2']);
+    // History cannot tell this from a zero-byte in-place pixel edit, so it
+    // takes the safe side: less undo depth, never a refused Undo.
+    expect(disposeBrush).toHaveBeenCalledTimes(1);
+    expect(history.undoStack.map((entry) => entry.label)).toEqual(['Select 2']);
   });
 
   it('keeps an already-spilled 0-byte structural snapshot when a single oversized edit exceeds the budget', () => {

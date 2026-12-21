@@ -1329,10 +1329,10 @@ function trimUndoStack(
       // pixels now cover for good, so it leaves with the victim. A structural
       // step in between is no shield: it may save only some layers (a
       // non-destructive Crop saves masked adjustment layers, not the photo).
-      // A selection-only step (no pixel bytes, no tile diff) changed no pixels.
-      const changedPixels = Boolean(victim.spill) || (victim.memoryBytes ?? 0) > 0;
+      // Byte counts cannot tell a selection-only step from a zero-byte in-place
+      // edit (Flip Layer, Rotate 90), so every victim takes the older diffs.
       const stranded = new Set<Command>([victim]);
-      for (let index = victimIndex - 1; changedPixels && index >= 0; index -= 1) {
+      for (let index = victimIndex - 1; index >= 0; index -= 1) {
         const older = trimmed[index]!;
         if (older.spill && !older.structuralSnapshot) {
           stranded.add(older);
