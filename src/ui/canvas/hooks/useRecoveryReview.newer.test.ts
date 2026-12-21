@@ -21,13 +21,16 @@ const { useEditorStore } = await import('@/state/editorStore');
 const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
 const { useLibraryStore } = await import('@/state/libraryStore');
 const { recoveryCopyNewerThanSave } = await import('@/ui/canvas/recoverySessionNewer');
+const { RECOVERY_STARTUP_NOTICE_COPY } = await import('@/ui/canvas/recoverySessionCopy');
 
 // The newer-than-saved line reads the Library: only for a live review request, and it follows the
 // Library while the startup notice is on screen.
 const CREATED = 1_700_000_000_000;
 const LINK: RecoveryProjectLink = { projectId: 'project-a', refId: 'ref-photo', projectCreatedAt: CREATED,
   head: { tileDocumentId: 'tile-v1', revisionAtAdd: 1 } };
-const NEWER = 'It has edits newer than the saved photo.';
+// The sentence the notice appends for a newer copy, derived from the copy the code uses so it cannot drift.
+const NEWER = RECOVERY_STARTUP_NOTICE_COPY.single('x', '5 min ago', true)
+  .slice(RECOVERY_STARTUP_NOTICE_COPY.single('x', '5 min ago').length).trim();
 
 function project(): LibraryProject {
   return { id: 'project-a', name: 'Spring', createdAt: CREATED, updatedAt: CREATED,

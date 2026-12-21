@@ -17,7 +17,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { RECOVERY_STARTUP_NOTICE_COPY as copy } from './recoverySessionCopy';
 import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave, watchRecoveryCopiesNewerThanSave } from './recoverySessionNewer';
 
-// "It has edits newer than the saved photo." follows the document as it is now: a project photo
+// "Newer than the saved photo." follows the document as it is now: a project photo
 // that still exists and is still the version the copy was based on (whether or not it was saved in
 // the session that wrote the copy), never one whose project was deleted or whose saved photo moved
 // ahead. Unlinked copies keep the recorded save time.
