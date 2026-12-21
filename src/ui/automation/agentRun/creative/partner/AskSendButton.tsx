@@ -99,8 +99,8 @@ function HeldRing({ held, still, pill = false }: { readonly held: AskSendHeld; r
   if (pill) {
     return <svg data-ask-send-held-ring={still ? 'still' : 'draining'} fill="none" stroke="var(--ask-action)" strokeWidth="1.5" aria-hidden="true" focusable="false"
       className="pointer-events-none absolute -left-px -top-px h-[calc(100%+2px)] w-[calc(100%+2px)] overflow-visible">
-      <rect x="0.75" y="0.75" width="calc(100% - 1.5px)" height="calc(100% - 1.5px)" rx="14.25" strokeOpacity="0.25" />
-      <rect ref={ref} x="0.75" y="0.75" width="calc(100% - 1.5px)" height="calc(100% - 1.5px)" rx="14.25" pathLength={1} strokeDasharray="1" strokeDashoffset="0" strokeLinecap="round" />
+      <rect x="0" y="0" width="100%" height="100%" rx="15" strokeOpacity="0.25" />
+      <rect ref={ref} x="0" y="0" width="100%" height="100%" rx="15" pathLength={1} strokeDasharray="1" strokeDashoffset="0" strokeLinecap="round" />
     </svg>;
   }
   return <svg data-ask-send-held-ring={still ? 'still' : 'draining'} viewBox="0 0 30 30" fill="none" stroke="var(--ask-action)" strokeWidth="1.5" aria-hidden="true" focusable="false"

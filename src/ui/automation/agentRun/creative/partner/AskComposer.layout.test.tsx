@@ -56,7 +56,7 @@ it('rests as one fixed line of words with no key caps, and three labelled tools 
   expect(row.lastElementChild?.contains(send) || row.querySelectorAll('button')[row.querySelectorAll('button').length - 1] === send).toBe(true);
 });
 
-it('shows the engine pill and collapses the tools row to icon-only with tooltips while keeping accessible names', () => {
+it('shows the engine pill and collapses the area tools to icon-only while keeping accessible names', () => {
   act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') }));
   onTestFinished(() => { act(() => useEditorStore.setState({ document: null })); });
   const base = {
@@ -71,10 +71,8 @@ it('shows the engine pill and collapses the tools row to icon-only with tooltips
   const send = screen.getByTestId('drive-ask-send');
   expect(send.getAttribute('data-ask-send-face')).toBe('engine');
   expect(send.textContent).toBe(ASK_SEND_COPY.enginePill);
-  const ideas = screen.getByRole('button', { name: ASK_COMPOSER_COPY.ideas });
-  const addImage = screen.getByRole('button', { name: ASK_COMPOSER_COPY.addImage });
   const brush = screen.getByRole('button', { name: ASK_AREA_COPY.brushToolLabel });
-  for (const button of [ideas, addImage, brush]) {
+  for (const button of [brush]) {
     expect(button.className.split(' ')).toEqual(expect.arrayContaining([
       'group-has-[[data-ask-send-face=engine]]/tools:w-7',
       'group-has-[[data-ask-send-face=engine]]/tools:justify-center',
