@@ -147,45 +147,13 @@ describe('region tile history — byte accounting', () => {
     expect(plan.diff.bytes).toBeLessThan(fullLayerHistoryBytes(1024, 1024) / 4);
   });
 
-  it('keeps the full-layer pair when the touched area is at least half the drawable and tiles cannot spill', () => {
+  it('keeps the full-layer pair when the touched area is at least half the drawable', () => {
     // Tile rects snap outward to the 256px grid, so 640 rows cover three bands.
     const rects = regionTileRects({ x: 0, y: 0, w: 1024, h: 640 }, 1024, 1024);
     expect(tileRectsArea(rects)).toBe(1024 * 768);
-    expect(regionTilesAreCheaper(rects, 1024, 1024, 'layer', false)).toBe(false);
-    expect(regionTilesAreCheaper(regionTileRects({ x: 0, y: 0, w: 1024, h: 256 }, 1024, 1024), 1024, 1024, 'layer', false)).toBe(true);
-    expect(regionTilesAreCheaper([], 1024, 1024, 'layer', false)).toBe(false);
-  });
-
-  it('keeps large layer edits on tile history when tiles can move to disk', () => {
-    // A 24 MP layer: three quarters and all of it stay on spillable tiles
-    // instead of pinning the 384 MB full-layer GPU pair.
-    const width = 6000;
-    const height = 4000;
-    const threeQuarters = regionTileRects({ x: 0, y: 0, w: width, h: 3000 }, width, height);
-    const whole = regionTileRects({ x: 0, y: 0, w: width, h: height }, width, height);
-    expect(tileRectsArea(whole)).toBe(width * height);
-    expect(regionTilesAreCheaper(threeQuarters, width, height, 'layer', true)).toBe(true);
-    expect(regionTilesAreCheaper(whole, width, height, 'layer', true)).toBe(true);
-    expect(regionTilesAreCheaper(whole, width, height, 'layer', false)).toBe(false);
-    expect(regionTilesAreCheaper(whole, width, height, 'mask', false)).toBe(true);
-    expect(regionTilesAreCheaper([], width, height, 'layer', true)).toBe(false);
-  });
-
-  it('reads on-device spill support when the caller does not say', () => {
-    const whole = regionTileRects({ x: 0, y: 0, w: 1024, h: 1024 }, 1024, 1024);
-    vi.stubGlobal('indexedDB', {});
-    try {
-      expect(regionTilesAreCheaper(whole, 1024, 1024)).toBe(true);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-    vi.stubGlobal('indexedDB', undefined);
-    vi.stubGlobal('navigator', {});
-    try {
-      expect(regionTilesAreCheaper(whole, 1024, 1024)).toBe(false);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    expect(regionTilesAreCheaper(rects, 1024, 1024)).toBe(false);
+    expect(regionTilesAreCheaper(regionTileRects({ x: 0, y: 0, w: 1024, h: 256 }, 1024, 1024), 1024, 1024)).toBe(true);
+    expect(regionTilesAreCheaper([], 1024, 1024)).toBe(false);
   });
 
   it('keeps the selected-mask browser gesture inside one cheap 512px tile', () => {
