@@ -107,7 +107,7 @@ describe('PreferencesDialog groups', () => {
     const paid = within(ask).getByRole('switch', { name: 'Allow paid images' });
     expect(paid).toHaveProperty('checked', true);
     expect(document.getElementById(paid.getAttribute('aria-describedby')!)?.textContent).toBe(
-      'Lets Ask use a paid image service, within your spending limit. Ask names the service before you send. When off, Ask never uses one.',
+      'Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one.',
     );
     expect(PAID_IMAGE_GENERATION_PREFERENCE_COPY.label).toBe('Allow paid images');
     expect(screen.queryByRole('switch', { name: 'Show rulers' })).toBeNull();
