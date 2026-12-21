@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  createAdjustmentNode, OP_DEFINITIONS, opVersionedParams, type OpDefinition,
+  createAdjustmentNode, getOpDefinition, OP_DEFINITIONS, opUsesSeed, opVersionedParams, type OpDefinition,
 } from '@/engine/ops/registry';
 import { instantiateOpPresetNodes, loadCustomPresets } from '@/engine/ops/presets';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -34,7 +34,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { applyAskSetFullSizeToActiveDocument } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 
 /**
- * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity, top-based Lens Flare and channel-bound Selective Color) select an op's newer
+ * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity, top-based Lens Flare, channel-bound Selective Color and smooth-shift Glitch and Scanlines) select an op's newer
  * rule. Each route that stores and replays a node must keep them, or a saved edit silently renders with the older
  * rule; AI providers must never be able to set them. Every op that declares one runs through every route below, so a
  * new hidden setting that some strict checker refuses or drops fails here.
@@ -102,14 +102,15 @@ describe('hidden versioned settings', () => {
     installPhoto();
   });
 
-  it('are declared on Sharpen, Clarity, Lens Flare and Selective Color only, and select a different picture', () => {
-    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'lens-flare', 'selective-color', 'sharpen']);
+  it('are declared on Sharpen, Clarity, Lens Flare, Selective Color, Glitch and Scanlines only, and select a different picture', () => {
+    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'glitch', 'lens-flare', 'scanlines', 'selective-color', 'sharpen']);
     for (const definition of VERSIONED) {
       for (const [name, value] of Object.entries(opVersionedParams(definition.type))) {
         expect(definition.params.some((spec) => spec.name === name)).toBe(false);
-        // The CPU renderer draws neither Lens Flare nor Selective Color; their newer rules are pinned on the GPU
-        // (`src/engine/ops/executor.centerCoordinates.test.ts`, `src/engine/ops/shaderMaths.browser.test.ts`).
-        if (definition.type === 'lens-flare' || definition.type === 'selective-color') continue;
+        // The CPU renderer draws none of Lens Flare, Selective Color, Glitch or Scanlines; their newer rules are pinned
+        // on the GPU (`src/engine/ops/executor.centerCoordinates.test.ts`, `src/engine/ops/shaderMaths.browser.test.ts`,
+        // `src/engine/shaders/ops/stylizeAlpha.test.ts`).
+        if (['lens-flare', 'selective-color', 'glitch', 'scanlines'].includes(definition.type)) continue;
         const older = createAdjustmentNode(definition.type);
         expect(pixels({ type: older.type, params: { ...older.params, [name]: value } })).not.toBe(pixels(older));
       }
@@ -119,7 +120,9 @@ describe('hidden versioned settings', () => {
   describe.each(VERSIONED.map((definition) => [definition.type] as const))('%s', (op: AdjustmentOpType) => {
     // An adjustment-layer step replays through the adjustment grammar, which (on main too) offers only some ops.
     const recipeRoutes = (AGENT_ADJUSTMENT_OPS_V1 as readonly string[]).includes(op) ? ['effect', 'adjustment layer'] as const : ['effect'] as const;
-    it.each(recipeRoutes)('History recipe (%s): save, reload, replay keeps the setting and the pixels', async (how) => {
+    // Seeded ops (Glitch) are not in the reviewed-edit grammar (`AGENT_EFFECT_OPS_V1`), so no step is minted for them.
+    const minted = !opUsesSeed(getOpDefinition(op));
+    it.skipIf(!minted).each(recipeRoutes)('History recipe (%s): save, reload, replay keeps the setting and the pixels', async (how) => {
       if (how === 'effect') useEditorStore.getState().addEffectToActiveLayer(op); else useEditorStore.getState().addAdjustmentLayer(op);
       const original = structuredClone(lastEffect());
       expect(original.params).toMatchObject(opVersionedParams(op));
@@ -207,7 +210,7 @@ describe('hidden versioned settings', () => {
       expect(lastEffect().params).toMatchObject(opVersionedParams(op));
     });
 
-    it('project Look rehearsal of a recorded step keeps the setting and the pixels', () => {
+    it.skipIf(!minted)('project Look rehearsal of a recorded step keeps the setting and the pixels', () => {
       useEditorStore.getState().addEffectToActiveLayer(op);
       const original = structuredClone(lastEffect());
       const step = { type: 'minted-effect-add', op, scope: 'document', params: original.params, opacityBps: 10_000 } as const;

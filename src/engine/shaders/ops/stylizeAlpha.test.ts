@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createAdjustmentNode, createNewAdjustmentNode, SMOOTH_RGB_SHIFT_PARAM, usesSmoothRgbShift } from '@/engine/ops/registry';
 import { startModuleBrowser } from '@/test/moduleBrowser';
 
 /**
@@ -297,7 +298,7 @@ void main() {
 }`;
 
 type ShiftScenario = 'cut-out' | 'opaque-integer' | 'opaque-fractional';
-type ShiftTally = { checked: number; visible: number; passedThrough: number; preFixWrong: number; moved: number };
+type ShiftTally = { checked: number; visible: number; passedThrough: number; preFixWrong: number; moved: number; storedIdentical: number };
 
 async function runShiftFixture(page: Page, fallback: boolean, scenario: ShiftScenario) {
   return page.evaluate(async input => {
@@ -361,9 +362,9 @@ async function runShiftFixture(page: Page, fallback: boolean, scenario: ShiftSce
     const shift = input.scenario === 'opaque-integer' ? 2 : 1.5;
     const filters = [
       { name: 'glitch', source: stylize.glitchFragmentShader, legacy: input.legacy.glitch,
-        uniforms: { uAmount: 1, uBlock: 4, uShift: shift, uSeed: 3 } as Record<string, Uniform> },
+        uniforms: { uAmount: 1, uBlock: 4, uShift: shift, uSeed: 3, uSmoothShift: { kind: 'int', value: 1 } } as Record<string, Uniform> },
       { name: 'scanlines', source: stylize.scanlinesFragmentShader, legacy: input.legacy.scanlines,
-        uniforms: { uIntensity: input.scenario === 'opaque-fractional' ? 0 : 0.4, uLineSize: 2, uRgbOffset: input.scenario === 'opaque-integer' ? 2 : 1.5 } as Record<string, Uniform> },
+        uniforms: { uIntensity: input.scenario === 'opaque-fractional' ? 0 : 0.4, uLineSize: 2, uRgbOffset: input.scenario === 'opaque-integer' ? 2 : 1.5, uSmoothShift: { kind: 'int', value: 1 } } as Record<string, Uniform> },
     ];
     // Output rounding: one half-float ulp near 1 or one 8-bit step.
     const tol = input.fallback ? 1.01 / 255 : 1e-3;
@@ -372,8 +373,14 @@ async function runShiftFixture(page: Page, fallback: boolean, scenario: ShiftSce
       for (const filter of filters) {
         const fixed = render(filter.source, filter.uniforms);
         const before = render(filter.legacy, filter.uniforms);
-        const tally: ShiftTally = { checked: 0, visible: 0, passedThrough: 0, preFixWrong: 0, moved: 0 };
+        const tally: ShiftTally = { checked: 0, visible: 0, passedThrough: 0, preFixWrong: 0, moved: 0, storedIdentical: 0 };
         results[filter.name] = tally;
+        // A stored node (no smoothShift setting) keeps the older rule bit for bit, cut-out edges included.
+        const stored0 = render(filter.source, { ...filter.uniforms, uSmoothShift: { kind: 'int', value: 0 } });
+        for (let i = 0; i < stored0.length; i++) {
+          assert(Object.is(stored0[i], before[i]), `${filter.name}: stored node changed at channel ${i}: ${stored0[i]} != ${before[i]}`);
+          tally.storedIdentical++;
+        }
         if (input.scenario === 'opaque-integer') {
           for (let i = 0; i < fixed.length; i++) {
             assert(Object.is(fixed[i], before[i]), `${filter.name}: opaque integer shift changed at channel ${i}: ${fixed[i]} != ${before[i]}`);
@@ -432,6 +439,17 @@ async function runShiftFixture(page: Page, fallback: boolean, scenario: ShiftSce
 }
 
 describe('Glitch and Scanlines keep hidden RGB out of cut-out edges and shift smoothly', () => {
+  it('only nodes made now carry the smooth-shift setting', () => {
+    for (const op of ['glitch', 'scanlines'] as const) {
+      expect(createNewAdjustmentNode(op).params[SMOOTH_RGB_SHIFT_PARAM]).toBe(1);
+      expect(createAdjustmentNode(op).params).not.toHaveProperty(SMOOTH_RGB_SHIFT_PARAM);
+      expect(usesSmoothRgbShift(op, { smoothShift: 1 })).toBe(true);
+      expect(usesSmoothRgbShift(op, {})).toBe(false);
+      expect(usesSmoothRgbShift(op, { smoothShift: 2 })).toBe(false);
+    }
+    expect(usesSmoothRgbShift('chromatic-aberration', { smoothShift: 1 })).toBe(false);
+  });
+
   let host: Awaited<ReturnType<typeof startModuleBrowser>>;
   beforeAll(async () => {
     host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
@@ -446,6 +464,7 @@ describe('Glitch and Scanlines keep hidden RGB out of cut-out edges and shift sm
           const results = await runShiftFixture(page, fallback, scenario);
           expect(Object.keys(results)).toEqual(['glitch', 'scanlines']);
           for (const [name, tally] of Object.entries(results)) {
+            expect(tally.storedIdentical, name).toBe(32 * 32 * 4);
             if (scenario === 'opaque-integer') {
               expect(tally.checked).toBe(32 * 32 * 4);
               expect(tally.moved, name).toBeGreaterThanOrEqual(500);
