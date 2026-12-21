@@ -45,13 +45,13 @@ import {
   CULL_LOCK_ZOOM,
   CULL_LOCK_ZOOM_HINT,
   CULL_REENTER_LABEL,
+  CULL_SHOW_PICKS_LABEL,
+  CULL_SHOW_REJECTS_LABEL,
   CULL_SAVING_INLINE_LABEL,
   cullCompleteHeading,
   cullCompleteStatus,
   cullCurrentPhotoStatus,
   cullFocusPhoto,
-  cullShowPicksLabel,
-  cullShowRejectsLabel,
   cullTally,
   cullTallySummary,
   cullUndoFailed,
@@ -1780,13 +1780,16 @@ export function CullMode() {
             <DialogStatRow
               label="Cull summary"
               stats={[
-                { label: 'Picked', value: completeCounts.picks.toString() },
-                { label: 'Rejected', value: completeCounts.rejects.toString() },
+                { label: 'Picks', value: completeCounts.picks.toString() },
+                { label: 'Rejects', value: completeCounts.rejects.toString() },
                 { label: 'Unflagged', value: completeCounts.unflagged.toString() },
               ]}
             />
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
+              {CULL_REENTER_LABEL}
+            </button>
             {completeCounts.rejects > 0 && projectId ? (
               <button
                 className={DIALOG_CANCEL_BUTTON_CLASS}
@@ -1794,7 +1797,7 @@ export function CullMode() {
                 onClick={() => requestClose({ projectId, kind: 'filter-flag', flag: 'reject' })}
                 type="button"
               >
-                {cullShowRejectsLabel(completeCounts.rejects)}
+                {CULL_SHOW_REJECTS_LABEL}
               </button>
             ) : null}
             {completeCounts.picks > 0 && projectId ? (
@@ -1804,12 +1807,9 @@ export function CullMode() {
                 onClick={() => requestClose({ projectId, kind: 'filter-flag', flag: 'pick' })}
                 type="button"
               >
-                {cullShowPicksLabel(completeCounts.picks)}
+                {CULL_SHOW_PICKS_LABEL}
               </button>
             ) : null}
-            <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
-              {CULL_REENTER_LABEL}
-            </button>
             <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-cull-done="true" onClick={onClose} ref={doneRef} type="button">
               {CULL_DONE_LABEL}
             </button>

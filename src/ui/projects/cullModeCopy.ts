@@ -76,16 +76,11 @@ export function cullTallySummary(tally: CullTally): string {
 }
 
 export const CULL_DONE_LABEL = 'Done';
-export const CULL_REENTER_LABEL = 'Review Last Photo';
+/** Goes back to sorting: the band's counts live in the stat row above, so the filter buttons carry none. */
+export const CULL_REENTER_LABEL = 'Back to Photos';
+export const CULL_SHOW_REJECTS_LABEL = 'Show Rejects';
+export const CULL_SHOW_PICKS_LABEL = 'Show Picks';
 export const CULL_SAVING_INLINE_LABEL = 'Saving…';
-
-export function cullShowRejectsLabel(count: number): string {
-  return `Show Rejects (${count.toString()})`;
-}
-
-export function cullShowPicksLabel(count: number): string {
-  return `Show Picks (${count.toString()})`;
-}
 
 export function cullUndoStatus(
   field: 'rating' | 'flag',

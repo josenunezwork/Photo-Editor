@@ -87,8 +87,8 @@ describe('CullMode end band', () => {
     // The final pick is counted: the tally reads the store after the write.
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('2 picks · 2 rejects · 1 unflagged');
     const summary = band?.querySelector<HTMLElement>('dl[aria-label="Cull summary"]');
-    expect(summary?.textContent).toContain('Picked');
-    expect(summary?.textContent).toContain('Rejected');
+    expect(summary?.textContent).toContain('Picks');
+    expect(summary?.textContent).toContain('Rejects');
     expect(summary?.textContent).toContain('Unflagged');
   });
 
@@ -108,15 +108,15 @@ describe('CullMode end band', () => {
     expect(useLibraryStore.getState().cullRequest).toBeNull();
   });
 
-  it('offers Show Rejects (N) and Show Picks (N) when non-zero and sets the matching exit filter', async () => {
+  it('offers Show Rejects and Show Picks (no counts) when non-zero and sets the matching exit filter', async () => {
     await cullToTheEnd([
       documentRef('a', 'pick'),
       documentRef('b', 'reject'),
       documentRef('c', 'reject'),
       documentRef('d'),
     ]);
-    const showPicks = screen.getByRole('button', { name: 'Show Picks (2)' });
-    const showRejects = screen.getByRole('button', { name: 'Show Rejects (2)' });
+    const showPicks = screen.getByRole('button', { name: 'Show Picks' });
+    const showRejects = screen.getByRole('button', { name: 'Show Rejects' });
     expect(showPicks).toBeTruthy();
     expect(showRejects).toBeTruthy();
 
@@ -129,10 +129,17 @@ describe('CullMode end band', () => {
     });
   });
 
+  it('lays the end band out as Back to Photos, Show Rejects, Show Picks, Done, with Done filled', async () => {
+    const band = await cullToTheEnd([documentRef('a', 'pick'), documentRef('b', 'reject'), documentRef('c')]);
+    const names = [...band!.querySelectorAll('button')].map((button) => button.textContent);
+    expect(names).toEqual(['Back to Photos', 'Show Rejects', 'Show Picks', 'Done']);
+    expect(band!.querySelector('[data-cull-done]')!.className).toContain('btn-solid');
+  });
+
   it('omits Show Rejects when there are no rejects, and allows ArrowLeft and filmstrip clicks to return to a photo', async () => {
     await cullToTheEnd([documentRef('a', 'pick'), documentRef('b')]);
     expect(screen.queryByRole('button', { name: /Show Rejects/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show Picks (2)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show Picks' })).toBeTruthy();
 
     // ArrowLeft leaves End-of-Cull and moves to the previous photo.
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
