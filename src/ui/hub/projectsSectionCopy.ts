@@ -41,7 +41,7 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   importFolderHint: (maximum: number) => `Create a project from up to ${countNoun(maximum, 'photo')} in a folder`,
   importFolderUnavailable: 'This browser can’t open a folder. Create a project and choose Add Photos to import files.',
   importFolderEmpty: 'No supported photos were found in that folder.',
-  importFolderFailed: 'Could not read the selected folder. Try again.',
+  importFolderFailed: 'The folder could not be read. Your files are unchanged. Check that you can access the folder and try again.',
   importStoppedOnLeave: (projectName: string | undefined, added: number): string => {
     const target = projectName ? ` into “${projectName}”` : '';
     return added > 0

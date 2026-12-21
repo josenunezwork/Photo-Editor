@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { DIRECTORY_SCAN_MAX_FILES } from '@/lib/platform/fsAccess';
 
+import { DOCUMENT_IO_ERROR_COPY } from '@/ui/canvas/hooks/documentIoErrorCopy';
+import { PROJECTS_SECTION_COPY } from '@/ui/hub/projectsSectionCopy';
+
 import {
+  DROP_SOURCE_READ_FAILED,
   PROJECT_FOLDER_SCAN_MAX_FILES,
   addFolderTooltip,
   folderScanDepthNotice,
@@ -87,5 +91,14 @@ describe('the folder tooltips state the bound', () => {
 describe('project import says photos', () => {
   it('counts what a folder scan found as photos', () => {
     expect(projectIngestScanning(12)).toBe('Scanning folder… 12 photos found');
+  });
+});
+
+describe('a folder or drop that could not be read', () => {
+  it('says it one way: what failed, that the files are unchanged, then what to do, never starting with "Could not"', () => {
+    expect(PROJECTS_SECTION_COPY.importFolderFailed).toBe(DOCUMENT_IO_ERROR_COPY.openFolder);
+    expect(PROJECTS_SECTION_COPY.importFolderFailed).toBe('The folder could not be read. Your files are unchanged. Check that you can access the folder and try again.');
+    expect(DROP_SOURCE_READ_FAILED).toBe('The dropped files could not be read. Your files are unchanged. Drop them again.');
+    for (const notice of [PROJECTS_SECTION_COPY.importFolderFailed, DROP_SOURCE_READ_FAILED]) expect(notice).not.toMatch(/^Could not/);
   });
 });
