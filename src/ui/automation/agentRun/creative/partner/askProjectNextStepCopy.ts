@@ -14,22 +14,23 @@ export function askProjectHoldPhrase(reason: ContextHoldReason): string | null {
 export const ASK_PROJECT_NEXT_STEP_COPY = {
   backToReview: 'Back to Review',
   /** Quiet way back to the project's grid under a kept photo; the run's results are on the grid, not in Review. */
-  backToProject: 'Back to project',
+  backToProject: 'Back to Project',
   /**
-   * The offer's own button: the kept request, drafted on the `count` other photos that need you for the same reason. An
-   * engine repeat sends each photo and may cost money, so its label says the image engine will do it.
+   * The offer's own one-line button: the kept request, drafted on the `count` other photos the sentence above it names.
+   * An engine repeat sends each photo and may cost money, so its label says the Image Engine will do it and ends in an
+   * ellipsis (the sharing choice and spend prompt come next).
    */
-  repeat(count: number, phrase: string | null, engine: boolean): string {
-    const photos = count === 1 ? 'the other photo that needs' : `the other ${countNoun(count, 'photo')} that need`;
-    return `Try the same on ${photos} you for ${phrase ?? 'the same reason'}${engine ? ' with the image engine' : ''}`;
+  repeat(count: number, engine: boolean): string {
+    return `Try the Same on ${countNoun(count, 'Photo')}${engine ? ' with the Image Engine…' : ''}`;
   },
   /** Beside Back to Review when a held photo arrives from Review's Fix > Ask; `reason` is `askHeldPhotoAnswer`'s phrase. */
   heldInReview(reason: string): string {
     return `This photo needs you: ${reason}.`;
   },
-  /** `remaining` more photos in the run need you for the same reason. */
-  more(remaining: number, phrase: string | null): string {
-    const photos = remaining === 1 ? '1 more photo in this run needs' : `${remaining} more photos in this run need`;
+  /** `remaining` more photos in the run need you for the same reason; the repeat offer's sentence drops "in this run". */
+  more(remaining: number, phrase: string | null, inRun = true): string {
+    const run = inRun ? ' in this run' : '';
+    const photos = remaining === 1 ? `1 more photo${run} needs` : `${remaining} more photos${run} need`;
     return `${photos} you for ${phrase ?? 'the same reason'}.`;
   },
   /** No other photo in the run still needs you for this reason. */

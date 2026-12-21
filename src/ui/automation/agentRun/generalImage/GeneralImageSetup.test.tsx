@@ -75,6 +75,12 @@ describe('GeneralImageSetup', () => {
     rendered.rerender(<GeneralImageSetup {...input} pairingAddress={address} sharePreviews={false} allowImageServices={false} worker={serviceWorker} />);
     expect(screen.getByRole('status').textContent).toBe(COPY.workerReady);
     expect(document.activeElement).toBe(screen.getByRole('status'));
+    // Good news the header dot already gives: a quiet line with no rule under it. Every other state keeps the rule.
+    expect(COPY.workerReady).toBe('Engine on.');
+    expect(screen.getByRole('status').className).toContain('text-[11px] leading-4 text-secondary');
+    expect(rendered.container.querySelector('[data-general-image-step="connect"]')!.className).toBe('grid gap-1');
+    rendered.rerender(<GeneralImageSetup {...input} pairingAddress={address} sharePreviews={false} allowImageServices={false} worker={null} pairing />);
+    expect(rendered.container.querySelector('[data-general-image-step="connect"]')!.className).toBe('grid gap-1 border-b border-border pb-3');
   });
 
   it('shows one engine line, the request with its attach row, a closed Limits row and the sharing sentence, with no numbered steps', () => {
@@ -101,6 +107,9 @@ describe('GeneralImageSetup', () => {
     const limits = closed('details[data-general-image-limits="true"]');
     expect(limits.querySelector('summary')?.textContent).toBe(`${COPY.limits}${COPY.limitsSummary('$5.00', SHARED_COPY.paceUntilAccepted)}`);
     for (const control of [screen.getByRole('spinbutton', { name: COPY.maximumModelCost }), screen.getByRole('combobox', { name: PROGRESS_COPY.pace })]) expect(limits.contains(control)).toBe(true);
+    // The closed rows are one kind of thing and look it: a hairline above and quiet grey 12 px words.
+    expect(limits.className).toBe('border-t border-border');
+    expect(limits.querySelector('summary')!.className).toContain('inline-flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] text-secondary');
     // Change 4: one sentence and one toggle in the open, the full wording one step away.
     const share = rendered.container.querySelector<HTMLElement>('[data-general-image-step="share"]')!;
     expect(within(share).getByText(COPY.sharingSummary(null))).toBeTruthy();
@@ -113,7 +122,7 @@ describe('GeneralImageSetup', () => {
     expect(screen.queryByText(/^Step \d/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.useCurrentPhoto })); expect(input.onCapture).toHaveBeenCalledTimes(1); fireEvent.click(screen.getByRole('button', { name: COPY.remove })); expect(input.onRemoveAsset).toHaveBeenCalledWith(source.id); });
   it('says nothing about a missing photo and keeps one capture control, which never starts anything', () => { const input = props(); render(<GeneralImageSetup {...input} />); expect(screen.queryByText(COPY.noPhoto)).toBeNull(); expect(screen.getAllByRole('button', { name: COPY.useCurrentPhoto })).toHaveLength(1); });
-  it('states every sharing fact once, under What Is Shared, and names the recipient in the open sentence once connected', () => {
+  it('states every sharing fact once, under What leaves this device, and names the recipient in the open sentence once connected', () => {
     const rendered = render(<GeneralImageSetup {...props()} worker={worker} />);
     const shared = rendered.container.querySelector<HTMLDetailsElement>('details[data-general-image-shared="true"]')!;
     for (const fact of [generalImageWorkerSummary(worker), COPY.noSharing, COPY.modelSharing, generalImageRoutingSummary(worker)!, COPY.previewsMeaning, COPY.imageServicesMeaning]) {
@@ -160,7 +169,7 @@ describe('GeneralImageSetup', () => {
     expect(more.open).toBe(false);
     for (const control of [screen.getByLabelText(COPY.addReference), screen.getByLabelText(COPY.addMask), rendered.container.querySelector('details[data-general-image-edit-area="true"]')!]) expect(more.contains(control)).toBe(true);
     expect(rendered.container.querySelector('[data-general-image-attach="true"]')!.contains(screen.getByRole('button', { name: COPY.useCurrentPhoto }))).toBe(true);
-    // Order in the open: the quoted request, the sharing sentence, both choices, then More options, then What Is Shared.
+    // Order in the open: the quoted request, the sharing sentence, both choices, then More options, then What leaves this device.
     const order = [screen.getByText(COPY.requestQuote(props().goal)), screen.getByText(COPY.sharingSummary('openai / routine-model')), screen.getByLabelText(COPY.previews), screen.getByLabelText(COPY.imageServiceConsent), more, rendered.container.querySelector('details[data-general-image-shared="true"]')!];
     for (let index = 1; index < order.length; index += 1) expect(order[index - 1]!.compareDocumentPosition(order[index]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByLabelText(COPY.previews).closest('details')).toBeNull();
@@ -174,6 +183,14 @@ describe('GeneralImageSetup', () => {
   it('keeps the request box when the request did not come from Ask, or came empty', () => {
     const first = render(<GeneralImageSetup {...props()} />); expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy(); first.unmount();
     render(<GeneralImageSetup {...props()} goal="" requestFromAsk />); expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy(); expect(screen.queryByRole('button', { name: COPY.changeRequest })).toBeNull();
+  });
+  it('sums up a started request on one line, without the engine’s raw identifiers', () => {
+    const { rerender } = render(<GeneralImageSetup {...props()} mode="summary" locked />);
+    const summary = screen.getByRole('region', { name: COPY.summary });
+    expect(within(summary).getByText(/^Spending limit: \$5\.00 · Previews off · Image service off$/)).toBeTruthy();
+    rerender(<GeneralImageSetup {...props()} sharePreviews allowImageServices mode="summary" locked />);
+    expect(within(summary).getByText(/^Spending limit: \$5\.00 · Previews shared · Image service on$/)).toBeTruthy();
+    expect(summary.textContent).not.toContain('worker');
   });
   it('shows the captured source as the intake hero and keeps the expanded summary locked', () => { render(<GeneralImageSetup {...props()} assets={[source]} mode="summary" locked />); expect(screen.getByText(COPY.summary)).toBeTruthy(); expect(screen.queryByRole('region', { name: COPY.photoAndAssets })).toBeNull(); fireEvent.click(screen.getByRole('button', { name: COPY.showSetup })); expect(screen.getByText(/Original photo/)).toBeTruthy(); expect(screen.getByLabelText(COPY.goal).hasAttribute('disabled')).toBe(true); expect(screen.getByRole('combobox', { name: PROGRESS_COPY.pace }).getAttribute('aria-disabled')).toBe('true'); expect(screen.getByRole('button', { name: COPY.remove }).hasAttribute('disabled')).toBe(true); expect(screen.queryByRole('button', { name: COPY.useCurrentPhoto })).toBeNull(); });
   it('collapses automatically when an editable setup becomes a running summary', () => { const rendered = render(<GeneralImageSetup {...props()} />); expect(screen.getByRole('region', { name: COPY.photoAndAssets })).toBeTruthy(); rendered.rerender(<GeneralImageSetup {...props()} mode="summary" />); expect(screen.queryByRole('region', { name: COPY.photoAndAssets })).toBeNull(); });
@@ -223,7 +240,7 @@ describe('GeneralImageSetup', () => {
   });
   it('retains the model allowance and routing in a locked task summary', () => {
     render(<GeneralImageSetup {...props()} worker={worker} mode="summary" locked />);
-    expect(screen.getByText(COPY.modelAllowance('$5.00'))).toBeTruthy();
+    expect(screen.getByText(text => text.startsWith(`${COPY.modelAllowance('$5.00')} · `))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
     expect(screen.getByText(generalImageRoutingSummary(worker)!)).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: COPY.maximumModelCost }).hasAttribute('disabled')).toBe(true);
@@ -240,7 +257,7 @@ describe('GeneralImageSetup', () => {
       expect(within(shared).queryByLabelText(COPY.imageServices)).toBeNull();
     });
 
-    it('puts one plainly worded choice beside the previews choice, naming the service, with its full meaning under What Is Shared', () => {
+    it('puts one plainly worded choice beside the previews choice, naming the service, with its full meaning under What leaves this device', () => {
       const input = props();
       const rendered = render(<GeneralImageSetup {...input} worker={serviceWorker} />);
       const share = rendered.container.querySelector<HTMLElement>('[data-general-image-step="share"]')!;
@@ -259,7 +276,7 @@ describe('GeneralImageSetup', () => {
       expect(input.onAllowImageServicesChange).toHaveBeenCalledWith(true);
     });
 
-    it('shows the limit with the existing allowance disclosure in What Is Shared once allowed', () => {
+    it('shows the limit with the existing allowance disclosure in What leaves this device once allowed', () => {
       const input = props();
       const rendered = render(<GeneralImageSetup {...input} worker={serviceWorker} allowImageServices maxCostMicros={1_000_000} />);
       const share = rendered.container.querySelector<HTMLElement>('[data-general-image-step="share"]')!;

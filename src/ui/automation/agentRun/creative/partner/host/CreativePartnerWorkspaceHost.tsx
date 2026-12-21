@@ -2996,6 +2996,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onKeep={async review => { await keepPhotoDraft(review); }}
         onStartFresh={startFreshProjectThread}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
+        exportQuiet={holdWhyLinked}
         onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
@@ -3055,7 +3056,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           // conversation that could not be stored is said whatever else shows.
           savedNote: <>{currentDocumentId && !projectWorkspace?.thread && photoStorageFailed ? <p data-ask-conversation-note="true" className="mt-2 text-[11px] text-secondary">{ASK_PROJECT_COPY.storageFailed}</p> : null}
             <AskProjectSave actions={actions} active={active} otherwise={currentDocumentId && !projectWorkspace?.thread && !photoStorageFailed && messages.length > 0 && keptUndo.available && !undone
-              ? <p data-ask-conversation-note="true" className="mt-1 px-1 text-[11px] leading-4 text-muted">{documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null} /></>,
+              && !documentWorkspace.storageKey ? <p data-ask-conversation-note="true" className="mt-1 px-1 text-[11px] leading-4 text-muted">{ASK_PROJECT_COPY.notSaved}</p> : null} /></>,
           documentId: currentDocumentId, kept: keptUndo.available, undone, onLeave: () => { askSet.close(); onClose?.(); },
           keptRequest: keptRepeat && keptRepeat.documentId === currentDocumentId ? keptRepeat.request : null,
           onRepeat: askSet.repeatKeptFix, perPhotoCostMicros: engineSetup?.allowImageServices ? null : estimate.costMicros,

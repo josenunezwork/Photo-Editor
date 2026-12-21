@@ -100,6 +100,17 @@ it('follows a Keep with exactly one Next row, which carries the set action and E
   expect(document.querySelector('[data-ask-export]:not([data-ask-next-words] *)')).toBeNull();
 });
 
+it('draws the save line under the kept reply and above the Next row, once', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  render(<AskExperience {...props({ view: { ...checked, publication: 'committed' }, messages: [{ ...asked[0]!, unkept: false }],
+    onApplyToOtherPhotos: vi.fn(), slots: { conversationNote: <p data-testid="save-line">Not saved yet.</p> } })} />);
+  await settle();
+  const notes = screen.getAllByTestId('save-line');
+  expect(notes).toHaveLength(1);
+  const next = document.querySelector('[data-ask-next-words="kept"]')!;
+  expect(notes[0]!.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 describe('Stop', () => {
   const optionStops = () => [...document.querySelectorAll('[data-ask-options-popover] button')].filter(button => button.textContent === ASK_COPY.stop);
   it('is not in More Options while idle, nor for words waiting to run: the send button is that Stop', async () => {

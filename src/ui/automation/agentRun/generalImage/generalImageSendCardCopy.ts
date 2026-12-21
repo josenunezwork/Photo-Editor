@@ -98,7 +98,7 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   standIn: 'Stand-in engine: nothing leaves this computer and nothing is charged.',
   /** Words-only send: only the planner gets words alone; an image service that is on still receives the photo, so the label names the planner. */
   sendWithoutPhoto: 'Send only words to the planner',
-  moreOptions: 'More options',
+  moreOptions: 'Full setup',
   connecting: 'Connecting…',
   sending: 'Sending…',
   blindQuestion: 'The model cannot see your photo.',

@@ -44,7 +44,7 @@ function codexGeminiWorker(): GeneralImageWorkerStatus {
   };
 }
 
-/** Text visible on the Send card face excluding the collapsed What Is Shared disclosure details. */
+/** Text visible on the Send card face excluding the collapsed What leaves this device disclosure details. */
 function cardFaceText(container: HTMLElement): string {
   const clone = container.cloneNode(true) as HTMLElement;
   clone.querySelectorAll('details').forEach(el => el.remove());
@@ -60,7 +60,7 @@ it('explains provider refusals without exposing reason codes', () => {
   expect(GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined({ provider: 'gemini', reason: 'not-billed' })).toMatch(/did not charge/i);
 });
 
-it('scrolls a focused What Is Shared row above the sticky Send footer', () => {
+it('scrolls a focused What leaves this device row above the sticky Send footer', () => {
   const { container } = render(<div data-general-image-body="true"><GeneralImageSendCard
     goal="Remove the corner logo" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></div>);
@@ -287,7 +287,7 @@ it('says each thing once with plain display names, single money line beside the 
   expect(untickedFace).not.toContain('This photo goes to the engine');
   expect(untickedFace).not.toContain('Ask uses this choice for your next requests in this tab.');
   expect(untickedFace).not.toContain('$');
-  // Raw identifiers and planner spending limit live inside What Is Shared (Details).
+  // Raw identifiers and planner spending limit live inside What leaves this device (Details).
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
   expect(within(shared).getByText(/codex-cli \/ gpt-6\.2-sol/)).toBeTruthy();
   expect(within(shared).getByText(/gemini \/ gemini-nano-banana-2\.1/)).toBeTruthy();
@@ -932,4 +932,14 @@ it('lets the opened What leaves this device text span the card, with More option
   expect(details.querySelector('summary')!.className.split(' ')).toContain('mr-28');
   const more = within(row as HTMLElement).getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.moreOptions });
   expect(more.className.split(' ')).toEqual(expect.arrayContaining(['absolute', 'right-0', 'top-1.5']));
+});
+
+it('names the way to the whole setup form Full setup, so it is not confused with the form’s own More options fold', () => {
+  const onMoreOptions = vi.fn();
+  render(<GeneralImageSendCard goal="Remove an object" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={onMoreOptions} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Full setup' }));
+  expect(onMoreOptions).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.moreOptions })).toBeNull();
+  expect(GENERAL_IMAGE_SETUP_COPY.moreOptions).toBe('More options');
 });

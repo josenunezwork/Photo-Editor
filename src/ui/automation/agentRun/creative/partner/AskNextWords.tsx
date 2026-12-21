@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
 import { askNextWords } from './askNextWordsChoice';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
@@ -8,6 +9,9 @@ import type { AskSuggestionStack } from './askSuggestionFilter';
 
 // Motion tokens this row uses; a later lane swaps this const for the shared motion module.
 const MO = { swap: 160, stagger: 40, staggerSteps: 5, rise: 4, easeOut: 'cubic-bezier(0.2, 0, 0, 1)' } as const;
+
+/** Export as the row's one filled chip: the chip's box (24 px, round, 12 px) with Ask's coral fill. */
+const ASK_FILLED_CHIP_CLASS = `btn focus-ring inline-flex h-6 items-center justify-center rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 mo-press ease-pro [@media(pointer:coarse)]:min-h-11 ${BUTTON_FILL.ask}`;
 
 /** Maximum edit suggestion chips in the single Next row after Keep: one, so the two that finish the job lead. */
 export const ASK_KEPT_NEXT_EDIT_LIMIT = 1;
@@ -37,11 +41,13 @@ export type AskNextWordsProps = Readonly<{
   exportDisabled?: boolean;
   /** True when the kept result is a transparent cutout whose Export opens on PNG. */
   exportsPng?: boolean;
+  /** True on a project photo: Export keeps the quiet chip so the save row's button is the one filled step. */
+  exportQuiet?: boolean;
 }>;
 
 /**
- * Next steps after Keep or Discard: after Keep one row holds `Next:`, `Export…`, `Apply to Other Photos…`, and at
- * most one filtered edit chip. Unkept drafts render nothing here because corrections live on the photo.
+ * Next steps after Keep or Discard: after Keep one row holds `Export…` (filled unless `exportQuiet`), then either
+ * `Apply to Other Photos…` or at most one filtered edit chip, so the row fits one line at 360 px. Unkept drafts render nothing here because corrections live on the photo.
  */
 export function AskNextWords({
   turnId,
@@ -58,13 +64,15 @@ export function AskNextWords({
   onExport,
   exportDisabled = false,
   exportsPng = false,
+  exportQuiet = false,
 }: AskNextWordsProps) {
   const kept = moment === 'kept';
   const discarded = moment === 'discarded';
   const editLimit = kept
     ? Math.min(limit ?? ASK_KEPT_NEXT_EDIT_LIMIT, ASK_KEPT_NEXT_EDIT_LIMIT)
     : limit;
-  const chips = moment === 'draft'
+  const showSameOnOtherPhotos = kept && Boolean(onSameOnOtherPhotos);
+  const chips = moment === 'draft' || showSameOnOtherPhotos
     ? []
     : askNextWords({
       graph,
@@ -74,7 +82,6 @@ export function AskNextWords({
       stack,
       limit: editLimit,
     });
-  const showSameOnOtherPhotos = kept && Boolean(onSameOnOtherPhotos);
   const showExport = kept && Boolean(onExport);
   const hasKeptItems = chips.length > 0 || showSameOnOtherPhotos || showExport;
   const hasContent = moment !== 'draft' && hasKeptItems;
@@ -101,9 +108,8 @@ export function AskNextWords({
 
   if (!hasContent) return null;
   return <div ref={row} role="group" aria-label={ASK_NEXT_WORDS_COPY.group} data-ask-next-words={moment} className="flex flex-wrap items-center gap-2 px-1">
-    {kept && hasKeptItems ? <span aria-hidden="true" className="text-[11px] text-muted">{ASK_NEXT_WORDS_COPY.keptLead}</span> : null}
     {showExport ? <button type="button"
-      className={ASK_CHIP_CLASS}
+      className={exportQuiet ? ASK_CHIP_CLASS : ASK_FILLED_CHIP_CLASS}
       data-ask-next-action="export" data-ask-export="true" data-ask-export-png={exportsPng ? 'true' : undefined}
       aria-disabled={exportDisabled || undefined}
       onClick={() => { if (!exportDisabled) onExport?.(); }}>

@@ -193,6 +193,7 @@ export function GeneralImageTriesStrip({ candidates, states, drafting, selectedI
   const shown = candidates.find(candidate => candidate.id === selectedId) ?? candidates[candidates.length - 1] ?? null;
   const shownState = shown ? states.get(shown.id) : undefined;
   return <section data-general-image-tries="true" aria-label={copy.tries} className="grid gap-1">
+    <p aria-hidden="true" className="text-[11px] leading-4 text-secondary">{copy.tries}</p>
     <div role="group" aria-label={copy.tries} className="flex items-end gap-1.5 overflow-x-auto pb-0.5">
       {candidates.map((candidate, index) => {
         const tryState = states.get(candidate.id) ?? { state: 'checking', reason: null } as const;

@@ -591,14 +591,15 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       ref={message.id === latestRequestId ? latestRequestRef : undefined}
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
       data-ask-request={ordinal !== null ? 'true' : undefined}
-      className={`${ordinal !== null ? 'focus-ring grid min-w-0 justify-items-end gap-1 rounded' : 'focus-ring min-w-0 px-1 text-secondary'}${mountedRows.current?.has(message.id) ? '' : ' animate-slide-up-fade'}`}>
+      className={`${ordinal !== null ? 'group focus-ring grid min-w-0 justify-items-end gap-1 rounded' : 'focus-ring min-w-0 px-1 text-secondary'}${mountedRows.current?.has(message.id) ? '' : ' animate-slide-up-fade'}`}>
       {ordinal === null ? <p className="sr-only text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
       {/* A request picked from a chip is drawn as that chip; only typed words look typed. */}
       {ordinal === null ? <p className="whitespace-pre-wrap break-words">{message.text}</p>
         : message.via === 'picked' ? <p data-ask-turn-pill="true" className="ml-auto inline-flex min-h-6 w-fit min-w-0 max-w-[85%] items-center gap-1.5 rounded-full bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-5 text-primary">
           <AskGlyph name="spark" size={12} className="shrink-0" /><span className="min-w-0 break-words">{askTurnWords(message)}</span></p>
         : <p data-ask-turn-bubble="true" className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{message.text}</p>}
-      {showLatestActions ? <div data-ask-latest-actions="true" className="flex min-w-0 flex-wrap items-center justify-end gap-x-2">
+      {/* Ask Again and Copy keep their height but show only on hover or focus, so the kept line is the first thing read. */}
+      {showLatestActions ? <div data-ask-latest-actions="true" className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
         {reuse && !outcome?.retry ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={reuse} label={onReviewRequestReplacement !== undefined ? ASK_STEP_COPY.askAgainReview : undefined}
           disabledReason={requestDraftDisabledReason} reasonId={requestDraftReasonId} /> : null}
         {canCopy ? <AskTurnCopy text={message.text} /> : null}

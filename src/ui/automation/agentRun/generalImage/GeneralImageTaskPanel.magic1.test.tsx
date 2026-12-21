@@ -106,7 +106,7 @@ describe('MAGIC1 E1: one card, then none', () => {
     expect(within(card).getByRole('img', { name: CARD.photoAlt }).getAttribute('src')).toBe('data:image/png;base64,AAAA');
     expect(previewPhoto).toHaveBeenCalled();
     expect(within(card).getByRole('button', { name: CARD.sendWithoutPhoto })).toBeTruthy();
-    // ADR 0092's remaining Start facts and raw IDs live inside What Is Shared, one step away.
+    // ADR 0092's remaining Start facts and raw IDs live inside What leaves this device, one step away.
     const shared = within(card).getByText(CARD.whatLeavesDevice).closest('details')!;
     for (const sentence of [CARD.modelSharing, CARD.previewsMeaning, CARD.imageServiceOff, CARD.noSharing, SETUP_COPY.modelCostMeaning]) expect(within(shared).getByText(sentence)).toBeTruthy();
     expect(within(shared).getByText(/openai \/ terra/)).toBeTruthy();

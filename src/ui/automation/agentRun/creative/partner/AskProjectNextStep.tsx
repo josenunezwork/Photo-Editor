@@ -9,6 +9,7 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_CONTROL_CLASS } from './askCopy';
+import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { AskReturnArrow } from './AskProjectArrival';
 import { askProjectNextStep, askProjectStillHeld, type AskProjectNextStep as NextStep } from './askProjectNextStepModel';
 import { ASK_PROJECT_NEXT_STEP_COPY as COPY, askProjectHoldPhrase } from './askProjectNextStepCopy';
@@ -117,7 +118,8 @@ interface AskProjectNextStepProps {
 }
 
 const OFFER_CLASS = `${ASK_CONTROL_CLASS} text-left`;
-const QUIET_CLASS = 'btn btn-ghost focus-ring inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 mo-press ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
+/** The thread's quiet action at 12 px, like Undo and Export beside it; `gap-1` keeps the return arrow off the words. */
+const BACK_CLASS = `${ASK_QUIET_ACTION_CLASS} ml-auto gap-1`;
 
 /**
  * The line under a kept project photo: the offer to try the same fix on the other photos of its run held for the same
@@ -145,7 +147,8 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
   const pressed = pressedOn === shown;
   return (
     <div data-ask-project-next-step={step.jobId} className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] leading-4 text-secondary">
-      {plan && onRepeat ? (
+      {plan && onRepeat ? <>
+        <p className="w-full">{COPY.more(plan.count, askProjectHoldPhrase(plan.reason), false)}</p>
         <button type="button" className={OFFER_CLASS} aria-disabled={pressed || undefined} data-ask-project-repeat={plan.kind}
           onClick={() => {
             if (pressed) return;
@@ -154,12 +157,15 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
             const started = onRepeat(plan);
             if (started instanceof Promise) void started.then(ok => { if (!ok) setPressedOn(current => (current === shown ? null : current)); });
           }}>
-          {COPY.repeat(plan.count, askProjectHoldPhrase(plan.reason), plan.needsConsent)}
+          {COPY.repeat(plan.count, plan.needsConsent)}
         </button>
-      ) : <p>{step.label}</p>}
-      <button type="button" className={QUIET_CLASS} onClick={() => openProjectHub({ section: 'projects', projectId, onApplied: onLeave })}>
-        <AskReturnArrow size={14} />{COPY.backToProject}
-      </button>
+      </> : <p>{step.label}</p>}
+      {/* The way back on its own line, at the right, after the sentence or offer. */}
+      <div className="flex w-full">
+        <button type="button" className={BACK_CLASS} onClick={() => openProjectHub({ section: 'projects', projectId, onApplied: onLeave })}>
+          <AskReturnArrow size={14} />{COPY.backToProject}
+        </button>
+      </div>
     </div>
   );
 }

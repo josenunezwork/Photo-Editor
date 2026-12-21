@@ -3,6 +3,7 @@ import { webPlatformHost, type PlatformEngineSection } from '@/lib/platform/host
 import {
   GENERAL_IMAGE_PROGRESS_COPY as PROGRESS,
   GENERAL_IMAGE_SETUP_COPY as SETUP,
+  formatSeconds,
   generalImageEngineSetupCopy,
   usesAppEngineSetup,
 } from './generalImageSetupCopy';
@@ -57,4 +58,25 @@ it('keeps developer npm/Terminal text on the web and omits npm/Terminal on deskt
     supervised: false,
     addressDisclosure: 'Advanced',
   });
+});
+
+it('calls what the engine made a draft and its log entries steps', () => {
+  expect(PROGRESS.repairRound(2)).toBe('draft 2');
+  expect(PROGRESS.attempts(3)).toBe('Work log (3)');
+  expect(PROGRESS.attemptMeaning(3, 2)).toBe('3 steps recorded on this device. 2 steps since the latest accepted verdict or the request’s start.');
+  expect(PROGRESS.attemptEntry(1, 'experiment', 'candidate').startsWith('Step 1 · ')).toBe(true);
+});
+
+it('counts elapsed and remaining time as m:ss, like the rail and the photo pill', () => {
+  expect(formatSeconds(105)).toBe('1:45');
+  expect(formatSeconds(12)).toBe('0:12');
+  expect(formatSeconds(0)).toBe('0:00');
+});
+
+it('names the sharing list the same way on the setup form, the send card and the notice that points at it', async () => {
+  const { GENERAL_IMAGE_COPY } = await import('./generalImageCopy');
+  const { GENERAL_IMAGE_SEND_CARD_COPY } = await import('./generalImageSendCardCopy');
+  expect(SETUP.whatIsShared).toBe('What leaves this device');
+  expect(SETUP.whatIsShared).toBe(GENERAL_IMAGE_SEND_CARD_COPY.whatLeavesDevice);
+  expect(GENERAL_IMAGE_COPY.expressImageServiceChanged.endsWith('Check “What leaves this device”, then start.')).toBe(true);
 });

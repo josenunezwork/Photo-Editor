@@ -687,6 +687,20 @@ describe('Ask conversation: Ask Again and Copy on a settled latest turn', () => 
     expect(onReviewRequestReplacement).not.toHaveBeenCalled();
   });
 
+  it('keeps Ask Again and Copy in place but shows them only on hover or focus of their request', () => {
+    stubClipboard();
+    const turn = [{ id: 'r1', role: 'user' as const, text: 'Make it warmer' }];
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={turn}
+      outcome={{ line: 'Needs the image engine.', action: null, retry: false }} onUseRequestAsDraft={vi.fn()} />);
+    const row = document.querySelector<HTMLElement>('[data-ask-row-id="r1"] [data-ask-latest-actions]')!;
+    const classes = row.className.split(' ');
+    expect(classes).toEqual(expect.arrayContaining(['opacity-0', 'group-hover:opacity-100', 'group-focus-within:opacity-100']));
+    // Height stays reserved (no hidden/display toggle), and the li is the group that reveals it.
+    expect(classes).not.toContain('hidden');
+    expect(row.closest('li')!.classList.contains('group')).toBe(true);
+    expect(row.querySelector('[data-ask-turn-again]')).not.toBeNull();
+  });
+
   it('offers Ask Again and Copy after a refusal outcome, and hides them while working, waiting, acknowledged, or unkept draft', () => {
     stubClipboard();
     const onUseRequestAsDraft = vi.fn();
