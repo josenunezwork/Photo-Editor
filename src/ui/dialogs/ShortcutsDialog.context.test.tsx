@@ -49,10 +49,10 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
 
   it('names the screen and searches only its keys', () => {
     render(<TooltipProvider><ShortcutsDialog context="quicklook" onOpenChange={vi.fn()} open /></TooltipProvider>);
-    // The total is said once, by the search field's count, not again in the subtitle.
     expect(screen.getByText('Keys for Quick Look')).toBeTruthy();
-    expect(screen.getByText('5 of 5')).toBeTruthy();
-    expect(screen.queryByText(/5 shortcuts/)).toBeNull();
+    // The count is said once, by the search field ("4 of 4"), not again in the subtitle.
+    expect(screen.getByText('4 of 4')).toBeTruthy();
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/\d+ shortcuts/);
     expect(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Shortcut context' })).toBeNull();
   });
@@ -66,7 +66,7 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     expect(dialog.textContent).toContain('Open file');
     expect(dialog.textContent).toContain('New document');
 
-    await user.click(screen.getByRole('radio', { name: 'Projects' }));
+    await user.click(screen.getByRole('radio', { name: 'Project photos' }));
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('project');
     expect(screen.getByText('Keys for Project photos')).toBeTruthy();
 

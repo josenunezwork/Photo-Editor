@@ -10,12 +10,10 @@ import {
   COMMAND_PALETTE_PAGE_COPY,
   COMMAND_PALETTE_CONTINUITY_COPY,
   COMMAND_PALETTE_EFFECT_COPY,
-  COMMAND_PALETTE_SHORTCUT_HINTS,
   commandPaletteFavoriteCommandAriaLabel,
-  commandPaletteFooterHintLabel,
 } from '@/lib/command/commandPaletteCopy';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
-import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription } from '@/lib/shell/askEntryCopy';
+import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription, commandSearchPlaceholder } from '@/lib/shell/askEntryCopy';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
   COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID,
@@ -55,7 +53,6 @@ import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentC
 import { Tooltip } from '@/ui/primitives';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { countNoun } from '@/lib/shell/copyFormat';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { initialCommandPaletteNavigation, inspectedCommandPaletteNavigation, reconcileCommandPaletteNavigation } from './commandPaletteNavigation';
 
@@ -93,8 +90,8 @@ function loadRequestProbeOnce(): Promise<CommandPaletteRequestProbe | null> {
   return requestProbeLoad;
 }
 
-// The palette already computes its result state three times for sighted
-// readers — the insight strip, the active group chip, and the no-match panel.
+// The palette already shows its result state to sighted readers — the "All N"
+// chip, the active group chip, and the no-match panel.
 // This composes those same values into the one sentence the live region
 // speaks; it invents no copy of its own.
 export function commandPaletteAnnouncement(
@@ -268,14 +265,6 @@ export function CommandPalette({
     scopedMatches.length,
     scopedDisabledCount,
   );
-  // Built from the rows the cheat sheet publishes, so a chord cannot be edited in
-  // one surface and left behind in the other. Spelled at render time, not import
-  // time, so the chord is the viewer's platform rather than the bundler's. Esc is
-  // left out: the header's Esc key beside Close already says it once.
-  const footerKeyStrip = COMMAND_PALETTE_SHORTCUT_HINTS
-    .filter((hint) => hint.shortcut !== 'Esc')
-    .map((hint) => commandPaletteFooterHintLabel(hint.footer))
-    .join(' · ');
   const queryInsight = commandPaletteQueryInsight(scopedMatches, query);
   const clearMeta = commandPaletteClearQueryMeta(query, experienceMode);
   const closeMeta = commandPaletteCloseMeta(experienceMode);
@@ -594,7 +583,7 @@ export function CommandPalette({
               }}
               onCompositionEnd={() => { composingRef.current = false; }}
               onCompositionStart={() => { composingRef.current = true; }}
-              placeholder={ASK_ENTRY_COPY.searchPlaceholder}
+              placeholder={commandSearchPlaceholder(__AGENT_RUNS__)}
               ref={inputRef}
               role="combobox"
               spellCheck={false}
@@ -764,7 +753,7 @@ export function CommandPalette({
             <div className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2">
               {favoriteQuickActions.length > 0 ? (
                 <div
-                  aria-label="Favorite commands"
+                  aria-label="Pinned commands"
                   className="contents"
                   role="group"
                 >
@@ -804,6 +793,9 @@ export function CommandPalette({
                   role="group"
                 >
                   {favoriteQuickActions.length > 0 ? <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-hairline" /> : null}
+                  <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                    Recent
+                  </span>
                   {recentQuickActions.map((item) => (
                     <Tooltip content={commandPaletteDisabledReasonLabel(item.command) ?? item.command.group} key={item.command.id} side="bottom">
                       <button
@@ -836,8 +828,7 @@ export function CommandPalette({
                       onKeyDown={(event) => event.stopPropagation()}
                       type="button"
                     >
-                      <CircleX aria-hidden="true" className="h-3 w-3" />
-                      <span>Clear</span>
+                      <span>Clear Recent</span>
                     </button>
                   </Tooltip>
                 </div>
@@ -869,9 +860,6 @@ export function CommandPalette({
                   type="button"
                 >
                   <span>{item.label}</span>
-                  <span className="numeric text-[11px] leading-none text-muted">
-                    {item.resultCount}
-                  </span>
                 </button>
               ))}
             </div>
@@ -880,19 +868,14 @@ export function CommandPalette({
           ) : null}
 
           {queryInsight || groupFilter !== null ? (
-            <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-3 py-2 text-[11px] text-secondary">
-              {queryInsight ? <>
-              <span className="numeric leading-none text-muted">
-                {queryInsight.resultSummary}
-              </span>
-              </> : null}
-              <span className="flex min-w-0 flex-wrap items-center gap-1">
+            <div className="flex h-10 flex-nowrap items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary">
+              <span className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none]">
                 {groupFilterItems.map((item) => (
                   <button
                     aria-label={item.ariaLabel}
                     aria-pressed={item.active}
                     className={clsx(
-                      'focus-ring inline-flex h-6 max-w-[150px] items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none transition-colors duration-150 ease-pro',
+                      'focus-ring inline-flex h-6 max-w-[150px] shrink-0 items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none transition-colors duration-150 ease-pro',
                       item.active
                         ? 'bg-accent-surface text-primary'
                         : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
@@ -1006,12 +989,14 @@ export function CommandPalette({
                           </span>
                         )}
                         <span className="flex max-w-[300px] shrink-0 items-center gap-2">
-                          <span
-                            className="max-w-[126px] truncate rounded-full bg-accent-surface px-2 py-0.5 text-[11px] leading-none text-accent"
-                            data-command-palette-row-effect={agentOfferServed ? 'draft' : undefined}
-                          >
-                            {agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.draft : ASK_ENTRY_COPY.draftOnly}
-                          </span>
+                          {agentOfferServed ? (
+                            <span
+                              className="max-w-[126px] truncate rounded-full bg-accent-surface px-2 py-0.5 text-[11px] leading-none text-accent"
+                              data-command-palette-row-effect="draft"
+                            >
+                              {COMMAND_PALETTE_EFFECT_COPY.draft}
+                            </span>
+                          ) : null}
                           <span className="max-w-[90px] truncate text-[11px] text-muted">{command.menuLocation ?? command.group}</span>
                         </span>
                       </div>
@@ -1058,19 +1043,14 @@ export function CommandPalette({
                       )}
                     >
                       <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(command.title, match.ranges)}</span>
-                      <span className="flex max-w-[300px] shrink-0 items-center gap-2">
-                        {match.recent ? (
-                          <span className="whitespace-nowrap text-[11px] leading-none text-muted">
-                            Recent
-                          </span>
-                        ) : null}
-                        {match.matchHint?.kind === 'keyword' ? (
+                      <span className="flex max-w-[400px] shrink-0 items-center gap-2">
+                        {active && match.matchHint?.kind === 'keyword' ? (
                           <span className="max-w-[126px] truncate rounded-full bg-accent-surface px-2 py-0.5 text-[11px] leading-none text-accent">
                             Alias: {match.matchHint.label}
                           </span>
                         ) : null}
                         {disabledReasonLabel ? (
-                          <span className="max-w-[156px] truncate rounded-full bg-control-fill px-2 py-0.5 text-[11px] leading-none text-secondary">
+                          <span className="max-w-[200px] truncate rounded-full bg-control-fill px-2 py-0.5 text-[11px] leading-none text-secondary">
                             {disabledReasonLabel}
                           </span>
                         ) : commandPaletteRowAppliesAtOnce(command) ? (
@@ -1082,8 +1062,8 @@ export function CommandPalette({
                             {COMMAND_PALETTE_EFFECT_COPY.applies}
                           </span>
                         ) : null}
-                        <span className={clsx('max-w-[90px] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>
-                        {command.shortcut ? <span className={clsx('numeric text-[11px] text-muted', !command.enabled && 'opacity-55')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
+                        <span className={clsx('max-w-[120px] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>
+                        {command.shortcut ? <span className={clsx('numeric shrink-0 whitespace-nowrap rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted', !command.enabled && 'opacity-55')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
                       </span>
                     </div>
                   </li>
@@ -1093,7 +1073,7 @@ export function CommandPalette({
               {/* The rail maps the rows: the agent-offer row cannot be pinned,
                   so it keeps an empty seat (when it is last, it needs none) and
                   the star column stays index-aligned with the list. */}
-              <div aria-label="Command result favorite controls" className="relative z-10 w-8 shrink-0" role="group">
+              <div aria-label="Pin controls" className="relative z-10 w-8 shrink-0" role="group">
                 {(agentOfferInline ? displayMatches : matches).map((match, index) => {
                   if (match.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID) {
                     return <div aria-hidden="true" className="h-9 w-8" key={match.command.id} />;
@@ -1161,7 +1141,6 @@ export function CommandPalette({
                 >
                   {COMMAND_PALETTE_PAGE_COPY.previousLabel}
                 </button>
-                <span className="numeric text-muted">{COMMAND_PALETTE_PAGE_COPY.pageLabel(paginationMeta.page + 1, paginationMeta.pageCount)}</span>
                 <button
                   aria-label={COMMAND_PALETTE_PAGE_COPY.nextAriaLabel}
                   className="btn btn-ghost focus-ring mo-press rounded px-2 py-1 font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
@@ -1175,42 +1154,35 @@ export function CommandPalette({
             </nav>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-hairline bg-dialog-footer px-3 py-1.5 text-[11px] text-secondary">
-            <span className="flex items-center gap-1">
-              <CornerDownLeft aria-hidden="true" className="h-3 w-3" />
-              {selectionMissing ? missingSelectionHint : showContextualHome
-                ? 'Tab through controls and actions'
-                : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
-                  ? agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.servedHint : ASK_ENTRY_COPY.draftKeyboardHint
-                  : footerMeta.runHint}
-            </span>
-            <span className="flex min-w-0 items-center gap-2">
-              {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (
-                <button
-                  aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + activeMatch.command.title}
-                  aria-pressed={activeMatchFavorite}
-                  className={clsx(
-                    'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
-                    activeMatchFavorite ? 'text-accent-hover' : 'text-muted',
-                  )}
-                  data-command-palette-active-favorite-toggle={activeMatch.command.id}
-                  onClick={() => toggleFavorite(activeMatch.command.id)}
-                  onKeyDown={(event) => event.stopPropagation()}
-                  type="button"
-                >
-                  <Star aria-hidden="true" className={clsx('h-3 w-3', activeMatchFavorite && 'fill-accent-hover')} />
-                  {activeMatchFavorite ? 'Pinned' : 'Pin'}
-                </button>
-              ) : null}
-              <span className="numeric text-right">
-                {showContextualHome
-                  ? 'Type to search ' + countNoun(commands.length, 'command')
-                  // The page bar above already counts the matches, so the footer keeps only what it adds.
-                  : paginationMeta
-                    ? (scopedDisabledCount > 0 ? scopedDisabledCount.toString() + ' disabled · ' : '') + footerKeyStrip
-                    : footerMeta.resultSummary + ' · ' + footerKeyStrip}
+          <div className="flex h-8 flex-nowrap items-center justify-between gap-3 border-t border-hairline bg-dialog-footer px-3 text-[11px] text-secondary">
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+              <CornerDownLeft aria-hidden="true" className="h-3 w-3 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">
+                {selectionMissing ? missingSelectionHint : showContextualHome
+                  ? 'Tab through controls and actions'
+                  : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
+                    ? agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.servedHint : ASK_ENTRY_COPY.draftKeyboardHint
+                    : footerMeta.runHint}
               </span>
             </span>
+            {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (
+              <button
+                aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + activeMatch.command.title}
+                aria-pressed={activeMatchFavorite}
+                className={clsx(
+                  'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
+                  activeMatchFavorite ? 'text-accent-hover' : 'text-muted',
+                )}
+                data-command-palette-active-favorite-toggle={activeMatch.command.id}
+                onClick={() => toggleFavorite(activeMatch.command.id)}
+                onKeyDown={(event) => event.stopPropagation()}
+                type="button"
+              >
+                <Star aria-hidden="true" className={clsx('h-3 w-3', activeMatchFavorite && 'fill-accent-hover')} />
+                {activeMatchFavorite ? 'Pinned' : 'Pin'}
+                <span aria-hidden="true" className="numeric rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted">{shortcutGlyphLabel('Alt+S')}</span>
+              </button>
+            ) : null}
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

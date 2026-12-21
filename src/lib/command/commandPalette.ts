@@ -126,13 +126,13 @@ const ESSENTIALS_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
 ];
 
 const PRO_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
-  { ariaLabel: 'Search command palette for adjustment commands', label: 'Adjust', query: 'adjust' },
-  { ariaLabel: 'Search command palette for selection commands', label: 'Select', query: 'select' },
-  { ariaLabel: 'Search command palette for layer commands', label: 'Layers', query: 'layer' },
-  { ariaLabel: 'Search command palette for filter commands', label: 'Filters', query: 'filter' },
-  { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
-  { ariaLabel: 'Search command palette for view commands', label: 'View', query: 'view' },
-  { ariaLabel: 'Search command palette for export commands', label: 'Export', query: 'export' },
+  { ariaLabel: 'Search for adjustment commands', label: 'Adjust', query: 'adjust' },
+  { ariaLabel: 'Search for selection commands', label: 'Select', query: 'select' },
+  { ariaLabel: 'Search for layer commands', label: 'Layers', query: 'layer' },
+  { ariaLabel: 'Search for filter commands', label: 'Filters', query: 'filter' },
+  { ariaLabel: 'Search for text commands', label: 'Text', query: 'text' },
+  { ariaLabel: 'Search for view commands', label: 'View', query: 'view' },
+  { ariaLabel: 'Search for export commands', label: 'Export', query: 'export' },
 ];
 
 function suggestedQueriesForMode(mode: ExperienceMode): readonly PaletteSuggestedQuery[] {
@@ -532,7 +532,7 @@ export function canActivatePaletteResultByPointer(matches: readonly PaletteComma
 
 export function commandPaletteEmptyState(
   query: string,
-  mode: ExperienceMode = 'pro',
+  _mode: ExperienceMode = 'pro',
 ): PaletteEmptyState | null {
   const trimmed = query.trim();
 
@@ -540,19 +540,11 @@ export function commandPaletteEmptyState(
     return null;
   }
 
-  if (mode === 'essentials') {
-    return {
-      actionLabel: 'Clear search',
-      body: 'No commands match “' + trimmed + '”. Try “remove object”, “brighten photo”, or “export for web”.',
-      title: 'No matching commands',
-    };
-  }
+  // One title and one body in both workspaces; the title carries the query, so the body does not repeat it.
+  const body = 'Try a shorter word, such as “blur” or “export”.';
+  const title = 'No commands match “' + trimmed + '”';
 
-  return {
-    actionLabel: 'Clear search',
-    body: 'No commands match “' + trimmed + '”. Clear the search to browse all commands.',
-    title: 'No matching commands',
-  };
+  return { actionLabel: 'Clear Search', body, title };
 }
 
 export function commandPaletteFooterMeta(
@@ -568,14 +560,14 @@ export function commandPaletteFooterMeta(
       ? pluralize(totalCommands, 'command')
       : matches.length.toString() + ' of ' + pluralize(totalCommands, 'command')
     : pluralize(totalMatchCount, 'result');
-  const resultSummary = totalDisabledCount > 0 ? resultBase + ' · ' + totalDisabledCount.toString() + ' disabled' : resultBase;
+  const resultSummary = totalDisabledCount > 0 ? resultBase + ' · ' + totalDisabledCount.toString() + ' unavailable' : resultBase;
   const selected = activeIndex >= 0 ? matches[activeIndex] : undefined;
   const selectedDisabledReason = selected ? normalizedDisabledReason(selected.command) : null;
   const runHint = selected?.command.enabled
     ? 'Enter to run ' + selected.command.title
     : selected
-      ? selected.command.title + ' unavailable' + (selectedDisabledReason ? ' - ' + selectedDisabledReason : '')
-      : 'No runnable command';
+      ? selectedDisabledReason ?? 'Unavailable'
+      : 'Choose a command';
 
   return {
     resultSummary,
@@ -661,14 +653,14 @@ export function commandPaletteGroupFilterItems(
   return [
     {
       active: activeGroup === null,
-      ariaLabel: 'Filter command palette to all ' + pluralize(matches.length, 'result'),
+      ariaLabel: 'Show all ' + pluralize(matches.length, 'result'),
       count: matches.length,
       group: null,
       label: 'All',
     },
     ...groups.map((item) => ({
       active: item.group === activeGroup,
-      ariaLabel: 'Filter command palette to ' + pluralize(item.count, 'result') + ' in ' + item.group,
+      ariaLabel: 'Show ' + pluralize(item.count, 'result') + ' in ' + item.group,
       count: item.count,
       group: item.group,
       label: item.group,
@@ -692,8 +684,9 @@ export function commandPaletteQueryInsight(
 
   const runnableCount = matches.filter((match) => match.command.enabled).length;
   const unavailableCount = matches.length - runnableCount;
-  const resultSummary = pluralize(runnableCount, 'runnable result')
-    + (unavailableCount > 0 ? ' · ' + pluralize(unavailableCount, 'unavailable result') : '');
+  // Spoken only (the live region): the "All N" chip is the one visible count.
+  const resultSummary = pluralize(matches.length, 'result')
+    + (unavailableCount > 0 ? ', ' + unavailableCount.toString() + ' unavailable' : '');
 
   return {
     groupBreakdown: commandGroupBreakdown(matches),

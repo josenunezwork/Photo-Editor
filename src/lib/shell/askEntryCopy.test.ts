@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { ASK_ENTRY_COPY, commandSearchDescription } from './askEntryCopy';
+import { ASK_ENTRY_COPY, commandSearchClearCopy, commandSearchDescription, commandSearchLauncherCopy, commandSearchPlaceholder } from './askEntryCopy';
 
 /*
  * R59: an Agent-disabled build (`GIMPSHOP_AGENT_RUNS=0`) has no Ask entry —
@@ -22,9 +22,9 @@ import { ASK_ENTRY_COPY, commandSearchDescription } from './askEntryCopy';
 describe('command palette description across build flags', () => {
   it('offers Ask only in a build that ships the Ask entry', () => {
     expect(commandSearchDescription(true)).toBe(
-      'Search tools, adjustments, presets, and menu commands. Describe a change in Ask.',
+      'Search every command, tool, preset and filter. Describe a change in Ask.',
     );
-    expect(commandSearchDescription(false)).toBe('Search tools, adjustments, presets, and menu commands.');
+    expect(commandSearchDescription(false)).toBe('Search every command, tool, preset and filter.');
   });
 
   it('keeps the shared sentence identical in both builds and adds only the Ask sentence', () => {
@@ -39,5 +39,29 @@ describe('command palette description across build flags', () => {
     const palette = readFileSync(resolve(import.meta.dirname, '../../ui/layout/CommandPalette.tsx'), 'utf8');
     expect(palette).toContain('{commandSearchDescription(__AGENT_RUNS__)}');
     expect(palette).not.toContain('{ASK_ENTRY_COPY.searchDescription}');
+  });
+});
+
+describe('command search spoken labels', () => {
+  it('says "Clear search", never "command search"', () => {
+    expect(commandSearchClearCopy('blur').ariaLabel).toBe('Clear search “blur”');
+    expect(commandSearchClearCopy('').ariaLabel).toBe('Clear search');
+  });
+});
+
+describe('command search entry words', () => {
+  it('names Ask in the placeholder only where Ask ships', () => {
+    expect(commandSearchPlaceholder(true)).toBe('Search commands or describe a change…');
+    expect(commandSearchPlaceholder(false)).toBe('Search commands…');
+    expect(commandSearchPlaceholder(false)).not.toContain('Ask');
+  });
+
+  it('feeds the placeholder from the build flag', () => {
+    const palette = readFileSync(resolve(import.meta.dirname, '../../ui/layout/CommandPalette.tsx'), 'utf8');
+    expect(palette).toContain('placeholder={commandSearchPlaceholder(__AGENT_RUNS__)}');
+  });
+
+  it('words the launcher tooltip as the name and the key', () => {
+    expect(commandSearchLauncherCopy('1,234 commands', '⌘K').tooltip).toBe('Search Commands (⌘K)');
   });
 });

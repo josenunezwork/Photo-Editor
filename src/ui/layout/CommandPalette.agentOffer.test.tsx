@@ -64,7 +64,9 @@ describe('CommandPalette Ask draft offer', () => {
     const row = offerRow()!;
     expect(row.textContent).toContain(ASK_ENTRY_COPY.offer);
     expect(row.textContent).toContain('“paint a mural on the wall”');
-    expect(row.textContent).toContain(ASK_ENTRY_COPY.draftOnly);
+    // The title already says it only fills Ask's box: no "Draft only" chip, and no chip at all.
+    expect(row.textContent).not.toContain('Draft');
+    expect(row.textContent).toContain('Ask');
     expect(screen.getByText(ASK_ENTRY_COPY.draftKeyboardHint)).toBeTruthy();
     const options = screen.getAllByRole('option');
     expect(options[options.length - 1]).toBe(row);

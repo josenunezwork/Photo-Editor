@@ -67,8 +67,8 @@ function settle(ms = SETTLE_MS): void {
   });
 }
 
-// The summary the palette already shows sighted readers, rebuilt from the same
-// library the component calls — the test never quotes the sentence.
+// The sentence the live region speaks, rebuilt from the same library the component
+// calls — the test never quotes it. Sighted readers see the "All N" chip instead.
 function visibleSummary(query: string, group?: string): string {
   const ranked = rankPaletteCommands(COMMANDS, query, 60, []);
   const scoped = group ? ranked.filter((match) => match.command.group === group) : ranked;

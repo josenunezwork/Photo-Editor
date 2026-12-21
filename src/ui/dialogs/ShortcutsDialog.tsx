@@ -27,7 +27,7 @@ import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 const BROWSE_CONTEXT_ITEMS: readonly ToggleGroupItem[] = [
   { value: 'editor', label: 'Editor' },
   { value: 'ask', label: 'Ask' },
-  { value: 'project', label: 'Projects' },
+  { value: 'project', label: 'Project photos' },
 ];
 
 /** A pure pointer or touch gesture with no keyboard key: shown as muted plain text rather than a key chip. */
