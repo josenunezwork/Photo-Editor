@@ -83,7 +83,7 @@ describe('ended export status', () => {
   });
 
   it('keeps firstFailure visible in Details for folder and ZIP exports when failed > 0', () => {
-    const reason = 'First failure: “shoe.jpg”. A folder named “shoe.jpg” is already there, so the photo was not saved.';
+    const reason = '“shoe.jpg” was not exported: a folder named “shoe.jpg” is already there, so the photo was not saved. Your photos are unchanged.';
     render(<ProjectBatchExportStatus
       detailsElsewhere
       onStop={vi.fn()}

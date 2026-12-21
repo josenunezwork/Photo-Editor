@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, unsupportedOpenFileMessage } from './openImportCopy';
+import { DOCUMENT_IO_ERROR_COPY } from './documentIoErrorCopy';
+import { PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, unsupportedOpenFileMessage } from './openImportCopy';
 
 describe('open failure copy', () => {
   it('tells a GIMP .xcf apart from other unsupported files and says how to export it', () => {
@@ -37,9 +38,16 @@ describe('open failure copy', () => {
 
   it('does not list unshipped DNG among the types that open', () => {
     expect(UNSUPPORTED_OPEN_FILE_MESSAGE).toBe(
-      'This file type can’t be opened. Try a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.',
+      'This file type can’t be opened. The file is unchanged. Open a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.',
     );
     expect(UNSUPPORTED_OPEN_FILE_MESSAGE).not.toContain('DNG');
+  });
+
+  it('says the file is unchanged as sentence two in the unsupported, place, HEIC and place-file refusals', () => {
+    expect(PLACE_IMAGE_UNAVAILABLE_MESSAGE).toBe('The image could not be placed. Your photo is unchanged. Choose the image again.');
+    for (const message of [UNSUPPORTED_OPEN_FILE_MESSAGE, openDecodeFailureMessage('heic-download', 'IMG_1.heic'), DOCUMENT_IO_ERROR_COPY.placeFile('a.png')]) {
+      expect(message.split('. ')[1]).toBe('The file is unchanged');
+    }
   });
 
   it('recognises plain-reason decode failures by name, code and cause, never a damaged file', () => {
@@ -72,7 +80,7 @@ describe('open failure copy', () => {
     const error = Object.assign(new Error('x'), { name: 'HeicDecoderUnavailableError' });
     expect(openDecodeReason(error, 'IMG_1.heic')).toBe('heic-download');
     expect(openDecodeFailureMessage('heic-download', 'IMG_1.heic')).toBe(
-      '“IMG_1.heic” was not opened because HEIC photos need a one-time download. Check your internet connection, then open it again.',
+      '“IMG_1.heic” was not opened because HEIC photos need a one-time download. The file is unchanged. Check your internet connection, then open it again.',
     );
     expect(openBatchFailureMessage([{ name: 'IMG_1.heic', reason: 'heic-download' }]))
       .toContain('IMG_1.heic (HEIC needs an internet connection the first time)');

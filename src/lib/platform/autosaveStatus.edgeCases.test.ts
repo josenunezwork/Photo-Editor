@@ -68,6 +68,6 @@ describe('autosaveStatus edge cases', () => {
     expect(autosaveDocumentProtectionMessage('failed', odd))
       .toBe('Crash recovery could not save “Café / "Summer" 🎨”. Save the project to keep your work.');
     expect(autosaveDocumentProtectionMessage('quota', '', 0))
-      .toContain('Crash recovery for “Untitled” needs more space.');
+      .toContain('crash recovery was not saved for “Untitled”. Your photo is unchanged.');
   });
 });

@@ -25,7 +25,17 @@ describe('Try a sample project', () => {
     const button = screen.getByRole('button', { name: FIRST_RUN_COPY.trySamples });
     expect(button.getAttribute('aria-label')).toBe(FIRST_RUN_COPY.trySamples);
     expect(button.textContent).toBe(FIRST_RUN_COPY.trySamples);
-    expect(FIRST_RUN_COPY.trySamples).toBe('Try Sample Photos');
+    expect(FIRST_RUN_COPY.trySamples).toBe('Try a Sample Project');
+  });
+
+  it('names the one sample project the same way on Start, in Projects and while busy', () => {
+    expect(FIRST_RUN_COPY).toMatchObject({
+      sampleRow: 'Try a sample',
+      samplePhoto: 'Sample photo',
+      sampleProject: 'Sample project · 6 photos',
+      trySamples: 'Try a Sample Project',
+      trySamplesBusy: 'Making the sample project…',
+    });
   });
 
   it('makes a project from the drawn sample photos through the ordinary drop path', async () => {

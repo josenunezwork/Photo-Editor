@@ -81,8 +81,8 @@ Marketplace-Ready Images…**. Every other command stays registered, so
 hub typing and navigation stay predictable — only the hub-safe global keys still fire:
 **Cmd/Ctrl+K**, **Cmd/Ctrl+/**, **Cmd/Ctrl+,**, **Cmd/Ctrl+N**, **Cmd/Ctrl+O**, **Cmd/Ctrl+S**
 (when an open document can be saved), **Shift+Cmd/Ctrl+P**, and **?** / **F1**. An editor command
-that would target a hidden document is disabled with the reason *"Return to the editor to use this
-command."*
+that would target a hidden document is disabled with the reason *"Return to the editor first"*; the palette says it once, above the
+results: *Dimmed commands work in the editor.*
 
 ## The hub layout
 
@@ -117,13 +117,13 @@ review itself is open and returns when you dismiss the notice or close the revie
 still waiting.
 
 **Start.** On browsers with a directory picker, Start leads with *Bring in a folder of photos* and
-two buttons: **Import Folder as Project…** and **Try Sample Photos**. Import Folder as Project adds
+two buttons: **Import Folder as Project…** and **Try a Sample Project**. Import Folder as Project adds
 up to 5,000 supported files from six folder levels to one project, without opening each photo in a
-tab. Try Sample Photos draws six product photos on this device and makes them into a project, so
+tab. Try a Sample Project draws six product photos on this device and makes them into a project, so
 you can try the project flow without your own photos. Below them is one row: **Open File**,
 **Import from Photos…** (desktop app only), **New Project**, **Paste Image** and **New Canvas**.
 Without a directory picker, Start leads with *Start with a photo*, **Open File** is the main button,
-and **Try Sample Photos** joins that row after **New Project**.
+and **Try a Sample Project** joins that row after **New Project**.
 
 Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to open it; drop several
 photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
@@ -134,8 +134,8 @@ scenes, *Citrus still life* and *Evening hills*; choosing one opens that single 
 **Open Sample Document** opens a layered demo document in the editor.
 
 **More starting options** holds **Open Folder in Tabs** (or **Select Multiple Images** without a
-directory picker), **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**,
-the sample tours and the canvas presets. The disclosure is closed by default in both workspaces and
+directory picker), the **Quick Canvas** card, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**,
+**Open Sample Document** and the canvas presets. The disclosure is closed by default in both workspaces and
 remembers whether you left it open on this device. The projects line below is one quiet row.
 
 **Search.** A search box sits in the header and appears only once your library has content
@@ -165,8 +165,9 @@ The **Recents** section shows your twelve most-recent files as thumbnail cards. 
 shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
 or **Export**), and how long ago you last touched it. The section header reads *"Recent
 activity — Choose one to reopen it."*; to open another file use **Open File** in the hub header.
-With nothing to show, the empty state reads *"No recent files yet"* and offers **Start
-a document**, which jumps to the Start section.
+With nothing to show, the empty state reads *"No recent files yet"* and offers
+**Choose Photos…**, which opens the file picker. A card whose file must be picked again shows
+*"Choose again to open"* after its time.
 
 Clicking a card reopens the file, and the card's own accessible name tells you which
 behaviour to expect:
@@ -297,7 +298,8 @@ what happened. With browser storage switched off: *Library storage is unavailabl
 browser storage and try again.* — with no **Try Again** button, because retrying calls the same
 missing API. With another GIMPshop Web tab holding the database open: *Another GIMPshop Web tab has
 the library database open. Close that tab, then try again.* — with **Try Again**. For anything
-else: *Check your browser storage, then try again.* — with **Try Again**.
+else: *Reload the page, then choose Try Again.* — with **Try Again**. Except when browser storage
+is switched off, a line above the cause says *Your projects are still saved on this device.*
 
 **In cloud.** In a hosted, signed-in build, projects backed up from another device but not
 yet present here appear in a separate **In cloud** group of dimmed, dashed cards with
@@ -407,9 +409,14 @@ in:
 Ingest runs one file at a time, so one unreadable file never aborts the rest. A progress
 line reads **"Adding K of N…"**. A project card exposes a named progress bar and
 **Processed K of N files**, counting processed files whether added or skipped. The
-whole batch is reported in a single toast: **"Added N"**, or **"Added N · Skipped M"**
-followed by up to two distinct skip reasons in parentheses — for example *"unsupported file
-type"* or *"storage budget"*. On a project card, preparation with no usable sources gives
+whole batch is reported in a single toast of at most three sentences, for example
+*"Added 3 of 40 photos. 4 files were skipped and are unchanged. Choose View Import Results… to
+see why."* The toast never lists reasons; they, and photos already in the project, are in
+Import Results. Where no Import Results is kept (you had left the project, or a picked folder held
+no usable photos), the toast ends with the reason instead when every skipped file shares one, for
+example *"Reason: camera RAW — convert to JPEG, PNG or TIFF to import."* When storage runs out it reads *"Storage is full, so the import stopped after
+3 of 40 photos. The other files are unchanged. Remove saved photos or versions you no longer
+need, then add them again."* On a project card, preparation with no usable sources gives
 *"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."*
 In Project Detail, a file or folder drop that resolves to no files reports that nothing
 was added and suggests dropping supported files directly or placing them near the top
@@ -432,7 +439,7 @@ omission disclosed. Existing import progress and Stop remain available independe
 
 While files are being added, a **Stop** button sits beside the progress line, and on each project
 card mid-drop. Stopping finishes the file being added and leaves the rest untouched; the summary
-then reads *"Stopped. Added 4 of 30."* Leaving a project also stops anything still being added to
+then reads *"Stopped after adding 4 of 30 photos."* Leaving a project also stops anything still being added to
 it.
 
 **How a document is stored** depends on whether a re-openable handle is available:
@@ -590,7 +597,7 @@ retain the chosen set; the count tells you how many selected documents are hidde
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
 
-**Review Selected** lists the complete current selection in the existing sort order, including
+**Selected Photos** lists the complete current selection in the existing sort order, including
 items hidden by filters. Each row shows its source, dimensions, rating and flag. **Exclude from
 Selection** removes only that member from the working set. Filters stay in place, and pages show
 up to 50 selected documents at a time. Reviewing or excluding a member does not delete its data.
@@ -825,18 +832,20 @@ and explicit stored-name check, described above; an uncertain request never retr
 The hub header's search box is the single search surface for the whole library. It appears
 once you have any project or recent file, is available from every section, and searches
 **project names**, **project notes**, **document titles**, and recent-file names and types at once.
-Its accessible label is **Search projects, documents, and recents**.
+Its accessible label is **Search projects, photos, and recent files**.
 
-Results appear as you type, grouped under **Projects**, **Documents**, and **Recents** headings and
+Results appear as you type, grouped under **Projects**, **Photos**, and **Recent** headings and
 ranked in tiers: project-name matches first, then document titles, then notes matches, then recents.
 Ties use the project's update or recent file's timestamp. Matched characters are highlighted; a
 notes match shows a short excerpt around the first hit, and a document row shows
 *"in &lt;project name&gt;"* underneath.
 
 All matching kinds are available before the twenty-row presentation cap. Use the **All**,
-**Projects**, **Documents**, or **Recents** filter to reach a matching kind that would otherwise be
-below the initial rows. When more results remain in the selected filter, the list says so — for
-example, *"Showing the top 20 of 37 matches for ‘sunset’. Keep typing to narrow."* — and screen
+**Projects**, **Photos**, or **Recent** filter to reach a matching kind that would otherwise be
+below the initial rows. The filter row appears only when more results exist than are shown, or while
+a filter other than **All** is selected, and it lists only kinds with at least one match (plus the
+selected one). When more results remain in the selected filter, the list says so — for
+example, *"Showing 20 of 37 for “sunset”."* with a **Show 17 more** button — and screen
 readers hear the same sentence. Arrowing through the results keeps the highlighted row in view.
 
 Keys inside the search field:
@@ -1043,8 +1052,9 @@ read-permission grant from the browser each session. Approve the prompt, or use 
 preview** in cull mode to re-request it. Denying it means that document is skipped from a
 portable export rather than failing the whole archive.
 
-**"This document's pixels are no longer available."** The original file behind a
-File-backed reference has moved or been deleted. Re-add it, or remove the reference.
+**"This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add
+the original file to the project again."** The photo's saved data is gone (for example, browser
+storage was cleared, or the original file behind a reference moved). Add the original file again.
 
 **"This Library snapshot is unavailable on this device."** / **"The Library snapshot is
 corrupt."** Opening stops with an error instead of pretending the document is editable or
@@ -1074,8 +1084,9 @@ press **Try Again**. Otherwise **Try Again** retries. Browser storage can be cle
 disabled outside the app, and survival of browser-managed IndexedDB is not guaranteed; a
 portable `.gimpshoproj` export is the local answer to that.
 
-**"Added N · Skipped M (…)."** Ingest never aborts on one bad file. The parenthetical names
-up to two distinct reasons, such as *unsupported file type* or *storage budget*.
+**"N files were skipped and are unchanged."** Ingest never aborts on one bad file. Choose
+**View Import Results…** to see each skipped file and its reason; without Import Results, a reason
+shared by every skipped file follows in the toast.
 
 **Reject Removal Needs Attention.** Some removals were not confirmed. Review the named documents
 and the current project before retrying; an interrupted update does not prove the data stayed put.

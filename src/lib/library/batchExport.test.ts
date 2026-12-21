@@ -462,11 +462,20 @@ it('stops early on folder NotAllowedError without resolving remaining photos and
 it('keeps authored refusals in batchExportFirstFailureDetail and uses destination-honest fallbacks for unknown errors', () => {
   const authored = new BatchExportRefusal('A folder named “a.jpg” is already there, so the photo was not saved.');
   expect(batchExportFirstFailureDetail('a.jpg', authored.message, false, 'folder', true))
-    .toBe('First failure: “a.jpg”. A folder named “a.jpg” is already there, so the photo was not saved.');
+    .toBe('“a.jpg” was not exported: a folder named “a.jpg” is already there, so the photo was not saved. Your photos are unchanged.');
   expect(batchExportFirstFailureDetail('a.jpg', 'Error: internal stack', false, 'folder', false))
-    .toBe(`First failure: “a.jpg”. ${BATCH_EXPORT_FAILURE_COPY.unconfirmedFolder}`);
+    .toBe('“a.jpg” may not have been exported: the export request could not be confirmed. Check the chosen folder before trying again. Your photos are unchanged.');
   expect(batchExportFirstFailureDetail('a.jpg', 'Error: internal stack', false, 'zip', false))
-    .toBe(`First failure: “a.jpg”. ${BATCH_EXPORT_FAILURE_COPY.unconfirmedZip}`);
+    .toBe('“a.jpg” was not exported: the ZIP was not saved. Try again. Your photos are unchanged.');
   expect(batchExportFirstFailureDetail('a.jpg', 'Error: internal stack', false, undefined, false))
-    .toBe(`First failure: “a.jpg”. ${BATCH_EXPORT_FAILURE_COPY.unconfirmed}`);
+    .toBe(`“a.jpg” may not have been exported: t${BATCH_EXPORT_FAILURE_COPY.unconfirmed.slice(1)} Your photos are unchanged.`);
+});
+
+it('says an unreadable photo was not exported and that the photos are unchanged, in one word for the failure', () => {
+  expect(batchExportFirstFailureDetail('mug', BATCH_EXPORT_FAILURE_COPY.unreadablePixels, false, 'folder', true))
+    .toBe('“mug” was not exported: the photo could not be read. Your photos are unchanged.');
+  // A reason that already says the photo is unchanged is not told so twice; a name's capitals stay.
+  const storage = 'Storage is full, so this file was not exported. Your photo is unchanged.';
+  expect(batchExportFirstFailureDetail('mug', storage, true)).toBe(`“mug” was not exported: s${storage.slice(1)}`);
+  expect(batchExportFirstFailureDetail('mug', 'PNG encoding failed.', false, undefined, true)).toBe('“mug” was not exported: PNG encoding failed. Your photos are unchanged.');
 });

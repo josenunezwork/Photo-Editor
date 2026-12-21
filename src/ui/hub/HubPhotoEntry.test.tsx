@@ -39,6 +39,12 @@ const pendingFetch = () => {
 };
 
 describe('Start has one door', () => {
+  it('names the Choose Photos… tooltip in the same words as the button', async () => {
+    renderEntry();
+    await userEvent.setup().hover(screen.getByRole('button', { name: FIRST_RUN_COPY.choose }));
+    expect((await screen.findAllByText('Choose photos or a .gimpshop project from this device')).length).toBeGreaterThan(0);
+  });
+
   it('has no summary line above the drop target and no "or" inside it, and holds exactly two door buttons', () => {
     const { container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
@@ -79,7 +85,7 @@ describe('Start has one door', () => {
     expect(within(rows[0]).getByRole('heading', { name: FIRST_RUN_COPY.sampleRow })).toBeTruthy();
     expect(within(rows[0]).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([FIRST_RUN_COPY.samplePhoto, FIRST_RUN_COPY.sampleProject]);
     expect(document.querySelectorAll('[data-sample-tile]')).toHaveLength(2);
-    // The old doors are gone: no second sample heading, no separate "Try Sample Photos" button.
+    // The old doors are gone: no second sample heading, no separate "Try a Sample Project" button.
     expect(screen.queryByText(START_SECTION_COPY.sampleHeading)).toBeNull();
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
   });
@@ -240,7 +246,7 @@ describe('a sample tile answers the click at once', () => {
 });
 
 describe('Start is one centred column', () => {
-  it('centres the door, the sample row and More in one 480 px column, with the More content opening under it', async () => {
+  it('centres the door, the sample row and More in one 480 px column, with the More drawer opening in the same column', async () => {
     const { container } = renderEntry();
     const door = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     const samples = container.querySelector<HTMLElement>('[data-start-sample-row="true"]')!;
@@ -250,8 +256,10 @@ describe('Start is one centred column', () => {
       expect(part.classList.contains('max-w-[480px]'), part.outerHTML.slice(0, 60)).toBe(true);
     }
     await userEvent.setup().click(moreButton());
-    // The specialist tools keep the page's full width; they are not squeezed into the door's column.
+    // The opened drawer shares the column's left edge, so every group heading lines up under the toggle.
     const more = container.querySelector<HTMLElement>('[data-start-more-actions="true"]')!;
-    expect(more.closest('.max-w-\\[480px\\]')).toBeNull();
+    const drawer = more.parentElement!;
+    expect(drawer.classList.contains('mx-auto')).toBe(true);
+    expect(drawer.classList.contains('max-w-[480px]')).toBe(true);
   });
 });

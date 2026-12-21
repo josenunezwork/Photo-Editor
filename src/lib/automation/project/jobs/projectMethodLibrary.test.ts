@@ -139,7 +139,7 @@ it.each(['Keep intent', 'Keep marker', 'Keep photo', 'Keep settlement', 'Undo in
     else expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['keep-storage']);
   } finally { quota.mockRestore(); }
   expect(onStorageRefusal).toHaveBeenCalledExactlyOnceWith(0,
-    expect.stringMatching(/Storage is full\..*needs about [\d.]+ [KMG]?B.*Open Projects/u));
+    expect.stringMatching(/Storage is full, so .*in Projects.*about [\d.]+ [KMG]?B needed/u));
   expect(await loadProject(s.project.id)).toEqual(project);
   expect((await s.database.listItems('method-job')).items[0]?.methodKeep).toEqual(item?.methodKeep);
   expect(useEditorStore.getState().document).toBe(before.document);

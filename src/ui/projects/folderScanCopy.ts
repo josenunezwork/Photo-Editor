@@ -10,7 +10,7 @@ export type FolderScanKind = 'ingest' | 'tabs';
 
 export const PROJECT_FOLDER_SCAN_MAX_FILES = MAX_LIBRARY_PROJECT_DOCUMENTS;
 
-export const DROP_SOURCE_READ_FAILED = 'Could not read the dropped files or folder. Try dropping them again.';
+export const DROP_SOURCE_READ_FAILED = 'The dropped files could not be read. Your files are unchanged. Drop them again.';
 export const PROJECT_INGEST_PREPARING = 'Preparing import…';
 export const PROJECT_INGEST_STOPPING = 'Stopping import…';
 export const PROJECT_INGEST_STOPPED_BEFORE_ADDING = 'Stopped before adding files.';

@@ -14,13 +14,14 @@ afterEach(() => {
 });
 
 describe('RECENTS_SECTION_COPY', () => {
-  it('uses Open File… for the empty-state primary action', () => {
-    expect(COPY.startAction).toBe('Open File…');
+  it('uses Choose Photos… for the empty-state primary action, matching Start', () => {
+    expect(COPY.startAction).toBe('Choose Photos…');
+    expect(COPY.emptyDescription).toBe('Photos and projects you open, save or export appear here.');
   });
 
   it('keeps the existing browser file-picker wording on the web', () => {
     installPlatformHost(webPlatformHost);
-    expect(COPY.activityDescription).toBe('If a file needs to be chosen again, find it in the file picker.');
+    expect(COPY.activityDescription).toBe('Cards marked “Choose again to open” ask you to pick the file once more.');
     expect(COPY.pickAgainAction).toBe('Choose File Again…');
     expect(COPY.activityHeading).toBe('Recent Files');
     expect(COPY.pickAgainLabel('Shop.gimpshop')).toBe('Choose Shop.gimpshop again');
@@ -52,7 +53,7 @@ describe('RECENTS_SECTION_COPY', () => {
   });
 
   it('reads the platform host dynamically after import', () => {
-    expect(COPY.activityDescription).toBe('If a file needs to be chosen again, find it in the file picker.');
+    expect(COPY.activityDescription).toBe('Cards marked “Choose again to open” ask you to pick the file once more.');
     expect(COPY.pickAgainAction).toBe('Choose File Again…');
     expect(COPY.pickAgainLabel('Shop.gimpshop')).toBe('Choose Shop.gimpshop again');
 
@@ -62,7 +63,7 @@ describe('RECENTS_SECTION_COPY', () => {
     expect(COPY.pickAgainLabel('Shop.gimpshop')).toBe('Open Shop.gimpshop');
 
     installPlatformHost(webPlatformHost);
-    expect(COPY.activityDescription).toBe('If a file needs to be chosen again, find it in the file picker.');
+    expect(COPY.activityDescription).toBe('Cards marked “Choose again to open” ask you to pick the file once more.');
     expect(COPY.pickAgainAction).toBe('Choose File Again…');
   });
 });

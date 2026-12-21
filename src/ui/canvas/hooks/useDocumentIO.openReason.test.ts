@@ -72,7 +72,7 @@ describe('a single file the decoder refuses with a plain reason', () => {
     const photo = (name: string) => new File(['ftypheic'], name, { type: 'image/heic' });
     const single = documentIO(offline);
     await single.io.current.openPickedFiles([photo('a.heic')], 'open');
-    expect(toastText(single.showToast)).toBe('“a.heic” was not opened because HEIC photos need a one-time download. Check your internet connection, then open it again.');
+    expect(toastText(single.showToast)).toBe('“a.heic” was not opened because HEIC photos need a one-time download. The file is unchanged. Check your internet connection, then open it again.');
     const batch = documentIO(offline);
     await batch.io.current.openPickedFiles([photo('a.heic'), photo('b.heic')], 'open');
     expect(toastText(batch.showToast)).toContain('a.heic (HEIC needs an internet connection the first time)');

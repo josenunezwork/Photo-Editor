@@ -21,8 +21,11 @@ it('leaves a finished export or results band with "Done"', () => {
 
 it('says a project export result with only the clauses that are not zero and no place', () => {
   expect(COPY.result(38, 0, 0)).toBe('38 photos exported.');
-  expect(COPY.result(38, 2, 3)).toBe('38 photos exported · 2 photos to check · 3 photos not exported.');
-  expect(COPY.result(0, 1, 0)).toBe('1 photo to check.');
+  expect(COPY.result(3, 2, 0)).toBe('3 photos exported · 2 not exported.');
+  expect(COPY.result(38, 2, 3)).toBe('38 photos exported · 5 not exported.');
+  expect(COPY.result(0, 1, 0)).toBe('1 photo not exported.');
+  expect(COPY.result(0, 1, 2)).toBe('3 photos not exported.');
+  expect(COPY.result(38, 2, 3)).not.toMatch(/to check|failed|written/);
   expect(COPY.result(0, 0, 0)).toBe('No photos exported.');
   expect(COPY.progress(3, 12, 3)).toContain('3 photos sent');
   expect(COPY.requestsSent(1)).toBe('1 photo sent so far.');

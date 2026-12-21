@@ -66,7 +66,7 @@ function startupMessage(notice: StartupNotice): string {
 }
 
 function startupActionLabel(notice: StartupNotice): string {
-  return notice.kind === 'read' && notice.missing.length === 0 ? noticeCopy.restore : noticeCopy.review;
+  return notice.kind === 'read' && notice.single !== null ? noticeCopy.restore : noticeCopy.review;
 }
 
 /** The presented startup notice offers Restore or Review, optional single-copy Review, and Dismiss. */
@@ -299,11 +299,12 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         // Offers are held for a direct restore; the review itself stays closed until asked for.
         setState({ open: false, phase: 'ready', inventory: 'read', notice: copy.inventoryRead, rows, visit: request });
         const single = eligible.length === 1 ? { name: eligible[0]!.name } : null;
+        // The lead sentence plus at most one follow-up, most urgent first; the review shows every fact per row.
         const message = () => [
           single ? noticeCopy.single(single.name, rows[0]!.age, recoveryCopyNewerThanSave(eligible[0]!)) : eligible.length > 0 ? noticeCopy.waiting(eligible.length) : '',
-          !single && eligible.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
-          rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies) : '',
-          missing.length > 0 ? noticeCopy.missing(missing.length) : '',
+          missing.length > 0 ? noticeCopy.missing(missing.length)
+            : rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies)
+              : !single && eligible.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
         ].filter(Boolean).join(' ');
         presentStartup({ kind: 'read', visit: request, single: missing.length > 0 ? null : single, message: message(), missing });
         // The Hub keeps the notice up while the person edits the Library: deleting or re-saving the

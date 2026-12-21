@@ -39,13 +39,13 @@ describe('startup recovery tells, it does not open the review', () => {
     vi.restoreAllMocks();
   });
 
-  it('offers several waiting checkpoints as a one-line notice, no modal; Restore opens the review', async () => {
+  it('offers several waiting checkpoints as a one-line notice, no modal; Review… opens the review', async () => {
     readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('a', 'One'), offer('b', 'Two'), offer('c', 'Three')] });
     const restoreSessions = vi.fn(restored);
     const { result } = renderHook(() => useRecoveryReview(restoreSessions));
     await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
     expect(result.current.open).toBe(false);
-    expect(result.current.startupNotice).toMatchObject({ kind: 'read', message: copy.waiting(3), actionLabel: copy.restore, busy: false });
+    expect(result.current.startupNotice).toMatchObject({ kind: 'read', message: copy.waiting(3), actionLabel: copy.review, busy: false });
 
     act(() => { result.current.startupNotice!.onRestore(); });
     await waitFor(() => expect(result.current.open && result.current.phase === 'ready').toBe(true));
@@ -103,6 +103,16 @@ describe('startup recovery tells, it does not open the review', () => {
     expect(result.current.rows.map((row) => row.mayMissLatestEdits)).toEqual([mayMissLatestEdits, false]);
     act(() => result.current.observeHandled(locker));
     expect(readRecoveryDeparture().has('locker')).toBe(false);
+  });
+
+  it('adds at most one follow-up to the lead sentence: missing first, then older copies', async () => {
+    const locker = { ...offer('locker', 'Blue locker'), kind: 'tiled-v2', checkpointId: 'previous-capture', tileDocumentId: 'recovery-v2/locker' } as StoredSession;
+    recordRecoveryDeparture([['locker', ['departing-capture', 'committed-focus-capture']], ['gone', []]]);
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [locker, offer('other', 'Unrelated')] });
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    expect(result.current.startupNotice?.message).toBe(copy.waiting(2) + ' ' + copy.missing(1));
   });
 
   it('reports a missing checkpoint even when the inventory has no offers', async () => {

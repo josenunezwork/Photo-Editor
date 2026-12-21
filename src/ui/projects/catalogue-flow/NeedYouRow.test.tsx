@@ -68,7 +68,7 @@ describe('NeedYouRow', () => {
       const buttons = [...header.querySelectorAll<HTMLElement>('[data-need-you-action]')];
       expect(buttons).toHaveLength(3);
       expect(buttons.map(button => button.textContent)).toEqual([
-        NEED_YOU_COPY.fixWithAsk,
+        count > 1 ? NEED_YOU_COPY.fixFirstWithAsk : NEED_YOU_COPY.fixWithAsk,
         `Use Originals (${count})`,
         `Leave Out (${count})`,
       ]);
@@ -96,7 +96,7 @@ describe('NeedYouRow', () => {
 
     render(<NeedYouRow held={outOfOrder} {...handlers} />);
 
-    fireEvent.click(screen.getByRole('button', { name: NEED_YOU_COPY.fixWithAsk }));
+    fireEvent.click(screen.getByRole('button', { name: NEED_YOU_COPY.fixFirstWithAsk }));
     expect(handlers.onFixWithAsk).toHaveBeenCalledTimes(1);
     expect(handlers.onFixWithAsk).toHaveBeenCalledWith(photo('first'), 'busy-background');
 
@@ -226,7 +226,9 @@ describe('NeedYouRow', () => {
     const busyBtn = container.querySelector<HTMLButtonElement>('[data-need-you-group="busy-background"] [data-need-you-action="fix-with-ask"]')!;
     const overlayBtn = container.querySelector<HTMLButtonElement>('[data-need-you-group="overlay-text"] [data-need-you-action="fix-with-ask"]')!;
 
-    expect(croppedBtn.textContent).toBe('Fix with Ask');
+    expect(croppedBtn.textContent).toBe('Fix First with Ask');
+    expect(busyBtn.textContent).toBe('Fix First with Ask');
+    expect(overlayBtn.textContent).toBe(NEED_YOU_COPY.fixWithAsk);
     expect(croppedBtn.title).toBe('Opens the first of 4 in Ask');
     expect(busyBtn.title).toBe('Opens the first of 3 in Ask');
     expect(overlayBtn.hasAttribute('title')).toBe(false);

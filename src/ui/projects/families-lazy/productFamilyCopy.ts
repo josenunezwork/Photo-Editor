@@ -4,14 +4,14 @@ export const PRODUCT_FAMILY_COPY = {
   regionLabel: 'Photos grouped by product',
   summary: (familyCount: number, photoCount: number, looseCount: number) => (
     familyCount === 0
-      ? `${countNoun(looseCount, 'photo')} not grouped · No shared product families found yet`
+      ? `${countNoun(looseCount, 'photo')} not grouped · No shared products found yet`
       : looseCount === 0
-        ? `${countNoun(familyCount, 'product family', 'product families')} (${countNoun(photoCount, 'photo')})`
-        : `${countNoun(familyCount, 'product family', 'product families')} (${countNoun(photoCount, 'photo')}) · ${countNoun(looseCount, 'photo')} not grouped`
+        ? `${countNoun(familyCount, 'product')} (${countNoun(photoCount, 'photo')})`
+        : `${countNoun(familyCount, 'product')} (${countNoun(photoCount, 'photo')}) · ${countNoun(looseCount, 'photo')} not grouped`
   ),
   scanning: (done: number, total: number) => `Checking product shapes (${done.toString()} of ${total.toString()})…`,
   findingTitle: 'Same product, framed differently',
-  findingSummary: (count: number) => `${countNoun(count, 'product family', 'product families')} with different size or position`,
+  findingSummary: (count: number) => `${countNoun(count, 'product')} with different size or position`,
   makeConsistent: 'Make These Consistent…',
   makeFamilyConsistentLabel: (familyLabel: string) => `Make These Consistent: ${familyLabel}`,
   jumpToFamilyLabel: (familyLabel: string) => `Show ${familyLabel}`,

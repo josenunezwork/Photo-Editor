@@ -27,6 +27,8 @@ export const PROJECT_DETAIL_COPY = {
   sortPrefix: 'Sort:',
   /** The toolbar controls' accessible names; the visible words are "Sort: Added" and "Cull". */
   sortName: (photosOnly: boolean) => `Sort ${photosOnly ? 'photos' : 'documents'}`,
+  /** The Cull button while a filter is on: it culls only the photos shown, so it says how many. */
+  cullShown: (count: number) => `Cull ${count} Shown`,
   cullName: (photosOnly: boolean) => `Cull ${photosOnly ? 'photos' : 'documents'}`,
   addFiles: 'Add Photos…',
   addFilesName: 'Add Photos',
@@ -86,7 +88,7 @@ export const PROJECT_DETAIL_COPY = {
   openTargetUnavailable: 'The requested document or version changed or is no longer available. Review the project and choose Open again.',
   openReplacedWhileOpening: 'This photo was replaced while it was opening.',
   openTabLimit: 'Document tab limit reached — close a tab before opening another.',
-  openPixelsUnavailable: 'This document’s pixels are no longer available.',
+  openPixelsUnavailable: 'This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add the original file to the project again.',
   openLinkedFileMissing: 'The original file is no longer where this photo was added from. Put it back there, then try again.',
   openLinkedPermissionDenied: 'Permission to read the linked file was denied. Click Retry Open and grant access to open it.',
   openLinkedPanelPermissionDenied: 'Permission to read the linked file was denied. Open it again and grant access.',
@@ -209,7 +211,7 @@ const removePhotoWarning = 'This can’t be undone. Photo files on your computer
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
   /** The floating bar's short labels; the buttons keep the full names as their accessible names. */
-  review: 'Review',
+  review: 'Selected Photos',
   exportShort: 'Export…',
   more: 'More',
   /** Shown beside the count, and as the title of the greyed buttons, while a photo action runs. */
@@ -230,6 +232,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
   selected: (total: number, hidden: number) => `${total} selected${hidden > 0 ? ` · ${hidden} hidden` : ''}`,
+  /** The More menu's first row while filters hide some selected photos: every action below reaches them too. */
+  appliesToHidden: (total: number, hidden: number) => `Applies to all ${total} selected, including ${hidden} hidden`,
   checkbox: (title: string) => `Select “${title}”`,
   cull: 'Cull Selected',
   export: 'Export Selected…',
@@ -306,11 +310,11 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   get 'download-requested'(): string {
     return savesGoStraightToDownloads() ? 'Saved to Downloads' : 'Browser download requested';
   },
-  written: 'Written',
+  written: 'Exported',
   skipped: 'Skipped',
-  exportFailed: 'Failed',
+  exportFailed: 'Not exported',
   deliverySummary: (written: number, skipped: number, failed: number) =>
-    `${written} written · ${skipped} skipped · ${failed} failed`,
+    `${written} exported · ${skipped} skipped · ${failed} not exported`,
   zipSaved: (count: number, fileName: string) => `Saved ${countNoun(count, 'photo')} in “${fileName}”`,
   get zipNotice(): string {
     return savesGoStraightToDownloads() ? 'The ZIP is in your Downloads folder.' : 'Check Downloads to confirm the ZIP saved.';

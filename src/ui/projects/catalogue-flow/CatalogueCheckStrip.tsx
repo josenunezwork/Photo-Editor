@@ -18,7 +18,7 @@ import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { SettleIn } from '@/ui/projects/SettleIn';
 import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
-import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
+import { GHOST, ICON_GHOST, SECONDARY_LIFTED, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { CATALOGUE_BAND_COPY } from './catalogueBandCopy';
 import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyAction, type CatalogueCheckGroupAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
@@ -522,7 +522,7 @@ export function CatalogueNeedYou({
       : null;
     const firstPhoto = group.refs[0];
     const fullReviewButton = onOpenFullReview && firstPhoto && FULL_REVIEW_NEED_YOU_REASONS.has(group.reason)
-      ? <button type="button" className={GHOST} data-need-you-full-review={group.reason} disabled={choosing !== null}
+      ? <button type="button" className={TEXT_LINK} data-need-you-full-review={group.reason} disabled={choosing !== null}
         onClick={event => onOpenFullReview(firstPhoto.id, event.currentTarget)}>{CATALOGUE_BAND_COPY.openInFullReview}</button>
       : null;
     const second = secondLine?.(group.reason, {
@@ -530,7 +530,7 @@ export function CatalogueNeedYou({
       again: outcome => decide(group.refs, outcome === 'original' ? 'original' : 'left-out'),
     }) ?? null;
     if (!page && choices === null && fullReviewButton === null && second === null) return null;
-    return { actions: <>{choices}{fullReviewButton}{page?.actions}</>, below: <>{second}{page?.below}</> };
+    return { actions: <>{choices}{page?.actions}</>, below: <>{fullReviewButton}{second}{page?.below}</> };
   };
   const undo = () => {
     if (!last?.length) return;

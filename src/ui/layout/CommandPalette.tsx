@@ -10,7 +10,9 @@ import {
   COMMAND_PALETTE_PAGE_COPY,
   COMMAND_PALETTE_CONTINUITY_COPY,
   COMMAND_PALETTE_EFFECT_COPY,
+  commandPaletteDisplayTitle,
   commandPaletteFavoriteCommandAriaLabel,
+  commandPaletteSharedReasonLine,
 } from '@/lib/command/commandPaletteCopy';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription, commandSearchPlaceholder } from '@/lib/shell/askEntryCopy';
@@ -25,6 +27,7 @@ import {
   commandPaletteEmptyState,
   commandPaletteFooterMeta,
   commandPaletteGroupFilterItems,
+  commandPaletteKeywordCue,
   commandPalettePaginationMeta,
   commandPaletteOptionAriaLabel,
   commandPaletteQueryInsight,
@@ -113,7 +116,17 @@ export function commandPaletteAnnouncement(
     : activeGroupFilter + ': ' + queryInsight.resultSummary;
 }
 
-function highlightTitle(title: string, ranges: MatchRange[]) {
+/**
+ * `ranges` index the catalogue title; when the row prints a display name
+ * instead, only ranges inside the prefix both names share stay lit.
+ */
+function highlightTitle(title: string, catalogueRanges: MatchRange[], catalogueTitle: string = title) {
+  let shared = 0;
+  while (shared < title.length && title[shared] === catalogueTitle[shared]) {
+    shared += 1;
+  }
+  const ranges = catalogueRanges.filter(([, end]) => end <= shared);
+
   if (ranges.length === 0) {
     return title;
   }
@@ -284,6 +297,8 @@ export function CommandPalette({
   const showContextualHome = experienceMode === 'essentials' && !hasQuery && groupFilter === null && !resumedSearch && contextualSuggestions.length > 0;
   const showStarterHome = showContextualHome && !hasDocument;
   const showFreshCanvasHome = showContextualHome && isFreshBlankCanvas;
+  const previousSearchShown = Boolean(previousSearch) && !hasQuery && groupFilter === null && !resumedSearch;
+  const quickActionStripShown = !hasQuery && !showStarterHome && (favoriteQuickActions.length > 0 || recentQuickActions.length > 0);
   const activeMatch = activeIndex >= 0 ? displayMatches[activeIndex] : undefined;
   const activeMatchId = activeMatch?.command.id;
   const activeMatchGoal = activeMatchId === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
@@ -292,6 +307,9 @@ export function CommandPalette({
   // The listbox popup is only in the DOM when we are not showing the empty
   // state; aria-expanded / aria-controls must reflect that to stay valid.
   const listRendered = !showContextualHome && !(displayMatches.length === 0 && emptyState);
+  const sharedReasonLine = listRendered
+    ? scopedMatches.reduce<string | null>((line, match) => line ?? commandPaletteSharedReasonLine(commandPaletteDisabledReasonLabel(match.command)), null)
+    : null;
   const selectionMissing = reconciledNavigation.navigation.missing;
   const missingSelectionNotice = missingGroup
     ? COMMAND_PALETTE_CONTINUITY_COPY.selectionMissingGroup
@@ -634,6 +652,12 @@ export function CommandPalette({
             </Tooltip>
           </div>
 
+          {sharedReasonLine ? (
+            <p className="flex h-7 items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary">
+              <span className="min-w-0 flex-1 truncate">{sharedReasonLine}</span>
+            </p>
+          ) : null}
+
           {askDraftFailure ? <p role="status" className="border-b border-hairline px-3 py-2 text-[12px] leading-5 text-primary">{askDraftFailure}</p> : null}
 
           {selectionMissing ? (
@@ -642,7 +666,7 @@ export function CommandPalette({
             </p>
           ) : null}
 
-          {previousSearch && !hasQuery && groupFilter === null && !resumedSearch ? (
+          {previousSearch && previousSearchShown ? (
             <div className="flex h-7 items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary">
               <p
                 className="min-w-0 flex-1 truncate"
@@ -721,7 +745,7 @@ export function CommandPalette({
                   <div className="grid gap-2 sm:grid-cols-3">
                     {contextualSuggestions.map((suggestion) => (
                       <button
-                        aria-label={'Run suggested action ' + suggestion.command.title + '. ' + suggestion.rationale}
+                        aria-label={'Run suggested action ' + commandPaletteDisplayTitle(suggestion.command) + '. ' + suggestion.rationale}
                         className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded-floating bg-control-fill p-2.5 text-left transition-[background,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-control-fill-hover"
                         data-contextual-command={suggestion.command.id}
                         key={suggestion.command.id}
@@ -731,7 +755,7 @@ export function CommandPalette({
                         type="button"
                       >
                         <span className="flex w-full min-w-0 items-start justify-between gap-2">
-                          <span className="truncate text-[12px] font-medium text-primary">{suggestion.command.title}</span>
+                          <span className="truncate text-[12px] font-medium text-primary">{commandPaletteDisplayTitle(suggestion.command)}</span>
                           <ArrowRight aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-150 ease-pro group-hover:translate-x-0.5 group-hover:text-accent-hover" />
                         </span>
                         <span className="mt-1 min-h-[32px] text-[11px] leading-4 text-secondary">{suggestion.rationale}</span>
@@ -749,7 +773,7 @@ export function CommandPalette({
                 </section>
               ) : null}
 
-          {!hasQuery && !showStarterHome && (favoriteQuickActions.length > 0 || recentQuickActions.length > 0) ? (
+          {quickActionStripShown ? (
             <div className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2">
               {favoriteQuickActions.length > 0 ? (
                 <div
@@ -777,7 +801,7 @@ export function CommandPalette({
                         onKeyDown={(event) => event.stopPropagation()}
                         type="button"
                       >
-                        <span className="max-w-[180px] truncate">{command.title}</span>
+                        <span className="max-w-[180px] truncate">{commandPaletteDisplayTitle(command)}</span>
                         <span className="numeric shrink-0 text-[11px] leading-none text-muted">
                           {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
                         </span>
@@ -812,7 +836,7 @@ export function CommandPalette({
                         onKeyDown={(event) => event.stopPropagation()}
                         type="button"
                       >
-                        <span className="max-w-[180px] truncate">{item.command.title}</span>
+                        <span className="max-w-[180px] truncate">{commandPaletteDisplayTitle(item.command)}</span>
                         <span className="numeric shrink-0 text-[11px] leading-none text-muted">
                           {item.caption}
                         </span>
@@ -836,7 +860,7 @@ export function CommandPalette({
             </div>
           ) : null}
 
-          {!hasQuery && !showContextualHome && suggestedQueries.length > 0 ? (
+          {!hasQuery && !showContextualHome && !quickActionStripShown && !previousSearchShown && suggestedQueries.length > 0 ? (
             <div
               aria-label="Suggested searches"
               className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2"
@@ -867,15 +891,16 @@ export function CommandPalette({
             </div>
           ) : null}
 
-          {queryInsight || groupFilter !== null ? (
+          {groupFilterItems.length > 0 && (queryInsight || groupFilter !== null) ? (
             <div className="flex h-10 flex-nowrap items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary">
-              <span className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none]">
+              <span className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 py-1 [scrollbar-width:none]">
                 {groupFilterItems.map((item) => (
                   <button
                     aria-label={item.ariaLabel}
                     aria-pressed={item.active}
                     className={clsx(
-                      'focus-ring inline-flex h-6 max-w-[150px] shrink-0 items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none transition-colors duration-150 ease-pro',
+                      // Without a sideways scroll, six long chips (All, four groups, the active one) shrink to fit 616 px.
+                      'focus-ring inline-flex h-6 min-w-0 max-w-[150px] items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none transition-colors duration-150 ease-pro',
                       item.active
                         ? 'bg-accent-surface text-primary'
                         : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
@@ -930,6 +955,7 @@ export function CommandPalette({
                 const { command } = match;
                 const canActivateByPointer = canActivatePaletteResultByPointer(displayMatches, index);
                 const disabledReasonLabel = commandPaletteDisabledReasonLabel(command);
+                const keywordCue = commandPaletteKeywordCue(match);
                 const isAgentOffer = command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID;
 
                 if (isAgentOffer && agentOfferGoal !== null) {
@@ -1042,18 +1068,21 @@ export function CommandPalette({
                         active ? 'text-primary' : 'text-secondary',
                       )}
                     >
-                      <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(command.title, match.ranges)}</span>
-                      <span className="flex max-w-[400px] shrink-0 items-center gap-2">
-                        {active && match.matchHint?.kind === 'keyword' ? (
-                          <span className="max-w-[126px] truncate rounded-full bg-accent-surface px-2 py-0.5 text-[11px] leading-none text-accent">
-                            Alias: {match.matchHint.label}
+                      <span className="flex min-w-0 items-baseline gap-1.5">
+                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges, command.title)}</span>
+                        {keywordCue ? (
+                          // Shrinks to nothing before the title gives up a letter.
+                          <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>
+                            matches “{keywordCue}”
                           </span>
                         ) : null}
-                        {disabledReasonLabel ? (
+                      </span>
+                      <span className="flex max-w-[400px] shrink-0 items-center gap-2">
+                        {disabledReasonLabel ? (commandPaletteSharedReasonLine(disabledReasonLabel) !== null ? null : (
                           <span className="max-w-[200px] truncate rounded-full bg-control-fill px-2 py-0.5 text-[11px] leading-none text-secondary">
                             {disabledReasonLabel}
                           </span>
-                        ) : commandPaletteRowAppliesAtOnce(command) ? (
+                        )) : commandPaletteRowAppliesAtOnce(command) ? (
                           <span
                             className="whitespace-nowrap text-[11px] leading-none text-muted"
                             data-command-palette-row-effect="applies"
@@ -1082,11 +1111,12 @@ export function CommandPalette({
 
                   return (
                     <button
-                      aria-label={(favorite ? 'Unpin ' : 'Pin ') + match.command.title}
+                      aria-label={(favorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(match.command)}
                       aria-pressed={favorite}
                       className={clsx(
-                        'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
-                        favorite ? 'text-accent-hover' : 'text-muted opacity-55',
+                        'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary hover:opacity-100 focus-visible:opacity-100',
+                        // One visible star per unpinned row at most: the active row's (the footer Pin acts on it too). A Tabbed-to star shows itself.
+                        favorite ? 'text-accent-hover' : index === activeIndex ? 'text-muted opacity-55' : 'text-muted opacity-0',
                       )}
                       data-command-palette-favorite-toggle={match.command.id}
                       key={match.command.id + ':' + (favorite ? 'pinned' : 'unpinned')}
@@ -1167,7 +1197,7 @@ export function CommandPalette({
             </span>
             {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (
               <button
-                aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + activeMatch.command.title}
+                aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(activeMatch.command)}
                 aria-pressed={activeMatchFavorite}
                 className={clsx(
                   'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',

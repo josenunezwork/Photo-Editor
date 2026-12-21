@@ -21,6 +21,7 @@ import {
   commandPaletteFooterMeta,
   commandPaletteGroupFilterItems,
   commandPaletteLauncherMeta,
+  commandPaletteKeywordCue,
   commandPaletteOptionAriaLabel,
   commandPalettePaginationMeta,
   commandPaletteQueryInsight,
@@ -504,6 +505,15 @@ describe('commandPaletteSuggestedQueryItems', () => {
     expect(items.every((item) => item.resultCount > 0)).toBe(true);
   });
 
+  it('hides starter searches whose every result is unavailable', () => {
+    const items = commandPaletteSuggestedQueryItems([
+      command({ id: 'layer:new', title: 'New Layer', group: 'Layer', enabled: false, disabledReason: 'Open or create a document first' }),
+      command({ id: 'file:export', title: 'Quick Export PNG', group: 'File' }),
+    ], 'pro');
+
+    expect(items.map((item) => item.label)).toEqual(['Export']);
+  });
+
   it('hides starter searches that would not return any command', () => {
     expect(commandPaletteSuggestedQueryItems([
       command({ id: 'tool:crop', title: 'Crop', group: 'Tools', keywords: 'crop photo' }),
@@ -751,43 +761,51 @@ describe('commandPaletteGroupFilterItems', () => {
     expect(commandPaletteGroupFilterItems([], null)).toEqual([]);
   });
 
-  it('builds all and leading group chips from current matches', () => {
+  it('builds all and the groups holding two or more results', () => {
     const matches = rankPaletteCommands(
       [
         command({ id: 'look', title: 'Apply Portra Soft Look', group: 'Look Presets' }),
+        command({ id: 'look-b', title: 'Apply Vivid Look', group: 'Look Presets' }),
         command({ id: 'style', title: 'Apply Gold Foil FX', group: 'Layer Effects Presets' }),
         command({ id: 'type', title: 'Apply Poster Type Style', group: 'Type Style Presets', enabled: false }),
+        command({ id: 'type-b', title: 'Apply Caption Type Style', group: 'Type Style Presets' }),
       ],
       'apply',
     );
 
     expect(commandPaletteGroupFilterItems(matches, null)).toEqual([
-      { active: true, ariaLabel: 'Show all 3 results', count: 3, group: null, label: 'All' },
+      { active: true, ariaLabel: 'Show all 5 results', count: 5, group: null, label: 'All' },
       {
         active: false,
-        ariaLabel: 'Show 1 result in Look Presets',
-        count: 1,
+        ariaLabel: 'Show 2 results in Look Presets',
+        count: 2,
         group: 'Look Presets',
         label: 'Look Presets',
       },
       {
         active: false,
-        ariaLabel: 'Show 1 result in Layer Effects Presets',
-        count: 1,
-        group: 'Layer Effects Presets',
-        label: 'Layer Effects Presets',
-      },
-      {
-        active: false,
-        ariaLabel: 'Show 1 result in Type Style Presets',
-        count: 1,
+        ariaLabel: 'Show 2 results in Type Style Presets',
+        count: 2,
         group: 'Type Style Presets',
         label: 'Type Style Presets',
       },
     ]);
   });
 
-  it('marks a requested group chip active', () => {
+  it('returns no chips when fewer than two groups hold two or more results', () => {
+    const matches = rankPaletteCommands(
+      [
+        command({ id: 'look', title: 'Apply Portra Soft Look', group: 'Look Presets' }),
+        command({ id: 'look-b', title: 'Apply Vivid Look', group: 'Look Presets' }),
+        command({ id: 'style', title: 'Apply Gold Foil FX', group: 'Layer Effects Presets' }),
+      ],
+      'apply',
+    );
+
+    expect(commandPaletteGroupFilterItems(matches, null)).toEqual([]);
+  });
+
+  it('marks a requested group chip active and keeps it whatever its count', () => {
     const matches = rankPaletteCommands(
       [
         command({ id: 'look', title: 'Apply Portra Soft Look', group: 'Look Presets' }),
@@ -798,7 +816,6 @@ describe('commandPaletteGroupFilterItems', () => {
 
     expect(commandPaletteGroupFilterItems(matches, 'Type Style Presets').map((item) => [item.label, item.active])).toEqual([
       ['All', false],
-      ['Look Presets', false],
       ['Type Style Presets', true],
     ]);
   });
@@ -821,8 +838,6 @@ describe('commandPaletteGroupFilterItems', () => {
       'All',
       'Look Presets',
       'Type Style Presets',
-      'Image',
-      'Layer Effects Presets',
     ]);
   });
 
@@ -831,24 +846,25 @@ describe('commandPaletteGroupFilterItems', () => {
 
     expect(commandPaletteGroupFilterItems(matches, 'Missing').map((item) => [item.label, item.active, item.count])).toEqual([
       ['All', false, 1],
-      ['Look Presets', false, 1],
       ['Missing', true, 0],
     ]);
   });
 
-  it('keeps every matching category available instead of stopping after three', () => {
+  it('offers at most the four largest groups, plus the active one', () => {
+    const groups = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'];
     const matches = rankPaletteCommands(
-      ['Alpha', 'Bravo', 'Charlie', 'Delta'].map((group) => command({
-        id: group.toLowerCase(),
-        title: 'Match ' + group,
+      groups.flatMap((group, index) => Array.from({ length: index < 5 ? 2 + (index === 4 ? 1 : 0) : 1 }, (_, n) => command({
+        id: group.toLowerCase() + n,
+        title: 'Match ' + group + ' ' + n.toString(),
         group,
-      })),
+      }))),
       'match',
     );
 
-    expect(commandPaletteGroupFilterItems(matches, null).map((item) => item.label)).toEqual(
-      expect.arrayContaining(['All', 'Alpha', 'Bravo', 'Charlie', 'Delta']),
-    );
+    expect(commandPaletteGroupFilterItems(matches, null).map((item) => item.label)).toEqual(['All', 'Echo', 'Alpha', 'Bravo', 'Charlie']);
+    expect(commandPaletteGroupFilterItems(matches, 'Foxtrot').map((item) => [item.label, item.count])).toEqual([
+      ['All', 12], ['Echo', 3], ['Alpha', 2], ['Bravo', 2], ['Charlie', 2], ['Foxtrot', 1],
+    ]);
   });
 });
 
@@ -898,7 +914,18 @@ describe('commandPaletteOptionAriaLabel', () => {
       'eyedropper',
     );
 
-    expect(match ? commandPaletteOptionAriaLabel(match) : '').toBe('Color Picker, Tools, matched alias eyedropper');
+    expect(match ? commandPaletteOptionAriaLabel(match) : '').toBe('Color Picker, Tools, matches eyedropper');
+  });
+
+  it('names the whole alias word, never the typed fragment', () => {
+    const [match] = rankPaletteCommands(
+      [command({ id: 'a', title: 'Handoff Sample', group: 'File', keywords: 'demo export handoff' })],
+      'exp',
+    );
+
+    expect(match?.matchHint).toEqual({ kind: 'keyword', label: 'exp' });
+    expect(match ? commandPaletteKeywordCue(match) : null).toBe('export');
+    expect(match ? commandPaletteOptionAriaLabel(match) : '').toBe('Handoff Sample, File, matches export');
   });
 
   it('marks disabled commands as unavailable', () => {
