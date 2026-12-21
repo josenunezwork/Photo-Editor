@@ -681,56 +681,39 @@ export class LayerStyleRenderer {
     gl.activeTexture(gl.TEXTURE3);
     const previousUnit3 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
     try {
-      this.drawGradientOver(base, target, styleAlpha, color1, color2, angle, opacity, clipBase, useRedChannel, boundsUv, visibleBounds !== null, boundsTexture);
+      target.bind();
+      this.styleGradientOverProgram.use();
+      base.texture.bind(0);
+      styleAlpha.bind(1);
+      this.styleGradientOverProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+      this.styleGradientOverProgram.setUniform('uStyle', { kind: 'sampler2D', value: 1 });
+      this.styleGradientOverProgram.setUniform('uColor1', color1);
+      this.styleGradientOverProgram.setUniform('uColor2', color2);
+      this.styleGradientOverProgram.setUniform('uAngle', angle);
+      this.styleGradientOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
+      this.styleGradientOverProgram.setUniform('uStyleRedChannel', { kind: 'int', value: useRedChannel ? 1 : 0 });
+      this.styleGradientOverProgram.setUniform('uBoundsUv', boundsUv);
+      boundsTexture.bind(3);
+      this.styleGradientOverProgram.setUniform('uVisibleBounds', { kind: 'sampler2D', value: 3 });
+      this.styleGradientOverProgram.setUniform('uHasVisibleBounds', { kind: 'int', value: visibleBounds ? 1 : 0 });
+      this.styleGradientOverProgram.setUniform('uDocumentSize', [styleAlpha.width, styleAlpha.height]);
+
+      if (clipBase) {
+        clipBase.bind(2);
+        this.styleGradientOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
+        this.styleGradientOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
+      } else {
+        this.styleGradientOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
+        this.styleGradientOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
+      }
+
+      this.quad.drawFullscreen(this.styleGradientOverProgram);
     } finally {
       // The RGBA16UI box would fail any float sampler later pointed at unit 3 without rebinding it, even after a throw.
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, previousUnit3);
       gl.activeTexture(gl.TEXTURE0);
     }
-  }
-
-  private drawGradientOver(
-    base: Framebuffer,
-    target: Framebuffer,
-    styleAlpha: Texture,
-    color1: [number, number, number],
-    color2: [number, number, number],
-    angle: number,
-    opacity: number,
-    clipBase: Texture | null,
-    useRedChannel: boolean,
-    boundsUv: [number, number, number, number],
-    hasVisibleBounds: boolean,
-    boundsTexture: Texture,
-  ): void {
-    target.bind();
-    this.styleGradientOverProgram.use();
-    base.texture.bind(0);
-    styleAlpha.bind(1);
-    this.styleGradientOverProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-    this.styleGradientOverProgram.setUniform('uStyle', { kind: 'sampler2D', value: 1 });
-    this.styleGradientOverProgram.setUniform('uColor1', color1);
-    this.styleGradientOverProgram.setUniform('uColor2', color2);
-    this.styleGradientOverProgram.setUniform('uAngle', angle);
-    this.styleGradientOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
-    this.styleGradientOverProgram.setUniform('uStyleRedChannel', { kind: 'int', value: useRedChannel ? 1 : 0 });
-    this.styleGradientOverProgram.setUniform('uBoundsUv', boundsUv);
-    boundsTexture.bind(3);
-    this.styleGradientOverProgram.setUniform('uVisibleBounds', { kind: 'sampler2D', value: 3 });
-    this.styleGradientOverProgram.setUniform('uHasVisibleBounds', { kind: 'int', value: hasVisibleBounds ? 1 : 0 });
-    this.styleGradientOverProgram.setUniform('uDocumentSize', [styleAlpha.width, styleAlpha.height]);
-
-    if (clipBase) {
-      clipBase.bind(2);
-      this.styleGradientOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
-      this.styleGradientOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
-    } else {
-      this.styleGradientOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
-      this.styleGradientOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
-    }
-
-    this.quad.drawFullscreen(this.styleGradientOverProgram);
   }
 
   /**
