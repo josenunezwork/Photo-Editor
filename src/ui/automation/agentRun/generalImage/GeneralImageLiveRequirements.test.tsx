@@ -37,7 +37,7 @@ describe('the live list of what was asked', () => {
     ]);
     expect(container.querySelector('[data-general-image-requirement-mark="done"] path')?.getAttribute('d')).toBe('M5.2 8.3l2 2 3.6-4');
     expect(container.querySelector('[data-general-image-requirement-mark="declined"] path')?.getAttribute('d')).toBe('M5 8H11');
-    expect(screen.getByRole('heading', { name: COPY.heading }).className).toContain('sr-only');
+    expect(screen.getByRole('heading', { name: COPY.heading }).className).toBe('text-[11px] leading-4 text-secondary');
   });
 
   it('marks the part in hand from activeRequirementIds and moves with it', () => {
