@@ -129,9 +129,9 @@ type StatusView = Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProg
  */
 export function askSetHeaderStatus(view: StatusView, modelDownload: ObjectModelDownload | null,
   stoppedWithEngineTileIds?: ReadonlySet<string>, notSentTileIds?: ReadonlySet<string>): { readonly line: string; readonly full: string } {
-  const { line, withEngine } = stoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
+  const { line, withEngine, stopped, notSent } = stoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
   const counts = countAskSetOutcomes(view.tiles);
-  return COPY.isOutcomeCounts(line, counts) ? { line: COPY.headerCounts(counts, withEngine), full: line } : { line, full: line };
+  return COPY.isOutcomeCounts(line, counts) ? { line: COPY.headerCounts(counts, withEngine, stopped, notSent), full: line } : { line, full: line };
 }
 
 /** The status line, and how many photos it counts as still with the image engine (stopped and not-sent ones excluded). */
@@ -140,9 +140,9 @@ function stoppedGroupStatus(
   modelDownload: ObjectModelDownload | null,
   stoppedWithEngineTileIds?: ReadonlySet<string>,
   notSentTileIds?: ReadonlySet<string>,
-): { readonly line: string; readonly withEngine: number } {
+): { readonly line: string; readonly withEngine: number; readonly stopped: number; readonly notSent: number } {
   const counts = countAskSetOutcomes(view.tiles);
-  const delegated = () => ({ line: askSetProgress(view, modelDownload), withEngine: counts.withEngine });
+  const delegated = () => ({ line: askSetProgress(view, modelDownload), withEngine: counts.withEngine, stopped: 0, notSent: 0 });
   const hasStoppedOrNotSent = Boolean(stoppedWithEngineTileIds?.size || notSentTileIds?.size);
   if (!hasStoppedOrNotSent || view.preparing || view.keepingAll || view.engineRunning) {
     return delegated();
@@ -159,7 +159,7 @@ function stoppedGroupStatus(
   const remainingEngine = Math.max(0, counts.withEngine - stoppedWithEngine - notSent);
   const engineBusy = Boolean(view.engineStarted)
     && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen);
-  return { line: COPY.stoppedEngineCounts(counts, stoppedWithEngine, notSent, remainingEngine, engineBusy), withEngine: remainingEngine };
+  return { line: COPY.stoppedEngineCounts(counts, stoppedWithEngine, notSent, remainingEngine, engineBusy), withEngine: remainingEngine, stopped: stoppedWithEngine, notSent };
 }
 
 /**
