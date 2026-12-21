@@ -1511,6 +1511,9 @@ export function AskExperience(props: AskExperienceProps) {
         if (draft.text.trim().length === 0) writeStarter(latestWords);
         else inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.editWords}</button></div> : null;
+  // Refusal chips or starters take the outcome's seat before the retry chip; only the retry chip sets `outcome.retry`.
+  const outcomeChips = threadRefusalChips(failureOutcome === ASK_REFUSAL_COPY.unsupported) ?? (refusalStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
+    {refusalStarters.map(starterButton)}</div> : null);
   const armedPendingKey = useRef<string | null>(null);
   useEffect(() => {
     if (
@@ -1766,8 +1769,7 @@ export function AskExperience(props: AskExperienceProps) {
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
           nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack}
           nowTurn={taskWorkspaceActive ? <div ref={setEngineTurnAnchor} data-ask-engine-turn="true" className="grid min-w-0" /> : null}
-          outcome={outcomeLine === null ? null : { line: outcomeLine, action: threadRefusalChips(failureOutcome === ASK_REFUSAL_COPY.unsupported) ?? (refusalStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
-            {refusalStarters.map(starterButton)}</div> : outcomeRetry) }}
+          outcome={outcomeLine === null ? null : { line: outcomeLine, action: outcomeChips ?? outcomeRetry, retry: outcomeChips === null && outcomeRetry !== null }}
           showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <>{followUps}{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
             if (canDraftInRegion && latestWords.trim().length > 0) {
               beginAskAreaPendingRequest({
