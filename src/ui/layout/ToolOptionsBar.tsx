@@ -47,10 +47,7 @@ import {
   geometryToolGuideText,
   geometryToolGuideTooltip,
   gradientBlendSpaceToggleItems,
-  gradientDitherToggleItems,
-  gradientReverseToggleItems,
   lassoModeToggleItems,
-  LIQUIFY_MODE_LABELS,
   marqueeShapeToggleItems,
   marqueeStyleToggleItems,
   paintToolFixedBehavior,
@@ -58,7 +55,6 @@ import {
   pickerLayerSampleWarningMeta,
   pickerSampleSizeToggleItems,
   pickerSourceToggleItems,
-  pickerToolGuideText,
   pickerTargetToggleItems,
   selectionModeToggleItems,
   magneticSampleSourceToggleItems,
@@ -66,7 +62,6 @@ import {
   shapeKindUsesSides,
   textAlignToggleItems,
   textStyleToggleMeta,
-  textToolGuideText,
   toolSliderMeta,
   vectorFillToggleItems,
   vectorStrokeToggleItems,
@@ -225,11 +220,6 @@ export function ToolOptionsBar() {
         >
           <ActiveToolIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
           <span className="truncate text-[12px] font-medium text-secondary">{activeToolMeta.label}</span>
-        </div>
-        <Separator orientation="vertical" />
-        <div className="flex min-w-0 items-center gap-2 text-[11px] text-secondary" role="status">
-          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-muted" />
-          <span className="truncate">Open, paste, or create a document to use tool options.</span>
         </div>
       </section>
     );
@@ -442,13 +432,16 @@ export function ToolOptionsBar() {
             onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
             value={options.selectionMode}
           />
-          {(['subject', 'background'] as const).map(target => (
-            <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
-              <button className={GHOST_OPTION_BUTTON_CLASS} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, resolveModifierCombineMode(event, options.selectionMode)); }} type="button">
-                {SUBJECT_SELECTION_COPY[target]}
-              </button>
-            </Tooltip>
-          ))}
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-secondary">{SUBJECT_SELECTION_COPY.selectCaption}</span>
+            {(['subject', 'background'] as const).map(target => (
+              <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
+                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, resolveModifierCombineMode(event, options.selectionMode)); }} type="button">
+                  {target === 'subject' ? SUBJECT_SELECTION_COPY.subjectShort : SUBJECT_SELECTION_COPY.backgroundShort}
+                </button>
+              </Tooltip>
+            ))}
+          </div>
           {activeTool === 'marquee' ? (
             <ToggleGroup
               items={marqueeShapeToggleItems()}
@@ -580,19 +573,19 @@ export function ToolOptionsBar() {
               {group('wand-preview', <ToggleGroup
                 items={[
                   {
-                    ariaLabel: 'Show magic wand tolerance preview',
+                    ariaLabel: 'Show magic wand threshold preview',
                     label: 'Preview',
                     tooltip: 'Show a provisional selection while the pointer is over the canvas',
                     value: 'on',
                   },
                   {
-                    ariaLabel: 'Hide magic wand tolerance preview',
-                    label: 'Hidden',
+                    ariaLabel: 'Hide magic wand threshold preview',
+                    label: 'No preview',
                     tooltip: 'Hide the provisional selection until the wand is clicked',
                     value: 'off',
                   },
                 ]}
-                label="Magic wand tolerance preview"
+                label="Magic wand threshold preview"
                 onValueChange={(value) => updateToolOptions({ wandPreview: value === 'on' })}
                 value={options.wandPreview ? 'on' : 'off'}
               />)}
@@ -708,7 +701,7 @@ export function ToolOptionsBar() {
           ) : null}
           {showsPaintBlendMode ? group('paint-blend-mode',
             <div className="flex w-[124px] items-center gap-2">
-              <span className="text-[11px] text-secondary">Mode</span>
+              <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Mode</span>
               <div className="min-w-0 flex-1">
                 <Select
                   label="Tool blend mode"
@@ -726,7 +719,7 @@ export function ToolOptionsBar() {
           {showsSymmetry ? group('paint-symmetry',
             <div className="flex items-center gap-2">
               <div className="flex w-[154px] shrink-0 items-center gap-2">
-                <span className="text-[11px] text-secondary">Symmetry</span>
+                <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Symmetry</span>
                 <div className="min-w-0 flex-1">
                   <Select
                     label="Symmetry painting mode"
@@ -862,12 +855,6 @@ export function ToolOptionsBar() {
             tooltip={toolOptionsBarCopy.liquifyStrengthTooltip}
             value={options.liquifyStrength}
           />
-          {!quickMaskPausesTool ? (
-            <ToolGuidePill
-              content="Liquify warps the active raster layer; the whole stroke is one undo step. Push follows the drag; Grow, Shrink, and Twirl warp around the brush."
-              text={'Liquify · ' + LIQUIFY_MODE_LABELS[options.liquifyMode] + ' · size ' + Math.round(options.liquifySize) + ' · force ' + Math.round(options.liquifyStrength) + '%'}
-            />
-          ) : null}
         </>
       ) : null}
 
@@ -953,8 +940,9 @@ export function ToolOptionsBar() {
               stops={options.gradientStops}
             />
           ) : null}
+          <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           {group('gradient-blend-space', <div className="flex items-center gap-2">
-            <span className="text-[11px] text-secondary">Space</span>
+            <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Space</span>
             <ToggleGroup
               items={gradientBlendSpaceToggleItems()}
               label="Gradient blend space"
@@ -962,19 +950,18 @@ export function ToolOptionsBar() {
               value={options.gradientBlendSpace}
             />
           </div>)}
-          {group('gradient-reverse', <ToggleGroup
-            items={gradientReverseToggleItems()}
-            label="Reverse gradient"
-            onValueChange={(value) => updateToolOptions({ gradientReverse: value === 'on' })}
-            value={options.gradientReverse ? 'on' : 'off'}
-          />)}
-          {group('gradient-dither', <ToggleGroup
-            items={gradientDitherToggleItems()}
-            label="Dither"
-            onValueChange={(value) => updateToolOptions({ gradientDither: value === 'on' })}
-            value={options.gradientDither ? 'on' : 'off'}
-          />)}
-          <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
+          {group('gradient-reverse', (
+            <Tooltip content={toolOptionsBarCopy.gradientReverseTooltip} side="bottom">
+              <button aria-label={toolOptionsBarCopy.gradientReverseAria} aria-pressed={options.gradientReverse} className={GHOST_OPTION_BUTTON_CLASS}
+                onClick={() => updateToolOptions({ gradientReverse: !options.gradientReverse })} type="button">{toolOptionsBarCopy.gradientReverseLabel}</button>
+            </Tooltip>
+          ))}
+          {group('gradient-dither', (
+            <Tooltip content={toolOptionsBarCopy.gradientDitherTooltip} side="bottom">
+              <button aria-label={toolOptionsBarCopy.gradientDitherLabel} aria-pressed={options.gradientDither} className={GHOST_OPTION_BUTTON_CLASS}
+                onClick={() => updateToolOptions({ gradientDither: !options.gradientDither })} type="button">{toolOptionsBarCopy.gradientDitherLabel}</button>
+            </Tooltip>
+          ))}
         </>
       ) : null}
 
@@ -1004,7 +991,10 @@ export function ToolOptionsBar() {
           pill says why they cannot. The tooltip keeps the whole sentence. */}
       {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? (
         <Tooltip content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText} side="bottom">
-          <span className="numeric shrink-0 text-[11px] text-secondary">{geometryGuideText}</span>
+          <span className="flex shrink-0 items-center gap-2">
+            <span className="text-[11px] text-secondary">{toolOptionsBarCopy.geometrySizeCaption}</span>
+            <span className="numeric text-[11px] text-secondary">{geometryGuideText}</span>
+          </span>
         </Tooltip>
       ) : geometryGuideText ? (
         <ToolGuidePill
@@ -1023,7 +1013,6 @@ export function ToolOptionsBar() {
           fontFamily: displayedTextOptions.textFontFamily,
           fontSize: displayedTextOptions.textFontSize,
           group,
-          guideText: textToolGuideText(displayedTextOptions),
           italic: displayedTextOptions.textItalic,
           letterSpacing: displayedTextOptions.textLetterSpacing,
           lineHeight: displayedTextOptions.textLineHeight,
@@ -1108,10 +1097,6 @@ export function ToolOptionsBar() {
             onValueChange={(sampleSize) => updateToolOptions({ pickerSampleSize: Number(sampleSize) as PickerSampleSize })}
             value={options.pickerSampleSize.toString()}
           />)}
-          {group('picker-guide', <ToolGuidePill
-            content={toolOptionsBarCopy.pickerGuide}
-            text={pickerToolGuideText(options)}
-          />)}
         </>
       ) : null}
 
@@ -1130,28 +1115,34 @@ export function ToolOptionsBar() {
             value={options.cropAspectRatio}
           />
           <CropSessionOptions restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }} />
-          <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
-            <button
-              aria-disabled={!actions?.startCropPreview}
-              className={GHOST_OPTION_BUTTON_CLASS}
-              onClick={(event) => { actions?.startCropPreview?.('canvas', event.currentTarget); }}
-              type="button"
-            >
-              {toolOptionsBarCopy.cropStartCanvas}
-            </button>
-          </Tooltip>
-          <Tooltip content={!actions?.startCropPreview ? toolOptionsBarCopy.cropEntryUnavailableHint : document?.selection?.bounds ? toolOptionsBarCopy.cropStartSelectionHint : toolOptionsBarCopy.cropSelectionUnavailableHint} side="bottom">
-            <button
-              aria-disabled={!actions?.startCropPreview || !document?.selection?.bounds}
-              className={GHOST_OPTION_BUTTON_CLASS}
-              onClick={(event) => {
-                if (document?.selection?.bounds) actions?.startCropPreview?.('selection', event.currentTarget);
-              }}
-              type="button"
-            >
-              {toolOptionsBarCopy.cropStartSelection}
-            </button>
-          </Tooltip>
+          <Separator orientation="vertical" />
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-secondary">{toolOptionsBarCopy.cropStartCaption}</span>
+            <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
+              <button
+                aria-disabled={!actions?.startCropPreview}
+                aria-label={toolOptionsBarCopy.cropStartCanvasAria}
+                className={GHOST_OPTION_BUTTON_CLASS}
+                onClick={(event) => { actions?.startCropPreview?.('canvas', event.currentTarget); }}
+                type="button"
+              >
+                {toolOptionsBarCopy.cropStartCanvas}
+              </button>
+            </Tooltip>
+            <Tooltip content={!actions?.startCropPreview ? toolOptionsBarCopy.cropEntryUnavailableHint : document?.selection?.bounds ? toolOptionsBarCopy.cropStartSelectionHint : toolOptionsBarCopy.cropSelectionUnavailableHint} side="bottom">
+              <button
+                aria-disabled={!actions?.startCropPreview || !document?.selection?.bounds}
+                aria-label={toolOptionsBarCopy.cropStartSelectionAria}
+                className={GHOST_OPTION_BUTTON_CLASS}
+                onClick={(event) => {
+                  if (document?.selection?.bounds) actions?.startCropPreview?.('selection', event.currentTarget);
+                }}
+                type="button"
+              >
+                {toolOptionsBarCopy.cropStartSelection}
+              </button>
+            </Tooltip>
+          </div>
         </>
       ) : null}
 
@@ -1246,7 +1237,7 @@ export function ToolOptionsBar() {
         silently every time a tool is added, which is exactly what `renders no fallback` now pins.
       */}
       {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'directSelect' && activeTool !== 'liquify' ? (
-        <div className="text-[11px] text-secondary">{toolOptionsBarCopy.ready}</div>
+        <div className="min-w-0 truncate text-[12px] text-secondary">{activeToolMeta.hint}</div>
       ) : null}
     </>
   );
@@ -1325,7 +1316,7 @@ export function ToolOptionsBar() {
                 key={entry.id}
                 role="group"
               >
-                <span aria-hidden="true" className="w-20 shrink-0 text-[11px] text-secondary">{toolOptionsBarCopy.moreGroupLabels[entry.id]}</span>
+                <span aria-hidden="true" className="w-20 shrink-0 text-[11px] text-secondary">{toolOptionsBarCopy.moreRowsWithOwnLabel.has(entry.id) ? '' : toolOptionsBarCopy.moreGroupLabels[entry.id]}</span>
                 {entry.node}
               </div>
             ))}
@@ -1693,7 +1684,6 @@ function textToolControls({
   fontFamily,
   fontSize,
   group,
-  guideText,
   italic,
   letterSpacing,
   lineHeight,
@@ -1718,7 +1708,6 @@ function textToolControls({
   fontFamily: string;
   fontSize: number;
   group: (id: ToolOptionsGroupId, node: ReactNode) => ReactNode;
-  guideText: string;
   italic: boolean;
   letterSpacing: number;
   lineHeight: number;
@@ -1746,7 +1735,7 @@ function textToolControls({
     .filter((preset) => !TEXT_STYLE_PRESETS.some((builtIn) => builtIn.id === preset.id))
     .map((preset) => ({ value: preset.id, label: preset.label }));
   const styleGroups = [
-    { label: 'Current', options: [{ value: 'manual', label: 'Type style' }] },
+    { label: 'Current', options: [{ value: 'manual', label: 'No preset' }] },
     { label: 'Built-in', options: builtInStyleOptions },
     ...(customStyleOptions.length > 0 ? [{ label: 'Custom', options: customStyleOptions }] : []),
   ];
@@ -1769,18 +1758,9 @@ function textToolControls({
           />
         </div>,
       )}
-      <label className="flex w-[220px] items-center gap-2 text-[11px] text-secondary">
-        <span className="shrink-0 text-secondary">{textPlacementCopy.newTextDefaults}</span>
-        <input
-          className="focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
-          onChange={(event) => onContentChange(event.currentTarget.value)}
-          spellCheck={false}
-          value={content}
-        />
-      </label>
       {group('text-font',
         <div className="flex w-[150px] items-center gap-2">
-          <span className="text-[11px] text-secondary">Font</span>
+          <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Font</span>
           <div className="min-w-0 flex-1">
             <FontBrowser
               align="start"
@@ -1806,22 +1786,6 @@ function textToolControls({
           value={color}
         />,
       )}
-      {group('text-line-height', <CompactNumber
-        {...compactToolNumberMeta('text-line-height')}
-        max={3}
-        min={0.5}
-        onValue={onLineHeightChange}
-        step={0.05}
-        value={lineHeight}
-      />)}
-      {group('text-tracking', <CompactNumber
-        {...compactToolNumberMeta('text-letter-spacing')}
-        max={80}
-        min={-20}
-        onValue={onLetterSpacingChange}
-        step={0.5}
-        value={letterSpacing}
-      />)}
       {group('text-emphasis', <div className="flex overflow-hidden rounded bg-control-fill">
         <TextStyleButton
           active={bold}
@@ -1847,10 +1811,31 @@ function textToolControls({
         onValueChange={(textAlign) => onAlignChange(textAlign as TextContent['align'])}
         value={align}
       />)}
-      {group('text-guide', <ToolGuidePill
-        content="Current font, size, style, alignment, and line height."
-        text={guideText}
+      {group('text-line-height', <CompactNumber
+        {...compactToolNumberMeta('text-line-height')}
+        max={3}
+        min={0.5}
+        onValue={onLineHeightChange}
+        step={0.05}
+        value={lineHeight}
       />)}
+      {group('text-tracking', <CompactNumber
+        {...compactToolNumberMeta('text-letter-spacing')}
+        max={80}
+        min={-20}
+        onValue={onLetterSpacingChange}
+        step={0.5}
+        value={letterSpacing}
+      />)}
+      <label className="flex w-[180px] items-center gap-2 text-[11px] text-secondary">
+        <span className="shrink-0 text-secondary">{textPlacementCopy.newTextDefaults}</span>
+        <input
+          className="focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          onChange={(event) => onContentChange(event.currentTarget.value)}
+          spellCheck={false}
+          value={content}
+        />
+      </label>
     </div>
   );
 }

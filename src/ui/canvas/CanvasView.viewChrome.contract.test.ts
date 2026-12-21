@@ -67,7 +67,7 @@ describe('canvas bottom-right view bar', () => {
     // WCAG 2.5.3: the accessible name has to contain the visible text, or
     // "click one hundred percent" operates nothing. The name rides the meta so
     // that rule 12's exemption still sees the tooltip's own signal on it.
-    expect(control).toContain('<Tooltip content={tooltip} side="bottom">');
+    expect(control).toContain('<Tooltip content={tooltip} side="top">');
     expect(control).toContain('aria-label={label}');
     expect(seat).toContain('label={actualSizeMeta.label}');
     expect(seat).toContain('tooltip={actualSizeMeta.tooltip}');

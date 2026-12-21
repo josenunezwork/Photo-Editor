@@ -2,7 +2,7 @@ export const cropActionStripCopy = {
   custom: 'Custom',
   customWidth: 'Custom aspect width',
   customHeight: 'Custom aspect height',
-  flip: 'Flip orientation',
+  flip: 'Flip',
   straighten: 'Straighten',
   auto: 'Auto',
   autoHint: 'Find a horizon or strong verticals on this device',

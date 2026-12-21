@@ -10,9 +10,9 @@ export function ShapeSelectionHost({ editIsActive }: { readonly editIsActive?: (
   const Body = review.loaded?.ShapeSelectionDialog;
   return <>
     <Tooltip content={review.available ? COPY.tooltip : COPY.unavailable} side="bottom">
-      <button type="button" aria-haspopup="dialog" aria-disabled={!review.available || review.visit !== null || undefined}
+      <button type="button" aria-label={COPY.launchAria} aria-haspopup="dialog" aria-disabled={!review.available || review.visit !== null || undefined}
         className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
-        onClick={event => { if (review.available && !review.visit) workflow.open(event.currentTarget); }}>{COPY.launch}</button>
+        onClick={event => { if (review.available && !review.visit) workflow.open(event.currentTarget); }}>{COPY.launchShort}</button>
     </Tooltip>
     {Body && review.visit && review.source && review.loaded ? <Body key={review.visit.token}
       visit={review.visit} source={review.source} message={review.message} present={workflow.present} close={workflow.close}

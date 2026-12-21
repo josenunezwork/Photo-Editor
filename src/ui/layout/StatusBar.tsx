@@ -229,7 +229,7 @@ function StatusBarCursorField() {
   // here prevents the whole status bar from re-deriving memory and layer copy.
   const cursor = useCanvasPointer();
   return (
-    <span className={statusBarFieldClass('cursor') + ' ' + FACT_DOT}>
+    <span className={statusBarFieldClass('cursor') + ' min-w-[112px]' + (cursor ? '' : ' invisible') + ' ' + FACT_DOT}>
       {cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}
     </span>
   );
@@ -445,12 +445,14 @@ export function StatusBar() {
           <span className="truncate text-secondary" title={paintStatusLabel ?? 'Brush'}>{paintStatusText}</span>
         </span>
       ) : null}
-      <StatusBarCursorField />
       {hasSelection ? (
         <span className={statusBarFieldClass('selection') + ' min-w-0 max-w-[180px] shrink items-center ' + FACT_DOT}>
           <StatusValue meta={selectionMeta} />
         </span>
       ) : null}
+      {/* Last, with a floor: the readout changes width with each digit and, off the photo, is hidden but
+          keeps its width, so the selection field beside it never shifts as the pointer moves. */}
+      <StatusBarCursorField />
     </footer>
   );
 }

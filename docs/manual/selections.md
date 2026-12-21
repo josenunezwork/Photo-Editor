@@ -84,7 +84,7 @@ clamped inside the canvas. You can keep dragging to reposition the same-size box
 The rectangle is clamped to the document on release, and a box smaller than 1 × 1 px commits
 nothing. History records `Marquee select`.
 
-**Create Shape Selection…** in the Marquee options lets you enter document-space X, Y, Width and
+**Exact size…** in the Marquee options opens Create Shape Selection, which lets you enter document-space X, Y, Width and
 Height for a rectangle or ellipse, with combine mode and feather. Current selection bounds can
 seed a new shape; they do not reconstruct an irregular selection. Invalid or out-of-document
 geometry stays visible for correction. Opening and cancelling make no selection change.
@@ -148,7 +148,7 @@ Tool options:
 | **Merged / Layer** | — | Layer | Compare against the visible merged composite, or against the active layer only |
 | **Smooth / Hard** | — | Smooth | Antialias the matched edge, or keep it hard |
 | **Feather** | 0–256 | 0 | Feather radius applied after matching |
-| **Preview / Hidden** | — | Preview | Show a provisional outline under the pointer |
+| **Preview / No preview** | — | Preview | Show a provisional outline under the pointer |
 
 `Composite` compares the largest of the red, green, and blue differences (a Chebyshev distance).
 `H`, `S`, and `V` compare hue, saturation, or value; hue treats a grey pixel and a coloured pixel as

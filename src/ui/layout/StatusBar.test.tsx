@@ -243,6 +243,11 @@ describe('StatusBar', () => {
     const cursorCell = screen.getByText('x 7, y 8');
     expect(cursorCell.className).toContain('min-[1440px]:inline');
     expect(cursorCell.className).toContain("before:content-['·']");
+    // A floor, visible while the pointer is on the photo, and the footer's last field so its width
+    // changes never push the selection field beside it.
+    expect(cursorCell.className).toContain('min-w-[112px]');
+    expect(cursorCell.className).not.toContain('invisible');
+    expect(footer.lastElementChild).toBe(cursorCell);
     expectStatusField(/Color pipeline: .*8-bit GPU fallback/, 'RGB/Linear U8');
     expectStatusField('Before and After effects comparison, split at 25%', 'Before 25% · After');
     expectStatusField(/^Active layer: Background · Raster layer/);
@@ -274,6 +279,10 @@ describe('StatusBar', () => {
     expectStatusField(documentMemoryStatusMeta(document, nextHistory).ariaLabel);
     expect(screen.queryByText(/^Viewport zoom/)).toBeNull();
     expect(footer.textContent).toContain('x -, y -');
+    const idleCursor = screen.getByText('x -, y -');
+    expect(idleCursor.className).toContain('invisible');
+    expect(idleCursor.className).toContain('min-w-[112px]');
+    expect(footer.lastElementChild).toBe(idleCursor);
   });
 
   it('omits the Pro selection cell when idle so 1440 px status bar stays clean', () => {

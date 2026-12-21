@@ -137,8 +137,8 @@ Fill**.
 
 The Tool Options bar sits directly under the menu bar and rebuilds itself for the active tool. Its
 left end always shows the tool identity: the tool name, an **Options** badge, and the tool's keyboard
-shortcut. With no document open the whole bar is disabled and reads **"Open, paste, or create a
-document to use tool options."**
+shortcut. With no document open the whole bar is disabled and shows only the dimmed tool name; the
+status bar says how to open, paste or create a document.
 
 Two control shapes recur, with whole-word labels (and extra controls moving together into **More**
 when space is tight, then returning to the bar when space is available):
@@ -370,7 +370,7 @@ Tool hint: *"Click to fill a similar region; threshold and sampling live in the 
   receive the fill.*
 - **Fill by** — the comparison criterion: **Composite**, **R**, **G**, **B**, **A**, **H**, **S**, or
   **V**. Composite compares the largest per-channel difference.
-- **Contig / Similar** — *Limit the fill to matching pixels connected to the click point*, or *Fill
+- **Contiguous / All** — *Limit the fill to matching pixels connected to the click point*, or *Fill
   every matching pixel in the sampled source, even if separated*.
 - **4-way / 8-way** (shown only when Contig is on) — *Fill only pixels connected horizontally or
   vertically*, or *Also fill diagonally touching matching pixels*.
@@ -390,7 +390,7 @@ bucket click can never paint outside the selection.
 **Filling a whole selection.** There is no Edit ▸ Fill menu item, though keyboard shortcuts fill
 directly: **Alt+Backspace** fills the selection (or active raster layer) with the foreground colour
 and **Cmd/Ctrl+Backspace** fills with the background colour. With Bucket Fill, you can also set
-**Fill by** to `Composite`, switch the scope to **Similar**, and raise **Thr** to `255` — every
+**Fill by** to `Composite`, switch the scope to **All**, and raise **Thr** to `255` — every
 pixel then matches, and the selection provides the boundary.
 
 A fill commits as **Bucket fill**. If the click matches nothing, or fill opacity is 0, nothing is

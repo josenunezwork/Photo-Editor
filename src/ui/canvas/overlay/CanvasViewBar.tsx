@@ -18,7 +18,7 @@ import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 
-import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
+import { CANVAS_PEEK_INSET_VARIABLE, VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
 import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
 
 /**
@@ -94,7 +94,7 @@ const ViewBarButton = memo(function ViewBarButton({
   tooltip: ReactNode;
 }) {
   return (
-    <TooltipIconButton active={active} aria-keyshortcuts={keyShortcut} className={className} disabled={disabled} label={label} onClick={onClick} side="bottom" size="sm" tooltip={tooltip}>
+    <TooltipIconButton active={active} aria-keyshortcuts={keyShortcut} className={className} disabled={disabled} label={label} onClick={onClick} side="top" size="sm" tooltip={tooltip}>
       <Icon aria-hidden="true" className="h-3.5 w-3.5" />
     </TooltipIconButton>
   );
@@ -111,7 +111,7 @@ const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled
   // A disabled native button opens no tooltip (no pointer events, no focus), so the unavailable
   // state is aria-disabled on the same focusable button, as Guides… does beside it.
   return (
-    <Tooltip content={tooltip} side="bottom">
+    <Tooltip content={tooltip} side="top">
       <button
         aria-disabled={disabled || undefined}
         aria-keyshortcuts={keyShortcut}
@@ -138,7 +138,7 @@ const ViewBarFitButton = memo(function ViewBarFitButton({ disabled, keyShortcut,
   tooltip: ReactNode;
 }) {
   return (
-    <Tooltip content={tooltip} side="bottom">
+    <Tooltip content={tooltip} side="top">
       <button
         aria-disabled={disabled || undefined}
         aria-keyshortcuts={keyShortcut}
@@ -157,6 +157,12 @@ const ViewBarFitButton = memo(function ViewBarFitButton({ disabled, keyShortcut,
 });
 
 const COARSE_BUTTON_CLASS = '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+
+/**
+ * The zoom field's notice floats 40 px above the bar's own bottom inset, as a sibling: inside the bar it
+ * widened the bar and the width the bar publishes, so the bell and the bottom action bar jumped sideways.
+ */
+const VIEW_BAR_NOTICE_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px) + 40px)` } as const;
 
 /** Plain-word copy for the hold-to-peek state, built from the published shortcut constant. */
 const CANVAS_VIEW_BAR_COPY = {
@@ -232,6 +238,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
   const zoomInputMeta = canvasHudZoomInputMeta(hasDocument);
 
   return (
+    <>
     <div
       className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-floating p-1 shadow-xl shadow-black/20 ring-1 ring-inset ring-border sm:max-w-[calc(100%-5.25rem)] [@media(min-width:700px)_and_(pointer:coarse)]:gap-0.5"
       // Every interactive control in here carries the product's 44 px coarse
@@ -260,7 +267,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
       style={VIEW_BAR_BOTTOM_INSET_STYLE}
     >
       <ViewBarButton className={'ml-auto ' + COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomOut} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomOut) : undefined} label={zoomOutMeta.label} onClick={buttons.zoomOut} tooltip={zoomOutMeta.tooltip} />
-      <Tooltip content={zoomInputMeta.tooltip} side="bottom">
+      <Tooltip content={zoomInputMeta.tooltip} side="top">
         <div
           aria-disabled={!hasDocument || undefined}
           aria-label={!hasDocument ? zoomInputMeta.ariaLabel : undefined}
@@ -316,7 +323,8 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
         tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsTooltip : comparisonHudTooltip}
       />
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
-      {zoomDraft.notice ? <p className="max-w-[220px] shrink-0 truncate text-[11px] text-secondary" id={zoomDraft.noticeId} role="status" title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
     </div>
+    {zoomDraft.notice ? <p className="absolute right-3 z-20 max-w-[220px] truncate rounded bg-elevated px-2 py-1 text-[11px] text-secondary shadow-md" id={zoomDraft.noticeId} role="status" style={VIEW_BAR_NOTICE_STYLE} title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
+    </>
   );
 });

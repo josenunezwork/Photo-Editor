@@ -335,7 +335,7 @@ describe('selection toggle metadata', () => {
       {
         ariaLabel: 'Fixed size marquee style',
         label: 'Fixed',
-        tooltip: 'Click to place a selection of the exact width and height set below',
+        tooltip: 'Click to place a selection with the Width and Height set in this bar',
         value: 'fixed-size',
       },
     ]);
@@ -447,7 +447,7 @@ describe('bucket toggle metadata', () => {
       },
       {
         ariaLabel: 'Fill all similar pixels',
-        label: 'Similar',
+        label: 'All',
         tooltip: 'Fill every matching pixel in the sampled source, even if separated',
         value: 'off',
       },
@@ -517,7 +517,7 @@ describe('gradient toggle metadata', () => {
       },
       {
         ariaLabel: 'Blend gradient colors in linear light',
-        label: 'Linear',
+        label: 'Linear light',
         tooltip: 'Interpolate gradient colors in linear-light RGB for smoother light ramps',
         value: 'linear',
       },
@@ -580,16 +580,16 @@ describe('clone toggle metadata', () => {
   it('distinguishes active-layer and merged clone sampling', () => {
     expect(cloneSampleSourceToggleItems()).toEqual([
       {
-        ariaLabel: 'Clone from the active layer',
-        label: 'Layer',
-        tooltip: 'Sample clone pixels from the active raster layer only',
-        value: 'layer',
-      },
-      {
         ariaLabel: 'Clone from the merged visible image',
         label: 'Merged',
         tooltip: 'Sample clone pixels from the visible merged composite',
         value: 'merged',
+      },
+      {
+        ariaLabel: 'Clone from the active layer',
+        label: 'Layer',
+        tooltip: 'Sample clone pixels from the active raster layer only',
+        value: 'layer',
       },
     ]);
   });
@@ -770,8 +770,7 @@ describe('healToolGuideText', () => {
   // Heal has its own hardness; the Brush value must not leak into the Heal pill or chip.
   it('states the Heal hardness, not the Brush hardness', () => {
     const split = { ...paintOptions, brushHardness: 30, healHardness: 60 };
-    expect(healToolGuideText(split)).toContain('Hardness 60%');
-    expect(healToolGuideText(split)).not.toContain('Hardness 30%');
+    expect(healToolGuideText(split)).not.toContain('Hardness');
     expect(paintToolStatusText('heal', split)).toContain('Hardness 60%');
     expect(paintToolStatusText('brush', split)).toContain('Hardness 30%');
   });
@@ -802,10 +801,10 @@ describe('healToolGuideText', () => {
   it('derives its threshold and its diameter from heal’s own limits', () => {
     expect(HEAL_AUTOMATIC_MAX_DIAMETER).toBe(SPOT_HEAL_AUTOMATIC_MAX_RADIUS * 2);
     expect(healToolGuideText({ ...paintOptions, brushSize: 12 })).toBe(
-      'Finds its own source · Layer sample · Blends texture · 12 px · Hardness 80% · Opacity 100%',
+      'Finds its own source · Layer sample · Blends texture',
     );
     expect(healToolGuideText({ ...paintOptions, brushSize: 256, cloneSampleMerged: true })).toBe(
-      altKey + '-click or Set source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hardness 80% · Opacity 100%',
+      altKey + '-click or Set source · Merged sample · Blends texture',
     );
   });
 });
