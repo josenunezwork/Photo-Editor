@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { uint8ArrayToArrayBuffer, type PixelBuffer } from '@/lib/export/encode';
-import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
+import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
+import { IMPORT_RESULTS_REVIEW_LABEL } from './bulkIngestSummary';
 
 import type { LibraryDocumentRef } from './types';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
@@ -561,72 +562,73 @@ describe('ingestSummaryToast', () => {
     stopped: false,
   });
 
-  it('collapses to a bare count when nothing was skipped (0 reasons)', () => {
-    expect(ingestSummaryToast(summary(3, []))).toBe('Added 3');
+  it('collapses to a bare count when nothing was skipped', () => {
+    expect(ingestSummaryToast(summary(3, []))).toBe('Added 3 photos.');
   });
 
-  it('names the single skip reason (1 reason)', () => {
-    expect(ingestSummaryToast(summary(2, [skip('notes.txt', 'unsupported file type')]))).toBe(
-      'Added 2 · Skipped 1 (unsupported file type)',
+  it('says skipped files are unchanged and points to Import Results without naming the reason', () => {
+    expect(ingestSummaryToast(summary(2, [skip('notes.txt', 'unsupported file type')]), undefined, true)).toBe(
+      'Added 2 of 3 photos. 1 file was skipped and is unchanged. Choose View Import Results… to see why.',
     );
   });
 
-  it('names two distinct reasons joined with a semicolon (2 reasons)', () => {
-    const result = ingestSummaryToast(
-      summary(1, [
-        skip('notes.txt', 'unsupported file type'),
-        skip('flat.psd', 'no composite preview'),
-      ]),
-    );
-    expect(result).toBe('Added 1 · Skipped 2 (unsupported file type; no composite preview)');
-  });
-
-  it('marks further distinct reasons with an ellipsis tail (3+ reasons)', () => {
+  it('never lists skip reasons, however many distinct reasons there are', () => {
     const result = ingestSummaryToast(
       summary(0, [
         skip('notes.txt', 'unsupported file type'),
         skip('flat.psd', 'no composite preview'),
         skip('huge.ora', 'storage budget'),
       ]),
+      undefined,
+      true,
     );
-    expect(result).toBe('Added 0 · Skipped 3 (unsupported file type; no composite preview, …)');
+    expect(result).toBe('Added 0 of 3 photos. 3 files were skipped and are unchanged. Choose View Import Results… to see why.');
+    expect(result).not.toMatch(/unsupported|composite|budget|\(|·/u);
   });
 
-  it('dedupes repeated reasons by first-seen order, counting every skipped file', () => {
-    const result = ingestSummaryToast(
-      summary(0, [
-        skip('a.txt', 'unsupported file type'),
-        skip('b.mp4', 'unsupported file type'),
-        skip('c.txt', 'unsupported file type'),
-      ]),
-    );
-    // Three files skipped, one distinct reason → no ellipsis tail.
-    expect(result).toBe('Added 0 · Skipped 3 (unsupported file type)');
+  it('names the project and stays within three sentences after a partial import', () => {
+    const result = ingestSummaryToast({
+      added: 3, total: 40, stopped: false, alreadyInProject: 2,
+      skipped: [skip('a.cr2', 'camera RAW'), skip('b.svg', 'file type not supported'), skip('c', 'x'), skip('d', 'y')],
+    }, 'Shop', true);
+    expect(result).toBe('Added 3 of 40 photos to “Shop”. 4 files were skipped and are unchanged. Choose View Import Results… to see why.');
+    expect(result).not.toContain('already in this project');
   });
 
-  it('leads a stopped batch with the count it actually added, keeping the skip tail', () => {
+  it('points to View Import Results… only when a report was published, else says one shared reason', () => {
+    const raw = [skip('a.cr2', 'camera RAW'), skip('b.nef', 'camera RAW')];
+    expect(ingestSummaryToast(summary(0, raw))).toBe('Added 0 of 2 photos. 2 files were skipped and are unchanged. Reason: camera RAW.');
+    const mixed = ingestSummaryToast(summary(1, [skip('a.cr2', 'camera RAW'), skip('b.svg', 'file type not supported')]));
+    expect(mixed).toBe('Added 1 of 3 photos. 2 files were skipped and are unchanged.');
+  });
+
+  it('keeps the toast and the Import Results button naming the same control', () => {
+    expect(IMPORT_RESULTS_REVIEW_LABEL).toBe(PROJECT_IMPORT_RESULT_COPY.review);
+  });
+
+  it('leads a stopped batch with the count it actually added, then the skipped files', () => {
     const result = ingestSummaryToast({
       added: 4,
       total: 30,
       stopped: true,
       skipped: [skip('a.txt', 'unsupported file type')],
-    });
-    expect(result).toBe(ingestStoppedSummary(4, 30) + ' · Skipped 1 (unsupported file type)');
+    }, undefined, true);
+    expect(result).toBe(ingestStoppedSummary(4, 30) + ' 1 file was skipped and is unchanged. Choose View Import Results… to see why.');
   });
 
   it('collapses a stopped batch with nothing skipped to the stopped sentence alone', () => {
     expect(ingestSummaryToast({ added: 4, total: 30, stopped: true, skipped: [] })).toBe(
-      ingestStoppedSummary(4, 30),
+      'Stopped after adding 4 of 30 photos.',
     );
   });
 
-  it('includes the saved project name and the skip reason when a drop stops', () => {
+  it('includes the saved project name when a drop stops', () => {
     expect(ingestSummaryToast({
       added: 4,
       total: 30,
       stopped: true,
       skipped: [skip('a.txt', 'unsupported file type')],
-    }, 'Shoot (2)')).toBe('Stopped. Added 4 of 30 to “Shoot (2)”. · Skipped 1 (unsupported file type)');
+    }, 'Shoot (2)', true)).toBe('Stopped after adding 4 of 30 photos to “Shoot (2)”. 1 file was skipped and is unchanged. Choose View Import Results… to see why.');
   });
 });
 
@@ -717,12 +719,13 @@ describe('batched writes and full storage', () => {
     const full = summary.storageFull!;
     expect(summary.added).toBe(30);
     expect(summary.stopped).toBe(true);
-    expect(full).toMatch(/Storage is full\. Adding this photo needs about [\d.]+ [KMG]?B .*1 B free.*Projects/u);
+    expect(full).toMatch(/Storage is full, so this photo was not added\..*Projects.*about [\d.]+ [KMG]?B needed, 1 B free/u);
     // The second group failed at its sixth photo, so only the files already read are accounted for.
     expect(openImageFileMock).toHaveBeenCalledTimes(2 * INGEST_WRITE_BATCH);
     expect(summary.skipped).toHaveLength(2 * INGEST_WRITE_BATCH - 30);
     expect(summary.skipped.every((entry) => entry.reason === full)).toBe(true);
-    expect(ingestSummaryToast(summary)).toBe(full + ' Added 30 of 200.');
+    expect(ingestSummaryToast(summary)).toBe('Storage is full, so the import stopped after 30 of 200 photos. The other files are unchanged. '
+      + 'Remove saved photos or versions you no longer need, then add them again.');
   });
 
   it('discards a free-space estimate that conflicts with a refused photo write', async () => {
@@ -736,9 +739,9 @@ describe('batched writes and full storage', () => {
     expect(summary).toMatchObject({
       added: 0,
       stopped: true,
-      storageFull: expect.stringMatching(/^Stopped\. Storage is full\. Adding this photo needs about /u),
+      storageFull: expect.stringMatching(/^Stopped\. Storage is full, so this photo was not added\. .*about /u),
     });
-    expect(summary.storageFull).toContain(OPEN_PROJECTS_FOR_STORAGE);
+    expect(summary.storageFull).toContain('Remove saved photos or versions you no longer need in Projects, then try again');
     expect(summary.storageFull).not.toMatch(/GB free/u);
   });
 
@@ -756,7 +759,7 @@ describe('batched writes and full storage', () => {
 
     expect(summary.added).toBe(10);
     expect(summary.storageFull).toBe('Stopped. ' + LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
-    expect(ingestSummaryToast(summary)).toBe('Stopped. ' + LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE + ' Added 10 of 40.');
+    expect(ingestSummaryToast(summary)).toBe('Stopped. ' + LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE + ' Added 10 of 40 photos.');
   });
 
   it('keeps photos already read when the person stops the import', async () => {
@@ -824,7 +827,7 @@ describe('photos already read when storage runs out', () => {
     // One read at a time, so the saves (and the receipts they return) follow the file order.
     const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }, { file: makeFile('b.psd') }], 'p1', { ...deps, readConcurrency: 1 });
 
-    expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: expect.stringMatching(/Adding this photo needs about [\d.]+ [KMG]?B.*Projects/u) });
+    expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: expect.stringMatching(/this photo was not added\..*Projects.*about [\d.]+ [KMG]?B needed/u) });
     expect(discardSnapshotMock.mock.calls.map(([receipt]) => receipt)).toEqual([receiptA, receiptB]);
   });
 

@@ -1305,7 +1305,7 @@ it.each(['Keep', 'Undo'] as const)('restores an open project photo and its exact
   }
   expect(result.current.view.tiles.find(tile => tile.id === 'photo-1')).toMatchObject({
     status: operation === 'Undo' ? 'kept' : 'ready',
-    note: expect.stringMatching(/(?:Keeping this photo|Saving Undo) needs about [\d.]+ [KMG]?B.*Projects/u),
+    note: expect.stringMatching(/(?:this photo was not kept|Undo was not done)\..*Projects.*about [\d.]+ [KMG]?B needed/u),
   });
   expect(useLibraryStore.getState().projects[0]).toBe(storedAtRefusal);
   expect(useEditorStore.getState().document).toBe(stateAtRefusal.document);

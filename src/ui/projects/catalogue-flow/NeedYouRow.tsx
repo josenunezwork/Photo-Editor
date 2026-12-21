@@ -261,8 +261,8 @@ function Thumbs<T extends NeedYouPhotoRef>({ refs, renderThumb }: { refs: readon
  * One 44 px line: glyph and words, thumbnails, the buttons at the right edge, and a chevron that opens the full
  * tiles under it. When the line is too narrow the buttons wrap under the words; none is ever hidden.
  */
-function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, name, refs, open, onToggle, actions, below, renderThumb, renderTile, tileRowClassName }: {
-  id: string; reason?: NeedYouReasonKind; glyph: ReactNode; text: string; name: string; refs: readonly T[]; open: boolean; onToggle: () => void;
+function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, note, name, refs, open, onToggle, actions, below, renderThumb, renderTile, tileRowClassName }: {
+  id: string; reason?: NeedYouReasonKind; glyph: ReactNode; text: string; note?: string; name: string; refs: readonly T[]; open: boolean; onToggle: () => void;
   actions: ReactNode; below?: ReactNode; renderThumb?: (ref: T) => ReactNode; renderTile: (ref: T) => ReactNode; tileRowClassName?: string;
 }) {
   const tilesId = `${id}-tiles`;
@@ -273,6 +273,8 @@ function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, name,
         {glyph}<span className="truncate">{text}</span>
       </h3>
       {renderThumb ? <Thumbs refs={refs} renderThumb={renderThumb} /> : null}
+      {/* Full basis: the note takes its own line under the words and pushes the buttons onto the line below it. */}
+      {note ? <p className="basis-full text-[12px] leading-5 text-secondary">{note}</p> : null}
       <div role="group" aria-label={COPY.groupActionsLabel(name)} className="ml-auto flex flex-wrap items-center gap-1.5">
         {actions}
         <Tooltip content={toggleName} side="top">
@@ -361,6 +363,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
             <div key={group.reason} role="group" aria-labelledby={lineId} className={GROUP} data-need-you-group={group.reason}>
               <NeedYouLine id={lineId} reason={group.reason} glyph={<ProjectHoldGlyph family={group.glyph} className="text-warn" />}
                 text={COPY.reasonLine(group.label, group.refs.length)} name={group.label} refs={group.refs}
+                note={group.reason === 'source-unreadable' ? COPY.sourceUnreadableNote : undefined}
                 open={open === group.reason} onToggle={() => toggle(group.reason)} actions={reasonActions(group, extras?.actions)}
                 below={extras?.below} renderThumb={renderThumb} renderTile={renderTile} tileRowClassName={tileRowClassName} />
             </div>

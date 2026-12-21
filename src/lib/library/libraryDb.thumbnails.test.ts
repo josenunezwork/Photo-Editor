@@ -360,7 +360,7 @@ describe('project thumbnails in their own store', () => {
     });
 
     await expect(replaceProjectDocumentThumbnail('big', 'ref-2', () => true, realisticThumbnail(77, 700)))
-      .rejects.toThrow(/Saving the thumbnail needs about [\d.]+ [KMG]?B.*Projects/u);
+      .rejects.toThrow(/the thumbnail was not saved\..*Projects.*about [\d.]+ [KMG]?B needed/u);
     expect(await rawRead('projects', 'big')).toEqual(beforeRow);
     expect(await rawRead('documentThumbnails')).toEqual(beforeThumbnails);
   });

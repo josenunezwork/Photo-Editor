@@ -88,7 +88,7 @@ export const PROJECT_DETAIL_COPY = {
   openTargetUnavailable: 'The requested document or version changed or is no longer available. Review the project and choose Open again.',
   openReplacedWhileOpening: 'This photo was replaced while it was opening.',
   openTabLimit: 'Document tab limit reached — close a tab before opening another.',
-  openPixelsUnavailable: 'This document’s pixels are no longer available.',
+  openPixelsUnavailable: 'This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add the original file to the project again.',
   openLinkedFileMissing: 'The original file is no longer where this photo was added from. Put it back there, then try again.',
   openLinkedPermissionDenied: 'Permission to read the linked file was denied. Click Retry Open and grant access to open it.',
   openLinkedPanelPermissionDenied: 'Permission to read the linked file was denied. Open it again and grant access.',
@@ -310,11 +310,11 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   get 'download-requested'(): string {
     return savesGoStraightToDownloads() ? 'Saved to Downloads' : 'Browser download requested';
   },
-  written: 'Written',
+  written: 'Exported',
   skipped: 'Skipped',
-  exportFailed: 'Failed',
+  exportFailed: 'Not exported',
   deliverySummary: (written: number, skipped: number, failed: number) =>
-    `${written} written · ${skipped} skipped · ${failed} failed`,
+    `${written} exported · ${skipped} skipped · ${failed} not exported`,
   zipSaved: (count: number, fileName: string) => `Saved ${countNoun(count, 'photo')} in “${fileName}”`,
   get zipNotice(): string {
     return savesGoStraightToDownloads() ? 'The ZIP is in your Downloads folder.' : 'Check Downloads to confirm the ZIP saved.';

@@ -1001,9 +1001,10 @@ export function ProjectsSection() {
     // Every staged photo was saved, so the import's own count is the project's count.
     const scanLimitReached = drop.folderScan?.limitReached ?? false;
     const partial = added < summary.total || summary.skipped.length > 0 || summary.stopped || scanLimitReached;
+    let reviewable = false;
     if (partial) {
       const route = drop.folderScan ? 'folder' : 'detail-drop';
-      publishImportResult(captureImportResult(project.id, route), {
+      reviewable = publishImportResult(captureImportResult(project.id, route), {
         kind: 'returned', summary, sources,
         ...(dropPreSkipped.length > 0 ? { preSkippedCount: dropPreSkipped.length } : {}),
         scanLimitReached,
@@ -1015,11 +1016,11 @@ export function ProjectsSection() {
     // A queued drop takes over the banner. A person elsewhere stays there, with the save reported by toast.
     if (getPendingDropProjectCount() > 0 || !stillOnProjects) {
       clearLanding();
-      const message = partial ? bulkIngest.ingestSummaryToast(summary, project.name) : savedNotice;
+      const message = partial ? bulkIngest.ingestSummaryToast(summary, project.name, reviewable) : savedNotice;
       projectImportFeedback(() => actions?.showToast(message, partial ? 'info' : 'success', toastAction));
       return;
     }
-    if (partial) projectImportFeedback(() => actions?.showToast(bulkIngest.ingestSummaryToast(summary), 'info', toastAction));
+    if (partial) projectImportFeedback(() => actions?.showToast(bulkIngest.ingestSummaryToast(summary, undefined, reviewable), 'info', toastAction));
     navigation.selectHubProject(project.id);
     setDropLanding((current) => (current?.id === landingId
       ? { ...current, projectId: project.id, name: project.name, added, phase: 'returned' }
@@ -1537,6 +1538,11 @@ export function ProjectsSection() {
             <p className="text-[13px] font-medium text-primary" id={LOAD_ERROR_TITLE_ID}>
               {PROJECTS_SECTION_COPY.loadErrorTitle}
             </p>
+            {PROJECTS_SECTION_COPY.loadErrorStillSaved(loadErrorCause) ? (
+              <p className="mt-1 text-[12px] text-secondary">
+                {PROJECTS_SECTION_COPY.loadErrorStillSaved(loadErrorCause)}
+              </p>
+            ) : null}
             <p className="mt-1 text-[12px] text-secondary">
               {PROJECTS_SECTION_COPY.loadErrorBody(loadErrorCause)}
             </p>

@@ -1,5 +1,6 @@
 import type { PhotosImportResult } from '@/lib/platform/photosLibraryImport';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
+import { SAMPLE_OPEN_FAILED } from '@/ui/canvas/editorActionErrorCopy';
 
 /** Copy for the Project Hub's first-screen start path. */
 export const START_SECTION_COPY = Object.freeze({
@@ -46,7 +47,7 @@ export const START_SECTION_COPY = Object.freeze({
   sampleCitrus: 'Citrus still life',
   sampleLandscape: 'Evening hills',
   sampleOpen: (name: string) => `Open sample: ${name}`,
-  sampleFailure: 'Could not open this sample. Try opening a photo instead.',
+  sampleFailure: SAMPLE_OPEN_FAILED,
   sampleLoading: 'Opening sample…',
   recentProjects: 'Recent projects',
   projectsDescription: 'Projects keep your work organized on this device.',

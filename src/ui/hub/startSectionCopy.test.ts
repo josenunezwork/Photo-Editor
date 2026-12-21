@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EDITOR_ACTION_ERROR_COPY, SAMPLE_OPEN_FAILED } from '@/ui/canvas/editorActionErrorCopy';
 import { PHOTOS_IMPORT_COPY, START_SECTION_COPY } from './startSectionCopy';
 
 describe('drop-project copy', () => {
@@ -25,5 +26,13 @@ describe('drop-project copy', () => {
   it('uses → rather than › in menu paths', () => {
     expect(PHOTOS_IMPORT_COPY.denied).toContain('System Settings → Privacy & Security → Photos');
     expect(PHOTOS_IMPORT_COPY.denied).not.toContain('›');
+  });
+});
+
+describe('a sample that would not open', () => {
+  it('says the same three sentences on the hub and in the editor, from one constant', () => {
+    expect(SAMPLE_OPEN_FAILED).toBe('The sample could not open. Your files are unchanged. Open one of your own photos instead.');
+    expect(START_SECTION_COPY.sampleFailure).toBe(SAMPLE_OPEN_FAILED);
+    expect(EDITOR_ACTION_ERROR_COPY.openSample).toBe(SAMPLE_OPEN_FAILED);
   });
 });

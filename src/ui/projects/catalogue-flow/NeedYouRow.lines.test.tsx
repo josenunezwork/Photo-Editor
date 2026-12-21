@@ -220,6 +220,20 @@ describe('NeedYouRow lines', () => {
     expect(document.querySelectorAll('[data-need-you-below]')).toHaveLength(1);
   });
 
+  it('says under "Couldn’t prepare" why, that the photos are unchanged and what to do, between the words and the buttons, on no other line', () => {
+    mount({ held: [...heldOf('source-unreadable', 3), ...heldOf('tone-check', 2, 3)] });
+    const line = lineOf('source-unreadable');
+    const note = within(line).getByText(NEED_YOU_COPY.sourceUnreadableNote);
+    expect(note.textContent).toBe('These photos could not be read on this device. They are unchanged. Add them to the project again, then run the look again.');
+    expect(note.className).toContain('basis-full');
+    expect(note.className).toContain('text-[12px]');
+    expect(note.className).toContain('text-secondary');
+    expect(note.previousElementSibling).toBe(within(line).getByRole('heading', { level: 3 }));
+    expect(note.nextElementSibling?.getAttribute('aria-label')).toBe(NEED_YOU_COPY.groupActionsLabel(label('source-unreadable')));
+    expect(within(line).getByRole('heading', { level: 3 }).textContent).toBe(`${label('source-unreadable')} · 3`);
+    expect(within(lineOf('tone-check')).queryByText(NEED_YOU_COPY.sourceUnreadableNote)).toBeNull();
+  });
+
   it('gives a plain tile\'s extra no indent: no glyph stands over it', () => {
     mount({
       held: [...heldOf('tone-check', 1), ...heldOf('would-enlarge', 1, 1)],
