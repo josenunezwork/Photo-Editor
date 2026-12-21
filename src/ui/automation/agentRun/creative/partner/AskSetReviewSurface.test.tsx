@@ -154,7 +154,7 @@ describe('AskSetReviewSurface', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
 
     // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.
-    const keepAllButton = screen.getByRole('button', { name: 'Keep All (2)' });
+    const keepAllButton = screen.getByRole('button', { name: 'Keep 2' });
     expect(keepAllButton).toBeTruthy();
 
     const tile2 = workspace.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
@@ -815,7 +815,7 @@ it('renders inside the active sheet instead of portalling into an inert canvas b
         onClose={() => undefined}
       />,
     );
-    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep All (2)' });
+    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep 2' });
     expect(keepAll.closest('[inert]')).toBeNull();
     fireEvent.click(keepAll);
     expect(onKeepAll).toHaveBeenCalledOnce();
@@ -1058,13 +1058,13 @@ describe('Close Review and Escape guard for live image engine work', () => {
     // Header toolbar stays lean at rest: Results/Compare, Options, Keep All, and icon Close Review.
     const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
     expect(within(toolbar).getByRole('button', { name: ASK_SET_COMPARE_COPY.results })).toBeTruthy();
-    expect(within(toolbar).getByRole('button', { name: 'Keep All (2)' })).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: 'Keep 2' })).toBeTruthy();
     const optionsTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions });
     const closeTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface });
     expect(closeTrigger.textContent).toBe('');
     // Direction order: Results|Compare, Options (a ghost text button), Keep All (the only coral control), Close Review.
     expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Options', 'Keep All (2)', ASK_SET_REVIEW_COPY.closeSurface]);
+      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Options', 'Keep 2', ASK_SET_REVIEW_COPY.closeSurface]);
     expect(optionsTrigger.textContent).toBe('Options');
     expect(toolbar.querySelectorAll('.bg-ask-action')).toHaveLength(1);
     expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.targets })).toBeNull();

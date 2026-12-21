@@ -280,7 +280,7 @@ describe('set scope: remembered selection scope after clearing selection', () =>
 });
 
 describe('per-photo include and skip defects', () => {
-  // Defect: useAskSetSession.ts:69-70 commitTiles forces checked=false while internal.personChecked===false, and useAskSetFollowUps.ts:107-111 never clears personChecked on "include #N", yet replies "Included #2 in Keep All."
+  // Defect: useAskSetSession.ts:69-70 commitTiles forces checked=false while internal.personChecked===false, and useAskSetFollowUps.ts:107-111 never clears personChecked on "include #N", yet replies "Included #2 ticked to keep."
   it.fails('typed "include #2" re-ticks a photo the person previously unticked so Keep All actually keeps it', async () => {
     const reply = vi.fn();
     const { result } = renderHookStrict(() => useAskSetController({ actions: null, onReply: reply }));
@@ -297,7 +297,7 @@ describe('per-photo include and skip defects', () => {
 
   // Intended (round 17 consent contract in askSetTypes.ts:166-169): once the person unticks a photo's Keep All box,
   // Skip -> Include brings the draft back into the set while respecting their explicit untick until they click the box.
-  it('keeps an explicitly unticked photo unticked for Keep All after Skip -> Include', async () => {
+  it('keeps an explicitly unticked photo unticked to keep after Skip -> Include', async () => {
     const { result } = renderHookStrict(() => useAskSetController({ actions: null }));
     await act(() => result.current.startSetDraft(compile('make all photos warmer')));
 

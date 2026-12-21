@@ -48,9 +48,9 @@ describe('ASK_SET_REVIEW_COPY header status', () => {
   it('shows at most three parts: answers, engine, checks (edge plus product), then Keep All if room', () => {
     expect(COPY.headerCounts({ ...zero, waitingOnAnswer: 2, edgeChecks: 1, subjectChoices: 2 }, 3))
       .toBe('2 waiting on your answer · 3 with the image engine · 3 need a check');
-    expect(COPY.headerCounts({ ...zero, edgeChecks: 1 }, 0)).toBe('1 needs a check · 2 in Keep All');
-    expect(COPY.headerCounts(zero, 0)).toBe('2 in Keep All');
-    expect(COPY.headerCounts(zero, 0, 1, 2)).toBe('1 stopped · 2 not sent · 2 in Keep All');
+    expect(COPY.headerCounts({ ...zero, edgeChecks: 1 }, 0)).toBe('1 needs a check · 2 ticked to keep');
+    expect(COPY.headerCounts(zero, 0)).toBe('2 ticked to keep');
+    expect(COPY.headerCounts(zero, 0, 1, 2)).toBe('1 stopped · 2 not sent · 2 ticked to keep');
     expect(COPY.headerCounts({ ...zero, waitingOnAnswer: 1, edgeChecks: 1 }, 2, 1, 2)).toBe('1 waiting on your answer · 1 stopped · 2 not sent');
   });
 
@@ -59,4 +59,11 @@ describe('ASK_SET_REVIEW_COPY header status', () => {
     expect(COPY.isOutcomeCounts(COPY.keepingAll(1, 2), zero)).toBe(false);
     expect(COPY.isOutcomeCounts(COPY.preparingProgress(1, 2), zero)).toBe(false);
   });
+});
+
+it('labels the bulk Keep "Keep N", with plain "Keep" at zero, and never calls the ticked count "Keep All"', () => {
+  expect(COPY.keepAll(12)).toBe('Keep 12');
+  expect(COPY.keepAll(0)).toBe('Keep');
+  expect(COPY.includeCheckboxLabel(3, 'Mug')).toBe('Include #3 Mug');
+  expect(COPY.replyIncludedTiles([1, 2])).toBe('Included #1, #2 to keep.');
 });

@@ -25,7 +25,7 @@ export const ASK_SET_COPY = {
   savedSummary: (saved: number, changed: number, skipped: number) => `${countNoun(saved, 'version')} saved; ${countNoun(changed, 'photo')} kept in tabs; ${countNoun(skipped, 'photo')} skipped.`,
   preparing: 'Preparing previews…',
   reviewCount: (selected: number, total: number) => `${countNoun(selected, 'photo')} ready to keep · ${countNoun(total, 'photo')} in this group`,
-  keepCount: (count: number) => `Keep look on ${countNoun(count, 'photo')}`,
+  keepCount: (count: number) => `Keep ${count}`,
   progress: (done: number, total: number, name?: string) => `${done} of ${total}${name ? `: ${name}` : ''}`,
   summary: (applied: number, skipped: number) => `${countNoun(applied, 'photo')} changed; ${countNoun(skipped, 'photo')} skipped.`,
   stopping: 'Stopping…',

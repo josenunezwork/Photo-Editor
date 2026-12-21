@@ -10,10 +10,10 @@ import { ASK_SET_COPY, ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
  */
 
 function keepAllOutcome(count: number): string {
-  return count ? `${countNoun(count, 'photo')} ticked for Keep All.` : 'None are ticked for Keep All.';
+  return count ? `${countNoun(count, 'photo')} ticked to keep.` : 'None are ticked to keep.';
 }
 
-const outcomeLead = (counts: AskSetReviewCounts): readonly string[] => [countNoun(counts.drafts, 'draft'), `${counts.eligible} in Keep All`];
+const outcomeLead = (counts: AskSetReviewCounts): readonly string[] => [countNoun(counts.drafts, 'draft'), `${counts.eligible} ticked to keep`];
 
 function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly string[]): string {
   return [
@@ -40,7 +40,7 @@ export const ASK_SET_REVIEW_COPY = {
     outcomeCountParts(counts, counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
   /** True when a status line is the counts form above, the one the review header shortens. */
   isOutcomeCounts: (line: string, counts: AskSetReviewCounts) => line.startsWith(outcomeLead(counts).join(' · ')),
-  /** The review header's short status: at most three parts, most urgent first (stopped and not sent outrank Keep All); the full line is its tip. */
+  /** The review header's short status: at most three parts, most urgent first (stopped and not sent outrank the ticked count); the full line is its tip. */
   headerCounts: (counts: AskSetReviewCounts, withEngine: number, stopped = 0, notSent = 0) => {
     const checks = counts.edgeChecks + counts.subjectChoices;
     const parts = [
@@ -50,7 +50,7 @@ export const ASK_SET_REVIEW_COPY = {
       ...(withEngine ? [`${withEngine} with the image engine`] : []),
       ...(checks ? [`${checks} need${checks === 1 ? 's' : ''} a check`] : []),
     ];
-    return (parts.length < 3 ? [...parts, `${counts.eligible} in Keep All`] : parts.slice(0, 3)).join(' · ');
+    return (parts.length < 3 ? [...parts, `${counts.eligible} ticked to keep`] : parts.slice(0, 3)).join(' · ');
   },
   waitingOnAnswerStatus: (waitingOnAnswer: number, extra: { readonly stillRunning?: number; readonly kept?: number } = {}) => [
     `${waitingOnAnswer} waiting on your answer`,
@@ -66,7 +66,7 @@ export const ASK_SET_REVIEW_COPY = {
   projectTarget: (name: string | null) => name ?? ASK_SET_COPY.project,
   selectionTarget: (name: string | null) => name ? `Selected photos in ${name}` : ASK_SET_COPY.selection,
   unchangedBadge: 'Unchanged',
-  keepAll: (count: number) => count > 0 ? `Keep All (${count})` : 'Keep All',
+  keepAll: (count: number) => count > 0 ? `Keep ${count}` : 'Keep',
   keepingAll: (done: number, total: number) => `Keeping ${done} of ${total}…`,
   keepOne: 'Keep',
   keepingOne: 'Keeping…',
@@ -122,7 +122,7 @@ export const ASK_SET_REVIEW_COPY = {
   skippedBadge: 'Skipped',
   undoneBadge: 'Undone',
   referenceBadge: 'Reference',
-  includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name} in Keep All`,
+  includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name}`,
   notePreparing: 'Measuring photo…',
   noteStoppedDraft: 'Stopped before this draft was finished. Retry to finish it.',
   noteStoppedNoRetry: 'Stopped before this photo was prepared.',
@@ -168,7 +168,7 @@ export const ASK_SET_REVIEW_COPY = {
   deviceSizeLimit: 'This photo is too large for this device. The original is unchanged.',
   noteSaveFailed: 'This version could not be saved. Check the photo in the project, then try again.',
   storageUnavailable: 'Could not check storage on this device. Nothing was kept. Try again.',
-  storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep All again. Existing versions stay available.`,
+  storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep again. Existing versions stay available.`,
   engineNotice: (words: string) => `“${words}” needs the image engine.`,
   engineSharing: 'Nothing leaves this device unless you send it.',
   engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, crop, white background…)',
@@ -253,7 +253,7 @@ export const ASK_SET_REVIEW_COPY = {
   replySkippedTiles: (ordinals: readonly number[]) =>
     `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>
-    `Included ${ordinals.map(n => `#${n}`).join(', ')} in Keep All.`,
+    `Included ${ordinals.map(n => `#${n}`).join(', ')} to keep.`,
   replyNothingToUndo: 'There was nothing to undo.',
   replyRequeuedTiles: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} back in the engine queue. Run the image engine to send ${ordinals.length === 1 ? 'it' : 'them'}.`,
