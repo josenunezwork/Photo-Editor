@@ -150,7 +150,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border-2 border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
         <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-          <Tooltip content={emptyCanvasActionMeta('open').tooltip} side="bottom">
+          <Tooltip content="Choose photos or a .gimpshop project from this device" side="bottom">
             <button className={`focus-ring inline-flex h-7 items-center rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent ? 'bg-action text-on-action hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
               {FIRST_RUN_COPY.choose}
             </button>

@@ -39,6 +39,12 @@ const pendingFetch = () => {
 };
 
 describe('Start has one door', () => {
+  it('names the Choose Photos… tooltip in the same words as the button', async () => {
+    renderEntry();
+    await userEvent.setup().hover(screen.getByRole('button', { name: FIRST_RUN_COPY.choose }));
+    expect((await screen.findAllByText('Choose photos or a .gimpshop project from this device')).length).toBeGreaterThan(0);
+  });
+
   it('has no summary line above the drop target and no "or" inside it, and holds exactly two door buttons', () => {
     const { container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;

@@ -14,8 +14,9 @@ afterEach(() => {
 });
 
 describe('RECENTS_SECTION_COPY', () => {
-  it('uses Open File… for the empty-state primary action', () => {
-    expect(COPY.startAction).toBe('Open File…');
+  it('uses Choose Photos… for the empty-state primary action, matching Start', () => {
+    expect(COPY.startAction).toBe('Choose Photos…');
+    expect(COPY.emptyDescription).toBe('Photos and projects you open, save or export appear here.');
   });
 
   it('keeps the existing browser file-picker wording on the web', () => {
