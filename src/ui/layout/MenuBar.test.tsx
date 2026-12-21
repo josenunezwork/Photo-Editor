@@ -2386,7 +2386,7 @@ describe('File and View task regrouping', () => {
       'New…',
       'Open…',
       'Open Recent…',
-      'Review Recovery Checkpoints…',
+      'Review Recovery Copies…',
       'Open Folder…',
       'Place as Layer…',
       'Replace Contents…',
@@ -2442,7 +2442,7 @@ describe('File and View task regrouping', () => {
   });
 });
 
-describe('Review Recovery Checkpoints in File menu and Command Search', () => {
+describe('Review Recovery Copies in File menu and Command Search', () => {
   afterEach(() => { recoveryInventory.read.mockImplementation(async () => ({ status: 'read', sessions: [] })); });
 
   function reviewEntry(): PaletteCommand | undefined {
@@ -2452,7 +2452,7 @@ describe('Review Recovery Checkpoints in File menu and Command Search', () => {
   it.each([
     ['editor', false],
     ['Project Hub', true],
-  ] as const)('exposes File → Review Recovery Checkpoints… and finds it via "recovery" on the %s when a copy waits', async (_surface, hubOpen) => {
+  ] as const)('exposes File → Review Recovery Copies… and finds it via "recovery" on the %s when a copy waits', async (_surface, hubOpen) => {
     recoveryInventory.read.mockImplementation(async () => ({ status: 'read', sessions: [{ tabId: 'closed-tab' }] }));
     const reviewRecoveryCheckpoints = vi.fn();
     canvasActionsMock.current = { reviewRecoveryCheckpoints };
@@ -2471,7 +2471,7 @@ describe('Review Recovery Checkpoints in File menu and Command Search', () => {
     expect(recentIndex).toBeGreaterThanOrEqual(0);
     expect(fileItems[recentIndex + 1]).toMatchObject({
       commandId: 'editor.file.review-recovery-checkpoints',
-      label: 'Review Recovery Checkpoints…',
+      label: 'Review Recovery Copies…',
       sideEffect: 'view',
     });
 
@@ -2487,7 +2487,7 @@ describe('Review Recovery Checkpoints in File menu and Command Search', () => {
         (entry) => entry.command.id === 'editor.file.review-recovery-checkpoints',
       )?.command;
       expect(match, query).toMatchObject({
-        title: 'Review Recovery Checkpoints',
+        title: 'Review Recovery Copies',
         group: 'File',
         humanOnly: true,
         enabled: true,
@@ -2497,7 +2497,7 @@ describe('Review Recovery Checkpoints in File menu and Command Search', () => {
     act(() => { reviewEntry()!.run(); });
     expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(1);
     expect(capturedMenu('File')[recentIndex + 1]!.disabled).toBe(false);
-    await user.click(screen.getByRole('button', { name: /^Review Recovery Checkpoints…/ }));
+    await user.click(screen.getByRole('button', { name: /^Review Recovery Copies…/ }));
     expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(2);
   });
 
