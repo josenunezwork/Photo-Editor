@@ -1,6 +1,13 @@
-import { expect, it } from 'vitest';
-import { createSelectionFromMask, growSelection, shrinkSelection } from '@/model/Selection';
+import { expect, it, vi } from 'vitest';
+import { createSelectionFromMask, growSelection, shrinkSelection, type Selection } from '@/model/Selection';
 import { getSelectionBlockSummary } from '@/model/selectionBlockSummary';
+
+// Pass-through spies so the Smooth pass count is observable; every call still runs the real morphology.
+vi.mock('@/model/Selection', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/model/Selection')>();
+  return { ...actual, growSelection: vi.fn(actual.growSelection), shrinkSelection: vi.fn(actual.shrinkSelection) };
+});
+
 import { edgeRefinementMask, edgeRefinementSeed, limitEdgeRefinement, refinementMask, screenRefinementSource } from './refinementMask';
 
 it('keeps coverage bit for bit outside a marked edge area and fades at its boundary', () => {
@@ -100,5 +107,50 @@ it('matches exact closing-then-opening scalar morphology for multi-tile smooth r
     expect(smooth.data).toEqual(chained.data);
     expect(smooth.bounds).toEqual(chained.bounds);
     expect(getSelectionBlockSummary(smooth)).not.toBeNull();
+  }
+});
+
+function fourPassSmooth(source: Selection, radius: number): Selection {
+  return growSelection(shrinkSelection(shrinkSelection(growSelection(source, radius), radius, true), radius, true), radius);
+}
+
+it('runs Smooth as grow, one doubled shrink, grow: three full-size passes instead of four', () => {
+  const data = new Float32Array(40 * 30);
+  for (let y = 5; y < 25; y += 1) data.fill(1, y * 40 + 6, y * 40 + 34);
+  const source = createSelectionFromMask(40, 30, data);
+  vi.mocked(growSelection).mockClear();
+  vi.mocked(shrinkSelection).mockClear();
+  refinementMask(source, 'smooth', 3);
+  expect(vi.mocked(growSelection).mock.calls.length + vi.mocked(shrinkSelection).mock.calls.length).toBe(3);
+  expect(vi.mocked(shrinkSelection).mock.calls.map(call => [call[1], call[2]])).toEqual([[6, true]]);
+});
+
+it('keeps Smooth bit for bit equal to the four-pass chain on border, antialiased and random masks', () => {
+  let seed = 12345;
+  const random = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+  const width = 97;
+  const height = 61;
+  const shapes: Float32Array[] = [];
+  // Touches the left and top canvas edges (edge lock), with an antialiased rim.
+  const border = new Float32Array(width * height);
+  for (let y = 0; y < 40; y += 1) for (let x = 0; x < 55; x += 1) border[y * width + x] = x === 54 || y === 39 ? 0.5 : 1;
+  shapes.push(border);
+  // Touches all four sides with holes and stray pixels.
+  const full = new Float32Array(width * height).fill(1);
+  for (let i = 0; i < 300; i += 1) full[Math.floor(random() * full.length)] = 0;
+  shapes.push(full);
+  // Random fractional coverage blobs inside the canvas.
+  const blobs = new Float32Array(width * height);
+  for (let y = 8; y < 52; y += 1) for (let x = 9; x < 88; x += 1) blobs[y * width + x] = random() < 0.7 ? random() : 0;
+  shapes.push(blobs);
+  for (const shape of shapes) {
+    const source = createSelectionFromMask(width, height, shape, 1.5);
+    for (const radius of [0, 1, 2.6, 3, 9, 20, 40, 150, -2]) {
+      const smooth = refinementMask(source, 'smooth', radius);
+      const chained = fourPassSmooth(source, radius);
+      expect(smooth.data).toEqual(chained.data);
+      expect(smooth.bounds).toEqual(chained.bounds);
+      expect([smooth.width, smooth.height, smooth.feather]).toEqual([chained.width, chained.height, chained.feather]);
+    }
   }
 });

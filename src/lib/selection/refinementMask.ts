@@ -11,7 +11,9 @@ export function refinementMask(source: Selection, kind: Exclude<RefinementKind, 
   if (kind === 'shrink') return shrinkSelection(source, radius, true);
   if (kind === 'border') return borderSelection(source, radius, true);
   // Closing fills small gaps and opening removes small protrusions without blurring coverage.
-  return growSelection(shrinkSelection(shrinkSelection(growSelection(source, radius), radius, true), radius, true), radius);
+  // The closing's shrink and the opening's shrink run as one: two edge-locked box minimums of r equal one of 2r.
+  const r = Math.max(0, Math.round(radius));
+  return growSelection(shrinkSelection(growSelection(source, r), r * 2, true), r);
 }
 
 /** The colour grid Refine Edge hands the GPU edge refiner (`useSelectionRefinementWorkflow` refineEdge, inline there): four cells per radius, never finer than 2 px. */
