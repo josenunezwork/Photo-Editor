@@ -1256,6 +1256,20 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
   });
 
+  // Marquee's nine controls overflowed 1280 px: short visible words, the full names stay the accessible names.
+  it('prints the Marquee subject, background and shape buttons in short words under a Select caption', () => {
+    renderReadyBar('marquee');
+
+    const subject = screen.getByRole('button', { name: 'Select Subject' });
+    const background = screen.getByRole('button', { name: 'Select Background' });
+    expect(subject.textContent).toBe('Subject');
+    expect(background.textContent).toBe('Background');
+    expect(subject.parentElement?.textContent).toBe('SelectSubjectBackground');
+    const shape = screen.getByRole('button', { name: 'Exact size selection…' });
+    expect(shape.textContent).toBe('Exact size…');
+    expect(screen.queryByText('Create Shape Selection…')).toBeNull();
+  });
+
   // The guide pills that repeated the controls beside them are gone: Liquify, Text and Color Picker.
   it('shows no repeated-value guide pill on Liquify, Text or Color Picker', () => {
     renderReadyBar('liquify');
