@@ -86,9 +86,9 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   visualEvidenceOff: 'Sharing previews of your photo is off.',
   imageServicesOn: 'Optional image services are allowed.',
   imageServicesOff: 'Optional image services are off.',
-  heldBeforePlanner: 'Held before planning the next step.',
-  heldBeforeCritic: 'Held before model review of the selected result.',
-  heldBeforeImageEdit: 'Held before an image-service request.',
+  heldBeforePlanner: 'Paused before planning the next step.',
+  heldBeforeCritic: 'Paused before the draft is checked.',
+  heldBeforeImageEdit: 'Paused before the image service is called.',
 });
 
 /** Expected time before this device has timed a request on the route: a prior, worded as usual rather than measured. */
@@ -141,7 +141,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   timeLeft: 'Time left',
   reviewTimeLeft: 'Time left to review or continue',
   recordedOutcomeTime: 'Work on this request has ended; the time limit still applies to keeping a result or continuing.',
-  taskTimeContinues: 'The request’s time limit continues while paused.',
+  taskTimeContinues: 'The time limit keeps running.',
   pace: 'Request Pace',
   paceUntilAcceptedMeaning: 'Pauses after the first accepted result.',
   paceUntilCompleteMeaning: 'Continues while requirements remain and limits allow.',

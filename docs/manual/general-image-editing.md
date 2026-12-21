@@ -73,7 +73,7 @@ These are the engine's reported regions, so inspect whether they identify the in
 Each model call reserves its ceiling before it runs; your provider determines the final charge.
 
 Type in **Direction for this request** and choose **Send** to correct it; a direction sent during work waits for the
-next safe point. **Pause** pauses between steps (the time limit continues); **Resume** or **Resume With Direction**
+next safe point. **Pause After This Draft** pauses between steps (the time limit keeps running); **Resume** or **Resume With Direction**
 carries on within the remaining limits.
 
 ### The result
