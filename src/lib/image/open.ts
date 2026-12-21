@@ -7,7 +7,7 @@ import { createDocumentColorSettings, extractColorProfileFromBytes, TIFF_PROFILE
 import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
-import { imageResizeWarning } from './imageOpenCopy';
+import { imageImportNoteCopy, imageResizeWarning } from './imageOpenCopy';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
@@ -32,6 +32,8 @@ export interface OpenedImage {
   /** Density the file declares, in dots per inch, or null when it declares none. */
   dpi: number | null;
   sourceProvenance: RasterSourceProvenance;
+  /** What the 8-bit sRGB open dropped or approximated (see {@link imageImportNotes}); absent when nothing. */
+  importNotes?: readonly string[];
 }
 
 export type LayerUploader = (layerId: string, source: TexImageSource) => void;
@@ -215,6 +217,8 @@ async function openImageFileInternal(
   // to fit the GPU texture limit: the file's stated dpi is what the user set, and
   // the resize is already surfaced as its own warning.
   const dpi = extractImageDensityFromBytes(sourceBytes);
+  // Read here: the worker decode below takes the bytes over and leaves this view empty.
+  const importNotes = imageImportNotes(sourceBytes, documentNameFromFile(file));
   // Provenance names the file the person chose (HEIC), not the PNG it was converted to.
   const sourceProvenancePromise = pickedFile === file || options.sourceSha256
     ? createRasterSourceProvenance(pickedFile, sourceImportMode, pickedFile === file ? content : undefined, options.sourceSha256)
@@ -237,7 +241,7 @@ async function openImageFileInternal(
   const surface: OpenedSurface | null = workerSurface
     ?? await decodeExactPng(target, sourceBytes)
     ?? (typeof createImageBitmap === 'function' ? { bitmap: await decodeWithBrowser(file, target, sourceBytes) } : null);
-  if (!surface) return loadWithImageElement(file, target, extractedProfile, dpi, await sourceProvenancePromise);
+  if (!surface) return { ...await loadWithImageElement(file, target, extractedProfile, dpi, await sourceProvenancePromise), importNotes };
   let sourceProvenance = null as Awaited<typeof sourceProvenancePromise> | null;
   try {
     sourceProvenance = await sourceProvenancePromise;
@@ -251,7 +255,7 @@ async function openImageFileInternal(
     originalWidth: dimensions.width, originalHeight: dimensions.height,
     name: documentNameFromFile(file), resized: target.resized,
     colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
-    dpi, sourceProvenance,
+    dpi, sourceProvenance, importNotes,
   };
 }
 
@@ -537,6 +541,7 @@ async function openWithPreviewSession(
     embeddedColorProfile: extractedProfile.data,
     dpi: extractImageDensityFromBytes(sourceBytes),
     sourceProvenance: await createRasterSourceProvenance(file, 'open', read.value),
+    importNotes: imageImportNotes(sourceBytes, documentNameFromFile(file)),
   };
   const { layer, document } = documentForImage(details);
   uploadLayerSource(resources, layer.id, previewBitmap, () => {
@@ -763,6 +768,57 @@ export function imageColorProfileWarning(profile: Readonly<{ source: string; nam
   return `This photo’s colors (${profile.name}) were converted to sRGB for editing.`;
 }
 
+const PNG_IHDR_BIT_DEPTH_AT = 24;
+const TIFF_TAG = { newSubfileType: 254, bitsPerSample: 258, photometric: 262, sampleFormat: 339, iccProfile: 34675 } as const;
+/** NewSubfileType bits for a reduced-resolution copy (1) and a transparency mask (4): neither is a page. */
+const TIFF_NOT_A_PAGE = 0b101;
+const TIFF_MAX_IFDS = 1024;
+
+/**
+ * Plain sentences for what the editor's 8-bit sRGB open cannot keep: pages after the first of a TIFF,
+ * the colors of a CMYK TIFF with no profile (an ICC profile is converted, or warned about as not
+ * applied, elsewhere), and samples deeper than 8 bits. Reads headers only; any malformed or truncated
+ * header reads as nothing to say, never as an error.
+ */
+export function imageImportNotes(bytes: Uint8Array, name: string): string[] {
+  if (bytes.length > PNG_IHDR_BIT_DEPTH_AT && PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
+    const bits = bytes[PNG_IHDR_BIT_DEPTH_AT]!;
+    return bits > 8 ? [imageImportNoteCopy.reducedTo8Bit(bits, false)] : [];
+  }
+  if (!isTiffSignature(bytes) || bytes.length < 8) return [];
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const little = bytes[0] === 0x49;
+  const ifds: Map<number, number>[] = [];
+  const seen = new Set<number>();
+  for (let at = view.getUint32(4, little); at >= 8 && at + 2 <= bytes.length && !seen.has(at) && ifds.length < TIFF_MAX_IFDS;) {
+    seen.add(at);
+    const count = view.getUint16(at, little);
+    const tags = new Map<number, number>();
+    for (let index = 0; index < count && at + 2 + index * 12 + 12 <= bytes.length; index += 1) {
+      const entry = at + 2 + index * 12;
+      const type = view.getUint16(entry + 2, little);
+      // The first value of a SHORT or LONG entry, inline or at its offset; a value outside the bytes reads as 0.
+      const size = type === 3 ? 2 : type === 4 ? 4 : 0;
+      const inline = size * view.getUint32(entry + 4, little) <= 4;
+      const valueAt = inline ? entry + 8 : view.getUint32(entry + 8, little);
+      const value = size === 0 || valueAt + size > bytes.length ? 0 : size === 2 ? view.getUint16(valueAt, little) : view.getUint32(valueAt, little);
+      tags.set(view.getUint16(entry, little), value);
+    }
+    ifds.push(tags);
+    const next = at + 2 + count * 12;
+    at = next + 4 <= bytes.length ? view.getUint32(next, little) : 0;
+  }
+  const first = ifds[0];
+  if (!first) return [];
+  const notes: string[] = [];
+  const pages = 1 + ifds.slice(1).filter(tags => ((tags.get(TIFF_TAG.newSubfileType) ?? 0) & TIFF_NOT_A_PAGE) === 0).length;
+  if (pages > 1) notes.push(imageImportNoteCopy.firstPageOnly(name, pages));
+  if (first.get(TIFF_TAG.photometric) === 5 && !first.has(TIFF_TAG.iccProfile)) notes.push(imageImportNoteCopy.cmykApproximated);
+  const bits = first.get(TIFF_TAG.bitsPerSample) ?? 1;
+  if (bits > 8) notes.push(imageImportNoteCopy.reducedTo8Bit(bits, first.get(TIFF_TAG.sampleFormat) === 3));
+  return notes;
+}
+
 function joinedImageWarnings(opened: OpenedImageDetails): string | null {
   const warnings: string[] = [];
 
@@ -772,6 +828,7 @@ function joinedImageWarnings(opened: OpenedImageDetails): string | null {
 
   const profile = imageColorProfileWarning(opened.colorProfile);
   if (profile) warnings.push(profile);
+  if (opened.importNotes) warnings.push(...opened.importNotes);
 
   return warnings.length > 0 ? warnings.join(' ') : null;
 }
