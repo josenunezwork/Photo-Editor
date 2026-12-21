@@ -61,7 +61,8 @@ import { hasOtherProjectMethods, openProjectLookFile, prepareImportedProjectLook
 import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './ProjectMethodShareList';
 import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
-import { readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
+import { LookChangeLine } from '@/ui/projects/look-versions/LookChangeLine';
+import { keptToRedo, readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
@@ -749,6 +750,25 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       });
     });
   };
+  // Per saved look: kept photos made with a version other than the newest (rename-only versions count as the newest).
+  // Read from the same runs as the delete confirmation, so the two never disagree; re-read whenever the list shows.
+  const [keptToRedoByLook, setKeptToRedoByLook] = useState<ReadonlyMap<string, number>>(() => new Map());
+  useEffect(() => {
+    if (view !== 'list' || !saved?.length) { setKeptToRedoByLook(new Map()); return undefined; }
+    let active = true;
+    void Promise.all(saved.map(async method => {
+      const latest = method.versions.at(-1);
+      if (!latest || latest.stale) return [method.methodId, 0] as const;
+      const [use, renameOnly] = await Promise.all([
+        readLookVersionUse(project.id, method.methodId),
+        Promise.all(method.versions.slice(0, -1).map(async entry =>
+          await isRenameEquivalentVersion(entry.version, latest.version) ? entry.version.contentDigest : null)),
+      ]);
+      const sameButName = new Set(renameOnly.filter((digest): digest is string => digest !== null));
+      return [method.methodId, use ? keptToRedo(use, latest.version.contentDigest, sameButName) : 0] as const;
+    })).then(entries => { if (active) setKeptToRedoByLook(new Map(entries)); }, () => undefined);
+    return () => { active = false; };
+  }, [project.id, saved, view]);
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [pendingCandidate, setPendingCandidate] = useState<{
@@ -1662,6 +1682,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   <ProjectMethodReviewMenu ariaDescribedBy={titleId} triggerClassName={GHOST} items={rowMenuItems} side="bottom" triggerDataAttribute="data-project-method-saved-menu" />
                 </div>
               </div>
+              {/* No Go Back: making an earlier version current saves a successor and runs a new proof; nothing here may start that. */}
+              <LookChangeLine kept={keptToRedoByLook.get(method.methodId) ?? 0} />
               {latest.stale ? <p className="text-[12px] text-secondary">{COPY.editorUpdatedLook}</p> : null}
               {latest.version.definition.schema === 'general-image-method-v6' ? (
                 <ProjectMethodCapabilitySteps
