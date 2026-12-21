@@ -115,8 +115,8 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
   const upscaleRows = plan ? plan.rows.filter((row) => Boolean(row.note)) : [];
   const errorRows = plan ? plan.rows.filter((row) => Boolean(row.error)) : [];
 
-  // ExportOptionsDisclosure strips border/radius/padding from direct child <section> nodes, so the
-  // elevated surface and tinted footer band sit on an inner wrapper while <section> stays the landmark.
+  // ExportOptionsDisclosure strips border/radius/padding from direct child <section> nodes, so the content sits flat on
+  // an inner wrapper while <section> stays the landmark; its title is sr-only so aria-labelledby still names it.
   return <section aria-labelledby="export-width-set-title" id="export-width-set-review" ref={containerRef}>
     <div className="overflow-hidden">
       <div className="flex items-start gap-2.5 px-3.5 pb-2.5 pt-3.5">
