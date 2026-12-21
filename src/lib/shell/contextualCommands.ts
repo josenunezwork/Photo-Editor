@@ -197,7 +197,7 @@ const TEXT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
     label: 'Edit Text',
-    rationale: 'Edit the text, its font, and its color in the Inspector.',
+    rationale: 'Edit the text, its font, and its color in the Adjust panel.',
   },
   FIT_TEXT,
   CENTER_TEXT,
@@ -211,7 +211,7 @@ const ADJUSTMENT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
     label: 'Edit Adjustment',
-    rationale: 'Fine-tune this adjustment in the Inspector.',
+    rationale: 'Fine-tune this adjustment in the Adjust panel.',
   },
   {
     id: 'editor.layer.duplicate-layer',

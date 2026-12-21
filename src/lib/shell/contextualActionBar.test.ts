@@ -148,14 +148,14 @@ describe('contextualActionBarItemMetas', () => {
 
   it('uses outcome-first display copy without changing the canonical command', () => {
     const source = {
-      ...suggestion('editor.window.focus-properties-panel', 'Focus Inspector Panel', 'Edit content and type'),
+      ...suggestion('editor.window.focus-properties-panel', 'Focus Adjust Panel', 'Edit content and type'),
       label: 'Edit Text',
     };
     const [meta] = contextualActionBarItemMetas([source]);
 
     expect(meta?.label).toBe('Edit Text');
     expect(meta?.ariaLabel).toBe('Run Edit Text. Edit content and type.');
-    expect(meta?.suggestion.command.title).toBe('Focus Inspector Panel');
+    expect(meta?.suggestion.command.title).toBe('Focus Adjust Panel');
   });
 });
 

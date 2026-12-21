@@ -41,7 +41,7 @@ It is row 1; the first retained command is row 2.
 | Workspace | Where it is | How to open it |
 | --- | --- | --- |
 | Pro | Right dock, in the **Stack, history & color** group, under **Layers** and above **Color** | **Window ▸ Panels ▸ History Panel** (checkable toggle) |
-| Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Inspector, History, Color | **Window ▸ Panels ▸ Open History Panel**; when it is already the active tab the item is disabled with the reason *History is already open in the Focus Dock* |
+| Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Adjust, History, Color | **Window ▸ Panels ▸ Open History Panel**; when it is already the active tab the item is disabled with the reason *History is already open in the Focus Dock* |
 
 To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to History Panel**. In the
 command palette (**Cmd/Ctrl+K**), search `focus history panel` — the alias list also matches
@@ -309,7 +309,7 @@ raises the toast *History bookmark limit reached.* An empty name raises *Enter a
 
 - **Jump**: click the bookmark row. Its subtitle shows the target, for example `State 5 · Brush
   stroke`, and the row for the current state is marked **Current**. A completed return confirms
-  *Jumped to history bookmark “Before regrade”.* Finish an active adjustment in the Inspector before
+  *Jumped to history bookmark “Before regrade”.* Finish an active adjustment in the Adjust panel before
   returning forward. A blocked, partial or unconfirmed return leaves guidance in the panel; inspect
   the current state before trying again.
 - **Show State in Timeline**: focus and reveal the bookmark’s step in the current timeline without

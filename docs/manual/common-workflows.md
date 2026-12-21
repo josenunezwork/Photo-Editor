@@ -34,12 +34,12 @@ See [Documents, tabs, and file formats](documents-and-files.md),
 **Outcome:** brighten, correct, or compare a photo while keeping the adjustment editable.
 
 1. Select the target layer.
-2. Open **Inspector**, choose **Add**, and select an adjustment such as
+2. Open **Adjust**, choose **Add**, and select an adjustment such as
    **Brightness-Contrast**.
 3. Adjust its controls. Use **Solo**, `Y`, or hold `\` to compare the effect with the original.
 4. Leave the node in the effect stack so it can be changed, bypassed, reordered, or removed later.
 
-**Expected result:** the canvas updates immediately, the Inspector shows a live node, and native
+**Expected result:** the canvas updates immediately, the Adjust panel shows a live node, and native
 Undo remains available.
 
 **Boundary:** **Layer ▸ Stamp Visible**, merge/flatten commands, photo actions, and exports write
@@ -73,14 +73,14 @@ See [Painting, filling, and retouching](painting.md).
 **Outcome:** keep type editable while fitting it into a fixed area.
 
 1. Press `T` or choose **Text**, then click the canvas and enter the text.
-2. Select the text layer and open the Inspector's **Text box** section.
+2. Select the text layer and open the Adjust panel's **Text box** section.
 3. Set **Box W** and **Box H**. Box width wraps words.
 4. Choose **Visible**, **Clip**, or **Auto-fit** from **Text box overflow**. **Auto-fit** reduces the
    rendered size to keep lines inside the box.
 5. Use the layer-wide font, alignment, paragraph, decoration, and spacing controls as needed.
 
 **Expected result:** the layer remains editable text. Its sidecar can preserve bounded character
-style runs and paragraph overrides from supported import/project paths, while the Inspector controls
+style runs and paragraph overrides from supported import/project paths, while the Adjust panel controls
 edit the layer defaults.
 
 **Boundary:** **Rasterize text layer** keeps the pixels but ends editable type. **Return to point

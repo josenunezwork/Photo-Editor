@@ -1221,7 +1221,7 @@ export function ToolOptionsBar() {
           />) : null}
           {group('vector-guide', <ToolGuidePill
             content={activeTool === 'shape'
-              ? 'Drag on the canvas to add a shape layer. New shapes are fill-only by default: fill uses the foreground swatch, and turning stroke on uses the background swatch. Both are captured at creation and editable afterwards in the Inspector.'
+              ? 'Drag on the canvas to add a shape layer. New shapes are fill-only by default: fill uses the foreground swatch, and turning stroke on uses the background swatch. Both are captured at creation and editable afterwards in the Adjust panel.'
               : 'Click to drop corner anchors, drag to pull symmetric handles, and click the first anchor to close. An open path is always stroked so it is visible. Enter commits the path as a new layer, Backspace removes the last anchor, Esc cancels.'}
             text={vectorToolGuideText(activeTool, options) ?? ''}
           />)}
@@ -2410,7 +2410,7 @@ function QuickMaskStatePill({ paused }: { paused: boolean }) {
 /**
  * Names the two swatches a new vector layer actually samples, so the options bar
  * never implies the tool owns its own colors: fill = foreground, stroke = background,
- * captured at creation time and editable afterwards in the Inspector.
+ * captured at creation time and editable afterwards in the Adjust panel.
  */
 // ── 8. Vector Color and Numeric Primitives ─────────────────────────────────────
 
@@ -2436,7 +2436,7 @@ function VectorColorPill({
   const spoken = 'New vector layer colors: ' + detail;
 
   return (
-    <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Inspector.'} side="bottom">
+    <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Adjust panel.'} side="bottom">
       <div className="flex items-center gap-2 rounded bg-control-fill px-2 py-1 text-[11px] text-secondary">
         {fillEnabled ? (
           <span

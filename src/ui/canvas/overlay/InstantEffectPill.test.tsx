@@ -149,7 +149,7 @@ describe('InstantEffectPill', () => {
   it('opens its effect in the Inspector', async () => {
     await run(() => store().addEffectToActiveLayer('gaussian-blur'));
     await run(() => store().selectEffect(null));
-    fireEvent.click(screen.getByRole('button', { name: /^Open Gaussian Blur in Inspector/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open Gaussian Blur in the Adjust panel/ }));
     expect(store().selectedEffectId).toBe(effects()[0]?.id);
     expect(store().showPanels).toBe(true);
   });

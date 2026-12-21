@@ -11,14 +11,14 @@ default tab of the Essentials **Focus Dock**, and a full dock panel in Pro. Noth
 is Pro-only, hosted-only, or gated behind a developer flag. (The one gated surface named anywhere in
 this chapter is Ask, and only as something annotations stay out of.)
 
-[![Pro workspace showing the layered sample stack and selected text-layer Inspector](../screenshots/pro-workspace.jpg)](../screenshots/pro-workspace.jpg)
+[![Pro workspace showing the layered sample stack and selected text-layer Adjust panel](../screenshots/pro-workspace.jpg)](../screenshots/pro-workspace.jpg)
 
 <sub>Seven-layer sample stack with an editable text layer selected · stack controls above, selected-layer details below · click for full resolution</sub>
 
 ## Where the layer stack lives
 
 The **Layers** panel holds the whole stack. In Pro it is a dock panel titled **Layers**; in
-Essentials it is one of four Focus Dock tabs (**Layers**, **Inspector**, **History**, **Color**) and
+Essentials it is one of four Focus Dock tabs (**Layers**, **Adjust**, **History**, **Color**) and
 is the tab selected by default. Either way the panel is the same component with the same controls.
 
 The dock tab carries a badge with the total layer count. Its tooltip reads, for example,
@@ -51,7 +51,7 @@ list is the layer painted last.
 
 A **Smart Object** is the same pattern again: a raster layer carrying a placed-document sidecar. It
 is named by its kind wherever the panel names a layer — the row tooltip, the copyable stack summary,
-the copyable active-layer status, the Inspector header and the status bar all read *Smart Object
+the copyable active-layer status, the Adjust panel header and the status bar all read *Smart Object
 layer* rather than *Raster layer*.
 
 Text and vector layers are raster layers with an extra sidecar, which is why they accept raster
@@ -608,7 +608,7 @@ independently of the pixels, and **Link Mask** to re-link them.
 ## Layer styles
 
 Layer styles are the non-destructive "layer effects" family: shadows, glows, bevels, strokes, and
-overlays. They live in the **Inspector** panel, in the **Layer Styles** disclosure, whose summary
+overlays. They live in the **Adjust** panel, in the **Layer Styles** disclosure, whose summary
 shows a count such as `3 styles`.
 
 **Layer Styles are offered for raster layers only.** The disclosure is not rendered for group or
@@ -644,7 +644,7 @@ Cards can also be dragged by their grip handle to reorder. An eye button in the 
 enables or disables the whole stack at once.
 
 On a coarse pointer, the style controls use 44 px targets in a three-column layout inside the
-Inspector dock. Every color, choice, slider, and numeric control names its style, so equivalent
+Adjust panel. Every color, choice, slider, and numeric control names its style, so equivalent
 parameters on different cards remain distinguishable.
 
 Dragging any of these parameters is one undoable gesture, not one History entry per step: the drag
@@ -685,7 +685,7 @@ it again; if the result cannot be confirmed, check History before trying again.
 
 ## Blend If
 
-**Inspector ▸ Blend If** hides parts of a layer by *tone* instead of by mask — Photoshop's Blending
+**Adjust ▸ Blend If** hides parts of a layer by *tone* instead of by mask — Photoshop's Blending
 Options control, in the panel rather than a modal. It is the fast way to drop a sky in, knock a
 black background out of scanned line art, or keep a texture out of the highlights.
 
@@ -721,7 +721,7 @@ The range strips show the ranges, not a preview of the photo.
 Resetting a range or restoring the original values changes only what is in the dialog. **Apply Ranges** commits both bands
 and the channel as one edit with one Undo step; if nothing changed, nothing is added.
 Closing without applying leaves the layer unchanged. If the layer changes while the dialog is open,
-close it and open it again from Inspector. The quick tracks and their controls still work.
+close it and open it again from the Adjust panel. The quick tracks and their controls still work.
 
 Boundaries worth knowing:
 

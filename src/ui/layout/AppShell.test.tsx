@@ -523,7 +523,7 @@ describe('AppShell narrow inspector drawer', () => {
     setViewportWidth(699);
 
     await waitFor(() => expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'Open Inspector drawer' }),
+      screen.getByRole('button', { name: 'Open Adjust drawer' }),
     ));
   });
 
@@ -537,7 +537,7 @@ describe('AppShell narrow inspector drawer', () => {
     outside.focus();
 
     setViewportWidth(699);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Inspector drawer' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Adjust drawer' })).toBeTruthy());
     expect(document.activeElement).toBe(outside);
     outside.remove();
   });
@@ -554,7 +554,7 @@ describe('AppShell narrow inspector drawer', () => {
     document.body.append(portalAction);
     portalAction.focus();
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Inspector drawer' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Adjust drawer' })).toBeTruthy());
     expect(document.activeElement).toBe(portalAction);
     portalAction.remove();
   });
@@ -570,7 +570,7 @@ describe('AppShell narrow inspector drawer', () => {
     setViewportWidth(700);
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Panel dock action' })).toBeTruthy());
-    expect(document.activeElement).not.toBe(screen.queryByRole('button', { name: 'Open Inspector drawer' }));
+    expect(document.activeElement).not.toBe(screen.queryByRole('button', { name: 'Open Adjust drawer' }));
   });
 
   it('keeps the closed drawer mounted and inert, opens it accessibly, and restores trigger focus after Escape', async () => {
@@ -584,7 +584,7 @@ describe('AppShell narrow inspector drawer', () => {
     render(<AppShell />);
 
     const trigger = await screen.findByRole('button', {
-      name: 'Open Inspector drawer',
+      name: 'Open Adjust drawer',
     });
     const closedSheet = document.querySelector<HTMLElement>(
       '[data-narrow-panel-sheet="closed"]',
@@ -594,10 +594,10 @@ describe('AppShell narrow inspector drawer', () => {
     expect(closedSheet?.getAttribute('aria-hidden')).toBe('true');
 
     await user.click(trigger);
-    const dialog = await screen.findByRole('dialog', { name: 'Inspector' });
+    const dialog = await screen.findByRole('dialog', { name: 'Adjust' });
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(dialog.hasAttribute('inert')).toBe(false);
-    expect(dialog.textContent).toContain('Inspector');
+    expect(dialog.textContent).toContain('Adjust');
 
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() =>
@@ -625,7 +625,7 @@ describe('AppShell narrow inspector drawer', () => {
     act(() => useEditorStore.getState().requestPanelDockFocus('properties'));
 
     expect(
-      await screen.findByRole('dialog', { name: 'Inspector' }),
+      await screen.findByRole('dialog', { name: 'Adjust' }),
     ).toBeTruthy();
   });
 
@@ -657,10 +657,10 @@ describe('AppShell narrow inspector drawer', () => {
     render(<AppShell />);
 
     await user.click(
-      await screen.findByRole('button', { name: 'Open Inspector drawer' }),
+      await screen.findByRole('button', { name: 'Open Adjust drawer' }),
     );
     const close = await screen.findByRole('button', {
-      name: 'Close Inspector drawer',
+      name: 'Close Adjust drawer',
     });
     const panelAction = screen.getByRole('button', {
       name: 'Panel dock action',
@@ -685,7 +685,7 @@ describe('AppShell narrow inspector drawer', () => {
     render(<AppShell />);
 
     await user.click(
-      await screen.findByRole('button', { name: 'Open Inspector drawer' }),
+      await screen.findByRole('button', { name: 'Open Adjust drawer' }),
     );
     useEditorStore.setState({
       automationIsolationQuarantine: {
@@ -716,7 +716,7 @@ describe('AppShell narrow inspector drawer', () => {
     render(<AppShell />);
 
     await user.click(
-      await screen.findByRole('button', { name: 'Open Inspector drawer' }),
+      await screen.findByRole('button', { name: 'Open Adjust drawer' }),
     );
     const menu = document.createElement('div');
     menu.dataset.gimpshopFocusLayer = 'true';
@@ -760,9 +760,9 @@ describe('AppShell narrow inspector drawer', () => {
 
     useEditorStore.setState({ activeEssentialPanel: 'history' });
     expect(
-      await screen.findByRole('dialog', { name: 'Inspector' }),
+      await screen.findByRole('dialog', { name: 'Adjust' }),
     ).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Inspector' }), {
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Adjust' }), {
       key: 'Escape',
     });
 
@@ -770,9 +770,9 @@ describe('AppShell narrow inspector drawer', () => {
       collapsedPanels: { ...state.collapsedPanels, history: true },
     }));
     expect(
-      await screen.findByRole('dialog', { name: 'Inspector' }),
+      await screen.findByRole('dialog', { name: 'Adjust' }),
     ).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Inspector' }), {
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Adjust' }), {
       key: 'Escape',
     });
 
@@ -780,7 +780,7 @@ describe('AppShell narrow inspector drawer', () => {
     await screen.findByRole('button', { name: 'Show panels' });
     useEditorStore.setState({ showPanels: true });
     expect(
-      await screen.findByRole('dialog', { name: 'Inspector' }),
+      await screen.findByRole('dialog', { name: 'Adjust' }),
     ).toBeTruthy();
   });
 
@@ -1111,7 +1111,7 @@ describe('Ask gives the photo the stage', () => {
     expect(rail()).not.toBeNull();
     expect(dockAction()).toBeNull();
     expect(main()?.style.gridTemplateColumns).toBe('var(--toolbar-w) minmax(0, 1fr) 4px 360px 4px 48px');
-    for (const name of ['Layers', 'Inspector', 'History', 'Color']) expect(screen.getByRole('button', { name })).not.toBeNull();
+    for (const name of ['Layers', 'Adjust', 'History', 'Color']) expect(screen.getByRole('button', { name })).not.toBeNull();
     act(() => { useAgentWorkspaceStore.getState().closeWorkspace(); });
     await screen.findByRole('button', { name: 'Panel dock action' });
     expect(rail()).toBeNull();
@@ -1294,7 +1294,7 @@ describe('AppShell floating dock buttons clear the document tab strip', () => {
     useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
     render(<AppShell />);
 
-    const trigger = await screen.findByRole('button', { name: 'Open Inspector drawer' });
+    const trigger = await screen.findByRole('button', { name: 'Open Adjust drawer' });
     const wrapper = stageWrapperOf(trigger);
     expectClearsTheStrip(wrapper);
 

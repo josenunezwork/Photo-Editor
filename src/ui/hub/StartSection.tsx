@@ -222,7 +222,7 @@ export function StartSection({
                             <SampleTourIcon aria-hidden="true" className="h-3 w-3" />
                           </span>
                           <span className="truncate text-[11px] text-muted">
-                            {item.targetPanel === 'layers' ? 'Layers' : 'Inspector'}
+                            {item.targetPanel === 'layers' ? 'Layers' : 'Adjust'}
                           </span>
                         </span>
                         <span aria-hidden="true" className="block text-[11px] font-medium text-primary">{item.label}</span>
