@@ -25,7 +25,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   pressEscAgainToDiscard: 'Press Esc again to discard',
   discardedPending: 'Discarded',
   undoDiscard: 'Undo',
-  held: 'Paused. The time limit continues.',
+  held: 'Paused. The time limit keeps running.',
   checkHistory: 'Use View Photo to review kept layers and Undo history before another request.',
   reviewOutdated: 'Review is for an earlier direction. Review this result yourself or resume.',
   discardResult: 'Discard',

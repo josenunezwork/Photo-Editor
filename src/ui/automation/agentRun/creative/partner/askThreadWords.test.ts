@@ -70,3 +70,7 @@ describe('Ask send button name', () => {
     expect(CREATIVE_PARTNER_HOST_COPY.pendingRequestCancelled).toContain(`Choose ${ASK_COPY.submit} when`);
   });
 });
+
+it('names the first working step with the same words as the reading stage, without an ellipsis', () => {
+  expect(CREATIVE_PARTNER_HOST_COPY.firstRequestWorking).toBe('Reading your request');
+});
