@@ -43,15 +43,15 @@ describe('heal hardness readouts', () => {
 describe('sample-source toggle copy', () => {
   it('speaks of healing when rendered for Heal', () => {
     const items = cloneSampleSourceToggleItems('heal');
-    expect(items.map((item) => item.ariaLabel)).toEqual(['Heal from the active layer', 'Heal from the merged visible image']);
-    expect(items.map((item) => item.value)).toEqual(['layer', 'merged']);
+    expect(items.map((item) => item.ariaLabel)).toEqual(['Heal from the merged visible image', 'Heal from the active layer']);
+    expect(items.map((item) => item.value)).toEqual(['merged', 'layer']);
     for (const item of items) {
       expect(item.ariaLabel + ' ' + item.tooltip).not.toMatch(/clone/i);
     }
   });
 
   it('keeps the Clone copy by default', () => {
-    expect(cloneSampleSourceToggleItems().map((item) => item.ariaLabel)).toEqual(['Clone from the active layer', 'Clone from the merged visible image']);
+    expect(cloneSampleSourceToggleItems().map((item) => item.ariaLabel)).toEqual(['Clone from the merged visible image', 'Clone from the active layer']);
     expect(cloneSampleSourceToggleItems('clone')).toEqual(cloneSampleSourceToggleItems());
   });
 });

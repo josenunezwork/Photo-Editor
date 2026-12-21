@@ -580,16 +580,16 @@ describe('clone toggle metadata', () => {
   it('distinguishes active-layer and merged clone sampling', () => {
     expect(cloneSampleSourceToggleItems()).toEqual([
       {
-        ariaLabel: 'Clone from the active layer',
-        label: 'Layer',
-        tooltip: 'Sample clone pixels from the active raster layer only',
-        value: 'layer',
-      },
-      {
         ariaLabel: 'Clone from the merged visible image',
         label: 'Merged',
         tooltip: 'Sample clone pixels from the visible merged composite',
         value: 'merged',
+      },
+      {
+        ariaLabel: 'Clone from the active layer',
+        label: 'Layer',
+        tooltip: 'Sample clone pixels from the active raster layer only',
+        value: 'layer',
       },
     ]);
   });

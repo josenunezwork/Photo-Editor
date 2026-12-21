@@ -1999,11 +1999,12 @@ describe('the brush-tip picker says which tip is chosen', () => {
 });
 
 describe('clone and healing say the source state in the same words', () => {
-  it('reads "Set a source first" then "Source set" for both tools, with the key hint as Healing\'s tooltip', () => {
-    expect(toolOptionsBarCopy.cloneSourceNeeded).toBe('Set a source first');
-    expect(toolOptionsBarCopy.healSourceNeeded).toBe('Set a source first');
+  it('reads "No source yet" then "Source set" for both tools, with the key hint as Healing\'s tooltip', () => {
+    expect(toolOptionsBarCopy.cloneSourceNeeded).toBe('No source yet');
+    expect(toolOptionsBarCopy.healSourceNeeded).toBe('No source yet');
     expect(toolOptionsBarCopy.cloneSourceReady).toBe('Source set');
     expect(toolOptionsBarCopy.healSourceReady).toBe('Source set');
+    expect(toolOptionsBarCopy.healSampledLabel).toBe('Sampled');
     // The hint names the platform's own key (Option on a Mac), not a fixed "Alt".
     expect(toolOptionsBarCopy.healSourceHint('MacIntel')).toBe('Option+click to set source');
     expect(toolOptionsBarCopy.healSourceHint('Win32')).toBe('Alt+click to set source');

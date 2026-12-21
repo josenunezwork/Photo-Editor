@@ -123,8 +123,8 @@ export const toolOptionsBarCopy = {
   cloneSourceArm: 'Set source',
   cloneSourceArmTooltip: 'Set the clone source with the next canvas press',
   healSourceArmTooltip: 'Set the healing source with the next canvas press',
-  cloneSourceNeeded: 'Set a source first',
-  healSourceNeeded: 'Set a source first',
+  cloneSourceNeeded: 'No source yet',
+  healSourceNeeded: 'No source yet',
   /** The Healing hint that used to be the status line; it names the platform's own key. */
   healSourceHint: (platform?: string) => `${altModifierWord(platform)}+click to set source`,
   cloneSourcePicking: 'Click the photo to sample',
@@ -191,7 +191,7 @@ export const toolOptionsBarCopy = {
 
   healModeLabel: 'Healing mode',
   healAutomaticLabel: 'Spot Healing',
-  healSampledLabel: 'Healing Brush',
+  healSampledLabel: 'Sampled',
   healSourceRequired: `Choose a source — ${CLONE_SOURCE_ROUTES}.`,
   healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
 

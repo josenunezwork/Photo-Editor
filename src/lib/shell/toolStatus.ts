@@ -684,22 +684,22 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-/** Layer/Merged sample source, shared by Clone and Healing; `tool` picks the verb. */
+/** Merged/Layer sample source (Merged first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing; `tool` picks the verb. */
 export function cloneSampleSourceToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
   const verb = tool === 'heal' ? 'Heal' : 'Clone';
   const sample = tool === 'heal' ? 'Sample healing texture' : 'Sample clone pixels';
   return [
     {
-      ariaLabel: verb + ' from the active layer',
-      label: 'Layer',
-      tooltip: sample + ' from the active raster layer only',
-      value: 'layer',
-    },
-    {
       ariaLabel: verb + ' from the merged visible image',
       label: 'Merged',
       tooltip: sample + ' from the visible merged composite',
       value: 'merged',
+    },
+    {
+      ariaLabel: verb + ' from the active layer',
+      label: 'Layer',
+      tooltip: sample + ' from the active raster layer only',
+      value: 'layer',
     },
   ];
 }
