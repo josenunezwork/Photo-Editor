@@ -13,3 +13,8 @@ it('calls the person\'s own hold "set aside", the name the project page uses', (
   expect(COPY.holdNotSaved).toBe('Set-aside not saved');
   expect(COPY.holdsUnreadable).toBe('Saved set-asides could not be read');
 });
+
+it('uses "Apply" for putting a look on photos, and keeps "run" for the batch itself', () => {
+  expect(COPY.runRest(6)).toBe('Apply to the 6 Left');
+  expect(COPY.runRestHelp).toBe('Open Apply for only the photos this run did not reach.');
+});

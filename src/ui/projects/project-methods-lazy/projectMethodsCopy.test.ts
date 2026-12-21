@@ -80,3 +80,7 @@ describe('projectMethodReasonText refusal sentences', () => {
     })).toBe('Full-size check failed: Multiple items packed in one box.');
   });
 });
+
+it('says Apply, not Use, when a draft made with an earlier look must be made again', () => {
+  expect(COPY.keptWithEarlierLookOne).toBe('Made with an earlier version of the look. Apply the look again to keep it.');
+});

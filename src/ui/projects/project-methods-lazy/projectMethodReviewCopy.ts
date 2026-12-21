@@ -87,8 +87,8 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   showUnusual: (count: number) => `Unusual (${count})`,
   selectHeldInProject: 'Select Set Aside in Project',
   tryHeldAgain: 'Try Set Aside Again with Other Settings…',
-  runRest: (count: number) => `Run the ${count} Left`,
-  runRestHelp: 'Open Run for only the photos this run did not reach.',
+  runRest: (count: number) => `Apply to the ${count} Left`,
+  runRestHelp: 'Open Apply for only the photos this run did not reach.',
   /** A More item's Meta line while Review is busy: why it is greyed out and what ends the wait. */
   busyReason: {
     keep: 'Wait until the photos are kept, or press Stop',
