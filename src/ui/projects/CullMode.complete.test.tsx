@@ -86,10 +86,10 @@ describe('CullMode end band', () => {
     expect(band?.querySelector('h2')?.textContent).toBe('End of 5 photos');
     // The final pick is counted: the tally reads the store after the write.
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('2 picks · 2 rejects · 1 unflagged');
-    const summary = band?.querySelector<HTMLElement>('dl[aria-label="Cull summary"]');
-    expect(summary?.textContent).toContain('Picks');
-    expect(summary?.textContent).toContain('Rejects');
-    expect(summary?.textContent).toContain('Unflagged');
+    // The sentence is the one summary: visible secondary text under the heading, no stat block beside it.
+    expect(band?.querySelector('[data-cull-complete-tally]')?.className).not.toContain('sr-only');
+    expect(band?.querySelector('[data-cull-complete-tally]')?.className).toContain('text-[12px]');
+    expect(band?.querySelector('dl[aria-label="Cull summary"]')).toBeNull();
   });
 
   it('says all photos are sorted only when every photo is flagged', async () => {
@@ -129,10 +129,10 @@ describe('CullMode end band', () => {
     });
   });
 
-  it('lays the end band out as Back to Photos, Show Rejects, Show Picks, Done, with Done filled', async () => {
+  it('lays the end band out as Back to Last Photo, Show Rejects, Show Picks, Done, with Done filled', async () => {
     const band = await cullToTheEnd([documentRef('a', 'pick'), documentRef('b', 'reject'), documentRef('c')]);
     const names = [...band!.querySelectorAll('button')].map((button) => button.textContent);
-    expect(names).toEqual(['Back to Photos', 'Show Rejects', 'Show Picks', 'Done']);
+    expect(names).toEqual(['Back to Last Photo', 'Show Rejects', 'Show Picks', 'Done']);
     expect(band!.querySelector('[data-cull-done]')!.className).toContain('btn-solid');
   });
 

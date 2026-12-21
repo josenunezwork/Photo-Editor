@@ -9,10 +9,10 @@ import { PROJECT_EDITOR_NOT_READY_REFUSAL } from './refusedProjectControlCopy';
 
 afterEach(cleanup);
 
-function view(total: number, canExport = true) {
+function view(total: number, canExport = true, hidden = 0) {
   const handlers = { onExport: vi.fn(), onAskSet: vi.fn(), onClear: vi.fn(), onOpenSelected: vi.fn() };
   const noop = vi.fn();
-  const result = render(<ProjectDocumentSelectionToolbar enabled total={total} hidden={0} busy={false} canExport={canExport} triggerRef={createRef()}
+  const result = render(<ProjectDocumentSelectionToolbar enabled total={total} hidden={hidden} busy={false} canExport={canExport} triggerRef={createRef()}
     isCurrentView={() => true} inspecting={false} inspectionId="i" inspectionTriggerRef={createRef()} onInspect={noop}
     onSelectShown={noop} onReveal={noop} onCull={noop} onCreateProject={noop} onAddToProject={noop}
     onRemove={noop} onRating={noop} onFlag={noop} onRename={noop} {...handlers} />);
@@ -70,6 +70,27 @@ describe('selection bar refusal reasons', () => {
     await user.click(control(container, 'more'));
     await screen.findByRole('menu');
     expect(document.querySelector('[data-project-selection-menu-reason="true"]')).toBeNull();
+  });
+  it('names the list button Selected Photos, visibly and to assistive tech', () => {
+    const { container } = view(5);
+    const button = control(container, 'review');
+    expect(button.textContent).toBe('Selected Photos');
+    expect(button.getAttribute('aria-label')).toBe('Selected Photos');
+  });
+  it('says at the top of More that its actions reach the hidden selected photos too, and only when some are hidden', async () => {
+    const user = userEvent.setup();
+    const hiddenView = view(5, true, 2);
+    await user.click(control(hiddenView.container, 'more'));
+    await screen.findByRole('menu');
+    const row = document.querySelector('[data-project-selection-menu-scope="true"]')!;
+    expect(row.textContent).toBe('Applies to all 5 selected, including 2 hidden');
+    expect(screen.getByRole('menu').firstElementChild).toBe(row);
+    expect(screen.queryByRole('menuitem', { name: /Applies to all/ })).toBeNull();
+    hiddenView.unmount();
+    const plain = view(5);
+    await user.click(control(plain.container, 'more'));
+    await screen.findByRole('menu');
+    expect(document.querySelector('[data-project-selection-menu-scope="true"]')).toBeNull();
   });
   it('explains Open Selected in More while the editor is still opening', async () => {
     const user = userEvent.setup();

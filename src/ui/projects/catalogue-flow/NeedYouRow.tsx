@@ -45,7 +45,7 @@ export interface NeedYouRowProps<T extends NeedYouPhotoRef = LibraryDocumentRef>
   readonly tileRowClassName?: string;
   /** A 40 px thumbnail for a line. Absent: the line shows label, count and buttons only. */
   readonly renderThumb?: (ref: T) => ReactNode;
-  /** How many the band's Keep keeps now, for the closing sentence. 0 or absent: no sentence. */
+  /** Accepted for callers; the band's Keep says how many are ready, so the row no longer repeats it. */
   readonly readyCount?: number;
   /** Results the person set aside, in run order. They are NOT also in `held`. */
   readonly setAside?: readonly T[];
@@ -298,7 +298,7 @@ function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, name,
  */
 export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   held, onFixWithAsk, onUseOriginals, onLeaveOut, renderTile, applying = false, decisionsDisabledReason = null, tileRowClassName,
-  renderThumb, readyCount = 0, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras,
+  renderThumb, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras,
 }: NeedYouRowProps<T>) {
   const baseId = useId();
   const groups = useMemo(() => groupNeedYouPhotos(held), [held]);
@@ -316,7 +316,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   // Another surface's buttons for this reason come first: they settle the reason outright, Fix with Ask opens work.
   const reasonActions = (group: NeedYouGroup<T>, extra: ReactNode) => <>
     {extra}
-    <Act kind="fix-with-ask" label={COPY.fixWithAsk} className={ASK} busy={applying}
+    <Act kind="fix-with-ask" label={group.refs.length > 1 ? COPY.fixFirstWithAsk : COPY.fixWithAsk} className={ASK} busy={applying}
       title={group.refs.length > 1 ? COPY.fixWithAskTitle(group.refs.length) : undefined}
       onClick={() => onFixWithAsk(group.refs[0]!, group.reason)}>
       <AskMark size={14} tone="current" className="text-ask" />
@@ -328,7 +328,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   return (
     <section aria-labelledby={held.length > 0 ? headingId : setAsideId} className="mt-3 rounded-panel bg-panel px-3 py-2" data-need-you-row="true">
       {held.length > 0 ? (
-        <h2 id={headingId} className="numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-need-you-heading="true">
+        <h2 id={headingId} className="sr-only numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-need-you-heading="true">
           {COPY.heading(held.length)}
         </h2>
       ) : null}
@@ -395,8 +395,6 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
           </div>
         ) : null}
       </div>
-
-      {held.length > 0 && COPY.theyWait(held.length, readyCount) !== '' ? <p className="mt-1 text-[12px] leading-5 text-secondary" data-need-you-waits="true">{COPY.theyWait(held.length, readyCount)}</p> : null}
     </section>
   );
 }

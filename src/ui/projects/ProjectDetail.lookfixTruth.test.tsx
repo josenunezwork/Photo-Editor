@@ -215,10 +215,11 @@ async function mountBoard(ready: number, held: number, passed: ReadonlySet<numbe
 const waitsLine = () => document.querySelector<HTMLElement>('[data-need-you-waits]')?.textContent ?? null;
 
 describe('the need-you row names what Keep keeps', () => {
-  it('names the waiting and ready counts beside Keep 3 while 3 of 10 drafts are measured', async () => {
+  it('leaves the keep-the-ready-ones sentence to the band\'s Keep 3 while 3 of 10 drafts are measured', async () => {
     await mountBoard(10, 2, new Set([0, 1, 2]));
     await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
-    await waitFor(() => expect(waitsLine()).toBe('You can keep the ready ones now.'));
+    await waitFor(() => expect(document.querySelector('[data-need-you-row]')).toBeTruthy());
+    expect(waitsLine()).toBeNull();
   });
   it('says nothing about keeping while the band offers no Keep', async () => {
     await mountBoard(10, 2, new Set());

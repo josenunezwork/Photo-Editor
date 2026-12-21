@@ -1041,7 +1041,7 @@ export function ProjectProductFamiliesGrid({
                       data-product-family-finding={family.id}
                     >
                       <AlertTriangle aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" />
-                      {COPY.findingTitle} · {finding.summary}
+                      {finding.summary}
                     </span>
                   ) : null}
                 </div>
@@ -1066,37 +1066,20 @@ export function ProjectProductFamiliesGrid({
                     </Tooltip>
                   ) : null}
                   {canMakeConsistent ? (
-                    finding ? (
-                      <Tooltip content={makeRefusal ?? COPY.makeFamilyConsistentLabel(family.label)} side="top">
-                        <button
-                          aria-disabled={makeRefusal !== null || undefined}
-                          aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
-                          className="btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center rounded bg-action px-3 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
-                          data-product-family-make-consistent={family.id}
-                          onClick={event => {
-                            if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
-                          }}
-                          type="button"
-                        >
-                          {COPY.makeConsistent}
-                        </button>
-                      </Tooltip>
-                    ) : (
-                      <Tooltip content={makeRefusal ?? COPY.makeFamilyConsistentLabel(family.label)} side="top">
-                        <button
-                          aria-disabled={makeRefusal !== null || undefined}
-                          aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
-                          className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                          data-product-family-make-consistent={family.id}
-                          onClick={event => {
-                            if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
-                          }}
-                          type="button"
-                        >
-                          {COPY.makeConsistent}
-                        </button>
-                      </Tooltip>
-                    )
+                    <Tooltip content={makeRefusal ?? COPY.makeFamilyConsistentLabel(family.label)} side="top">
+                      <button
+                        aria-disabled={makeRefusal !== null || undefined}
+                        aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
+                        className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                        data-product-family-make-consistent={family.id}
+                        onClick={event => {
+                          if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
+                        }}
+                        type="button"
+                      >
+                        {COPY.makeConsistent}
+                      </button>
+                    </Tooltip>
                   ) : null}
                 </div>
               </div>

@@ -150,6 +150,9 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                   suppressCloseFocusRef.current = false;
                 }
               }}>
+              {hidden > 0 ? <DropdownMenu.Label className="px-2 py-1.5 text-[12px] text-secondary" data-project-selection-menu-scope="true">
+                {COPY.appliesToHidden(total, hidden)}
+              </DropdownMenu.Label> : null}
               {selectionRefusal ? <DropdownMenu.Label className="px-2 py-1.5 text-[12px] text-secondary" data-project-selection-menu-reason="true">
                 {selectionRefusal}
               </DropdownMenu.Label> : null}

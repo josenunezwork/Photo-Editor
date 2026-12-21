@@ -109,9 +109,13 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // sentence moves to an sr-only sibling, where text content is always exposed.
     expect(PROJECT_GRID_TILE_SOURCE.match(ROLELESS)).toBeNull();
     expect(PROJECT_GRID_TILE_SOURCE).toContain('<span className="sr-only">{ratingLabel(ref)}</span>');
-    expect(PROJECT_GRID_TILE_SOURCE).toContain('<span aria-hidden="true">{\'★\'.repeat(rating)}</span>');
+    expect(PROJECT_GRID_TILE_SOURCE).toContain('<span aria-hidden="true">{rating}★</span>');
     // The storage meter is a tab stop, so it needs a role that may hold a name.
     expect(PROJECT_DETAIL_SOURCE).toMatch(/data-project-storage-meter="true"\s*\n\s*role="group"/u);
+  });
+
+  it('keeps the pinned need-you heading for screen readers only, since the band already says the count', () => {
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/<h3 className="sr-only [^"]*" data-project-result-pinned-heading="true">/u);
   });
 
   it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {
@@ -164,6 +168,9 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // would open an overlay that immediately closes itself.
     expect(PROJECT_DETAIL_SOURCE).toContain('{visibleDocuments.length > 0 ? (');
     expect(PROJECT_DETAIL_SOURCE).toContain('photoQueryCullTooltip(photoQuery.query, visibleDocuments.length, photosOnly)');
+    // With a filter on the button's visible text and its accessible name both say how many it will cull.
+    expect(PROJECT_DETAIL_SOURCE).toContain('const cullLabel = cullFilterOn ? PROJECT_DETAIL_COPY.cullShown(visibleDocuments.length) : \'Cull\';');
+    expect(PROJECT_DETAIL_SOURCE).toContain('aria-label={cullFilterOn ? cullLabel : PROJECT_DETAIL_COPY.cullName(photosOnly)}');
   });
 
   it('counts edits only for the exact project/ref link of the live document', () => {

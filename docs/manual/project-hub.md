@@ -591,7 +591,7 @@ retain the chosen set; the count tells you how many selected documents are hidde
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
 
-**Review Selected** lists the complete current selection in the existing sort order, including
+**Selected Photos** lists the complete current selection in the existing sort order, including
 items hidden by filters. Each row shows its source, dimensions, rating and flag. **Exclude from
 Selection** removes only that member from the working set. Filters stay in place, and pages show
 up to 50 selected documents at a time. Reviewing or excluding a member does not delete its data.

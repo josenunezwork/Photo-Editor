@@ -291,7 +291,7 @@ describe('CullMode walks the documents the grid was showing', () => {
     open([snapshot('a', 'tile-a'), snapshot('b', 'tile-b'), snapshot('c', 'tile-c')], ['c', 'a']);
 
     expect(filmIds()).toEqual(['c', 'a']);
-    expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1 of 2');
+    expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1 of 2 · 3 in project');
   });
 
   it('opens on the grid’s first tile even though the project stores it last', () => {

@@ -108,6 +108,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const summary = projectPhotoFilterSummary(query);
   const count = projectPhotoShownCount(shown, total);
   const activeFilterCount = activeNonTitleFilterCount(query);
+  const summaryShown = summary !== '' && activeFilterCount > 0;
   const lookStateOptions = query.lookState === 'left-alone'
     ? [...LOOK_STATE_OPTIONS, { value: 'left-alone', label: COPY.leftAloneLook }]
     : query.lookState === 'usual-choice'
@@ -169,10 +170,11 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         </div>
         {children ? <div className={stackGridControls ? 'flex basis-full flex-wrap items-center gap-x-4 gap-y-2' : 'contents'}>{children}</div> : null}
       </div>
-      {summary && activeFilterCount > 0 ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
+      {summaryShown ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
         id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates(photosOnly)}</p> : null}
-      {expanded ? null : <ProjectPhotoQuickFilters onChange={onChange} pressedOnly query={query} />}
+      {/* The summary line already names every pressed chip, so the pressed-chip row is drawn only without it. */}
+      {expanded || summaryShown ? null : <ProjectPhotoQuickFilters onChange={onChange} pressedOnly query={query} />}
       <div hidden={!expanded} id={disclosureId}>
         <ProjectPhotoQuickFilters onChange={onChange} query={query} />
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">

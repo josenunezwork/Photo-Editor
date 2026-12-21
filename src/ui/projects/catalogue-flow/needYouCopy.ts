@@ -49,6 +49,8 @@ export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouRea
 export const NEED_YOU_COPY = {
   heading: (count: number) => count === 1 ? '1 needs you' : `${count} need you`,
   fixWithAsk: 'Fix with Ask',
+  /** A reason with several photos: the button opens only the first of them (the tooltip says how many). */
+  fixFirstWithAsk: 'Fix First with Ask',
   fixWithAskTitle: (count: number) => `Opens the first of ${count} in Ask`,
   originals: (count: number) => `Use Originals (${count})`,
   leaveOut: (count: number) => `Leave Out (${count})`,
@@ -67,8 +69,6 @@ export const NEED_YOU_COPY = {
   putBack: 'Put Back',
   moreReasons: (count: number) => count === 1 ? '1 More Reason' : `${count} More Reasons`,
   showFewer: 'Show Fewer',
-  /** Closes the need-you row; the count is already said by the heading, so only the ready hint remains (empty when nothing is ready). */
-  theyWait: (_waiting: number, ready: number) => ready > 0 ? 'You can keep the ready ones now.' : '',
   showPhotos: (label: string) => `Show photos: ${label}`,
   hidePhotos: (label: string) => `Hide photos: ${label}`,
   moreThumbs: (count: number) => `+${count}`,

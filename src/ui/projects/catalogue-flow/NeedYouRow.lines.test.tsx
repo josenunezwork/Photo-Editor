@@ -152,25 +152,16 @@ describe('NeedYouRow lines', () => {
     expect(document.querySelector<HTMLElement>('[data-need-you-row] [data-need-you-action]')?.textContent).toBe('Put Back');
   });
 
-  it('closes with one ready hint, and says nothing when nothing is ready (the heading already says the count)', () => {
-    const ready = mount({ held: EIGHT, readyCount: 156 });
-    expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('You can keep the ready ones now.');
-    ready.unmount();
-    const none = mount({ held: EIGHT, readyCount: 0 });
-    expect(document.querySelector('[data-need-you-waits]')).toBeNull();
-    none.unmount();
-    const omitted = mount({ held: EIGHT });
-    expect(document.querySelector('[data-need-you-waits]')).toBeNull();
-    omitted.unmount();
-
-    for (const [waiting, readyCount] of [[6, 3], [1, 3], [6, 1], [1, 1]] as const) {
-      const view = mount({ held: heldOf('tone-check', waiting), readyCount });
-      expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('You can keep the ready ones now.');
+  it('does not close with a ready hint (the band\'s Keep already says it), and its count heading is screen-reader only', () => {
+    for (const readyCount of [156, 0, undefined]) {
+      const view = mount({ held: EIGHT, readyCount });
+      expect(document.querySelector('[data-need-you-waits]')).toBeNull();
+      expect(document.body.textContent).not.toContain('You can keep the ready ones now.');
+      const heading = document.querySelector<HTMLElement>('[data-need-you-heading]')!;
+      expect(heading.className).toContain('sr-only');
+      expect(document.querySelector('[data-need-you-row]')?.getAttribute('aria-labelledby')).toBe(heading.id);
       view.unmount();
     }
-
-    mount({ held: [], setAside: [photo('aside-0')], readyCount: 3 });
-    expect(document.querySelector('[data-need-you-waits]')).toBeNull();
   });
 
   it('draws the set-aside flag in the reasons\' own hand, not the icon set\'s', () => {
@@ -255,7 +246,7 @@ describe('NeedYouRow lines', () => {
     expect(screen.getAllByTestId('extra-below')).toHaveLength(1);
     // Another surface's buttons come before the reason's own, so a choice that settles the reason sits first.
     expect(within(lineOf('would-enlarge')).getAllByRole('button').map(button => button.textContent).slice(0, 4))
-      .toEqual(['Extra', 'Fix with Ask', 'Use Originals (3)', 'Leave Out (3)']);
+      .toEqual(['Extra', 'Fix First with Ask', 'Use Originals (3)', 'Leave Out (3)']);
   });
 
   it('refuses every decision on every line while one is applying, with the busy title, and leaves the chevrons live', () => {
@@ -285,7 +276,7 @@ describe('NeedYouRow lines', () => {
     mount({ held: EIGHT, setAside: [photo('aside-0')], onPutBack: vi.fn(), renderThumb: ref => <i data-testid={`thumb-${ref.id}`} /> });
     // The page's "go to what needs you": the first `[data-need-you-action]` inside the row.
     const first = document.querySelector<HTMLElement>('[data-need-you-row] [data-need-you-action]')!;
-    expect(first.textContent).toBe('Fix with Ask');
+    expect(first.textContent).toBe('Fix First with Ask');
     expect(lineOf('tone-check').contains(first)).toBe(true);
     expect(first.tabIndex).toBe(0);
     first.focus();
