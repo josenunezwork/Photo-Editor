@@ -12007,10 +12007,10 @@ export function CanvasView() {
       </div>
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
-          className={`absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded-floating border border-border bg-panel p-1 shadow-xl shadow-black/20
-            ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${SELECTION_HUD_JOBS_CLEARANCE_CLASS}
+          className={`absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 rounded-floating border border-border bg-panel p-1 shadow-xl shadow-black/20
+            ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}
             ${experienceMode === 'essentials'
-              ? '[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto [:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'
+              ? `[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto ${showRulers ? '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]' : '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'}`
               : ''}`}
           data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
           onPointerDown={(event) => event.stopPropagation()}
