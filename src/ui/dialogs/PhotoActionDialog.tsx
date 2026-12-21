@@ -1,11 +1,10 @@
 import { useCallback, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
-import { RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal } from 'lucide-react';
 
 import type { ParamSpec } from '@/engine/ops/registry';
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { isSeedLocked } from '@/lib/effect/seedLock';
-import { dimensionText } from '@/lib/shell/copyFormat';
 import {
   formatPhotoActionParamValue,
   photoActionDisplayNumber,
@@ -26,9 +25,8 @@ import { wholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterS
 import { ParamControlList, type ParamGroupGestureFactory } from '@/ui/panels/properties/ParamControl';
 import { itemSpecs, planCustomControls } from '@/ui/panels/properties/custom/customControlRegistry';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
-import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
@@ -358,12 +356,20 @@ export function PhotoActionDialog({
   // A locked seed is kept through Reset, as the lock says.
   const keepsSeed = (name: string) => name === 'seed' && isSeedLocked(node.id);
   const atDefaults = table.params.every((spec) => keepsSeed(spec.name) || values[spec.name] === table.defaults[spec.name]);
-  const subtitle = liveDocument
-    ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height, '')} · Active layer`
-    : 'Applies to the active layer';
+  const subtitle = activeLayer ? `Layer “${activeLayer.name}”` : 'No layer selected';
+  const resetToDefaults = () => onValuesChange({ ...table.defaults, ...Object.fromEntries(table.params.filter((spec) => keepsSeed(spec.name) && values[spec.name] !== undefined).map((spec) => [spec.name, values[spec.name]])) });
 
   const footer = (
     <>
+      {/* aria-disabled, not disabled: pressing Reset lands the values on their defaults, and a natively disabled button would drop focus. */}
+      <button
+        aria-disabled={atDefaults || undefined}
+        className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+        onClick={() => { if (!atDefaults) resetToDefaults(); }}
+        type="button"
+      >
+        Reset
+      </button>
       <button
         className={DIALOG_CANCEL_BUTTON_CLASS}
         onClick={() => onOpenChange(false)}
@@ -393,6 +399,7 @@ export function PhotoActionDialog({
       open={open}
       scrollHint
       subtitle={subtitle}
+      subtitleTitle={subtitle}
       title={title ?? label}
       tone="tool"
     >
@@ -419,20 +426,6 @@ export function PhotoActionDialog({
           </p>
         ) : null}
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className={DIALOG_SECTION_LABEL_CLASS}>Settings</span>
-            <TooltipIconButton
-              disabled={atDefaults}
-              label="Reset to defaults"
-              onClick={() => onValuesChange({ ...table.defaults, ...Object.fromEntries(table.params.filter((spec) => keepsSeed(spec.name) && values[spec.name] !== undefined).map((spec) => [spec.name, values[spec.name]])) })}
-              side="left"
-              size="sm"
-              tooltip={atDefaults ? 'Already at defaults' : 'Reset to defaults'}
-            >
-              <RotateCcw aria-hidden="true" size={14} />
-            </TooltipIconButton>
-          </div>
-          {/* Outside the header so initial focus lands on the first parameter, never on Reset. */}
           <div className="space-y-3" ref={paramsRef}>
             {layout.map((row) => row.kind === 'custom' ? (
               <ParamControlList

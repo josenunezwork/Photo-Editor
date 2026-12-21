@@ -81,11 +81,11 @@ describe('PhotoActionDialog', () => {
 
   it('disables Reset at defaults and enables it once a value moves', () => {
     renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
-    expect(screen.getByRole('button', { name: 'Reset to defaults' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Reset' }).getAttribute('aria-disabled')).toBe('true');
     cleanup();
 
     const onValuesChange = renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
-    const reset = screen.getByRole('button', { name: 'Reset to defaults' });
+    const reset = screen.getByRole('button', { name: 'Reset' });
     expect(reset.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(reset);
     expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
@@ -142,6 +142,19 @@ describe('PhotoActionDialog', () => {
     expect(screen.queryByText('Details')).toBeNull();
   });
 
+  it('names the layer in the subtitle, drops the Settings caption and puts a text Reset first in the footer', () => {
+    const layer = createRasterLayer({ name: 'Product shot', width: 10, height: 10 });
+    useEditorStore.setState({ document: createDocument({ name: 'a-very-long-file-name-that-used-to-crowd-out-the-subtitle', width: 10, height: 10, layers: [layer], activeLayerId: layer.id }) });
+    renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
+    expect(screen.getByText('Layer “Product shot”')).toBeTruthy();
+    expect(screen.queryByText('a-very-long-file-name', { exact: false })).toBeNull();
+    expect(screen.queryByText('Settings')).toBeNull();
+    const reset = screen.getByRole('button', { name: 'Reset' });
+    const footerButtons = [...reset.parentElement!.querySelectorAll('button')].map((button) => button.textContent);
+    expect(footerButtons).toEqual(['Reset', 'Cancel', 'Apply Filter']);
+    expect(reset.className).toContain('mr-auto');
+  });
+
   it('says the one consequence outright, with no Details disclosure', () => {
     renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
     expect(screen.getByText("Changes this layer's pixels. Undo once to put them back.")).toBeTruthy();
@@ -161,7 +174,7 @@ describe('PhotoActionDialog', () => {
     renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
     const dialog = screen.getByRole('dialog');
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    expect(screen.getByText('Applies to the active layer')).toBeTruthy();
+    expect(screen.getByText('No layer selected')).toBeTruthy();
 
     // Both Direction and Ascending segmented groups sit in flex rows so they size to their content.
     const directionGroup = screen.getByRole('radiogroup', { name: 'Direction' });
@@ -268,7 +281,7 @@ describe('PhotoActionDialog', () => {
   it('keeps a locked seed through Reset to defaults', () => {
     const onValuesChange = renderDialog('stippleImage', { density: 0.1, iterations: 3, dotRadius: 2, seed: 42 });
     fireEvent.click(screen.getByRole('button', { name: 'Lock seed' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(onValuesChange).toHaveBeenLastCalledWith({ density: 0.05, iterations: 6, dotRadius: 1.4, seed: 42 });
   });
 
