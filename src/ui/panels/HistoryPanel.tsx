@@ -1265,7 +1265,6 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
               }}
               type="button"
             >
-              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger-action" />
               <span>{HISTORY_RECORD_LABEL}</span>
             </button>
           </Tooltip>

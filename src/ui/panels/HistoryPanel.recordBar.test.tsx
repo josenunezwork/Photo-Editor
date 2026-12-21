@@ -16,6 +16,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { HistoryPanel, historyRecordingFoldsV1 } from './HistoryPanel';
 import {
   HISTORY_BOOKMARKS_ABOUT_LABEL,
+  HISTORY_RECORD_LABEL,
   HISTORY_RECORDING_BAR_LABEL,
   HISTORY_SNAPSHOT_EXPLAINER,
   historyRecordingMergedBadge,
@@ -117,6 +118,16 @@ describe('History recording bar and bookmarks help', () => {
     const undo = screen.getAllByRole('button').find((button) => /undo/i.test(button.getAttribute('aria-label') ?? ''))!;
     expect(undo).toBeTruthy();
     expect(bar.compareDocumentPosition(undo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('the resting Record pill is a word only: the red dot belongs to the live Recording bar', async () => {
+    renderPanel();
+    const record = document.querySelector('[data-testid="drive-history-record"]')!;
+    expect(record.textContent).toBe(HISTORY_RECORD_LABEL);
+    expect(record.querySelector('.rounded-full')).toBeNull();
+    fireEvent.click(record);
+    await waitFor(() => expect(document.querySelector('[data-history-recording-bar] [data-recording-label]')).toBeTruthy(), { timeout: 4000 });
+    expect(document.querySelector('[data-history-recording-bar] .bg-danger-action')).not.toBeNull();
   });
 
   it('shows changes the recording keeps as one step as one History row', async () => {
