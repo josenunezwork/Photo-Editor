@@ -105,12 +105,14 @@ function createTestHost(docWidth: number, docHeight: number, baseRgba: Uint8Arra
   useEditorStore.getState().setDocument(doc);
   useEditorStore.setState({ resourceBridge: bridge });
 
-  const port = createGeneralImageCanvasPort({
+  /** A canvas view makes one port for as long as it is mounted; mounting again makes another over the same editor. */
+  const mountPort = () => createGeneralImageCanvasPort({
     compositor: () => compositor as unknown as import('@/engine/Compositor').Compositor,
     generation: () => 1,
   });
+  const port = mountPort();
 
-  return { port, layerBuffers, readRect, doc };
+  return { port, mountPort, layerBuffers, readRect, doc };
 }
 
 describe('GeneralImageCanvasHost Keep pixel lock', () => {
@@ -166,6 +168,50 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
     const pub = await port.publish({ binding: fresh.binding, pixels: encodeGeneralImagePixels(width, height, candidate)!,
       name: 'Retouched panel', form: 'replacement', areaEdit: true, canonicalRegionKey: liveKey, signal });
     expect(pub).toMatchObject({ status: 'published', pixelLockVerdict: { canonicalRegionSha256: region.sha256, outsideChangedPixels: 0 } });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(reopened);
+  });
+
+  it('restores a deferred region into the port that captures the photo for Keep after the canvas mounted again', async () => {
+    const width = 32, height = 32;
+    const base = new Uint8Array(width * height * 4);
+    for (let offset = 0; offset < base.length; offset += 4) base.set([90, 100, 110, 255], offset);
+    const { port, mountPort, doc } = createTestHost(width, height, base);
+    const signal = new AbortController().signal;
+    const captured = (await port.capture(signal))!;
+    const alpha = new Uint8Array(width * height);
+    const candidate = base.slice();
+    for (let y = 8; y < 24; y++) for (let x = 8; x < 24; x++) {
+      alpha[y * width + x] = 255;
+      candidate[(y * width + x) * 4] = 190;
+    }
+    const region = await createCanonicalApprovedRegion(alpha, width, height);
+    const key = (await port.registerCanonicalRegion!({ binding: captured.binding, region }))!;
+    const restore = (await port.deferCanonicalRegion!(captured.binding, key))!;
+    const verify = vi.spyOn(pixelLockModule, 'verifyCanonicalApprovedRegion');
+
+    // The remounted canvas checks the same things: another source is refused, and so is a binding no port issued.
+    const remounted = mountPort();
+    useEditorStore.setState({ document: { ...doc, id: 'other', layers: [] } });
+    await expect(restore((await remounted.capture(signal))!.binding, signal)).resolves.toBeNull();
+    await expect(restore({ documentId: doc.id, revision: doc.revision, generation: 1 }, signal)).resolves.toBeNull();
+
+    const reopened = { ...doc, id: 'reopened' };
+    useEditorStore.setState({ document: reopened });
+    const fresh = (await remounted.capture(signal))!;
+    verify.mockClear();
+    const liveKey = (await restore(fresh.binding, signal))!;
+    expect(liveKey).toBeTruthy();
+    // The region's own bytes are verified again on the way into the live port.
+    expect(verify).toHaveBeenCalledWith(region);
+    // The key belongs to the port Keep runs on; the port that deferred it never learns it.
+    const pixels = encodeGeneralImagePixels(width, height, candidate)!;
+    const keep = { binding: fresh.binding, pixels, name: 'Retouched panel', form: 'replacement' as const, areaEdit: true, canonicalRegionKey: liveKey, signal };
+    await expect(port.publish(keep)).resolves.not.toMatchObject({ status: 'published' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(remounted.publish(keep)).resolves.toMatchObject({
+      status: 'published', pixelLockVerdict: { canonicalRegionSha256: region.sha256, outsideChangedPixels: 0 } });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(reopened);
@@ -722,6 +768,48 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
     const liveId = (await restore(fresh.binding, signal))!;
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     const result = await port.publishComposition!({ stagedId: liveId, signal });
+    expect(result).toMatchObject({ status: 'published', binding: fresh.binding, pixelLockVerdict: { outsideChangedPixels: 0 } });
+    expect(useEditorStore.getState().document?.layers.at(-1)).toMatchObject({ name: 'Editable cutout', hasMask: true });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(reopened);
+    expect(layerBuffers.size).toBe(0);
+  });
+
+  it('restores a deferred draft into the port that captures the photo for Keep after the canvas mounted again', async () => {
+    const width = 16, height = 16;
+    const base = new Uint8Array(width * height * 4);
+    for (let offset = 0; offset < base.length; offset += 4) base.set([70, 80, 90, 255], offset);
+    const { port, doc, layerBuffers, mountPort } = createTestHost(width, height, base);
+    const signal = new AbortController().signal;
+    const captured = (await port.capture(signal))!;
+    const alpha = new Uint8Array(width * height);
+    for (let y = 4; y < 12; y++) alpha.fill(255, y * width + 4, y * width + 12);
+    const stage = await port.stageComposition!({ binding: captured.binding, source: captured.asset,
+      plan: { kind: 'source-cutout', regionId: 'subject', name: 'Editable cutout' }, protectionMask: null, signal,
+      regions: [{ id: 'subject', taskId: 'task', intentEpoch: 0, sourceAssetId: captured.asset.id,
+        sourceSha256: await sha256Bytes(base), maskSha256: await sha256Bytes(alpha), width, height,
+        provenance: 'model', modelId: 'sam31', checkpointSha256: 'a'.repeat(64), version: 1, coverage: 0.25,
+        score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null,
+        bounds: { x: 4, y: 4, width: 8, height: 8 }, alpha8Base64: Buffer.from(alpha).toString('base64') }],
+    });
+    if (!stage || 'kind' in stage) throw new Error('Expected editable cutout');
+    expect(layerBuffers.size).toBe(1);
+    const restore = (await port.deferComposition!(stage.stagedId, signal))!;
+    expect(layerBuffers.size).toBe(0);
+    expect(useEditorStore.getState().document).toBe(doc);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(port.publishComposition!({ stagedId: stage.stagedId, signal })).resolves.toMatchObject({ status: 'stale' });
+    const reopened = { ...doc, id: 'reopened' };
+    useEditorStore.setState({ document: reopened });
+    const remounted = mountPort();
+    const fresh = (await remounted.capture(signal))!;
+    const liveId = (await restore(fresh.binding, signal))!;
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    // The draft is staged on the port Keep runs on; the port that deferred it cannot publish it.
+    await expect(port.publishComposition!({ stagedId: liveId, signal })).resolves.toMatchObject({ status: 'stale' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const result = await remounted.publishComposition!({ stagedId: liveId, signal });
     expect(result).toMatchObject({ status: 'published', binding: fresh.binding, pixelLockVerdict: { outsideChangedPixels: 0 } });
     expect(useEditorStore.getState().document?.layers.at(-1)).toMatchObject({ name: 'Editable cutout', hasMask: true });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
