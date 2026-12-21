@@ -168,6 +168,9 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // would open an overlay that immediately closes itself.
     expect(PROJECT_DETAIL_SOURCE).toContain('{visibleDocuments.length > 0 ? (');
     expect(PROJECT_DETAIL_SOURCE).toContain('photoQueryCullTooltip(photoQuery.query, visibleDocuments.length, photosOnly)');
+    // With a filter on the button's visible text and its accessible name both say how many it will cull.
+    expect(PROJECT_DETAIL_SOURCE).toContain('const cullLabel = cullFilterOn ? PROJECT_DETAIL_COPY.cullShown(visibleDocuments.length) : \'Cull\';');
+    expect(PROJECT_DETAIL_SOURCE).toContain('aria-label={cullFilterOn ? cullLabel : PROJECT_DETAIL_COPY.cullName(photosOnly)}');
   });
 
   it('counts edits only for the exact project/ref link of the live document', () => {

@@ -53,6 +53,7 @@ import {
   cullCurrentPhotoStatus,
   cullFocusPhoto,
   cullTally,
+  cullCounterLabel,
   cullTallySummary,
   cullUndoFailed,
   cullUndoStatus,
@@ -1351,11 +1352,11 @@ export function CullMode() {
     trapModalTabKey(event, rootRef.current);
   };
 
-  // The counter keeps its byte-identical "N of M" text (a wave-1 e2e contract);
+  // The counter starts with the "N of M" text (a wave-1 e2e contract) and only adds the project size after it;
   // the project + document title and the rating/flag state read out beside it.
   const counterLabel = useMemo(
-    () => (count === 0 ? '' : `${(safeIndex + 1).toString()} of ${count.toString()}`),
-    [safeIndex, count],
+    () => cullCounterLabel(safeIndex + 1, count, projectDocuments.length),
+    [safeIndex, count, projectDocuments.length],
   );
   const ratingFlagReadout = useMemo(() => {
     const parts: string[] = [];

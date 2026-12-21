@@ -123,3 +123,10 @@ export const CULL_CLOSE_BLOCKED = 'Retry the save or choose Continue Without Sav
 export function cullFocusPhoto(sideLabel: string, title: string): string {
   return `Focus ${sideLabel.toLowerCase()} “${title}”`;
 }
+
+/** The header counter: "3 of 12", plus the project's size when Cull was opened on a smaller set (a filter was on). */
+export function cullCounterLabel(position: number, count: number, projectCount: number): string {
+  if (count === 0) return '';
+  const base = `${position.toString()} of ${count.toString()}`;
+  return count < projectCount ? `${base} · ${projectCount.toString()} in project` : base;
+}

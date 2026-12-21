@@ -177,7 +177,7 @@ import {
   PROJECT_HEADER_GHOST_ICON as HEADER_GHOST_ICON, PROJECT_HEADER_PRIMARY as HEADER_PRIMARY,
   PROJECT_HEADER_SECONDARY as HEADER_SECONDARY, PROJECT_TOOLBAR_GHOST as TOOLBAR_GHOST,
 } from './projectToolbarStyles';
-import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
+import { projectPhotoHitNeedsReset, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoQueryEmptyMessage, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
@@ -927,6 +927,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     for (const photo of photoQuery.visibleDocuments) if (!shownById.has(photo.id)) shownById.set(photo.id, photo);
     return triageResult.photos.flatMap(pick => { const ref = shownById.get(pick.id); return ref ? [ref] : []; });
   }, [triageResult, photoQuery.visibleDocuments]);
+  // With a filter on, Cull takes only the shown photos; the button says how many.
+  const cullFilterOn = projectPhotoQueryActive(photoQuery.query);
+  const cullLabel = cullFilterOn ? PROJECT_DETAIL_COPY.cullShown(visibleDocuments.length) : 'Cull';
   // After a Look run the grid is the result: photos that need the person pinned first, then the ready ones, then the
   // rest. A triage pick list keeps its own order. `gridDocuments` is the order the page shows (and ranges select over).
   const resultRunOrdinal = useProjectResultRunOrdinal(project.id);
@@ -3906,7 +3909,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
                     <button
                       aria-haspopup="dialog"
-                      aria-label={PROJECT_DETAIL_COPY.cullName(photosOnly)}
+                      aria-label={cullFilterOn ? cullLabel : PROJECT_DETAIL_COPY.cullName(photosOnly)}
                       className={TOOLBAR_GHOST}
                       data-cull-open="true"
                       onClick={() => {
@@ -3919,7 +3922,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       type="button"
                     >
                       <Flag aria-hidden="true" className="h-3.5 w-3.5" />
-                      Cull
+                      {cullLabel}
                     </button>
                   </Tooltip>
                 ) : null}
