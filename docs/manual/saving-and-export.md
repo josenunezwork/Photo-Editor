@@ -230,9 +230,9 @@ more than one size or edited size settings, companion formats, a size limit, a w
 16-bit, or metadata — one line beside **More export options** names it, for example *“Also
 exporting: 3 sizes · JPEG copies · size limit”*.
 
-When an export finishes cleanly, a completion line leads with the filename, encoded size, and
-browser-download destination (for example, *Download requested: photo.jpg · 412 KB · Browser
-downloads*), paired with a **Details** button to expand the full view on demand and **Done** in the
+When an export finishes cleanly, a completion line leads with where the file went, then the filename and
+encoded size (for example, *Sent to your browser’s downloads: photo.jpg · 412 KB*; the desktop app
+says *Saved to Downloads: photo.jpg · 412 KB*), paired with a **Details** button to expand the full view on demand and **Done** in the
 footer to close the dialog.
 
 [![Delivery preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)

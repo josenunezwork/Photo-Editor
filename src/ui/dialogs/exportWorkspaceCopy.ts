@@ -69,8 +69,8 @@ export const EXPORT_WORKSPACE_COPY = {
   /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
   get uncertainHint(): string {
     return savesGoStraightToDownloads()
-      ? 'Check your Downloads folder before choosing a retry. This file may already have been saved; retrying can save a duplicate.'
-      : 'Check browser downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.';
+      ? 'Check Downloads before choosing a retry. This file may already have been saved; retrying can save a duplicate.'
+      : 'Check your browser’s downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.';
   },
   retryFile: 'Retry This File',
   omitFile: 'Continue Without This File',

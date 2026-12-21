@@ -3,7 +3,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { MAX_WEBP_DIMENSION } from './resolution';
 
 export const EXPORT_DELIVERY_COPY = {
-  failed: 'The export could not finish. Your photo is unchanged. Check your downloads before trying again.',
+  failed: 'The export could not finish. Your photo is unchanged. Check your browser’s downloads before trying again.',
   stalled: 'The export stopped responding. Your photo is unchanged and no download was requested. Try again.',
   beforeDownload: 'The export could not finish. Your photo is unchanged and no download was requested. Review the settings and try again.',
   unconfirmed: 'The editor could not confirm the download request. Your photo is unchanged. Check your downloads before trying again.',
