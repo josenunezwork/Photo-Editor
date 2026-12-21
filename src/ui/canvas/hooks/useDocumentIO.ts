@@ -4145,7 +4145,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (openable.length === 0) {
       if (unreadableBatchFailures.length > 0) {
         showToast(openBatchFailureMessage(tabFailures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
-      } else if (files.length > 0 || folderCount > 0) {
+      } else if ((files.length > 0 || folderCount > 0) && (unsupported.length > 0 || skippedDirectoriesAtMaxDepth === 0)) {
+        // A folder whose photos all sat too deep already has its depth notice.
         showToast(
           UNSUPPORTED_OPEN_FILE_MESSAGE,
           'error',
