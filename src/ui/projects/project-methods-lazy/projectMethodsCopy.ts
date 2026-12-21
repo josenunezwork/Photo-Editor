@@ -352,7 +352,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   trialStopped: 'Sample check stopped.',
   before: 'Before', after: 'After',
   whole: 'Whole Photo', actual: '100%', draftDetail: 'Detail', logoDetail: 'Logo Detail',
-  sectionLogoDetail: 'Logo Detail for This Section',
+  sectionLogoDetail: 'Logo Detail',
   actualDetailHelp: 'Detail shows pixels at 100%.',
   draftDetailHelp: 'Detail uses the smaller draft preview.',
   viewLabel: (title: string) => `${title} view`,
