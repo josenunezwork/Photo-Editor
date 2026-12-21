@@ -193,7 +193,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   useEffect(() => {
     if (!focusLooksOnLoad.current || (looks === null && !looksFailed)) return;
     focusLooksOnLoad.current = false;
-    (looks === null ? saveButton.current : lookSelect.current)?.focus();
+    (looks === null ? saveButton.current : lookSelect.current ?? saveButton.current)?.focus();
   }, [looks, looksFailed]);
   useEffect(() => {
     if (formOpen) nameInput.current?.focus();
