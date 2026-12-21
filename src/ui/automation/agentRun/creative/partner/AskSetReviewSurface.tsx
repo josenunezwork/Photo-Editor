@@ -130,9 +130,9 @@ type StatusView = Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProg
  */
 export function askSetHeaderStatus(view: StatusView, modelDownload: ObjectModelDownload | null,
   stoppedWithEngineTileIds?: ReadonlySet<string>, notSentTileIds?: ReadonlySet<string>): { readonly line: string; readonly full: string } {
-  const { line, withEngine, stopped, notSent } = stoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
+  const { line, stopped, notSent } = stoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
   const counts = countAskSetOutcomes(view.tiles);
-  return COPY.isOutcomeCounts(line, counts) ? { line: COPY.headerCounts(counts, withEngine, stopped, notSent), full: line } : { line, full: line };
+  return COPY.isOutcomeCounts(line, counts) ? { line: COPY.headerCounts(counts, stopped, notSent), full: line } : { line, full: line };
 }
 
 /** The status line, and how many photos it counts as still with the image engine (stopped and not-sent ones excluded). */

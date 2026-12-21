@@ -291,7 +291,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
 
   expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 1 stopped · 2 not sent');
-  expect(shortStatus(container)).toBe('1 stopped · 2 not sent · 0 ticked to keep');
+  expect(shortStatus(container)).toBe('3 need you · 2 ready');
   expect(container.querySelector('[data-ask-set-note="3"]')?.textContent).toBe(COPY.noteStoppedWithEngine);
   expect(container.querySelector('[data-ask-set-note="4"]')?.textContent).toBe(COPY.noteNotSentYet);
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteNotSentYet);
@@ -303,7 +303,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
   expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 1 stopped · 1 not sent · 1 skipped');
-  expect(shortStatus(container)).toBe('1 stopped · 1 not sent · 0 ticked to keep');
+  expect(shortStatus(container)).toBe('2 need you · 2 ready');
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteSkippedManual);
 
   // While the engine is running again, the header uses the live wording instead of stopped counts.
@@ -312,7 +312,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
   expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 3 still with the image engine');
-  expect(shortStatus(container)).toBe('3 with the image engine · 0 ticked to keep');
+  expect(shortStatus(container)).toBe('2 ready');
 });
 
 it('the group card sits in its own strip with the fill, rule and inset, in Ask\'s column as over the canvas (before: flush to the column\'s edge)', () => {

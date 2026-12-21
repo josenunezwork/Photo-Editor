@@ -45,13 +45,14 @@ describe('ASK_SET_REVIEW_COPY header status', () => {
   const zero = { total: 9, drafts: 4, eligible: 2, edgeChecks: 0, subjectChoices: 0, scenes: 0, skipped: 1, kept: 1, unchanged: 1,
     unavailable: 1, waitingOnAnswer: 0, withEngine: 0 };
 
-  it('shows at most three parts: answers, engine, checks (edge plus product), then Keep All if room', () => {
-    expect(COPY.headerCounts({ ...zero, waitingOnAnswer: 2, edgeChecks: 1, subjectChoices: 2 }, 3))
-      .toBe('2 waiting on your answer · 3 with the image engine · 3 need a check');
-    expect(COPY.headerCounts({ ...zero, edgeChecks: 1 }, 0)).toBe('1 needs a check · 2 ticked to keep');
-    expect(COPY.headerCounts(zero, 0)).toBe('2 ticked to keep');
-    expect(COPY.headerCounts(zero, 0, 1, 2)).toBe('1 stopped · 2 not sent · 2 ticked to keep');
-    expect(COPY.headerCounts({ ...zero, waitingOnAnswer: 1, edgeChecks: 1 }, 2, 1, 2)).toBe('1 waiting on your answer · 1 stopped · 2 not sent');
+  it('reads need you, ready, kept: at most three parts, in that order, zero parts left out', () => {
+    // zero has 4 drafts, 1 kept and 1 unavailable photo.
+    expect(COPY.headerCounts(zero)).toBe('1 needs you · 4 ready · 1 kept');
+    expect(COPY.headerCounts({ ...zero, waitingOnAnswer: 2, edgeChecks: 1, subjectChoices: 2, scenes: 1 }, 1, 2))
+      .toBe('10 need you · 3 ready · 1 kept');
+    expect(COPY.headerCounts({ ...zero, unavailable: 0, kept: 0 })).toBe('4 ready');
+    expect(COPY.headerCounts({ ...zero, drafts: 1, edgeChecks: 1, kept: 0 })).toBe('2 need you');
+    expect(COPY.headerCounts({ ...zero, drafts: 0, unavailable: 0 })).toBe('1 kept');
   });
 
   it('shortens only the counts line, never preparing or keeping lines', () => {

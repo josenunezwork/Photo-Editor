@@ -171,7 +171,7 @@ it('shows honest result, stopped and not-sent notes and header counts after Stop
   // (and the tooltip); the visible line is the short one.
   const statusEl = () => container.querySelector('header [role="status"]')!;
   expect(statusEl().querySelector('.sr-only')!.textContent).toBe('1 draft · 0 ticked to keep · 4 still with the image engine');
-  expect(statusEl().querySelector('[aria-hidden="true"]')!.textContent).toBe('4 with the image engine · 0 ticked to keep');
+  expect(statusEl().querySelector('[aria-hidden="true"]')!.textContent).toBe('1 ready');
 
   // Stop mid-way: 2 came back, 1 stopped while with the engine, 2 never sent.
   fireEvent.click(screen.getByRole('button', { name: 'Stop the Rest' }));
@@ -186,7 +186,7 @@ it('shows honest result, stopped and not-sent notes and header counts after Stop
 
   // Header count after Stop is honest (and matches onStatusChange).
   expect(statusEl().querySelector('.sr-only')!.textContent).toBe('2 drafts · 0 ticked to keep · 1 stopped · 2 not sent');
-  expect(statusEl().querySelector('[aria-hidden="true"]')!.textContent).toBe('1 stopped · 2 not sent · 0 ticked to keep');
+  expect(statusEl().querySelector('[aria-hidden="true"]')!.textContent).toBe('3 need you · 2 ready');
   expect(header()).not.toContain('waiting for the image engine');
   expect(onStatusChange).toHaveBeenLastCalledWith('2 drafts · 0 ticked to keep · 1 stopped · 2 not sent', false);
 
