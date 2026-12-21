@@ -949,6 +949,21 @@ function contextMenuItems(
     ...(layer.type === 'group' ? take('group-pass-through', 'group-normal') : []),
   ];
 
+  // The Masks submenu follows the layer's mask state: with no mask only what can start one (plus Paste Mask and
+  // Select and Mask…) is listed, and with a mask the four create items go and the rest sit in five blocks.
+  const maskItems: LayerContextMenuItem[] = layer.hasMask
+    ? (() => {
+        const blocks = [
+          take('mask-toggle', 'mask-link', 'mask-invert'),
+          take('mask-select-replace', 'mask-select-add', 'mask-select-subtract', 'mask-select-intersect'),
+          take('mask-copy', 'mask-paste', 'mask-copy-to'),
+          take('mask-feather', 'mask-density', 'mask-refine', 'mask-alone', 'mask-overlay'),
+          take('mask-apply', 'mask-delete'),
+        ];
+        return blocks.flatMap((block, index) => (index === 0 ? block : [{ label: '-' }, ...block]));
+      })()
+    : take('mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted', 'mask-paste', 'mask-refine');
+
   // A submenu earns its arrow only with two or more children: one child is inlined, so a
   // pixel layer's lone clipping toggle sits in the menu itself, not one hop away.
   const submenu = (label: string, children: LayerContextMenuItem[], keepSingle = false): LayerContextMenuItem[] => (
@@ -971,7 +986,7 @@ function contextMenuItems(
     ...submenu('Copy as Code', handoff),
     ...submenu('Groups', groups),
     ...submenu('Labels', takePrefix('label:')),
-    ...submenu('Masks', takePrefix('mask-')),
+    ...submenu('Masks', maskItems),
     // Only pixel and text layers draw styles; the store refuses the rest with a reason.
     ...submenu('Layer Styles', layer.type === 'raster' ? takePrefix('style-') : []),
   ];

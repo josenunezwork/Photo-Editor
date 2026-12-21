@@ -33,6 +33,7 @@ function flatten(items: MenuItem[]): MenuItem[] {
 
 const plate = createRasterLayer({ id: 'words-plate', name: 'Plate', width: 100, height: 80 });
 const pixels = createRasterLayer({ id: 'words-pixels', name: 'Pixels', width: 100, height: 80 });
+const maskedPixels = createRasterLayer({ id: 'words-masked', name: 'Masked', width: 100, height: 80, hasMask: true });
 const text: Layer = {
   ...createRasterLayer({ id: 'words-text', name: 'Caption', width: 100, height: 40 }),
   text: createTextContent(100, 40),
@@ -148,7 +149,7 @@ describe('Layers row context menu words', () => {
     expect(shortcutOf(pixelItems, 'delete')).toBe('Delete');
     expect(shortcutOf(pixelItems, 'clipping-toggle')).toBe(SHORTCUTS.toggleClippingMask);
     expect(shortcutOf(pixelItems, 'group')).toBe(SHORTCUTS.groupLayer);
-    expect(shortcutOf(pixelItems, 'mask-overlay')).toBe(SHORTCUTS.peekBeforeEffects);
+    expect(shortcutOf(flatten(menuFor(maskedPixels)), 'mask-overlay')).toBe(SHORTCUTS.peekBeforeEffects);
 
     const group = createGroupLayer({ id: 'words-group', name: 'Group', width: 100, height: 80 });
     const groupItems = flatten(menuFor(group));
@@ -213,5 +214,34 @@ describe('Layers row context menu words', () => {
     fireEvent.keyDown(groupsTrigger, { key: 'ArrowRight' });
     await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(2));
     expectShortcut('Group Layer', SHORTCUTS.groupLayer);
+  });
+
+  describe('Masks submenu follows the mask state', () => {
+    const masksOf = (layer: Layer, hasSelection = false) => menuFor(layer, hasSelection).find((item) => item.label === 'Masks')?.children ?? [];
+
+    it('lists only what can start a mask when the layer has none', () => {
+      expect(masksOf(pixels, true).map((item) => item.label)).toEqual([
+        'Reveal All', 'Hide All', 'Reveal Selection', 'Hide Selection', 'Paste Mask', 'Select and Mask…',
+      ]);
+      expect(masksOf(pixels).map((item) => item.action)).toEqual([
+        'mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted', 'mask-paste', 'mask-refine',
+      ]);
+    });
+
+    it('drops the four create items and groups the rest in five blocks when the layer has a mask', () => {
+      const children = masksOf(maskedPixels, true);
+      const blocks: string[][] = [[]];
+      for (const item of children) {
+        if (item.label === '-') blocks.push([]);
+        else blocks[blocks.length - 1]!.push(item.action ?? item.label);
+      }
+      expect(blocks).toEqual([
+        ['mask-toggle', 'mask-link', 'mask-invert'],
+        ['mask-select-replace', 'mask-select-add', 'mask-select-subtract', 'mask-select-intersect'],
+        ['mask-copy', 'mask-paste', 'mask-copy-to'],
+        ['mask-feather', 'mask-density', 'mask-refine', 'mask-alone', 'mask-overlay'],
+        ['mask-apply', 'mask-delete'],
+      ]);
+    });
   });
 });

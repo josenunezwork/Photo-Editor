@@ -1927,11 +1927,12 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextSubmenu('Masks');
 
     expect(screen.getByRole('menuitem', { name: 'Reveal Selection, unavailable: Make a selection first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Disable Mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Apply Mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Delete Mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
+    // No mask yet: the mask-only commands are not listed at all, instead of 15 greyed rows.
+    for (const gone of ['Disable Mask', 'Apply Mask', 'Delete Mask', 'Invert Mask', 'Copy Mask']) {
+      expect(screen.queryByRole('menuitem', { name: new RegExp('^' + gone) })).toBeNull();
+    }
     expect(screen.getAllByText('Make a selection first')).toHaveLength(3);
-    expect(screen.getAllByText('Add a layer mask first')).toHaveLength(15);
+    expect(screen.queryAllByText('Add a layer mask first')).toHaveLength(0);
   });
 
   it('explains how to enable Apply in the context submenu for a locked layer', async () => {
