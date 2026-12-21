@@ -869,14 +869,14 @@ export function CommandPalette({
           ) : null}
 
           {queryInsight || groupFilter !== null ? (
-            <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-3 py-2 text-[11px] text-secondary">
-              <span className="flex min-w-0 flex-wrap items-center gap-1">
+            <div className="flex h-10 flex-nowrap items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary">
+              <span className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none]">
                 {groupFilterItems.map((item) => (
                   <button
                     aria-label={item.ariaLabel}
                     aria-pressed={item.active}
                     className={clsx(
-                      'focus-ring inline-flex h-6 max-w-[150px] items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none transition-colors duration-150 ease-pro',
+                      'focus-ring inline-flex h-6 max-w-[150px] shrink-0 items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none transition-colors duration-150 ease-pro',
                       item.active
                         ? 'bg-accent-surface text-primary'
                         : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',

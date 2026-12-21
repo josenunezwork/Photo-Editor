@@ -294,3 +294,27 @@ describe('CommandPalette row meta', () => {
     expect(within(row).getByText('File').className).toContain('max-w-[120px]');
   });
 });
+
+describe('CommandPalette group chip strip', () => {
+  it('is one 40 px non-wrapping line that scrolls sideways, with every chip kept at its width', () => {
+    const groups = ['File', 'Edit', 'Layer', 'Filter', 'Select', 'View', 'Text', 'Tools', 'Window', 'Help'];
+    renderPalette(groups.map((group): PaletteCommand => ({ enabled: true, group, id: 'x.' + group, run: vi.fn(), title: 'Wide ' + group })));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'wide' } });
+
+    const all = document.querySelector<HTMLElement>('[data-command-palette-filter-chip="all"]')!;
+    const strip = all.parentElement!;
+    const line = strip.parentElement!;
+    expect(line.className).toContain('h-10');
+    expect(line.className).toContain('flex-nowrap');
+    expect(strip.className).toContain('flex-nowrap');
+    expect(strip.className).toContain('overflow-x-auto');
+    expect(strip.className).not.toContain('flex-wrap');
+    const chips = Array.from(strip.querySelectorAll('button'));
+    expect(chips[0]).toBe(all);
+    expect(chips.length).toBe(groups.length + 1);
+    for (const chip of chips) {
+      expect(chip.className).toContain('shrink-0');
+      expect(chip.className).toContain('max-w-[150px]');
+    }
+  });
+});
