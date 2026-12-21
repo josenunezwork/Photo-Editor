@@ -1388,9 +1388,10 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
   const hardness = options.kind === 'pencil' ? 1 : Math.min(1, Math.max(0, options.hardness / 100));
   const pencil = options.kind === 'pencil';
   const backing = strokeCoverageBackings.get(stroke);
-  // A dab at the 1 px floor is centred on the pixel under the pointer: only that pixel
-  // centre can fall inside a 0.5 px radius, so an off-centre click would paint nothing.
-  const sample = radiusX <= 0.5 || radiusY <= 0.5
+  // A round dab at the 1 px floor is centred on the pixel under the pointer: only that
+  // pixel centre can fall inside a 0.5 px radius, so an off-centre click would paint
+  // nothing. Image tips keep sub-pixel placement (their aspect shrinks one radius).
+  const sample = !tip && (radiusX <= 0.5 || radiusY <= 0.5)
     ? {
         x: radiusX <= 0.5 ? Math.floor(pointerSample.x) + 0.5 : pointerSample.x,
         y: radiusY <= 0.5 ? Math.floor(pointerSample.y) + 0.5 : pointerSample.y,

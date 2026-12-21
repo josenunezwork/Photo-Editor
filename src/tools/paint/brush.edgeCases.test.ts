@@ -9,6 +9,7 @@ import {
   strokeDirtyRect,
   strokeHasCoverage,
   type BrushOptions,
+  type BrushTip,
 } from './brush';
 import { mirrorSourceSamples } from './symmetry';
 
@@ -103,6 +104,22 @@ describe('brush, pencil and eraser edge cases at document boundaries', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  it('keeps sub-pixel placement for a thin image tip at ordinary sizes', () => {
+    const tip: BrushTip = { id: 'bar', name: 'Bar', width: 40, height: 4, mask: new Float32Array(160).fill(1) };
+    for (const size of [10, 16]) {
+      for (const tipAngle of [0, 30, 90]) {
+        const options = brushOptions({ size, tip, tipAngle, hardness: 50 });
+        const a = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 16.3, y: 16.2, pressure: 1 }, options, null);
+        const b = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 16.5, y: 16.5, pressure: 1 }, options, null);
+        let differing = 0;
+        for (let y = 0; y < 32; y += 1) for (let x = 0; x < 32; x += 1) {
+          if (strokeCoverageAt(a, x, y) !== strokeCoverageAt(b, x, y)) differing += 1;
+        }
+        expect(differing, `size ${size} angle ${tipAngle}`).toBeGreaterThan(0);
+      }
+    }
   });
 
   it('handles a very large brush size at the document corner and clamps bounds to the drawable', () => {
