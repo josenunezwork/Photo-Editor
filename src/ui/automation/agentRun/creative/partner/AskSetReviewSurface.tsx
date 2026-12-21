@@ -18,6 +18,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
+import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
@@ -1685,16 +1686,18 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {COPY.stopPreparing}
             </button>
           ) : (
-            <button
-              type="button"
-              data-ask-set-keep-all="true"
-              aria-keyshortcuts={ASK_ARIA_KEYS.keep}
-              disabled={keepAllCount === 0}
-              onClick={onKeepAll}
-              className={ASK_PRIMARY_CLASS}
-            >
-              {COPY.keepAll(keepAllCount)}
-            </button>
+            <AskTip content={ASK_SET_GRID_COPY.keepAllMeaning(keepAllCount)}>
+              <button
+                type="button"
+                data-ask-set-keep-all="true"
+                aria-keyshortcuts={ASK_ARIA_KEYS.keep}
+                disabled={keepAllCount === 0}
+                onClick={onKeepAll}
+                className={ASK_PRIMARY_CLASS}
+              >
+                {COPY.keepAll(keepAllCount)}
+              </button>
+            </AskTip>
           )}
 
           <AskTip content={COPY.closeSurface}>

@@ -1121,3 +1121,10 @@ it('shows a ready tile as one After picture with Before over it only on hover or
   expect(within(check).getByText(ASK_SET_REVIEW_COPY.afterTag)).toBeTruthy();
   expect(within(check).getByText(ASK_SET_REVIEW_COPY.beforeTag).parentElement!.className).not.toContain('opacity-0');
 });
+
+it('tips the review Keep with what it keeps, in the grid bar\'s own words', async () => {
+  render(<AskSetReviewSurface {...surfaceProps(makeView())} />);
+  const keep = screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(2) });
+  fireEvent.focus(keep);
+  expect((await screen.findByRole('tooltip')).textContent).toContain('Keeps the 2 ticked photos, with one Undo each.');
+});
