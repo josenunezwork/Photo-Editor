@@ -19,7 +19,6 @@ import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
-import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
@@ -1667,6 +1666,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                         onChange={value => onChangeFidelity(value as SnapshotFidelity)}
                         options={[{ value: 'editable', label: ASK_SET_COPY.editable }, { value: 'flattened', label: ASK_SET_COPY.rendered }]}
                       />
+                      <p id={`${headingId}-fidelity`} className="text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedMeaning}</p>
                     </div>
                   ) : null}
 
@@ -1727,9 +1727,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
       </header>
 
-      {showFidelitySelect ? <p id={`${headingId}-fidelity`} className={view.fidelity === 'flattened' ? 'shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'}>{ASK_SET_COPY.renderedMeaning}</p> : null}
-
-      {view.tiles.some(tile => tile.engineDraft && tile.status === 'ready') ? <p data-ask-set-engine-keep="true" className="shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">{KEEP_JOIN_COPY.engineOpenEach}</p> : null}
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
       {savedLook?.intent === view.intent ? <p role="status" className="px-3 py-2 text-[12px] text-primary">{LOOK_COPY.saved(savedLook.name)}</p> : null}
 

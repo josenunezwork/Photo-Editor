@@ -23,7 +23,7 @@ import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/general
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { AskSetReviewSurface } from './AskSetReviewSurface';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
-import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
+import { ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
@@ -243,7 +243,9 @@ it('a skipped queued photo does not keep the toolbar on Stop after the run finis
   // image-engine result, kept from its own view, so Keep All sweeps nothing and the line under it says so.
   expect(screen.queryByRole('button', { name: COPY.stopPreparing })).toBeNull();
   expect(screen.getByRole('button', { name: COPY.keepAll(0) })).toBeTruthy();
-  expect(screen.getByText(KEEP_JOIN_COPY.engineOpenEach)).toBeTruthy();
+  // It is kept by its own filled Keep, and draws no tick for Keep All to ignore.
+  expect(document.querySelector('[data-ask-set-keep="1"]')!.className).toBe(ASK_PRIMARY_CLASS);
+  expect(document.querySelector('[data-ask-set-tile="1"] input[type="checkbox"]')).toBeNull();
 });
 
 it('withdrawing the only queued photo beside an open task shows no estimate and no Run', async () => {

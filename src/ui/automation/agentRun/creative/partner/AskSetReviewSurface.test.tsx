@@ -1093,10 +1093,18 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(document.querySelector('[data-ask-set-options-popover="true"]')).toBeNull();
 
-    // A flattened fidelity choice still shows its visible warning strip below the header when Options is closed.
+    // The one-layer sentence lives in Options, visible directly under its select, and no longer stacks a strip
+    // between the header and the photos.
     mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({ fidelity: 'flattened' }))} onClose={onClose} />);
+    expect(screen.queryByText(ASK_SET_COPY.renderedMeaning)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
+    const flattenedSelect = screen.getByRole('combobox', { name: ASK_SET_COPY.fidelity });
     const fidelityNote = screen.getByText(ASK_SET_COPY.renderedMeaning);
     expect(fidelityNote.classList.contains('sr-only')).toBe(false);
+    expect(fidelityNote.className).toContain('text-[11px]');
+    expect(fidelityNote.id).toBe(flattenedSelect.getAttribute('aria-describedby'));
+    expect(flattenedSelect.parentElement!.nextElementSibling ?? flattenedSelect.nextElementSibling).toBe(fidelityNote);
+    fireEvent.keyDown(screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.reviewOptions }), { key: 'Escape' });
 
     // When no secondary options apply (open tabs alone, no project), Options is not rendered at all.
     mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({

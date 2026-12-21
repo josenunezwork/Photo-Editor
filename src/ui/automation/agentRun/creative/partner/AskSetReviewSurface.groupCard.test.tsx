@@ -78,13 +78,11 @@ it('the group card stays drawn once the run has started, before any spend line e
   expect(screen.getByTestId('group-card')).not.toBeNull();
 });
 
-it('a ready image-engine result is named as kept one by one; a set with none says nothing', () => {
+it('a ready image-engine result stacks no strip above the photos: its own tile says how it is kept', () => {
   const ready = { status: 'ready' as const, afterUrl: 'blob:after', checked: true };
-  draw(view({ tiles: [tile(1, { ...ready, engineDraft: true }), tile(2, ready)] }));
-  expect(screen.getByText(KEEP_JOIN_COPY.engineOpenEach)).not.toBeNull();
-  cleanup();
-  draw(view({ tiles: [tile(1, ready), tile(2, ready)] }));
+  const { container } = draw(view({ tiles: [tile(1, { ...ready, engineDraft: true }), tile(2, ready)] }));
   expect(screen.queryByText(KEEP_JOIN_COPY.engineOpenEach)).toBeNull();
+  expect(container.querySelector('[data-ask-set-keep="1"]')!.className).toBe(ASK_PRIMARY_CLASS);
 });
 
 it('an image engine result draws no tick and its own Keep is the filled one; an ordinary draft keeps its tick', () => {
