@@ -10,6 +10,9 @@ import { NumberInput } from '@/ui/primitives/NumberInput';
 import { toolGeometryDraftCopy } from './toolGeometryDraftCopy';
 import { shownGeometry, useToolGeometryDraft } from './useToolGeometryDraft';
 
+// Same tight label gap and inset as the W and H fields, so the unit fits beside a five-character figure.
+const FIELD_SEAT = 'min-w-0 [&>label]:gap-1 [&>label>span]:min-w-0';
+
 /** Numeric geometry shares one draft owner; native placement remains the only mutation path. */
 export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'move' | 'transform' }) {
   const mode = useEditorStore((state) => state.toolOptions.transformMode ?? 'scale');
@@ -33,41 +36,50 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
       ) : null}
       <div className="flex items-center gap-2">
         <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.position}</span>
-        <div data-geometry-position-field="true" className="w-[88px]">
+        <div data-geometry-position-field="true" className={`w-[88px] ${FIELD_SEAT}`}>
           <NumberInput
             {...workflow.field('x', shownGeometry(position?.x ?? 0))}
             aria-label={xMeta.ariaLabel}
             disabled={disabled}
             label="X"
+            className="!pl-1"
+            expression
             scrub
             step={1}
             tooltip={xMeta.tooltip}
+            unit="px"
           />
         </div>
-        <div data-geometry-position-field="true" className="w-[88px]">
+        <div data-geometry-position-field="true" className={`w-[88px] ${FIELD_SEAT}`}>
           <NumberInput
             {...workflow.field('y', shownGeometry(position?.y ?? 0))}
             aria-label={yMeta.ariaLabel}
             disabled={disabled}
             label="Y"
+            className="!pl-1"
+            expression
             scrub
             step={1}
             tooltip={yMeta.tooltip}
+            unit="px"
           />
         </div>
       </div>
       {tool === 'transform' ? (
         <div className="flex items-center gap-2">
           <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.angle}</span>
-          <div className="w-[78px]">
+          <div className={`w-[96px] ${FIELD_SEAT}`}>
             <NumberInput
               {...workflow.field('angle', shownGeometry(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI))))}
               aria-label={angleMeta.ariaLabel}
               disabled={disabled}
-              label="°"
+              label="∠"
+              className="!pl-1"
+              expression
               scrub
               step={1}
               tooltip={angleMeta.tooltip}
+              unit="deg"
             />
           </div>
         </div>
