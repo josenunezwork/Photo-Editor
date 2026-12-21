@@ -2,7 +2,7 @@ import { Framebuffer } from './framebuffer';
 import { Program } from './program';
 import type { FullscreenQuad } from './quad';
 import type { Texture } from './texture';
-import { fullscreenVertexShader } from '../shaders/common';
+import { fullscreenVertexShader } from '@/engine/shaders/common';
 
 /** The part of a texture to read, in texels counted from the top row, as the draft window gives it. */
 export interface DraftSourceRect {

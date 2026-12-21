@@ -60,7 +60,7 @@ describe('Compositor.resampleDrawableToLayer on WebGL2', () => {
         let seed = 9876;
         const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
         const { width, height } = input;
-        const value = (x: number, y: number): [number, number] => {
+        const value = (x: number): [number, number] => {
           if (input.pattern === 'edge') return x < width / 2 ? [0, 0] : [255, 255];
           if (input.pattern === 'lines') return [x % 4 === 0 ? 255 : 0, 255];
           return [Math.floor(random() * 256), 255];
@@ -71,7 +71,7 @@ describe('Compositor.resampleDrawableToLayer on WebGL2', () => {
         const coverage = new Float32Array(width * height);
         for (let y = 0; y < height; y += 1) {
           for (let x = 0; x < width; x += 1) {
-            const [v, a] = value(x, y);
+            const [v, a] = value(x);
             const i = (y * width + x) * 4;
             pixels.data[i] = v; pixels.data[i + 1] = input.pattern === 'noise' ? Math.floor(random() * 256) : v; pixels.data[i + 2] = v; pixels.data[i + 3] = a;
             coverage[y * width + x] = v / 255;
