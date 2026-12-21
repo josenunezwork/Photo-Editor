@@ -367,7 +367,7 @@ const DOCUMENT_SORT_OPTIONS: { value: DocumentSortOrder; label: string }[] = [
   { value: 'added', label: 'Added' },
   { value: 'capture', label: 'Captured' },
   { value: 'rating', label: 'Rating' },
-  { value: 'title', label: 'Title' },
+  { value: 'title', label: 'Name' },
 ];
 
 export const EMPTY_PROJECT_PRIMARY_MESSAGE = PROJECT_DETAIL_COPY.emptyDropTitle;

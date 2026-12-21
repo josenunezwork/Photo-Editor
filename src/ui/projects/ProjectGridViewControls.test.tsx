@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
@@ -10,35 +10,35 @@ afterEach(() => {
   cleanup();
 });
 
-it('surfaces By Product beside View and keeps it out of the View popover', async () => {
+it('holds By Product in the View popover as the Arrange row, and the trigger says so while it is on', async () => {
   const onGroupByProductChange = vi.fn();
   const user = userEvent.setup();
+  const props = { onGroupByProductChange, onSizeChange: vi.fn(), onSquareChange: vi.fn(), size: 1, square: false };
+  const { rerender } = render(<TooltipProvider><ProjectGridViewControls groupByProduct={false} {...props} /></TooltipProvider>);
 
-  render(
-    <TooltipProvider>
-      <ProjectGridViewControls
-        groupByProduct={false}
-        onGroupByProductChange={onGroupByProductChange}
-        onSizeChange={vi.fn()}
-        onSquareChange={vi.fn()}
-        size={1}
-        square={false}
-      />
-    </TooltipProvider>,
-  );
-
-  const directToggle = screen.getByRole('button', { name: COPY.byProduct });
-  expect(directToggle.getAttribute('data-project-group-toggle')).toBe('true');
-  expect(directToggle.getAttribute('aria-pressed')).toBe('false');
-  await user.click(directToggle);
+  // Nothing about grouping sits in the toolbar any more: only the View trigger.
+  expect(screen.queryByRole('button', { name: COPY.byProduct })).toBeNull();
+  expect(document.querySelector('[data-project-group-toggle]')).toBeNull();
+  await user.click(screen.getByRole('button', { name: COPY.view }));
+  const arrange = within(screen.getByRole('group', { name: COPY.arrange }));
+  expect(arrange.getByRole('button', { name: COPY.arrangeGrid }).getAttribute('aria-pressed')).toBe('true');
+  const byProduct = arrange.getByRole('button', { name: COPY.byProduct });
+  expect(byProduct.getAttribute('data-project-group-toggle')).toBe('true');
+  expect(byProduct.getAttribute('aria-pressed')).toBe('false');
+  expect(byProduct.classList).toContain('h-7');
+  await user.click(byProduct);
   expect(onGroupByProductChange).toHaveBeenCalledExactlyOnceWith(true);
 
   onGroupByProductChange.mockClear();
-  await user.click(screen.getByRole('button', { name: COPY.view }));
-  expect(screen.queryByRole('checkbox', { name: COPY.groupByProduct })).toBeNull();
+  await user.click(arrange.getByRole('button', { name: COPY.arrangeGrid }));
+  expect(onGroupByProductChange).toHaveBeenCalledExactlyOnceWith(false);
+
+  rerender(<TooltipProvider><ProjectGridViewControls groupByProduct {...props} /></TooltipProvider>);
+  expect(screen.getByRole('button', { name: COPY.viewGrouped })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.byProduct }).getAttribute('aria-pressed')).toBe('true');
 });
 
-it('View popover: the Square crop switch reports Square crop and the shared slider steps the thumbnail size', async () => {
+it('View popover: the Square crop switch reports Square crop and S, M, L buttons set the thumbnail size', async () => {
   const onSizeChange = vi.fn();
   const onSquareChange = vi.fn();
   const user = userEvent.setup();
@@ -55,8 +55,11 @@ it('View popover: the Square crop switch reports Square crop and the shared slid
   await user.click(square);
   expect(onSquareChange).toHaveBeenCalledExactlyOnceWith(false);
 
-  const size = screen.getByRole('slider', { name: COPY.size });
-  expect(size.getAttribute('aria-valuenow')).toBe('1');
-  fireEvent.keyDown(size, { key: 'ArrowRight' });
+  expect(screen.queryByRole('slider')).toBeNull();
+  const sizes = within(screen.getByRole('group', { name: COPY.size }));
+  expect(sizes.getAllByRole('button').map(button => button.textContent)).toEqual(['S', 'M', 'L']);
+  expect(sizes.getByRole('button', { name: 'M' }).getAttribute('aria-pressed')).toBe('true');
+  expect(sizes.getByRole('button', { name: 'S' }).classList).toContain('h-6');
+  await user.click(sizes.getByRole('button', { name: 'L' }));
   expect(onSizeChange).toHaveBeenCalledExactlyOnceWith(2);
 });

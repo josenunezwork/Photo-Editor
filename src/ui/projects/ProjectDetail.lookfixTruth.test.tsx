@@ -384,7 +384,7 @@ describe('the band claims nothing changed only while nothing was kept', () => {
     for (const id of fixedIds) {
       const tile = document.querySelector(`[data-project-doc-tile="${id}"]`)!;
       expect(tile.querySelector('[data-project-look-state="fixed"]')?.textContent).toBe('Fixed');
-      expect(tile.querySelector(`[data-project-doc-meta="${id}"]`)?.textContent).toContain('V2');
+      expect(tile.querySelector(`[data-project-doc-meta="${id}"]`)).toBeNull();
     }
   });
 

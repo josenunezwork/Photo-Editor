@@ -4,6 +4,8 @@ export const PROJECT_GRID_COPY = {
   view: 'View', shortcuts: 'Shortcuts',
   size: 'Thumbnail size', sizes: ['S', 'M', 'L'], square: 'Square crop',
   byProduct: 'By Product', groupByProduct: 'Group by product',
+  /** The View popover's first row: how the photos are laid out. */
+  arrange: 'Arrange', arrangeGrid: 'Grid', viewGrouped: 'View: By Product',
   lookStates: {
     'needs-check': 'Needs you',
     ready: 'Ready',

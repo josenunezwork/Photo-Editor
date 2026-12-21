@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { IDBFactory } from 'fake-indexeddb';
 import { loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
 import * as libraryDb from '@/lib/library/libraryDb';
@@ -105,14 +106,14 @@ describe('Project Detail view controls', () => {
     const user = userEvent.setup();
     const shown = project('project-1', [{ ...versionedDocument(), width: 4000, height: 3000 }]);
     const current = renderDetail(shown);
-    expect(screen.queryByRole('slider', { name: PROJECT_GRID_COPY.size })).toBeNull();
+    expect(screen.queryByRole('group', { name: PROJECT_GRID_COPY.size })).toBeNull();
     expect(screen.queryByRole('switch', { name: PROJECT_GRID_COPY.square })).toBeNull();
     const viewButton = screen.getByRole('button', { name: PROJECT_GRID_COPY.view });
     await user.click(viewButton);
     const view = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
-    const size = view.getByRole('slider', { name: PROJECT_GRID_COPY.size });
-    expect(size.getAttribute('aria-valuenow')).toBe('1');
-    fireEvent.keyDown(size, { key: 'ArrowRight' });
+    const size = within(view.getByRole('group', { name: PROJECT_GRID_COPY.size }));
+    expect(size.getByRole('button', { name: 'M' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(size.getByRole('button', { name: 'L' }));
     await user.click(view.getByRole('switch', { name: PROJECT_GRID_COPY.square }));
     expect(readProjectGridView(shown.id)).toMatchObject({ size: 2, square: true });
     await user.keyboard('{Escape}');
@@ -123,8 +124,20 @@ describe('Project Detail view controls', () => {
     renderDetail(shown);
     await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.view }));
     const restored = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
-    expect(restored.getByRole('slider', { name: PROJECT_GRID_COPY.size }).getAttribute('aria-valuenow')).toBe('2');
+    expect(within(restored.getByRole('group', { name: PROJECT_GRID_COPY.size })).getByRole('button', { name: 'L' }).getAttribute('aria-pressed')).toBe('true');
     expect((restored.getByRole('switch', { name: PROJECT_GRID_COPY.square }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('sorts by Name, not Title, and still saves the sort as title', () => {
+    const shown = project('project-1', [{ ...versionedDocument(), width: 4000, height: 3000 }]);
+    renderDetail(shown);
+    const trigger = screen.getByRole('combobox', { name: PROJECT_DETAIL_COPY.sortName(true) });
+    act(() => { trigger.focus(); });
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(screen.queryByRole('option', { name: 'Title' })).toBeNull();
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    chooseSelectOption(trigger, 'Name');
+    expect(readProjectGridView(shown.id)).toMatchObject({ sort: 'title' });
   });
 
   it('shows the shortcut hints on hover, focus and activation', async () => {
@@ -680,7 +693,8 @@ describe('Project Detail title row and Options', () => {
     const { container } = renderDetail(project('ghost-toolbar', refs));
     const toolbar = container.querySelector<HTMLElement>('[data-project-grid-toolbar]')!;
     const controls = Array.from(toolbar.querySelectorAll<HTMLElement>('button, input, [role="combobox"]'));
-    expect(controls.length).toBeGreaterThanOrEqual(8);
+    // Eight before By Product moved into the View popover.
+    expect(controls.length).toBeGreaterThanOrEqual(7);
     for (const control of controls) {
       // The Sort trigger is the shared Select, whose field fill is overridden to transparent here.
       // The search field is the one visible field here, so its quiet fill stays.

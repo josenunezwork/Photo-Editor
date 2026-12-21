@@ -6,14 +6,14 @@ import {
 } from './projectSourceDiscoveryCopy';
 
 export const PROJECT_PHOTO_QUERY_COPY = {
-  titleLabel: 'Filter document titles', titlePlaceholder: 'Find a photo in this project…',
+  titleLabel: 'Find by name', titlePlaceholder: 'Find a photo in this project…',
   photoTitlePlaceholder: 'Find a photo…',
   filters: 'Filters', clear: 'Clear Filters', group: 'Project photo filters',
   quickFilters: 'Common photo filters', moreFilters: 'More Filters',
   picks: 'Picks', rejects: 'Rejects', fourStars: '4★ & Up',
   size: 'Size', anySize: 'Any size', under500: 'Smaller than 500 px', under1000: 'Smaller than 1000 px', atLeast1000: '1000 px or larger',
   shape: 'Shape', anyShape: 'Any shape', square: 'Square', wide: 'Wide', tall: 'Tall',
-  lookState: 'Look', anyLookState: 'Any', keptLook: 'Kept', readyLook: 'Ready', heldLook: 'Held', needsCheckLook: 'Needs you', fixedLook: 'Fixed', noLookYet: 'No look yet', leftAloneLook: 'Left alone', usualChoiceLook: 'Your usual choice', changedSinceExport: 'Changed since last export',
+  lookState: 'Look', anyLookState: 'Any', keptLook: 'Kept', readyLook: 'Ready', heldLook: 'Held or set aside', needsCheckLook: 'Needs you', fixedLook: 'Fixed', noLookYet: 'No look yet', leftAloneLook: 'Left alone', usualChoiceLook: 'Your usual choice', changedSinceExport: 'Changed since last export',
   flag: 'Flag', rating: 'Rating', camera: 'Camera', capture: 'Capture Date',
   from: 'From', to: 'To', anyFlag: 'Any flag', pick: 'Pick', reject: 'Reject', unflagged: 'Unflagged',
   anyRating: 'Any rating', unrated: 'Unrated', anyCamera: 'Any camera', unknownCamera: 'Unknown camera',
@@ -51,7 +51,7 @@ export function projectPhotoMinimumRating(rating: number): string {
 export function projectPhotoFilterSummary(query: ProjectPhotoQuery): string {
   const copy = PROJECT_PHOTO_QUERY_COPY;
   const parts: string[] = [];
-  if (query.title.trim()) parts.push(`Title contains “${query.title.trim()}”`);
+  if (query.title.trim()) parts.push(`Name contains “${query.title.trim()}”`);
   if (query.size !== 'any') {
     parts.push(`${copy.size}: ${query.size === 'under-500' ? copy.under500 : query.size === 'under-1000' ? copy.under1000 : copy.atLeast1000}`);
   }
