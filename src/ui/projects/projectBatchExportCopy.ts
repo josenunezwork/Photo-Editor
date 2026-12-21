@@ -6,8 +6,8 @@ import { isExportFinishing, type ExportFinishing, type ExportPace } from './proj
 const EXPORT_ESTIMATING = 'Working out the time left…';
 const exportTimeLeft = (seconds: number) => seconds > 3600 ? 'more than an hour left'
   : seconds < 60 ? 'less than a minute left' : `about ${Math.round(seconds / 60)} min left`;
-const exportPaceText = ({ perMinute, secondsLeft }: ExportPace) =>
-  (perMinute >= 1 ? `about ${Math.round(perMinute)} a minute · ` : '') + exportTimeLeft(secondsLeft);
+const exportPreparing = (title: string) => `Preparing “${shortenName(title, 24)}”…`;
+const exportPaceText = ({ secondsLeft }: ExportPace) => exportTimeLeft(secondsLeft);
 
 export const PROJECT_BATCH_EXPORT_COPY = {
   tooltip: 'Export all photos',
@@ -68,14 +68,16 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   /** Running line, full and compact: count, then pace or the estimating note; the title only in the full variant. */
   runningLine: (done: number, total: number, pace: ExportPace | ExportFinishing | null | undefined, title?: string) =>
     isExportFinishing(pace) ? `All ${countNoun(total, 'photo')} prepared · ${pace.finishing === 'zip' ? 'saving the ZIP…' : 'finishing the folder…'}`
-    : `${done} of ${countNoun(total, 'photo')} · ${pace && !isExportFinishing(pace) ? exportPaceText(pace) : EXPORT_ESTIMATING}${title ? ` · Preparing “${shortenName(title, 24)}”…` : ''}`,
+    : `${done} of ${countNoun(total, 'photo')} · ${pace && !isExportFinishing(pace) ? exportPaceText(pace) : EXPORT_ESTIMATING}${title ? ` · ${exportPreparing(title)}` : ''}`,
+  /** The photo being prepared, drawn as its own muted line under the running count. */
+  preparing: exportPreparing,
   stoppingLine: (done: number, total: number) => `${done} of ${countNoun(total, 'photo')}`,
   estimating: EXPORT_ESTIMATING,
   requestsSent: (requested: number) => `${countNoun(requested, 'photo')} sent so far.`,
   deliveryNotice: 'Stop or leave this view to stop exporting. Files already saved to your folder stay there.',
   failure: (title: string, reason: string) => `“${title}”: ${reason}`,
   sourceChanged: 'This photo’s source changed. Review it before exporting again.',
-  notice: 'Stop or leave this view to prevent further downloads. Preparation already in progress may finish. Check Downloads for requests already sent; those cannot be undone here.',
+  notice: 'Stop to prevent more downloads. Photos already sent stay in Downloads.',
   downloadsNotice: 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.',
 } as const;
 

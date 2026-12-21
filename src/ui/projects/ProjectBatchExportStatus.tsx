@@ -97,8 +97,12 @@ export function ProjectBatchExportStatus({
           {onDismiss ? <button className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={onDismiss} type="button">{COPY.dismiss}</button> : null}
         </span>}
     </div>
-    <p className="min-w-0 max-w-full break-words">{pending ? `${view.phase === 'running' ? COPY.exporting : COPY[view.phase]} · ${projectBatchExportPendingLine(view, false)}`
+    {pending && view.total > 0 ? <div aria-hidden="true" className="h-1 w-full overflow-hidden rounded-full bg-control-track">
+      <div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro" style={{ width: `${Math.min(100, Math.max(0, view.processed / view.total * 100)).toString()}%` }} />
+    </div> : null}
+    <p className="min-w-0 max-w-full break-words">{pending ? view.phase === 'running' ? projectBatchExportPendingLine(view, true) : `${COPY[view.phase]} · ${projectBatchExportPendingLine(view, false)}`
       : view.phase === 'unconfirmed' ? projectBatchExportUnconfirmedDetail(view.delivery) : COPY.result(view.requested, view.failed, view.unrequested)}</p>
+    {view.phase === 'running' && !isExportFinishing(view.pace) && view.current?.title ? <p className="min-w-0 max-w-full break-words text-muted">{COPY.preparing(view.current.title)}</p> : null}
     {view.firstFailure ? <p role="alert" className="break-words rounded border border-danger bg-danger-surface p-2 text-primary">{view.firstFailure}</p> : null}
     {view.delivery
       ? pending && view.delivery === 'folder' ? <p>{COPY.deliveryNotice}</p> : null
