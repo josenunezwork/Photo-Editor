@@ -76,7 +76,7 @@ export const KEY_TEST_COPY = Object.freeze({
 } satisfies Record<KeyTestResult, string>);
 
 export const CLI_NAMES = Object.freeze({
-  claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', agy: 'Antigravity (agy)',
+  claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', agy: 'Antigravity',
 } satisfies Record<DesktopAccountCliId, string>);
 
 /** Where to get each tool: plain text, never a link or a command the app runs. */

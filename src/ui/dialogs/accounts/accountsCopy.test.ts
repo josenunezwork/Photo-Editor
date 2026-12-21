@@ -41,3 +41,12 @@ describe('where things are kept', () => {
     expect(ACCOUNTS_COPY.clisUnreadable).toBe('Couldn’t check the AI tools on this device.');
   });
 });
+
+describe('one name per tool', () => {
+  it('names the rows Claude Code and Antigravity, the same words the planner menu and error sentences use', async () => {
+    const { CLI_NAMES, plannerBaseName } = await import('./accountsCopy');
+    expect(CLI_NAMES.claude).toBe('Claude Code');
+    expect(CLI_NAMES.agy).toBe('Antigravity');
+    expect(CLI_NAMES.agy).toBe(plannerBaseName('agy-cli'));
+  });
+});

@@ -11,14 +11,14 @@ const desktop = { now: NOW, desktop: true } as const;
 
 describe('engine problem words: one sentence with the next step, per closed reason', () => {
   it('in a browser, says each reason in these exact words, and restarts the engine only for a key or another model', () => {
-    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, web)).toBe('The Claude command-line tool isn’t signed in. Run claude in Terminal and sign in, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, web)).toBe('The Claude Code command-line tool isn’t signed in. Run claude in Terminal and sign in, then send again.');
     expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'codex-cli' }, web)).toBe('The Codex command-line tool isn’t signed in. Run codex in Terminal and sign in, then send again.');
     expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'agy-cli' }, web)).toBe('The Antigravity command-line tool isn’t signed in. Run agy in Terminal and sign in, then send again.');
     expect(engineProblemSentence({ kind: 'cli-signed-out' }, web)).toBe('The engine’s command-line tool isn’t signed in. Sign in to it in Terminal, then send again.');
     expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, web)).toBe('The Codex command-line tool isn’t installed on this computer. Install it and sign in, then send again.');
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, web)).toBe('Codex has reached its usage limit. Try again when it resets, or restart the engine with a different model.');
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until: NOW + 90 * 60_000 }, { ...web, locale: 'en-US' }))
-      .toBe(`Claude has reached its usage limit until ${new Date(NOW + 90 * 60_000).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' })}. Try again then, or restart the engine with a different model.`);
+      .toBe(`Claude Code has reached its usage limit until ${new Date(NOW + 90 * 60_000).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' })}. Try again then, or restart the engine with a different model.`);
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until: NOW + 44 * 3_600_000 }, { ...web, locale: 'en-US' }))
       .toContain(new Date(NOW + 44 * 3_600_000).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }));
     expect(engineProblemSentence({ kind: 'key-missing', tool: 'gemini' }, web)).toBe('The engine has no Gemini key. Add the key, then restart the engine.');
@@ -30,7 +30,7 @@ describe('engine problem words: one sentence with the next step, per closed reas
   });
 
   it('in the desktop app, points at its own Accounts and Restart Engine instead of Terminal', () => {
-    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, desktop)).toBe('The Claude command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign in… for Claude, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, desktop)).toBe('The Claude Code command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign in… for Claude Code, then send again.');
     expect(engineProblemSentence({ kind: 'cli-signed-out' }, desktop)).toBe('The engine’s command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign in… for it, then send again.');
     expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, desktop)).toBe('The Codex command-line tool isn’t installed on this Mac. Install it and sign in under Preferences → Accounts…, then send again.');
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, desktop)).toBe('Codex has reached its usage limit. Try again when it resets, or choose another under Ask plans with in Preferences → Accounts… and choose Restart Engine.');
@@ -41,7 +41,7 @@ describe('engine problem words: one sentence with the next step, per closed reas
   });
 
   it('ignores a reset time that is past or absurdly far away', () => {
-    const unknown = 'Claude has reached its usage limit. Try again when it resets, or restart the engine with a different model.';
+    const unknown = 'Claude Code has reached its usage limit. Try again when it resets, or restart the engine with a different model.';
     for (const until of [NOW - 1, NOW, NOW + GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS + 60_000, 8_000_000_000_000_000]) {
       expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until }, web)).toBe(unknown);
     }

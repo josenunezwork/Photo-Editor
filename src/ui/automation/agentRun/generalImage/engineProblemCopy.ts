@@ -6,7 +6,7 @@ import { arrowText } from '@/lib/shell/copyFormat';
 
 /** How each tool is named, and the command a person runs to sign in to it; the command only for the command-line tools. */
 const TOOLS: Readonly<Record<GeneralImageEngineProblemTool, Readonly<{ name: string; command?: string }>>> = Object.freeze({
-  'claude-cli': { name: 'Claude', command: 'claude' },
+  'claude-cli': { name: 'Claude Code', command: 'claude' },
   'codex-cli': { name: 'Codex', command: 'codex' },
   'agy-cli': { name: 'Antigravity', command: 'agy' },
   gemini: { name: 'Gemini' },
