@@ -196,6 +196,13 @@ export function Toolbar() {
   const document = useDocumentExceptEffectPreview();
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
+  const fitToWindow = useEditorStore((state) => state.fitToWindow);
+  const actualSize = useEditorStore((state) => state.actualSize);
+  // The painters' shortcut: double-click Hand to fit the photo, Zoom for 100 %.
+  const handleViewToolDoubleClick = useCallback((tool: ToolId) => {
+    if (tool === 'hand') fitToWindow();
+    else if (tool === 'zoom') actualSize();
+  }, [actualSize, fitToWindow]);
   const foregroundColor = useEditorStore(paintForegroundColor);
   const backgroundColor = useEditorStore(paintBackgroundColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
@@ -622,6 +629,7 @@ export function Toolbar() {
                 id={tool.id}
                 label={meta.label}
                 onFocusStop={handleStopFocus}
+                onDoubleClick={tool.id === 'hand' || tool.id === 'zoom' ? handleViewToolDoubleClick : undefined}
                 onSelect={setActiveTool}
                 registerStop={registerStop}
                 shortcut={meta.shortcut}
@@ -767,6 +775,7 @@ const ToolRailButton = memo(function ToolRailButton({
   icon: Icon,
   id,
   label,
+  onDoubleClick,
   onFocusStop,
   onSelect,
   registerStop,
@@ -782,6 +791,7 @@ const ToolRailButton = memo(function ToolRailButton({
   icon: LucideIcon;
   id: ToolId;
   label: string;
+  onDoubleClick?: (tool: ToolId) => void;
   onFocusStop: (key: string, button: HTMLButtonElement) => void;
   onSelect: (tool: ToolId) => void;
   registerStop: (key: string) => (node: HTMLButtonElement | null) => void;
@@ -809,6 +819,7 @@ const ToolRailButton = memo(function ToolRailButton({
         {...{ [GLIDE_TARGET_ATTRIBUTE]: id }}
         label={hasDocument ? ariaLabel : ariaLabel + '. ' + TOOLBAR_COPY.noDocument}
         onClick={hasDocument ? () => onSelect(id) : undefined}
+        onDoubleClick={hasDocument && onDoubleClick ? () => onDoubleClick(id) : undefined}
         onFocus={(event) => onFocusStop(id, event.currentTarget)}
         ref={registerStop(id)}
         tabIndex={tabbable ? 0 : -1}
