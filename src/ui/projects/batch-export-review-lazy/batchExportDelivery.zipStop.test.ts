@@ -275,7 +275,7 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     );
     expect(bandRun?.problem).toBe(true);
     expect(bandRun?.canRetryRemaining).toBe(true);
-    expect(bandRun?.label).toContain('1 photo to check');
+    expect(bandRun?.label).toContain('2 photos exported · 1 not exported');
 
     // Running label includes the preset scope ("Preset 2 of 3: Thumb · ...").
     const runningBand = workflow.projectBandExportRun(
