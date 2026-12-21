@@ -76,8 +76,8 @@ export function cullTallySummary(tally: CullTally): string {
 }
 
 export const CULL_DONE_LABEL = 'Done';
-/** Goes back to sorting: the band's counts live in the stat row above, so the filter buttons carry none. */
-export const CULL_REENTER_LABEL = 'Back to Photos';
+/** Goes back to the last photo inside Cull (Done is the button that leaves for the grid); the tally sentence above carries the counts, so the filter buttons carry none. */
+export const CULL_REENTER_LABEL = 'Back to Last Photo';
 export const CULL_SHOW_REJECTS_LABEL = 'Show Rejects';
 export const CULL_SHOW_PICKS_LABEL = 'Show Picks';
 export const CULL_SAVING_INLINE_LABEL = 'Saving…';

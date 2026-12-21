@@ -15,7 +15,7 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile, DialogStatRow } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
@@ -1774,18 +1774,8 @@ export function CullMode() {
             <DialogIconTile icon={Check} tone="success" />
             <div className="min-w-0">
               <h2 className="text-[14px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, completeCounts)}</h2>
-              {completeTally ? <p className="sr-only" data-cull-complete-tally="true">{completeTally}</p> : null}
+              {completeTally ? <p className="text-[12px] leading-4 text-secondary" data-cull-complete-tally="true">{completeTally}</p> : null}
             </div>
-          </div>
-          <div className="min-w-[240px] flex-1 max-w-[360px]">
-            <DialogStatRow
-              label="Cull summary"
-              stats={[
-                { label: 'Picks', value: completeCounts.picks.toString() },
-                { label: 'Rejects', value: completeCounts.rejects.toString() },
-                { label: 'Unflagged', value: completeCounts.unflagged.toString() },
-              ]}
-            />
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
