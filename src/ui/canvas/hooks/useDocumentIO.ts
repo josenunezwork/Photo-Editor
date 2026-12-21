@@ -4149,7 +4149,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       } else if ((files.length > 0 || folderCount > 0) && (unsupported.length > 0 || skippedDirectoriesAtMaxDepth === 0)) {
         // A folder whose photos all sat too deep already has its depth notice.
         showToast(
-          UNSUPPORTED_OPEN_FILE_MESSAGE,
+          files.length === 1 && folderCount === 0 ? unsupportedOpenFileMessage(files[0]!) : UNSUPPORTED_OPEN_FILE_MESSAGE,
           'error',
         );
       }
@@ -4746,7 +4746,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const openable = files.filter(isOpenableFile);
     const [first] = openable;
     if (!first) {
-      if (files.length > 0) showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+      if (files.length > 0) showToast(files.length === 1 ? unsupportedOpenFileMessage(files[0]!) : UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
       return;
     }
 
