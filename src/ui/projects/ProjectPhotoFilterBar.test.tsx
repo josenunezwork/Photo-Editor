@@ -46,10 +46,26 @@ describe('compact photo filters', () => {
     expect(count?.textContent).toBe(projectPhotoShownCount(0, 2));
   });
 
-  it('shows the quick filter chips without opening Filters', () => {
-    render(<Filters />);
+  it('keeps the quick chips inside Filters: collapsed shows only pressed chips, and none when none is pressed', () => {
+    const first = render(<Filters />);
     expect(screen.getByRole('button', { name: COPY.filters }).getAttribute('aria-expanded')).toBe('false');
-    expect(screen.getByRole('button', { name: COPY.picks })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.picks })).toBeNull();
+    expect(screen.queryByRole('group', { name: COPY.quickFilters })).toBeNull();
+    first.unmount();
+    render(<Filters initialQuery={{ flag: 'pick' }} />);
+    expect(screen.getByRole('button', { name: COPY.picks }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: COPY.rejects })).toBeNull();
+  });
+
+  it('puts the quick chips first in the open drawer and More Filters below the Size/Shape/Look row', () => {
+    render(<Filters />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
+    const drawer = document.getElementById(screen.getByRole('button', { name: COPY.filters }).getAttribute('aria-controls')!)!;
+    expect(drawer.firstElementChild?.getAttribute('aria-label')).toBe(COPY.quickFilters);
+    const more = screen.getByRole('button', { name: COPY.moreFilters });
+    const size = screen.getByRole('combobox', { name: COPY.size });
+    expect(size.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(more.className).toContain('btn-ghost');
   });
 
   it('opens common chips while keeping the full form hidden until requested', () => {
@@ -91,8 +107,8 @@ describe('compact photo filters', () => {
     screen.getByRole('button', { name: COPY.moreFilters }).focus();
     act(() => { expect(peelProjectDetailEscape()).toBe(true); });
     expect(filters.getAttribute('aria-expanded')).toBe('false');
-    // The quick filters stay in view; only the advanced controls fold away.
-    expect(screen.getByRole('group', { name: COPY.quickFilters })).toBeTruthy();
+    // The quick chips fold away with the drawer while none is pressed.
+    expect(screen.queryByRole('group', { name: COPY.quickFilters })).toBeNull();
     expect(screen.queryByRole('group', { name: COPY.group })).toBeNull();
     expect(document.activeElement).toBe(filters);
     expect(peelProjectDetailEscape()).toBe(false);
@@ -116,8 +132,8 @@ describe('compact photo filters', () => {
     expect(smallChip.getAttribute('aria-pressed')).toBe('true');
     expect(needsCheckChip.getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('[data-project-photo-count]')?.textContent).toBe(projectPhotoShownCount(1, 2));
-    expect(container.querySelector('[data-project-photo-summary]')?.textContent).toContain(COPY.under1000);
-    expect(container.querySelector('[data-project-photo-summary]')?.textContent).toContain(COPY.needsCheckLook);
+    // Quick chips already show their own pressed state, so they print no summary line.
+    expect(container.querySelector('[data-project-photo-summary]')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: COPY.clear }));
     expect(smallChip.getAttribute('aria-pressed')).toBe('false');
@@ -183,6 +199,7 @@ describe('compact photo filters', () => {
     })).toBe(6);
 
     const { container, unmount } = render(<Filters />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
     fireEvent.click(screen.getByRole('button', { name: COPY.picks }));
     expect(container.querySelector('[data-project-photo-filter-count]')).toBeNull();
     unmount();
