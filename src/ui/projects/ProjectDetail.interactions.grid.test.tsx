@@ -344,6 +344,49 @@ describe('photo manager grid', () => {
     expect(pressedIds()).toEqual(['ref-2', 'ref-3']);
   });
 
+  it('while Select is on, bare Arrow/Home/End move focus without dropping ticks and Space ticks the focused photo', async () => {
+    const docs = Array.from({ length: 6 }, (_, index) => ({
+      ...versionedDocument(),
+      id: `ref-${(index + 1).toString()}`,
+      title: `Photo ${(index + 1).toString()}`,
+      addedAt: 100 - index,
+    }));
+    const shown = project('project-1', docs);
+    useLibraryStore.setState({ projects: [shown] });
+    writeProjectGridView('project-1', { selected: ['ref-1', 'ref-3', 'ref-5'], selectionMode: true });
+    renderDetail(shown);
+
+    const pressedIds = () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-photo-target][aria-pressed="true"]')).map(
+        button => button.dataset.projectPhotoTarget,
+      );
+    const tile = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`)!;
+    expect(pressedIds()).toEqual(['ref-1', 'ref-3', 'ref-5']);
+
+    tile('ref-1').focus();
+    fireEvent.keyDown(tile('ref-1'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(tile('ref-2'));
+    expect(pressedIds()).toEqual(['ref-1', 'ref-3', 'ref-5']);
+
+    fireEvent.keyDown(tile('ref-2'), { key: 'End' });
+    expect(document.activeElement).toBe(tile('ref-6'));
+    fireEvent.keyDown(tile('ref-6'), { key: 'Home' });
+    expect(document.activeElement).toBe(tile('ref-1'));
+    expect(pressedIds()).toEqual(['ref-1', 'ref-3', 'ref-5']);
+
+    fireEvent.keyDown(tile('ref-1'), { key: 'ArrowRight' });
+    fireEvent.keyDown(tile('ref-2'), { key: ' ' });
+    expect(pressedIds()).toEqual(['ref-1', 'ref-2', 'ref-3', 'ref-5']);
+    expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeNull();
+    fireEvent.keyDown(tile('ref-2'), { key: ' ' });
+    expect(pressedIds()).toEqual(['ref-1', 'ref-3', 'ref-5']);
+    expect(document.activeElement).toBe(tile('ref-2'));
+
+    fireEvent.keyDown(tile('ref-2'), { key: 'ArrowRight', shiftKey: true });
+    expect(pressedIds()).toEqual(['ref-1', 'ref-2', 'ref-3', 'ref-5']);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeNull());
+  });
+
   it('keeps browsing photos with Arrow keys while Quick Look is open and restores focus to the current photo on Space or Escape', async () => {
     const docs = [1, 2, 3].map(n => ({
       ...versionedDocument(),

@@ -28,6 +28,9 @@ interface GridPorts {
   /** True while the page is busy only with ratings, flags or an Undo being saved: arrows and marks then go on, so a fast run loses none. */
   savingMarks: () => boolean;
   select: (id: string) => void;
+  /** True while Select is on: bare Arrow/Home/End then move focus only and Space ticks the focused photo. */
+  selecting: boolean;
+  toggle: (id: string) => void;
   selectRange: (id: string, shown: readonly LibraryDocumentRef[]) => void;
   open: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
   rename: (photos: readonly LibraryDocumentRef[]) => void;
@@ -400,7 +403,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     const photo = allShown[allIndex];
     if (!photo) return;
     if (extendRange) ports.selectRange(photo.id, allShown);
-    else ports.select(photo.id);
+    else if (!ports.selecting) ports.select(photo.id);
     const windowedIndex = indexById.get(photo.id);
     setFocusedPhoto(photo.id, windowedIndex ?? allIndex);
     if (windowedIndex !== undefined) {
@@ -554,7 +557,8 @@ export function useProjectGridInteraction(ports: GridPorts) {
       if (allShown.length > 0) focusPhoto(key === 'Home' ? 0 : allShown.length - 1, event.shiftKey);
     } else if (key === ' ') {
       setFocusedPhoto(photo.id, indexById.get(photo.id) ?? index);
-      setQuickLookId(photo.id);
+      if (ports.selecting) ports.toggle(photo.id);
+      else setQuickLookId(photo.id);
     }
     else if (key === 'Enter') ports.open(photo, event.currentTarget);
     else if (key === 'F2') beginRename(photo, ports.selected.has(photo.id) ? ports.selectedPhotos() : [photo]);

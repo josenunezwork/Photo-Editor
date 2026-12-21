@@ -1203,7 +1203,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
-    select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
+    select: selection.selectOnly, selecting: selection.enabled, toggle: selection.toggle, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: (ref, opener) => openGridPhoto(ref, opener),
     rename: photoRename.begin,
     rate: rateGridPhoto,
