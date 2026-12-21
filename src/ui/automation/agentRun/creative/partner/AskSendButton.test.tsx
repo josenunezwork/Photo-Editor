@@ -71,6 +71,39 @@ describe('AskSendButton glyphs', () => {
     expect(drawings.size).toBe(4);
   });
 
+  it('shows the engine pill text left of the glyph only for the image engine send, leaving the other kinds as discs', () => {
+    for (const label of [ASK_COPY.submit, ASK_COPY.steer, ASK_COPY.answer, 'Unknown']) {
+      cleanup();
+      render(props({ label }));
+      const button = send();
+      expect(button.className.split(' ')).toEqual(expect.arrayContaining(['h-7', 'w-7', 'rounded-full']));
+      expect(button.parentElement!.className.split(' ')).toContain('w-7');
+      expect(button.textContent).toBe('');
+      expect(button.getAttribute('aria-label')).toBe(label);
+    }
+    cleanup();
+    render(props({ label: ASK_COPY.submitEngine, empty: false, sendable: true }));
+    const button = send();
+    expect(button.className.split(' ')).toEqual(expect.arrayContaining(['h-7', 'w-auto', 'rounded-full', 'text-[12px]', 'font-medium', 'whitespace-nowrap']));
+    expect(button.parentElement!.className.split(' ')).toContain('w-auto');
+    expect(button.textContent).toBe(ASK_SEND_COPY.enginePill);
+    expect(button.getAttribute('aria-label')).toBe(ASK_COPY.submitEngine);
+    expect(button.getAttribute('data-ask-send-face')).toBe('engine');
+    const labelSpan = button.querySelector('span[aria-hidden="true"]')!;
+    const glyph = button.querySelector('[data-ask-send-glyph]')!;
+    expect(labelSpan.textContent).toBe(ASK_SEND_COPY.enginePill);
+    expect(labelSpan.compareDocumentPosition(glyph) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('draws a pill held ring when the engine send waits on the photo', () => {
+    vi.useFakeTimers();
+    render(props({ label: ASK_COPY.submitEngine, empty: false, held: { sinceMs: Date.now() - 500, forMs: 4000 } }));
+    expect(ring()!.getAttribute('data-ask-send-held-ring')).toBe('draining');
+    expect(ring()!.querySelectorAll('rect')).toHaveLength(2);
+    expect(ring()!.querySelectorAll('circle')).toHaveLength(0);
+    expect(send().getAttribute('aria-label')).toBe(`${ASK_COPY.submitEngine}. ${ASK_SEND_COPY.held}`);
+  });
+
   it('crossfades the old glyph out when the kind changes, and only for the swap', () => {
     vi.useFakeTimers();
     const view = render(props({ label: ASK_COPY.submit }));
@@ -277,12 +310,14 @@ describe('AskSendButton as Stop while an engine turn runs', () => {
 
   it('is named Stop, sits in Send’s place, and a click stops instead of sending', () => {
     const onStop = vi.fn();
-    render(props({ empty: false, sendable: true, onStop }));
+    render(props({ label: ASK_COPY.submitEngine, empty: false, sendable: true, onStop }));
     expect(screen.queryByTestId('drive-ask-send')).toBeNull();
     const button = stopButton();
     expect(button.getAttribute('type')).toBe('button');
     expect(button.getAttribute('aria-keyshortcuts')).toBe('Escape');
     expect(button.disabled).toBe(false);
+    expect(button.textContent).toBe('');
+    expect(button.getAttribute('data-ask-send-face')).toBe('stop');
     expect(document.querySelector('[data-ask-glyph]')!.getAttribute('data-ask-glyph')).toBe('send-stop');
     // The same 28px seat as Send, with the disc kept but not in the action colour.
     expect(button.className).toContain('h-7 w-7');
