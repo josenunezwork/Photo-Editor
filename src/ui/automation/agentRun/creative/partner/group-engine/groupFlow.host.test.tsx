@@ -203,7 +203,7 @@ function AskNote({ cost = engineCost }: { readonly cost?: AskSetEngineCostSummar
   </>;
 }
 
-const OFFER = 'Try the same on the other 5 held for size with the image engine';
+const OFFER = 'Try the same on the other 5 photos that need you for size with the image engine';
 const card = () => document.querySelector<HTMLElement>('[data-group-engine-card]');
 const phase = () => card()?.getAttribute('data-group-engine-card') ?? null;
 const keepAll = () => document.querySelector<HTMLButtonElement>('[data-ask-set-keep-all]');
