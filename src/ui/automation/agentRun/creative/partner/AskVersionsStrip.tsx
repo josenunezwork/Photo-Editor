@@ -73,7 +73,7 @@ function Tile({ id, name, caption, thumbnail, thumbnailUrl, selected, previewed,
       {improving ? <ImprovingClock /> : null}
       {arrived ? <span aria-hidden="true" data-ask-version-dot="true" className="absolute left-0.5 top-0.5 h-2 w-2 rounded-full border border-[var(--bg-panel)] bg-ask" /> : null}
     </button>
-    <span aria-hidden="true" className={`h-3 whitespace-nowrap text-[10px] leading-3 ${selected ? 'text-primary' : 'text-secondary'}`}>{caption ?? ''}</span>
+    <span aria-hidden="true" className={`h-4 max-w-12 truncate text-[11px] leading-4 ${selected ? 'text-primary' : 'text-secondary'}`}>{caption ?? ''}</span>
   </div>;
 }
 

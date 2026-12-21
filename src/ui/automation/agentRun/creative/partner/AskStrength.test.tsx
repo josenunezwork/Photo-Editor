@@ -68,6 +68,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     fireEvent.keyDown(slider(), { key: 'PageUp' });
     expect(onInput).toHaveBeenLastCalledWith({ type: 'set-strength', percent: 125, context: view.inputContext });
     expect(bar().querySelector('[data-ask-dose-label]')?.textContent).toBe('125%');
+    expect(bar().querySelector('[data-ask-dose-label]')?.className).toContain('text-[11px]');
     // Keep waits for the value to land (the view still says 100 %).
     expect(within(bar()).getByRole('button', { name: ASK_COPY.keep }).getAttribute('aria-disabled')).toBe('true');
   });

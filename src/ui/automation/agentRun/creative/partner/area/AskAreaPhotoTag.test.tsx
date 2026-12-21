@@ -168,6 +168,8 @@ describe('AskAreaPhotoTag', () => {
     act(() => { forget(); forget = provideAskAreaMenuHandlers({ onJob, onMore, removePaid: true }); });
     expect(row('remove')!.querySelector('[data-ask-area-tag-paid]')).not.toBeNull();
     expect(row('remove')!.title).toBe(ASK_AREA_COPY.menuPaidTooltip);
+    // The marker is 11 px, the smallest size on the type scale.
+    expect(row('remove')!.querySelector('[data-ask-area-tag-paid]')!.className).toContain('text-[11px]');
     expect(row('brighter')!.querySelector('[data-ask-area-tag-paid]')).toBeNull();
     fireEvent.click(row('brighter')!);
     expect(onJob).toHaveBeenCalledWith(expect.objectContaining({ id: 'brighter', send: true }));
