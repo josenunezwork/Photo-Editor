@@ -392,7 +392,8 @@ function withRecordingMerge(annotation: HistoryRowAnnotationV1 | null, count: nu
 
 // ── 2. History panel orchestration ───────────────────────────────────────────
 
-export function HistoryPanel({ active = true }: { active?: boolean }) {
+/** `dockHeight`: the height the Pro dock gives History, which it sizes from this panel's measured rows and counters line. */
+export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; dockHeight?: number }) {
   const history = useEditorStore((state) => state.history);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
@@ -461,6 +462,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     thumbnailKey: string;
   } | null>(null);
   const historyTimelineRef = useRef<HTMLDivElement | null>(null);
+  const historyStatsRef = useRef<HTMLDivElement | null>(null);
   const historyScrollPositionsRef = useRef(new Map<HTMLElement, number>());
   const historyTimelineFollowRef = useRef<{
     documentId: string | null;
@@ -662,13 +664,41 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       } else if (currentBounds.bottom > viewport.bottom) {
         timeline.scrollTop += currentBounds.bottom - viewport.bottom;
       }
-      // The timeline can itself sit below a dock scrollport, especially in Pro.
+      // The timeline can itself sit below a dock scrollport, especially in Pro. The newest step
+      // brings the counters line below it into view first: the Pro dock reserves three rows and
+      // that line, so the view ends on it with whole rows above instead of a row cut at the top.
+      if (currentRow === [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')].at(-1)) {
+        historyStatsRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
       currentRow.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
     // Record layout-driven clamping before scroll events; only a later scroll changes follow intent.
     historyTimelineFollowRef.current = { documentId, currentKey, following };
     historyScrollPositionsRef.current = new Map(historyTimelineScrollports(timeline).map(viewport => [viewport, viewport.scrollTop]));
   }, [active, currentIndex, documentId, entries, filteredEntries, filtering]);
+  // The follow-reveal above runs before the dock measures this panel, so it can align to a shorter
+  // view. When the dock then resizes History, the newest step's counters line goes back to the
+  // view's bottom edge, which starts the view on a whole row. Only History's own dock viewport moves.
+  const dockHeightRef = useRef(dockHeight);
+  useLayoutEffect(() => {
+    if (dockHeightRef.current === dockHeight) return;
+    dockHeightRef.current = dockHeight;
+    const timeline = historyTimelineRef.current;
+    const stats = historyStatsRef.current;
+    const follow = historyTimelineFollowRef.current;
+    const viewport = timeline?.closest<HTMLElement>('[data-pro-dock-scroll]');
+    if (!active || filtering || !timeline || !stats || !viewport || !follow?.following || !follow.currentKey) return;
+    const newestRow = [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')].at(-1);
+    if (!newestRow || newestRow.dataset.historyKey !== follow.currentKey) return;
+    const activeElement = globalThis.document.activeElement;
+    if (activeElement && (timeline.contains(activeElement) || (activeElement instanceof HTMLElement && (activeElement.isContentEditable || activeElement.matches('input, textarea'))))) return;
+    const margin = parseFloat(getComputedStyle(stats).scrollMarginBottom) || 0;
+    viewport.scrollTop += stats.getBoundingClientRect().bottom + margin - viewport.getBoundingClientRect().bottom;
+    // A History shorter than one row and its counters line keeps the step itself whole instead.
+    const rowOverTop = newestRow.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    if (rowOverTop < 0) viewport.scrollTop += rowOverTop;
+    historyScrollPositionsRef.current = new Map(historyTimelineScrollports(timeline).map(scrollport => [scrollport, scrollport.scrollTop]));
+  }, [active, dockHeight, filtering]);
   useLayoutEffect(() => {
     const timeline = historyTimelineRef.current;
     if (!active || !timeline) return;
@@ -1512,7 +1542,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
             </div> : null}
       {/* With only the opening step there is nothing to count or bookmark yet, so the footer counts and the Bookmarks card wait for the first edit. */}
       {hasDocument ? (
-        <div aria-label="History statistics" className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] text-muted" role="group">
+        <div aria-label="History statistics" className="flex scroll-mb-2 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] text-muted" ref={historyStatsRef} role="group">
           {/* Words name the two counters ("12 undo · 3 redo"); the glyphs read like the Undo and Redo buttons above. */}
           {entries.length === 1 ? <span /> : <span className="whitespace-nowrap">
             <span title={historyFooterUndoTitle(stats.undoCount)}>
