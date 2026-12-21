@@ -129,7 +129,7 @@ export const ASK_PROJECT_REST_COPY = {
     ? `${done} of ${total} done, ${held} ${held === 1 ? 'needs' : 'need'} you so far`
     : `${done} of ${total} done`,
   resultsWaiting: (ready: number, held: number) => {
-    if (ready > 0 && held > 0) return `${ready} ready, ${held} ${held === 1 ? 'needs' : 'need'} you`;
+    if (ready > 0 && held > 0) return `${ready} ready · ${held} ${held === 1 ? 'needs' : 'need'} you`;
     if (ready > 0) return `${ready} ready`;
     return `${held} ${held === 1 ? 'needs' : 'need'} you`;
   },

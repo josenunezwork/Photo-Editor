@@ -192,7 +192,7 @@ describe('AskSetStartingPoints', () => {
         actions={actions}
       />,
     );
-    expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('192 ready, 8 need you');
+    expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('192 ready · 8 need you');
     const buttons = within(view.container.querySelector('[data-ask-project-rest-steps]') as HTMLElement).getAllByRole('button');
     expect(buttons.map(btn => btn.textContent)).toEqual(['Keep 192', 'Show the 8', 'Change the look…']);
     fireEvent.click(buttons[0]!);
