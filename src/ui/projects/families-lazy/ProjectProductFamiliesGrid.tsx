@@ -36,6 +36,7 @@ import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { Checkbox, Tooltip } from '@/ui/primitives';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, type ProductFamilyGroup } from './productFamilies';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
@@ -87,6 +88,8 @@ export interface ProjectProductFamiliesGridProps {
   /** Called once the grouped view has measured non-zero section heights so saved scroll restoration can complete. */
   readonly onLayoutReady?: () => void;
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
+  /** A group header's Select All (`selected` true) or Deselect All; it changes only the selection, never a photo. */
+  readonly onSelectGroup?: (photos: readonly LibraryDocumentRef[], selected: boolean) => void;
 }
 
 
@@ -132,6 +135,7 @@ export function ProjectProductFamiliesGrid({
   onOrderChange,
   onLayoutReady,
   onMakeFamilyConsistent,
+  onSelectGroup,
 }: ProjectProductFamiliesGridProps) {
   const hit = useLibraryStore(state => state.hubSearchHitRefId);
   const consumedHit = useRef<string | null>(null);
@@ -530,6 +534,29 @@ export function ProjectProductFamiliesGrid({
   // One reason feeds both a refused control's name and its tooltip (see refusedProjectControlCopy).
   const busyRefusal = working || saving ? PROJECT_BUSY_REFUSAL : null;
   const makeRefusal = methodsRefusal ?? (working ? PROJECT_BUSY_REFUSAL : null);
+  // Refused while working for the same reason the tile tick boxes are disabled then.
+  const selectRefusal = working ? PROJECT_BUSY_REFUSAL : null;
+  const renderSelectGroup = (groupKey: string, groupLabel: string, groupPhotos: readonly LibraryDocumentRef[]) => {
+    if (!onSelectGroup || groupPhotos.length === 0) return null;
+    const allSelected = groupPhotos.every(photo => selectedIds.has(photo.id));
+    const name = allSelected ? COPY.deselectGroupLabel(groupLabel) : COPY.selectGroupLabel(groupLabel);
+    return (
+      <Tooltip content={selectRefusal ?? name} side="top">
+        <button
+          aria-disabled={selectRefusal !== null || undefined}
+          aria-label={refusedProjectControlName(name, selectRefusal)}
+          className={BUTTON_GHOST}
+          data-product-family-select-all={groupKey}
+          onClick={() => {
+            if (selectRefusal === null) onSelectGroup(groupPhotos, !allSelected);
+          }}
+          type="button"
+        >
+          {allSelected ? COPY.deselectAll : COPY.selectAll}
+        </button>
+      </Tooltip>
+    );
+  };
 
   const applyOverride = (refId: string, override: LibraryProductFamilyOverride | null, restoreFocus = false) =>
     applyOverrides([{ refId, productFamily: override }], restoreFocus);
@@ -1065,6 +1092,7 @@ export function ProjectProductFamiliesGrid({
                       </button>
                     </Tooltip>
                   ) : null}
+                  {renderSelectGroup(family.id, family.label, family.photos)}
                   {canMakeConsistent ? (
                     <Tooltip content={makeRefusal ?? COPY.makeFamilyConsistentLabel(family.label)} side="top">
                       <button
@@ -1124,13 +1152,16 @@ export function ProjectProductFamiliesGrid({
                 <h3 className="text-[13px] font-semibold text-primary">{COPY.looseTitle}</h3>
                 <span className="numeric text-[11px] text-secondary">{countNoun(projection.loose.length, 'photo')}</span>
               </div>
-              <p className="text-[11px] text-secondary">
-                {dropTargetId === 'loose'
-                  ? COPY.dropOnLooseHint
-                  : projection.families.length === 0
-                    ? COPY.looseEmptyHint
-                    : COPY.looseHint}
-              </p>
+              <div className="flex min-w-0 items-baseline gap-2">
+                <p className="text-[11px] text-secondary">
+                  {dropTargetId === 'loose'
+                    ? COPY.dropOnLooseHint
+                    : projection.families.length === 0
+                      ? COPY.looseEmptyHint
+                      : COPY.looseHint}
+                </p>
+                {renderSelectGroup('loose', COPY.looseTitle, projection.loose)}
+              </div>
             </div>
             {projection.loose.length > 0 ? (
               renderRows('loose', projection.loose, null)
