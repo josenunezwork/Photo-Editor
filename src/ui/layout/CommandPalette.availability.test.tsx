@@ -280,7 +280,7 @@ describe('CommandPalette unavailable-reason chip', () => {
     expect(chip.className).not.toContain('opacity-55');
     expect(chip.className).not.toContain('text-muted');
     expect(chip.className).toContain('text-secondary');
-    expect(chip.className).toContain('max-w-[156px]');
+    expect(chip.className).toContain('max-w-[200px]');
     expect(chip.className).toContain('truncate');
   });
 });
