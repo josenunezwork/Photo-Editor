@@ -7,6 +7,7 @@ import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { CatalogueLookProposal, lookSummary, plainLookSummary } from './CatalogueLookProposal';
 import { LOOK_ONE_ROW_MIN_WIDTH } from './lookProposalLayout';
+import { GHOST, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { askProjectStanding } from '@/ui/projects/askProjectStanding';
 import { askProjectLookPort } from '@/ui/automation/agentRun/creative/partner/host/askProjectLookPort';
 
@@ -71,6 +72,16 @@ it('has no text field in any state: Ask is the one place to type', () => {
   }
 });
 
+it('draws Undo Change on the look line as the one text link', () => {
+  strip({ adjusted: true });
+  const proposal = mocks.proposal as { chips: { canUndo: boolean } };
+  proposal.chips = { ...proposal.chips, canUndo: true };
+  render(panel());
+  const undo = screen.getByRole('button', { name: COPY.undoChange });
+  expect(undo.className).toBe(TEXT_LINK);
+  expect(undo.closest('[data-catalogue-look-proposal-summary-line]')).not.toBeNull();
+});
+
 it('hands the look to Ask once per click on Change with Ask, and never opens the Looks dialog', () => {
   strip();
   const onChangeWithAsk = vi.fn();
@@ -129,7 +140,8 @@ it('puts the pairs and the 300 px action column in one strip: primary at full wi
   expect(use.classList.contains('w-full')).toBe(true);
   expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you Keep.');
   const notNow = screen.getByRole('button', { name: COPY.notNow });
-  expect(notNow.className).not.toMatch(/\bbg-|\bborder\b/);
+  // No fill until hover: the ghost recipe, the same as the two controls before it.
+  expect(notNow.className).toBe(`${GHOST} ml-auto`);
   // One quiet row under the primary: Change with Ask, Adjust, then Not Now pushed to the right end.
   const quietRow = notNow.parentElement!;
   expect(quietRow.contains(use)).toBe(false);
@@ -137,6 +149,10 @@ it('puts the pairs and the 300 px action column in one strip: primary at full wi
   expect([...quietRow.querySelectorAll('button')].map(button => button.getAttribute('data-catalogue-look-proposal-change-with-ask') !== null ? 'ask'
     : button.hasAttribute('data-catalogue-look-adjust') ? 'adjust' : button.hasAttribute('data-catalogue-look-proposal-dismiss') ? 'not-now' : 'other')).toEqual(['ask', 'adjust', 'not-now']);
   expect(notNow.classList.contains('ml-auto')).toBe(true);
+  expect(quietRow.querySelector('[data-catalogue-look-proposal-change-with-ask]')!.className).toBe(GHOST);
+  expect(quietRow.querySelector('[data-catalogue-look-adjust]')!.className).toBe(GHOST);
+  // The row reaches 12 px past the column on each side, so the ghosts' labels line up with the primary's edges.
+  expect(quietRow.classList.contains('-mx-3')).toBe(true);
   expect(document.querySelector('[data-catalogue-look-proposal-summary-line] [data-catalogue-look-adjust]')).toBeNull();
 });
 
