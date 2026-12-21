@@ -1537,6 +1537,11 @@ export function ProjectsSection() {
             <p className="text-[13px] font-medium text-primary" id={LOAD_ERROR_TITLE_ID}>
               {PROJECTS_SECTION_COPY.loadErrorTitle}
             </p>
+            {PROJECTS_SECTION_COPY.loadErrorStillSaved(loadErrorCause) ? (
+              <p className="mt-1 text-[12px] text-secondary">
+                {PROJECTS_SECTION_COPY.loadErrorStillSaved(loadErrorCause)}
+              </p>
+            ) : null}
             <p className="mt-1 text-[12px] text-secondary">
               {PROJECTS_SECTION_COPY.loadErrorBody(loadErrorCause)}
             </p>

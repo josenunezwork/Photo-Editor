@@ -42,8 +42,18 @@ describe('the Library load-failure pane', () => {
       'Another GIMPshop Web tab has the library database open. Close that tab, then try again.',
     );
     expect(PROJECTS_SECTION_COPY.loadErrorBody('unknown')).toBe(
-      'Check your browser storage, then try again.',
+      'Reload the page, then choose Try Again.',
     );
+  });
+
+  it('says the projects are still saved above the cause, except where storage is refused and that cannot be known', () => {
+    expect(PROJECTS_SECTION_COPY.loadErrorStillSaved('blocked')).toBe('Your projects are still saved on this device.');
+    expect(PROJECTS_SECTION_COPY.loadErrorStillSaved('unknown')).toBe('Your projects are still saved on this device.');
+    expect(PROJECTS_SECTION_COPY.loadErrorStillSaved('unavailable')).toBeNull();
+    const source = readFileSync(new URL('./ProjectsSection.tsx', import.meta.url), 'utf8');
+    // Its own line, before the cause sentence, inside the same card.
+    expect(source.indexOf('loadErrorStillSaved(loadErrorCause)')).toBeGreaterThan(source.indexOf('className="max-w-sm rounded-panel'));
+    expect(source.indexOf('loadErrorStillSaved(loadErrorCause)')).toBeLessThan(source.indexOf('loadErrorBody(loadErrorCause)'));
   });
 
   it('reuses the sentence this product already ships for unavailable storage', () => {
@@ -81,6 +91,8 @@ describe('the Library load-failure pane', () => {
     expect(source).toContain('{canRetryLoad ? (');
     // The pane must not rebuild any of the sentences the copy module owns.
     expect(source).not.toContain('Check your browser storage');
+    expect(source).not.toContain('Reload the page, then choose Try Again');
+    expect(source).not.toContain('still saved on this device');
     expect(source).not.toContain('Projects could not be loaded');
   });
 });

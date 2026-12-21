@@ -297,7 +297,8 @@ what happened. With browser storage switched off: *Library storage is unavailabl
 browser storage and try again.* — with no **Try Again** button, because retrying calls the same
 missing API. With another GIMPshop Web tab holding the database open: *Another GIMPshop Web tab has
 the library database open. Close that tab, then try again.* — with **Try Again**. For anything
-else: *Check your browser storage, then try again.* — with **Try Again**.
+else: *Reload the page, then choose Try Again.* — with **Try Again**. Except when browser storage
+is switched off, a line above the cause says *Your projects are still saved on this device.*
 
 **In cloud.** In a hosted, signed-in build, projects backed up from another device but not
 yet present here appear in a separate **In cloud** group of dimmed, dashed cards with

@@ -86,9 +86,15 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
       case 'blocked':
         return 'Another GIMPshop Web tab has the library database open. Close that tab, then try again.';
       case 'unknown':
-        return 'Check your browser storage, then try again.';
+        return 'Reload the page, then choose Try Again.';
     }
   },
+  /**
+   * The line above the cause, or `null` for `unavailable`: when the browser refuses storage outright nobody can know
+   * whether projects are saved, so the pane must not say they are.
+   */
+  loadErrorStillSaved: (cause: LibraryHydrationFailure): string | null =>
+    cause === 'unavailable' ? null : 'Your projects are still saved on this device.',
   loadErrorRetry: 'Try Again',
   /**
    * The toolbar count, of the set the pane actually shows.
