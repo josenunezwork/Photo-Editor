@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { EDITOR_COMMAND_PARAMETERS_V1, parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { closeMaskCommand, openMaskCommand, runMaskCommand, useMaskCommandStore } from './maskCommandStore';
@@ -38,5 +38,20 @@ describe('mask command input and History', () => {
   });
   it('does not open property input for a layer without a mask', () => {
     openMaskCommand('feather', 'missing'); expect(useMaskCommandStore.getState().request).toBeNull();
+  });
+});
+
+describe('Copy Mask to Layer by index', () => {
+  it('refuses a destination inside a locked group as disabled, with no History', () => {
+    state().setDocument(createDocument({ name: 'Mask', width: 2, height: 1, activeLayerId: 'mask', layers: [
+      createRasterLayer({ id: 'mask', name: 'Mask', width: 2, height: 1, hasMask: true }),
+      createGroupLayer({ id: 'g', name: 'Group', width: 2, height: 1, locked: true }),
+      createRasterLayer({ id: 'child', name: 'Child', width: 2, height: 1, parentId: 'g' }),
+    ] }));
+    const result = parseEditorCommandParameters(EDITOR_COMMAND_PARAMETERS_V1['editor.layer.mask-copy-to-layer']!, { destinationIndex: 3 });
+    if (!result.ok) throw new Error(result.code);
+    const before = state().document;
+    expect(runMaskCommand('copyTo', 'mask', result.value)).toEqual({ status: 'refused', code: 'command-disabled' });
+    expect(state().document).toBe(before); expect(state().history.undoStack).toHaveLength(0);
   });
 });

@@ -11,7 +11,8 @@ import { useInlineTextInput } from './InlineTextInput';
 
 interface Props {
   readonly controlsHost?: RefObject<HTMLElement | null>;
-  readonly onLayoutChange?: (patch: TextDraftLayout) => void;
+  /** `drag` marks a handle drag's first update ('start') and the rest ('move'): one Undo step per drag. */
+  readonly onLayoutChange?: (patch: TextDraftLayout, drag?: 'start' | 'move') => void;
   readonly screenScale?: number;
   readonly maxBoxHeight?: number;
   readonly maxBoxWidth?: number;
@@ -129,7 +130,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   const safeScreenScale = Number.isFinite(screenScale) && screenScale > 0 ? screenScale : 1;
   const fitHeight = Math.min(maxHeight, Math.ceil(Math.max(1, ...naturalLayout.editingLines.map(line => line.top + line.height))));
   const overflowing = Boolean(text.boxHeight && layout.editingLines.some(line => line.top + line.height > text.boxHeight! + 0.01 || (text.boxWidth && line.width > text.boxWidth + 0.01)));
-  const resizeRef = useRef<{ mode: 'both' | 'width'; pointerId: number; width: number; height: number } | null>(null);
+  const resizeRef = useRef<{ mode: 'both' | 'width'; pointerId: number; width: number; height: number; moved: boolean } | null>(null);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: null as number | null });
   const previewRef = useRef<HTMLCanvasElement>(null);
   const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity; granularity: Granularity; anchorEnd: number } | null>(null);
@@ -392,7 +393,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
         onPointerDown={event => {
           if (event.button !== 0) return;
           event.preventDefault(); event.stopPropagation();
-          resizeRef.current = { mode: 'width', pointerId: event.pointerId, width, height };
+          resizeRef.current = { mode: 'width', pointerId: event.pointerId, width, height, moved: false };
           event.currentTarget.setPointerCapture?.(event.pointerId);
         }}
         onPointerMove={event => {
@@ -400,7 +401,9 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
           event.stopPropagation();
           const point = resizeSourcePoint(event);
           if (!point) return;
-          onLayoutChange({ boxWidth: Math.min(maxWidth, Math.max(1, Math.round(point.x))) });
+          const drag = resizeRef.current.moved ? 'move' : 'start';
+          resizeRef.current.moved = true;
+          onLayoutChange({ boxWidth: Math.min(maxWidth, Math.max(1, Math.round(point.x))) }, drag);
         }}
         onPointerUp={event => {
           if (resizeRef.current?.mode !== 'width' || resizeRef.current.pointerId !== event.pointerId) return;
@@ -414,7 +417,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
           const initial = resizeRef.current;
           resizeRef.current = null;
           releaseCaptureIfHeld(event.currentTarget, event.pointerId);
-          onLayoutChange({ boxWidth: initial.width });
+          onLayoutChange({ boxWidth: initial.width }, 'move');
         }}
         onKeyDown={event => {
           const step = event.shiftKey ? 10 : 1;
@@ -437,7 +440,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
         onPointerDown={event => {
           if (event.button !== 0) return;
           event.preventDefault(); event.stopPropagation();
-          resizeRef.current = { mode: 'both', pointerId: event.pointerId, width, height };
+          resizeRef.current = { mode: 'both', pointerId: event.pointerId, width, height, moved: false };
           event.currentTarget.setPointerCapture?.(event.pointerId);
         }}
         onPointerMove={event => {
@@ -445,10 +448,12 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
           event.stopPropagation();
           const point = resizeSourcePoint(event);
           if (!point) return;
+          const drag = resizeRef.current.moved ? 'move' : 'start';
+          resizeRef.current.moved = true;
           onLayoutChange({
             boxWidth: Math.min(maxWidth, Math.max(1, Math.round(point.x))),
             boxHeight: Math.min(maxHeight, Math.max(1, Math.round(point.y))),
-          });
+          }, drag);
         }}
         onPointerUp={event => {
           if (resizeRef.current?.mode !== 'both' || resizeRef.current.pointerId !== event.pointerId) return;
@@ -462,7 +467,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
           const initial = resizeRef.current;
           resizeRef.current = null;
           releaseCaptureIfHeld(event.currentTarget, event.pointerId);
-          onLayoutChange({ boxWidth: initial.width, boxHeight: initial.height });
+          onLayoutChange({ boxWidth: initial.width, boxHeight: initial.height }, 'move');
         }}
         onKeyDown={event => {
           const step = event.shiftKey ? 10 : 1;

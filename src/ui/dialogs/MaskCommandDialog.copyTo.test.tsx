@@ -3,7 +3,7 @@ import { Provider as TooltipProvider } from '@radix-ui/react-tooltip';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { MaskCommandDialog } from './MaskCommandDialog';
 import { MASK_COMMAND_COPY as COPY } from './maskCommandCopy';
@@ -76,4 +76,30 @@ it('shows source-to-destination preview, warns when replacing an existing mask, 
   expect(preview?.querySelector('[data-mask-command-dest-thumb="layer"]')).not.toBeNull();
   expect(preview?.textContent).toContain('2. Shadow Copy');
   expect(preview?.textContent).toContain('Replaces existing mask');
+});
+
+function openWithLocks(extra: Parameters<typeof createRasterLayer>[0][], groupLocked: boolean) {
+  const layers = [
+    createRasterLayer({ id: 'l0', name: 'Source', width: 2, height: 1, hasMask: true }),
+    createGroupLayer({ id: 'g', name: 'Locked group', width: 2, height: 1, locked: groupLocked }),
+    createRasterLayer({ id: 'child', name: 'In locked group', width: 2, height: 1, parentId: 'g' }),
+    ...extra.map(options => createRasterLayer(options)),
+  ];
+  useEditorStore.getState().setDocument(createDocument({ name: 'Mask', width: 2, height: 1, activeLayerId: 'l0', layers }));
+  openMaskCommand('copyTo', 'l0');
+  render(<TooltipProvider><MaskCommandDialog request={useMaskCommandStore.getState().request!} /></TooltipProvider>);
+}
+
+it('never offers a layer inside a locked group as a destination', () => {
+  openWithLocks([{ id: 'free', name: 'Free layer', width: 2, height: 1 }], true);
+  fireEvent.keyDown(screen.getByRole('combobox', { name: COPY.destination }), { key: 'ArrowDown' });
+  expect(screen.getAllByRole('option').map(option => option.getAttribute('title'))).toEqual(['Free layer']);
+});
+
+it('says why when every other layer is locked or inside a locked group', () => {
+  openWithLocks([{ id: 'locked', name: 'Locked layer', width: 2, height: 1, locked: true }], true);
+  const trigger = screen.getByRole('combobox', { name: COPY.destination });
+  expect(trigger.getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('status').textContent).toBe(COPY.allDestinationsLocked);
+  expect(document.querySelector('[data-mask-command-preview="copyTo"]')?.textContent).toContain(COPY.allDestinationsLocked);
 });

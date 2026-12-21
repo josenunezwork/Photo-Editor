@@ -629,7 +629,7 @@ describe('InlineTextEditor deferred mount', () => {
       const move = new MouseEvent('pointermove', { bubbles: true, button: 0, clientX: 300, clientY: 250 });
       Object.defineProperty(move, 'pointerId', { value: 3 });
       fireEvent(cornerHandle, move);
-      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 80, boxHeight: 70 });
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 80, boxHeight: 70 }, 'start');
 
       const up = new MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 300, clientY: 250 });
       Object.defineProperty(up, 'pointerId', { value: 3 });
@@ -708,18 +708,18 @@ describe('InlineTextEditor deferred mount', () => {
       const move = new MouseEvent('pointermove', { bubbles: true, button: 0, clientX: 195, clientY: 220 });
       Object.defineProperty(move, 'pointerId', { value: 5 });
       fireEvent(widthHandle, move);
-      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 75 });
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 75 }, 'start');
 
       const overMove = new MouseEvent('pointermove', { bubbles: true, button: 0, clientX: 260, clientY: 220 });
       Object.defineProperty(overMove, 'pointerId', { value: 5 });
       fireEvent(widthHandle, overMove);
-      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 80 });
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 80 }, 'move');
 
       const cancel = new MouseEvent('pointercancel', { bubbles: true, button: 0, clientX: 260, clientY: 220 });
       Object.defineProperty(cancel, 'pointerId', { value: 5 });
       fireEvent(widthHandle, cancel);
       expect(captured).toBeNull();
-      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 60 });
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ boxWidth: 60 }, 'move');
 
       onLayoutChange.mockClear();
       fireEvent.keyDown(widthHandle, { key: 'ArrowRight' });
@@ -967,6 +967,72 @@ describe('InlineTextEditor deferred mount', () => {
         fontSize: 20,
       });
     } finally {
+      getContext.mockRestore();
+      container.remove();
+    }
+  });
+
+  it('makes each width-handle drag its own draft Undo step, however quick or slow the drags are', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    let now = 1000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const container = document.createElement('div');
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, right: 200, bottom: 150, width: 200, height: 150, x: 0, y: 0, toJSON: () => ({}) });
+    document.body.append(container);
+    const layer = createRasterLayer({ id: 'drag-steps', name: 'Caption', width: 200, height: 150 });
+    layer.text = { ...createTextContent(200, 150), content: 'Caption', fontSize: 20, x: 120, y: 80, boxWidth: 60, boxHeight: 40, overflow: 'clip' };
+    const session = createTextDraftSession(layer.text, { start: 0, end: 7, direction: 'forward' });
+    const sessionHolder: { current: TextDraftSession | null } = { current: session };
+    const initialEdit: InlineTextEditState = {
+      bounds: { x: 120, y: 80, w: 60, h: 40 }, baseContent: 'Caption', baseRevision: 0, currentText: layer.text, documentId: 'doc',
+      expectedDocument: createDocument({ name: 'Card', width: 200, height: 150, layers: [layer] }), draft: 'Caption', layerId: layer.id, original: 'Caption', splices: [],
+    };
+
+    function Harness() {
+      const [edit, setEditState] = useState(initialEdit);
+      const editRef = useRef<InlineTextEditState | null>(initialEdit);
+      editRef.current = edit;
+      const { changeLayout } = useInlineTextBox({
+        editRef, sessionRef: sessionHolder, setEdit: (next) => { editRef.current = next; setEditState(next); },
+      });
+      return <InlineTextInput ariaLabel="Edit text" inputRef={createRef<HTMLTextAreaElement>()} onCancel={vi.fn()} onCommit={vi.fn()}
+        onInputMutation={() => ({ ok: true })} origin={{ x: 0, y: 0 }} value={edit.draft}>
+        <InlineTextEditorPlane containerRef={{ current: container }} fallbackHeight={25} layer={layer} onLayoutChange={changeLayout}
+          text={edit.currentText} value={edit.draft} viewport={{ panX: 0, panY: 0, zoom: 1 }} />
+      </InlineTextInput>;
+    }
+
+    try {
+      render(<Harness />);
+      const handle = screen.getByRole('button', { name: inlineTextBoxCopy.width });
+      Object.defineProperties(handle, {
+        hasPointerCapture: { configurable: true, value: () => false },
+        releasePointerCapture: { configurable: true, value: () => undefined },
+        setPointerCapture: { configurable: true, value: () => undefined },
+      });
+      const drag = (xs: readonly number[], gapMs: number) => {
+        pointer(handle, 'pointerdown', xs[0]! - 5, 9);
+        for (const x of xs) { now += gapMs; pointer(handle, 'pointermove', x, 9); }
+        pointer(handle, 'pointerup', xs.at(-1)!, 9);
+      };
+      const past = () => sessionHolder.current!.past.length;
+
+      // Two quick drags, 16 ms apart: two steps, not one.
+      drag([185, 190], 16);
+      expect(sessionHolder.current!.current.currentText.boxWidth).toBe(70);
+      expect(past()).toBe(1);
+      drag([195, 198], 16);
+      expect(sessionHolder.current!.current.currentText.boxWidth).toBe(78);
+      expect(past()).toBe(2);
+      expect(sessionHolder.current!.past.at(-1)!.currentText.boxWidth).toBe(70);
+
+      // One slow drag, a second between moves: still one step.
+      drag([190, 180, 175], 1000);
+      expect(sessionHolder.current!.current.currentText.boxWidth).toBe(55);
+      expect(past()).toBe(3);
+      expect(sessionHolder.current!.past.at(-1)!.currentText.boxWidth).toBe(78);
+    } finally {
+      clock.mockRestore();
       getContext.mockRestore();
       container.remove();
     }
