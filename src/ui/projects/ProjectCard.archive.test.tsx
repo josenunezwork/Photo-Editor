@@ -26,6 +26,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectCard, type CardIngestPhase } from './ProjectCard';
 import { ProjectLifecycleList } from './ProjectLifecycleArea';
+import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 
 const original = useLibraryStore.getState();
@@ -72,7 +73,7 @@ function Grid({ ingest = {} }: { ingest?: Record<string, CardIngestPhase> }) {
 }
 
 const opener = (id: string) => screen.getByRole('button', { name: `Project actions for Project ${id}` });
-const archiveItem = () => screen.findByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.archive });
+const archiveItem = () => screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardArchive });
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
 const focusedCard = () => (document.activeElement as HTMLElement | null)?.dataset.projectCard;
 

@@ -80,6 +80,11 @@ export const PROJECT_CARD_COPY = {
   importFailed: 'Could not add the dropped files.',
   stopPreparingTooltip: 'Stop before adding files',
   renameAction: 'Rename Project…',
+  /** The card menu is already named "Project actions": its rows drop the noun the shared copy repeats. */
+  cardRename: 'Rename…',
+  cardDuplicate: 'Duplicate',
+  cardArchive: 'Archive',
+  cardDelete: 'Delete…',
   renameFailed: (name: string) => `Could not rename “${name}”. Check the project name before trying again.`,
   duplicateAction: 'Duplicate Project',
   duplicateTitle: 'Duplicate Project',

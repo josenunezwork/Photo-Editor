@@ -182,7 +182,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
           <div className="flex items-center gap-1.5">
             {project.colorTag ? (
               <span
-                aria-label={`Color tag ${project.colorTag}`}
+                aria-label={`Color label ${project.colorTag}`}
                 className="h-2.5 w-2.5 shrink-0 rounded-full"
                 data-project-row-color={project.colorTag}
                 role="img"

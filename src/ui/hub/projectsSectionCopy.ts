@@ -64,7 +64,7 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
       clauses.push(names.length === 1 ? `the ${names[0]} status` : `the ${names.join(', ')} statuses`);
     }
     if (tags.length > 0) {
-      clauses.push(tags.length === 1 ? `the ${tags[0]} color tag` : `the ${tags.join(', ')} color tags`);
+      clauses.push(tags.length === 1 ? `the ${tags[0]} color label` : `the ${tags.join(', ')} color labels`);
     }
     if (clauses.length === 0) return 'No projects match the current filters.';
     return `No projects match ${clauses.join(' and ')}.`;

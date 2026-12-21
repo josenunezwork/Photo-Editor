@@ -48,12 +48,12 @@ describe('card menu refusals', () => {
     card({ ingestPhase: 'adding' });
     const user = userEvent.setup();
     const menu = await openMenu(user);
-    const archiveItem = within(menu).getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.archive });
+    const archiveItem = within(menu).getByRole('menuitem', { name: PROJECT_CARD_COPY.cardArchive });
     for (let step = 0; step < 6 && document.activeElement !== archiveItem; step += 1) await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(archiveItem);
     expect(archiveItem.getAttribute('aria-disabled')).toBe('true');
     expect(describedBy(archiveItem)).toContain(PROJECT_CARD_COPY.ingestRefusal);
-    const deleteItem = within(menu).getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject });
+    const deleteItem = within(menu).getByRole('menuitem', { name: PROJECT_CARD_COPY.cardDelete });
     expect(deleteItem.getAttribute('aria-disabled')).toBe('true');
     expect(describedBy(deleteItem)).toContain(PROJECT_CARD_COPY.ingestRefusal);
   });
@@ -62,10 +62,10 @@ describe('card menu refusals', () => {
     card({ ingestPhase: 'adding' });
     const user = userEvent.setup();
     const menu = await openMenu(user);
-    const archiveItem = within(menu).getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.archive });
+    const archiveItem = within(menu).getByRole('menuitem', { name: PROJECT_CARD_COPY.cardArchive });
     archiveItem.focus();
     await user.keyboard('{Enter}');
-    await user.click(within(menu).getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }));
+    await user.click(within(menu).getByRole('menuitem', { name: PROJECT_CARD_COPY.cardDelete }));
     expect(archive).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -75,7 +75,7 @@ describe('card menu refusals', () => {
     card({ duplicateBusy: true });
     const user = userEvent.setup();
     const menu = await openMenu(user);
-    const duplicate = within(menu).getByRole('menuitem', { name: PROJECT_CARD_COPY.duplicateAction });
+    const duplicate = within(menu).getByRole('menuitem', { name: PROJECT_CARD_COPY.cardDuplicate });
     expect(duplicate.getAttribute('aria-disabled')).toBe('true');
     expect(describedBy(duplicate)).toContain(PROJECT_CARD_COPY.duplicateRefusal);
     await user.click(duplicate);
@@ -88,8 +88,8 @@ describe('card menu refusals', () => {
     const menu = await openMenu(user);
     const items = within(menu).getAllByRole('menuitem');
     expect(items.map((item) => item.textContent)).toEqual([
-      PROJECT_CARD_COPY.renameAction, PROJECT_CARD_COPY.duplicateAction, PROJECT_CARD_COPY.colorLabel,
-      PROJECT_LIFECYCLE_COPY.archive, PROJECT_LIFECYCLE_COPY.deleteProject,
+      PROJECT_CARD_COPY.cardRename, PROJECT_CARD_COPY.cardDuplicate, PROJECT_CARD_COPY.colorLabel,
+      PROJECT_CARD_COPY.cardArchive, PROJECT_CARD_COPY.cardDelete,
     ]);
     for (const item of items) {
       expect(item.getAttribute('aria-disabled')).toBeNull();

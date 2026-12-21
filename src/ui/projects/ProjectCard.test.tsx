@@ -338,7 +338,7 @@ describe('ProjectCard duplicate', () => {
 
     const opener = screen.getByRole('button', { name: 'Project actions for Summer campaign' });
     await user.click(opener);
-    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.duplicateAction }));
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardDuplicate }));
     expect(onDuplicate).toHaveBeenCalledTimes(1);
     expect(onDuplicate).toHaveBeenCalledWith(project.id, project.name, opener);
     expect(opener.isConnected).toBe(true);
@@ -356,7 +356,7 @@ describe('ProjectCard duplicate', () => {
       </CanvasActionsProvider>,
     );
     await user.click(screen.getByRole('button', { name: 'Project actions for Summer campaign' }));
-    const duplicate = await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.duplicateAction });
+    const duplicate = await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardDuplicate });
     expect(duplicate.getAttribute('aria-disabled')).toBe('true');
     await user.click(duplicate);
     expect(onDuplicate).not.toHaveBeenCalled();
