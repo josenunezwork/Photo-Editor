@@ -793,6 +793,9 @@ export function CommandPalette({
                   role="group"
                 >
                   {favoriteQuickActions.length > 0 ? <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-hairline" /> : null}
+                  <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                    Recent
+                  </span>
                   {recentQuickActions.map((item) => (
                     <Tooltip content={commandPaletteDisabledReasonLabel(item.command) ?? item.command.group} key={item.command.id} side="bottom">
                       <button
@@ -825,8 +828,7 @@ export function CommandPalette({
                       onKeyDown={(event) => event.stopPropagation()}
                       type="button"
                     >
-                      <CircleX aria-hidden="true" className="h-3 w-3" />
-                      <span>Clear</span>
+                      <span>Clear Recent</span>
                     </button>
                   </Tooltip>
                 </div>
@@ -858,9 +860,6 @@ export function CommandPalette({
                   type="button"
                 >
                   <span>{item.label}</span>
-                  <span className="numeric text-[11px] leading-none text-muted">
-                    {item.resultCount}
-                  </span>
                 </button>
               ))}
             </div>

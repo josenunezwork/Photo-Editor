@@ -246,7 +246,7 @@ Up to 20 ids are kept (`gimpshop.recentCommands.v1`); the four most recent appea
 **Recent** row, each showing its shortcut or its group. Matching rows in search results also carry a
 **Recent** badge.
 
-**Clear** at the right end of the Recent row removes the history and returns focus to the search box.
+**Clear Recent** at the right end of the Recent row removes the history and returns focus to the search box.
 Its tooltip is *Clear recent commands*.
 
 ### Keys inside the palette
@@ -714,7 +714,7 @@ document.
 **My pins or recents disappeared.**
 Both live in this browser's local storage. Clearing site data removes them. If storage is unavailable,
 full, or blocked, writes are skipped silently on purpose — running a command is never allowed to fail
-because a pin could not be saved. **Clear** in the Recent row also removes recents deliberately.
+because a pin could not be saved. **Clear Recent** also removes recents deliberately.
 
 **I pressed a digit and the layer went semi-transparent.**
 Bare digits set the active layer's opacity. Use **Cmd/Ctrl+0** and **Cmd/Ctrl+1** for fit and actual

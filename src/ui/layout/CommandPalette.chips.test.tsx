@@ -319,3 +319,36 @@ describe('CommandPalette group chip strip', () => {
     }
   });
 });
+
+describe('CommandPalette home strips', () => {
+  const exportCmd: PaletteCommand = { enabled: true, group: 'File', id: 'file.export', run: vi.fn(), title: 'Export As' };
+
+  it('labels the recent chips "Recent" like "Pinned", and "Clear Recent" has no icon and clears only the recents', () => {
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
+    renderPalette([exportCmd]);
+
+    const recentGroup = screen.getByRole('group', { name: 'Recent commands' });
+    const label = Array.from(recentGroup.children).find((child) => child.textContent === 'Recent')!;
+    expect(label.className).toContain('uppercase');
+    expect(label.querySelector('svg')).toBeNull();
+    const recentChip = recentGroup.querySelector('[data-command-palette-recent-command]')!;
+    expect(label.compareDocumentPosition(recentChip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const clear = recentGroup.querySelector<HTMLElement>('[data-command-palette-clear-recent="true"]')!;
+    expect(clear.textContent).toBe('Clear Recent');
+    expect(clear.querySelector('svg')).toBeNull();
+    expect(clear.getAttribute('aria-label')).toBe('Clear recent commands');
+    fireEvent.click(clear);
+    expect(JSON.parse(localStorage.getItem(FAVORITE_COMMANDS_STORAGE_KEY) ?? '[]')).toEqual([exportCmd.id]);
+    expect(screen.queryByRole('group', { name: 'Recent commands' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Favorite commands' })).toBeTruthy();
+  });
+
+  it('shows suggested-search chips without their counts and keeps the count in the title', () => {
+    renderPalette([exportCmd]);
+    const chip = document.querySelector<HTMLElement>('[data-command-palette-suggested-query]')!;
+    expect(chip.textContent).toMatch(/^\D+$/);
+    expect(chip.getAttribute('title')).toMatch(/\d/);
+  });
+});
