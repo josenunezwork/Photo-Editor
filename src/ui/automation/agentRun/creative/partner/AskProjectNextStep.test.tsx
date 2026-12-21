@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recordContextNote } from '@/lib/automation/project/context/contextNotesStore';
@@ -14,7 +14,9 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
-import { AskProjectNextStep, askConversationNote, readAskProjectNextStep, type AskProjectNextStepSources } from './AskProjectNextStep';
+import {
+  AskProjectNextStep, askConversationNote, askProjectNeedYouCount, readAskProjectNextStep, useAskProjectStillHeld, type AskProjectNextStepSources,
+} from './AskProjectNextStep';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 
 const link = vi.hoisted(() => vi.fn());
@@ -225,7 +227,8 @@ describe('AskProjectNextStep', () => {
       keptRequest={{ words: 'make it bigger', madeBy: 'device' }} onRepeat={onRepeat} />);
     const offer = await screen.findByRole('button', { name: 'Try the Same on 4 Photos' });
     // The offer splits into a plain sentence and a one-line button; the run's count line gives way to it; the way back stays.
-    const sentence = screen.getByText('4 more photos need you for size.');
+    // The count is on the button and the pinned project row, so the sentence names only the reason.
+    const sentence = screen.getByText('Same reason: size.');
     expect(sentence.tagName).toBe('P');
     expect(sentence.compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText('4 more photos in this run need you for size.')).toBeNull();
@@ -244,7 +247,8 @@ describe('AskProjectNextStep', () => {
       sources={sources({ fixes: () => [{ jobId: 'run', ordinal: 0 }] })} perPhotoCostMicros={50_000}
       keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} />);
     const offer = await screen.findByRole('button', { name: 'Try the Same on 3 Photos with the Image Engine…' });
-    expect(screen.getByText('3 more photos need you for size.')).toBeTruthy();
+    expect(screen.getByText('Same reason: size.')).toBeTruthy();
+    expect(screen.queryByText(/3 more photos/u)).toBeNull();
     await userEvent.click(offer);
     expect(onRepeat).toHaveBeenCalledTimes(1);
     expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 3, total: 150_000, refIds: ['r1', 'r3', 'r4'] });
@@ -424,5 +428,27 @@ describe('askConversationNote (the host slot)', () => {
     await screen.findByRole('button', { name: 'Try the Same on 2 Photos' });
     await waitFor(() => expect(onOfferShown).toHaveBeenLastCalledWith(true));
     vi.restoreAllMocks();
+  });
+});
+
+describe('useAskProjectStillHeld', () => {
+  it('counts the run\'s other held photos, plus the open photo until its Keep stands', async () => {
+    const read = sources({ fixes: () => [{ jobId: 'run', ordinal: 0 }] });
+    const { result, rerender } = renderHook(({ id }: { id: string | null }) => useAskProjectStillHeld(id, read), { initialProps: { id: 'doc' as string | null } });
+    // r1, r3, r4 (size) and r5 (another reason) are still held; r0 is fixed and r2 is the open photo.
+    await waitFor(() => expect(result.current).toBe(4));
+    expect(askProjectNeedYouCount(result.current, false)).toBe(5);
+    expect(askProjectNeedYouCount(result.current, true)).toBe(4);
+    rerender({ id: null });
+    expect(result.current).toBeNull();
+    expect(askProjectNeedYouCount(null, false)).toBe(0);
+  });
+
+  it('is null for a photo no run held', async () => {
+    link.mockReturnValue(undefined);
+    const read = sources();
+    const { result } = renderHook(() => useAskProjectStillHeld('doc', read));
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current).toBeNull();
   });
 });
