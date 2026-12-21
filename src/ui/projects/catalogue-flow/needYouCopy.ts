@@ -67,6 +67,8 @@ export const NEED_YOU_COPY = {
   putBack: 'Put Back',
   moreReasons: (count: number) => count === 1 ? '1 More Reason' : `${count} More Reasons`,
   showFewer: 'Show Fewer',
+  /** The 12 px line under the "Couldn’t prepare" label, above its buttons: the cause, that nothing changed, and what to do. */
+  sourceUnreadableNote: 'These photos could not be read on this device. They are unchanged. Add them to the project again, then run the look again.',
   /** Closes the need-you row; the count is already said by the heading, so only the ready hint remains (empty when nothing is ready). */
   theyWait: (_waiting: number, ready: number) => ready > 0 ? 'You can keep the ready ones now.' : '',
   showPhotos: (label: string) => `Show photos: ${label}`,
