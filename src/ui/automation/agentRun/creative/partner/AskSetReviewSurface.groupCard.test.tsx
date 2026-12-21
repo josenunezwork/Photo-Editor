@@ -259,6 +259,10 @@ it('replaces the stopped-task note on a came-back engine result with ready copy,
   expect(summaryNote.classList.contains('whitespace-normal')).toBe(true);
 });
 
+/** The header's full status line (its tip and screen-reader text) and the short line it shows. */
+const fullStatus = (root: HTMLElement) => root.querySelector('header [role="status"] .sr-only')?.textContent;
+const shortStatus = (root: HTMLElement) => root.querySelector('header [role="status"] [aria-hidden="true"]')?.textContent;
+
 it('shows stopped and not-sent counts in the header and notes after Stop, updating when skipped or restarted', () => {
   const none = () => undefined;
   const stoppedTiles = [
@@ -275,7 +279,8 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
 
-  expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 1 stopped · 2 not sent');
+  expect(fullStatus(container)).toBe('2 drafts · 0 in Keep All · 1 stopped · 2 not sent');
+  expect(shortStatus(container)).toBe('0 in Keep All');
   expect(container.querySelector('[data-ask-set-note="3"]')?.textContent).toBe(COPY.noteStoppedWithEngine);
   expect(container.querySelector('[data-ask-set-note="4"]')?.textContent).toBe(COPY.noteNotSentYet);
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteNotSentYet);
@@ -286,7 +291,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     groupCard={<div data-testid="group-card" />} stoppedWithEngineTileIds={stoppedIds} notSentTileIds={notSentIds}
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
-  expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 1 stopped · 1 not sent · 1 skipped');
+  expect(fullStatus(container)).toBe('2 drafts · 0 in Keep All · 1 stopped · 1 not sent · 1 skipped');
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteSkippedManual);
 
   // While the engine is running again, the header uses the live wording instead of stopped counts.
@@ -294,7 +299,8 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     groupCard={<div data-testid="group-card" />} stoppedWithEngineTileIds={stoppedIds} notSentTileIds={notSentIds}
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
-  expect(container.querySelector('header [role="status"]')?.textContent).toBe('2 drafts · 0 in Keep All · 3 still with the image engine');
+  expect(fullStatus(container)).toBe('2 drafts · 0 in Keep All · 3 still with the image engine');
+  expect(shortStatus(container)).toBe('3 with the image engine · 0 in Keep All');
 });
 
 it('the group card sits in its own strip with the fill, rule and inset, in Ask\'s column as over the canvas (before: flush to the column\'s edge)', () => {

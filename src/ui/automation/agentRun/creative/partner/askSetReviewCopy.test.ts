@@ -40,3 +40,21 @@ describe('ASK_SET_REVIEW_COPY review and photo naming', () => {
     }
   });
 });
+
+describe('ASK_SET_REVIEW_COPY header status', () => {
+  const zero = { total: 9, drafts: 4, eligible: 2, edgeChecks: 0, subjectChoices: 0, scenes: 0, skipped: 1, kept: 1, unchanged: 1,
+    unavailable: 1, waitingOnAnswer: 0, withEngine: 0 };
+
+  it('shows at most three parts: answers, engine, checks (edge plus product), then Keep All if room', () => {
+    expect(COPY.headerCounts({ ...zero, waitingOnAnswer: 2, edgeChecks: 1, subjectChoices: 2 }, 3))
+      .toBe('2 waiting on your answer · 3 with the image engine · 3 need a check');
+    expect(COPY.headerCounts({ ...zero, edgeChecks: 1 }, 0)).toBe('1 needs a check · 2 in Keep All');
+    expect(COPY.headerCounts(zero, 0)).toBe('2 in Keep All');
+  });
+
+  it('shortens only the counts line, never preparing or keeping lines', () => {
+    expect(COPY.isOutcomeCounts(COPY.outcomeCounts(zero), zero)).toBe(true);
+    expect(COPY.isOutcomeCounts(COPY.keepingAll(1, 2), zero)).toBe(false);
+    expect(COPY.isOutcomeCounts(COPY.preparingProgress(1, 2), zero)).toBe(false);
+  });
+});
