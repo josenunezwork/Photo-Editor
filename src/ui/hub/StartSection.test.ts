@@ -181,7 +181,7 @@ describe('StartSection', () => {
     expect(input.onImportFolderAsProject).not.toHaveBeenCalled();
   });
 
-  it('shows Import Folder as Project beside Choose on desktop hosts with folders even without showDirectoryPicker', async () => {
+  it('shows Import Folder… beside Choose on desktop hosts with folders even without showDirectoryPicker', async () => {
     vi.stubGlobal('showDirectoryPicker', undefined);
     const desktopHost: PlatformHost = Object.freeze({
       ...webPlatformHost,

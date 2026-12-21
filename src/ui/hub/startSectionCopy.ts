@@ -29,7 +29,7 @@ export const START_SECTION_COPY = Object.freeze({
   dropProjectLimit: (limit: number, omitted: number) => `One project holds up to ${countNoun(limit, 'photo')}. ${countNoun(omitted, 'photo')} left out. Drop the rest separately to start another project.`,
   dropProjectAdded: (count: number, name: string) => `${countNoun(count, 'photo')} added to “${name}”.`,
   /** The read itself failed: the whole notice, with a next step. */
-  dropProjectFailed: 'Could not make a project from these photos. Your files are unchanged. Try again, or use Import Folder as Project…',
+  dropProjectFailed: 'Could not make a project from these photos. Your files are unchanged. Try again, or use Import Folder…',
   /** The first sentence when a cause sentence follows it (storage full, a save that failed). */
   dropProjectFailedLead: 'Could not make a project from these photos.',
   /** Nothing could be read: how many files, why, and what to try instead. */
