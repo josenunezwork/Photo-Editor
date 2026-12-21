@@ -136,7 +136,9 @@ ${colorManagementGLSL}
 void main() {
   vec4 src = texture(uSource, vUv);
   float luma = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.2126, 0.7152, 0.0722));
-  float k = smoothstep(uThreshold, min(1.0, uThreshold + 0.25), luma);
+  // smoothstep needs edge0 < edge1 (GLSL ES 3.00 leaves it undefined otherwise): Threshold 1 is no glow.
+  float k = 0.0;
+  if (uThreshold < 1.0) k = smoothstep(uThreshold, max(uThreshold + 0.001, min(1.0, uThreshold + 0.25)), luma);
   outColor = vec4(src.rgb * k, src.a);
 }`;
 
