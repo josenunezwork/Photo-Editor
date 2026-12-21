@@ -30,7 +30,7 @@ describe('AskNextWords', () => {
     expect(container.childElementCount).toBe(0);
   });
 
-  it('after Keep, shows Next:, at most 2 edit chips, Same on other photos…, and Export… in that order', () => {
+  it('after Keep, shows Next:, Export…, Apply to Other Photos…, and at most 1 edit chip in that order', () => {
     const onSend = vi.fn();
     const onSameOnOtherPhotos = vi.fn();
     const onExport = vi.fn();
@@ -38,17 +38,15 @@ describe('AskNextWords', () => {
     const group = screen.getByRole('group', { name: ASK_NEXT_WORDS_COPY.group });
     expect(screen.getByText(ASK_NEXT_WORDS_COPY.keptLead).getAttribute('aria-hidden')).toBe('true');
     const editChips = [...group.querySelectorAll('[data-ask-next-word]')];
-    expect(editChips.length).toBeLessThanOrEqual(2);
+    expect(editChips.length).toBeLessThanOrEqual(1);
     expect(editChips.map(button => button.textContent)).toEqual([
       ASK_NEXT_WORDS_COPY.contrast,
-      ASK_NEXT_WORDS_COPY.vibrant,
     ]);
     const buttons = [...group.querySelectorAll('button')];
     expect(buttons.map(button => button.textContent)).toEqual([
-      ASK_NEXT_WORDS_COPY.contrast,
-      ASK_NEXT_WORDS_COPY.vibrant,
-      ASK_NEXT_WORDS_COPY.sameOnOtherPhotos,
       ASK_NEXT_WORDS_COPY.exportPhoto,
+      ASK_NEXT_WORDS_COPY.sameOnOtherPhotos,
+      ASK_NEXT_WORDS_COPY.contrast,
     ]);
     fireEvent.click(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.contrast }));
     expect(onSend).toHaveBeenCalledWith('Increase contrast');
@@ -67,9 +65,8 @@ describe('AskNextWords', () => {
     })} />);
     const buttons = screen.getAllByRole('button');
     expect(buttons.map(button => button.textContent)).toEqual([
-      ASK_NEXT_WORDS_COPY.vibrant,
-      ASK_NEXT_WORDS_COPY.vignette,
       ASK_NEXT_WORDS_COPY.exportPng,
+      ASK_NEXT_WORDS_COPY.vibrant,
     ]);
     expect(screen.queryByRole('button', { name: ASK_NEXT_WORDS_COPY.sameOnOtherPhotos })).toBeNull();
     expect(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPng }).getAttribute('data-ask-export-png')).toBe('true');
@@ -111,25 +108,25 @@ describe('AskNextWords', () => {
   it('carries each chip’s glyph name on its dot slot', () => {
     render(<AskNextWords {...props()} />);
     const slots = [...document.querySelectorAll('[data-ask-next-glyph]')].map(slot => slot.getAttribute('data-ask-next-glyph'));
-    expect(slots).toEqual(['tone', 'recolour']);
+    expect(slots).toEqual(['tone']);
   });
 
   it('staggers the entrance once per turn and replays only for a new turn id', () => {
     const { rerender } = render(<AskNextWords {...props({ onSameOnOtherPhotos: vi.fn(), onExport: vi.fn() })} />);
-    expect(animate).toHaveBeenCalledTimes(4);
-    expect(animate.mock.calls.map(call => (call[1] as KeyframeAnimationOptions).delay)).toEqual([0, 40, 80, 120]);
+    expect(animate).toHaveBeenCalledTimes(3);
+    expect(animate.mock.calls.map(call => (call[1] as KeyframeAnimationOptions).delay)).toEqual([0, 40, 80]);
     expect(animate.mock.calls[0][0]).toEqual([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }]);
     rerender(<AskNextWords {...props({ disabled: true, onSameOnOtherPhotos: vi.fn(), onExport: vi.fn() })} />);
-    expect(animate).toHaveBeenCalledTimes(4);
+    expect(animate).toHaveBeenCalledTimes(3);
     rerender(<AskNextWords {...props({ turnId: 'session:2', onSameOnOtherPhotos: vi.fn(), onExport: vi.fn() })} />);
-    expect(animate).toHaveBeenCalledTimes(8);
+    expect(animate).toHaveBeenCalledTimes(6);
   });
 
   it('shows the chips at rest under reduced motion', () => {
     reducedMotion(true);
     render(<AskNextWords {...props()} />);
     expect(animate).not.toHaveBeenCalled();
-    expect(screen.getAllByRole('button')).toHaveLength(2);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
     for (const button of screen.getAllByRole('button')) expect(button.style.opacity).toBe('');
   });
 
