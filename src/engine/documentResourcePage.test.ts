@@ -173,3 +173,78 @@ it('without a lock manager photo pages keep the older names and nothing is swept
   expect(names).toContain(`gimpshop-resource-pages-${DEAD}`);
   expect(names.filter(name => name !== `gimpshop-resource-pages-${DEAD}`)).toEqual([expect.stringMatching(/^gimpshop-resource-pages-[0-9a-f-]{36}$/)]);
 });
+
+// A lock manager whose grants and refusals the test controls (from the review-1 repro).
+function controllableLocks() {
+  const held = new Set<string>();
+  const pending: Array<() => void> = [];
+  let rejectNext = false;
+  const locks = {
+    request(name: string, options: { ifAvailable?: boolean; mode?: 'exclusive' }, callback: (lock: unknown) => unknown): Promise<unknown> {
+      if (options.ifAvailable) {
+        if (held.has(name)) return Promise.resolve(callback(null));
+        held.add(name);
+        return Promise.resolve().then(() => callback({ name })).finally(() => { held.delete(name); });
+      }
+      if (rejectNext) {
+        rejectNext = false;
+        return Promise.reject(new DOMException('Lock request refused.', 'SecurityError'));
+      }
+      return new Promise((resolve, reject) => {
+        pending.push(() => {
+          held.add(name);
+          Promise.resolve().then(() => callback({ name })).then(resolve, reject).finally(() => { held.delete(name); });
+        });
+      });
+    },
+  };
+  return { locks, rejectNext: () => { rejectNext = true; }, grantAll: () => { for (const grant of pending.splice(0)) grant(); } };
+}
+
+function pagesOpfs() {
+  const files = new Map<string, Uint8Array>();
+  const directory = {
+    getFileHandle: async (name: string, options?: { create?: boolean }) => {
+      if (!options?.create && !files.has(name)) throw new Error(`Missing ${name}`);
+      let pending = new Uint8Array(0);
+      return {
+        createWritable: async () => ({ write: async (data: Uint8Array) => { pending = new Uint8Array(data); }, close: async () => { files.set(name, pending); } }),
+        getFile: async () => {
+          const data = files.get(name);
+          if (!data) throw new Error(`Missing ${name}`);
+          return new Blob([data.slice()]);
+        },
+      };
+    },
+    removeEntry: async (name: string) => { files.delete(name); },
+    keys: async function* () { yield* [...files.keys()]; },
+  };
+  return { files, storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } };
+}
+
+it.each(['refused', 'not yet granted'] as const)('a live window whose page lock was %s keeps its paged photo through a sibling\'s sweep', async (lockState) => {
+  const lm = controllableLocks();
+  if (lockState === 'refused') lm.rejectNext();
+  vi.stubGlobal('window', { addEventListener: vi.fn() });
+  vi.stubGlobal('navigator', { storage: pagesOpfs().storage, locks: lm.locks });
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  const source = { width: 4, height: 2, storage: 'rgba8' as const };
+  const capture = (fill: number): Parameters<typeof writeDocumentResourcePage>[2] => (_kind, rect) => ({
+    ...rect, data: new Uint8Array(rect.width * rect.height * 4).fill(fill), role: 'resource-color', storage: 'rgba8', glY: 0,
+  });
+
+  vi.resetModules();
+  const windowA = await import('./documentResourcePage');
+  const pageA = await windowA.writeDocumentResourcePage(source, null, capture(5));
+  vi.resetModules();
+  const windowB = await import('./documentResourcePage');
+  const writeB = windowB.writeDocumentResourcePage(source, null, capture(6));
+  if (lockState === 'refused') lm.grantAll();
+  await writeB;
+  await windowB.documentResourcePageSweepForTests();
+  lm.grantAll();
+
+  let rows = 0;
+  await pageA.restore((_kind, tile) => { rows += tile.height; });
+  expect(rows).toBe(source.height);
+});

@@ -31,23 +31,45 @@ function pageLockManager(): PageLockManager | null {
   }
 }
 
-let sessionOwnerName = undefined as string | null | undefined;
+let sessionOwnerName = null as string | null;
+let ownerReady = null as Promise<string | null> | null;
+/** Short enough not to be felt on a tab switch; a later grant still names later pages. */
+const OWNER_GRANT_WAIT_MS = 100;
 /**
- * The lock is requested synchronously before the first page name exists, so no
- * other window can find this session's pages while its lock looks free. Without
- * a lock manager pages keep the older unowned names that no sweep removes.
+ * Pages are named with an owner only once its lock has been granted, so a
+ * window can never hold owned pages without a lock behind them. Until then (and
+ * if the lock is refused or there is no lock manager) pages keep the older
+ * unowned names that no sweep removes.
  */
 function sessionOwner(): string | null {
-  if (sessionOwnerName !== undefined) return sessionOwnerName;
-  sessionOwnerName = null;
-  const locks = pageLockManager();
-  if (!locks) return null;
-  const owner = `o-${crypto.randomUUID()}`;
+  if (!ownerReady) {
+    const locks = pageLockManager();
+    const owner = `o-${crypto.randomUUID()}`;
+    ownerReady = !locks ? Promise.resolve(null) : new Promise<string | null>(resolve => {
+      try {
+        void Promise.resolve(locks.request(PAGE_SESSION_LOCK + owner, { mode: 'exclusive' }, () => {
+          sessionOwnerName = owner;
+          resolve(owner);
+          return new Promise<never>(() => {});
+        })).catch(() => resolve(null));
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+  return sessionOwnerName;
+}
+
+/** Waits briefly for the lock so a session's database can carry its owner name. */
+async function sessionOwnerGranted(): Promise<string | null> {
+  sessionOwner();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), OWNER_GRANT_WAIT_MS); });
   try {
-    void Promise.resolve(locks.request(PAGE_SESSION_LOCK + owner, { mode: 'exclusive' }, () => new Promise<never>(() => {})))
-      .catch(() => undefined);
-    sessionOwnerName = owner;
-  } catch { /* Unowned names are never swept, so a refused lock can only keep data. */ }
+    await Promise.race([ownerReady, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
   return sessionOwnerName;
 }
 
@@ -291,7 +313,7 @@ export async function writeDocumentResourcePage(
   mask: ResourcePageTexture | null,
   capture: (kind: ResourcePageKind, rect: { x: number; y: number; width: number; height: number }) => RawTextureTileSnapshot | Promise<RawTextureTileSnapshot>,
 ): Promise<DocumentResourcePage> {
-  sessionOwner();
+  await sessionOwnerGranted();
   const directory = await openLocalDirectory();
   sweepOnce();
   if (directory) {
