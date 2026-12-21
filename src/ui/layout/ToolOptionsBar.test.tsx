@@ -456,7 +456,19 @@ describe('ToolOptionsBar overflow into More', () => {
         'paint-spacing',
         'paint-smoothing',
       ]);
-      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Blend mode', 'Symmetry', 'Flow', toolOptionsBarCopy.brushPressure, 'Spacing', 'Smoothing']);
+      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Mode', 'Symmetry', 'Flow', toolOptionsBarCopy.brushPressure, 'Spacing', 'Smoothing']);
+      // Each More row names itself once: slider rows leave the left caption empty (the slider prints its own
+      // label) and select rows hide their inline caption inside More.
+      const captionOf = (id: string) => popover.querySelector(`[data-options-group="${id}"] > span`)?.textContent;
+      expect(captionOf('paint-flow')).toBe('');
+      expect(captionOf('paint-spacing')).toBe('');
+      expect(captionOf('paint-smoothing')).toBe('');
+      expect(captionOf('paint-symmetry')).toBe('Symmetry');
+      expect(captionOf('paint-blend-mode')).toBe('Mode');
+      for (const id of ['paint-blend-mode', 'paint-symmetry']) {
+        const inline = popover.querySelector(`[data-options-group="${id}"] > :not(span)`)?.querySelector('span');
+        expect(inline?.className, id).toContain('[[data-options-more-content]_&]:hidden');
+      }
       const flow = within(popover).getByRole('slider', { name: 'Brush flow' });
       expect(within(popover).getByRole('combobox', { name: 'Symmetry painting mode' })).not.toBeNull();
       expect(within(popover).getByRole('spinbutton', { name: 'Brush spacing' })).not.toBeNull();

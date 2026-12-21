@@ -708,7 +708,7 @@ export function ToolOptionsBar() {
           ) : null}
           {showsPaintBlendMode ? group('paint-blend-mode',
             <div className="flex w-[124px] items-center gap-2">
-              <span className="text-[11px] text-secondary">Mode</span>
+              <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Mode</span>
               <div className="min-w-0 flex-1">
                 <Select
                   label="Tool blend mode"
@@ -726,7 +726,7 @@ export function ToolOptionsBar() {
           {showsSymmetry ? group('paint-symmetry',
             <div className="flex items-center gap-2">
               <div className="flex w-[154px] shrink-0 items-center gap-2">
-                <span className="text-[11px] text-secondary">Symmetry</span>
+                <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Symmetry</span>
                 <div className="min-w-0 flex-1">
                   <Select
                     label="Symmetry painting mode"
@@ -954,7 +954,7 @@ export function ToolOptionsBar() {
             />
           ) : null}
           {group('gradient-blend-space', <div className="flex items-center gap-2">
-            <span className="text-[11px] text-secondary">Space</span>
+            <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Space</span>
             <ToggleGroup
               items={gradientBlendSpaceToggleItems()}
               label="Gradient blend space"
@@ -1325,7 +1325,7 @@ export function ToolOptionsBar() {
                 key={entry.id}
                 role="group"
               >
-                <span aria-hidden="true" className="w-20 shrink-0 text-[11px] text-secondary">{toolOptionsBarCopy.moreGroupLabels[entry.id]}</span>
+                <span aria-hidden="true" className="w-20 shrink-0 text-[11px] text-secondary">{toolOptionsBarCopy.moreRowsWithOwnLabel.has(entry.id) ? '' : toolOptionsBarCopy.moreGroupLabels[entry.id]}</span>
                 {entry.node}
               </div>
             ))}
@@ -1780,7 +1780,7 @@ function textToolControls({
       </label>
       {group('text-font',
         <div className="flex w-[150px] items-center gap-2">
-          <span className="text-[11px] text-secondary">Font</span>
+          <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Font</span>
           <div className="min-w-0 flex-1">
             <FontBrowser
               align="start"
