@@ -4,7 +4,7 @@ import type { UniformValue } from '@/engine/gl/program';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { OpExecutor } from './executor';
 import { OP_PRESETS, instantiateOpPresetNodes } from './presets';
-import { createAdjustmentNode, createNewAdjustmentNode, LENS_FLARE_TOP_Y_PARAM } from './registry';
+import { createAdjustmentNode, createNewAdjustmentNode, LENS_CORRECTION_TOP_Y_PARAM, LENS_FLARE_TOP_Y_PARAM } from './registry';
 
 const windowFrame = { glOriginX: 20, glOriginY: 10, fullWidth: 160, fullHeight: 120 };
 
@@ -104,5 +104,20 @@ describe('Lens Flare position', () => {
     expect(renderUniforms('lens-flare', { posX: 0.76, posY: 0.24 })).toHaveBeenCalledWith('uPos', [0.76, 0.24]);
     expect(renderUniforms('lens-flare', {})).toHaveBeenCalledWith('uPos', [0.7, 0.3]);
     expect(renderUniforms('lens-flare', { posY: 0.24, [LENS_FLARE_TOP_Y_PARAM]: 2 })).toHaveBeenCalledWith('uPos', [0.7, 0.24]);
+  });
+});
+
+describe('Lens Correction Y Shift', () => {
+  it('moves the optical centre down for a positive Y Shift on nodes made now (GL Y is bottom-up)', () => {
+    const fresh = createNewAdjustmentNode('lens-correction').params;
+    expect(fresh[LENS_CORRECTION_TOP_Y_PARAM]).toBe(1);
+    expect(renderUniforms('lens-correction', { ...fresh, yShift: 40 })).toHaveBeenCalledWith('uYShift', -40);
+    expect(renderUniforms('lens-correction', { ...fresh, yShift: -25 })).toHaveBeenCalledWith('uYShift', 25);
+    expect(renderUniforms('lens-correction', { ...fresh, xShift: 30 })).toHaveBeenCalledWith('uXShift', 30);
+  });
+
+  it('keeps stored corrections without the setting where they were drawn', () => {
+    expect(renderUniforms('lens-correction', { yShift: 40 })).toHaveBeenCalledWith('uYShift', 40);
+    expect(renderUniforms('lens-correction', { yShift: 40, [LENS_CORRECTION_TOP_Y_PARAM]: 2 })).toHaveBeenCalledWith('uYShift', 40);
   });
 });

@@ -34,7 +34,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { applyAskSetFullSizeToActiveDocument } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 
 /**
- * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity, top-based Lens Flare and channel-bound Selective Color) select an op's newer
+ * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity, top-based Lens Flare and Lens Correction Y Shift, and channel-bound Selective Color) select an op's newer
  * rule. Each route that stores and replays a node must keep them, or a saved edit silently renders with the older
  * rule; AI providers must never be able to set them. Every op that declares one runs through every route below, so a
  * new hidden setting that some strict checker refuses or drops fails here.
@@ -102,14 +102,14 @@ describe('hidden versioned settings', () => {
     installPhoto();
   });
 
-  it('are declared on Sharpen, Clarity, Lens Flare and Selective Color only, and select a different picture', () => {
-    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'lens-flare', 'selective-color', 'sharpen']);
+  it('are declared on Sharpen, Clarity, Lens Flare, Lens Correction and Selective Color only, and select a different picture', () => {
+    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'lens-correction', 'lens-flare', 'selective-color', 'sharpen']);
     for (const definition of VERSIONED) {
       for (const [name, value] of Object.entries(opVersionedParams(definition.type))) {
         expect(definition.params.some((spec) => spec.name === name)).toBe(false);
-        // The CPU renderer draws neither Lens Flare nor Selective Color; their newer rules are pinned on the GPU
-        // (`src/engine/ops/executor.centerCoordinates.test.ts`, `src/engine/ops/shaderMaths.browser.test.ts`).
-        if (definition.type === 'lens-flare' || definition.type === 'selective-color') continue;
+        // The CPU renderer draws none of Lens Flare, Lens Correction or Selective Color; their newer rules are pinned on
+        // the GPU (`src/engine/ops/executor.centerCoordinates.test.ts`, `src/engine/ops/shaderMaths.browser.test.ts`).
+        if (definition.type === 'lens-flare' || definition.type === 'lens-correction' || definition.type === 'selective-color') continue;
         const older = createAdjustmentNode(definition.type);
         expect(pixels({ type: older.type, params: { ...older.params, [name]: value } })).not.toBe(pixels(older));
       }

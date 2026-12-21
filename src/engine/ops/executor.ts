@@ -39,7 +39,7 @@ import {
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail } from './registry';
+import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -2243,7 +2243,7 @@ export class OpExecutor {
       program.setUniform('uEdge', edge);
       program.setUniform('uZoom', zoom);
       program.setUniform('uXShift', xShift);
-      program.setUniform('uYShift', yShift);
+      program.setUniform('uYShift', lensCorrectionReadsYFromTop(node.params) ? -yShift : yShift);
       program.setUniform('uBrighten', brighten);
       program.setUniform('uCaRed', caRed);
       program.setUniform('uCaBlue', caBlue);
