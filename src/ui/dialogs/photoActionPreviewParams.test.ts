@@ -85,4 +85,39 @@ describe('downsamplePreviewRgba', () => {
     expect(out.height).toBe(1);
     expect(Array.from(out.data)).toEqual([100, 0, 0, 255, 0, 100, 100, 255]);
   });
+
+  it('weights colour by alpha so a cutout edge does not darken, and keeps hidden colour where all is clear', () => {
+    const src = {
+      width: 4,
+      height: 2,
+      data: Uint8Array.from([
+        255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 200, 0, 0, 0, 200, 0,
+        255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 200, 0, 0, 0, 200, 0,
+      ]),
+    };
+    expect(Array.from(downsamplePreviewRgba(src, 2).data)).toEqual([255, 255, 255, 128, 0, 0, 200, 0]);
+  });
+
+  it('leaves fully opaque samples exactly as the plain average', () => {
+    let seed = 7;
+    const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % 256; };
+    const data = new Uint8Array(37 * 23 * 4);
+    for (let i = 0; i < data.length; i += 4) { data[i] = next(); data[i + 1] = next(); data[i + 2] = next(); data[i + 3] = 255; }
+    const out = downsamplePreviewRgba({ width: 37, height: 23, data }, 10);
+    const xRatio = 37 / out.width;
+    const yRatio = 23 / out.height;
+    for (let y = 0; y < out.height; y += 1) {
+      for (let x = 0; x < out.width; x += 1) {
+        const sy0 = Math.floor(y * yRatio);
+        const sy1 = Math.max(sy0 + 1, Math.min(23, Math.ceil((y + 1) * yRatio)));
+        const sx0 = Math.floor(x * xRatio);
+        const sx1 = Math.max(sx0 + 1, Math.min(37, Math.ceil((x + 1) * xRatio)));
+        for (let c = 0; c < 4; c += 1) {
+          let sum = 0;
+          for (let sy = sy0; sy < sy1; sy += 1) for (let sx = sx0; sx < sx1; sx += 1) sum += data[(sy * 37 + sx) * 4 + c];
+          expect(out.data[(y * out.width + x) * 4 + c]).toBe(Math.round(sum / ((sy1 - sy0) * (sx1 - sx0))));
+        }
+      }
+    }
+  });
 });

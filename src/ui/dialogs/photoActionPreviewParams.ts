@@ -115,6 +115,10 @@ export function scalePhotoActionPreviewParams(
 /**
  * Box-filtered downsample of an 8-bit RGBA sample buffer for fast in-memory
  * construction of the 256 px draft preview tier from the 640 px layer sample.
+ *
+ * Colour is averaged weighted by alpha, so the colour hidden under clear pixels
+ * does not darken a cutout edge; a block that is clear everywhere keeps the plain
+ * average of its hidden colour. Fully opaque blocks equal the plain average.
  */
 export function downsamplePreviewRgba(
   source: { readonly width: number; readonly height: number; readonly data: Uint8Array },
@@ -140,23 +144,30 @@ export function downsamplePreviewRgba(
       let r = 0;
       let g = 0;
       let b = 0;
+      let wr = 0;
+      let wg = 0;
+      let wb = 0;
       let a = 0;
       let count = 0;
       for (let sy = sy0; sy < sy1; sy += 1) {
         let idx = (sy * source.width + sx0) * 4;
         for (let sx = sx0; sx < sx1; sx += 1) {
+          const alpha = source.data[idx + 3];
           r += source.data[idx];
           g += source.data[idx + 1];
           b += source.data[idx + 2];
-          a += source.data[idx + 3];
+          wr += source.data[idx] * alpha;
+          wg += source.data[idx + 1] * alpha;
+          wb += source.data[idx + 2] * alpha;
+          a += alpha;
           count += 1;
           idx += 4;
         }
       }
       const outIdx = (y * width + x) * 4;
-      out[outIdx] = Math.round(r / count);
-      out[outIdx + 1] = Math.round(g / count);
-      out[outIdx + 2] = Math.round(b / count);
+      out[outIdx] = Math.round(a > 0 ? wr / a : r / count);
+      out[outIdx + 1] = Math.round(a > 0 ? wg / a : g / count);
+      out[outIdx + 2] = Math.round(a > 0 ? wb / a : b / count);
       out[outIdx + 3] = Math.round(a / count);
     }
   }
