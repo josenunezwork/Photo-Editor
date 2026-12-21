@@ -1511,16 +1511,14 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       </div>
       {hasDocument ? (
         <div aria-label="History statistics" className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] text-muted" role="group">
-          {/* Icons name the two counters (the same glyphs as the Undo and Redo buttons), so the line
-              is two numbers and the memory figure, short enough to sit on one row of the dock. */}
-          <span className="inline-flex items-center gap-2 whitespace-nowrap">
-            <span className="inline-flex items-center gap-0.5" title={historyFooterUndoTitle(stats.undoCount)}>
-              <RotateCcw aria-label={HISTORY_FOOTER_UNDO_LABEL} className="h-3 w-3" role="img" />
-              <span className="numeric text-secondary">{stats.undoCount.toString()}</span>
+          {/* Words name the two counters ("12 undo · 3 redo"); the glyphs read like the Undo and Redo buttons above. */}
+          <span className="whitespace-nowrap">
+            <span title={historyFooterUndoTitle(stats.undoCount)}>
+              <span className="numeric text-secondary">{stats.undoCount.toString()}</span> {HISTORY_FOOTER_UNDO_LABEL}
             </span>
-            <span className="inline-flex items-center gap-0.5" title={historyFooterRedoTitle(stats.redoCount)}>
-              <RotateCw aria-label={HISTORY_FOOTER_REDO_LABEL} className="h-3 w-3" role="img" />
-              <span className="numeric text-secondary">{stats.redoCount.toString()}</span>
+            {' · '}
+            <span title={historyFooterRedoTitle(stats.redoCount)}>
+              <span className="numeric text-secondary">{stats.redoCount.toString()}</span> {HISTORY_FOOTER_REDO_LABEL}
             </span>
           </span>
           <HistoryMemoryStat meta={memoryMeta} />
