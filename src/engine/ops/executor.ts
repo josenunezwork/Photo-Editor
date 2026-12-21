@@ -39,7 +39,7 @@ import {
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail } from './registry';
+import { effectsHash, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesSmoothRgbShift } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -2582,6 +2582,7 @@ export class OpExecutor {
       program.setUniform('uIntensity', numberParam(node, 'intensity', 0.4));
       program.setUniform('uLineSize', Math.max(1, numberParam(node, 'lineSize', 2)));
       program.setUniform('uRgbOffset', numberParam(node, 'rgbOffset', 1.5));
+      program.setUniform('uSmoothShift', { kind: 'int', value: usesSmoothRgbShift('scanlines', node.params) ? 1 : 0 });
       this.quad.drawFullscreen(program);
     });
   }
@@ -2659,6 +2660,7 @@ export class OpExecutor {
       program.setUniform('uBlock', Math.max(2, numberParam(node, 'blockSize', 24)));
       program.setUniform('uShift', Math.max(0, numberParam(node, 'rgbShift', 8)));
       program.setUniform('uSeed', numberParam(node, 'seed', 0) % 1000);
+      program.setUniform('uSmoothShift', { kind: 'int', value: usesSmoothRgbShift('glitch', node.params) ? 1 : 0 });
       this.quad.drawFullscreen(program);
     });
   }
