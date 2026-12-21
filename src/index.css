@@ -53,8 +53,8 @@
 	  textarea,
 	  [role='button'],
 	  [role='menuitem'] {
-	    transition-duration: 150ms;
-	    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+	    transition-duration: var(--motion-fast);
+	    transition-timing-function: var(--ease-out);
 	  }
 
   ::selection {

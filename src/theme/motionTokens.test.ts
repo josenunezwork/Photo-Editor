@@ -32,9 +32,18 @@ describe('motion tokens', () => {
     expect(config).not.toMatch(/translateY\(\d+px\)/);
   });
 
+  it('runs every hover colour change on one token: --motion-fast with --ease-out', () => {
+    expect(config).toContain("150: 'var(--motion-fast)'");
+    const base = read('src/index.css');
+    expect(base).toContain('transition-duration: var(--motion-fast);\n\t    transition-timing-function: var(--ease-out);');
+    expect(base).not.toContain('transition-duration: 150ms');
+    expect(base).not.toContain('cubic-bezier(0.4, 0, 0.2, 1)');
+  });
+
   it('gives every shared floating primitive an enter and an exit animation', () => {
     for (const file of ['Dialog', 'Dropdown', 'Select', 'Tooltip']) {
-      const source = read(`src/ui/primitives/${file}.tsx`);
+      // The Dialog's surface and backdrop classes live in dialogLayout, shared with every dialogSurfaceClass caller.
+      const source = read(`src/ui/primitives/${file}.tsx`) + (file === 'Dialog' ? read('src/ui/primitives/dialogLayout.tsx') : '');
       expect(source, file).toMatch(/animate-(pop|dialog|fade)-in/);
       expect(source, file).toMatch(/animate-(pop|dialog|fade)-out/);
     }
