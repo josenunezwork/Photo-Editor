@@ -462,9 +462,9 @@ interface WorkspaceMenu { label: string; items: DropdownItem[]; paletteOnly?: Dr
 /**
  * Menu rows whose shown label is plainer than the registered title (an algorithm name, a CW/CCW direction, an internal
  * pack name). The row becomes `menuOnly` and the original moves to the menu's palette-only list, so the registered
- * title and id do not change (saved recipes, Ask, automation) and the old words stay in the palette row, where
- * searching for them still finds the command. The new words are palette keywords in `commandAliases.ts`. The table
- * lives in `plainMenuLabels.ts` so Search Commands prints the same words.
+ * title and id do not change (saved recipes, Ask, automation). Search Commands prints the plain words too (the table
+ * lives in `plainMenuLabels.ts`) and keeps the registered words as a search keyword, except where the plain words need
+ * their submenu. The new words are also palette keywords in `commandAliases.ts`.
  */
 const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = Object.fromEntries(
   Object.entries(PLAIN_MENU_LABEL_WORDS).map(([original, label]) => [original, { label }]),
