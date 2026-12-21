@@ -15,7 +15,7 @@ import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_EDITOR_NOT_READY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
-import { ASK, GHOST, ICON_GHOST, SECONDARY_LIFTED } from './projectButtonStyles';
+import { ASK, GHOST, ICON_GHOST, RESERVE_LABEL, SECONDARY_LIFTED } from './projectButtonStyles';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
 const SELECT_LIST_UNMATCHED_CAP = 50;
@@ -52,8 +52,9 @@ const MENU_GROUP_LABEL = 'px-2 pb-0.5 pt-1.5 text-[11px] font-medium uppercase t
 export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, triggerRef, onToggle }: {
   enabled: boolean; busy: boolean; photosOnly: boolean; triggerRef: RefObject<HTMLButtonElement>; onToggle: () => void;
 }) {
-  return <button title={COPY.selectTooltip} aria-pressed={enabled} className={SELECTION_TOGGLE} disabled={busy} onClick={onToggle} ref={triggerRef}
-    type="button">{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</button>;
+  // The label swaps between Select and Done; reserving the widest label keeps the toolbar's neighbours still.
+  return <button title={enabled ? COPY.finishTooltip : COPY.selectTooltip} aria-pressed={enabled} className={SELECTION_TOGGLE} disabled={busy} onClick={onToggle} ref={triggerRef}
+    type="button"><span className={RESERVE_LABEL} data-reserve={COPY.selectPhotos}>{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</span></button>;
 }
 
 export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent }: {

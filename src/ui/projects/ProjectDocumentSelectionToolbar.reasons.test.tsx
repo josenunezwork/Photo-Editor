@@ -3,7 +3,7 @@ import { createRef } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
+import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_EDITOR_NOT_READY_REFUSAL } from './refusedProjectControlCopy';
 
@@ -21,6 +21,23 @@ function view(total: number, canExport = true, hidden = 0) {
 const control = (c: HTMLElement, key: string) => c.querySelector<HTMLElement>(`[data-project-selection-${key}="true"]`)!;
 const description = (el: HTMLElement) => (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
   .map(id => el.ownerDocument.getElementById(id)?.textContent ?? '').join(' ');
+
+describe('the Select toggle', () => {
+  const toggle = (enabled: boolean) => render(<ProjectDocumentSelectionToggle busy={false} enabled={enabled} onToggle={vi.fn()} photosOnly triggerRef={createRef()} />);
+  it('reads Done while pressed, says the selection stays, and keeps the width of Select Photos', () => {
+    const { container, unmount } = toggle(false);
+    const idle = container.querySelector('button')!;
+    expect(idle.textContent).toBe('Select Photos');
+    expect(idle.getAttribute('title')).toBe(COPY.selectTooltip);
+    unmount();
+    const { container: pressedView } = toggle(true);
+    const pressed = pressedView.querySelector('button')!;
+    expect(pressed.textContent).toBe('Done');
+    expect(pressed.getAttribute('aria-pressed')).toBe('true');
+    expect(pressed.getAttribute('title')).toBe('Stop ticking. Your selection stays.');
+    expect(pressed.querySelector('span')!.getAttribute('data-reserve')).toBe(COPY.selectPhotos);
+  });
+});
 
 describe('selection bar refusal reasons', () => {
   it('shows only a hint and More when Select is on and nothing is selected', () => {

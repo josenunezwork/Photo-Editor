@@ -227,7 +227,9 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   select: 'Select',
   selectPhotos: 'Select Photos',
   selectTooltip: '⌘-click to add · ⇧-click for a range',
-  finish: 'Finish Selecting',
+  finish: 'Done',
+  /** Pressing it only hides the tick boxes; the bar's × and Clear Selection are what end the selection. */
+  finishTooltip: 'Stop ticking. Your selection stays.',
   selectShown: 'Select Shown',
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
