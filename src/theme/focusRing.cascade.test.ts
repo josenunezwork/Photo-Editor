@@ -39,7 +39,8 @@ function unlayered(selector: string): Rule | undefined {
 }
 
 describe('the keyboard focus ring cannot be defeated by shadow or ring utilities', () => {
-  for (const selector of ['.focus-ring:focus-visible', '.focus-ring-danger:focus-visible', '.focus-ring-within:focus-within']) {
+  // `.ask-focus-ring` alone (the recorded Ask cards' Send) had only the halo; with the halo gone it needs the outline.
+  for (const selector of ['.focus-ring:focus-visible', '.focus-ring-danger:focus-visible', '.ask-focus-ring:focus-visible', '.focus-ring-within:focus-within']) {
     it(selector + ' draws a visible outline in an unlayered rule', () => {
       const outline = /(?:^|[\s;])outline:\s*([^;]+)/.exec(unlayered(selector)?.body ?? '')?.[1]?.trim();
       expect(outline, selector + ' needs an unlayered outline declaration').toBeDefined();
