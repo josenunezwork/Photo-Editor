@@ -448,7 +448,7 @@
   }
 
   :where(input[type='checkbox'], input[type='radio'], input[type='range'], input[type='color'], select:not([multiple], [size])):where(:focus-visible) {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--accent-hover);
     outline-offset: 1px;
   }
 
@@ -734,18 +734,6 @@
 	  .focus-ring-danger {
 	    outline: 2px solid transparent;
 	    outline-offset: 2px;
-	  }
-
-	  /*
-	   * Container focus: light up a bordered frame (e.g. SearchInput) when the
-	   * real focus lands on a transparent inner <input>. Uses the same box-shadow
-	   * mechanism as .focus-ring so it is immune to border-color cascade order.
-	   */
-	  .focus-ring-within:focus-within {
-	    border-color: var(--accent);
-	    box-shadow:
-	      inset 0 0 0 1px var(--accent),
-	      0 0 0 3px color-mix(in srgb, var(--accent-hover) 30%, transparent);
 	  }
 
 	  /* CSS shadows are suppressed in Windows High Contrast. Keep every shared

@@ -54,6 +54,15 @@ describe('the keyboard focus ring cannot be defeated by shadow or ring utilities
     expect(halos.map(rule => rule.selector)).toEqual([]);
   });
 
+  it('lights a field frame with the outline alone: no recoloured border or halo', () => {
+    const rules = RULES.filter(rule => !rule.forced && rule.selector.split(',').map(sel => sel.trim()).includes('.focus-ring-within:focus-within'));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) {
+      expect(rule.body).not.toMatch(/box-shadow:|border-color:/);
+      expect(rule.body).toMatch(/outline:\s*2px solid var\(--accent-hover\)/);
+    }
+  });
+
   it('keeps the ring inside the box so an overflow-hidden parent cannot clip it', () => {
     expect(unlayered('.focus-ring:focus-visible')?.body).toMatch(/outline-offset:\s*-2px/);
   });

@@ -386,9 +386,9 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
   </div>, footerHost) : null;
   const description = localOnly ? null : <div className="grid gap-1" key="description">
     <label className="text-[12px] text-primary" htmlFor={requestFieldId}>{COPY.requestLabel}</label>
-    {/* One raised surface holds the field and its send. Focus lights the surface in Ask's hue, not the bare field; while the
+    {/* One raised surface holds the field and its send. Focus lights the surface with the shared field ring, not the bare field; while the
         request is worked on the surface's border carries the energy edge (not Ask's own work, so ask is false). */}
-    <div className="relative grid rounded-panel bg-control-fill transition-shadow duration-150 ease-pro hover:bg-control-fill-hover motion-reduce:transition-none [&:has(textarea:focus-visible)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)]"
+    <div className="focus-ring-within relative grid rounded-panel bg-control-fill transition-shadow duration-150 ease-pro hover:bg-control-fill-hover motion-reduce:transition-none"
       data-project-method-request-surface="true" data-project-method-request-working={engineBusy ? 'true' : undefined}>
       <EnergyEdge view={engineBusy ? energyView('working') : ENERGY_REST} shape="frame" size="small" ask={false}
         style={{ '--energy-reach': '3px' } as CSSProperties}
