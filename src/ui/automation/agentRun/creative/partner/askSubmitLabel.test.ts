@@ -5,7 +5,7 @@ import { askSubmitLabel } from '@/ui/automation/agentRun/creative/partner/askSub
 describe('askSubmitLabel', () => {
   it('names the engine only for the engine route', () => {
     expect(askSubmitLabel({ route: 'engine', needsAnswer: false, steer: false })).toBe('Send to Image Engine');
-    expect(askSubmitLabel({ route: 'device', needsAnswer: false, steer: false })).toBe('Show Me');
+    expect(askSubmitLabel({ route: 'device', needsAnswer: false, steer: false })).toBe('Send');
     // No route named: the neutral name, never the on-device one.
     expect(askSubmitLabel({ route: null, needsAnswer: false, steer: false })).toBe('Send');
   });
