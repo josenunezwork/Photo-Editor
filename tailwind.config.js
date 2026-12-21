@@ -106,7 +106,7 @@ export default {
         'ai-settle': 'var(--ease-ai-settle)',
       },
       transitionDuration: {
-        // duration-150 is the hover token: Tailwind's 150 ms is retired in favour of --motion-fast.
+        // duration-150 is the hover token
         150: 'var(--motion-fast)',
         'ai-enter': 'var(--motion-ai-enter)',
         'ai-reveal': 'var(--motion-ai-reveal)',

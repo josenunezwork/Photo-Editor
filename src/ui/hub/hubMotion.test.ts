@@ -9,7 +9,7 @@ describe('hub motion', () => {
   it('switches Projects, Recents and Start with a plain fade, not a 6 px rise', () => {
     const hub = read('ProjectHub.tsx');
     for (const section of ['{hubSection}', '"recents"', '"start"']) {
-      expect(hub, section).toContain(`flex-col animate-fade-in" data-hub-section=${section.startsWith('{') ? section : section}`);
+      expect(hub, section).toContain(`flex-col animate-fade-in" data-hub-section=${section}`);
     }
     expect(hub).not.toContain('animate-slide-up-fade" data-hub-section');
   });
