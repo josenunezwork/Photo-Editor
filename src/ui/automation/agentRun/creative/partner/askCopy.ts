@@ -38,7 +38,7 @@ export const ASK_COPY = Object.freeze({
   requestNotApplied: (reason: string) => `Not applied: ${reason} Your draft is unchanged.`,
   previousDraftStillReady: 'Couldn’t show that change. Your earlier draft is still on the photo.',
   discarded: 'Discarded',
-  engineDisconnected: 'Connect the optional image engine to try this change.',
+  engineDisconnected: 'Turn on the image engine to try this change.',
   enginePromptForRequest: (request: string) => {
     // One whole sentence about what Ask cannot do here, then the engine's offer; the request is never quoted back.
     const fallback = describeImageEngineFallback(request);
@@ -98,7 +98,7 @@ export const ASK_COPY = Object.freeze({
   quickEditsCan: 'Try a starting point, or describe another change.',
   // UX14 A: the photo, not the request, is what the quick edits refused, and the answer is what to do to the photo.
   quickEditsNeedOpaque: 'This photo has transparent areas. Add a filled background, choose Flatten Image, then ask again.',
-  sendToEngine: 'Send to the Engine', engineCanMeaning: 'The engine edits the photo as you see it.',
+  sendToEngine: 'Send to Image Engine', engineCanMeaning: 'The image engine edits the photo as you see it.',
   engineReply: 'The image engine can try this change from your words.',
   openInEngine: 'Open in the Engine',
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
@@ -110,10 +110,10 @@ export const ASK_COPY = Object.freeze({
   pointAtLightingArea: 'Point to Area',
   pointAtLightingAreaHint: 'Click a neutral surface under the light you want to correct.',
   retouchTools: (target: string, engine: boolean) => engine
-    ? `To remove the ${target}, use Healing Brush or Clone, or try the optional image engine.`
+    ? `To remove the ${target}, use Healing Brush or Clone, or try the image engine.`
     : `To remove the ${target}, use Healing Brush or Clone.`,
   areaRetouchTools: (engine: boolean) => engine
-    ? 'Try Healing Brush or Clone, or the optional image engine.'
+    ? 'Try Healing Brush or Clone, or the image engine.'
     : 'Try Healing Brush or Clone.',
   markRemovalDeclined: (target: string) => `I couldn’t isolate the ${target} on a plain background.`,
   markedAreaRemovalDeclined: 'Couldn’t separate this area from what’s around it, so nothing changed.',
@@ -129,7 +129,7 @@ export const ASK_COPY = Object.freeze({
   matchDraft: (axes: readonly string[], peers: string) =>
     `Adjusted ${axes.length > 2 ? `${axes.slice(0, -1).join(', ')} and ${axes.at(-1)}` : axes.join(' and ')} to match ${peers}.`,
   initialLabel: 'Describe a change…', correctionLabel: 'What would you change next?',
-  submit: 'Show Me', submitEngine: 'Send to Engine', submitUndecided: 'Send', steer: 'Change Direction', answer: 'Reply',
+  submit: 'Show Me', submitEngine: 'Send to Image Engine', submitUndecided: 'Send', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
   /** Under a failed request: send the same words again, or put them back in the box to reword. */
   tryAgain: 'Try Again', editWords: 'Edit Words',

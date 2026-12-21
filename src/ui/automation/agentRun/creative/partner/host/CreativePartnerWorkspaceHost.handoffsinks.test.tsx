@@ -374,7 +374,7 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
       expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
       // No other engine copy beside it, in the reply line or the transcript.
       expect(occurrences(ASK_COPY.engineReply)).toBe(0);
-      expect(occurrences('or try the optional image engine')).toBe(0);
+      expect(occurrences('or try the image engine')).toBe(0);
       const block = document.querySelector<HTMLElement>('[data-ask-engine-paused]')!;
       expect(block.dataset.express).toBe('false');
       expect(within(block).getAllByRole('button').map(button => button.textContent)).toEqual([ENGINE_FAILURE_COPY.actions.engine]);
@@ -433,7 +433,7 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
       await run(family, true);
       await settle(20);
       expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
-      expect(occurrences('or try the optional image engine')).toBe(0);
+      expect(occurrences('or try the image engine')).toBe(0);
       reset();
     }
   });
@@ -574,13 +574,13 @@ describe('engine copy changes only for a request that is held (round 5)', () => 
     it(`"${words}" never hands off, so the pause leaves its reply as it is`, async () => {
       const family: Family = { name: words, engine: 'remembered', words: [words] };
       await run(family, false);
-      const unpaused = occurrences('or try the optional image engine');
+      const unpaused = occurrences('or try the image engine');
       expect(handOffs()).toEqual([]);
       reset();
       await run(family, true);
       await settle(20);
       expect(pausedBlock()).toBeNull();
-      expect(occurrences('or try the optional image engine')).toBe(unpaused);
+      expect(occurrences('or try the image engine')).toBe(unpaused);
     });
   }
 });
@@ -596,8 +596,8 @@ describe('Connect Engine is the person\'s own click (round 5)', () => {
     options.open = true;
     fireEvent(options, new Event('toggle'));
     await settle();
-    // Until the host gives Ask the engine's door, Engine… shows the engine's status, with Connect, in place.
-    fireEvent.click(screen.getByRole('button', { name: 'Engine…' }));
+    // Until the host gives Ask the engine's door, Image Engine… shows the engine's status, with Connect, in place.
+    fireEvent.click(screen.getByRole('button', { name: 'Image Engine…' }));
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Connect Engine' }));
     await settle();

@@ -1607,7 +1607,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
     />,
   );
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
-  expect(screen.queryByText(/optional image engine/i)).toBeNull();
+  expect(screen.queryByText(/Turn on the image engine|Healing Brush or Clone, or/i)).toBeNull();
 
   // Even when an engine is offered, a non-generation refusal beside a live draft does not auto-open or offer the engine.
   mounted.rerender(
