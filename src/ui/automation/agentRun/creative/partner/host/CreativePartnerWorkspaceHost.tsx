@@ -2664,6 +2664,20 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       && typeof (readPerspectiveStraightenRequest(text) ?? false) === 'object' && !resolveActiveAskArea(source).hasArea) return 'perspective';
     return usualRequestGoesToEngine(text) ? 'usual' : null;
   };
+  /**
+   * Where Send's own engine press lands for these words, read from the hand-off each `askInput` engine branch makes
+   * (explicit words open as the person's press, so a project page may take them; the others are automatic; a live
+   * Keep's continuation sends). It names the send button, so it never says Send for a press that opens the Send card
+   * or setup. Undefined when Send takes no engine branch (a live run's queue, which sends at once).
+   */
+  const askSendEngineTargetFor = (text: string): AskEngineOpenTarget | undefined => {
+    const kind = engineSendFor(text);
+    if (kind === null) return undefined;
+    if (kind === 'usual' && liveEngineKeep) return 'express';
+    const handOff = engineHandOffFor(text);
+    return kind === 'explicit' && isExplicitImageEngineRequest(text)
+      ? askEngineOpenTarget(handOff.sink, () => projectScopeId ? hubAskPhotoTakesEngine(projectScopeId, handOff.goal) : false) : handOff.sink;
+  };
   const isExplicitEngineRoute = (text: string): boolean => engineSendFor(text) === 'explicit';
   // Area changes can give removal requests a target even when the draft words stay the same.
   const engineWordsPending = useMemo(
@@ -3027,7 +3041,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }),
           project: projectWorkspace?.controls, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
-          submitLabel: draftHasWords ? askSubmitLabel({ route: submitRoute, needsAnswer: false, steer: false }) : undefined,
+          submitLabel: draftHasWords ? askSubmitLabel({ route: submitRoute, needsAnswer: false, steer: false, engineOpen: submitRoute === 'engine' ? askSendEngineTargetFor(draft.text) : undefined }) : undefined,
           engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block pl-[13px] text-muted">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={input => onInput(input)} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="group mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden"><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-[var(--mo-exit)] ease-pro group-open:rotate-90 motion-reduce:transition-none"><path d="M6 3.75L10.25 8L6 12.25" /></svg>{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageThreadContext.Provider value={engineThreadSeat}><GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onOpenEngineDoor={engineStatusShown ? () => setEngineDoorOpenRequest(value => value + 1) : undefined} onKept={result => {
             const admitted = keptUndo.admit(result.before, result.layerId);

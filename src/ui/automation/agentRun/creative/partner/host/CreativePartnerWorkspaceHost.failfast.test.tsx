@@ -12,6 +12,7 @@ import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
@@ -110,7 +111,7 @@ const mount = () => render(
 async function submit(text: string) {
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: text } });
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^(${ASK_COPY.submit}|${ASK_COPY.submitEngine})$`) }));
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^(${ASK_COPY.submit}|${ASK_COPY.submitEngine}|${ASK_OFFER_COPY.reviewInEngine})$`) }));
   for (let i = 0; i < 4; i += 1) await act(async () => {});
 }
 
@@ -162,7 +163,7 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     );
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^(${ASK_COPY.submit}|${ASK_COPY.submitEngine})$`) }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^(${ASK_COPY.submit}|${ASK_COPY.submitEngine}|${ASK_OFFER_COPY.reviewInEngine})$`) }));
     for (let i = 0; i < 4; i += 1) await act(async () => {});
 
     expect(screen.queryByTestId('engine-task')).toBeNull();
@@ -194,7 +195,7 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     );
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Make the glass look realistic' } });
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^(${ASK_COPY.submit}|${ASK_COPY.submitEngine})$`) }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^(${ASK_COPY.submit}|${ASK_COPY.submitEngine}|${ASK_OFFER_COPY.reviewInEngine})$`) }));
     for (let i = 0; i < 4; i += 1) await act(async () => {});
 
     expect(engineFailFastGuard.isPaused()).toBe(true);

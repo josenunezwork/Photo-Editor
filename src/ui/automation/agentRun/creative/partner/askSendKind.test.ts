@@ -22,6 +22,9 @@ describe('askSendKind', () => {
     for (const route of ['device', 'engine', null] as const) for (const needsAnswer of [false, true]) for (const steer of [false, true]) {
       kinds.add(askSendKind(askSubmitLabel({ route, needsAnswer, steer })));
     }
+    for (const engineOpen of ['express', 'review', 'setup', 'hub-photo'] as const) {
+      expect(askSendKind(askSubmitLabel({ route: 'engine', needsAnswer: false, steer: false, engineOpen }))).toBe('engine');
+    }
     expect([...kinds].sort()).toEqual(['engine', 'reply', 'show', 'steer']);
   });
 
