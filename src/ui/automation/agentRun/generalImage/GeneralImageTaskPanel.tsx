@@ -2420,7 +2420,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         capture={signal => captureCurrentPhoto('ignore', signal)} /> : null}
       {/* In Ask's thread the turn is already named by the person's words: the title stays for assistive technology only
           and the row keeps just its way back. */}
-      <header className={inThread ? 'flex shrink-0 items-center justify-end gap-2 px-3 pt-1' : 'flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3'}>
+      <header className={inThread ? 'flex shrink-0 items-center justify-end gap-2 px-1 pt-1' : 'flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3'}>
         <div className={inThread ? 'sr-only' : 'flex min-w-0 flex-1 flex-wrap items-center gap-1.5'}>
           <h3 id={`${id}-title`} className="flex min-w-0 items-center gap-1.5"><AskMark size={16} />
             <span className="shrink-0 text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{COPY.title}</span>
@@ -2431,7 +2431,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} shrink-0`}
           disabled={!!view?.transitionPending} aria-disabled={starting || undefined} onClick={requestClose}>{COPY.backToAsk}</button>
       </header>
-      <div className={inThread ? 'min-w-0 p-3' : 'min-h-0 flex-1 overflow-y-auto p-3'} data-general-image-body="true">
+      <div className={inThread ? 'min-w-0 px-1 py-2' : 'min-h-0 flex-1 overflow-y-auto p-3'} data-general-image-body="true">
         <div className="grid min-w-0 grid-cols-1 gap-3 pb-2">
           {expressActive && !view?.taskId ? <p role="status" data-general-image-express="true" className="sr-only">{pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting}</p> : null}
           {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
@@ -2783,7 +2783,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                     <p data-general-image-terminal-spend="true" className="break-words text-[12px] leading-5 text-primary">{spendText}</p>
                     {heldText ? <p data-general-image-terminal-held="true" className="text-[12px] leading-5 text-secondary">{heldText}</p> : null}
                     {lastResult ? (
-                      <div data-general-image-terminal-last-result="true" className="flex items-center gap-2 rounded bg-panel p-2">
+                      <div data-general-image-terminal-last-result="true" className="flex items-center gap-2">
                         <GeneralImagePreviewImage pixels={lastResult.pixels} assetId={lastResult.id} role="candidate" className="h-14 w-14 shrink-0" alt="" />
                         <div className="min-w-0 grid gap-0.5">
                           <span className="text-[11px] font-medium text-secondary">{COPY.lastResult}</span>
