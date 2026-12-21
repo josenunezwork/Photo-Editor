@@ -304,14 +304,18 @@ describe('the startup recovery notice on the Hub', () => {
     expect(buttons.map((button) => button.textContent)).toEqual([
       RECOVERY_STARTUP_NOTICE_COPY.restore,
       RECOVERY_STARTUP_NOTICE_COPY.reviewCopy,
-      RECOVERY_STARTUP_NOTICE_COPY.dismiss,
+      '',
     ]);
+    // Closing is an icon-only X that keeps the dialog's own name, "Not Now".
+    expect(buttons[2]!.getAttribute('aria-label')).toBe('Not Now');
+    expect(buttons[2]!.getAttribute('title')).toBe('Not Now');
+    expect(buttons[2]!.className.split(/\s+/u)).toContain('w-7');
+    expect(region.className.split(/\s+/u)).toContain('py-1.5');
     expect(buttons[0]!.className.split(/\s+/u)).toContain('btn-quiet');
     expect(buttons[0]!.className.split(/\s+/u)).toContain('min-h-7');
     expect(buttons[1]!.className.split(/\s+/u)).toContain('btn-ghost');
     expect(buttons[1]!.className.split(/\s+/u)).toContain('min-h-7');
     expect(buttons[2]!.className.split(/\s+/u)).toContain('btn-ghost');
-    expect(buttons[2]!.className.split(/\s+/u)).toContain('min-h-7');
     const review = screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.reviewCopy });
     expect(review.tabIndex).toBe(0);
     review.click();
@@ -320,7 +324,7 @@ describe('the startup recovery notice on the Hub', () => {
     expect(shown.onDismiss).not.toHaveBeenCalled();
   });
 
-  it('truncates on one line with the first sentence in primary ink and follow-up sentences in secondary ink', () => {
+  it('clamps to two lines with the first sentence in primary ink and follow-up sentences in secondary ink', () => {
     const first = RECOVERY_STARTUP_NOTICE_COPY.waiting(20);
     const second = RECOVERY_STARTUP_NOTICE_COPY.newerCopies;
     const full = `${first} ${second}`;
@@ -330,7 +334,8 @@ describe('the startup recovery notice on the Hub', () => {
     expect(status.textContent).toBe(full);
     expect(status.getAttribute('title')).toBe(full);
     const classes = status.className.split(/\s+/u);
-    expect(classes).toContain('truncate');
+    expect(classes).toContain('line-clamp-2');
+    expect(classes).not.toContain('truncate');
     expect(classes).toContain('text-primary');
     const spans = Array.from(status.querySelectorAll('span'));
     expect(spans).toHaveLength(2);

@@ -42,8 +42,12 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   const choosing = rows.length > 1;
   // Controls that stop applying stay focusable (aria-disabled + guard): a native disable drops focus to <body>.
   const guardedClass = '';
-  const allSelected = !actionable || selectedCount === rows.length;
-  const noneSelected = !actionable || selectedCount === 0;
+  const everyChecked = rows.length > 0 && selectedCount === rows.length;
+  // The list line carries Refresh only while the list needs attention; otherwise it sits under How it works.
+  const refreshOnListLine = inventory !== 'read' || previousResults;
+  const refreshButton = (
+    <button aria-disabled={busy} className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={() => { if (!busy) onRefresh(); }} type="button">{inventory === 'unavailable' || inventory === 'unconfirmed' ? copy.retryReading : copy.refresh}</button>
+  );
   // An empty, settled list has nothing to act on: Restore and Delete… are natively disabled then.
   const nothingOffered = rows.length === 0 && !busy;
   const dismissalId = useId();
@@ -102,6 +106,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
               {copy.aboutFacts.map((fact) => <li key={fact}>{fact}</li>)}
               <li id={dismissalId}>{recoveryDismissalNote}</li>
             </ul>
+            {refreshOnListLine ? null : <p>{refreshButton}</p>}
           </div>
         </DialogDetails>
         {restoreBatch ? <section aria-label={batchCopy.title} className="space-y-2 rounded-floating bg-control-fill p-3">
@@ -128,18 +133,16 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           {restoreBatch.rows.some((row) => row.status === 'unconfirmed') ? <p className="text-[11px] leading-4 text-secondary">{batchCopy.unconfirmedHelp}</p> : null}
         </section> : null}
         {previousResults ? <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">{copy.previousResults}</p> : null}
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wide tabular-nums text-muted">{rows.length > 0 ? copy.count(rows.length) : null}</p>
-          <button aria-disabled={busy} className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={() => { if (!busy) onRefresh(); }} type="button">{inventory === 'unavailable' || inventory === 'unconfirmed' ? copy.retryReading : copy.refresh}</button>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wide tabular-nums text-muted">{rows.length > 0 ? copy.count(rows.length) + (choosing ? ' · ' + copy.selectedCount(selectedCount) : '') : null}</p>
+          <span className="flex shrink-0 items-center gap-1">
+            {choosing ? <button aria-disabled={!actionable} className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={() => { if (!actionable) return; onSelectionChange(everyChecked ? [] : rows.map((row) => row.key)); }} type="button">{everyChecked ? copy.clearSelection : copy.selectAll}</button> : null}
+            {refreshOnListLine ? refreshButton : null}
+          </span>
         </div>
         <div aria-busy={busy} aria-label={copy.identities} className="focus-ring rounded-floating pb-2" ref={inventoryRef} role="region" tabIndex={-1}>
           {rows.length > 0 ? (
             <>
-              {choosing ? <div className="mb-2 flex flex-wrap items-center gap-2">
-                <button aria-disabled={allSelected} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass} onClick={() => { if (!allSelected) onSelectionChange(rows.map((row) => row.key)); }} type="button">{copy.selectAll}</button>
-                <button aria-disabled={noneSelected} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass} onClick={() => { if (!noneSelected) onSelectionChange([]); }} type="button">{copy.clearSelection}</button>
-                <span className="text-[11px] tabular-nums text-secondary">{copy.selectedCount(selectedCount)}</span>
-              </div> : null}
               <ul aria-label={copy.identities} className="space-y-2">
                 {rows.map((row) => {
                   const rowContent = (

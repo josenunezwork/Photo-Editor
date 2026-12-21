@@ -101,6 +101,11 @@ interface NotificationCenterProps {
   onDismiss: (id: number) => void;
 }
 
+/** Toasts end alike: a message that stops on a letter or digit gets its full stop; other endings stay as written. */
+function withFullStop(message: string): string {
+  return /[\p{L}\p{N}]$/u.test(message) ? message + '.' : message;
+}
+
 function toneIcon(tone: EditorNotification['tone']) {
   if (tone === 'error') {
     return <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />;
@@ -383,7 +388,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                   <div className="flex items-start gap-2 rounded-floating px-2 py-2 transition-colors duration-150 ease-pro hover:bg-control-fill" key={notification.id}>
                     {toneIcon(notification.tone)}
                     <div className="min-w-0 flex-1">
-                      <div className="break-words text-[12px] leading-4 text-primary">{notification.message}</div>
+                      <div className="break-words text-[12px] leading-4 text-primary">{withFullStop(notification.message)}</div>
                       {notification.details?.length ? (
                         <div className="mt-1" data-notification-details={notification.id}>
                           <DialogDetails summary={NOTIFICATION_CENTER_COPY.details}>
@@ -451,7 +456,7 @@ function NotificationToast({
   return (
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
       {toneIcon(notification.tone)}
-      <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{notification.message}</span>
+      <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{withFullStop(notification.message)}</span>
       {notification.count !== undefined && notification.count > 1 ? <span className="numeric shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
       {detailCount > 0 && onShowDetails ? (
         <button

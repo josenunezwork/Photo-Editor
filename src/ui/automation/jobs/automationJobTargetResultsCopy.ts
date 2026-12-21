@@ -6,15 +6,15 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
   title: 'Target Results',
-  review: 'Review Target Results',
+  review: 'Review Results',
   matchingPreparing: 'Preparing matching targets CSV…',
   noMatchingDownload: 'No captured targets match these criteria. No download was requested.',
   readFailed: 'Could not read the local target results. Refresh Results to try again.',
   missing: 'This job is no longer available in local storage.',
   corruptJob: 'This job’s durable metadata is inconsistent. Target outcomes cannot be verified.',
   unsupported: 'Target Results is available for project recipe and set jobs.',
-  download: 'Download Target Results CSV',
-  preparing: 'Preparing Target Results…',
+  download: 'Download Results CSV',
+  preparing: 'Preparing Results…',
   preparationFailed: 'Could not prepare the target results CSV. No download was requested.',
   downloadUnconfirmed: 'The target results CSV download could not be confirmed. Check your browser’s downloads before trying again.',
   noDownload: 'This snapshot has no targets. No download was created.',

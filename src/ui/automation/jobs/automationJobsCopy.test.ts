@@ -51,3 +51,14 @@ it('formats compact finished Look counts without zeros', async () => {
   expect(activityLookRunSummary('failed', { processed: 1, skipped: 0, needsCheck: 0 }))
     .toBe('Failed · 1 done');
 });
+
+it('speaks of photos, not targets, in the batch summary and the results buttons', async () => {
+  const { automationJobsBatchOutcomeSummary } = await import('./automationJobsCopy');
+  const { AUTOMATION_JOB_TARGET_RESULTS_COPY } = await import('./automationJobTargetResultsCopy');
+  expect(automationJobsBatchOutcomeSummary('Done', { processed: 10, skipped: 2, exported: 10 }))
+    .toBe('Done: 12 photos. 10 processed · 2 skipped · 10 downloads started.');
+  expect(automationJobsBatchOutcomeSummary('Done', { processed: 1, skipped: 0, exported: 1 }))
+    .toBe('Done: 1 photo. 1 processed · 0 skipped · 1 download started.');
+  expect(AUTOMATION_JOB_TARGET_RESULTS_COPY.review).toBe('Review Results');
+  expect(AUTOMATION_JOB_TARGET_RESULTS_COPY.download).toBe('Download Results CSV');
+});

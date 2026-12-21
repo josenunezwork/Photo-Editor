@@ -317,7 +317,7 @@ export function autosaveDocumentProtectionMessage(
 ): string {
   const name = documentName?.trim() || 'Untitled';
   if (code === 'quota') {
-    return storageFullMessage(`${STORAGE_FULL_OPERATION.recovery} for “${name}”`, requiredBytes) + ' You can also save the project to a file, or delete old copies in Review Recovery Checkpoints.';
+    return storageFullMessage(`${STORAGE_FULL_OPERATION.recovery} for “${name}”`, requiredBytes) + ' You can also save the project to a file, or delete old copies in File → Review Recovery Copies…';
   }
   if (code === 'unavailable') {
     return `Crash recovery is unavailable in this browser for “${name}”. Save the project to keep your work.`;

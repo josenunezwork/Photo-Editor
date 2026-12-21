@@ -1,6 +1,6 @@
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
-import { arrowText, countNoun } from '@/lib/shell/copyFormat';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { PROJECT_RUN_STATUS_COPY } from '@/ui/projects/projectRunStatusCopy';
 
 export const ACTIVITY_COPY = {
@@ -40,8 +40,7 @@ export const ACTIVITY_COPY = {
   },
 };
 
-export const AUTOMATION_JOBS_EMPTY_COPY =
-  `Open a project and choose Looks… or ${arrowText('Options', 'Apply Recipe…')}`;
+export const AUTOMATION_JOBS_EMPTY_COPY = 'Runs you start from a project show up here.';
 
 export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Activity';
 
@@ -95,21 +94,21 @@ export function automationJobsEmptyPresentation(
 ): { heading: string; body: string } {
   if (snapshotStale && corruptCount > 0)
     return {
-      heading: 'Activity History Unreadable',
+      heading: 'Activity could not be read',
       body: 'The last saved local snapshot has no readable activity and may be out of date. Refresh Activity to check again.',
     };
   if (snapshotStale)
     return {
-      heading: 'Activity History Unavailable',
+      heading: 'Activity is not available right now',
       body: 'The last saved local snapshot has no activity and may be out of date. Refresh Activity to check again.',
     };
   if (corruptCount > 0)
     return {
-      heading: 'Activity History Unreadable',
+      heading: 'Activity could not be read',
       body: 'Unreadable activity records were skipped. Their details cannot be shown here.',
     };
   return {
-    heading: 'No Activity Yet',
+    heading: 'No activity yet',
     body: AUTOMATION_JOBS_EMPTY_COPY,
   };
 }
@@ -127,7 +126,7 @@ export function automationJobsBatchOutcomeSummary(
   metrics: { processed: number; skipped: number; exported: number },
 ): string {
   const { processed, skipped, exported } = metrics;
-  return `${statusLabel}: ${countNoun(processed + skipped, 'target')} settled: ${countNoun(processed, 'target')} processed · ${countNoun(skipped, 'target')} skipped · ${countNoun(exported, 'browser download request')} initiated.`;
+  return `${statusLabel}: ${countNoun(processed + skipped, 'photo')}. ${processed} processed · ${skipped} skipped · ${countNoun(exported, 'download')} started.`;
 }
 
 /**

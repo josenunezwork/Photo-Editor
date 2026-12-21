@@ -230,3 +230,9 @@ it('exposes stable per-tab status and observes changes hidden by a worse tab', (
   expect(observed).toEqual(['limit', 'protected']);
   stop();
 });
+
+describe('autosaveDocumentProtectionMessage storage-full pointer', () => {
+  it('points at the File menu item by its current label', () => {
+    expect(autosaveDocumentProtectionMessage('quota', 'Poster')).toContain('File → Review Recovery Copies…');
+  });
+});

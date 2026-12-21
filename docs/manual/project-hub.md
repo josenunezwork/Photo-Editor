@@ -29,15 +29,15 @@ from an earlier session: 3 documents." (or names the one document and its age) w
 **Dismiss**. It never opens over the Hub or takes focus. **Restore** opens **Review Recovery
 Checkpoints** when multiple checkpoints exist, or restores a single checkpoint directly (**Review…**
 opens the dialog for that single copy). **Dismiss** hides the notice
-for this session and leaves the checkpoints in place. **File ▸ Review Recovery Checkpoints…** also
+for this session and leaves the checkpoints in place. **File ▸ Review Recovery Copies…** also
 opens the dialog at any time from the Hub menu bar. A list that could not be read is stated there
-too, with **Review Checkpoints**. While the notice shows it stands in for the **Review Recovery
+too, with **Review…**. While the notice shows it stands in for the **Review Recovery
 Checkpoints** button; afterwards the button offers the same review. The button appears only when a stored checkpoint belongs to a tab that is
 not open (or the stored checkpoints cannot be read); with nothing to recover it is not shown. It says
 that a restore brings back visible pixels, masks and selection; **About recovery** holds the limits
 (8-bit pixels, no Undo history or full float precision). **Restore** restores the checked documents,
 or all of them when none is checked, and says which. **Delete…** follows the same rule and opens a
-review before **Delete Reviewed Checkpoints** confirms deletion. **Not Now** closes the review.
+review before **Delete Reviewed Recovery Copies** confirms deletion. **Not Now** closes the review.
 Older records without an exact saved identity remain restorable but cannot be deleted here.
 Failed chosen rows stay checked for retry; unchosen rows remain available. Closing the review leaves
 undecided checkpoints stored and does not stop a Restore or confirmed Delete already started.
@@ -45,12 +45,12 @@ During restore, the review identifies the current checkpoint and each result. **
 lets that restore finish and leaves later checkpoints unattempted. Unconfirmed and unattempted
 choices remain selected for an explicit later attempt; successful results stay visible until close
 or refresh. Closing the review still allows an authorized batch to continue.
-A failed inventory read shows a reading problem and **Retry Reading**. **Refresh Checkpoints**, a
+A failed inventory read shows a reading problem and **Retry Reading**. **Refresh Recovery Copies**, a
 small control beside the list heading, rereads while idle; earlier rows remain read-only until a successful fresh inventory is available.
 
 **Open Documents** lets you search full tab names, filter to unsaved work, and see each tab's original
 position, current state and retained memory. Choosing a tab enters the editor after that tab becomes
-active. A refused switch leaves your Hub view available. **Review Recovery Checkpoints** remains
+active. A refused switch leaves your Hub view available. **Review Recovery Copies** remains
 available here even without an open document, so recovery does not require restarting the app.
 Search Commands also exposes **Open Documents…**. Its search field supports Up/Down inspection and
 Enter activation. Leaving the originating Hub visit retires delayed navigation, including if you
@@ -75,7 +75,7 @@ layered over the hub consumes Esc first and closes itself.
 (`Appearance`), and **Help** are shown. File starts with the hub's own **New Project…** and
 **Import Folder…** (the same actions as Start's buttons; Import Folder is left out where Start hides
 it), a rule, then its library-relevant items — **New…**, **Open…**, **Open Recent…**, **Review
-Recovery Checkpoints…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make
+Recovery Copies…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make
 Marketplace-Ready Images…**. Every other command stays registered, so
 `Cmd/Ctrl+K` still finds them, but document/editor shortcuts are suspended while the hub is open so
 hub typing and navigation stay predictable — only the hub-safe global keys still fire:
@@ -112,7 +112,7 @@ number, *Tab 2*, *Tab 3*, matching its place in the editor's tab strip.
 
 **Recovery checkpoints.** At startup, waiting checkpoints are told by the one-line notice under the
 header (**Restore** · **Dismiss**). Otherwise, when a checkpoint is waiting for a tab that is not open,
-a **Review Recovery Checkpoints** button appears there. It is hidden while the notice or the recovery
+a **Review Recovery Copies** button appears there. It is hidden while the notice or the recovery
 review itself is open and returns when you dismiss the notice or close the review with checkpoints
 still waiting.
 
@@ -287,10 +287,10 @@ ID without creating another collection.
 **States you may see instead of the grid.** While the library loads the pane draws a skeleton of
 project cards; *"Loading projects…"* is announced to assistive technology rather than printed as a
 line that flashes and vanishes.
-With nothing at all: *"No projects yet — Projects are named collections of your documents, saved in
-this browser on this device. Your browser can clear that storage if space runs low, so keep a file
-copy of anything you cannot lose."* When this browser has agreed to keep that storage, the second
-sentence instead reads that it will not be cleared to make space.
+With nothing at all: *"No projects yet — Bring in a folder of photos to review and edit together."*
+and, beneath the buttons, *"Projects are saved in this browser. Keep a file copy of anything you
+cannot lose."* When this browser has agreed to keep that storage, the second line instead reads that
+it will not clear them to make space. In the desktop app it reads *"Projects are stored on this Mac."*
 
 If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
 what happened. With browser storage switched off: *Library storage is unavailable. Enable
@@ -853,7 +853,7 @@ filter already showed leaves the chips where they are.
 For these Library results, focus lands on the project's title field so the destination is announced.
 A recent result follows the same reopening path as its Recents card. A same-named Library document
 and recent file remain distinct results with their context shown. A
-query with no hits reads *No matches for “…”*, and the result count is announced to
+query with no hits reads *No matches for “…”. Check the spelling.*, and the result count is announced to
 assistive technology as you type. Search is entirely in-memory and is not saved between
 sessions.
 

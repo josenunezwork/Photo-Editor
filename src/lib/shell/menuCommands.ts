@@ -21,7 +21,7 @@ export function stripMenuCommandTitle(label: string): string {
  * on the PM-first landing surface, so only the rendered menu is filtered — every
  * command stays registered in the palette/bridge.
  */
-export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New Project', 'Import Folder', 'New', 'Open', 'Open Recent', 'Review Recovery Checkpoints', 'Open Folder in Tabs', 'Prepare Image Sizes', 'Make Marketplace-Ready Images'];
+export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New Project', 'Import Folder', 'New', 'Open', 'Open Recent', 'Review Recovery Copies', 'Open Folder in Tabs', 'Prepare Image Sizes', 'Make Marketplace-Ready Images'];
 /** The hub's own two actions, which open File on the Hub and are set apart from the rows below by one rule. */
 export const HUB_FILE_ENTRY_COMMAND_TITLES: readonly string[] = ['New Project', 'Import Folder'];
 const HUB_FILE_PALETTE_COMMAND_TITLES: readonly string[] = ['Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff'];

@@ -13,6 +13,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { ACTIVITY_COPY } from './automationJobsCopy';
 import { AutomationJobsDialog, activityJobsForProject } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobControlReturnedText } from './automationJobControlOutcomeCopy';
+import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
 import { automationJobSavedControlState } from './automationJobControlOutcomes';
 
 const coordinator = vi.hoisted(() => ({
@@ -402,4 +403,21 @@ it('keeps a thin progress bar and bare counts on a running Look row', async () =
   const bar = within(element).getByRole('progressbar');
   expect(bar.className).toContain('h-1');
   expect(bar.getAttribute('aria-label')).toBe('4 of 9');
+});
+
+describe('Activity row action grouping', () => {
+  it('keeps Acknowledge visible with its help line and folds the other buttons under More actions', async () => {
+    useAutomationJobsStore.setState({ jobs: [await attentionJob('control-row', 'failed')] });
+    render(<AutomationJobsDialog open runnerConnected onOpenChange={() => undefined} />);
+    const entry = within(row());
+    fireEvent.click(entry.getByText(ACTIVITY_COPY.more));
+    const acknowledge = entry.getByRole('button', { name: 'Acknowledge Alert' });
+    const review = entry.getByRole('button', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.review });
+    expect(acknowledge.closest('details')?.querySelector('summary')?.textContent).not.toBe('More actions');
+    expect(review.closest('details')?.querySelector('summary')?.textContent).not.toBe('More actions');
+    expect(acknowledge.parentElement?.textContent).toContain('Pin this entry to keep it in your history.');
+    for (const name of ['Pin', AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check]) {
+      expect(entry.getByRole('button', { name }).closest('details')?.querySelector('summary')?.textContent?.trim()).toBe('More actions');
+    }
+  });
 });

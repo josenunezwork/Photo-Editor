@@ -123,6 +123,13 @@
     height: calc(var(--editor-notice-h, 3rem) - 0.5rem);
   }
 
+  /* Hub: a toast's message box holds three lines (3rem), taller than the 2.5rem card; grow the card
+     instead of letting the third line spill past its border. One-line notices keep today's height. */
+  .app-chrome[data-hub-open='true'] .editor-notice {
+    height: auto;
+    min-height: calc(var(--editor-notice-h, 3rem) - 0.5rem);
+  }
+
   /*
    * Editor: the seat is the top-centre floating seat over the canvas gutter, 12 px under
    * the document tab strip (2rem). It takes no grid row, so the canvas never moves when a
