@@ -16,6 +16,9 @@ import type { ProjectLookLabel } from '@/lib/library/libraryDb';
 import { takeProjectMethodsRequest } from '@/ui/projects/projectMethodsRequest';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { AskProjectSave } from './AskProjectSave';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { AskNextWords } from '@/ui/automation/agentRun/creative/partner/AskNextWords';
+import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from '@/ui/automation/agentRun/creative/partner/askKeptStep';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
 const mocks = vi.hoisted(() => ({
@@ -91,6 +94,11 @@ it('reads the restored editor savepoint while the tab still shows the previously
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document).toBe(original);
     expect(screen.queryByRole('button', { name: COPY.saveToProject(project.name) })).toBeNull();
+    expect(screen.queryByText(COPY.keptDirty(project.name))).toBeNull();
+    // Redo brings the kept edit back, and with it the not-saved line and Save.
+    act(() => useEditorStore.getState().redo());
+    expect(screen.getByText(COPY.keptDirty(project.name))).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.saveToProject(project.name) })).toBeTruthy();
   } finally {
     useDocumentTabsStore.setState({ tabs: tabs.tabs, activeTabId: tabs.activeTabId });
   }
@@ -429,4 +437,65 @@ it('records a held photo saved from Ask as fixed with Ask under the head the sav
   await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
   await act(async () => { await Promise.resolve(); });
   expect(mocks.recordHeldFix).not.toHaveBeenCalled();
+});
+
+/** The kept row as Ask draws it: the seat the save line hands its buttons to, and the Next row that draws them. */
+function SeatedRow({ children }: Readonly<{ children: ReactNode }>) {
+  const [offers, setOffers] = useState<AskKeptOffers>({});
+  const report = useCallback<AskKeptSeat['report']>((key, value) => setOffers(current => ({ ...current, [key]: value })), []);
+  const seat = useMemo(() => ({ seated: true, report }), [report]);
+  return <AskKeptSeatContext.Provider value={seat}>{children}
+    <AskNextWords turnId="t" graph={{ operations: [] }} moment="kept" disabled={false} onSend={vi.fn()} onEdit={vi.fn()} onExport={vi.fn()} exportQuiet offers={offers} />
+  </AskKeptSeatContext.Provider>;
+}
+
+it('under the kept row hands Save & Next Photo and Save to that one row, which saves through the same path', async () => {
+  const nextDoc = createBlankDocument(4000, 3000, 'Photo 2');
+  const multiProject: LibraryProject = {
+    ...project,
+    documents: [
+      { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
+      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 2, revisionAtAdd: 0,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
+    ],
+  };
+  useLibraryStore.setState({ projects: [multiProject] });
+  const openLibrarySnapshotInTab = vi.fn(async () => {
+    useEditorStore.setState({ document: nextDoc, dirty: false });
+    return { opened: true as const, fidelity: 'editable' as const };
+  });
+  const touchSpy = vi.spyOn(useLibraryStore.getState(), 'touchProjectOpened').mockResolvedValue();
+  const nextActions = { openLibrarySnapshotInTab, switchDocumentTab: vi.fn() } as unknown as CanvasActions;
+  try {
+    const { container } = render(<SeatedRow><AskProjectSave actions={nextActions} active /></SeatedRow>);
+    // One sentence and one row: the save line draws no buttons of its own.
+    expect(container.querySelector('[data-ask-project-save-line]')).toBeNull();
+    expect(screen.getAllByText(COPY.keptDirty(project.name))).toHaveLength(1);
+    const row = screen.getByRole('group', { name: 'Next steps' });
+    expect([...row.querySelectorAll('button')].map(button => button.textContent)).toEqual([COPY.saveAndNext, COPY.save]);
+    expect(container.querySelectorAll('.bg-ask-action')).toHaveLength(1);
+    const nextButton = screen.getByRole('button', { name: COPY.saveAndNext });
+    expect(nextButton.getAttribute('title')).toBe(COPY.saveAndNextTooltip);
+    expect(screen.getByRole('button', { name: COPY.saveToProject(project.name) })).toBeTruthy();
+    fireEvent.click(nextButton);
+    await waitFor(() => expect(openLibrarySnapshotInTab).toHaveBeenCalledExactlyOnceWith('tile-2', 'Photo 2'));
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith('project', multiProject.documents[0], document, nextActions, 'editable', { assertMaySave: expect.any(Function) });
+  } finally {
+    touchSpy.mockRestore();
+  }
+});
+
+it('under the kept row, Save is the filled step on the last photo and saves once; outside the row it draws its own line', async () => {
+  render(<SeatedRow><AskProjectSave actions={actions} active /></SeatedRow>);
+  const saveButton = screen.getByRole('button', { name: COPY.saveToProject(project.name) });
+  expect(saveButton.closest('[data-ask-next-words]')).not.toBeNull();
+  expect(saveButton.className).toContain('bg-ask-action');
+  fireEvent.click(saveButton);
+  fireEvent.click(saveButton);
+  await waitFor(() => expect(screen.getByText(PROJECT_LINKED_COPY.saved)).toBeTruthy());
+  expect(mocks.save).toHaveBeenCalledTimes(1);
+  cleanup();
+  useEditorStore.setState({ document, dirty: true, hubOpen: false });
+  render(<AskProjectSave actions={actions} active />);
+  expect(screen.getByRole('button', { name: COPY.saveToProject(project.name) }).closest('[data-ask-project-save-line]')).not.toBeNull();
 });

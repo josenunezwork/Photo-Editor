@@ -27,11 +27,17 @@ export const ASK_PROJECT_NEXT_STEP_COPY = {
   heldInReview(reason: string): string {
     return `This photo needs you: ${reason}.`;
   },
-  /** `remaining` more photos in the run need you for the same reason; the repeat offer's sentence drops "in this run". */
+  /** `remaining` more photos in the run need you for the same reason; `inRun: false` drops "in this run". */
   more(remaining: number, phrase: string | null, inRun = true): string {
     const run = inRun ? ' in this run' : '';
     const photos = remaining === 1 ? `1 more photo${run} needs` : `${remaining} more photos${run} need`;
     return `${photos} you for ${phrase ?? 'the same reason'}.`;
+  },
+  /**
+   * The repeat offer's sentence: the count is on the pinned project row and on the button, so it names only the reason.
+   */
+  sameReason(phrase: string | null): string {
+    return phrase === null ? 'Same reason as this photo.' : `Same reason: ${phrase}.`;
   },
   /** No other photo in the run still needs you for this reason. */
   last(phrase: string | null): string {

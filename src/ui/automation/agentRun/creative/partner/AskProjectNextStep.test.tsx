@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recordContextNote } from '@/lib/automation/project/context/contextNotesStore';
@@ -14,8 +14,13 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
-import { AskProjectNextStep, askConversationNote, readAskProjectNextStep, type AskProjectNextStepSources } from './AskProjectNextStep';
+import {
+  AskProjectNextStep, askConversationNote, askProjectNeedYouCount, readAskProjectNextStep, useAskProjectStillHeld, type AskProjectNextStepSources,
+} from './AskProjectNextStep';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { AskNextWords } from './AskNextWords';
+import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from './askKeptStep';
 
 const link = vi.hoisted(() => vi.fn());
 vi.mock('@/ui/projects/projectDocumentLinkage', () => ({ getProjectDocumentLink: link }));
@@ -225,7 +230,8 @@ describe('AskProjectNextStep', () => {
       keptRequest={{ words: 'make it bigger', madeBy: 'device' }} onRepeat={onRepeat} />);
     const offer = await screen.findByRole('button', { name: 'Try the Same on 4 Photos' });
     // The offer splits into a plain sentence and a one-line button; the run's count line gives way to it; the way back stays.
-    const sentence = screen.getByText('4 more photos need you for size.');
+    // The count is on the button and the pinned project row, so the sentence names only the reason.
+    const sentence = screen.getByText('Same reason: size.');
     expect(sentence.tagName).toBe('P');
     expect(sentence.compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText('4 more photos in this run need you for size.')).toBeNull();
@@ -244,7 +250,8 @@ describe('AskProjectNextStep', () => {
       sources={sources({ fixes: () => [{ jobId: 'run', ordinal: 0 }] })} perPhotoCostMicros={50_000}
       keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} />);
     const offer = await screen.findByRole('button', { name: 'Try the Same on 3 Photos with the Image Engine…' });
-    expect(screen.getByText('3 more photos need you for size.')).toBeTruthy();
+    expect(screen.getByText('Same reason: size.')).toBeTruthy();
+    expect(screen.queryByText(/3 more photos/u)).toBeNull();
     await userEvent.click(offer);
     expect(onRepeat).toHaveBeenCalledTimes(1);
     expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 3, total: 150_000, refIds: ['r1', 'r3', 'r4'] });
@@ -332,12 +339,47 @@ describe('askConversationNote (the host slot)', () => {
     render(<>{kept}</>);
     expect(screen.getByText('Saved here.')).toBeTruthy();
     cleanup();
-    for (const [kept, undone] of [[false, false], [true, true]] as const) {
-      const note = askConversationNote({ savedNote: null, documentId: 'doc', kept, undone, onLeave: () => undefined });
-      expect(note).toBeNull();
-    }
+    expect(askConversationNote({ savedNote: null, documentId: 'doc', kept: false, undone: false, onLeave: () => undefined })).toBeNull();
     expect(askConversationNote({ savedNote: null, documentId: null, kept: true, undone: false, onLeave: () => undefined })).toBeNull();
     expect(askConversationNote({ savedNote: saved, documentId: 'doc', kept: false, undone: false, onLeave: () => undefined })).not.toBeNull();
+  });
+
+  it('after Undo keeps only the way back on a project photo, at once, and it leaves Ask for the project', async () => {
+    const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+    const list = vi.spyOn(automationJobsDatabase, 'list').mockResolvedValue({ jobs: [job('run', 5, REFS)] } as never);
+    for (let ordinal = 0; ordinal < 3; ordinal++) recordContextNote(PROJECT.id, note('run', ordinal, SIZE), 10);
+    const onLeave = vi.fn();
+    // The host passes kept: false once the Keep is no longer the newest command; either way an undone photo keeps the way back.
+    for (const kept of [false, true]) {
+      render(<>{askConversationNote({ savedNote: null, documentId: 'doc', kept, undone: true, onLeave })}</>);
+      const back = screen.getByRole('button', { name: 'Back to Project' });
+      expect(back.closest('[data-ask-project-back-after-undo="true"]')).not.toBeNull();
+      expect(back.className).toContain(ASK_QUIET_ACTION_CLASS);
+      expect(screen.queryByText(/need you/u)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Try the Same/u })).toBeNull();
+      if (!kept) {
+        await userEvent.click(back);
+        expect(useEditorStore.getState().hubOpen).toBe(true);
+        expect(useLibraryStore.getState().hubProjectId).toBe(PROJECT.id);
+        expect(onLeave).toHaveBeenCalledTimes(1);
+        useEditorStore.getState().setHubOpen(false);
+      }
+      cleanup();
+    }
+    // The way back reads no run.
+    expect(list).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('after Undo draws no way back on a photo outside a project or of a deleted project', () => {
+    link.mockReturnValue(undefined);
+    const { container } = render(<>{askConversationNote({ savedNote: null, documentId: 'doc', kept: false, undone: true, onLeave: () => undefined })}</>);
+    expect(container.textContent).toBe('');
+    cleanup();
+    link.mockReturnValue({ projectId: PROJECT.id, refId: 'r2', projectCreatedAt: PROJECT.createdAt });
+    useLibraryStore.setState({ projects: [{ ...PROJECT, deletedAt: 1 } as LibraryProject] });
+    const deleted = render(<>{askConversationNote({ savedNote: null, documentId: 'doc', kept: false, undone: true, onLeave: () => undefined })}</>);
+    expect(deleted.container.textContent).toBe('');
   });
 
   it('renders the step inside the slot for a kept held project photo', async () => {
@@ -361,5 +403,88 @@ describe('askConversationNote (the host slot)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Try the Same on 2 Photos' }));
     expect(onRepeat).toHaveBeenCalledWith(expect.objectContaining({ refIds: ['r0', 'r1'], count: 2 }));
     vi.restoreAllMocks();
+  });
+  it('reports the repeat offer up to the host while it shows, and not when there is only the run line', async () => {
+    const onOfferShown = vi.fn();
+    const { rerender } = render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined} sources={sources()}
+      keptRequest={{ words: 'make it bigger', madeBy: 'device' }} onRepeat={vi.fn()} onOfferShown={onOfferShown} />);
+    await screen.findByRole('button', { name: 'Try the Same on 4 Photos' });
+    expect(onOfferShown).toHaveBeenLastCalledWith(true);
+    // Undo takes the offer away; the host hears it is gone so the Next row's Apply can come back.
+    rerender(<AskProjectNextStep documentId="doc" kept undone onLeave={() => undefined} sources={sources()}
+      keptRequest={{ words: 'make it bigger', madeBy: 'device' }} onRepeat={vi.fn()} onOfferShown={onOfferShown} />);
+    expect(onOfferShown).toHaveBeenLastCalledWith(false);
+    cleanup();
+    const lineOnly = vi.fn();
+    render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined} sources={sources()} onOfferShown={lineOnly} />);
+    await screen.findByText('4 more photos in this run need you for size.');
+    expect(lineOnly).not.toHaveBeenCalledWith(true);
+  });
+
+  it('passes onOfferShown through the slot', async () => {
+    for (let ordinal = 0; ordinal < 3; ordinal++) recordContextNote(PROJECT.id, note('run', ordinal, SIZE), 10);
+    const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+    vi.spyOn(automationJobsDatabase, 'list').mockResolvedValue({ jobs: [job('run', 5, REFS)] } as never);
+    const onOfferShown = vi.fn();
+    render(<>{askConversationNote({ savedNote: saved, documentId: 'doc', kept: true, undone: false, onLeave: () => undefined,
+      keptRequest: { words: 'bigger', madeBy: 'device' }, onRepeat: vi.fn(), onOfferShown })}</>);
+    await screen.findByRole('button', { name: 'Try the Same on 2 Photos' });
+    await waitFor(() => expect(onOfferShown).toHaveBeenLastCalledWith(true));
+    vi.restoreAllMocks();
+  });
+});
+
+describe('useAskProjectStillHeld', () => {
+  it('counts the run\'s other held photos, plus the open photo until its Keep stands', async () => {
+    const read = sources({ fixes: () => [{ jobId: 'run', ordinal: 0 }] });
+    const { result, rerender } = renderHook(({ id }: { id: string | null }) => useAskProjectStillHeld(id, read), { initialProps: { id: 'doc' as string | null } });
+    // r1, r3, r4 (size) and r5 (another reason) are still held; r0 is fixed and r2 is the open photo.
+    await waitFor(() => expect(result.current).toBe(4));
+    expect(askProjectNeedYouCount(result.current, false)).toBe(5);
+    expect(askProjectNeedYouCount(result.current, true)).toBe(4);
+    rerender({ id: null });
+    expect(result.current).toBeNull();
+    expect(askProjectNeedYouCount(null, false)).toBe(0);
+  });
+
+  it('is null for a photo no run held', async () => {
+    link.mockReturnValue(undefined);
+    const read = sources();
+    const { result } = renderHook(() => useAskProjectStillHeld('doc', read));
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current).toBeNull();
+  });
+});
+
+describe('AskProjectNextStep under the kept row', () => {
+  function SeatedRow({ children }: Readonly<{ children: ReactNode }>) {
+    const [offers, setOffers] = useState<AskKeptOffers>({});
+    const report = useCallback<AskKeptSeat['report']>((key, value) => setOffers(current => ({ ...current, [key]: value })), []);
+    const seat = useMemo(() => ({ seated: true, report }), [report]);
+    return <AskKeptSeatContext.Provider value={seat}>{children}
+      <AskNextWords turnId="t" graph={{ operations: [] }} moment="kept" disabled={false} onSend={vi.fn()} onEdit={vi.fn()} onExport={vi.fn()} exportQuiet offers={offers} />
+    </AskKeptSeatContext.Provider>;
+  }
+
+  it('hands the consent offer to the row as its one filled step, once, through the same onRepeat', async () => {
+    const onRepeat = vi.fn();
+    const onLeave = vi.fn();
+    const { container } = render(<SeatedRow><AskProjectNextStep documentId="doc" kept undone={false} onLeave={onLeave} sources={sources()}
+      perPhotoCostMicros={50_000} keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} /></SeatedRow>);
+    const offer = await screen.findByRole('button', { name: 'Try the Same on 4 Photos with the Image Engine…' });
+    expect(container.querySelector('[data-ask-project-next-step]')).toBeNull();
+    expect(offer.closest('[data-ask-next-words]')).not.toBeNull();
+    expect(offer.className).toContain('bg-ask-action');
+    expect(offer.getAttribute('data-ask-project-repeat')).toBe('needs-consent');
+    expect(screen.getAllByText('Same reason: size.')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Try the Same/u })).toHaveLength(1);
+    expect(container.querySelectorAll('[data-ask-kept-step="primary"]')).toHaveLength(1);
+    await userEvent.dblClick(offer);
+    expect(onRepeat).toHaveBeenCalledTimes(1);
+    expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 4 });
+    expect(offer.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Project' }));
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(onLeave).toHaveBeenCalledTimes(1);
   });
 });

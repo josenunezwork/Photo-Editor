@@ -86,5 +86,7 @@ describe('the repeat offer words', () => {
   it('says the count above the button without "in this run"', () => {
     expect(ASK_PROJECT_NEXT_STEP_COPY.more(3, 'size', false)).toBe('3 more photos need you for size.');
     expect(ASK_PROJECT_NEXT_STEP_COPY.more(1, null, false)).toBe('1 more photo needs you for the same reason.');
+    expect(ASK_PROJECT_NEXT_STEP_COPY.sameReason('size')).toBe('Same reason: size.');
+    expect(ASK_PROJECT_NEXT_STEP_COPY.sameReason(null)).toBe('Same reason as this photo.');
   });
 });

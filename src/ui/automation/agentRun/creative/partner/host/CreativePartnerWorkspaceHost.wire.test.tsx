@@ -192,8 +192,8 @@ function commitKeepCommand() {
   return command;
 }
 
-async function draftedTurn(keepOpenPhoto = false) {
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
+async function draftedTurn(keepOpenPhoto = false, shape: (view: CreativeAssignmentViewV1) => CreativeAssignmentViewV1 = view => view) {
+  const checked = shape(await creativeAssignmentCheckedViewFixtureV1());
   let release: (() => void) | null = null;
   const held = { hold: false, command: null as Command | null };
   const stub = stubSession(checked, {
@@ -378,6 +378,32 @@ describe('a kept fix reaches the repeat offer under a kept project photo', () =>
     const note = effects.props!.slots?.conversationNote as React.ReactElement<{ children: React.ReactNode[] }>;
     const step = note.props.children[1] as React.ReactElement<{ keptRequest?: { words: string } }>;
     expect(step.props.keptRequest?.words).toBe('warmer, a bit warmer');
+  });
+
+  it('while the repeat offer shows, the Next row gets no Apply to Other Photos; More Options keeps it', async () => {
+    // A kept look is captured, so the Keep offers Apply to Other Photos in the Next row.
+    const { useCanvasActions } = await import('@/ui/canvas/CanvasActionsContext');
+    const actions = useCanvasActions() as unknown as { captureAskSetReference?: unknown };
+    actions.captureAskSetReference = vi.fn(async () => ({ medianLuminance: .4, backdrop: null }));
+    // A whole-photo device draft: the only kind a look is taken from.
+    const wholePhoto = (view: CreativeAssignmentViewV1) => ({ ...view, currentDraft: { ...view.currentDraft!, graph: { ...view.currentDraft!.graph,
+      regions: [], protection: null, operations: view.currentDraft!.graph.operations.filter(operation => operation.scope.kind === 'whole-photo') } },
+    displayedFrame: { ...view.displayedFrame!, attempt: { ...view.displayedFrame!.attempt, origin: 'local' } } }) as CreativeAssignmentViewV1;
+    try {
+    const turn = await draftedTurn(false, wholePhoto);
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    await waitFor(() => expect(effects.props!.onApplyToOtherPhotos).toBeTypeOf('function'));
+    const apply = effects.props!.onApplyToOtherPhotos;
+    const note = effects.props!.slots?.conversationNote as React.ReactElement<{ children: React.ReactNode[] }>;
+    const step = note.props.children[1] as React.ReactElement<{ onOfferShown?: (shown: boolean) => void }>;
+    expect(step.props.onOfferShown).toBeTypeOf('function');
+    act(() => { step.props.onOfferShown!(true); });
+    expect(effects.props!.onApplyToOtherPhotos).toBeUndefined();
+    // The same handler, still one press away in More Options.
+    expect(effects.props!.onApplyLookFromOptions).toBe(apply);
+    act(() => { step.props.onOfferShown!(false); });
+    expect(effects.props!.onApplyToOtherPhotos).toBe(apply);
+    } finally { delete actions.captureAskSetReference; }
   });
 });
 

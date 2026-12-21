@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -11,6 +11,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_CONTROL_CLASS } from './askCopy';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { AskReturnArrow } from './AskProjectArrival';
+import { AskKeptSeatContext, AskKeptSeatReport } from './askKeptStep';
 import { askProjectNextStep, askProjectStillHeld, type AskProjectNextStep as NextStep } from './askProjectNextStepModel';
 import { ASK_PROJECT_NEXT_STEP_COPY as COPY, askProjectHoldPhrase } from './askProjectNextStepCopy';
 import { askProjectRepeatFix, type AskProjectHeldPhoto, type AskProjectKeptRequest, type AskProjectRepeatPlan } from './askProjectRepeatFix';
@@ -99,6 +100,31 @@ export async function readAskProjectNextStep(documentId: string, signal: AbortSi
   return { step, projectId: project.id, refId: link.refId, held };
 }
 
+/**
+ * How many photos of the open photo's run still need the person, for the pinned project row: the run's other held
+ * photos (`readAskProjectNextStep`'s `held`) plus this one until it is kept. Null while unread, for a photo no run
+ * held, or when the read fails. Reads only; the stores load on demand after Ask is open. `sources` must keep its
+ * identity across renders (a new object each render rereads without end).
+ */
+export function useAskProjectStillHeld(documentId: string | null, sources?: AskProjectNextStepSources): number | null {
+  const [read, setRead] = useState<{ documentId: string; others: number | null } | null>(null);
+  useEffect(() => {
+    if (!documentId) return;
+    const controller = new AbortController();
+    readAskProjectNextStep(documentId, controller.signal, sources).then(
+      result => { if (!controller.signal.aborted) setRead({ documentId, others: result ? result.held.length : null }); },
+      () => { if (!controller.signal.aborted) setRead({ documentId, others: null }); },
+    );
+    return () => controller.abort();
+  }, [documentId, sources]);
+  return documentId && read?.documentId === documentId ? read.others : null;
+}
+
+/** The pinned row's count: the other held photos, and this photo too until its Keep stands. */
+export function askProjectNeedYouCount(others: number | null, kept: boolean): number {
+  return others === null ? 0 : others + (kept ? 0 : 1);
+}
+
 interface AskProjectNextStepProps {
   readonly documentId: string;
   readonly kept: boolean;
@@ -115,6 +141,11 @@ interface AskProjectNextStepProps {
   readonly onRepeat?: (plan: AskProjectRepeatPlan) => void | Promise<boolean>;
   /** The image engine's estimate for one photo, for a consent plan's total. */
   readonly perPhotoCostMicros?: number | null;
+  /**
+   * Told whether the repeat offer is on screen (false again when it goes). The host withholds the Next row's "Apply to
+   * Other Photos…" while it is, so one kept fix never carries two offers for the same photos.
+   */
+  readonly onOfferShown?: (shown: boolean) => void;
 }
 
 const OFFER_CLASS = `${ASK_CONTROL_CLASS} text-left`;
@@ -125,11 +156,13 @@ const BACK_CLASS = `${ASK_QUIET_ACTION_CLASS} ml-auto gap-1`;
  * The line under a kept project photo: the offer to try the same fix on the other photos of its run held for the same
  * reason (or what is left, when there is nothing to offer), and a quiet way back to the project.
  */
-export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources, keptRequest, onRepeat, perPhotoCostMicros }: AskProjectNextStepProps) {
+export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources, keptRequest, onRepeat, perPhotoCostMicros, onOfferShown }: AskProjectNextStepProps) {
   const [shown, setShown] = useState<({ documentId: string } & AskProjectNextStepRead) | null>(null);
   // Which shown step the offer was pressed on: a second press (or a double click) never asks or drafts twice.
   const [pressedOn, setPressedOn] = useState<object | null>(null);
   const active = kept && !undone;
+  // Under the kept row the sentence, the offer and the way back are handed to it (askKeptStep.ts) with these handlers.
+  const { seated } = useContext(AskKeptSeatContext);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -139,47 +172,87 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
     );
     return () => controller.abort();
   }, [active, documentId, sources]);
-  if (!active || !shown || shown.documentId !== documentId) return null;
-  const { step, projectId } = shown;
-  const plan = onRepeat ? askProjectRepeatFix({
-    projectId, jobId: step.jobId, kept: keptRequest ?? null, keptRefId: shown.refId, reason: step.reason, held: shown.held, perPhotoCostMicros,
+  const current = active && shown && shown.documentId === documentId ? shown : null;
+  const plan = current && onRepeat ? askProjectRepeatFix({
+    projectId: current.projectId, jobId: current.step.jobId, kept: keptRequest ?? null, keptRefId: current.refId, reason: current.step.reason,
+    held: current.held, perPhotoCostMicros,
   }) : null;
+  const offered = plan !== null;
+  useEffect(() => {
+    onOfferShown?.(offered);
+    return () => onOfferShown?.(false);
+  }, [offered, onOfferShown]);
+  if (!current) return null;
+  const { step, projectId } = current;
   const pressed = pressedOn === shown;
+  const press = () => {
+    if (pressed || !plan || !onRepeat) return;
+    setPressedOn(shown);
+    // A press that started nothing was answered in words; the offer comes back so it is not left dead.
+    const started = onRepeat(plan);
+    if (started instanceof Promise) void started.then(ok => { if (!ok) setPressedOn(current => (current === shown ? null : current)); });
+  };
+  const back = () => openProjectHub({ section: 'projects', projectId, onApplied: onLeave });
+  if (seated) {
+    return <AskKeptSeatReport slot="run" value={{
+      sentence: plan && onRepeat ? COPY.sameReason(askProjectHoldPhrase(plan.reason)) : step.label,
+      repeat: plan && onRepeat ? { label: COPY.repeat(plan.count, plan.needsConsent), busy: pressed, data: { 'data-ask-project-repeat': plan.kind }, onPress: press } : null,
+      back: { label: COPY.backToProject, onPress: back },
+    }} />;
+  }
   return (
     <div data-ask-project-next-step={step.jobId} className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] leading-4 text-secondary">
       {plan && onRepeat ? <>
-        <p className="w-full">{COPY.more(plan.count, askProjectHoldPhrase(plan.reason), false)}</p>
+        <p className="w-full">{COPY.sameReason(askProjectHoldPhrase(plan.reason))}</p>
         <button type="button" className={OFFER_CLASS} aria-disabled={pressed || undefined} data-ask-project-repeat={plan.kind}
-          onClick={() => {
-            if (pressed) return;
-            setPressedOn(shown);
-            // A press that started nothing was answered in words; the offer comes back so it is not left dead.
-            const started = onRepeat(plan);
-            if (started instanceof Promise) void started.then(ok => { if (!ok) setPressedOn(current => (current === shown ? null : current)); });
-          }}>
+          onClick={press}>
           {COPY.repeat(plan.count, plan.needsConsent)}
         </button>
       </> : <p>{step.label}</p>}
       {/* The way back on its own line, at the right, after the sentence or offer. */}
-      <div className="flex w-full">
-        <button type="button" className={BACK_CLASS} onClick={() => openProjectHub({ section: 'projects', projectId, onApplied: onLeave })}>
-          <AskReturnArrow size={14} />{COPY.backToProject}
-        </button>
-      </div>
+      <AskProjectBackRow projectId={projectId} onLeave={onLeave} />
+    </div>
+  );
+}
+
+function AskProjectBackRow({ projectId, onLeave }: Readonly<{ projectId: string; onLeave: () => void }>) {
+  return (
+    <div className="flex w-full">
+      <button type="button" className={BACK_CLASS} onClick={() => openProjectHub({ section: 'projects', projectId, onApplied: onLeave })}>
+        <AskReturnArrow size={14} />{COPY.backToProject}
+      </button>
     </div>
   );
 }
 
 /**
+ * After Undo the run's step leaves, but the way back stays for any photo of a live project: the person who undid is the
+ * one most likely to leave. It reads the link and the library only, so it shows at once, with no run read.
+ */
+function AskProjectBackAfterUndo({ documentId, onLeave }: Readonly<{ documentId: string; onLeave: () => void }>) {
+  const link = getProjectDocumentLink(documentId);
+  const projectId = useLibraryStore(state => link ? state.projects.find(entry => entry.id === link.projectId && entry.deletedAt === undefined
+    && (link.projectCreatedAt === undefined || entry.createdAt === link.projectCreatedAt))?.id ?? null : null);
+  return projectId ? (
+    <div data-ask-project-back-after-undo="true" className="mt-1 px-1 text-[11px] leading-4 text-secondary">
+      <AskProjectBackRow projectId={projectId} onLeave={onLeave} />
+    </div>
+  ) : null;
+}
+
+/**
  * Ask's note under the thread: where a kept photo is saved, and for a project photo a run held, the repeat offer or
  * what is left in that run, with the way back to the project. The step shows only under the saved note's own kept
- * condition, and goes after Undo. The repeat fields are optional so a host that does not pass them gets the line.
+ * condition, and goes after Undo; after Undo a project photo keeps only the way back. The repeat fields are optional
+ * so a host that does not pass them gets the line.
  */
-export function askConversationNote({ savedNote, documentId, kept, undone, onLeave, keptRequest, onRepeat, perPhotoCostMicros }: {
+export function askConversationNote({ savedNote, documentId, kept, undone, onLeave, keptRequest, onRepeat, perPhotoCostMicros, onOfferShown }: {
   savedNote: ReactNode; documentId: string | null; kept: boolean; undone: boolean; onLeave: () => void;
   keptRequest?: AskProjectKeptRequest | null; onRepeat?: (plan: AskProjectRepeatPlan) => void | Promise<boolean>; perPhotoCostMicros?: number | null;
+  onOfferShown?: (shown: boolean) => void;
 }): ReactNode {
   const step = documentId && kept && !undone ? <AskProjectNextStep key={documentId} documentId={documentId} kept={kept} undone={undone}
-    onLeave={onLeave} keptRequest={keptRequest} onRepeat={onRepeat} perPhotoCostMicros={perPhotoCostMicros} /> : null;
+    onLeave={onLeave} keptRequest={keptRequest} onRepeat={onRepeat} perPhotoCostMicros={perPhotoCostMicros} onOfferShown={onOfferShown} />
+    : documentId && undone ? <AskProjectBackAfterUndo key={documentId} documentId={documentId} onLeave={onLeave} /> : null;
   return savedNote || step ? <>{savedNote}{step}</> : null;
 }

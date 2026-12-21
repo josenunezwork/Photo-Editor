@@ -14,6 +14,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { recordContextNote } from '@/lib/automation/project/context/contextNotesStore';
+import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { provideAskProjectLook } from './askProjectLookPort';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 import { renderStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
@@ -27,6 +29,7 @@ const mocks = vi.hoisted(() => ({
     generalImage: { capture: vi.fn(async () => null) },
   },
   absentConn: { phase: 'absent' as const, worker: null },
+  listJobs: vi.fn(async (): Promise<{ jobs: unknown[] }> => ({ jobs: [] })),
 }));
 
 vi.mock('@/lib/library/libraryDb', async importOriginal => ({
@@ -49,7 +52,7 @@ vi.mock('@/ui/automation/agentRun/creative/partner/AskSetRuntime', () => ({
   AskSetRuntime: () => null,
 }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({
-  automationJobsDatabase: { listSeriesDraftRecordsV1: vi.fn(async () => []) },
+  automationJobsDatabase: { listSeriesDraftRecordsV1: vi.fn(async () => []), list: mocks.listJobs },
 }));
 
 function setupSession() {
@@ -115,6 +118,8 @@ beforeEach(() => {
   setupSession();
   mocks.readProjectLookLabels.mockReset();
   mocks.readProjectLookLabels.mockResolvedValue(new Map());
+  mocks.listJobs.mockReset();
+  mocks.listJobs.mockResolvedValue({ jobs: [] });
   const doc = createBlankDocument(4000, 3000, 'Mug.jpg');
   useEditorStore.setState({ document: doc, hubOpen: false });
   useLibraryStore.setState({ projects: [project], hubProjectId: project.id, hubSection: 'projects' });
@@ -174,4 +179,30 @@ it('prefers a mounted askProjectLookPort summary over the saved Look fallback an
   } finally {
     withdraw();
   }
+});
+
+it('says how many photos of the run still need the person on the pinned row, the open photo included before Keep', async () => {
+  const refs = ['photo-1', 'photo-2', 'photo-3'];
+  mocks.listJobs.mockResolvedValue({ jobs: [{
+    id: 'run', createdAt: 5, plan: {
+      kind: PROJECT_METHOD_JOB_KIND, recipeId: 'look', target: { kind: 'project', projectId: project.id },
+      projectMethod: { projectCreatedAt: project.createdAt, targets: refs.map(documentRefId => ({ documentRefId })) },
+    },
+  }] });
+  for (const ordinal of [0, 1, 2]) {
+    recordContextNote(project.id, { jobId: 'run', ordinal, holdReason: 'source-enlargement-required', wouldApply: 'none',
+      why: { sentence: '', evidence: { outcome: 'keep-size', reason: 'source-enlargement-required', photos: 0, runs: 0 } } }, 10);
+  }
+
+  renderHost();
+  const pinned = await screen.findByRole('button', { name: /Ceramic Mugs/ });
+  await waitFor(() => expect(pinned.textContent).toContain('3 need you'));
+});
+
+it('says no count on the pinned row when no run held the open photo', async () => {
+  renderHost();
+  const pinned = await screen.findByRole('button', { name: /Ceramic Mugs/ });
+  await waitFor(() => expect(mocks.listJobs).toHaveBeenCalled());
+  await act(async () => { await Promise.resolve(); });
+  expect(pinned.textContent).not.toMatch(/need/u);
 });
