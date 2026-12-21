@@ -212,7 +212,7 @@ export interface ProjectMethodStorageReclaimReport extends ProjectMethodStorageC
 }
 
 async function defaultPorts(): Promise<ProjectMethodStorageReclaimPorts> {
-  const [{ automationJobsDatabase }, { loadProjectsStrict }] = await Promise.all([import('./database'), import('@/lib/library/libraryDb')]);
+  const [{ automationJobsDatabase }, { loadProjectsStrict }] = await Promise.all([import('./database'), import('@/lib/library/libraryDbLazyReads')]);
   return { database: automationJobsDatabase, loadProjects: loadProjectsStrict, now: () => Date.now() };
 }
 
