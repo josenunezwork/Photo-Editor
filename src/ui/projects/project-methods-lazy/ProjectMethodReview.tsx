@@ -2589,7 +2589,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       event.preventDefault();
       setShortcutsOpen(true);
     }}>
-    {/* One header row: title and size, the section strip, and Ready's view toggles. A paused or stopped run pins its status
+    {/* Header: title and size, the section strip, and Ready's view toggles on one row; Storefront Grid's own controls on a second. A paused or stopped run pins its status
         and Resume above the results instead, so opening at Ready never scrolls them away. The same elements stay mounted
         across Pause and Resume, which keeps the status element's focus. */}
     <div className={`${HEADER_FADE} ${runBanner ? 'sticky -top-4 z-10 grid gap-2 border-b border-border bg-panel py-2'
