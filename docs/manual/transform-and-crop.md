@@ -302,7 +302,7 @@ shows, even after you moved it, so Straighten works with masked looks and groups
 
 For precise entry without drawing first, choose **Start from → Whole photo** or **Start from → Selection**.
 The existing crop fields open with those exact bounds; the aspect preset does not refit the initial
-box. Starting from Canvas again focuses the existing fields and preserves unfinished text. Starting
+box. Starting from the whole photo again focuses the existing fields and preserves unfinished text. Starting
 from Selection requires an active selection and does not replace an existing preview. Starting a
 preview changes no document pixels or History; **Apply crop** remains the committing action.
 

@@ -364,7 +364,7 @@ Stated plainly, because guessing wastes time:
   Dodge/Burn, Sponge, and Liquify have no keyboard stroke gesture. Their *options* are fully
   keyboard-adjustable; the stroke is not.
 - **Freehand drawing and marquee drag gestures are pointer-only.** For a positioned rectangle or
-  ellipse, use **Create Shape Selection…** in the Marquee options: its labelled numeric fields,
+  ellipse, use **Exact size…** (Create Shape Selection) in the Marquee options: its labelled numeric fields,
   combine mode, feather and explicit Apply are keyboard-reachable. Select All, Invert, Color Range,
   numeric feather/grow/shrink/border dialogs and saved selections provide other keyboard paths.
   Browser accessibility acceptance for the new shape review remains pending.
