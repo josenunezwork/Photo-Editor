@@ -236,6 +236,12 @@ const INSPECT_SEGMENT_CLASS = 'control-segment focus-ring inline-flex h-6 w-6 sh
 /** Matches the draft bar's Before toggle: ghost at rest, tinted while pressed. */
 const INSPECT_BEFORE_CLASS = `${BUTTON_GHOST_WRAPPING} aria-pressed:bg-accent-surface aria-pressed:text-primary aria-pressed:hover:bg-accent-surface`;
 
+/** The photo after `index` (wrapping, never `index` itself) that the 100% view can open and still offers Keep. */
+function nextToKeep(tiles: readonly AskSetTileView[], index: number): AskSetTileView | undefined {
+  const ordered = [...tiles.slice(index + 1), ...tiles.slice(0, Math.max(0, index))];
+  return ordered.find(tile => Boolean(tile.beforeUrl) && isReadySetDraft(tile));
+}
+
 function InspectionOverlay({
   inspection,
   disabled,
@@ -309,15 +315,28 @@ function InspectionOverlay({
   }, []);
   useEffect(() => { reclaimDroppedFocus(); }, [reclaimDroppedFocus, inspection.tileId, inspection.loading, tile?.busyAction, tile?.status]);
   // Keep runs on the tile: its outcome note is also said here, or a failed Keep from this view only greys the button.
-  const keepWatchRef = useRef({ tileId: inspection.tileId, keeping: false });
+  const keepWatchRef = useRef({ tileId: inspection.tileId, keeping: false, fromView: false });
+  // The photo whose Keep this view's button or K started; Keep All or a grid Keep of the same photo never moves the view.
+  const keepPressedRef = useRef<string | null>(null);
+  const keepFromView = useCallback((tileId: string) => { keepPressedRef.current = tileId; onKeepTile(tileId); }, [onKeepTile]);
   const [keepFailedTileId, setKeepFailedTileId] = useState<string | null>(null);
   useEffect(() => {
     const watched = keepWatchRef.current;
     const keeping = tile?.busyAction === 'keeping';
-    keepWatchRef.current = { tileId: inspection.tileId, keeping };
+    const started = keeping && !(watched.tileId === inspection.tileId && watched.keeping);
+    const fromView = started ? !disabled && keepPressedRef.current === inspection.tileId
+      : keeping && watched.tileId === inspection.tileId && watched.fromView;
+    if (started || watched.tileId !== inspection.tileId) keepPressedRef.current = null;
+    keepWatchRef.current = { tileId: inspection.tileId, keeping, fromView };
     if (keeping || tile?.status === 'kept') setKeepFailedTileId(null);
     else if (watched.tileId === inspection.tileId && watched.keeping && tile?.note) setKeepFailedTileId(inspection.tileId);
-  }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note]);
+    // Only a Keep seen running on this photo moves on: a photo opened already kept stays put, and a failed Keep
+    // stays on the photo with its note. The step opens the next photo still to keep (wrapping) or closes the view.
+    if (watched.tileId === inspection.tileId && watched.keeping && watched.fromView && !keeping && tile?.status === 'kept') {
+      const target = nextToKeep(tiles, index);
+      if (target) onInspect(target.id); else onClose();
+    }
+  }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note, tiles, index, onInspect, onClose, disabled]);
   // The review row below already says the tile's note for an edge or subject check; never say it twice.
   const reviewRowSaysNote = Boolean(reviewLabel && !tile?.skipped && (!needsCheck || tile?.busyAction === 'fixing'));
   const keepNote = keepFailedTileId === inspection.tileId && tile?.status !== 'kept' && !reviewRowSaysNote ? tile?.note ?? null : null;
@@ -362,6 +381,11 @@ function InspectionOverlay({
   );
 
   const keepRefused = disabled || !tile || !canKeepSetTile(tile) || showingBefore;
+  const heading = (
+    <h3 id={headingId} data-ask-set-inspection-heading="true" className="min-w-0 truncate text-[13px] font-semibold text-primary">
+      {COPY.inspectHeading(inspection.ordinal, tiles.length, inspection.name)}
+    </h3>
+  );
 
   return (
     <section
@@ -390,7 +414,7 @@ function InspectionOverlay({
           if (!showKeep || !tile) return;
           event.preventDefault();
           event.stopPropagation();
-          if (!event.repeat && !keepRefused) onKeepTile(tile.id);
+          if (!event.repeat && !keepRefused) keepFromView(tile.id);
         } else if (action === 'before') {
           if (!inspection.afterUrl) return;
           event.preventDefault();
@@ -401,9 +425,8 @@ function InspectionOverlay({
       className="absolute inset-0 z-40 flex flex-col bg-app"
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2.5">
-        <h3 id={headingId} className="text-[13px] font-semibold text-primary">
-          #{inspection.ordinal} · {inspection.name}
-        </h3>
+        {/* The photo's size lives in the heading's tip, not a chip, so the header keeps room for its controls. */}
+        {inspection.width > 0 ? <AskTip content={COPY.inspectDimensions(imageWidth, imageHeight)}>{heading}</AskTip> : heading}
         <div
           role="group"
           aria-label={COPY.inspectRegions}
@@ -416,11 +439,6 @@ function InspectionOverlay({
           <AskTip content={COPY.inspectBottom}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectBottom}
             onClick={() => jumpToRegion('bottom')}><ArrowDownToLine size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
         </div>
-        {inspection.width > 0 ? (
-          <span className="rounded bg-control-fill px-2 py-0.5 text-[11px] leading-4 text-secondary">
-            {COPY.inspectDimensions(imageWidth, imageHeight)}
-          </span>
-        ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {/* aria-disabled, not disabled: a natively disabled button drops focus to <body> while the next photo
               renders, and the section's arrow and Escape keys go with it. */}
@@ -445,7 +463,7 @@ function InspectionOverlay({
               data-ask-set-inspection-keep="true"
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
               className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
-              {...busyRefusal(keepRefused, () => onKeepTile(tile.id))}
+              {...busyRefusal(keepRefused, () => keepFromView(tile.id))}
             >
               {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
             </button>

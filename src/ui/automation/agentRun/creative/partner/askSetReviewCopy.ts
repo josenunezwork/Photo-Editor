@@ -93,6 +93,7 @@ export const ASK_SET_REVIEW_COPY = {
   inspectRegions: 'Jump to region',
   inspectViewport: '100% photo view. Drag to pan; Left and Right browse photos.',
   inspectClose: 'Close',
+  inspectHeading: (ordinal: number, total: number, name: string) => `#${ordinal} of ${total} · ${name}`,
   inspectLoading: 'Rendering full-resolution 100% view…',
   inspectDimensions: (width: number, height: number) => `${dimensionText(width, height)} at 100%`,
   beforeAfterLabel: arrowText('Before', 'After'),

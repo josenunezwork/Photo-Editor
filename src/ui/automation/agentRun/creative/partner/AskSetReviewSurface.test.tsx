@@ -472,7 +472,10 @@ it('keeps Before at its source dimensions when After has a square frame', () => 
     fireEvent.click(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.beforeTag }));
     expect(overlay.querySelector('img')?.getAttribute('width')).toBe('120');
     expect(overlay.querySelector('img')?.getAttribute('height')).toBe('80');
-    expect(within(overlay).getByText(ASK_SET_REVIEW_COPY.inspectDimensions(120, 80))).toBeTruthy();
+    // The size is no longer a header chip: it is the heading's tip.
+    expect(within(overlay).queryByText(ASK_SET_REVIEW_COPY.inspectDimensions(120, 80))).toBeNull();
+    fireEvent.focus(overlay.querySelector('[data-ask-set-inspection-heading="true"]')!);
+    expect(screen.getAllByText(ASK_SET_REVIEW_COPY.inspectDimensions(120, 80)).length).toBeGreaterThan(0);
   } finally { HTMLElement.prototype.scrollTo = originalScroll; }
 });
 
