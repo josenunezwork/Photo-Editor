@@ -67,6 +67,9 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
     <div className="relative space-y-1.5 border-b border-border px-3 py-2" data-selected-effect-toolbar={node?.id ?? undefined}>
       {node ? <>
       <div className="flex min-w-0 items-start justify-between gap-1">
+        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={EFFECT_WORKSPACE_COPY.backToStack} onClick={onBack} side="right" size="sm" tooltip={EFFECT_WORKSPACE_COPY.backToStack}>
+          <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
         <div className="min-w-0 flex-1">
           {/* The name once, with its place in the stack beside it; screen readers hear the full position. */}
           <div className="min-w-0 break-words text-[12px] font-semibold leading-4 text-primary" data-effect-title="">
@@ -75,6 +78,10 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
             <span className="sr-only">{effectStackPositionText(index + 1, total)}</span>
           </div>
         </div>
+        {stateToggle}
+        {!lut ? <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!known} label={effectWorkspaceActionLabel('reset', label)} onClick={() => onAction('reset')} side="bottom" size="sm" tooltip={known ? EFFECT_WORKSPACE_COPY.resetDefaults : EFFECT_WORKSPACE_COPY.unavailableHelp}>
+          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton> : null}
         <details className="shrink-0" data-effect-management="true" key={node.id} ref={detailsRef}
           onToggle={(event) => {
             setMenuOpen(event.currentTarget.open);
@@ -127,13 +134,6 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
             {management}
           </div>
         </details>
-        {!lut ? <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!known} label={effectWorkspaceActionLabel('reset', label)} onClick={() => onAction('reset')} side="bottom" size="sm" tooltip={known ? EFFECT_WORKSPACE_COPY.resetDefaults : EFFECT_WORKSPACE_COPY.unavailableHelp}>
-          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton> : null}
-        {stateToggle}
-        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={EFFECT_WORKSPACE_COPY.backToStack} onClick={onBack} side="left" size="sm" tooltip={EFFECT_WORKSPACE_COPY.backToStack}>
-          <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
       </div>
       {!known ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.unavailableHelp}</p>
         : !node.enabled && node.disabledReason !== 'missing-lut-asset' ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.disabledHelp}</p> : null}
