@@ -240,7 +240,9 @@ it.each([true, false])('describes first-run notice photos as waiting to try the 
     ...(preselected && { methodId: method.methodId }), photoIds: ids.slice(3), waitingToTry: true,
   } });
   if (!preselected) {
-    await screen.findByText(COPY.coverage(2, 5, 1, 0, 2));
+    // The row's "Apply to 2 Photos" says the waiting count, so the status line leaves it out.
+    await screen.findByText(COPY.coverage(2, 5, 1));
+    expect(screen.queryByText(COPY.coverage(2, 5, 1, 0, 2))).toBeNull();
     expect(screen.queryByText(COPY.coverage(2, 5, 1, 2))).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: COPY.applyWaiting(2) }));
   }
@@ -252,7 +254,7 @@ it('keeps the arrival wording when the notice opens a chooser and the chosen loo
   const { ids, project, method } = await catalogue();
   const arrivals = ids.slice(3);
   mount({ project: withArrivals(project, 'another-look', arrivals), selectedIds: [], newPhotos: { photoIds: arrivals } });
-  await screen.findByText(COPY.coverage(2, 5, 1, 2));
+  await screen.findByText(COPY.coverage(2, 5, 1));
   fireEvent.click(await screen.findByRole('button', { name: COPY.applyNew(arrivals.length) }));
   await screen.findByText(COPY.runNew(arrivals.length));
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
@@ -489,8 +491,12 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   const { ids, method, project: base } = await catalogue();
   const project = withArrivals(base, method.methodId, ids.slice(3));
   const ordinary = mount({ project, selectedIds: ids.slice(0, 3) });
-  await screen.findByText(COPY.coverage(2, 5, 1, 2));
+  await screen.findByText(COPY.coverage(2, 5, 1));
   const row = document.querySelector(`[data-project-method-saved="${method.methodId}"]`) as HTMLElement;
+  // One short status line: version, kept, ready; the new count lives on the Apply to 2 New Photos button only.
+  const status = row.querySelector('[data-project-method-saved-meta="true"]')!;
+  expect(status.textContent).toBe(`${COPY.version(1)} · 2 of 5 kept · 1 ready`);
+  expect(status.textContent).not.toContain('new');
   const rowButtons = within(row).getAllByRole('button');
   expect(rowButtons.map(button => button.textContent?.trim())).toEqual([
     COPY.applyNew(2),
@@ -750,7 +756,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
     expect(screen.queryByRole('button', { name })).toBeNull();
   }
   const meta = document.querySelector('[data-project-method-saved-meta="true"]') as HTMLElement;
-  expect(meta.className.split(/\s+/)).not.toContain('truncate');
+  expect(meta.className.split(/\s+/)).toContain('truncate');
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const items = await screen.findAllByRole('menuitem');
   expect(items.map(item => item.textContent)).toEqual([
@@ -1081,7 +1087,7 @@ it('offers arrivals and replacements as new while an older edited original waits
 
   useAutomationJobsStore.setState({ jobs: [jobRecord] });
   mount({ project: evolvedProject, selectedIds: [ids[0]!, ids[2]!] });
-  await screen.findByText(COPY.coverage(1, 5, 1, 2, 1));
+  await screen.findByText(COPY.coverage(1, 5, 1));
   expect(screen.getByRole('button', { name: COPY.applyNew(2) })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: COPY.apply }));

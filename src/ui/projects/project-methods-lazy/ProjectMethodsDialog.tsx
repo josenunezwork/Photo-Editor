@@ -1630,11 +1630,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 onSelect: () => setRenaming({ method, name: method.name }),
               }] : []),
             ] : [];
+            // An "Apply to N …" button already says how many photos are new or waiting, so the status line leaves them out.
+            const rowApplyCounts = !latest.stale && !fixedScope
+              && (newPhotoLimit ? coverage !== null && Boolean(uncoveredInNotice?.length) : Boolean(newPhotoIds?.length));
             const metaParts = [
-              method.sourceProjectName ? COPY.fromProject(method.sourceProjectName) : '',
               COPY.version(latest.version.version),
-              progress ? COPY.coverage(progress.kept, progress.total, progress.prepared, newPhotoIds?.length ?? 0, waitingCount) : '',
+              progress ? COPY.coverage(progress.kept, progress.total, progress.prepared,
+                rowApplyCounts ? 0 : newPhotoIds?.length ?? 0, rowApplyCounts ? 0 : waitingCount) : '',
             ].filter(Boolean);
+            const settingsLine = [
+              method.sourceProjectName ? COPY.fromProject(method.sourceProjectName) : '',
+              savedSettings ? projectMethodSettingsSummary(savedSettings) : '',
+            ].filter(Boolean).join(' · ');
             return <li className="group grid gap-2 rounded bg-panel-raised p-3" data-project-method-saved={method.methodId} key={method.methodId}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 {latest.samplePreviewDataUrl && isBoundedLocalLibraryThumbnail(latest.samplePreviewDataUrl)
@@ -1643,11 +1650,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded bg-input" />}
                 <div className="min-w-[12rem] flex-1">
                   <p className="truncate text-[13px] font-medium text-primary" id={titleId}>{method.name}</p>
-                  <p className="text-[11px] tabular-nums text-secondary" data-project-method-saved-meta="true">
+                  <p className="truncate text-[11px] tabular-nums text-secondary" data-project-method-saved-meta="true">
                     {metaParts.map((part, index) => <span key={part}>{index > 0 ? ' · ' : ''}<span>{part}</span></span>)}</p>
                   {/* Always one line, never a hover reveal: a row that grows on hover makes the rows below it jump. */}
                   <div className="grid min-w-0" data-project-method-saved-details="true">
-                    {savedSettings ? <p className="truncate text-[11px] text-secondary" data-project-method-saved-summary="true" title={projectMethodSettingsSummary(savedSettings)}>{projectMethodSettingsSummary(savedSettings)}</p> : null}
+                    {settingsLine ? <p className="truncate text-[11px] text-secondary" data-project-method-saved-summary="true" title={settingsLine}>{settingsLine}</p> : null}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">

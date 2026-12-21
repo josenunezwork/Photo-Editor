@@ -177,7 +177,8 @@ it('uses a saved look from another project through sample trials and records Fro
     await waitFor(() => expect(document.querySelector('[data-project-method-saved]')).not.toBeNull());
     const savedRow = document.querySelector('[data-project-method-saved]') as HTMLElement;
     expect(within(savedRow).getByText('Mailboxes Look')).toBeTruthy();
-    expect(within(savedRow).getByText(COPY.fromProject('Mailboxes Catalogue'))).toBeTruthy();
+    // "From …" leads the row's settings line, ahead of the settings sentence.
+    expect(savedRow.querySelector('[data-project-method-saved-summary="true"]')?.textContent?.startsWith(`${COPY.fromProject('Mailboxes Catalogue')}`)).toBe(true);
   } finally {
     canvasContext.mockRestore();
   }
