@@ -1,9 +1,14 @@
-import { createContext } from 'react';
+import { createContext, type ReactNode } from 'react';
 
-/** What a live run hands Ask's box: the queue its words join (true when the engine took them) and the run's Stop. */
+/**
+ * What a live run hands Ask's box: the queue its words join (true when the engine took them), the run's Stop and its
+ * one live row (`GeneralImageThreadLiveLine`), which the host seats as the turn's reply while the panel hides its own
+ * pinned rail, requirements and tries. The row is one element for the whole run; it reads the task by itself.
+ */
 export interface GeneralImageLiveTurn {
   readonly queue: (text: string) => boolean;
   readonly stop: () => void;
+  readonly live?: ReactNode;
 }
 /**
  * The panel drawn as the turn in progress of Ask's thread (one-thread): the person's words are their bubble above it

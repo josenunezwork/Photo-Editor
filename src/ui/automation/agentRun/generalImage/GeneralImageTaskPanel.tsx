@@ -114,6 +114,7 @@ import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralI
 import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageQuestionTimeLeft, generalImageServiceHoldCopy, generalImageStopNotice, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { GeneralImageThreadContext, type GeneralImageLiveTurn } from './generalImageThreadSeat';
+import { createGeneralImageThreadLiveLineSource, GeneralImageThreadLiveLine } from './GeneralImageThreadLiveLine';
 export { GeneralImageThreadContext, type GeneralImageLiveTurn, type GeneralImageThreadSeat } from './generalImageThreadSeat';
 
 export interface GeneralImageTaskPanelProps {
@@ -1883,11 +1884,23 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     },
     stop: () => { revisionHandoff?.session.stop(); state.controller?.stop(); },
   };
+  // In the thread a live run is one row (Ask's live line) in the reply's seat; its dots open this panel's rail, Pause
+  // and requirements in place. The row reads this source, so the host is handed one element per run, not a prop per tick.
+  const [liveLineSource] = useState(createGeneralImageThreadLiveLineSource);
   useEffect(() => {
     if (!threadSeat || !runLive) return undefined;
-    threadSeat.onLiveTurn({ queue: text => liveTurnRef.current?.queue(text) ?? false, stop: () => liveTurnRef.current?.stop() });
+    threadSeat.onLiveTurn({ queue: text => liveTurnRef.current?.queue(text) ?? false, stop: () => liveTurnRef.current?.stop(),
+      live: <GeneralImageThreadLiveLine source={liveLineSource} /> });
     return () => threadSeat.onLiveTurn(null);
-  }, [threadSeat, runLive]);
+  }, [threadSeat, runLive, liveLineSource]);
+  useLayoutEffect(() => {
+    const current = state.view;
+    // The rail's Stop moves onto the row under the rail's own condition, so the thread keeps every Stop it had.
+    liveLineSource.write(inThread && runLive && current ? { view: current, worker: state.worker, imageServiceAllowed: Boolean(allowImageServices && imageService),
+      now: Date.now, onStop: generalImageProgressStopShown(current) ? () => liveTurnRef.current?.stop() : undefined,
+      onHold: () => state.controller?.hold(), onCancelHold: () => void resume(null),
+      parts: <GeneralImageLiveRequirements requirements={current.requirements} activeRequirementIds={current.activeRequirementIds} /> } : null);
+  });
   const latestVerdict = view?.layerProgramVerdict ?? null;
   const tryStates = useMemo(() => generalImageTryStates(view, latestVerdict), [view, latestVerdict]);
   const repairDoubt = runLive && latestVerdict && (latestVerdict.state === 'look' || latestVerdict.state === 'partial')
@@ -2526,11 +2539,14 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                   <GeneralImagePreviewImage pixels={view.source} assetId={`${view.taskId}-quote-source`} role="source" className="h-full w-full" alt="" />
                   <img src={liveAreaOverlayUrl} alt="" className="absolute inset-0 h-full w-full object-contain" />
                 </> : null} /> : null}
-              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
+              {/* In the thread a live run's rail, requirements and tries are the live row's (the host seats it); only
+                  the final-minute warning stays here, so it shows while that row is closed. */}
+              {inThread && runLive ? <GeneralImageProgress variant="notices" view={view} worker={state.worker} now={Date.now} />
+                : <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
-                onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} inThread={inThread} />
-              {runLive ? <GeneralImageLiveRequirements requirements={view.requirements} activeRequirementIds={view.activeRequirementIds} /> : null}
-              {runLive ? <GeneralImageTriesStrip candidates={view.candidates} states={tryStates}
+                onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} inThread={inThread} />}
+              {runLive && !inThread ? <GeneralImageLiveRequirements requirements={view.requirements} activeRequirementIds={view.activeRequirementIds} /> : null}
+              {runLive && !inThread ? <GeneralImageTriesStrip candidates={view.candidates} states={tryStates}
                 drafting={generalImageRailStep(view) === 'painting'} selectedId={presentedSelected?.id ?? null}
                 busy={!!view.transitionPending || loadingAsset || pairing}
                 onSelect={candidateId => state.controller?.selectCandidate(candidateId)}
