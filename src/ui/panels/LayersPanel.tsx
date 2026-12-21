@@ -20,8 +20,6 @@ import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { clsx } from 'clsx';
 import {
   AlignHorizontalJustifyStart,
-  ArrowDown,
-  ArrowUp,
   Check,
   ChevronDown,
   ChevronRight,
@@ -57,7 +55,7 @@ import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
-import { croppedLayerRefusal, LAYER_STACK_END_REASON, layerAlignTargetBounds, layerSetMoveEndRefusal, type LayerAlignTarget } from '@/lib/layer/layerAlign';
+import { croppedLayerRefusal, layerAlignTargetBounds, type LayerAlignTarget } from '@/lib/layer/layerAlign';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
@@ -1036,7 +1034,6 @@ export function LayersPanel() {
   const addGroup = useEditorStore((state) => state.addGroup);
   const duplicateActiveLayer = useCallback(() => requestLayerDuplicate(), []);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
-  const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
   const setLayerVisibility = useEditorStore((state) => state.setLayerVisibility);
   const isolateLayerVisibility = useEditorStore((state) => state.isolateLayerVisibility);
@@ -1565,19 +1562,8 @@ export function LayersPanel() {
         tooltip: 'Delete ' + selectionCount.toString() + ' selected layers',
       }
     : layerPanelFooterActionMeta('delete', footerActionContext);
-  const moveTargetLayers = useMemo(() => {
-    if (!document || !activeLayer) return [];
-    return selectedLayerIdSet.has(activeLayer.id)
-      ? document.layers.filter((layer) => selectedLayerIdSet.has(layer.id))
-      : [activeLayer];
-  }, [activeLayer, document, selectedLayerIdSet]);
-  const canMoveLayerDown = Boolean(document && activeLayer && !layerSetMoveEndRefusal(document.layers, moveTargetLayers, -1));
-  const canMoveLayerUp = Boolean(document && activeLayer && !layerSetMoveEndRefusal(document.layers, moveTargetLayers, 1));
-  // Reorder controls appear only where there is somewhere to move. Move down/up stay mounted at the ends of the stack,
-  // refused with the reason as their name, so a press that reaches the end keeps focus.
+  // The Move… launcher appears only where there is somewhere to move.
   const showMoveControls = Boolean(activeLayer) && ((document?.layers.length ?? 0) > 1 || layerFilterActive);
-  const moveLayerDownMeta = layerPanelFooterActionMeta('move-down', footerActionContext);
-  const moveLayerUpMeta = layerPanelFooterActionMeta('move-up', footerActionContext);
 
   const visibleRange = (anchorId: string, endpointId: string): string[] => {
     const anchorIndex = visibleLayerIds.indexOf(anchorId);
@@ -3128,20 +3114,6 @@ export function LayersPanel() {
               <MoveVertical aria-hidden="true" className="h-4 w-4" />
             </IconButton>
           </Tooltip>
-          <MoveStepButton
-            icon={ArrowDown}
-            label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerDown ? LAYER_STACK_END_REASON.bottom : moveLayerDownMeta.ariaLabel}
-            onMove={() => moveActiveLayer(-1)}
-            refused={!canMoveLayerDown || layerFilterActive}
-            tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerDown ? LAYER_STACK_END_REASON.bottom : tooltipWithShortcut(moveLayerDownMeta.tooltip, SHORTCUTS.moveLayerDown, true)}
-          />
-          <MoveStepButton
-            icon={ArrowUp}
-            label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerUp ? LAYER_STACK_END_REASON.top : moveLayerUpMeta.ariaLabel}
-            onMove={() => moveActiveLayer(1)}
-            refused={!canMoveLayerUp || layerFilterActive}
-            tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerUp ? LAYER_STACK_END_REASON.top : tooltipWithShortcut(moveLayerUpMeta.tooltip, SHORTCUTS.moveLayerUp, true)}
-          />
           </> : null}
         </div>
       </div>
@@ -3820,32 +3792,6 @@ const LayerRow = memo(function LayerRow({
 });
 
 // ── 6. Shared Panel Button ─────────────────────────────────────────────────────
-
-interface MoveStepButtonProps {
-  icon: typeof Plus;
-  label: string;
-  onMove: () => void;
-  refused: boolean;
-  tooltip: string;
-}
-
-// Move down/up: aria-disabled, not disabled, and one element in every state, so
-// the press that reaches the end of the stack keeps focus and reads the reason.
-function MoveStepButton({ icon: Icon, label, onMove, refused, tooltip }: MoveStepButtonProps) {
-  return (
-    <Tooltip content={tooltip} side="bottom">
-      <IconButton
-        aria-disabled={refused || undefined}
-        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
-        label={label}
-        onClick={() => { if (!refused) onMove(); }}
-        size="sm"
-      >
-        <Icon aria-hidden="true" className="h-4 w-4" />
-      </IconButton>
-    </Tooltip>
-  );
-}
 
 interface PanelButtonProps {
   disabled?: boolean;

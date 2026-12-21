@@ -685,17 +685,17 @@ describe('LayersPanel document and row presentation', () => {
     expect(document.querySelector('[data-layer-search-query]')?.className).toContain('h-full');
   });
 
-  it('shows a move arrow only where the active layer has somewhere to go', () => {
+  it('has no Move down or Move up button in the footer at either end of the stack; Move Layer is the one launcher', () => {
     const base = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 32, height: 32 });
     const top = createRasterLayer({ id: 'top', name: 'Top', width: 32, height: 32 });
     installDocument(createDocument({ id: 'boundaries', name: 'Boundaries', width: 32, height: 32,
       layers: [base, top], activeLayerId: base.id }));
     renderPanel();
-    expect(screen.queryByRole('button', { name: 'Move layer Bottom down' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Move layer Bottom up' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Move layer .* (up|down)$/u })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move Layer' })).toBeTruthy();
     act(() => useEditorStore.getState().setActiveLayer(top.id));
-    expect(screen.queryByRole('button', { name: 'Move layer Top up' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Move layer Top down' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Move layer .* (up|down)$/u })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move Layer' })).toBeTruthy();
   });
 
   it('draws no reorder controls for a one-layer stack', () => {
@@ -713,15 +713,14 @@ describe('LayersPanel document and row presentation', () => {
     renderPanel();
     revealFindLayers();
 
-    expect(screen.getByRole('button', { name: 'Move layer Hero Glow up' }).getAttribute('aria-disabled')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Move layer Hero Glow down' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move Layer' }).getAttribute('aria-disabled')).not.toBe('true');
 
     await user.click(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel }));
     await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
 
-    // Up, Down and the explicit Move dialog all require an unfiltered stack.
+    // The explicit Move dialog requires an unfiltered stack.
     const refused = screen.getAllByRole('button', { name: 'Clear filters to reorder layers' });
-    expect(refused).toHaveLength(3);
+    expect(refused).toHaveLength(1);
 
     for (const button of refused) {
       expect(button.getAttribute('aria-disabled')).toBe('true');
@@ -730,7 +729,7 @@ describe('LayersPanel document and row presentation', () => {
     }
   });
 
-  it('keeps the footer to the eight controls that fit the dock', () => {
+  it('keeps the footer to the six controls that fit the dock', () => {
     installStandardDocument();
     renderPanel();
 
@@ -740,6 +739,8 @@ describe('LayersPanel document and row presentation', () => {
     // viewport (round 7, G3) and justify-between had nothing left to distribute.
     // Seven fit as two groups: 5x28 + 4x4 = 156 and 2x28 + 4 = 60, 216 in 262.
     // UX10 C3 moved the Move Layer launcher in beside the arrows: 3x28 + 2x4 = 92, 248 in 262.
+    // Move down and Move up left the foot (shortcuts, drag and the Move dialog remain): the Move Layer
+    // launcher stands alone, 156 + 28 + 4 = 188 in 262 and in 223 at the 240px minimum dock.
     // Counted as laid-out boxes, not as role=button nodes: a disabled Dropdown
     // trigger nests its stand-in span around its button and would count twice.
     const footer = screen.getByRole('button', { name: /^New layer/ }).closest('div.justify-between');
@@ -747,7 +748,8 @@ describe('LayersPanel document and row presentation', () => {
 
     const groups = Array.from((footer as HTMLElement).children);
     expect(groups, 'the footer still splits into two justified groups').toHaveLength(2);
-    expect(groups.flatMap((group) => Array.from(group.children))).toHaveLength(8);
+    expect(groups.flatMap((group) => Array.from(group.children))).toHaveLength(6);
+    expect(Array.from(groups[1].children)).toHaveLength(1);
     expect(within(groups[1] as HTMLElement).getByRole('button', { name: 'Move Layer' })).toBeTruthy();
 
     // The two boundary moves live at Layer > Move to Boundary now, and nowhere in
