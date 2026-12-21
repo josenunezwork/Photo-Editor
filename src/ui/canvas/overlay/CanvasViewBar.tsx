@@ -312,17 +312,20 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
         bar a user does not have to guess.
       */}
       <ViewBarActualSizeButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.actualSize) : undefined} label={actualSizeMeta.label} onClick={buttons.actualSize} tooltip={actualSizeMeta.tooltip} />
-      <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-      <ViewBarButton
-        active={comparisonActive}
-        className={clsx(COARSE_BUTTON_CLASS, comparisonActive && PRESSED_VIEW_TOGGLE_CLASS)}
-        disabled={comparisonDisabled}
-        icon={Columns2}
-        keyShortcut={hasDocument && !compareEffectsPeek ? ariaKeyShortcut(SHORTCUTS.compareEffects) : undefined}
-        label={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsLabel : comparisonHudLabel}
-        onClick={buttons.compare}
-        tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsTooltip : comparisonHudTooltip}
-      />
+      {/* A photo with no effect has nothing to compare: the dead button and its divider wait until one exists. */}
+      {hasDocument && comparisonDisabled ? null : <>
+        <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+        <ViewBarButton
+          active={comparisonActive}
+          className={clsx(COARSE_BUTTON_CLASS, comparisonActive && PRESSED_VIEW_TOGGLE_CLASS)}
+          disabled={comparisonDisabled}
+          icon={Columns2}
+          keyShortcut={hasDocument && !compareEffectsPeek ? ariaKeyShortcut(SHORTCUTS.compareEffects) : undefined}
+          label={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsLabel : comparisonHudLabel}
+          onClick={buttons.compare}
+          tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsTooltip : comparisonHudTooltip}
+        />
+      </>}
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
     </div>
     {zoomDraft.notice ? <p className="absolute right-3 z-20 max-w-[220px] truncate rounded bg-elevated px-2 py-1 text-[11px] text-secondary shadow-md" id={zoomDraft.noticeId} role="status" style={VIEW_BAR_NOTICE_STYLE} title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
