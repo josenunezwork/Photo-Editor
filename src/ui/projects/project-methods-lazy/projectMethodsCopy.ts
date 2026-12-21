@@ -228,11 +228,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   updatingStep: 'Updating step…',
   updateStepFailed: 'Couldn’t update this step right now.',
   stepTurnedOffNotice: (step: string, look: string, version: number) =>
-    `Turned off “${step}” in “${look}” (Version ${version}).`,
+    `Turned off “${step}” in “${look}” (version ${version}).`,
   stepTurnedOnNotice: (step: string, look: string, version: number) =>
-    `Turned on “${step}” in “${look}” (Version ${version}).`,
+    `Turned on “${step}” in “${look}” (version ${version}).`,
   stepRemovedNotice: (step: string, look: string, version: number) =>
-    `Removed “${step}” from “${look}” (Version ${version}).`,
+    `Removed “${step}” from “${look}” (version ${version}).`,
   stepToggleNeedsSampleCheck: (name: string, failedCount: number) =>
     `Without “${name}”, ${countNoun(failedCount, 'sample')} ${failedCount === 1 ? 'needs' : 'need'} you. Replace the sample or keep the step on.`,
   stepRemoveNeedsSampleCheck: (name: string, failedCount: number) =>
@@ -638,7 +638,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   renameHelp: 'A new name makes a new version. Check the same samples before saving it.',
   renameUnavailable: 'This look was removed. You can copy the name you entered.',
   renameTo: 'New name',
-  renameContinue: 'Try New Version',
+  renameContinue: 'Check Samples and Rename',
   deleteVersion: 'Delete Version…',
   deleteTitle: 'Delete Look Version',
   deleteAction: 'Delete Version',

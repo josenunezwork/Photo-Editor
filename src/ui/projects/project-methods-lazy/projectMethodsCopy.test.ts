@@ -84,3 +84,11 @@ describe('projectMethodReasonText refusal sentences', () => {
 it('says Apply, not Use, when a draft made with an earlier look must be made again', () => {
   expect(COPY.keptWithEarlierLookOne).toBe('Made with an earlier version of the look. Apply the look again to keep it.');
 });
+
+it('writes "version N" in lower case inside a sentence, and Rename\'s confirm says Rename', () => {
+  expect(COPY.stepTurnedOffNotice('Shadow', 'White', 3)).toBe('Turned off “Shadow” in “White” (version 3).');
+  expect(COPY.stepTurnedOnNotice('Shadow', 'White', 3)).toBe('Turned on “Shadow” in “White” (version 3).');
+  expect(COPY.stepRemovedNotice('Shadow', 'White', 3)).toBe('Removed “Shadow” from “White” (version 3).');
+  expect(COPY.version(3)).toBe('Version 3');
+  expect(COPY.renameContinue).toBe('Check Samples and Rename');
+});
