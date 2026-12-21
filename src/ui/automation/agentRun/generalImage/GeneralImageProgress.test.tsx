@@ -111,7 +111,7 @@ describe('GeneralImageProgress', () => {
 
   it('in Ask\u2019s thread flows with the reply column: no sticky, no bleed past it, no rule, no background; the panel keeps its pinned block', () => {
     const progressClass = (inThread: boolean) => {
-      const rendered = render(<GeneralImageProgress view={view()} worker={null} now={() => 31_000} onStop={vi.fn()} inThread={inThread} />);
+      const rendered = render(<ProgressLine view={view()} worker={null} now={() => 31_000} onStop={vi.fn()} inThread={inThread} />);
       const section = rendered.container.querySelector<HTMLElement>('[data-general-image-progress]')!.className.split(/\s+/);
       rendered.unmount();
       return section;
@@ -350,7 +350,7 @@ describe('GeneralImageProgress', () => {
   it('names the paused state one way: Paused before the hold point, the time limit keeps running, and one Pause name in the rail and the action bar', () => {
     for (const [holdPoint, sentence] of [['before-planner', 'Paused before planning the next step.'], ['before-critic', 'Paused before the draft is checked.'],
       ['before-image-edit', 'Paused before the image service is called.']] as const) {
-      const rendered = render(<GeneralImageProgress view={view({ phase: 'held', activeRequest: null, holdPoint })} worker={null} now={() => 31_000} />);
+      const rendered = render(<ProgressLine view={view({ phase: 'held', activeRequest: null, holdPoint })} worker={null} now={() => 31_000} />);
       expect(screen.getByText(`${sentence} The time limit keeps running.`)).toBeTruthy();
       expect(rendered.container.textContent).not.toMatch(/\bHeld\b|\bhold\b/);
       rendered.unmount();
