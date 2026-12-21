@@ -104,7 +104,7 @@ interface AddCurrentOwner {
  * per-project document rows: capture the active document as a durable tile
  * snapshot ("Add current document"), reopen a stored document into a tab, remove
  * a document (cascading its snapshot), and download each resolved document file
- * ("Export all documents"). It stays UI-only — the snapshot storage, tab
+ * ("Export all photos"). It stays UI-only — the snapshot storage, tab
  * hydration, and batch-export plumbing all live in pure/browser lib modules and
  * the pre-existing {@link CanvasActions}. Lazy-loaded from
  * {@link import('@/ui/layout/PanelDock')} behind a fixed-size placeholder,

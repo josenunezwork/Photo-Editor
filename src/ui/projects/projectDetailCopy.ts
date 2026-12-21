@@ -244,7 +244,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   snapshot: 'The project’s saved copy may be deleted',
   handle: 'The link to this file will be removed',
   placeholder: 'The entry for this photo on another device will be removed',
-  rating: 'Rating for selected documents',
+  rating: 'Rating for selected photos',
   unrated: 'Clear Rating',
   ratingValue: (rating: number) => `Set ${countNoun(rating, 'star')}`,
   pick: 'Flag as Pick',

@@ -1,5 +1,5 @@
 /**
- * Project "Export all documents" batch. Snapshots are encoded as PNG; linked
+ * Project "Export all photos" batch. Snapshots are encoded as PNG; linked
  * files retain their original bytes and an admitted suffix from File.name.
  * Each document has its own download, without a zip dependency. Each file goes
  * through the shared {@link import('@/lib/export/encode').downloadBlob} helper.

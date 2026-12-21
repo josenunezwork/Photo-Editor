@@ -221,7 +221,7 @@ The **Projects** section is a full-content view of every project and every docum
 it. It is available in both the Essentials and Pro workspaces — creating, renaming,
 deleting, notes, colour tags, ratings, analytics, culling, archives, and opening documents
 need no workspace switch. The Pro-only extras are the dockable **Project** panel described at
-the end of this chapter, its **Export all documents** batch, and the Automation panel's
+the end of this chapter, its **Export all photos** batch, and the Automation panel's
 project-batch tooling (see [Automation recipes](automation-recipes.md#project-batch-automation-queue-to-jobs)).
 
 When you have no projects yet, **Start** also shows a one-line footer card — *"Projects keep
@@ -1009,7 +1009,7 @@ preference.
 
 Per project row the panel offers **Open in the Projects browser** (which opens the hub on
 that project), **Add current document**, **Save version** (only when the active document
-was opened from that project's snapshot), **Export all documents**, **Rename
+was opened from that project's snapshot), **Export all photos**, **Rename
 project**, and **Delete project**. Individual documents can be opened or removed from the
 rows below. **New Project** sits in the panel header.
 

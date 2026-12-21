@@ -398,7 +398,7 @@ describe('ProjectPanel', () => {
     expect(screen.getByText('No documents yet. Open a document, then use “Add current document”.')).not.toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'More actions for Campaign' }));
     expect((await screen.findByRole('menuitem', { name: 'Add current document to Campaign, unavailable: ' + PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL })).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Export all documents in Campaign, unavailable: ' + PROJECT_NO_DOCUMENTS_REFUSAL }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Export all photos in Campaign, unavailable: ' + PROJECT_NO_DOCUMENTS_REFUSAL }).getAttribute('aria-disabled')).toBe('true');
     await userEvent.setup().keyboard('{Escape}');
 
     await user.click(screen.getByRole('button', { name: 'New Project' }));
@@ -503,7 +503,7 @@ describe('ProjectPanel', () => {
     expect(add.getAttribute('aria-disabled')).toBe('true');
     await user.click(add);
     expect(mocks.addCurrentDocument).toHaveBeenCalledTimes(1);
-    const refusedExport = screen.getByRole('menuitem', { name: 'Export all documents in Campaign, unavailable: ' + PROJECT_BUSY_REFUSAL });
+    const refusedExport = screen.getByRole('menuitem', { name: 'Export all photos in Campaign, unavailable: ' + PROJECT_BUSY_REFUSAL });
     expect(refusedExport.getAttribute('aria-disabled')).toBe('true');
     await user.click(refusedExport);
     expect(mocks.downloadBlob).not.toHaveBeenCalled();
@@ -631,7 +631,7 @@ describe('ProjectPanel', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await chooseFromMenu(user, 'Export all documents in Campaign');
+    await chooseFromMenu(user, 'Export all photos in Campaign');
 
     await waitFor(() => expect(mocks.projectDocumentToFile).toHaveBeenCalledWith(ref));
     expect(mocks.downloadBlob).toHaveBeenCalledWith(file, 'Hero final.png');
@@ -648,7 +648,7 @@ describe('ProjectPanel', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await chooseFromMenu(user, 'Export all documents in Campaign');
+    await chooseFromMenu(user, 'Export all photos in Campaign');
 
     await waitFor(() => expect(mocks.readLinkedFile).toHaveBeenCalledExactlyOnceWith(ref.source, { prompt: true }));
     await waitFor(() => expect(source.handle.getFile).toHaveBeenCalledTimes(reads));
