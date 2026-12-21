@@ -298,12 +298,7 @@ function InspectionOverlay({
 
   const previousRefused = inspection.loading || !previous;
   const nextRefused = inspection.loading || !next;
-  const keepLabel = tile
-    ? tile.smallerVersionAvailable ? COPY.keepSmallerVersion
-      : tile.productChosen ? COPY.keepChosenProduct
-        : reviewLabel === COPY.needsCheckBadge ? COPY.keepAfterEdgeCheck
-          : COPY.keepOne
-    : COPY.keepOne;
+  const keepLabel = tile?.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne;
   const showKeep = Boolean(
     tile
     && !inspection.loading
@@ -588,8 +583,7 @@ const SetTileCard = memo(function SetTileCard({
   const queuedSkipUnavailable = disabled || queueLocked || skipLockedByGroup || tile.busyAction !== null;
   const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
-  const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion
-    : tile.productChosen ? COPY.keepChosenProduct : reviewLabel === COPY.needsCheckBadge ? COPY.keepAfterEdgeCheck : COPY.keepOne;
+  const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne;
   const inspectButton = tile.status === 'ready' || tile.status === 'kept' ? (
     <button
       type="button"
