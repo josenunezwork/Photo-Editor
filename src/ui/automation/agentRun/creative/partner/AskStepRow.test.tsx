@@ -106,7 +106,7 @@ describe('the turn in progress', () => {
     const chips = <AskRefusalChips point={() => undefined} removal={false} heal={null} engine={null} starters={[]} />;
     render(<AskConversation view={view} messages={[{ id: 't', role: 'user', text: 'Keep only the product' }]}
       waiting={{ sentence: 'Click the product you want to keep.', onCancel }} reply="Click the subject to keep · Esc cancels"
-      outcome={{ line: 'I can’t tell which part you mean yet.', action: chips }} followUps={chips} nowBelow={chips} />);
+      outcome={{ line: 'I can’t tell which part you mean yet.', action: chips, retry: false }} followUps={chips} nowBelow={chips} />);
     const row = document.querySelector<HTMLElement>('[data-ask-waiting]')!;
     expect(row.textContent).toContain('Click the product you want to keep.');
     expect(document.querySelector('[data-ask-refusal-starters]')).toBeNull();
