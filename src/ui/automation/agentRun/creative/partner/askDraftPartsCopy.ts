@@ -3,8 +3,6 @@ export const ASK_DRAFT_PARTS_COPY = Object.freeze({
   /** Joins parts on the bar: "Warmer +23% · Contrast +15%". */
   separator: ' · ',
   partsJoined: (names: readonly string[]) => names.join(' · '),
-  /** Trailing count on Keep when more than one change is unkept: "Keep · 2". */
-  keepCount: (count: number) => ` · ${String(count)}`,
   keepCountTip: (count: number) => `Keep ${String(count)} changes`,
   /** Collapsed middle button when more than three changes are unkept. */
   moreParts: (count: number) => `+${String(count)}`,

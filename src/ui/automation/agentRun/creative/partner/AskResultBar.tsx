@@ -461,7 +461,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
         onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
         onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}>
         <AskKeepReadySheen beat={keep.beat ?? 0} /><AskDraftKeepGlyph beat={keep.beat ?? 0} />
-        <span>{ASK_COPY.keep}{partCount > 1 ? <span aria-hidden="true" data-ask-result-keep-count="true" className="numeric opacity-85">{PARTS_COPY.keepCount(partCount)}</span> : null}</span>
+        <span>{ASK_COPY.keep}</span>
       </button></AskTip>
     </div>
     {/* Beside the bar, never inside it: the bar keeps its height, and so the photo keeps its fit. */}

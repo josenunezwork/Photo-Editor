@@ -263,7 +263,7 @@ export interface AskDraftBarProps {
   readonly keep: AskKeepControl;
   /**
    * Operation instances a standing Keep already holds. A request after a Keep builds on the kept graph, so without
-   * this the bar would name and count the kept changes again ("Brighter · White background", "Keep · 2").
+   * this the bar would name and count the kept changes again ("Brighter · White background", "Keep 2 changes").
    */
   readonly keptOperations?: ReadonlySet<string> | null;
   /** Not drawn: Keep on the bar is always "Keep". Still accepted so the surface that mounts the bar need not change. */

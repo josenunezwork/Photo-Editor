@@ -727,7 +727,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     ...overrides,
   });
 
-  it('shows two unkept parts joined by · and labels Keep as "Keep · 2"', () => {
+  it('shows two unkept parts joined by · and still labels Keep as just "Keep"', () => {
     const graph = makeGraph([
       { kind: 'temperature', instanceId: 'op-warm', scope: whole, temperaturePermille: 230, tintPermille: 0 },
       { kind: 'brightness-contrast', instanceId: 'op-bc', scope: whole, brightnessPermille: -80, contrastPermille: 150 },
@@ -735,7 +735,8 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     render(<AskDraftBar {...base({ name: 'More contrast', graph })} />);
     expect(bar()!.querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer +23% · Contrast +15%');
     expect([...bar()!.querySelectorAll('[data-ask-result-draft-part]')].map(node => node.textContent)).toEqual(['Warmer +23%', 'Contrast +15%']);
-    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep · 2');
+    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep');
+    expect(bar()!.querySelector('[data-ask-result-keep-count]')).toBeNull();
   });
 
   it('names and counts only the changes a standing Keep does not already hold', () => {
@@ -758,7 +759,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
       { kind: 'vignette', instanceId: 'op-5', scope: whole, vignettePermille: -240 },
     ]);
     render(<AskDraftBar {...base({ graph })} />);
-    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep · 5');
+    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep');
     const more = bar()!.querySelector<HTMLButtonElement>('[data-ask-result-parts-more="true"]')!;
     expect(more).not.toBeNull();
     expect(more.textContent).toBe('+2');
