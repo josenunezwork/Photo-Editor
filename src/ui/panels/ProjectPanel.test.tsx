@@ -350,7 +350,7 @@ describe('ProjectPanel', () => {
 
     await user.click(screen.getByRole('button', { name: 'New Project' }));
     const createDialog = screen.getByRole('dialog', { name: 'New Project' });
-    await user.type(within(createDialog).getByPlaceholderText('Untitled project'), 'Launch');
+    await user.type(within(createDialog).getByPlaceholderText('Name this project'), 'Launch');
     await user.click(within(createDialog).getByRole('button', { name: PROJECT_CREATE_COPY.create }));
     await screen.findByText(PROJECT_CREATE_COPY.unconfirmed('Launch'));
     expect(within(createDialog).getByLabelText(PROJECT_CREATE_COPY.name).getAttribute('readonly')).not.toBeNull();
@@ -403,7 +403,7 @@ describe('ProjectPanel', () => {
 
     await user.click(screen.getByRole('button', { name: 'New Project' }));
     const createDialog = screen.getByRole('dialog', { name: 'New Project' });
-    const createInput = within(createDialog).getByPlaceholderText('Untitled project');
+    const createInput = within(createDialog).getByPlaceholderText('Name this project');
     const createButton = within(createDialog).getByRole('button', { name: PROJECT_CREATE_COPY.create });
     expect((createButton as HTMLButtonElement).disabled).toBe(true);
     await user.type(createInput, '  Launch  ');

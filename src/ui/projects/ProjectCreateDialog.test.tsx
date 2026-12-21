@@ -39,6 +39,8 @@ describe('ProjectCreateDialog', () => {
     expect(COPY.startsEmpty).toBe('Starts empty. Add photos after it opens.');
     expect(within(dialog).getByText(COPY.startsEmpty).className).toContain('text-[12px]');
     expect(within(dialog).getByRole('button', { name: 'Create Project' })).toBeTruthy();
+    // The empty field asks for a name; it never reads like a default the person could keep.
+    expect(within(dialog).getByLabelText(COPY.name).getAttribute('placeholder')).toBe('Name this project');
     view.unmount();
     render(
       <TooltipProvider>

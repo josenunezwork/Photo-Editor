@@ -273,7 +273,7 @@ exist. A missing source is reported explicitly. An unavailable copied project ke
 result visible without opening another project with a similar name.
 
 **Creating a project.** **New Project…** (on the toolbar, in the empty
-state and in the File menu) opens the **New Project** dialog with one **Name** field, placeholder *"Untitled
+state and in the File menu) opens the **New Project** dialog with one **Name** field, placeholder *"Name this
 project"*. **Create** submits the trimmed name once. The dialog keeps the name visible while
 creation is pending and prevents repeat submission or dismissal. When creation finishes during the
 same Hub visit, the exact returned project opens. Leaving that visit permanently retires its

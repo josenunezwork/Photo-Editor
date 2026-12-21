@@ -4,7 +4,7 @@ export const PROJECT_CREATE_COPY = {
   startsEmpty: 'Starts empty. Add photos after it opens.',
   details: 'Details',
   name: 'Name',
-  placeholder: 'Untitled project',
+  placeholder: 'Name this project',
   description: 'Create an empty project in this browser on this device.',
   create: 'Create Project',
   creating: 'Creating…',
