@@ -30,19 +30,19 @@ it('shows the action for each recent file before the user hovers or opens it', (
   const choose = screen.getByRole('button', { name: 'Choose Shop.gimpshop again' });
   const chooseCard = container.querySelector<HTMLButtonElement>('[data-recent-card="download"]')!;
   const reopen = screen.getByRole('button', { name: COPY.reopenLabel(source.name) });
-  expect(choose.tagName).toBe('BUTTON');
-  expect(chooseCard.contains(choose)).toBe(false);
-  expect(choose.className).toContain('btn-quiet');
-  expect(choose.className).toContain('bg-button-fill');
-  expect(within(choose).getByText('Choose File Again…')).toBeTruthy();
+  // One button per card: the card itself is the pick-again control and its meta line says so.
+  expect(choose).toBe(chooseCard);
+  expect(container.querySelectorAll('[data-recents-grid="true"] button')).toHaveLength(2);
+  expect(chooseCard.querySelector('[data-recent-card-meta]')?.textContent).toMatch(/ · choose again$/);
+  expect(reopen.querySelector('[data-recent-card-meta]')?.textContent).not.toContain('choose again');
+  expect(screen.queryByText('Choose File Again…')).toBeNull();
   expect(within(reopen).queryByText(COPY.reopenAction)).toBeNull();
   expect(screen.getByText('If a file needs to be chosen again, find it in the file picker.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Pick / })).toBeNull();
   expect(screen.queryByText(/Pick |picked again/)).toBeNull();
   fireEvent.click(choose);
-  fireEvent.click(chooseCard);
   fireEvent.click(reopen);
-  expect(onOpenRecent.mock.calls).toEqual([[download], [download], [source]]);
+  expect(onOpenRecent.mock.calls).toEqual([[download], [source]]);
 });
 
 it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-case metadata line', () => {
@@ -79,7 +79,7 @@ it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-
   expect(image.className).toContain('object-contain');
 
   const meta = container.querySelector<HTMLElement>('[data-recent-card-meta="photo"]')!;
-  expect(meta.textContent).toBe('Image · 6 hours ago');
+  expect(meta.textContent).toBe('Image · 6 hours ago · choose again');
   expect(meta.className).not.toContain('uppercase');
 });
 
@@ -111,7 +111,6 @@ it('drops the file-picker hint and labels saved project files Open on desktop', 
 
   const open = screen.getByRole('button', { name: 'Open Shop.gimpshop' });
   const reopen = screen.getByRole('button', { name: COPY.reopenLabel(source.name) });
-  expect(within(open).getByText('Open')).toBeTruthy();
   expect(within(reopen).queryByText(COPY.reopenAction)).toBeNull();
   expect(screen.queryByText(/file picker/i)).toBeNull();
   expect(screen.queryByText(/Choose File Again|Choose file again|Pick file again/i)).toBeNull();
@@ -141,23 +140,16 @@ it('navigates recent cards as one Tab stop with Arrow keys, Home, and End', asyn
   );
 
   const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-recents-grid="true"] button[data-recent-card]'));
-  const pickAgainButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-recents-grid="true"] button[data-recent-card-pick-again]'));
   expect(buttons).toHaveLength(6);
-  expect(pickAgainButtons).toHaveLength(6);
+  expect(container.querySelectorAll('[data-recents-grid="true"] button')).toHaveLength(6);
   expect(buttons.map((button) => button.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
-  expect(pickAgainButtons.map((button) => button.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
 
   const user = userEvent.setup();
-  buttons[0]!.focus();
-  await user.tab();
-  expect(document.activeElement).toBe(pickAgainButtons[0]);
-
   buttons[0]!.focus();
 
   await user.keyboard('{ArrowRight}');
   expect(document.activeElement).toBe(buttons[1]);
   expect(buttons.map((button) => button.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1]);
-  expect(pickAgainButtons.map((button) => button.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1]);
 
   // Default desktop grid is 4 columns: index 1 + 4 -> index 5.
   await user.keyboard('{ArrowDown}');

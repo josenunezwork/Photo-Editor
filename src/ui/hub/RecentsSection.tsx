@@ -179,7 +179,7 @@ export function RecentsSection({
           const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
           const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
           const isRovingActive = entry.id === rovingRecentId;
-          const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentRelativeTime(entry.timestamp)}`;
+          const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentRelativeTime(entry.timestamp)}${hasHandle ? '' : RECENTS_SECTION_COPY.pickAgainMeta}`;
 
           return (
             <div
@@ -190,7 +190,7 @@ export function RecentsSection({
             >
               <Tooltip content={action} side="top">
                 <button
-                  aria-label={hasHandle ? action : undefined}
+                  aria-label={action}
                   className="focus-ring flex w-full flex-col rounded-floating text-left"
                   data-recent-card={entry.id}
                   onClick={() => onOpenRecent(entry)}
@@ -217,7 +217,7 @@ export function RecentsSection({
                       </span>
                     )}
                   </span>
-                  <span className={`flex w-full min-w-0 flex-col gap-1 px-1 pt-2 ${hasHandle ? 'pb-2' : 'pb-1.5'}`}>
+                  <span className="flex w-full min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
                     <span className="min-w-0 truncate text-[13px] font-medium text-primary" title={entry.name}>
                       {entry.name}
                     </span>
@@ -227,21 +227,6 @@ export function RecentsSection({
                   </span>
                 </button>
               </Tooltip>
-              {!hasHandle ? (
-                <button
-                  aria-label={action}
-                  className="btn btn-quiet focus-ring mo-press mt-0.5 inline-flex min-h-7 w-fit items-center rounded border border-transparent bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                  data-recent-card-pick-again={entry.id}
-                  onClick={() => onOpenRecent(entry)}
-                  onFocus={() => { setActiveRecentId(entry.id); warmEditorEntry(); }}
-                  onPointerDown={warmEditorEntry}
-                  onPointerEnter={warmEditorEntry}
-                  tabIndex={isRovingActive ? 0 : -1}
-                  type="button"
-                >
-                  {RECENTS_SECTION_COPY.pickAgainAction}
-                </button>
-              ) : null}
             </div>
           );
         })}
