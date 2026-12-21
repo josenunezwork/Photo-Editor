@@ -41,8 +41,8 @@ the same description each workspace carries everywhere else in the app:
 
 | Workspace | Description |
 | --- | --- |
-| **Essentials** | *Focused tools, core panels, and guided workflows.* |
-| **Pro** | *Full tools, precision panels, and automation.* |
+| **Essentials** | *Shows the core tools and panels. Your photos, history and shortcuts are the same in both.* |
+| **Pro** | *Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.* |
 
 Each option carries, as its accessible description, the note that matters most:
 
@@ -56,7 +56,7 @@ device and applied on the next boot.
 This is the same switch as the top-bar Essentials/Pro control and **Search Commands (Cmd+K) → Use Essentials
 Workspace** / **Use Pro Workspace**. The top-bar control's tooltip names what you are
 switching to before you press it — *Switch to Pro workspace*, then **Pro** and its description,
-*Full tools, precision panels, and automation.* See
+*Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.* See
 [Overview and first run](overview.md) for what actually differs between the two.
 
 ### Appearance
