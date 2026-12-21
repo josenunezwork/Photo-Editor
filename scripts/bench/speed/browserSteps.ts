@@ -248,7 +248,7 @@ export async function runBrowserPass(browser: Browser, options: BrowserRunOption
     if (done('cold-start')) return result();
 
     // Untimed setup: an empty project, inputs staged in OPFS.
-    await page.getByRole('button', { name: 'New Project', exact: true }).click();
+    await page.getByRole('button', { name: 'New Project…', exact: true }).click();
     await page.getByPlaceholder('Untitled project').fill(PROJECT_NAME);
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     const addFolder = page.getByRole('button', { name: 'Add Folder…', exact: true });
