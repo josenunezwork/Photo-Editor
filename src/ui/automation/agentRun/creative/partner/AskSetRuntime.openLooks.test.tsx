@@ -10,14 +10,16 @@ import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 
 const seen = vi.hoisted(() => ({ props: null as AskSetReviewSurfaceProps | null }));
-vi.mock('./useAskSetController', () => ({
-  useAskSetController: () => ({
+vi.mock('./useAskSetController', async () => {
+  const { openAskSetProjectLooks } = await import('./askSetOpenProjectLooks');
+  return { useAskSetController: () => ({
     view: { open: true, onGrid: false, intent: null, scope: 'project', projectId: 'p', projectName: 'Catalogue', tiles: [], keepingAll: false, inspection: null, preparing: false },
     repeatKeptFix: async () => null,
     startSetDraft: async () => undefined,
     retire: () => undefined,
-  }),
-}));
+    openProjectLooks: openAskSetProjectLooks,
+  }) };
+});
 vi.mock('./AskSetReviewSurface', async importOriginal => ({
   ...await importOriginal<typeof import('./AskSetReviewSurface')>(),
   AskSetReviewSurface: (props: AskSetReviewSurfaceProps) => { seen.props = props; return null; },
