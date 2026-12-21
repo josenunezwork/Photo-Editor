@@ -3981,6 +3981,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           changed = true;
         }
       } else {
+        // A fully transparent pixel shows nothing; its stored colour stays as it was.
+        if ((original.data[offset + 3] ?? 0) === 0) continue;
         for (let c = 0; c < 3; c += 1) {
           const before = original.data[offset + c] ?? 0;
           const value = blendHealChannel(before, healed[offset + c] ?? before, weight);
