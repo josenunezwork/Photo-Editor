@@ -84,6 +84,19 @@ describe('Start has one door', () => {
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
   });
 
+  it('groups More under Projects, Blank canvas and Samples, in that order, with the trigger reading "More ways to start"', async () => {
+    renderEntry();
+    expect(moreButton().textContent).toBe('More ways to start');
+    await userEvent.setup().click(moreButton());
+    const panel = document.getElementById(moreButton().getAttribute('aria-controls')!)!;
+    const groups = [...panel.querySelectorAll<HTMLElement>('[data-start-more-group]')];
+    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Blank canvas', 'Samples']);
+    const names = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => button.textContent);
+    expect(names(groups[0]!)).toEqual([START_SECTION_COPY.newProject]);
+    expect(names(groups[1]!)).toEqual([emptyCanvasActionMeta('new').label, emptyCanvasActionMeta('paste').label]);
+    expect(names(groups[2]!)).toEqual([SAMPLE_QUICK_OPEN_LABEL]);
+  });
+
   it('keeps New Canvas, Paste Image, Open Sample Document and New Project out of the document until More is opened', async () => {
     const { input } = renderEntry();
     const names = [emptyCanvasActionMeta('new').label, emptyCanvasActionMeta('paste').label, SAMPLE_QUICK_OPEN_LABEL, START_SECTION_COPY.newProject];
@@ -110,7 +123,7 @@ describe('Start has one door', () => {
 
   it('lets the owner hold More open and render its further options inside the same panel', async () => {
     const onMoreOpenChange = vi.fn();
-    const { rerender, input } = renderEntry({ moreOpen: false, onMoreOpenChange, moreExtra: <button type="button">Further</button> });
+    const { rerender, input } = renderEntry({ moreOpen: false, onMoreOpenChange, moreGroups: { projects: <button type="button">Further</button> } });
     const panel = document.getElementById(moreButton().getAttribute('aria-controls')!)!;
     expect(within(panel).getByText('Further')).toBeTruthy();
     expect(panel.className).toContain('hidden');

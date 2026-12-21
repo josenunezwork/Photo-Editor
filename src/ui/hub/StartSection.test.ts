@@ -24,8 +24,8 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
 }));
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog', () => ({
-  MarketplaceBatchDialog: ({ onClose }: { onClose(): void }) => createElement('div', { role: 'dialog', 'aria-label': START_SECTION_COPY.marketplace },
-    createElement('button', { onClick: onClose }, START_SECTION_COPY.marketplace)),
+  MarketplaceBatchDialog: ({ onClose }: { onClose(): void }) => createElement('div', { role: 'dialog', 'aria-label': START_SECTION_COPY.marketplaceAction },
+    createElement('button', { onClick: onClose }, START_SECTION_COPY.marketplaceAction)),
 }));
 
 const initialEditor = useEditorStore.getState();
@@ -302,10 +302,37 @@ describe('StartSection', () => {
     expect(disclosure().getAttribute('aria-expanded')).toBe('false');
     expect(disclosure().getAttribute('aria-controls')).toBe('empty-start-more-options');
     expect(panel.className).toContain('hidden');
-    for (const name of ['Select multiple images', QUICK_CANVAS, START_SECTION_COPY.marketplace, START_SECTION_COPY.imageSizes]) {
+    for (const name of ['Select multiple images', QUICK_CANVAS, START_SECTION_COPY.marketplaceAction, START_SECTION_COPY.imageSizes]) {
       expect(within(panel).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(panel).getByRole('button', { name: 'Open layered sample and focus editable text controls' })).toBeTruthy();
+  });
+
+  it('sorts every way to start into four titled groups, with icons on the catalogue tools and no right-hand captions', async () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    const { container } = renderStart();
+    await userEvent.setup().click(disclosure());
+    const panel = moreOptions(container);
+    const groups = [...panel.querySelectorAll<HTMLElement>('[data-start-more-group]')];
+    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Blank canvas', 'Catalogue tools', 'Samples']);
+    const labels = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => (button.getAttribute('aria-label') ?? button.textContent));
+    expect(groups[0]!.textContent).toContain(START_SECTION_COPY.newProject);
+    expect(groups[0]!.textContent).toContain(START_SECTION_COPY.openFolderInTabs);
+    expect(groups[1]!.textContent).toContain('New Canvas');
+    expect(groups[1]!.textContent).toContain(START_SECTION_COPY.quickCanvas);
+    expect(groups[1]!.textContent).toContain('Paste Image');
+    expect(groups[1]!.textContent).toContain('Letter Print');
+    const catalogue = [...groups[2]!.querySelectorAll('button')];
+    expect(catalogue.map((button) => button.textContent)).toEqual(['Make Marketplace-Ready Images…', 'Prepare Image Sizes…']);
+    expect(catalogue.map((button) => button.querySelector('svg')?.getAttribute('class') ?? '')).toEqual([
+      expect.stringContaining('lucide-store'), expect.stringContaining('lucide-ruler'),
+    ]);
+    expect(groups[3]!.textContent).toContain(SAMPLE_QUICK_OPEN_LABEL);
+    expect(within(groups[3]!).getAllByRole('listitem')).toHaveLength(3);
+    expect(labels(groups[3]!)[0]).toBeTruthy();
+    expect(panel.textContent).not.toContain('Opens editable');
+    expect(panel.textContent).not.toContain('Sample tour');
+    expect(panel.textContent).not.toMatch(/Transparent background(?!\))/);
   });
 
   it('opens and closes More starting options and remembers the choice in both directions', async () => {
@@ -388,11 +415,11 @@ describe('StartSection', () => {
   it('opens the marketplace dialog only after its More starting options action is clicked', async () => {
     localStorage.setItem(START_MORE_OPTIONS_STORAGE_KEY, 'true');
     renderStart();
-    expect(screen.queryByRole('dialog', { name: START_SECTION_COPY.marketplace })).toBeNull();
-    const button = screen.getByRole('button', { name: START_SECTION_COPY.marketplace });
+    expect(screen.queryByRole('dialog', { name: START_SECTION_COPY.marketplaceAction })).toBeNull();
+    const button = screen.getByRole('button', { name: START_SECTION_COPY.marketplaceAction });
     expect(visibleLabel(button)).toMatch(TITLE_CASE_LABEL);
     await userEvent.setup().click(button);
-    expect(await screen.findByRole('dialog', { name: START_SECTION_COPY.marketplace })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: START_SECTION_COPY.marketplaceAction })).toBeTruthy();
   });
 
   it('uses the single New Project action under More to open project creation', async () => {

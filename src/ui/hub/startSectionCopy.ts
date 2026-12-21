@@ -5,6 +5,8 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 export const START_SECTION_COPY = Object.freeze({
   imageSizes: 'Prepare Image Sizes…',
   marketplace: 'Make Marketplace-Ready Images',
+  /** The row's own name: it opens a dialog, so it carries the ellipsis its File menu twin has (MenuBar adds it to `marketplace`). */
+  marketplaceAction: 'Make Marketplace-Ready Images…',
   heading: 'Start Creating',
   dropHeadline: 'Start with a photo',
   folderHeadline: 'Bring in a folder of photos',

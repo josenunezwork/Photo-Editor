@@ -234,7 +234,7 @@ describe('Import from Photos on the hub photo entry', () => {
         onOpenFilePicker: () => undefined, onPasteImage: () => undefined, onOpenNewDocumentSetup: () => undefined,
       }))));
   }
-  // Import from Photos is the first button of the More drawer, so the drawer is opened before looking for it.
+  // Import from Photos lives in the More drawer's Projects group, so the drawer is opened before looking for it.
   function renderEntryOpen(actions?: CanvasActions) {
     const view = renderEntry(actions);
     fireEvent.click(document.querySelector('button[data-start-more]') as HTMLButtonElement);
@@ -248,12 +248,12 @@ describe('Import from Photos on the hub photo entry', () => {
     expect(buttonNames()).not.toContain(PHOTOS_IMPORT_COPY.label);
   });
 
-  it('sits first in the More drawer, not in the drop target', () => {
+  it('sits in the More drawer\'s Projects group, not in the drop target', () => {
     installPlatformHost(photosHost(TWO_PNGS).host);
     renderEntryOpen();
     const button = document.querySelector('button[data-start-import-photos]') as HTMLButtonElement;
     expect(document.querySelector('[data-hub-drop-hint="true"]')!.contains(button)).toBe(false);
-    expect(document.querySelector('[data-start-more-actions="true"] button')).toBe(button);
+    expect(button.closest('[data-start-more-group="Projects"]')).not.toBeNull();
   });
 
   it('a trusted click sends the picks to the editor as one drop; not taken gives one notice', async () => {
