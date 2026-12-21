@@ -35,7 +35,6 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
 }));
 
 import { MenuBar } from './MenuBar';
-import { experienceModeOption } from '@/lib/shell/experienceMode';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -47,7 +46,7 @@ afterEach(() => {
 });
 
 describe('MenuBar workspace toggle', () => {
-  it('is one Essentials | Pro segmented control with one one-line tooltip when the editor is visible', () => {
+  it('is one Essentials | Pro segmented control whose segments each describe themselves', async () => {
     useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false });
     render(<MenuBar />);
     const group = screen.getByLabelText('Workspace');
@@ -56,9 +55,15 @@ describe('MenuBar workspace toggle', () => {
 
     expect(essentials.getAttribute('aria-checked')).toBe('true');
     expect(pro.getAttribute('aria-checked')).toBe('false');
-    const tips = Array.from(document.querySelectorAll('[data-tooltip-content="true"]')).map((t) => t.textContent);
-    // One line, naming what the other workspace adds.
-    expect(tips).toContain(experienceModeOption('pro').description);
+    // No tooltip wraps the whole switch: hovering Essentials while in Essentials must not describe Pro.
+    expect(group.parentElement?.getAttribute('data-tooltip-content')).toBeNull();
+    fireEvent.focus(essentials);
+    expect((await screen.findByRole('tooltip')).textContent).toBe(
+      'Layers, Inspector, History and Color. Hides Scopes, Navigator, Channels, Project and Automation.',
+    );
+    fireEvent.blur(essentials);
+    fireEvent.focus(pro);
+    expect((await screen.findAllByRole('tooltip')).map((tip) => tip.textContent)).toContain('Every panel and tool.');
   });
 
   it('switches workspace through the same handler and has no handoff icon or second palette launcher', () => {

@@ -118,7 +118,7 @@ export function workspaceSummaryPayload(input: WorkspaceSummaryInput): Workspace
     successMessage: 'Copied workspace summary.',
     text: [
       'Workspace summary',
-      'Experience: ' + experienceModeOption(input.experienceMode).label,
+      'Workspace: ' + experienceModeOption(input.experienceMode).label,
       'Panel dock: ' + visibilityLabel(input.showPanels),
       'Panel width: ' + formatPanelWidth(input.panelWidth),
       ...panelStateLines,

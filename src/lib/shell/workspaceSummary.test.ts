@@ -35,7 +35,7 @@ describe('workspaceSummaryPayload', () => {
       successMessage: 'Copied workspace summary.',
       text: [
         'Workspace summary',
-        'Experience: Pro',
+        'Workspace: Pro',
         'Panel dock: Shown',
         'Panel width: 288 px',
         'Expanded panels: Layers, Inspector',
@@ -83,7 +83,7 @@ describe('workspaceSummaryPayload', () => {
 
     expect(payload.text).toBe([
       'Workspace summary',
-      'Experience: Pro',
+      'Workspace: Pro',
       'Panel dock: Hidden',
       'Panel width: 352 px (default 288 px)',
       'Expanded panels: Scopes, Navigator, Channels',
@@ -145,7 +145,7 @@ describe('workspaceSummaryPayload', () => {
       },
     }));
 
-    expect(payload.text).toContain('Experience: Essentials');
+    expect(payload.text).toContain('Workspace: Essentials');
     expect(payload.text).toContain('Focus Dock panel: History');
     expect(payload.text).toContain('Reset drift: open Layers in Focus Dock');
     expect(payload.text).not.toContain('Expanded panels:');

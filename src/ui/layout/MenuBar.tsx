@@ -742,23 +742,28 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
   paletteLauncherRef: RefObject<HTMLButtonElement>;
 }) {
   const paletteLauncher = commandPaletteLauncherMeta(commandCount, SHORTCUTS.commandPalette, experienceMode);
-  const workspaceItems = EXPERIENCE_MODE_OPTIONS.map((option) => ({ label: option.label, value: option.value }));
+  // Each segment says what choosing it gives, whichever mode is current.
+  const workspaceItems = EXPERIENCE_MODE_OPTIONS.map((option) => ({
+    label: option.label,
+    value: option.value,
+    tooltip: option.value === 'essentials'
+      ? 'Layers, Inspector, History and Color. Hides Scopes, Navigator, Channels, Project and Automation.'
+      : 'Every panel and tool.',
+  }));
   const [paletteTooltipOpen, setPaletteTooltipOpen] = useState(false);
   return (
     <>
     {hubOpen ? null : (
-      <Tooltip content={experienceModeOption(experienceMode === 'pro' ? 'essentials' : 'pro').description} side="bottom">
-        <div className="mr-2 shrink-0" data-experience-mode={experienceMode}>
-          <ToggleGroup
-            items={workspaceItems}
-            label="Workspace"
-            onValueChange={(value) => {
-              if (value !== experienceMode) launch.changeExperienceMode(value as ExperienceMode);
-            }}
-            value={experienceMode}
-          />
-        </div>
-      </Tooltip>
+      <div className="mr-2 shrink-0" data-experience-mode={experienceMode}>
+        <ToggleGroup
+          items={workspaceItems}
+          label="Workspace"
+          onValueChange={(value) => {
+            if (value !== experienceMode) launch.changeExperienceMode(value as ExperienceMode);
+          }}
+          value={experienceMode}
+        />
+      </div>
     )}
     <Tooltip
       content={paletteLauncher.tooltip}
@@ -2530,7 +2535,7 @@ export function MenuBar() {
 
     if (state.experienceMode === 'essentials') {
       state.setExperienceMode('pro');
-      actions?.showToast('Pro workspace enabled for the Automation panel.', 'success');
+      actions?.showToast('Pro workspace on, for the Automation panel', 'success');
     }
 
     if (!state.showPanels) {
@@ -2694,7 +2699,7 @@ export function MenuBar() {
 
       if (state.experienceMode === 'essentials') {
         state.setExperienceMode('pro');
-        actions?.showToast('Pro workspace enabled for the ' + panelLabels[panel] + ' panel.', 'success');
+        actions?.showToast('Pro workspace on, for the ' + panelLabels[panel] + ' panel', 'success');
       }
 
       if (!state.showPanels) {

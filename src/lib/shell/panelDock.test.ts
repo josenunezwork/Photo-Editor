@@ -100,7 +100,7 @@ describe('panel dock restore copy', () => {
   it('labels the hidden-panel restore action clearly', () => {
     expect(panelDockRestoreLabel()).toBe('Show panels');
     expect(panelDockRestoreTooltip()).toBe('Show Layers, Inspector, History, Color, Automation, Scopes, and Navigator panels');
-    expect(panelDockRestoreTooltip('essentials')).toBe('Show the Essentials Focus Dock: Layers, Inspector, History, and Color');
+    expect(panelDockRestoreTooltip('essentials')).toBe('Show the Essentials panels: Layers, Inspector, History and Color');
   });
 });
 
