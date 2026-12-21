@@ -654,14 +654,17 @@ export function CommandPalette({
           ) : null}
 
           {previousSearch && !hasQuery && groupFilter === null && !resumedSearch ? (
-            <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-3 py-2">
-              <div className="min-w-0 flex-1 text-[11px] text-secondary">
-                <p>{COMMAND_PALETTE_CONTINUITY_COPY.previousSearch}</p>
-                <p className="max-h-20 overflow-y-auto break-words text-primary">{previousSearch.query || COMMAND_PALETTE_CONTINUITY_COPY.emptyQuery}</p>
-                {previousSearch.group !== null ? <p className="break-words">{COMMAND_PALETTE_CONTINUITY_COPY.previousScope(previousSearch.group)}</p> : null}
-              </div>
+            <div className="flex h-7 items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary" data-command-palette-previous-search="true">
+              <p
+                className="min-w-0 flex-1 truncate"
+                title={previousSearch.group !== null ? COMMAND_PALETTE_CONTINUITY_COPY.previousScope(previousSearch.group) : undefined}
+              >
+                {COMMAND_PALETTE_CONTINUITY_COPY.previousSearch}{' '}
+                <span className="text-primary">{previousSearch.query ? `“${previousSearch.query}”` : COMMAND_PALETTE_CONTINUITY_COPY.emptyQuery}</span>
+              </p>
               <button
-                className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                aria-label={COMMAND_PALETTE_CONTINUITY_COPY.resumeLabel}
+                className="btn btn-quiet focus-ring mo-press h-6 shrink-0 rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={() => {
                   searchIntentRef.current = true;
                   setResumedSearch(true);
@@ -675,19 +678,22 @@ export function CommandPalette({
               >
                 {COMMAND_PALETTE_CONTINUITY_COPY.resume}
               </button>
-              <button
-                className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                onClick={() => {
-                  inputRef.current?.focus();
-                  setPreviousSearch(null);
-                  searchIntentRef.current = false;
-                  snapshotOnCloseRef.current = undefined;
-                  snapshotPublisherRef.current?.(null);
-                }}
-                type="button"
-              >
-                {COMMAND_PALETTE_CONTINUITY_COPY.forget}
-              </button>
+              <Tooltip content={COMMAND_PALETTE_CONTINUITY_COPY.forget} side="bottom">
+                <button
+                  aria-label={COMMAND_PALETTE_CONTINUITY_COPY.forgetLabel}
+                  className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                  onClick={() => {
+                    inputRef.current?.focus();
+                    setPreviousSearch(null);
+                    searchIntentRef.current = false;
+                    snapshotOnCloseRef.current = undefined;
+                    snapshotPublisherRef.current?.(null);
+                  }}
+                  type="button"
+                >
+                  <X aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
             </div>
           ) : null}
 
@@ -754,89 +760,92 @@ export function CommandPalette({
                 </section>
               ) : null}
 
-          {!hasQuery && !showStarterHome && favoriteQuickActions.length > 0 ? (
-            <div
-              aria-label="Favorite commands"
-              className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2"
-              role="group"
-            >
-              <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                <Star aria-hidden="true" className="h-3 w-3 fill-accent-hover text-accent-hover" />
-                Favorites
-              </span>
-              {favoriteQuickActions.map((command) => (
-                <Tooltip content={commandPaletteDisabledReasonLabel(command) ?? command.group} key={command.id} side="bottom">
-                  <button
-                    aria-disabled={!command.enabled}
-                    aria-label={commandPaletteFavoriteCommandAriaLabel(command)}
-                    className={clsx(
-                      'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
-                      command.enabled
-                        ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
-                        : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
-                    )}
-                    data-command-palette-favorite-command={command.id}
-                    onClick={() => runCommand(command)}
-                    onKeyDown={(event) => event.stopPropagation()}
-                    type="button"
-                  >
-                    <span className="max-w-[180px] truncate">{command.title}</span>
-                    <span className="numeric shrink-0 text-[11px] leading-none text-muted">
-                      {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
-                    </span>
-                  </button>
-                </Tooltip>
-              ))}
-            </div>
-          ) : null}
-
-          {!hasQuery && !showStarterHome && recentQuickActions.length > 0 ? (
-            <div
-              aria-label="Recent commands"
-              className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2"
-              role="group"
-            >
-              <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Recent</span>
-              {recentQuickActions.map((item) => (
-                <Tooltip content={commandPaletteDisabledReasonLabel(item.command) ?? item.command.group} key={item.command.id} side="bottom">
-                  <button
-                    aria-disabled={!item.command.enabled}
-                    aria-label={item.ariaLabel}
-                    className={clsx(
-                      'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
-                      item.command.enabled
-                        ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
-                        : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
-                    )}
-                    data-command-palette-recent-command={item.command.id}
-                    onClick={() => runCommand(item.command)}
-                    onKeyDown={(event) => event.stopPropagation()}
-                    type="button"
-                  >
-                    <span className="max-w-[180px] truncate">{item.command.title}</span>
-                    <span className="numeric shrink-0 text-[11px] leading-none text-muted">
-                      {item.caption}
-                    </span>
-                  </button>
-                </Tooltip>
-              ))}
-              <Tooltip content="Clear recent commands" side="bottom">
-                <button
-                  aria-label="Clear recent commands"
-                  className="btn btn-ghost focus-ring mo-press ml-auto inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-muted transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
-                  data-command-palette-clear-recent="true"
-                  onClick={clearRecentQuickActions}
-                  onKeyDown={(event) => event.stopPropagation()}
-                  type="button"
+          {!hasQuery && !showStarterHome && (favoriteQuickActions.length > 0 || recentQuickActions.length > 0) ? (
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2" data-command-palette-pinned-row="true">
+              {favoriteQuickActions.length > 0 ? (
+                <div
+                  aria-label="Favorite commands"
+                  className="contents"
+                  role="group"
                 >
-                  <CircleX aria-hidden="true" className="h-3 w-3" />
-                  <span>Clear</span>
-                </button>
-              </Tooltip>
+                  <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                    <Star aria-hidden="true" className="h-3 w-3 fill-accent-hover text-accent-hover" />
+                    Pinned
+                  </span>
+                  {favoriteQuickActions.map((command) => (
+                    <Tooltip content={commandPaletteDisabledReasonLabel(command) ?? command.group} key={command.id} side="bottom">
+                      <button
+                        aria-disabled={!command.enabled}
+                        aria-label={commandPaletteFavoriteCommandAriaLabel(command)}
+                        className={clsx(
+                          'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
+                          command.enabled
+                            ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
+                            : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
+                        )}
+                        data-command-palette-favorite-command={command.id}
+                        onClick={() => runCommand(command)}
+                        onKeyDown={(event) => event.stopPropagation()}
+                        type="button"
+                      >
+                        <span className="max-w-[180px] truncate">{command.title}</span>
+                        <span className="numeric shrink-0 text-[11px] leading-none text-muted">
+                          {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
+                        </span>
+                      </button>
+                    </Tooltip>
+                  ))}
+                </div>
+              ) : null}
+              {recentQuickActions.length > 0 ? (
+                <div
+                  aria-label="Recent commands"
+                  className="contents"
+                  role="group"
+                >
+                  {favoriteQuickActions.length > 0 ? <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-hairline" data-command-palette-pinned-divider="true" /> : null}
+                  {recentQuickActions.map((item) => (
+                    <Tooltip content={commandPaletteDisabledReasonLabel(item.command) ?? item.command.group} key={item.command.id} side="bottom">
+                      <button
+                        aria-disabled={!item.command.enabled}
+                        aria-label={item.ariaLabel}
+                        className={clsx(
+                          'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
+                          item.command.enabled
+                            ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
+                            : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
+                        )}
+                        data-command-palette-recent-command={item.command.id}
+                        onClick={() => runCommand(item.command)}
+                        onKeyDown={(event) => event.stopPropagation()}
+                        type="button"
+                      >
+                        <span className="max-w-[180px] truncate">{item.command.title}</span>
+                        <span className="numeric shrink-0 text-[11px] leading-none text-muted">
+                          {item.caption}
+                        </span>
+                      </button>
+                    </Tooltip>
+                  ))}
+                  <Tooltip content="Clear recent commands" side="bottom">
+                    <button
+                      aria-label="Clear recent commands"
+                      className="btn btn-ghost focus-ring mo-press ml-auto inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-muted transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+                      data-command-palette-clear-recent="true"
+                      onClick={clearRecentQuickActions}
+                      onKeyDown={(event) => event.stopPropagation()}
+                      type="button"
+                    >
+                      <CircleX aria-hidden="true" className="h-3 w-3" />
+                      <span>Clear</span>
+                    </button>
+                  </Tooltip>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
-          {!hasQuery && !showStarterHome && suggestedQueries.length > 0 ? (
+          {!hasQuery && !showContextualHome && suggestedQueries.length > 0 ? (
             <div
               aria-label="Suggested searches"
               className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2"
