@@ -33,6 +33,7 @@ import { ASK_SET_TILE_CONTROL_SELECTOR } from './askSetTileKeys';
 import {
   ASK_SET_GRID_ESTIMATED_HEIGHT,
   ASK_SET_GRID_GAP,
+  ASK_SET_GRID_INLINE_GAP,
   askSetGridColumns,
   askSetRowScrollTarget,
   askSetGridRowHeight,
@@ -1162,10 +1163,10 @@ function AskSetTileGrid({
   );
   const layout = useMemo(
     () => (windowed && viewport
-      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds, runLengths, compactTileIds)
+      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, inline ? ASK_SET_GRID_INLINE_GAP : ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds, runLengths, compactTileIds)
       : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- heightRevision triggers layout recompute when tile heights measure.
-    [windowed, viewport?.columns, tileIds, tallTileIds, runLengths, compactTileIds, heightRevision],
+    [windowed, viewport?.columns, tileIds, tallTileIds, runLengths, compactTileIds, heightRevision, inline],
   );
   const range = useMemo(
     () => (layout && viewport ? computeAskSetGridRange(layout, tiles.length, viewport.top, viewport.height) : null),
@@ -1404,7 +1405,7 @@ function AskSetTileGrid({
     <div
       ref={gridRef}
       style={gridStyle}
-      className={inline ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3'}
+      className={inline ? 'grid grid-cols-1 gap-1' : 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3'}
       onFocus={event => {
         const ordinal = event.target.closest<HTMLElement>('[data-ask-set-tile]')?.dataset.askSetTile;
         focusedTileId.current = latest.current.tiles.find(tile => String(tile.ordinal) === ordinal)?.id ?? null;
