@@ -125,3 +125,67 @@ it('gives the X and Y fields room for a negative four-digit offset after a crop'
     expect(seat?.className).toContain('w-[88px]');
   }
 });
+
+function geometryFields() {
+  render(<CanvasActionsProvider><TooltipProvider><Live /></TooltipProvider></CanvasActionsProvider>);
+  const meta = (field: 'x' | 'y' | 'angle') => geometryControlMeta(field, activeLayerOf(useEditorStore.getState().document)).ariaLabel;
+  const get = (field: 'x' | 'y' | 'angle') => screen.getByRole('spinbutton', { name: meta(field) }) as HTMLInputElement;
+  const type = (field: 'x' | 'y' | 'angle', text: string) => {
+    get(field).focus();
+    fireEvent.change(get(field), { target: { value: text } });
+    fireEvent.keyDown(get(field), { key: 'Enter' });
+  };
+  return { get, type, layer: () => activeLayerOf(useEditorStore.getState().document)! };
+}
+
+it('X, Y and the angle take arithmetic like the W and H fields beside them', () => {
+  const { get, type, layer } = geometryFields();
+  const before = useEditorStore.getState().history.undoStack.length;
+  type('x', '100+25');
+  expect(layer().offset.x).toBe(125);
+  expect(get('x').value).toBe('125');
+  type('x', '*2');
+  expect(layer().offset.x).toBe(250);
+  type('y', '+10');
+  expect(layer().offset.y).toBe(10);
+  type('y', '/2');
+  expect(layer().offset.y).toBe(5);
+  type('angle', '90/2');
+  expect(layer().rotation).toBeCloseTo(Math.PI / 4, 9);
+  expect(get('angle').value).toBe('45');
+  expect(useEditorStore.getState().history.undoStack.length).toBe(before + 5);
+});
+
+it('a bad expression keeps the old value, marks the field invalid and records nothing', () => {
+  const { get, type, layer } = geometryFields();
+  type('x', '40');
+  const before = useEditorStore.getState().history.undoStack.length;
+  const kept = layer();
+  for (const text of ['abc', '5+', '1/0']) {
+    type('x', text);
+    expect(layer()).toBe(kept);
+    expect(get('x').value).toBe('40');
+    expect(get('x').getAttribute('aria-invalid')).toBe('true');
+  }
+  expect(useEditorStore.getState().history.undoStack.length).toBe(before);
+  type('x', '41');
+  expect(get('x').getAttribute('aria-invalid')).toBeNull();
+});
+
+it('an arrow key steps from the typed expression instead of dropping it', () => {
+  const { get, layer } = geometryFields();
+  get('x').focus();
+  fireEvent.change(get('x'), { target: { value: '100+20' } });
+  fireEvent.keyDown(get('x'), { key: 'ArrowUp' });
+  expect(get('x').value).toBe('121');
+  fireEvent.keyDown(get('x'), { key: 'Enter' });
+  expect(layer().offset.x).toBe(121);
+});
+
+it('the position fields show px and the angle shows deg', () => {
+  const { get } = geometryFields();
+  const unit = (field: 'x' | 'y' | 'angle') => get(field).closest('label')?.querySelector('[data-number-unit]')?.textContent;
+  expect(unit('x')).toBe('px');
+  expect(unit('y')).toBe('px');
+  expect(unit('angle')).toBe('deg');
+});

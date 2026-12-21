@@ -97,11 +97,11 @@ appears beside it to say so. When it is live, pressing it opens a confirmation t
 names every change it is about to make, for example:
 
 > Reset workspace layout? This will restore panel width to 288 px, expand 2 panels (Layers and
-> Inspector), show rulers, and hide the pixel grid. The current document, layers, and history stay
+> Adjust), show rulers, and hide the pixel grid. The current document, layers, and history stay
 > unchanged.
 
 The confirm button is labelled **Reset Workspace**. What the reset restores: the panel dock shown,
-panel width back to 288 px, the default collapsed/expanded panel set in Pro (Layers and Inspector
+panel width back to 288 px, the default collapsed/expanded panel set in Pro (Layers and Adjust
 expanded; History, Color, Scopes, and Navigator collapsed) or **Layers** as the focused panel in
 Essentials — each without rewriting
 the other workspace's preserved panel state — rulers and guides on, guide snapping on, annotations
@@ -165,7 +165,7 @@ place across the collapse. Hiding the strip is remembered: it stays hidden the n
 editor until you show it again, and a fresh profile still opens with it visible.
 
 Resting the pointer (or keyboard focus) on **Auto Contrast** or **Apply Vivid Look** for 120 ms
-previews it on the photo, as the Inspector's Looks list does: nothing is written to History, and
+previews it on the photo, as the Adjust panel's Looks list does: nothing is written to History, and
 moving away restores the exact pixels. Auto Contrast previews the values it would compute from the
 layer, so the preview is what a click keeps. Clicking a suggestion runs that command and records it
 in the palette's **Recents**, exactly as if you had run it from the command center.
@@ -206,11 +206,11 @@ what you are working on:
 | No active layer, or a group is active | **New Layer**, **Add Text Layer**, **Place as Layer** |
 | The active layer is locked | **Unlock Layer**, **Duplicate Layer**, **New Layer** |
 | A plain raster layer | **Auto Contrast**, **Apply Vivid Look**, **Add Text Layer** |
-| A text layer | **Edit Text** (opens the Inspector), **Fit Text to Canvas**, **Center Text in Canvas**, **Copy Text HTML and CSS** |
-| An adjustment layer | **Edit Adjustment** (opens the Inspector), **Duplicate Layer**, **New Layer** |
+| A text layer | **Edit Text** (opens the Adjust panel), **Fit Text to Canvas**, **Center Text in Canvas**, **Copy Text HTML and CSS** |
+| An adjustment layer | **Edit Adjustment** (opens the Adjust panel), **Duplicate Layer**, **New Layer** |
 
 Two of those chips are relabelled for the bar: the text and adjustment entries both run
-**Focus Inspector Panel**, and the bar shows them as **Edit Text** and **Edit Adjustment** instead.
+**Focus Adjust Panel**, and the bar shows them as **Edit Text** and **Edit Adjustment** instead.
 Every other chip carries the command's own palette title, with the menu ellipsis stripped — so
 **Place as Layer…** reads **Place as Layer**.
 

@@ -82,11 +82,11 @@ describe('Pro dock content reveal', () => {
     // `proPanelDockStackHeight` owns the height once the layer list is measured. Until then an
     // adjustment takes the same unmeasured default as any layer, never a fixed compact stack.
     expect(dock.style.gridTemplateRows).toBe('minmax(290px, 45fr) var(--pro-dock-split-handle-size) minmax(0, 55fr)');
-    expect(screen.getByRole('group', { name: 'Inspector and tools' }).dataset.adjustmentPriority).toBe('true');
+    expect(screen.getByRole('group', { name: 'Adjust and tools' }).dataset.adjustmentPriority).toBe('true');
     cleanup();
     localStorage.setItem('gimpshop:proPanelDockSplit', '63');
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
-    expect(screen.getByRole('group', { name: 'Inspector and tools' }).dataset.adjustmentPriority).toBeUndefined();
+    expect(screen.getByRole('group', { name: 'Adjust and tools' }).dataset.adjustmentPriority).toBeUndefined();
     cleanup();
     useEditorStore.getState().setDocument(null);
     localStorage.removeItem('gimpshop:proPanelDockSplit');
@@ -142,7 +142,7 @@ describe('Pro dock content reveal', () => {
       scopes: true, navigator: true, channels: true, project: true,
     } });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
-    const viewport = screen.getByRole('region', { name: 'Inspector' });
+    const viewport = screen.getByRole('region', { name: 'Adjust' });
     const group = viewport.closest<HTMLElement>('[data-pro-dock-group="inspector"]')!;
     expect(group.className).toContain('overflow-x-hidden');
     for (const scroller of [viewport, group]) {
@@ -612,7 +612,7 @@ describe('PanelDock group scrolling chrome', () => {
     );
 
     expect(screen.getByRole('button', { name: /^Collapse Layers panel\./ }).getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('button', { name: /^Collapse Inspector panel\./ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Collapse Adjust panel\./ }).getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('button', { name: /^Expand History panel\./ }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByRole('button', { name: /^Expand Color panel\./ }).getAttribute('aria-expanded')).toBe('false');
   });
@@ -629,7 +629,7 @@ describe('PanelDock group scrolling chrome', () => {
     // Layers, History and Color all live here; the latter two stay one header away.
     expect(group.getAttribute('data-pro-dock-group')).toBe('stack');
     expect(document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent)
-      .toBe('Layers, History and Color stay visible while you use the Inspector');
+      .toBe('Layers, History and Color stay visible while you use the Adjust panel');
   });
 
   it('keeps every Pro panel header pinned to the top of its group viewport', () => {

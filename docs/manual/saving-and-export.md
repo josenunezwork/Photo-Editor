@@ -37,9 +37,9 @@ Layered Interchange** sits in the File menu in Pro and stays searchable in **Sea
 Nothing else in this chapter is Pro-only except where explicitly labelled — that means the docked
 **Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Panels ▸ Ask…** opens Ask without changing workspace mode.
 
-While the **Project Hub** is open, the File menu offers its library-relevant items (**New…**,
-**Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Prepare Image Sizes…**, **Make
-Marketplace-Ready Images…**, and **Open Folder…**). Save, Quick Export, and Export Image are not offered
+While the **Project Hub** is open, the File menu offers **New Project…** and **Import Folder…**, then its
+library-relevant items (**New…**, **Open…**, **Open Recent…**, **Review Recovery Checkpoints…**,
+**Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**). Save, Quick Export, and Export Image are not offered
 there — open a document first.
 
 ## Make marketplace-ready images from the open photo
@@ -270,8 +270,8 @@ Encoded size is skipped in two honest cases:
 
 - Above 16 megapixels (source or target): *"Measured size is skipped above 16 megapixels to keep the
   editor responsive."* The preview itself still renders, capped at 960 px on its long edge.
-- For 16-bit TIFF: *"Encoded size is not measured for 16-bit TIFF: the live preview snapshot is
-  8-bit."* Measuring an 8-bit snapshot and calling it a 16-bit estimate would be a lie, so the app
+- For 16-bit TIFF: *"The file size is not shown for 16-bit TIFF because the preview works in 8-bit
+  color."* Measuring an 8-bit snapshot and calling it a 16-bit estimate would be a lie, so the app
   declines.
 
 When measurement fails for another reason the note becomes *"Preview ready, but encoded size could

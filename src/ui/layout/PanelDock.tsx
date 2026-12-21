@@ -63,6 +63,7 @@ import {
   loadAutomationPanelCollapsed,
   loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
+  PANEL_DOCK_PANEL_LABELS,
   panelDockPanelToReveal,
   persistAutomationPanelCollapsed,
   PRO_PANEL_DOCK_LOWER_PANEL_IDS,
@@ -154,7 +155,7 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
 };
 
 const PRO_DOCK_UPPER_GROUP_LABEL = 'Layers, History and Color';
-const PRO_DOCK_LOWER_GROUP_LABEL = 'Inspector and tools';
+const PRO_DOCK_LOWER_GROUP_LABEL = 'Adjust and tools';
 
 function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target is HTMLElement {
   return Boolean(
@@ -835,7 +836,7 @@ export function PanelDock({
       }}
     >
       <ProDockGroup
-        detail="Layers, History and Color stay visible while you use the Inspector"
+        detail="Layers, History and Color stay visible while you use the Adjust panel"
         label={PRO_DOCK_UPPER_GROUP_LABEL}
         name="stack"
         prioritizeAdjustment={prioritizeAdjustment}
@@ -928,7 +929,7 @@ export function PanelDock({
           collapsed={collapsedPanels.properties}
           headerButtonRef={panelHeaderRef('properties')}
           onToggle={togglePanelHeader('properties')}
-          title="Inspector"
+          title={PANEL_DOCK_PANEL_LABELS.properties}
           workingHeight={roomHeight('properties')}
         >
           <FullResolutionEditControls><PropertiesPanel /></FullResolutionEditControls>
@@ -1233,7 +1234,7 @@ function EssentialPanelTab({
   );
 }
 
-const ESSENTIAL_PANEL_NAMES: Record<EssentialPanelDockPanelId, string> = { layers: 'Layers', properties: 'Inspector', history: 'History', color: 'Color' };
+const ESSENTIAL_PANEL_NAMES: Record<EssentialPanelDockPanelId, string> = { layers: 'Layers', properties: 'Adjust', history: 'History', color: 'Color' };
 
 function EssentialPanelContent(props: { active: boolean; panel: EssentialPanelDockPanelId }) {
   return <DockPanelBoundary name={ESSENTIAL_PANEL_NAMES[props.panel]}><EssentialPanelBody {...props} /></DockPanelBoundary>;

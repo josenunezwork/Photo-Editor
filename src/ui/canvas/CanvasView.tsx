@@ -1,4 +1,5 @@
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { layerTransformSize } from '@/lib/layer/layerQuad';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './hooks/useInlineTextBox';
 import { InlineTextInput } from './overlay/InlineTextInput';
@@ -1096,7 +1097,7 @@ export interface OverlayLiveSignature {
   readonly cloneSource: unknown;
   /** `cloneAlignedOffsetRef.current`. */
   readonly cloneAlignedOffset: unknown;
-  /** `cloneRef.current.sampleOffset` — a clone stroke in progress moves the source marker with it. */
+  /** `cloneRef.current.sampleOffset`, else a Healing stroke's `sourceOffset`: a stroke in progress moves the source marker with it. */
   readonly cloneStrokeOffset: unknown;
   /** `quickMaskStrokeRef.current` — the session object is mutated IN PLACE. */
   readonly quickMaskSession: unknown;
@@ -1494,6 +1495,20 @@ export function rectMeasurementPlacement(
   return {
     x: Math.min(Math.max(8, canvasSize.width - box.width - 8), Math.max(8, x)),
     y: Math.min(Math.max(8, canvasSize.height - box.height - 8), Math.max(8, y)),
+  };
+}
+
+/**
+ * The Free Transform "W x H" chip for a quad: it reads the quad's own side
+ * lengths (what the Transform fields show) and is seated off the bounding box
+ * of the quad on screen, not off the layer's pre-transform box.
+ */
+export function transformMeasurement(corners: TransformCorners): { rect: RectShape; size: { w: number; h: number } } {
+  const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return {
+    rect: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+    size: layerTransformSize({ size: { w: 0, h: 0 }, quad: { corners } }),
   };
 }
 
@@ -3496,8 +3511,8 @@ export function CanvasView() {
           compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
         applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding) =>
           compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding),
-        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
-          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement),
+        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement, dirty) =>
+          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement, dirty),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
           compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
@@ -4355,15 +4370,15 @@ export function CanvasView() {
       }
     };
 
-    const drawRectMeasurement = (rect: RectShape) => {
-      if (rect.w < 1 || rect.h < 1) {
+    const drawRectMeasurement = (rect: RectShape, size: { w: number; h: number } = rect) => {
+      if (size.w < 1 || size.h < 1) {
         return;
       }
 
       const a = toScreen({ x: rect.x, y: rect.y });
       const w = rect.w * viewport.zoom;
       const h = rect.h * viewport.zoom;
-      const label = dimensionText(Math.round(rect.w), Math.round(rect.h));
+      const label = dimensionText(Math.round(size.w), Math.round(size.h));
       const padX = 6;
       const height = 20;
 
@@ -4875,9 +4890,11 @@ export function CanvasView() {
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
     const cloneLayer = activeTool === 'clone' ? activeRasterLayer(document) : null;
     const cloningMask = Boolean(cloneLayer?.hasMask && activeEditTarget?.layerId === cloneLayer.id && activeEditTarget.kind === 'mask');
-    const sourcePoint = activeTool === 'clone' && pickedSource
+    // Automatic healing finds its own source, so the picked Clone source is not drawn.
+    const sourcePoint = (activeTool === 'heal' && toolOptions.healAutomatic !== false)
+      || (activeTool === 'clone' && pickedSource
       && (!document || !clonePaintLayerIsEligible(cloneLayer, cloningMask)
-        || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged))
+        || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged)))
       ? null : pickedSource;
     const tracksCursor = overlayUsesLiveCursor(activeTool, interaction?.type ?? null);
 
@@ -4901,7 +4918,7 @@ export function CanvasView() {
         cursor: tracksCursor ? brushCursorRef.current : null,
         cloneSource: sourcePoint,
         cloneAlignedOffset: cloneAlignedOffsetRef.current,
-        cloneStrokeOffset: cloneRef.current?.sampleOffset ?? null,
+        cloneStrokeOffset: cloneRef.current?.sampleOffset ?? healStrokeRef.current?.sourceOffset ?? null,
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
         selectionCarry: selectionMoveRef.current?.delta ?? null,
@@ -5103,7 +5120,8 @@ export function CanvasView() {
           rotation: interaction.rotation,
           size: { w: interaction.rect.w, h: interaction.rect.h },
         }), '#5a98ff');
-        drawRectMeasurement(interaction.rect);
+        const measured = corners ? transformMeasurement(corners) : null;
+        drawRectMeasurement(measured?.rect ?? interaction.rect, measured?.size);
 
         if (interaction.mode === 'rotate') {
           drawHudPill(rotationAngleText(interaction.rotation), toScreen(interaction.current));
@@ -5113,7 +5131,8 @@ export function CanvasView() {
 
         if (layer) {
           drawTransformQuad(transformCorners(layer), '#5a98ff');
-          drawRectMeasurement(layerRect(layer));
+          const measured = layer.quad ? transformMeasurement(transformCorners(layer)) : null;
+          drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size);
         }
       }
 
@@ -5198,7 +5217,7 @@ export function CanvasView() {
               targetRotation: layer.rotation,
               targetSize: layer.size,
               targetSourceSize: layer.sourceSize,
-              activeStrokeOffset: strokeSamples ? stroke.sampleOffset : null,
+              activeStrokeOffset: strokeSamples ? stroke.sampleOffset : activeTool === 'heal' ? healStrokeRef.current?.sourceOffset ?? null : null,
             });
             const sourceIsValid = toolOptions.cloneSampleMerged
               ? previewSource.x >= 0 && previewSource.y >= 0 && previewSource.x < document.width && previewSource.y < document.height
@@ -5341,7 +5360,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;

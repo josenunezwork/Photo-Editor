@@ -76,8 +76,8 @@ export interface HealSession {
   pixels: HealStrokePixels;
   /** Document-composite pixels cached for `Sample: Merged` so consecutive dabs reuse composite tiles. */
   mergedPixels?: HealStrokePixels;
-  origin: LocalPoint;
-  source: LocalPoint | null;
+  /** Sampled healing: picked source minus pressed point, Fixed or Aligned, in document pixels. */
+  sourceOffset: LocalPoint | null;
   options: ToolOptionsState;
   refusal?: { message: string; action?: ToastAction };
   retirePending?: () => void;

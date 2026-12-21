@@ -1,4 +1,5 @@
 import { layerMovedToPosition, layerRotatedTo, layerTransformPosition } from '@/lib/layer/layerQuad';
+import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type FocusEvent, type KeyboardEvent, type SyntheticEvent } from 'react';
 
 import type { Document } from '@/model/Document';
@@ -168,7 +169,8 @@ export function useToolGeometryDraft() {
   const predicate = useCanvasActions()?.isCanvasEditActive;
   const predicateRef = useRef(predicate);
   predicateRef.current = predicate;
-  const [view, setView] = useState<{ field: Field | null; text: string | null; notice: string | null }>({
+  // `invalid` names the field whose last typed value was refused, until the next edit.
+  const [view, setView] = useState<{ field: Field | null; text: string | null; notice: string | null; invalid?: Field }>({
     field: null, text: null, notice: null,
   });
   const noticeId = useId();
@@ -176,18 +178,19 @@ export function useToolGeometryDraft() {
   const finish = (notice: string | null) => {
     const draft = draftRef.current;
     draftRef.current = null;
+    const invalid = notice === toolGeometryDraftCopy.invalid ? draft?.field : undefined;
     for (const unsubscribe of subscriptionsRef.current) unsubscribe();
     subscriptionsRef.current = [];
     const composition = composingRef.current;
     const composingInput = composition?.input.deref();
     if (composition && composition.phase !== 'ended' && composingInput) {
       composition.phase = 'retired';
-      if (mountedRef.current) setView({ field: composition.field, text: composingInput.value.slice(0, 32), notice });
+      if (mountedRef.current) setView({ field: composition.field, text: composingInput.value.slice(0, 32), notice, invalid });
       return;
     }
     const input = draft?.input.deref();
     if (draft && input) input.value = String(currentValue(draft.field));
-    if (mountedRef.current) setView({ field: null, text: null, notice });
+    if (mountedRef.current) setView({ field: null, text: null, notice, invalid });
   };
 
   const endComposition = (input: HTMLInputElement) => {
@@ -315,10 +318,10 @@ export function useToolGeometryDraft() {
       finish(toolGeometryDraftCopy.retired);
       return;
     }
-    const number = input.valueAsNumber;
+    // Arithmetic ("100+25", "*2", "+10") reads against the figure the field shows, like the W and H fields.
+    const number = evaluateNumberExpression(draft.text, currentValue(draft.field));
     if ((composingRef.current?.input.deref() === input && composingRef.current.phase !== 'ended')
-      || input.validity.badInput || draft.text.length > 32
-      || draft.text.trim() === '' || input.value !== draft.text || !Number.isFinite(number)) {
+      || draft.text.length > 32 || input.value !== draft.text || number === null) {
       finish(toolGeometryDraftCopy.invalid);
       return;
     }
@@ -389,8 +392,9 @@ export function useToolGeometryDraft() {
       if (!field) return;
       const draft = arm(field, event.currentTarget);
       if (!draft) return;
-      const value = Number(event.currentTarget.value);
-      if (!Number.isFinite(value)) return;
+      // Step from a typed expression's result, so "100+20" then Up reads 121.
+      const value = evaluateNumberExpression(event.currentTarget.value, currentValue(field));
+      if (value === null) return;
       draft.text = String(shownGeometry(value + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1)));
       setView({ field, text: draft.text, notice: null });
       return;
@@ -412,6 +416,7 @@ export function useToolGeometryDraft() {
     value: view.field === name && view.text !== null ? view.text : value,
     'data-draft-active': view.field === name && draftRef.current?.field === name ? 'true' as const : undefined,
     'aria-describedby': view.notice ? noticeId : undefined,
+    'aria-invalid': view.invalid === name ? true : undefined,
     form: '',
     onChange: (event: ChangeEvent<HTMLInputElement>) => onChange(name, event),
     onKeyDown,

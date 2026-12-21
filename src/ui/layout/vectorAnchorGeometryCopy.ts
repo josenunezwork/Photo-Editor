@@ -18,7 +18,7 @@ export const VECTOR_ANCHOR_GEOMETRY_COPY = {
   anchor: 'Anchor',
   incoming: 'Incoming Handle',
   outgoing: 'Outgoing Handle',
-  absent: 'This anchor has no handle here yet. Use Convert anchor in the Inspector first.',
+  absent: 'This anchor has no handle here yet. Use Convert anchor in the Adjust panel first.',
   aligned: 'Keep opposite tangent aligned',
   tangent: 'Aligning keeps the opposite handle’s length. A handle placed on the anchor leaves the opposite handle as it is.',
   x: 'X position (px)',

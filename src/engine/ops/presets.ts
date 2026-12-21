@@ -394,7 +394,7 @@ export const OP_PRESETS: OpPreset[] = [
     label: 'Cinematic Flare',
     nodes: [
       { type: 'split-toning', opacity: .45, params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.55 } },
-      { type: 'lens-flare', params: { posX: 0.76, posY: 0.24, intensity: 0.55, size: 1.1, color: '#fff0cc' }, opacity: 0.4 },
+      { type: 'lens-flare', params: { posX: 0.76, posY: 0.24, intensity: 0.55, size: 1.1, color: '#fff0cc', posYFromTop: 1 }, opacity: 0.4 },
       { type: 'vignette', params: { amount: -0.32, feather: 0.5 } },
     ],
   },

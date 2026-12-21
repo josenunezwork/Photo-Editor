@@ -40,15 +40,17 @@ export const ASK_SET_REVIEW_COPY = {
     outcomeCountParts(counts, counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
   /** True when a status line is the counts form above, the one the review header shortens. */
   isOutcomeCounts: (line: string, counts: AskSetReviewCounts) => line.startsWith(outcomeLead(counts).join(' · ')),
-  /** The review header's short status: at most three parts, most urgent first; the full line is its tip. */
-  headerCounts: (counts: AskSetReviewCounts, withEngine: number) => {
+  /** The review header's short status: at most three parts, most urgent first (stopped and not sent outrank Keep All); the full line is its tip. */
+  headerCounts: (counts: AskSetReviewCounts, withEngine: number, stopped = 0, notSent = 0) => {
     const checks = counts.edgeChecks + counts.subjectChoices;
     const parts = [
       ...(counts.waitingOnAnswer ? [`${counts.waitingOnAnswer} waiting on your answer`] : []),
+      ...(stopped ? [`${stopped} stopped`] : []),
+      ...(notSent ? [`${notSent} not sent`] : []),
       ...(withEngine ? [`${withEngine} with the image engine`] : []),
       ...(checks ? [`${checks} need${checks === 1 ? 's' : ''} a check`] : []),
     ];
-    return (parts.length < 3 ? [...parts, `${counts.eligible} in Keep All`] : parts).join(' · ');
+    return (parts.length < 3 ? [...parts, `${counts.eligible} in Keep All`] : parts.slice(0, 3)).join(' · ');
   },
   waitingOnAnswerStatus: (waitingOnAnswer: number, extra: { readonly stillRunning?: number; readonly kept?: number } = {}) => [
     `${waitingOnAnswer} waiting on your answer`,

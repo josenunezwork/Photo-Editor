@@ -169,4 +169,63 @@ describe('Subject cutout GPU refinement and packed feathering', () => {
       await page.close();
     }
   });
+  it('keeps held coverage on flat colour and matches the CPU twin with a full-size seed (Refine Edge)', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
+        const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+        const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+        const refineMod = await (0, eval)('import("/src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts")') as typeof import('@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement');
+        const width = 203, height = 141;
+        const rect = { x: 50, y: 30, w: 101, h: 77 };
+        const inRect = (x: number, y: number) => x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
+        const hard = new Uint8Array(width * height);
+        const seed = new Uint8Array(width * height);
+        for (let y = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1) {
+            hard[y * width + x] = inRect(x, y) ? 255 : 0;
+            // A soft band around the rectangle, as Refine Edge's feathered seed gives the refiner.
+            const dx = Math.max(rect.x - x, x - (rect.x + rect.w - 1), 0), dy = Math.max(rect.y - y, y - (rect.y + rect.h - 1), 0);
+            const outside = Math.hypot(dx, dy);
+            const inside = inRect(x, y) ? Math.min(x - rect.x, rect.x + rect.w - 1 - x, y - rect.y, rect.y + rect.h - 1 - y) : 0;
+            seed[y * width + x] = Math.round(255 * Math.max(0, Math.min(1, 0.5 + (inRect(x, y) ? inside + 0.5 : -outside) / 16)));
+          }
+        }
+        const grid = { width: Math.ceil(width / 2), height: Math.ceil(height / 2), hardCoverage: hard };
+        const run = async (rgba: Uint8Array) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 64; canvas.height = 64;
+          const compositor = new engine.Compositor(canvas);
+          const layer = layers.createRasterLayer({ id: 'src', name: 'Source', width, height });
+          compositor.installLayerPixelsChecked(layer, width, height, rgba);
+          const doc = docs.createDocument({ id: 'doc', name: 'test', width, height, layers: [layer] });
+          const gpu = await compositor.refineSubjectCutoutGpu(doc, seed, grid);
+          const cpu = refineMod.refineSubjectCutout({ width, height, rgba }, seed, grid);
+          compositor.dispose();
+          let maxDiff = 0, heldDiff = 0;
+          if (gpu) for (let i = 0; i < cpu.length; i += 1) {
+            maxDiff = Math.max(maxDiff, Math.abs(gpu[i]! - cpu[i]!));
+            heldDiff = Math.max(heldDiff, Math.abs(gpu[i]! - hard[i]!));
+          }
+          return { ok: gpu instanceof Uint8Array && gpu.length === cpu.length, maxDiff, heldDiff };
+        };
+        const flat = new Uint8Array(width * height * 4);
+        for (let i = 0; i < width * height; i += 1) flat.set([120, 140, 160, 255], i * 4);
+        const edged = new Uint8Array(width * height * 4);
+        for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+          const subject = x >= rect.x + 3 && x < rect.x + rect.w - 3 && y >= rect.y + 3 && y < rect.y + rect.h - 3;
+          edged.set(subject ? [200, 70, 40, 255] : [235, 235, 235, 255], (y * width + x) * 4);
+        }
+        return { flat: await run(flat), edged: await run(edged) };
+      });
+      expect(result.flat).toEqual({ ok: true, maxDiff: 0, heldDiff: 0 });
+      expect(result.edged.ok).toBe(true);
+      expect(result.edged.maxDiff).toBeLessThanOrEqual(1);
+      expect(result.edged.heldDiff).toBeGreaterThan(100);
+    } finally {
+      await page.close();
+    }
+  });
 });

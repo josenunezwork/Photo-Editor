@@ -189,7 +189,7 @@ left behind.
 ## The Navigator panel (Pro workspace only)
 
 The Navigator is one of three **Pro-only** panels (with Scopes and Project). It lives in the Pro
-right dock under **Inspector & precision** and is **collapsed by default**.
+right dock under **Adjust and tools** and is **collapsed by default**.
 
 - **Pro:** **Window ▸ Panels ▸ Navigator Panel**, or **Window ▸ Go to Panel ▸ Go to Navigator
   Panel** to move focus to it.

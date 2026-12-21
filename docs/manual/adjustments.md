@@ -1,25 +1,25 @@
 # Non-destructive adjustments
 
-**Quick start:** select the target layer, add an operation from **Image** or **Filter**, then tune and reorder it in the Inspector. Save a `.gimpshop` project to keep the stack editable.
+**Quick start:** select the target layer, add an operation from **Image** or **Filter**, then tune and reorder it in the Adjust panel. Save a `.gimpshop` project to keep the stack editable.
 
 Every adjustment and filter in GIMPshop Web is a node in an editable graph, not a change written into
 pixels. This chapter explains that model, how to add and tune nodes, how to reorder and bypass them,
 where adjustment layers differ from layer effects, and exactly which actions do bake pixels.
 
-Nothing here is Pro-only. The Inspector is one of the four panels in the Essentials **Focus Dock**
-(Layers, Inspector, History, Color) and is also present in the Pro dock. The Image, Layer, and Filter
+Nothing here is Pro-only. The Adjust panel is one of the four panels in the Essentials **Focus Dock**
+(Layers, Adjust, History, Color) and is also present in the Pro dock. The Image, Layer, and Filter
 menus and the command palette are identical in both workspaces.
 
-[![Pro Inspector with a newly added Brightness-Contrast node selected beside the layered sample](../screenshots/non-destructive-adjustment.jpg)](../screenshots/non-destructive-adjustment.jpg)
+[![Pro Adjust panel with a newly added Brightness-Contrast node selected beside the layered sample](../screenshots/non-destructive-adjustment.jpg)](../screenshots/non-destructive-adjustment.jpg)
 
-<sub>A real non-destructive edit through Inspector at Brightness 0.1 and Contrast 0.1 · the capture scenario proves a pixel delta, native Undo and Redo, and exact pixel restoration · click for full resolution</sub>
+<sub>A real non-destructive edit through the Adjust panel at Brightness 0.1 and Contrast 0.1 · the capture scenario proves a pixel delta, native Undo and Redo, and exact pixel restoration · click for full resolution</sub>
 
 ---
 
 ## Lift shadows and recover highlights
 
 Choose **Image → Tone → Shadows-Highlights** to add an editable tone effect to the selected
-layer. Inspect the photo as you tune it in the Inspector:
+layer. Inspect the photo as you tune it in the Adjust panel:
 
 | Control | What it does |
 | --- | --- |
@@ -54,7 +54,7 @@ The source texture is never overwritten.
 
 Two consequences worth internalizing:
 
-- **Order is meaningful.** The node at the top of the Inspector list runs first and feeds the next
+- **Order is meaningful.** The node at the top of the Adjust panel list runs first and feeds the next
   one. Moving a Gaussian Blur above or below a Levels node produces different results.
 - **You can always go back to zero.** Deleting every node returns the layer to its untouched pixels,
   no matter how many parameter edits happened in between.
@@ -98,17 +98,17 @@ canvas. Fixed actions such as Equalize run without a parameter dialog.
 
 ---
 
-## Where adjustments live: the Inspector
+## Where adjustments live: the Adjust panel
 
 The selected operation's photographic controls come first. Opacity and TRC live under **More
 settings**; shared range settings and Levels clipping have their own compact disclosures. These
 choices are remembered on this device. With the default Pro split, selecting an adjustment gives
-the Inspector a continuous viewport beside a compact Layers area; a split you resize yourself stays
+the Adjust panel a continuous viewport beside a compact Layers area; a split you resize yourself stays
 in control.
 
-Open the **Inspector** panel. Its main card is titled **Adjustments & Filters**, with a subtitle
+Open the **Adjust** panel. Its main card is titled **Adjustments & Filters**, with a subtitle
 showing the active layer's name and kind (`Raster layer`, `Adjustment layer`, `Group layer`,
-`Text layer`, or the vector kind). The dock badge for the Inspector reads `Raster`, `Adjustment`,
+`Text layer`, or the vector kind). The dock badge for the Adjust panel reads `Raster`, `Adjustment`,
 `Text`, or `Group` and its tooltip spells out the live count, for example *"Raster layer Background;
 3 live effects and 1 layer style"*.
 
@@ -134,7 +134,7 @@ before reordering. A layer with no effects shows one empty state.
 An unavailable stored operation keeps its name and row. You can select, reorder, disable or delete
 it; parameter editing, duplication and Full Reset require an available operation.
 
-Under the stack the Inspector also offers collapsible **Position & transform**, **Histogram**, and
+Under the stack the Adjust panel also offers collapsible **Position & transform**, **Histogram**, and
 (for raster layers) **Layer Styles** sections; a raster layer's **Source file** disclosure sits above
 the Adjustments & Filters card, not below it. Layer Styles are a separate stack with their own
 presets; they are not adjustment nodes.
@@ -187,7 +187,7 @@ operation. It re-processes whatever is composited beneath it.
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels
   Adjustment Layer**, **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**,
   and **New White Balance Adjustment Layer** directly.
-- Any of the 61 operations in the searchable list can become an adjustment layer from the Inspector's
+- Any of the 61 operations in the searchable list can become an adjustment layer from the Adjust panel's
   Add popover — press the layer-stack icon at the right of a row (tooltip *"Add {Operation} as
   adjustment layer"*), or press **Shift+Enter** with the row active. The 62nd registry node, **3D
   LUT**, is imported onto the selected non-group layer through a separate button and has no search
@@ -228,7 +228,7 @@ contributing its own alpha, so the run must terminate at a raster layer or a gro
 
 ## Adding an operation
 
-### From the Inspector
+### From the Adjust panel
 
 Press **Add** in the Adjustments & Filters header. The popover opens with focus in a search box
 labelled *Search adjustments* (placeholder *"Search adjustments…"*); **Import 3D LUT…** sits at the
@@ -361,7 +361,7 @@ working palette, and they stay fixed while the dialog is open.
 Compare the original and new swatches, use **Restore Original**, then **Apply** or **Cancel**.
 A changed color applies as one edit with one Undo step; applying the same color does nothing. If
 the document or effect changes while the dialog is open, close it and open it again from
-Inspector. If a change cannot be confirmed, check the effect and History before trying again.
+the Adjust panel. If a change cannot be confirmed, check the effect and History before trying again.
 Imported colors that are not solid six-digit HEX stay as they are and cannot be edited here.
 
 ### Editing a Gradient Map ramp
@@ -373,7 +373,7 @@ position keep their order.
 
 Nothing changes until Apply. Applying an unchanged ramp does nothing; a changed ramp applies as one
 edit with one Undo step. The quick controls still work. If the document or effect changes while the
-dialog is open, close it and open it again from Inspector. Canceling leaves the effect as it was;
+dialog is open, close it and open it again from the Adjust panel. Canceling leaves the effect as it was;
 if the ramp was not applied or the change cannot be confirmed, check the effect and History before
 trying again.
 
@@ -459,7 +459,7 @@ actions. Finish an active adjustment before switching effects or changing the st
 ### Finishing or recovering an adjustment
 
 Slider, scrub, Levels and Curves gestures hold one adjustment until their normal completion. The
-Inspector keeps an **Adjustment in Progress** card available above the selected editor, with
+Adjust panel keeps an **Adjustment in Progress** card available above the selected editor, with
 **Finish Adjustment** and **Cancel Adjustment**. Finish records the owned change in History;
 Cancel restores the earlier image only while that same adjustment still owns it. The controls
 remain reachable when selection changes or the selected effect is no longer shown.
@@ -601,7 +601,7 @@ touching its parameters.
 Dragging the slider stages preview values without pushing history; releasing commits a single
 `Change effect opacity` command. Parameter drags behave the same way and commit one
 History command naming both the effect and the control that changed (for example,
-`Gaussian Blur: Horizontal radius`). If the editing context changes before settlement, the Inspector's
+`Gaussian Blur: Horizontal radius`). If the editing context changes before settlement, the Adjust panel's
 recovery card preserves the current image and asks for a decision instead of merging unrelated edits
 into that gesture's Undo.
 
@@ -642,7 +642,7 @@ in the stored stack; exit Solo to judge the full stack.
 Rows are also **draggable**. A thin accent line shows an eligible drop position in the original
 stack. A completed move creates one `Reorder effect` History command; a refused or uncertain move
 reports its outcome without automatically retrying. Changing the layer, selection, search or
-Inspector presentation ends that drag, even if you return to the same view. Search disables both
+Adjust panel view ends that drag, even if you return to the same view. Search disables both
 drag and arrow reordering so the visible subset cannot conceal where an effect moves.
 
 After a completed stack action, a contextual **Undo** stays beside the result status line while that
@@ -667,7 +667,7 @@ output.
 
 - An available disabled node can still be auditioned — Solo enables it for the preview while its
   eye stays visibly off, so the stored stack state remains honest. A disabled loaded LUT with a
-  missing or corrupt asset cannot start Solo from Inspector; import the LUT again to create a new
+  missing or corrupt asset cannot start Solo from the Adjust panel; import the LUT again to create a new
   effect.
 - Solo is latched: keep it on while tuning parameters and the isolated result rebases live.
 - Tap **Solo** again or press **Escape** to restore the full stack. Selecting another node or layer,
@@ -793,12 +793,12 @@ or an active selection, to limit an adjustment layer's reach.
 
 ### Group layers
 
-The Inspector and both menus refuse to add a node directly to a group layer. Group stacks that arrive
+The Adjust panel and both menus refuse to add a node directly to a group layer. Group stacks that arrive
 from an imported project still render — the compositor applies a group's effects to the composed
-group result — and their rows still appear in the Inspector, where you can toggle, reorder, fade, and
+group result — and their rows still appear in the Adjust panel, where you can toggle, reorder, fade, and
 delete them.
 
-### The Inspector histogram
+### The Adjust panel histogram
 
 The **Histogram** disclosure and the graphs inside the Curves and Levels editors show the active
 **raster** layer's tones **after** its effect stack has run, sampled at up to a 192 px long edge into
@@ -875,7 +875,7 @@ adjustments. This subset requires RGB8, composite-channel controls with identity
 individual RGB channels, Normal blending, full Fill and supported layer settings.
 Masks must be absent or implicit full-white masks with zero bounds and supported
 metadata. The imported node uses perceptual Levels and ignores the current selection.
-Edit its controls in the Inspector and save a native project to retain editability.
+Edit its controls in the Adjust panel and save a native project to retain editability.
 Clipped Levels and unsupported variants produce layer-specific warnings. A
 composite-only fallback retains the merged image and records omitted adjustments.
 
@@ -949,7 +949,7 @@ an invalid input domain is rejected without adding a node. If the document chang
 the app asks you to choose the file again.
 
 **A loaded 3D LUT node is disabled.** Its document-owned asset is missing or corrupt. The renderer
-uses an identity pass rather than guessing another grade, and the Inspector directs you to import
+uses an identity pass rather than guessing another grade, and the Adjust panel directs you to import
 the LUT again to create a new reversible effect.
 
 **Solo is greyed out.** The button explains why: no node selected, the node is already the only active
@@ -974,8 +974,8 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 
 | Action | Where |
 | --- | --- |
-| Add one of the 61 searchable operations to the active layer | Inspector **Add**, or the **Image** / **Filter** menus, or Cmd+K |
-| Import a local 3D LUT node | Inspector **Add** → **Import 3D LUT…** with a non-group layer selected |
+| Add one of the 61 searchable operations to the active layer | Adjust **Add**, or the **Image** / **Filter** menus, or Cmd+K |
+| Import a local 3D LUT node | Adjust **Add** → **Import 3D LUT…** with a non-group layer selected |
 | Add a searchable operation as an adjustment layer | The layer-stack button in the Add popover, or **Shift+Enter** |
 | New adjustment layer | **Layer ▸ New Adjustment Layer** (Curves, Levels, Exposure, Hue-Saturation, White Balance) |
 | Direct Tone / Color shortcuts | **Cmd/Ctrl+L** (Levels), **Cmd/Ctrl+M** (Curves), **Cmd/Ctrl+U** (Hue-Saturation), **Cmd/Ctrl+B** (Color Balance), **Cmd/Ctrl+I** (Invert), **Shift+Cmd/Ctrl+U** (Desaturate) |
@@ -988,8 +988,8 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | Reorder | Selected-effect up/down arrows, or drag the row; clear search first |
 | Isolate one node | **Solo** in the header; **Esc** restores |
 | Compare with all effects off | **Y** (**View ▸ Before and After**), or hold **`\`** to peek; hold **`Shift+\`** to peek without the selected adjustment |
-| One-click looks | Inspector → **Looks**, or Cmd+K → `Apply {Name} Look` |
-| Save the current portable, non-LUT nodes as a look | Inspector → Looks → **+ Save look** |
+| One-click looks | Adjust → **Looks**, or Cmd+K → `Apply {Name} Look` |
+| Save the current portable, non-LUT nodes as a look | Adjust → Looks → **+ Save look** |
 | Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
 | Explain one pixel | **View > Inspect Pixel Provenance** |
 | Undo / Redo | **Cmd+Z** / **Shift+Cmd+Z** |

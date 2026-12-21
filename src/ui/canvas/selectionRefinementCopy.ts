@@ -33,6 +33,7 @@ export const SELECTION_REFINEMENT_COPY = {
   radiusClamped: (typed: number, committed: number) =>
     `Radius set to the ${committed.toLocaleString('en-US')} px ${typed > committed ? 'maximum' : 'minimum'}.`,
   zeroRadius: 'Enter a radius above 0 px.',
+  edgeZeroRadius: 'Nothing to refine: raise Radius or change a setting.',
   edgeMenu: 'Refine Edge…',
   markArea: 'Mark Area',
   clearArea: 'Refine Entire Edge',
@@ -48,9 +49,10 @@ export const SELECTION_REFINEMENT_COPY = {
   operations: { feather: 'Feather', grow: 'Grow', shrink: 'Shrink', border: 'Border', smooth: 'Smooth', edge: 'Refine Edge' },
 } as const;
 
-/** Radius-driven adjustments change nothing at 0 px (Border would clear the selection); Refine Edge still refines. */
+/** Radius-driven adjustments change nothing at 0 px (Border would clear the selection); Refine Edge has no edge band to refine. */
 export function refinementApplyBlockedReason(kind: RefinementKind, radius: number): string | null {
-  return kind !== 'edge' && radius <= 0 ? SELECTION_REFINEMENT_COPY.zeroRadius : null;
+  if (radius > 0) return null;
+  return kind === 'edge' ? SELECTION_REFINEMENT_COPY.edgeZeroRadius : SELECTION_REFINEMENT_COPY.zeroRadius;
 }
 
 export function refinementApplyOutcomeText(sequence: number, kind: RefinementKind, radius: number,

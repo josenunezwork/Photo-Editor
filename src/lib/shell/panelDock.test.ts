@@ -99,8 +99,8 @@ function withStorageMock(storage: Storage, run: () => void): void {
 describe('panel dock restore copy', () => {
   it('labels the hidden-panel restore action clearly', () => {
     expect(panelDockRestoreLabel()).toBe('Show panels');
-    expect(panelDockRestoreTooltip()).toBe('Show Layers, Inspector, History, Color, Automation, Scopes, and Navigator panels');
-    expect(panelDockRestoreTooltip('essentials')).toBe('Show the Essentials Focus Dock: Layers, Inspector, History, and Color');
+    expect(panelDockRestoreTooltip()).toBe('Show Layers, Adjust, History, Color, Automation, Scopes, and Navigator panels');
+    expect(panelDockRestoreTooltip('essentials')).toBe('Show the Essentials Focus Dock: Layers, Adjust, History, and Color');
   });
 });
 
@@ -136,7 +136,7 @@ describe('Essentials panel context', () => {
   it('provides compact, stable labels for the focused dock selector', () => {
     expect(ESSENTIAL_PANEL_DOCK_PANEL_IDS.map(essentialPanelDockPanelLabel)).toEqual([
       'Layers',
-      'Inspector',
+      'Adjust',
       'History',
       'Color',
     ]);
@@ -473,6 +473,21 @@ describe('panel dock layout storage', () => {
 
     withStorageMock(createStorageMock(() => JSON.stringify(stored), () => undefined), () => {
       expect(loadPanelDockLayoutPrefs()).toEqual(stored);
+    });
+  });
+
+  it('opens the same panel, now read as "Adjust", from a layout saved before the rename', () => {
+    // The stored layout keys panels by id; the reader-facing name changed from "Inspector" to "Adjust" only.
+    const savedBeforeRename = {
+      activeEssentialPanel: 'properties',
+      collapsedPanels: { channels: true, color: true, history: true, layers: true, navigator: true, project: true, properties: false, scopes: true },
+      showPanels: true,
+    };
+
+    withStorageMock(createStorageMock((key) => key === 'gimpshop:panelDockLayout' ? JSON.stringify(savedBeforeRename) : null, () => undefined), () => {
+      const loaded = loadPanelDockLayoutPrefs();
+      expect(loaded).toEqual(savedBeforeRename);
+      expect(essentialPanelDockPanelLabel(loaded.activeEssentialPanel)).toBe('Adjust');
     });
   });
 

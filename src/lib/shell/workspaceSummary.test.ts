@@ -38,7 +38,7 @@ describe('workspaceSummaryPayload', () => {
         'Experience: Pro',
         'Panel dock: Shown',
         'Panel width: 288 px',
-        'Expanded panels: Layers, Inspector',
+        'Expanded panels: Layers, Adjust',
         'Collapsed panels: History, Color, Scopes, Navigator, Channels, Project',
         'Focused panel: None',
         'Reset drift: None',
@@ -55,7 +55,7 @@ describe('workspaceSummaryPayload', () => {
   it('keeps Pro panel reporting independent from the remembered Essentials tab', () => {
     const payload = workspaceSummaryPayload(makeInput({ activeEssentialPanel: 'color' }));
 
-    expect(payload.text).toContain('Expanded panels: Layers, Inspector');
+    expect(payload.text).toContain('Expanded panels: Layers, Adjust');
     expect(payload.text).toContain('Collapsed panels: History, Color, Scopes, Navigator, Channels, Project');
     expect(payload.text).toContain('Focused panel: None');
     expect(payload.text).not.toContain('Focus Dock panel:');
@@ -87,9 +87,9 @@ describe('workspaceSummaryPayload', () => {
       'Panel dock: Hidden',
       'Panel width: 352 px (default 288 px)',
       'Expanded panels: Scopes, Navigator, Channels',
-      'Collapsed panels: Layers, Inspector, History, Color, Project',
+      'Collapsed panels: Layers, Adjust, History, Color, Project',
       'Focused panel: None',
-      'Reset drift: show dock; restore width; expand Layers, Inspector; collapse Scopes, Navigator, Channels; show rulers; hide pixel grid; hide performance HUD',
+      'Reset drift: show dock; restore width; expand Layers, Adjust; collapse Scopes, Navigator, Channels; show rulers; hide pixel grid; hide performance HUD',
       'Rulers: Off',
       'Guides: On',
       'Guide snapping: On',
@@ -204,8 +204,8 @@ describe('workspaceSummaryPayload', () => {
       },
     }));
 
-    expect(payload.text).toContain('Expanded panels: Inspector');
-    expect(payload.text).toContain('Focused panel: Inspector');
+    expect(payload.text).toContain('Expanded panels: Adjust');
+    expect(payload.text).toContain('Focused panel: Adjust');
     expect(workspaceSummaryPayload(makeInput({ showPanels: false })).text).toContain('Focused panel: None');
   });
 });

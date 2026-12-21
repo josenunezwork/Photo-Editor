@@ -24,13 +24,12 @@ export type RefinementWorkerRequest =
   };
 
 export type RefinementWorkerResponse =
-  | { readonly type: 'edge-seed'; readonly requestId: number; readonly seed: Uint8Array }
+  | { readonly type: 'edge-seed'; readonly requestId: number; readonly seed: Uint8Array; readonly hard: Uint8Array }
   | { readonly type: 'result'; readonly requestId: number; readonly result: Selection; readonly summary: SelectionBlockSummary }
   | { readonly type: 'result'; readonly requestId: number; readonly result: null };
 
 let cachedSourceId: string | null = null;
 let cachedSource: Selection | null = null;
-
 self.onmessage = (event: MessageEvent<RefinementWorkerRequest>) => {
   if (event.data.type === 'release') {
     cachedSourceId = null;
@@ -57,10 +56,12 @@ self.onmessage = (event: MessageEvent<RefinementWorkerRequest>) => {
       const { kind, radius } = request;
       computed = refinementMask(cachedSource, kind === 'edge' ? 'feather' : kind, radius);
       // Only the compositor needs the byte seed. The native float mask stays in the worker.
-      // At 0 px the seed is the selection itself: Refine Edge still snaps it to the image, so Apply never repeats the source.
-      if (kind === 'edge') {
+      // At 0 px there is no edge band to refine: the result is the selection itself (Apply is off there).
+      // `hard` is the selection the refiner keeps wherever the photo is flat (no colour edge to snap to).
+      if (kind === 'edge' && radius > 0) {
         const seed = edgeRefinementSeed(computed);
-        self.postMessage({ type: 'edge-seed', requestId, seed } satisfies RefinementWorkerResponse, { transfer: [seed.buffer] });
+        const hard = edgeRefinementSeed(cachedSource);
+        self.postMessage({ type: 'edge-seed', requestId, seed, hard } satisfies RefinementWorkerResponse, { transfer: [seed.buffer, hard.buffer] });
         return;
       }
     }

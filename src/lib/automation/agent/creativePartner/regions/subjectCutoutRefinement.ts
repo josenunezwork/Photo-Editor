@@ -35,18 +35,33 @@ export interface SubjectCutoutImage {
 }
 
 /**
+ * Optional full-size coverage kept where the photo is flat (Refine Edge passes the selection itself).
+ * Without colour variation the refiner can only blur its seed, so each pixel blends from this coverage
+ * (stencil flat: every cell within 6 sRGB levels of the pixel) to the refined, feathered alpha (some cell
+ * 20 levels away or more), by `heldEvidenceWeight`.
+ */
+export type SubjectCutoutRefineGrid = SubjectCutoutGrid & { readonly hardCoverage?: Uint8Array };
+
+/** Integer twin of the GPU pass: 0 at a squared sRGB distance of 36 or less, 255 at 400 or more. */
+export function heldEvidenceWeight(maxDistance2: number): number {
+  return Math.min(255, Math.max(0, Math.floor(((maxDistance2 - 36) * 255 + 182) / 364)));
+}
+
+/**
  * The model exposes a thresholded full-size mask; recover its cell centers before interpolation.
  * Keep `edgeBracket` false by default: enabling it broadly degrades partial-alpha composite rims,
  * so only native CPU batch exports opt in because they retain the exact matte.
  */
 export function refineSubjectCutout(
-  source: SubjectCutoutImage, alpha: Uint8Array, grid = subjectCutoutGrid(source.width, source.height), edgeBracket = false,
+  source: SubjectCutoutImage, alpha: Uint8Array, grid: SubjectCutoutRefineGrid = subjectCutoutGrid(source.width, source.height), edgeBracket = false,
 ): Uint8Array {
   const { width, height, rgba } = source;
+  const hard = grid.hardCoverage ?? null;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
     || rgba.length !== width * height * 4 || !Number.isSafeInteger(grid.width) || !Number.isSafeInteger(grid.height)
     || grid.width < 1 || grid.height < 1 || grid.width > width || grid.height > height
-    || (alpha.length !== width * height && alpha.length !== grid.width * grid.height)) throw new Error('Invalid subject refinement input');
+    || (alpha.length !== width * height && alpha.length !== grid.width * grid.height)
+    || (hard !== null && hard.length !== width * height)) throw new Error('Invalid subject refinement input');
   if (grid.width === width && grid.height === height) return alpha.slice();
 
   const { linear, rangeWeights, spatialWeights } = ensureTables();
@@ -112,6 +127,8 @@ export function refineSubjectCutout(
   const spanCount = spanStarts.length;
 
   const output = new Uint8Array(width * height);
+  // Per-pixel weight of the refined alpha against `hard` (0 = keep `hard`, 255 = refined); see heldEvidenceWeight.
+  const held = hard ? new Uint8Array(width * height) : null;
   let edgeReference: Uint8Array | null = null;
   const minContrast = (20 / 255) ** 2;
   for (let y = 0; y < height; y += 1) {
@@ -176,6 +193,7 @@ export function refineSubjectCutout(
 
         let weighted = 0, total = 0, fw = 0, bw = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
         let fTrueW = 0, fTrueR = 0, fTrueG = 0, fTrueB = 0;
+        let maxDistance2 = 0;
         for (let yy = yyMin; yy <= yyMax; yy += 1) {
           const dy2 = (yy - gy) * (yy - gy);
           const sRow = yy * gw;
@@ -184,7 +202,9 @@ export function refineSubjectCutout(
             const dr = red - colors[color]!, dg = green - colors[color + 1]!, db = blue - colors[color + 2]!;
             const spatial = (xx - gx) * (xx - gx) + dy2;
             const spWeight = spatialWeights[Math.min(32, Math.round(spatial * 2))]!;
-            const weight = rangeWeights[Math.min(6099, (dr * dr + dg * dg + db * db) >>> 5)]! * spWeight;
+            const distance2 = dr * dr + dg * dg + db * db;
+            if (distance2 > maxDistance2) maxDistance2 = distance2;
+            const weight = rangeWeights[Math.min(6099, distance2 >>> 5)]! * spWeight;
             const sampleAlpha = coarse[sample]!;
             total += weight; weighted += weight * sampleAlpha;
             const lr = coarseLinear[color]!, lg = coarseLinear[color + 1]!, lb = coarseLinear[color + 2]!;
@@ -258,11 +278,19 @@ export function refineSubjectCutout(
           }
         }
         output[index] = Math.round(value);
+        if (held) held[index] = heldEvidenceWeight(maxDistance2);
       }
     }
   }
   const feathered = featherSubjectCutout(output, width, height);
-  return edgeReference ? selectSubjectCutoutEdge(output, feathered, width, height, edgeReference) : feathered;
+  const result = edgeReference ? selectSubjectCutoutEdge(output, feathered, width, height, edgeReference) : feathered;
+  if (hard && held) {
+    for (let index = 0; index < result.length; index += 1) {
+      const weight = held[index]!;
+      result[index] = Math.floor((weight * result[index]! + (255 - weight) * hard[index]! + 127) / 255);
+    }
+  }
+  return result;
 }
 
 type CutoutEdgePoint = readonly [chokePx: number, extraFeatherPx: number];

@@ -21,6 +21,7 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { pickFolderAsProject } from './pickFolderAsProject';
+import { canImportFolderAsProject, publishHubFileMenuCommands } from './hubFileMenuCommands';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
@@ -733,6 +734,16 @@ export function ProjectHub(props: ProjectHubProps) {
     });
   };
 
+  const startNewProject = () => { requestProjectCreation(); navigate('projects'); };
+
+  // File's hub rows call these exact handlers through the latest render's closures.
+  const hubFileMenuHandlers = useRef({ startNewProject, importFolderAsProject });
+  hubFileMenuHandlers.current = { startNewProject, importFolderAsProject };
+  useEffect(() => publishHubFileMenuCommands({
+    newProject: () => hubFileMenuHandlers.current.startNewProject(),
+    importFolder: canImportFolderAsProject() ? () => hubFileMenuHandlers.current.importFolderAsProject() : null,
+  }), []);
+
   // Arrow/Home/End roving within a rail: move the active section and carry DOM
   // focus with it (ARIA-standard for a single-select nav/tablist).
   const handleRailKeyDown = (
@@ -1185,7 +1196,7 @@ export function ProjectHub(props: ProjectHubProps) {
                 onImportFolderAsProject={importFolderAsProject}
                 onOpenFilePicker={onOpenFilePicker}
                 onOpenNewDocumentSetup={onOpenNewDocumentSetup}
-                onOpenProjects={() => { requestProjectCreation(); navigate('projects'); }}
+                onOpenProjects={startNewProject}
                 onSampleProject={() => { selectHubProject(null); navigate('projects'); }}
                 onOpenSampleTour={props.onOpenSampleTour}
                 onPasteImage={props.onPasteImage}

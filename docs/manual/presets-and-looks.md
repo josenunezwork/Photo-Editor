@@ -9,7 +9,7 @@ every value inside it.
 
 Everything here runs in your browser. No preset, look, or Auto command sends anything to a
 server, and none of them is gated behind the Pro workspace, a hosted build, or a feature flag.
-The Inspector is one of the four panels available in both Essentials and Pro.
+The Adjust panel is one of the four panels available in both Essentials and Pro.
 
 ## The four families at a glance
 
@@ -18,7 +18,7 @@ The Inspector is one of the four panels available in both Essentials and Pro.
 | **Look presets** | Editable adjustment/filter nodes appended to the layer's effect stack | 24 | A selected raster or adjustment layer |
 | **Auto corrections** | One configured **Levels** or **Channel Mixer** node, derived from the layer's histogram | 4 commands | A selected raster layer with visible pixels |
 | **Layer Styles (FX) presets** | Editable layer styles appended to the layer's style list | 11 | A selected raster layer |
-| **Type Style presets** | Typography values written onto a text layer, or into the Text tool's options | 6 | A selected editable text layer (Inspector) / the Text tool (options bar) |
+| **Type Style presets** | Typography values written onto a text layer, or into the Text tool's options | 6 | A selected editable text layer (Adjust) / the Text tool (options bar) |
 
 Three of the four are purely non-destructive: they add nodes or styles that render on the GPU
 and can be re-ordered, faded, disabled, or deleted afterwards. Type Style presets are the
@@ -33,9 +33,9 @@ preset.
 
 | Surface | What it contains |
 | --- | --- |
-| Inspector → **Looks** (collapsed by default) | The look preset chip row, its search box, and **+ Save look** |
-| Inspector → **Layer Styles** → the preset row | The FX preset chips, their search box, and **+ Save styles** |
-| Inspector → **Type styles** (text layers only, collapsed by default) | The Type Style chips, their search box, and **+ Save Type** |
+| Adjust → **Looks** (collapsed by default) | The look preset chip row, its search box, and **+ Save look** |
+| Adjust → **Layer Styles** → the preset row | The FX preset chips, their search box, and **+ Save styles** |
+| Adjust → **Type styles** (text layers only, collapsed by default) | The Type Style chips, their search box, and **+ Save Type** |
 | **Image** menu, top four items | **Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |
 | Tool Options bar, Text tool, first control in that group | The **Type style preset** dropdown, which sets the tool's defaults rather than a layer |
 | Command palette (`Cmd/Ctrl+K`) | Every look, FX, and Type Style preset as a runnable command, plus the four Auto commands |
@@ -55,7 +55,7 @@ applying, there is no "preset" attached to the layer, only the nodes.
 
 ### Opening the Looks row
 
-The Inspector's **Adjustments & Filters** card has a **Looks** disclosure below the selected
+The Adjust panel's **Adjustments & Filters** card has a **Looks** disclosure below the selected
 effect editor and installed-effect stack.
 It is **collapsed by default**, and its summary shows the total count (for example `24 looks`,
 rising as you save your own). Click the row to expand it. The open/closed state is remembered
@@ -191,7 +191,7 @@ The **Image** menu opens with four histogram-driven corrections:
 They are one-click, not one-shot: each appends a **configured editable node** rather than baking
 a correction into pixels. Auto Levels, Auto Color, and Auto Contrast each add a **Levels** node;
 Auto White Balance adds a **Channel Mixer** node. The new node is selected immediately, so the
-Inspector shows its controls and you can adjust the result rather than accept it.
+Adjust panel shows its controls and you can adjust the result rather than accept it.
 
 Each lands as one history command named after the menu item (`Auto Levels`, `Auto Color`,
 `Auto Contrast`, `Auto White Balance`).
@@ -218,7 +218,7 @@ uses the Rec. 709 weights (0.2126 R, 0.7152 G, 0.0722 B).
 
 ### Reading the result
 
-Open the Inspector's **Histogram** disclosure to see what the node did. Its summary shows the
+Open the Adjust panel's **Histogram** disclosure to see what the node did. Its summary shows the
 sample count. The histogram strip can isolate a single channel and switch between linear and log
 scale, which is the practical way to see whether Auto Levels clipped something you cared about.
 
@@ -233,7 +233,7 @@ retune, undo or edit the node you already have rather than adding another.
 Layer styles are the shadow/glow/stroke/overlay family that renders around and over a layer.
 An FX preset appends one or more configured styles to the selected layer.
 
-The preset row lives inside the Inspector's **Layer Styles** disclosure, which appears for
+The preset row lives inside the Adjust panel's **Layer Styles** disclosure, which appears for
 **raster layers** — including text and shape layers, which are raster layers with live sidecar
 content. It is collapsed by default and its summary counts the styles currently on the layer
 (for example `3 styles`), not the number of presets available.
@@ -296,7 +296,7 @@ The chip tooltip repeats the whole summary, in that order — for example
 
 This distinction matters and is easy to trip over.
 
-**Inspector → Type styles** restyles the **selected text layer**. It appears only when a text
+**Adjust → Type styles** restyles the **selected text layer**. It appears only when a text
 layer is selected, is collapsed by default, and its summary shows the total number of Type Styles
 available (`6 styles`). Clicking a chip rewrites that layer's typography, re-renders its pixels,
 and creates one history command named `Apply Hero text style`.
@@ -441,7 +441,7 @@ Consequences to be clear about:
   presets, individual nodes whose operation type is unknown to this build are filtered out; the
   rest of the preset still loads.
 - **Reset Workspace** does not delete presets. It resets workspace preferences — panel dock
-  layout and width, the Inspector disclosures, the Automation panel, rulers, guides and guide
+  layout and width, the Adjust panel disclosures, the Automation panel, rulers, guides and guide
   snapping, the pixel grid, the performance HUD, and the effect comparison state — but it never
   touches the three preset keys.
 
@@ -569,7 +569,7 @@ carrying an out-of-range number is clamped without a warning.
 
 **The Type style dropdown in the Tool Options bar did not change my selected text.**
 By design. That control configures the Text tool for the *next* text layer and sets the
-foreground colour. To restyle an existing layer, use **Inspector → Type styles**.
+foreground colour. To restyle an existing layer, use **Adjust → Type styles**.
 
 ---
 
@@ -592,7 +592,7 @@ foreground colour. To restyle an existing layer, use **Inspector → Type styles
 - **Auto corrections are not scene-aware.** They are histogram statistics — endpoint clipping,
   per-channel gamma, and grey-world gain. They have no notion of skin, sky, or subject, and are
   not a "fix my photo" model.
-- **FX presets need a raster layer** in the Inspector; adjustment layers have no Layer Styles
+- **FX presets need a raster layer** in the Adjust panel; adjustment layers have no Layer Styles
   section.
 - **Type Style presets need an editable text layer.** They cannot be applied to a rasterized text
   layer, because there is no text content left to restyle.

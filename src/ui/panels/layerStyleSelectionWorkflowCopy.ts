@@ -8,7 +8,7 @@ export const LAYER_STYLE_SELECTION_WORKFLOW_COPY = {
   loadFailed: 'The style review could not load. Close it and try again when connected.',
   retired: 'The selection changed. Close this and try again.',
   refused: 'No style preset was applied. Close this review and inspect Layers before trying again.',
-  uncertain: 'The style result could not be confirmed. Inspect Layers, Inspector and History before making another edit.',
+  uncertain: 'The style result could not be confirmed. Check the Layers, Adjust and History panels before making another edit.',
   noChange: 'This preset contains no styles. Nothing changed and no Undo step was added.',
   applied: (count: number) => `Styled ${countNoun(count, 'layer')} in one Undo step.`,
   close: 'Close',
