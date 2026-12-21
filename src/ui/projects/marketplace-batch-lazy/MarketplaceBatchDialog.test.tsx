@@ -9,6 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { cutoutMarketplaceInput, retainMarketplaceInput, MarketplaceSubjectNotFound } from './sourceCutout';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { MarketplaceBatchDialog } from './MarketplaceBatchDialog';
+import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 vi.mock('@/state/libraryStore', () => ({ useLibraryStore: (selector: (state: { projects: never[] }) => unknown) => selector({ projects: [] }) }));
 vi.mock('@/ui/primitives/Dialog', () => ({ Dialog: ({ children, footer, title }: { children: React.ReactNode; footer?: React.ReactNode; title: string }) => <div role="dialog" aria-label={title}><div data-testid="dialog-body">{children}</div><div data-testid="dialog-footer">{footer}</div></div> }));
 vi.mock('./marketplaceRun', async importOriginal => ({
@@ -25,6 +26,10 @@ describe('marketplace dialog', () => {
     expect(screen.getByText(COPY.worker)).toBeTruthy(); expect(document.querySelector('input[type=password]')).toBeNull();
     expect((screen.getByRole('button', { name: COPY.run(0) }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(COPY.noImages)).toBeTruthy();
+  });
+  it('draws its secondary controls at the 32 px, 13 px dialog size', () => {
+    render(<MarketplaceBatchDialog onClose={() => {}} />);
+    expect(screen.getByText(COPY.addFiles).closest('label')!.className).toBe(`${BUTTON_SECONDARY_LARGE} inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent`);
   });
   it('pins the run action and its status in the footer, outside the scrolling body', () => {
     render(<MarketplaceBatchDialog onClose={() => {}} />);
