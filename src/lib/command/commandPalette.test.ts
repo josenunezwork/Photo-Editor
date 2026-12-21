@@ -384,18 +384,19 @@ describe('commandPaletteEmptyState', () => {
 
   it('names the failed query using commands wording', () => {
     const state = commandPaletteEmptyState('zzz');
-    expect(state?.title).toBe('No matching commands');
-    expect(state?.body).toBe('No commands match “zzz”. Clear the search to browse all commands.');
+    expect(state?.title).toBe('No commands match “zzz”');
+    expect(state?.body).toBe('Try a shorter word, such as “blur” or “export”.');
     expect(state?.body).not.toMatch(/\bactions?\b/i);
-    expect(state?.actionLabel).toBe('Clear search');
+    expect(state?.actionLabel).toBe('Clear Search');
   });
 
-  it('uses outcome-oriented no-result guidance in Essentials without saying actions', () => {
+  it('says the same thing in Essentials, without saying actions', () => {
     expect(commandPaletteEmptyState('  mystery edit  ', 'essentials')).toEqual({
-      actionLabel: 'Clear search',
-      body: 'No commands match “mystery edit”. Try “remove object”, “brighten photo”, or “export for web”.',
-      title: 'No matching commands',
+      actionLabel: 'Clear Search',
+      body: 'Try a shorter word, such as “blur” or “export”.',
+      title: 'No commands match “mystery edit”',
     });
+    expect(commandPaletteEmptyState('mystery edit', 'essentials')).toEqual(commandPaletteEmptyState('mystery edit', 'pro'));
     expect(commandPaletteEmptyState('zzz', 'essentials')?.body).not.toContain('actions');
   });
 });

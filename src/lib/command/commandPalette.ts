@@ -532,7 +532,7 @@ export function canActivatePaletteResultByPointer(matches: readonly PaletteComma
 
 export function commandPaletteEmptyState(
   query: string,
-  mode: ExperienceMode = 'pro',
+  _mode: ExperienceMode = 'pro',
 ): PaletteEmptyState | null {
   const trimmed = query.trim();
 
@@ -540,19 +540,11 @@ export function commandPaletteEmptyState(
     return null;
   }
 
-  if (mode === 'essentials') {
-    return {
-      actionLabel: 'Clear search',
-      body: 'No commands match “' + trimmed + '”. Try “remove object”, “brighten photo”, or “export for web”.',
-      title: 'No matching commands',
-    };
-  }
+  // One title and one body in both workspaces; the title carries the query, so the body does not repeat it.
+  const body = 'Try a shorter word, such as “blur” or “export”.';
+  const title = 'No commands match “' + trimmed + '”';
 
-  return {
-    actionLabel: 'Clear search',
-    body: 'No commands match “' + trimmed + '”. Clear the search to browse all commands.',
-    title: 'No matching commands',
-  };
+  return { actionLabel: 'Clear Search', body, title };
 }
 
 export function commandPaletteFooterMeta(

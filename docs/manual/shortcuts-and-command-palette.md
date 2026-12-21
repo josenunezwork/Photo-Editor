@@ -171,10 +171,8 @@ broaden the search explicitly, or type a new query.
 
 ### When nothing matches
 
-The list is replaced by **No matching commands** and a **Clear search** button. The body text differs
-by workspace. Pro: *No commands match “<query>”. Clear the search to browse all commands.* Essentials
-suggests concrete phrasings instead: *No commands match “<query>”. Try “remove object”, “brighten
-photo”, or “export for web”.*
+The list is replaced by **No commands match “<query>”**, the line *Try a shorter word, such as “blur” or
+“export”.* (the same in both workspaces) and a **Clear Search** button.
 
 ### Requests in Search Commands
 
@@ -279,7 +277,7 @@ Searching also accepts a key's spoken name: `escape` finds the rows the sheet pr
 `option` finds the ones it prints as **Alt**.
 
 With no match the dialog shows **No matching shortcuts** — *No shortcuts match “<query>”.* — with a
-**Clear search** button. Close it with **Done**, **Esc**, or the **×** button.
+**Clear Search** button. Close it with **Done**, **Esc**, or the **×** button.
 
 Chords are labelled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
 renders Apple modifier glyphs in the dialog chips). Assistive

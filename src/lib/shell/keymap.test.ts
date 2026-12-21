@@ -572,7 +572,7 @@ describe('shortcut search helpers', () => {
   it('returns an actionable empty state only for active searches', () => {
     expect(shortcutSearchEmptyState('   ')).toBeNull();
     expect(shortcutSearchEmptyState('vanish')).toEqual({
-      actionLabel: 'Clear search',
+      actionLabel: 'Clear Search',
       body: 'No shortcuts match “vanish”.',
       title: 'No matching shortcuts',
     });

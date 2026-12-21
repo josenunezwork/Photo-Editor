@@ -188,9 +188,10 @@ describe('CommandPalette chip tooltips and consistent wording', () => {
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'zzz' } });
 
-    expect(screen.getByText('No matching commands')).toBeTruthy();
-    const body = screen.getByText(/No commands match “zzz”/);
+    expect(screen.getByText('No commands match “zzz”')).toBeTruthy();
+    const body = screen.getByText('Try a shorter word, such as “blur” or “export”.');
     expect(body.textContent).not.toMatch(/\bactions?\b/i);
+    expect(screen.getByRole('button', { name: 'Clear Search' })).toBeTruthy();
   });
 });
 

@@ -471,7 +471,7 @@ export function shortcutSearchEmptyState(query: string): ShortcutSearchEmptyStat
   }
 
   return {
-    actionLabel: 'Clear search',
+    actionLabel: 'Clear Search',
     body: 'No shortcuts match “' + trimmed + '”.',
     title: 'No matching shortcuts',
   };
