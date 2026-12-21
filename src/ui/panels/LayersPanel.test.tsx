@@ -1954,7 +1954,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     const apply = screen.getByRole('menuitem', { name: 'Apply Mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON });
     expect(apply.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Delete Mask' }).getAttribute('aria-disabled')).not.toBe('true');
+    // The store refuses every mask edit on a locked layer, so Delete gives the same reason.
+    expect(screen.getByRole('menuitem', { name: 'Delete Mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('keeps path-to-selection available while a locked vector layer explains why rasterize is blocked', async () => {
