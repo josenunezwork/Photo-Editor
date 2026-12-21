@@ -9,7 +9,7 @@ const names = (rows: ReturnType<typeof askJobList>) => rows?.map(row => row.name
 describe('the job list for an empty box', () => {
   it('shows six jobs a shop owner recognises, Clean up first as the hero and one Looks row last', () => {
     const rows = askJobList({ text: '', engine: 'on' })!;
-    expect(names(rows)).toEqual(['Clean up', 'White background', 'Remove something…', 'Blur background', 'Add a shadow', 'Looks']);
+    expect(names(rows)).toEqual(['Clean up', 'White background', 'Remove something…', 'Blur background', 'Add a shadow', 'Styles']);
     expect(rows.length).toBeLessThanOrEqual(6);
     expect(rows.filter(row => row.action === 'open-looks')).toHaveLength(1);
     expect(rows.map(row => row.hero)).toEqual([true, false, false, false, false, false]);
@@ -43,7 +43,7 @@ describe('the job list for an empty box', () => {
 
   it('drops a job that would repeat what was just kept, drafted, discarded or refused, and fills its place', () => {
     const rows = askJobList({ text: '', engine: 'on', recent: ['gaussian-blur', 'shadow'] })!;
-    expect(names(rows)).toEqual(['Clean up', 'White background', 'Remove something…', 'Brighter', 'Warmer', 'Looks']);
+    expect(names(rows)).toEqual(['Clean up', 'White background', 'Remove something…', 'Brighter', 'Warmer', 'Styles']);
     const measured = { operations: [{ kind: 'exposure' }] } as never;
     expect(askJobList({ text: '', engine: 'on', measuredEnhance: measured, recent: new Set(['exposure']) })!.map(row => row.id))
       .toEqual(['white-background', 'remove', 'blur-background', 'shadow', 'warmer', 'looks']);
@@ -71,7 +71,8 @@ describe('typing filters the same list', () => {
 
   it('finds a look by its name without opening Looks', () => {
     expect(names(askJobList({ text: 'noir', engine: 'on' }))).toEqual(['Noir']);
-    expect(names(askJobList({ text: 'look', engine: 'on' }))![0]).toBe('Looks');
+    // The row is named Styles; typing "look" still finds it by synonym, after the look whose name holds the word.
+    expect(names(askJobList({ text: 'look', engine: 'on' }))!.slice(0, 2)).toEqual(['Night look', 'Styles']);
   });
 
   it('returns null when nothing fits, so Enter sends the words', () => {

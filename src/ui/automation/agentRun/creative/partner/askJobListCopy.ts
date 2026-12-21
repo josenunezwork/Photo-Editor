@@ -51,8 +51,8 @@ const REMOVE: AskJob = Object.freeze({ id: 'remove', name: 'Remove something…'
   synonyms: ['erase', 'delete', 'clear', 'retouch', 'object', 'take', 'rid'], paid: true as const, area: true as const, kinds: ['mark-removal'] });
 const SHADOW: AskJob = Object.freeze({ id: 'shadow', name: 'Add a shadow', text: starter(ASK_ENGINE_STARTERS, 'contact-shadow').text, route: 'engine' as const,
   synonyms: ['drop', 'contact', 'ground'], kinds: ['floor-shadow'] });
-const LOOKS: AskJob = Object.freeze({ id: ASK_JOB_LOOKS_ID, name: 'Looks', text: '', route: 'looks' as const,
-  synonyms: ['mood', 'moods', 'filter', 'filters', 'style', 'styles', 'presets'] });
+const LOOKS: AskJob = Object.freeze({ id: ASK_JOB_LOOKS_ID, name: 'Styles', text: '', route: 'looks' as const,
+  synonyms: ['look', 'looks', 'mood', 'moods', 'filter', 'filters', 'style', 'styles', 'presets'] });
 
 /** The six rows of an empty box on a fresh photo, in order. Looks is always last. */
 export const ASK_JOBS_DEFAULT: readonly AskJob[] = Object.freeze([CLEAN_UP, WHITE_BACKGROUND, REMOVE, BLUR_BACKGROUND, SHADOW, LOOKS]);
@@ -86,7 +86,7 @@ export const ASK_JOBS_SET: readonly AskJob[] = Object.freeze([
 
 export const ASK_JOB_LIST_COPY = Object.freeze({
   listLabel: 'Ideas',
-  looksLabel: 'Looks',
+  looksLabel: 'Styles',
   needsEngine: 'Needs the image engine',
   paid: 'Paid',
   usesPaid: 'Uses paid images',

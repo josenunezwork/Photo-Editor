@@ -651,7 +651,7 @@ describe('Ask production workspace host', () => {
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
         // The header's engine chip comes first: a found engine needs a look, and its name holds its visible words.
         .toEqual([ASK_ENGINE_CHIP_COPY.tip.attention, ASK_COPY.showEditorPanels, // The job list above the box (engine jobs say they need the engine), then the box's Ideas, Add Image and Brush (Point left with live-photo).
-        'Clean up', 'White background', 'Remove something…Needs the image engine', 'Blur background', 'Add a shadowNeeds the image engine', 'Looks',
+        'Clean up', 'White background', 'Remove something…Needs the image engine', 'Blur background', 'Add a shadowNeeds the image engine', 'Styles',
         ASK_COMPOSER_COPY.ideas, ASK_COMPOSER_COPY.addImage, ASK_AREA_COPY.brushToolLabel, ASK_COPY.submit]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
       // Setup's button shares More Options' "Image Engine…" row name; none shows outside that menu.
