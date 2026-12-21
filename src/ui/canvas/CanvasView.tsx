@@ -1097,7 +1097,7 @@ export interface OverlayLiveSignature {
   readonly cloneSource: unknown;
   /** `cloneAlignedOffsetRef.current`. */
   readonly cloneAlignedOffset: unknown;
-  /** `cloneRef.current.sampleOffset` — a clone stroke in progress moves the source marker with it. */
+  /** `cloneRef.current.sampleOffset`, else a Healing stroke's `sourceOffset`: a stroke in progress moves the source marker with it. */
   readonly cloneStrokeOffset: unknown;
   /** `quickMaskStrokeRef.current` — the session object is mutated IN PLACE. */
   readonly quickMaskSession: unknown;
@@ -4890,9 +4890,11 @@ export function CanvasView() {
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
     const cloneLayer = activeTool === 'clone' ? activeRasterLayer(document) : null;
     const cloningMask = Boolean(cloneLayer?.hasMask && activeEditTarget?.layerId === cloneLayer.id && activeEditTarget.kind === 'mask');
-    const sourcePoint = activeTool === 'clone' && pickedSource
+    // Automatic healing finds its own source, so the picked Clone source is not drawn.
+    const sourcePoint = (activeTool === 'heal' && toolOptions.healAutomatic !== false)
+      || (activeTool === 'clone' && pickedSource
       && (!document || !clonePaintLayerIsEligible(cloneLayer, cloningMask)
-        || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged))
+        || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged)))
       ? null : pickedSource;
     const tracksCursor = overlayUsesLiveCursor(activeTool, interaction?.type ?? null);
 
@@ -4916,7 +4918,7 @@ export function CanvasView() {
         cursor: tracksCursor ? brushCursorRef.current : null,
         cloneSource: sourcePoint,
         cloneAlignedOffset: cloneAlignedOffsetRef.current,
-        cloneStrokeOffset: cloneRef.current?.sampleOffset ?? null,
+        cloneStrokeOffset: cloneRef.current?.sampleOffset ?? healStrokeRef.current?.sourceOffset ?? null,
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
         selectionCarry: selectionMoveRef.current?.delta ?? null,
@@ -5215,7 +5217,7 @@ export function CanvasView() {
               targetRotation: layer.rotation,
               targetSize: layer.size,
               targetSourceSize: layer.sourceSize,
-              activeStrokeOffset: strokeSamples ? stroke.sampleOffset : null,
+              activeStrokeOffset: strokeSamples ? stroke.sampleOffset : activeTool === 'heal' ? healStrokeRef.current?.sourceOffset ?? null : null,
             });
             const sourceIsValid = toolOptions.cloneSampleMerged
               ? previewSource.x >= 0 && previewSource.y >= 0 && previewSource.x < document.width && previewSource.y < document.height
@@ -5358,7 +5360,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;

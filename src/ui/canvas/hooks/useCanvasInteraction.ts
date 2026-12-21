@@ -3756,7 +3756,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const docPoint = screenToDocument(point);
     const target = getDrawableTarget();
-    const sourcePoint = options.healAutomatic === false ? cloneSourcePoint(live.cloneSource, document.id) : null;
+    const picked = options.healAutomatic === false ? cloneSourcePoint(live.cloneSource, document.id) : null;
+    const offset = picked && cloneSampleOffset(picked, docPoint, cloneAlignedOffsetRef.current, options.cloneAligned).offset;
+    const sourcePoint = offset ? { x: docPoint.x + offset.x, y: docPoint.y + offset.y } : null;
     if (!target || target.kind !== 'layer' || !spotHealLayerIsEligible(target.layer)
       || target.layer.text || target.layer.vector || target.layer.smartObject
       || (options.healAutomatic === false && !sourcePoint)
@@ -3781,7 +3783,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     readout.style.left = `clamp(6px, ${beside}px, calc(100% - 8rem - 6px))`;
     readout.style.top = above >= 6 ? `${above}px` : `min(${point.y + screenRadius + 8}px, calc(100% - 32px))`;
     readout.hidden = false;
-  }, [activeTool, document, getDrawableTarget, healPausedForQuickMask, modifierKeys.altKey, screenToDocument, spacePanning, viewport.zoom]);
+  }, [activeTool, cloneAlignedOffsetRef, document, getDrawableTarget, healPausedForQuickMask, modifierKeys.altKey, screenToDocument, spacePanning, viewport.zoom]);
 
   const clearHealEdgeReadout = useCallback(() => {
     if (healHoverPointRef.current) updateHealEdgeReadout(null);
@@ -3874,9 +3876,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const diameter = healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true);
     const radius = diameter / 2;
     const sampleMerged = toolOptions.cloneSampleMerged;
-    const sourcePoint = session.source ? {
-      x: session.source.x + docPoint.x - session.origin.x,
-      y: session.source.y + docPoint.y - session.origin.y,
+    const sourcePoint = session.sourceOffset ? {
+      x: docPoint.x + session.sourceOffset.x,
+      y: docPoint.y + session.sourceOffset.y,
     } : null;
     if (!sourcePoint && !spotHealAutomaticSearchPlan(radius)) {
       queueHealRefusal(toolOptionsBarCopy.healCheckedSourceRefusal);
@@ -4076,13 +4078,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const target = getDrawableTarget();
         if (!current.document || !current.resourceBridge || !target) return false;
         const source = toolOptions.healAutomatic === false ? cloneSourcePoint(current.cloneSource, current.document.id) : null;
+        // Clone's Aligned offset in document pixels, which on a healable (untransformed) layer equal its own.
+        const sampled = source ? cloneSampleOffset(source, docPoint, cloneAlignedOffsetRef.current, toolOptions.cloneAligned) : null;
         const doc = current.document;
         healStrokeRef.current = {
           pointerId: event.pointerId, layerId: target.layer.id, document: doc, target, bridge: current.resourceBridge,
           cancel: cancelHealStroke,
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
           dabs: new HealStrokeDabs(applyBoundedSpotHeal, cancelHealStroke),
-          tiles: new HealStrokeTiles(), origin: docPoint, source,
+          tiles: new HealStrokeTiles(), sourceOffset: sampled?.offset ?? null,
           pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(target.layer, rect) ?? null),
           mergedPixels: toolOptions.cloneSampleMerged
             ? new HealStrokePixels(doc.width, doc.height, (rect) => compositorRef.current?.readCompositeRegionPixelsSrgb(doc, rect) ?? null)
@@ -4101,6 +4105,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             return false;
           }
         } catch (error) { cancelHealStroke(); throw error; }
+        if (sampled) cloneAlignedOffsetRef.current = sampled.nextAlignedOffset;
         return true;
       }
       return cloneSessionMachine.begin(
