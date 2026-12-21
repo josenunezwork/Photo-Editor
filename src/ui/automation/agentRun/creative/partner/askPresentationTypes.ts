@@ -9,6 +9,7 @@ import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/
 import type { CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskReferenceRoute } from './askReferenceAttachmentState';
+import type { AskEngineOpenTarget } from './askEngineOpenRoute';
 
 /** Bodies the header can navigate between. */
 export type AskBody = 'conversation' | 'context' | 'activity';
@@ -201,6 +202,8 @@ export interface AskExperienceProps {
    * its request box. It starts nothing; a first engine request still needs the person's own Start (ADR 0097).
    */
   readonly onOpenEngine?: (text: string) => void;
+  /** Where `onOpenEngine` with these words goes, read from the host's own hand-off decision; it names the button. */
+  readonly engineOpenRoute?: (text: string) => AskEngineOpenTarget;
   /** The one place to turn the engine on, check it and fix it. Opening it starts, connects and sends nothing. */
   readonly onOpenEngineDoor?: () => void;
   /** Starts a new conversation about this photo; kept edits stay. */

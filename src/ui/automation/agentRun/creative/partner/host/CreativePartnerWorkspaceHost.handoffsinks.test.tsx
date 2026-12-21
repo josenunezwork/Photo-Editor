@@ -17,6 +17,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
@@ -253,6 +254,7 @@ const pause = () => {
   engineFailFastGuard.recordFailure();
   engineFailFastGuard.recordFailure();
 };
+const ENGINE_OPEN_NAMES = [ASK_COPY.openInEngine, ASK_OFFER_COPY.sendToEngine, ASK_OFFER_COPY.reviewInEngine];
 const occurrences = (text: string) => (document.body.textContent ?? '').split(text).length - 1;
 const token = 'a'.repeat(64);
 const remembered = {
@@ -473,7 +475,8 @@ describe('a held hand-off belongs to the request that made it (round 5)', () => 
     await settle();
     expect(effects.inputs).toContain('steer');
     expect(pausedBlock()).toBeNull();
-    for (const button of screen.queryAllByRole('button', { name: ASK_COPY.openInEngine })) fireEvent.click(button);
+    // Every name an engine button can carry (it follows the route), but never the composer's own submit.
+    for (const name of ENGINE_OPEN_NAMES) for (const button of screen.queryAllByRole('button', { name })) if (button.getAttribute('type') !== 'submit') fireEvent.click(button);
     await settle();
     expect(handOffs().filter(entry => entry.includes('Put it on a beach'))).toEqual([]);
   });
@@ -501,7 +504,8 @@ describe('every way into the engine reads Ask\'s marked area (round 5, Carbon fi
     // Back from the engine's review to Ask, whose reply keeps its own Open in engine (the path Carbon's finding took).
     fireEvent.click(await screen.findByRole('button', { name: 'Back to Ask' }, { timeout: 5_000 }));
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
+    // A removal stops at the Send card even with a remembered setup, so the button says so.
+    fireEvent.click(screen.getByRole('button', { name: ASK_OFFER_COPY.reviewInEngine }));
     await settle();
     expect(handOffs()).toEqual(['open:Remove this', 'open:Remove this']);
     expect(handOffs().some(entry => entry.startsWith('express:'))).toBe(false);

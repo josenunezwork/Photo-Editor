@@ -536,7 +536,7 @@ describe('the outcome row mark', () => {
   const line = 'I can’t make part of this change yet. Open Ideas to see what works on this photo.';
 
   it('puts a still mark before the words, hidden from screen readers, and leaves the words as they were', () => {
-    render(<AskConversation view={view} messages={messages} outcome={{ line, action: null }} />);
+    render(<AskConversation view={view} messages={messages} outcome={{ line, action: null, retry: false }} />);
     const row = document.querySelector('[data-ask-outcome="true"]')!;
     const mark = row.querySelector('[data-ask-outcome-mark]')!;
     expect(mark.getAttribute('data-ask-outcome-mark')).toBe('cannot');
@@ -552,7 +552,7 @@ describe('the outcome row mark', () => {
   it('keeps the still mark when Try Again is pressed (only a real run shows working), without stopping the press', () => {
     const onRetry = vi.fn();
     render(<AskConversation view={view} messages={messages} outcome={{ line: 'Something went wrong while preparing this edit. Try again.',
-      action: <button type="button" data-ask-outcome-retry="true" onClick={onRetry}>{ASK_COPY.tryAgain}</button> }} />);
+      action: <button type="button" data-ask-outcome-retry="true" onClick={onRetry}>{ASK_COPY.tryAgain}</button>, retry: true }} />);
     const row = document.querySelector('[data-ask-outcome="true"]')!;
     expect(row.querySelector('[data-ask-outcome-mark]')?.getAttribute('data-ask-outcome-mark')).toBe('retry');
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.tryAgain }));
@@ -689,7 +689,7 @@ describe('Ask conversation: Ask Again and Copy on a settled latest turn', () => 
     const onUseRequestAsDraft = vi.fn();
     const baseTurn = [{ id: 'r1', role: 'user' as const, text: 'Remove the price sticker' }];
     const rendered = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={baseTurn}
-      outcome={{ line: 'Needs the image engine.', action: null }} onUseRequestAsDraft={onUseRequestAsDraft} />);
+      outcome={{ line: 'Needs the image engine.', action: null, retry: false }} onUseRequestAsDraft={onUseRequestAsDraft} />);
     expect(document.querySelector('[data-ask-row-id="r1"] [data-ask-turn-again]')).not.toBeNull();
     expect(document.querySelector('[data-ask-row-id="r1"] [data-ask-turn-copy]')).not.toBeNull();
 
@@ -709,6 +709,21 @@ describe('Ask conversation: Ask Again and Copy on a settled latest turn', () => 
       messages={[{ id: 'r1', role: 'user', text: 'Make it warmer', reply: 'Warmer', replyDrafted: true, unkept: true }]}
       reply="Warmer." onUseRequestAsDraft={onUseRequestAsDraft} />);
     expect(document.querySelector('[data-ask-latest-actions]')).toBeNull();
+  });
+
+  it('drops Ask Again, keeps Copy, while the outcome carries its own retry chip', () => {
+    stubClipboard();
+    const turn = [{ id: 'r1', role: 'user' as const, text: 'Make it warmer' }];
+    const line = 'Something went wrong while preparing this edit. Try again.';
+    const chip = <button type="button" data-ask-outcome-retry="true">{ASK_COPY.tryAgain}</button>;
+    const rendered = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={turn}
+      outcome={{ line, action: chip, retry: true }} onUseRequestAsDraft={vi.fn()} />);
+    expect(document.querySelector('[data-ask-row-id="r1"] [data-ask-turn-again]')).toBeNull();
+    expect(document.querySelector('[data-ask-row-id="r1"] [data-ask-turn-copy]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-ask-outcome-retry]')).toHaveLength(1);
+    rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={turn}
+      outcome={{ line, action: null, retry: false }} onUseRequestAsDraft={vi.fn()} />);
+    expect(document.querySelector('[data-ask-row-id="r1"] [data-ask-turn-again]')).not.toBeNull();
   });
 
   it('marks a single-turn restored thread with the earlier-session notice, without duplicating it for multi-turn threads', () => {
