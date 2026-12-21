@@ -41,7 +41,7 @@ import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } fr
 import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
-import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
+import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolHasFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { toolTooltipMeta } from '@/lib/shell/toolHints';
 import { useAskAreaHint } from './askAreaHint';
@@ -188,8 +188,6 @@ function toolbarFocusTargetVisible(element: HTMLElement): boolean {
 const tools: ToolbarEntry[] = TOOL_IDS.map(toolbarEntry);
 const essentialsTools: ToolbarEntry[] = ESSENTIAL_TOOL_IDS.map(toolbarEntry);
 const moreTools: ToolbarEntry[] = MORE_TOOL_IDS.map(toolbarEntry);
-/** Essentials, in a window taller than 760 px: a hairline after each of these tools groups the rail. */
-const ESSENTIALS_DIVIDER_AFTER: ReadonlySet<ToolId> = new Set<ToolId>(['transform', 'crop', 'gradient', 'picker']);
 
 export function Toolbar() {
   const activeTool = useEditorStore((state) => state.activeTool);
@@ -629,7 +627,7 @@ export function Toolbar() {
                 shortcut={meta.shortcut}
                 tabbable={tabbableStopKey === tool.id}
               />
-              {experienceMode === 'essentials' && ESSENTIALS_DIVIDER_AFTER.has(tool.id) ? (
+              {experienceMode === 'essentials' && toolHasFamily(tool.id, 'essentials-group-end') ? (
                 <span aria-hidden="true" className="hidden h-px w-7 shrink-0 bg-border [@media(min-height:761px)]:block" />
               ) : null}
             </Fragment>

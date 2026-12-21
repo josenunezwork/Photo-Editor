@@ -1852,7 +1852,7 @@ describe('useDocumentLifecycle close ordering', () => {
 
     await expect(result.current.saveProject()).resolves.toBe(true);
     await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith(
-      expect.stringContaining('recovery checkpoint could not be deleted'),
+      expect.stringContaining('recovery copy could not be deleted'),
       'error',
       expect.objectContaining({ label: 'Retry Cleanup' }),
     ));

@@ -18,7 +18,7 @@ import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 
-import { CANVAS_PEEK_INSET_VARIABLE, VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
+import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
 import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
 
 /**
@@ -94,7 +94,7 @@ const ViewBarButton = memo(function ViewBarButton({
   tooltip: ReactNode;
 }) {
   return (
-    <TooltipIconButton active={active} aria-keyshortcuts={keyShortcut} className={className} disabled={disabled} label={label} onClick={onClick} side="top" size="sm" tooltip={tooltip}>
+    <TooltipIconButton active={active} aria-keyshortcuts={keyShortcut} className={className} disabled={disabled} label={label} onClick={onClick} side="bottom" size="sm" tooltip={tooltip}>
       <Icon aria-hidden="true" className="h-3.5 w-3.5" />
     </TooltipIconButton>
   );
@@ -111,7 +111,7 @@ const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled
   // A disabled native button opens no tooltip (no pointer events, no focus), so the unavailable
   // state is aria-disabled on the same focusable button, as Guides… does beside it.
   return (
-    <Tooltip content={tooltip} side="top">
+    <Tooltip content={tooltip} side="bottom">
       <button
         aria-disabled={disabled || undefined}
         aria-keyshortcuts={keyShortcut}
@@ -138,7 +138,7 @@ const ViewBarFitButton = memo(function ViewBarFitButton({ disabled, keyShortcut,
   tooltip: ReactNode;
 }) {
   return (
-    <Tooltip content={tooltip} side="top">
+    <Tooltip content={tooltip} side="bottom">
       <button
         aria-disabled={disabled || undefined}
         aria-keyshortcuts={keyShortcut}
@@ -161,8 +161,9 @@ const COARSE_BUTTON_CLASS = '[@media(pointer:coarse)]:h-11 [@media(pointer:coars
 /**
  * The zoom field's notice floats 40 px above the bar's own bottom inset, as a sibling: inside the bar it
  * widened the bar and the width the bar publishes, so the bell and the bottom action bar jumped sideways.
+ * It offsets from the bar's seat rather than repeating its arithmetic: the seat is declared once, in canvasCornerSeats.
  */
-const VIEW_BAR_NOTICE_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px) + 40px)` } as const;
+const VIEW_BAR_NOTICE_STYLE = { bottom: `calc(${VIEW_BAR_BOTTOM_INSET_STYLE.bottom} + 40px)` } as const;
 
 /** Plain-word copy for the hold-to-peek state, built from the published shortcut constant. */
 const CANVAS_VIEW_BAR_COPY = {
@@ -267,7 +268,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
       style={VIEW_BAR_BOTTOM_INSET_STYLE}
     >
       <ViewBarButton className={'ml-auto ' + COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomOut} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomOut) : undefined} label={zoomOutMeta.label} onClick={buttons.zoomOut} tooltip={zoomOutMeta.tooltip} />
-      <Tooltip content={zoomInputMeta.tooltip} side="top">
+      <Tooltip content={zoomInputMeta.tooltip} side="bottom">
         <div
           aria-disabled={!hasDocument || undefined}
           aria-label={!hasDocument ? zoomInputMeta.ariaLabel : undefined}

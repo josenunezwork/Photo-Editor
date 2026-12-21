@@ -24,7 +24,7 @@ import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave, watchRec
 const CREATED = 1_700_000_000_000;
 const HEAD = { tileDocumentId: 'tile-v1', revisionAtAdd: 3 };
 const LINK: RecoveryProjectLink = { projectId: 'project-a', refId: 'ref-photo', projectCreatedAt: CREATED, head: HEAD };
-const NEWER = ' It has edits newer than the saved photo.';
+const NEWER = ' Newer than the saved photo.';
 
 function photo(tileDocumentId = HEAD.tileDocumentId, revisionAtAdd = HEAD.revisionAtAdd) {
   return { id: 'ref-photo', source: { kind: 'snapshot', tileDocumentId }, revisionAtAdd };
