@@ -77,7 +77,7 @@ export const GROUP_ENGINE_COPY = Object.freeze({
   openFullSize: 'Open at Full Size',
   othersNotSent: (others: number) => others === 1 ? 'The other one has not been sent.' : `The other ${others.toString()} have not been sent.`,
   release: (others: number) => others === 1 ? 'Send the Other One' : `Send the Other ${others.toString()}`,
-  stopHere: 'Stop Here',
+  stopHere: 'Stop the Rest',
   backSoFar: (back: number, count: number) => `${back.toString()} of ${count.toString()} ${back === 1 ? 'is' : 'are'} back.`,
   spentSoFar: (money: string) => `${money} spent so far.`,
   stopRest: 'Stop the Rest',
