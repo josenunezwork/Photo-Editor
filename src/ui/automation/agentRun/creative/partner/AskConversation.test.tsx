@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { clearAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
-import { AskConversation, askSpokenDurationMs } from './AskConversation';
+import { AskConversation, AskReply, askSpokenDurationMs } from './AskConversation';
 import { AskExperience } from './AskExperience';
 import { ASK_TURN_COPY_CONFIRM_MS } from './AskTurnActions';
 import { askTurnKey } from './askTurnFate';
@@ -811,5 +811,28 @@ describe('Ask conversation: Ask’s own lines carry no visible caption', () => {
     const caption = screen.getByText(ASK_COPY.assistant);
     expect(caption.className.split(/\s+/u)).toContain('sr-only');
     expect(caption.className.split(/\s+/u)).not.toContain('mb-1');
+  });
+});
+
+describe('Ask conversation: the kept row names the change once', () => {
+  it('reads the mark, the change at 13 px primary, Kept. for screen readers only, then Undo', () => {
+    render(<AskReply line="Kept." kind="kept" detail="Warmer +26%" action={<button type="button">Undo</button>} />);
+    const row = document.querySelector('[data-ask-thread-row="reply"]')!;
+    const summary = row.querySelector<HTMLElement>('[data-ask-kept-summary="true"]')!;
+    const line = row.querySelector<HTMLElement>('[data-ask-reply="true"]')!;
+    expect(summary.textContent).toBe('Warmer +26%');
+    expect(summary.className.split(/\s+/u)).toEqual(expect.arrayContaining(['text-[13px]', 'text-primary']));
+    expect(line.textContent).toBe('Kept.');
+    expect(line.getAttribute('data-ask-kept-receipt')).toBe('true');
+    expect(line.className).toBe('sr-only');
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    expect(summary.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(undo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps Kept. visible when no change is named', () => {
+    render(<AskReply line="Kept." kind="kept" />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.className).not.toContain('sr-only');
+    expect(document.querySelector('[data-ask-kept-summary]')).toBeNull();
   });
 });
