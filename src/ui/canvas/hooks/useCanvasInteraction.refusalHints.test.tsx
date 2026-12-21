@@ -768,6 +768,37 @@ describe('hidden drawable refusal', () => {
     unmount();
   });
 
+  it('rolls back an unfinished stroke before Delete layer copies the layer for Undo', () => {
+    const blank = createBlankDocument(64, 64, 'delete-during-stroke');
+    act(() => useEditorStore.getState().setDocument(blank));
+    act(() => useEditorStore.getState().addLayer());
+    const bridge = useEditorStore.getState().resourceBridge!;
+    const layerId = useEditorStore.getState().activeLayerId!;
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'brush', showToast } });
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    const strokeBackup = vi.mocked(bridge.copyLayer).mock.calls.at(-1)![1];
+    expect(strokeBackup).toMatch(/^paint-backup/);
+    const before = useEditorStore.getState().history.undoStack.length;
+
+    act(() => useEditorStore.getState().deleteActiveLayer());
+
+    const restored = vi.mocked(bridge.restoreLayer).mock.calls.findIndex(([backupId, id]) => backupId === strokeBackup && id === layerId);
+    const kept = vi.mocked(bridge.copyLayer).mock.calls.findIndex(([id, backupId]) => id === layerId && /^delete-layer-backup/.test(backupId));
+    expect(restored).toBeGreaterThanOrEqual(0);
+    expect(kept).toBeGreaterThanOrEqual(0);
+    expect(vi.mocked(bridge.restoreLayer).mock.invocationCallOrder[restored]!)
+      .toBeLessThan(vi.mocked(bridge.copyLayer).mock.invocationCallOrder[kept]!);
+
+    // The release finds no stroke: nothing more is restored and no stroke reaches History.
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+    expect(vi.mocked(bridge.restoreLayer).mock.calls.filter(([backupId]) => backupId === strokeBackup)).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack.slice(before).map((command) => command.label)).toEqual(['Delete layer']);
+    expect(showToast).not.toHaveBeenCalled();
+    unmount();
+  });
+
   it('lets Clone set a sample point while its paint destination is hidden', () => {
     act(() => useEditorStore.getState().setDocument(hiddenLayerDocument()));
     const showToast = vi.fn();

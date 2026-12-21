@@ -14,5 +14,4 @@ export function historyBookmarkReturnReviewLabel(name: string): string {
 export type HistoryBookmarkReturnResult =
   | { readonly status: 'confirmed'; readonly name: string }
   | { readonly status: 'missing' }
-  /** `loading`: not there yet only because the step is loading from disk; the jump finishes by itself, so no notice. */
-  | { readonly status: 'refused' | 'unconfirmed'; readonly notice: string; readonly loading?: true };
+  | { readonly status: 'refused' | 'unconfirmed'; readonly notice: string };

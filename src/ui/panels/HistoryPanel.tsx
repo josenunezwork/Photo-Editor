@@ -198,6 +198,7 @@ import {
   historySnapshotRevealTooltip,
   historyStaleSnapshotNotice,
   historyTimelineRowTooltip,
+  HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
 } from './historyPanelCopy';
 import { historySnapshotDiscovery } from './historySnapshotDiscovery';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
@@ -952,7 +953,20 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   };
 
   const jumpToBookmark = (bookmark: HistoryBookmark, present = true): HistoryBookmarkReturnResult => {
-    const outcome = snapshotWorkflow.jump(bookmark, documentId);
+    // Only the row's own click waits for a load; the return review needs its answer at once.
+    const outcome = snapshotWorkflow.jump(bookmark, documentId, present ? (loaded) => {
+      // A photo switched to during the load has its own notices.
+      if (useEditorStore.getState().document?.id !== documentId) return;
+      if (loaded.status !== 'confirmed') { setBookmarkNotice(loaded.notice); return; }
+      setBookmarkNotice(null);
+      actions?.showToast(historySnapshotJumpedToast(loaded.name), 'success');
+    } : undefined);
+
+    if (outcome.status === 'loading') {
+      setBookmarkNotice(null);
+      // Not there yet. The row's caller ignores this value; the callback above reports the real outcome.
+      return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
+    }
 
     if (outcome.status === 'missing') {
       const reconciliation = reconcileHistoryBookmarks(activeBookmarks, outcome.history);
@@ -962,7 +976,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     }
 
     if (outcome.status !== 'confirmed') {
-      if (present) setBookmarkNotice(outcome.loading ? null : outcome.notice);
+      if (present) setBookmarkNotice(outcome.notice);
       return outcome;
     }
     setBookmarkNotice(null);

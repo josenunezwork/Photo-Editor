@@ -11,7 +11,7 @@ import {
 } from '@/lib/history/historyBookmarks';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { currentHistoryIndex, historyJumpAwaitsLoad, type HistoryState } from '@/state/history';
+import { currentHistoryIndex, type HistoryState } from '@/state/history';
 
 import {
   HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
@@ -182,10 +182,19 @@ export function useHistorySnapshotWorkflow() {
     return true;
   };
 
-  const jump = (bookmark: HistoryBookmark, documentId: string | null):
-    | { status: 'missing'; history: HistoryState }
-    | { status: 'refused' | 'unconfirmed'; notice: string; loading?: true }
-    | { status: 'confirmed'; name: string } => {
+  type JumpSettled =
+    | { status: 'refused' | 'unconfirmed'; notice: string }
+    | { status: 'confirmed'; name: string };
+  /**
+   * `whenLoaded` receives the outcome of a jump that had to read steps back from disk first; that
+   * call returns 'loading' and has not moved History yet. Without it such a jump is judged at once.
+   */
+  type JumpNow = { status: 'missing'; history: HistoryState } | JumpSettled;
+  function jump(bookmark: HistoryBookmark, documentId: string | null): JumpNow;
+  function jump(bookmark: HistoryBookmark, documentId: string | null, whenLoaded: ((outcome: JumpSettled) => void) | undefined):
+    JumpNow | { status: 'loading' };
+  function jump(bookmark: HistoryBookmark, documentId: string | null, whenLoaded?: (outcome: JumpSettled) => void):
+    JumpNow | { status: 'loading' } {
     const before = useEditorStore.getState();
     if (!mountedRef.current || !before.document || before.document.id !== documentId) {
       return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
@@ -193,23 +202,26 @@ export function useHistorySnapshotWorkflow() {
     const resolved = resolveHistoryBookmark(bookmark, before.history);
     if (!resolved) return { status: 'missing', history: before.history };
     if (before.effectDraft) return { status: 'refused', notice: EFFECT_DRAFT_COPY.blocked };
+    const settle = (): JumpSettled => {
+      const after = useEditorStore.getState();
+      const final = resolveHistoryBookmark(resolved, after.history);
+      if (!mountedRef.current || after.document?.id !== documentId
+        || after.documentReplacementEpoch !== before.documentReplacementEpoch
+        || !final || final.entryIndex !== currentHistoryIndex(after.history)) {
+        return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
+      }
+      return { status: 'confirmed', name: final.name };
+    };
     try {
-      before.jumpToHistory(resolved.entryIndex);
+      const outcome = whenLoaded
+        ? before.jumpToHistory(resolved.entryIndex, () => whenLoaded(settle()))
+        : before.jumpToHistory(resolved.entryIndex);
+      if (outcome === 'loading' && whenLoaded) return { status: 'loading' };
     } catch {
       return { status: 'unconfirmed', notice: HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE };
     }
-    const after = useEditorStore.getState();
-    const final = resolveHistoryBookmark(resolved, after.history);
-    if (!mountedRef.current || after.document?.id !== documentId
-      || after.documentReplacementEpoch !== before.documentReplacementEpoch
-      || !final || final.entryIndex !== currentHistoryIndex(after.history)) {
-      const loading = mountedRef.current && after.document?.id === documentId && final !== null
-        && after.documentReplacementEpoch === before.documentReplacementEpoch
-        && historyJumpAwaitsLoad(after.history, final.entryIndex);
-      return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE, ...(loading ? { loading: true as const } : {}) };
-    }
-    return { status: 'confirmed', name: final.name };
-  };
+    return settle();
+  }
 
   return { review, begin, refresh, choose, read, consume, close, jump };
 }

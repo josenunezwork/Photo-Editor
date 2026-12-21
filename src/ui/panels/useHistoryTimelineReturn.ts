@@ -4,7 +4,7 @@ import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { currentHistoryIndex, historyJumpAwaitsLoad, type Command, type HistoryState } from '@/state/history';
+import { currentHistoryIndex, type Command, type HistoryState } from '@/state/history';
 import {
   HISTORY_TIMELINE_RETURN_CONFIRMED,
   HISTORY_TIMELINE_RETURN_DRAFT_REFUSED,
@@ -238,30 +238,36 @@ export function useHistoryTimelineReturn(
       admitted = admitted && matches === 1 && commandAt(before.history, index) === command;
     }
     let threw = false;
+    // Judged once the jump has run. A jump whose steps are still loading from disk has not moved the
+    // cursor yet; judging it at the click called a jump that then arrived "not reached".
+    const settle = (deferred: boolean) => {
+      owner.drain();
+      const after = useEditorStore.getState();
+      if (ownerRef.current !== owner) return;
+      if (!after.document || !presented(owner, after)) { retire(); return; }
+      // A newer edit made during the load dropped the jump; the person has moved on, so say nothing.
+      if (deferred && !sameTimeline(before.history, after.history)) { retire(); return; }
+      const intact = !owner.divergent && sameTimeline(before.history, after.history);
+      const arrived = intact && currentHistoryIndex(after.history) === index
+        && (command === null || commandAt(after.history, index) === command);
+      const status = !admitted ? 'stale' : threw || !intact ? 'uncertain' : arrived ? 'confirmed' : 'refused';
+      const message = status === 'stale' ? HISTORY_TIMELINE_RETURN_STALE
+        : status === 'uncertain' ? HISTORY_TIMELINE_RETURN_UNCERTAIN
+          : status === 'confirmed' ? HISTORY_TIMELINE_RETURN_CONFIRMED
+            : after.effectDraft && index > currentHistoryIndex(after.history)
+              ? HISTORY_TIMELINE_RETURN_DRAFT_REFUSED : HISTORY_TIMELINE_RETURN_REFUSED;
+      owner.document = new WeakRef(after.document);
+      owner.history = new WeakRef(after.history);
+      owner.dispatching = false;
+      repeatAnnouncementRef.current = !repeatAnnouncementRef.current;
+      owner.outcome = { ...owner.outcome, status, message, repeatAnnouncement: repeatAnnouncementRef.current };
+      setOutcome(owner.outcome);
+    };
+    let loading = false;
     if (admitted) {
-      try { before.jumpToHistory(index); } catch { threw = true; }
+      try { loading = before.jumpToHistory(index, () => settle(true)) === 'loading'; } catch { threw = true; }
     }
-    owner.drain();
-    const after = useEditorStore.getState();
-    if (ownerRef.current !== owner) return;
-    if (!after.document || !presented(owner, after)) { retire(); return; }
-    // The step is loading from disk and the store will finish the jump: nothing was refused, so nothing is said.
-    if (admitted && !threw && historyJumpAwaitsLoad(after.history, index)) { retire(); return; }
-    const intact = !owner.divergent && sameTimeline(before.history, after.history);
-    const arrived = intact && currentHistoryIndex(after.history) === index
-      && (command === null || commandAt(after.history, index) === command);
-    const status = !admitted ? 'stale' : threw || !intact ? 'uncertain' : arrived ? 'confirmed' : 'refused';
-    const message = status === 'stale' ? HISTORY_TIMELINE_RETURN_STALE
-      : status === 'uncertain' ? HISTORY_TIMELINE_RETURN_UNCERTAIN
-        : status === 'confirmed' ? HISTORY_TIMELINE_RETURN_CONFIRMED
-          : after.effectDraft && index > currentHistoryIndex(after.history)
-            ? HISTORY_TIMELINE_RETURN_DRAFT_REFUSED : HISTORY_TIMELINE_RETURN_REFUSED;
-    owner.document = new WeakRef(after.document);
-    owner.history = new WeakRef(after.history);
-    owner.dispatching = false;
-    repeatAnnouncementRef.current = !repeatAnnouncementRef.current;
-    owner.outcome = { ...owner.outcome, status, message, repeatAnnouncement: repeatAnnouncementRef.current };
-    setOutcome(owner.outcome);
+    if (!loading) settle(false);
   }, [rendered, retire, timelineRef]);
 
   const revealFailed = useCallback((owner: ReturnOwner) => {
