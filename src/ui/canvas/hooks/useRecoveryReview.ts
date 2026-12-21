@@ -66,7 +66,7 @@ function startupMessage(notice: StartupNotice): string {
 }
 
 function startupActionLabel(notice: StartupNotice): string {
-  return notice.kind === 'read' && notice.missing.length === 0 ? noticeCopy.restore : noticeCopy.review;
+  return notice.kind === 'read' && notice.single !== null ? noticeCopy.restore : noticeCopy.review;
 }
 
 /** The presented startup notice offers Restore or Review, optional single-copy Review, and Dismiss. */
