@@ -2,14 +2,14 @@ import { useSyncExternalStore } from 'react';
 
 import { AskEngineTaskLiveLine, type AskEngineTaskLiveLineProps } from '@/ui/automation/agentRun/creative/partner/AskEngineLiveLine';
 
+/** The row's props plus the where-it-runs line drawn under it (`askTurnRouteLine`); none when the run says nothing. */
+export type GeneralImageThreadLiveLineProps = AskEngineTaskLiveLineProps & { readonly routeLine?: string | null };
+
 /**
  * The latest props of the panel's live line, written by the panel on each render and read by the one row Ask's host
  * draws in the thread. The host is handed a single element per run and never re-renders for a tick of the task: only
  * the row does, through this source.
  */
-/** The row's props plus the where-it-runs line drawn under it (`askTurnRouteLine`); none when the run says nothing. */
-export type GeneralImageThreadLiveLineProps = AskEngineTaskLiveLineProps & { readonly routeLine?: string | null };
-
 export interface GeneralImageThreadLiveLineSource {
   readonly read: () => GeneralImageThreadLiveLineProps | null;
   readonly write: (props: GeneralImageThreadLiveLineProps | null) => void;
