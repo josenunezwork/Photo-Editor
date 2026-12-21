@@ -1415,51 +1415,6 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           ) : null}
         </div>
       ) : null}
-      {hasDocument ? (
-        <HistoryBookmarks
-          bookmarks={snapshotDiscovery.bookmarks}
-          createDisabled={activeBookmarks.length >= MAX_HISTORY_BOOKMARKS}
-          currentIndex={currentIndex}
-          filtering={filtering}
-          notice={bookmarkNotice}
-          retainedCount={resolvedBookmarks.length}
-          storageState={bookmarkStorageState}
-          onCreate={openCreateBookmarkDialog}
-          onDelete={removeBookmark}
-          onJump={jumpToBookmark}
-          onRename={openRenameBookmarkDialog}
-          onReveal={showBookmarkInTimeline}
-          onReview={reviewBookmarkReturn}
-        />
-      ) : null}
-      {bookmarkReturnReview.visit ? (
-        <section aria-label={HISTORY_BOOKMARK_RETURN_REVIEW_COPY.title}
-          className="space-y-2 rounded-floating bg-control-fill p-2.5" data-history-return-review="true"
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-              if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
-              return;
-            }
-            if (event.key === 'Escape' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-              event.preventDefault(); event.stopPropagation();
-              bookmarkReturnReview.close(event.target instanceof HTMLElement ? event.target : undefined);
-            }
-          }}>
-          {bookmarkReturnReview.visit.phase === 'loading' || bookmarkReturnReview.visit.phase === 'failed' ? <p className="text-[11px] text-secondary" role="status">
-            {bookmarkReturnReview.visit.phase === 'failed' ? HISTORY_BOOKMARK_RETURN_REVIEW_COPY.failed : HISTORY_BOOKMARK_RETURN_REVIEW_COPY.loading}
-          </p> : BookmarkReturnReview ? <BookmarkReturnReview
-            key={bookmarkReturnReview.visit.id}
-            workflow={bookmarkReturnReview}
-            jump={bookmark => jumpToBookmark(bookmark, false)}
-            timelineRef={historyTimelineRef}
-            clearPreview={clearHistoryPreview}
-            clearFilters={clearTimelineReturnFilters}
-            filtering={filtering}
-          /> : null}
-          <button className="focus-ring min-h-8 rounded bg-control-fill-hover px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-            onClick={event => bookmarkReturnReview.close(event.currentTarget)} type="button">{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.close}</button>
-        </section>
-      ) : null}
       {currentEntry ? (
         <div
           className={clsx(
@@ -1570,6 +1525,51 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           </span>
           <HistoryMemoryStat meta={memoryMeta} />
         </div>
+      ) : null}
+      {hasDocument ? (
+        <HistoryBookmarks
+          bookmarks={snapshotDiscovery.bookmarks}
+          createDisabled={activeBookmarks.length >= MAX_HISTORY_BOOKMARKS}
+          currentIndex={currentIndex}
+          filtering={filtering}
+          notice={bookmarkNotice}
+          retainedCount={resolvedBookmarks.length}
+          storageState={bookmarkStorageState}
+          onCreate={openCreateBookmarkDialog}
+          onDelete={removeBookmark}
+          onJump={jumpToBookmark}
+          onRename={openRenameBookmarkDialog}
+          onReveal={showBookmarkInTimeline}
+          onReview={reviewBookmarkReturn}
+        />
+      ) : null}
+      {bookmarkReturnReview.visit ? (
+        <section aria-label={HISTORY_BOOKMARK_RETURN_REVIEW_COPY.title}
+          className="space-y-2 rounded-floating bg-control-fill p-2.5" data-history-return-review="true"
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+              if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+              return;
+            }
+            if (event.key === 'Escape' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+              event.preventDefault(); event.stopPropagation();
+              bookmarkReturnReview.close(event.target instanceof HTMLElement ? event.target : undefined);
+            }
+          }}>
+          {bookmarkReturnReview.visit.phase === 'loading' || bookmarkReturnReview.visit.phase === 'failed' ? <p className="text-[11px] text-secondary" role="status">
+            {bookmarkReturnReview.visit.phase === 'failed' ? HISTORY_BOOKMARK_RETURN_REVIEW_COPY.failed : HISTORY_BOOKMARK_RETURN_REVIEW_COPY.loading}
+          </p> : BookmarkReturnReview ? <BookmarkReturnReview
+            key={bookmarkReturnReview.visit.id}
+            workflow={bookmarkReturnReview}
+            jump={bookmark => jumpToBookmark(bookmark, false)}
+            timelineRef={historyTimelineRef}
+            clearPreview={clearHistoryPreview}
+            clearFilters={clearTimelineReturnFilters}
+            filtering={filtering}
+          /> : null}
+          <button className="focus-ring min-h-8 rounded bg-control-fill-hover px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            onClick={event => bookmarkReturnReview.close(event.currentTarget)} type="button">{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.close}</button>
+        </section>
       ) : null}
       {clearHistoryWorkflow.review ? (
         <div data-history-clear-visit={clearHistoryWorkflow.focusId}>
@@ -1724,11 +1724,11 @@ function HistoryBookmarks({
           {notice}
         </p>
       ) : null}
-      {bookmarks.length === 0 ? (
+      {bookmarks.length === 0 ? (retainedCount === 0 && !filtering ? null : (
         <div className="border-t border-hairline px-2.5 py-2 text-[11px] leading-4 text-muted">
           {retainedCount > 0 ? HISTORY_SNAPSHOT_NO_MATCHES_BODY : HISTORY_SNAPSHOT_EMPTY_BODY}
         </div>
-      ) : (
+      )) : (
         <ul aria-label="Named history bookmarks" className="divide-y divide-hairline border-t border-hairline pb-1">
           {[...bookmarks].reverse().map((bookmark) => (
             <HistoryBookmarkRow

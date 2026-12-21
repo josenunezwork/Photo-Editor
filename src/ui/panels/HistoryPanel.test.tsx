@@ -28,6 +28,7 @@ import {
   HISTORY_FIND_LABEL,
   HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_LABEL,
+  HISTORY_TIMELINE_LABEL,
   HISTORY_FOOTER_REDO_LABEL,
   HISTORY_FOOTER_UNDO_LABEL,
   HISTORY_SNAPSHOT_BOUNDARY,
@@ -1377,14 +1378,26 @@ describe('HistoryPanel accessible names', () => {
 });
 
 describe('History Bookmarks read in two short sentences and one line', () => {
-  it('shows the one-sentence explainer and a one-line empty state beside New', () => {
+  it('shows the one-sentence explainer beside New and no empty line', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark calm'));
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
     const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
     expect(within(section).getByText(HISTORY_SNAPSHOT_EXPLAINER)).toBeTruthy();
-    expect(within(section).getByText(HISTORY_SNAPSHOT_EMPTY_BODY)).toBeTruthy();
+    // With no bookmarks and no filter the heading row stands alone; the empty sentence is not drawn.
+    expect(within(section).queryByText(HISTORY_SNAPSHOT_EMPTY_BODY)).toBeNull();
     expect(within(section).getByRole('button', { name: HISTORY_SNAPSHOT_CREATE_LABEL })).toBeTruthy();
+  });
+
+  it('places Bookmarks after the timeline and the statistics row, not above the timeline', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark order'));
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
+    const stats = screen.getByRole('group', { name: 'History statistics' });
+    const timeline = screen.getByLabelText(HISTORY_TIMELINE_LABEL);
+    expect(timeline.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(stats.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('keeps every fact of the bookmark explanation in two short sentences', () => {
