@@ -816,9 +816,10 @@ it('shows per-photo look state pills, compact dimensions, full filename text, au
       expect(document.querySelector('[data-project-doc-tile="p-check"] [data-project-look-state="needs-check"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
     });
 
-    // Look-kept tile replaces V<n> with the Kept pill while showing compact pixel dimensions.
-    expect(document.querySelector('[data-project-doc-meta="p-kept"]')?.textContent).toBe('1000 × 1000 px');
-    expect(document.querySelector('[data-project-doc-meta="p-check"]')?.textContent).toBe('525 × 639 px');
+    // A tile that shows a state drops the size line: one fact per caption row.
+    expect(document.querySelector('[data-project-doc-meta="p-kept"]')).toBeNull();
+    expect(document.querySelector('[data-project-doc-meta="p-check"]')).toBeNull();
+    expect(document.querySelector('[data-project-doc-footer="p-kept"] .flex-nowrap')).not.toBeNull();
     const keptTitle = document.querySelector<HTMLButtonElement>('[data-project-doc-title="p-kept"]')!;
     // The name is shortened once, by width (a truncating head and a fixed tail), never cut in the text itself.
     expect(keptTitle.textContent).toBe(docs[0]!.title);

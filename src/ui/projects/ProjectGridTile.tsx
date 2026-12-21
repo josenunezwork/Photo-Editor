@@ -280,6 +280,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   const productLabel = projectPhotoProductLabel(photo);
   const cardMeta = projectPhotoCardMetaLine(photo, { hideVersion });
   const identity = projectPhotoCardTooltip(photo);
+  const stateShown = runState === 'waiting' || runState === 'working' || lookState !== 'none';
 
   return <div className={`relative flex min-w-0 items-center ${compact ? COMPACT_FOOTER_CLASS : 'mt-2 gap-1.5 px-1.5'} ${showProductSlot ? 'h-10' : 'h-7'}`}
     data-project-doc-footer={photo.id}>
@@ -295,7 +296,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
         className="pointer-events-none absolute inset-x-0 bottom-full z-10 hidden break-words rounded-floating bg-elevated px-2 py-1 text-[11px] text-primary [box-shadow:var(--shadow-dialog)] peer-focus-visible:block">
         {identity}
       </span>
-      <div className="flex h-3 min-w-0 flex-wrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
+      <div className="flex h-3 min-w-0 flex-nowrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
         {runState === 'waiting' || runState === 'working' ? <span className="inline-flex shrink-0 items-center gap-1 text-secondary" data-project-run-state={runState}>
           {/* The old dot's classes stay as the hooks; the glyph inside replaces its look. */}
           <span aria-hidden="true" className={'project-tile-run-dot ' + (runState === 'working' ? 'project-tile-run-dot-working' : 'project-tile-run-dot-waiting')} data-project-run-dot={runState}
@@ -309,7 +310,8 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
         </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} word={lookStateWord} /> : null}
         {usualChoice ? <span className="min-w-0 truncate text-secondary" data-usual-choice="">{PROJECT_GRID_COPY.usualChoice}</span> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
-        {cardMeta ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
+        {/* One fact per line: a tile that shows a state drops the size, so neighbours never differ by a wrapped, hidden span. */}
+        {cardMeta && !stateShown ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
       </div>
     </div>
     {compact ? <span className="absolute right-0.5 top-1/2 flex -translate-y-1/2">{children}</span> : children}
