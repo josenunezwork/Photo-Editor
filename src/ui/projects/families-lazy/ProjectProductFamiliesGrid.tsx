@@ -22,7 +22,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';
 import { documentFlag, documentRating } from '@/ui/projects/browserModel';
 import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
-import { ProjectGridTileFooter } from '@/ui/projects/ProjectGridTile';
+import { ProjectFlagBadge, ProjectGridTileFooter } from '@/ui/projects/ProjectGridTile';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
@@ -707,17 +707,7 @@ export function ProjectProductFamiliesGrid({
             />
           ) : null}
           {flagLabel ? (
-            <span
-              className={
-                'pointer-events-none absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold text-primary '
-                + (flag === 'pick'
-                  ? 'bg-accent-surface'
-                  : 'bg-danger-surface')
-              }
-              data-project-doc-flag-badge={flag ?? 'none'}
-            >
-              {flagLabel}
-            </span>
+            <ProjectFlagBadge flag={flag} label={flagLabel} />
           ) : null}
           {rating !== null ? (
             <span

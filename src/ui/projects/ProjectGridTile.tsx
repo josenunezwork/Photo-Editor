@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { MoreHorizontal } from 'lucide-react';
+import { Check, MoreHorizontal, X } from 'lucide-react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
@@ -319,6 +319,20 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
 }
 
 /**
+ * The flag as a 16 px circle at every size: a tick for Pick, a cross for Reject. The word stays as sr-only text, so a
+ * 132 px tile has room for the corner pill beside it.
+ */
+export function ProjectFlagBadge({ flag, label }: { flag: 'pick' | 'reject' | null | undefined; label: string }) {
+  const Mark = flag === 'pick' ? Check : X;
+  return <span className={'pointer-events-none absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full border text-primary shadow-sm '
+    + (flag === 'pick' ? 'border-accent bg-accent-surface' : 'border-danger bg-danger-surface')}
+  data-project-doc-flag-badge={flag ?? 'none'}>
+    <Mark aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={3} />
+    <span className="sr-only">{label}</span>
+  </span>;
+}
+
+/**
  * The compact footer gives the name the tile's whole width. Its trailing control shows on hover, on focus inside the
  * tile and while its popover is open (its own classes); the same three moments make room for it on the right.
  */
@@ -481,17 +495,7 @@ function ProjectGridTileView({
             The word itself stays in the accessible tree, and the flag toggle
             below already announces the state as its own name. */}
         {flagLabel ? (
-          <span
-            className={
-              'pointer-events-none absolute right-1.5 top-1.5 rounded-full border px-1.5 py-0.5 text-[11px] shadow-sm font-semibold text-primary ' +
-              (flag === 'pick'
-                ? 'border-accent bg-accent-surface'
-                : 'border-danger bg-danger-surface')
-            }
-            data-project-doc-flag-badge={flag ?? 'none'}
-          >
-            {flagLabel}
-          </span>
+          <ProjectFlagBadge flag={flag} label={flagLabel} />
         ) : null}
         {/* Same prohibition: the curated "N stars" name never reached the
             tree, while the run of ★ glyphs it was meant to replace did.
