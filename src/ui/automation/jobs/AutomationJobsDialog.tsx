@@ -59,7 +59,6 @@ import {
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   AUTOMATION_JOBS_REFRESH_LABEL,
   AUTOMATION_JOBS_RESUME_SAVED_COPY,
-  AUTOMATION_JOBS_PIN_HELP_COPY,
   ACTIVITY_COPY,
   activityLookRunSummary,
   automationJobsEmptyPresentation,
@@ -1666,6 +1665,55 @@ function JobRowMoreDetails({
           page={artifactPage}
         />
         <div className="mt-3 flex flex-wrap gap-2">
+          {job.plan.kind === 'project-batch-v1' || job.plan.kind === 'project-look-rollout-v1' || job.plan.kind === 'creative-series-adaptation-v1' ? (
+            <button
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+              disabled={pending !== null}
+              onClick={(event) => {
+                onRetireRowGesturePresentation();
+                onOpenTargetResults(job.id, event.currentTarget);
+              }}
+              type="button"
+            >
+              {automationJobHasSkippedPhotos(job) ? JOB_OUTCOME_COPY.reviewSkipped : AUTOMATION_JOB_TARGET_RESULTS_COPY.review}
+            </button>
+          ) : null}
+          {automationJobNeedsAttention(job) ? (
+            <button
+              aria-busy={controlPending === 'acknowledge'}
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+              disabled={pending !== null}
+              onClick={(event) => void markReviewed(event.currentTarget)}
+              type="button"
+            >
+              {controlPending === 'acknowledge' ? (
+                <BusyMark />
+              ) : (
+                <ShieldCheck className="h-3.5 w-3.5" />
+              )}
+              Acknowledge Alert
+            </button>
+          ) : null}
+          {automationJobNeedsAttention(job) ? (
+            <p className="basis-full text-[11px] leading-4 text-muted">
+              {AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY}
+            </p>
+          ) : null}
+          {isLook && project?.available && onOpenProject ? (
+            <button
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+              onClick={() => onOpenProject(project.id)}
+              type="button"
+            >
+              {ACTIVITY_COPY.openProject}
+            </button>
+          ) : null}
+        </div>
+        <details className="mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
+          <summary className="focus-ring flex min-h-7 w-full cursor-pointer items-center rounded py-1 text-primary [@media(pointer:coarse)]:min-h-11">
+            More actions
+          </summary>
+          <div className="mt-2 flex flex-wrap gap-2">
           {job.status === 'queued' && job.plan.kind === 'project-batch-v1' ? (
             <button
               className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
@@ -1719,36 +1767,6 @@ function JobRowMoreDetails({
               {INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.review}
             </button>
           ) : null}
-          {isLook && project?.available && onOpenProject ? (
-            <button
-              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              onClick={() => onOpenProject(project.id)}
-              type="button"
-            >
-              {ACTIVITY_COPY.openProject}
-            </button>
-          ) : null}
-          {automationJobNeedsAttention(job) ? (
-            <button
-              aria-busy={controlPending === 'acknowledge'}
-              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              disabled={pending !== null}
-              onClick={(event) => void markReviewed(event.currentTarget)}
-              type="button"
-            >
-              {controlPending === 'acknowledge' ? (
-                <BusyMark />
-              ) : (
-                <ShieldCheck className="h-3.5 w-3.5" />
-              )}
-              Acknowledge Alert
-            </button>
-          ) : null}
-          {automationJobNeedsAttention(job) ? (
-            <p className="basis-full text-[11px] leading-4 text-muted">
-              {AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY}
-            </p>
-          ) : null}
           {(job.status === 'succeeded' ||
             job.status === 'failed' ||
             job.status === 'interrupted' ||
@@ -1781,18 +1799,6 @@ function JobRowMoreDetails({
             </>
           ) : null}
           {job.plan.kind === 'project-batch-v1' || job.plan.kind === 'project-look-rollout-v1' || job.plan.kind === 'creative-series-adaptation-v1' ? (
-            <>
-            <button
-              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              disabled={pending !== null}
-              onClick={(event) => {
-                onRetireRowGesturePresentation();
-                onOpenTargetResults(job.id, event.currentTarget);
-              }}
-              type="button"
-            >
-              {automationJobHasSkippedPhotos(job) ? JOB_OUTCOME_COPY.reviewSkipped : AUTOMATION_JOB_TARGET_RESULTS_COPY.review}
-            </button>
             <button
               aria-busy={pending === 'target-results'}
               className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
@@ -1812,7 +1818,6 @@ function JobRowMoreDetails({
                 ? AUTOMATION_JOB_TARGET_RESULTS_COPY.preparing
                 : AUTOMATION_JOB_TARGET_RESULTS_COPY.download}
             </button>
-            </>
           ) : null}
           <button
             aria-busy={controlPending === 'pin'}
@@ -1837,8 +1842,8 @@ function JobRowMoreDetails({
               : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
             {controlPending === 'check' ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check}
           </button>
-          <p className="basis-full text-[11px] leading-4 text-muted">{AUTOMATION_JOBS_PIN_HELP_COPY}</p>
-        </div>
+          </div>
+        </details>
         <details className="mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
           <summary className="focus-ring flex min-h-7 w-full cursor-pointer items-center rounded py-1 text-primary [@media(pointer:coarse)]:min-h-11">
             Technical Details
