@@ -94,6 +94,11 @@ it('reads the restored editor savepoint while the tab still shows the previously
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document).toBe(original);
     expect(screen.queryByRole('button', { name: COPY.saveToProject(project.name) })).toBeNull();
+    expect(screen.queryByText(COPY.keptDirty(project.name))).toBeNull();
+    // Redo brings the kept edit back, and with it the not-saved line and Save.
+    act(() => useEditorStore.getState().redo());
+    expect(screen.getByText(COPY.keptDirty(project.name))).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.saveToProject(project.name) })).toBeTruthy();
   } finally {
     useDocumentTabsStore.setState({ tabs: tabs.tabs, activeTabId: tabs.activeTabId });
   }

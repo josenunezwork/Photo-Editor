@@ -476,8 +476,9 @@ describe('AskProjectNextStep under the kept row', () => {
     expect(offer.closest('[data-ask-next-words]')).not.toBeNull();
     expect(offer.className).toContain('bg-ask-action');
     expect(offer.getAttribute('data-ask-project-repeat')).toBe('needs-consent');
-    expect(screen.getAllByText('4 more photos need you for size.')).toHaveLength(1);
+    expect(screen.getAllByText('Same reason: size.')).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: /Try the Same/u })).toHaveLength(1);
+    expect(container.querySelectorAll('[data-ask-kept-step="primary"]')).toHaveLength(1);
     await userEvent.dblClick(offer);
     expect(onRepeat).toHaveBeenCalledTimes(1);
     expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 4 });
