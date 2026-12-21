@@ -94,7 +94,7 @@ export function describeImageEngineFallback(words: string): string | null {
 }
 
 /** Shown on the on-device stand-in while a connected engine works on the same request. */
-export const IMAGE_ENGINE_QUICK_PREVIEW_LABEL = 'Quick preview — engine result on the way';
+export const IMAGE_ENGINE_QUICK_PREVIEW_LABEL = 'Quick preview · the engine’s result will replace it';
 
 /**
  * The words of the on-device version a connected engine's request can show at once, or null. An extension is

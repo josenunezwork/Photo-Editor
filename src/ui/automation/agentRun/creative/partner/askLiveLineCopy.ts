@@ -11,7 +11,7 @@ export const ASK_LIVE_LINE_COPY = Object.freeze({
   finishing: 'Finishing',
   longer: 'longer than usual',
   keepWorking: 'You can keep working on the photo; the result will wait for you.',
-  standIn: 'Quick preview · engine result coming',
+  standIn: 'Quick preview · the engine’s result will replace it',
   stepOf: (step: string, index: number, count: number) => `${step}, step ${String(index)} of ${String(count)}`,
   showSteps: 'Show steps',
   hideSteps: 'Hide steps',
