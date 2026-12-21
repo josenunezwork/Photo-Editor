@@ -131,7 +131,7 @@ describe('ExportRecordSheet', () => {
 
   it('says so when the app could not confirm the export', () => {
     show({ outcome: 'unconfirmed', asked: 164, files: madeFiles(20) });
-    expect(screen.getByText('The app could not confirm this export. These files were handed over before it lost track.')).toBeTruthy();
+    expect(screen.getByText('The app could not confirm this export. These files were sent before it lost track.')).toBeTruthy();
     expect(document.body.textContent).not.toContain('Stopped after');
   });
 
@@ -144,7 +144,7 @@ describe('ExportRecordSheet', () => {
 
   it('says in one plain sentence that a finished export handed over no file, instead of an empty body', () => {
     show({ files: [], asked: 0 });
-    expect(screen.getByText('No files were handed over in this export.')).toBeTruthy();
+    expect(screen.getByText('No files were sent in this export.')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
     cleanup();
     // A stopped export already says how far it got; a file missing from the list is not "no file".

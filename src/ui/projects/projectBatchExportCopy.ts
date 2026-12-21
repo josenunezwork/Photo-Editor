@@ -53,9 +53,16 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   unconfirmedZipDetail: 'Export stopped without a complete result. The ZIP was not saved; try again.',
   scope: (name: string, scope: string, total: number) => `“${name}” · ${scope} · ${countNoun(total, 'photo')}`,
   progress: (done: number, total: number, requested: number, title?: string) =>
-    `${done.toString()} of ${countNoun(total, 'photo')} processed · ${countNoun(requested, 'download request')}${title ? ` · Preparing “${title}”…` : ''}`,
-  result: (requested: number, failed: number, unrequested: number) =>
-    `${countNoun(requested, 'download')} started · ${countNoun(failed, 'photo')} to check · ${countNoun(unrequested, 'photo')} not exported.`,
+    `${done.toString()} of ${countNoun(total, 'photo')} processed · ${countNoun(requested, 'photo')} sent${title ? ` · Preparing “${title}”…` : ''}`,
+  /** Only the clauses that are not zero, and no place: the same line is drawn for Downloads, folder and ZIP exports. */
+  result: (requested: number, failed: number, unrequested: number) => {
+    const clauses = [
+      requested > 0 ? `${countNoun(requested, 'photo')} exported` : '',
+      failed > 0 ? `${countNoun(failed, 'photo')} to check` : '',
+      unrequested > 0 ? `${countNoun(unrequested, 'photo')} not exported` : '',
+    ].filter(Boolean);
+    return (clauses.length > 0 ? clauses.join(' · ') : 'No photos exported') + '.';
+  },
   deliveryProgress: (done: number, total: number, title?: string) =>
     `${done} of ${countNoun(total, 'photo')} processed${title ? ` · Preparing “${shortenName(title, 24)}”…` : ''}`,
   /** Running line, full and compact: count, then pace or the estimating note; the title only in the full variant. */
@@ -64,7 +71,7 @@ export const PROJECT_BATCH_EXPORT_COPY = {
     : `${done} of ${countNoun(total, 'photo')} · ${pace && !isExportFinishing(pace) ? exportPaceText(pace) : EXPORT_ESTIMATING}${title ? ` · Preparing “${shortenName(title, 24)}”…` : ''}`,
   stoppingLine: (done: number, total: number) => `${done} of ${countNoun(total, 'photo')}`,
   estimating: EXPORT_ESTIMATING,
-  requestsSent: (requested: number) => `${countNoun(requested, 'download request')} sent so far.`,
+  requestsSent: (requested: number) => `${countNoun(requested, 'photo')} sent so far.`,
   deliveryNotice: 'Stop or leave this view to stop exporting. Files already saved to your folder stay there.',
   failure: (title: string, reason: string) => `“${title}”: ${reason}`,
   sourceChanged: 'This photo’s source changed. Review it before exporting again.',
