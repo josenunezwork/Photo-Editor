@@ -192,6 +192,21 @@ export function layerTransformPosition(layer: QuadGeometry & { offset: Point; ro
   };
 }
 
+/** The width and height of the box `layerTransformPosition` anchors: what a quad or a rotated layer covers on screen. */
+export function layerVisibleBoxSize(layer: QuadGeometry & { rotation?: number }): Size {
+  if (turnedWithoutQuad(layer)) {
+    const rotation = layer.rotation ?? 0;
+    const cos = Math.abs(Math.cos(rotation));
+    const sin = Math.abs(Math.sin(rotation));
+    return { w: cos * layer.size.w + sin * layer.size.h, h: sin * layer.size.w + cos * layer.size.h };
+  }
+  const corners = quadTransform(layer) ? layer.quad?.corners : undefined;
+  if (!corners) return layer.size;
+  const xs = corners.map((point) => point.x);
+  const ys = corners.map((point) => point.y);
+  return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+
 export function layerMovedToPosition(layer: Layer, axis: keyof Point, value: number): Layer {
   const hasQuad = quadTransform(layer) !== null;
   if (turnedWithoutQuad(layer)) {

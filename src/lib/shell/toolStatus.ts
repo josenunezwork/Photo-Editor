@@ -1,4 +1,4 @@
-import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerTransformPosition, layerVisibleBoxSize } from '@/lib/layer/layerQuad';
 import type { DodgeBurnRange, LiquifyMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
@@ -821,11 +821,17 @@ function roundedDegrees(value: number): string {
   return (Math.round(value * RAD_TO_DEG * 10) / 10).toString();
 }
 
+/** The size of the box the X and Y fields describe, so a turned layer reads as it looks. */
+function visibleSizeText(layer: Pick<GeometryGuideLayer, 'rotation' | 'size' | 'quad'>): string {
+  const size = layerVisibleBoxSize(layer);
+  return dimensionText(roundedInteger(size.w), roundedInteger(size.h));
+}
+
 function geometryLabel(layer: Pick<GeometryGuideLayer, 'offset' | 'rotation' | 'size' | 'quad'>, includeRotation: boolean): string {
   const position = layerTransformPosition(layer);
   const parts = [
     'x ' + roundedInteger(position.x) + ', y ' + roundedInteger(position.y),
-    dimensionText(roundedInteger(layerTransformSize(layer).w), roundedInteger(layerTransformSize(layer).h)),
+    visibleSizeText(layer),
   ];
 
   if (includeRotation) {
@@ -1159,7 +1165,7 @@ export function geometryToolGuideText(activeTool: ToolId, layer: GeometryGuideLa
     return 'Locked ' + layerTypeLabel(layer) + ' · ' + shortenName(layer.name);
   }
 
-  return dimensionText(roundedInteger(layerTransformSize(layer).w), roundedInteger(layerTransformSize(layer).h));
+  return visibleSizeText(layer);
 }
 
 /** True when the Move / Transform fields can edit this layer, so the readout is only its size. */
