@@ -109,7 +109,7 @@ describe('hidden versioned settings', () => {
         expect(definition.params.some((spec) => spec.name === name)).toBe(false);
         // The CPU renderer draws none of Lens Flare, Selective Color, Glitch or Scanlines; their newer rules are pinned
         // on the GPU (`src/engine/ops/executor.centerCoordinates.test.ts`, `src/engine/ops/shaderMaths.browser.test.ts`,
-        // `src/engine/shaders/ops/stylizeAlpha.test.ts`).
+        // `src/engine/shaders/ops/stylizeAlpha.browser.test.ts`).
         if (['lens-flare', 'selective-color', 'glitch', 'scanlines'].includes(definition.type)) continue;
         const older = createAdjustmentNode(definition.type);
         expect(pixels({ type: older.type, params: { ...older.params, [name]: value } })).not.toBe(pixels(older));
