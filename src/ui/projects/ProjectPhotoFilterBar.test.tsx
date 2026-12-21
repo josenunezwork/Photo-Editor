@@ -71,6 +71,19 @@ describe('compact photo filters', () => {
     expect(screen.queryByRole('button', { name: COPY.rejects })).toBeNull();
   });
 
+  it('draws the summary line or the pressed chips, never both: the line already names the chips', () => {
+    const only = render(<Filters initialQuery={{ flag: 'pick' }} />);
+    expect(only.container.querySelector('[data-project-photo-summary]')).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.picks })).toBeTruthy();
+    only.unmount();
+    const both = render(<Filters initialQuery={{ flag: 'pick', shape: 'square' }} />);
+    expect(both.container.querySelector('[data-project-photo-summary]')?.textContent).toContain('Pick');
+    expect(screen.queryByRole('button', { name: COPY.picks })).toBeNull();
+    fireEvent.click(both.container.querySelector('[data-project-photo-disclosure]') as HTMLElement);
+    expect(screen.getByRole('button', { name: COPY.picks }).getAttribute('aria-pressed')).toBe('true');
+    expect(both.container.querySelector('[data-project-photo-summary]')).not.toBeNull();
+  });
+
   it('puts the quick chips first in the open drawer and More Filters below the Size/Shape/Look row', () => {
     render(<Filters />);
     fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
