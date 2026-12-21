@@ -127,7 +127,7 @@ describe('CommandPalette state left behind after Ask failure or cancel', () => {
       fireEvent.click(document.querySelector('[data-command-palette-agent-offer="true"]')!);
       expect(askFailureStatus()?.textContent).toBe(ASK_ENTRY_COPY.draftPending);
 
-      fireEvent.click(screen.getByRole('button', { name: /Filter command palette to 1 result in Filter/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Show 1 result in Filter/ }));
 
       expect(askFailureStatus()).toBeUndefined();
     },

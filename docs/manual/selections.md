@@ -683,7 +683,7 @@ crop, and transform); drag back to a zero-area box instead, or undo after releas
 **Help ▸ Keyboard Shortcuts** (**?**) lists these across its sections: **Select** holds Select all,
 Select none, Invert selection, Toggle quick mask, and the mask thumbnail gestures; **Tools** holds
 the four tool keys; **Edit** holds Cut pixels; **Canvas and Pointer** holds Enter and Esc; and
-**Command Palette** holds Cmd/Ctrl+K. The Shift/Alt marquee modifiers and Backspace anchor-removal
+**Search Commands** holds Cmd/Ctrl+K. The Shift/Alt marquee modifiers and Backspace anchor-removal
 keys live in this table.
 
 ## Related chapters

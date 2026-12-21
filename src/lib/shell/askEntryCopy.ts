@@ -62,6 +62,6 @@ export function commandSearchCloseCopy(shortcut: string) {
   return { ariaLabel: `Close Search Commands, shortcut ${shortcut}`, tooltip: `Close Search Commands (${shortcut})` };
 }
 export function commandSearchClearCopy(query: string) {
-  return query ? { ariaLabel: `Clear command search “${query}”`, tooltip: `Clear search “${query}”` }
-    : { ariaLabel: 'Clear command search', tooltip: 'Clear search' };
+  return query ? { ariaLabel: `Clear search “${query}”`, tooltip: `Clear search “${query}”` }
+    : { ariaLabel: 'Clear search', tooltip: 'Clear search' };
 }

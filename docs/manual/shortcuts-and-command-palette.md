@@ -301,7 +301,7 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | Keyboard shortcuts (alternate) | F1 |
 | Constrain move to axis | Shift+drag |
 
-Each shortcut is listed in one section: the command palette's chord is under **Command Palette** and
+Each shortcut is listed in one section: the command palette's chord is under **Search Commands** and
 Project Hub's under **Project Hub**.
 
 ### Canvas and Pointer
@@ -355,7 +355,7 @@ These bare keys apply while focus is inside the document tab strip:
 | Switch to the first or last document tab | Home / End |
 | Close the focused document tab | Delete / Backspace |
 
-### Command Palette
+### Search Commands
 
 Cmd/Ctrl+K opens the palette, which owns five keys of its own. Arrow keys walk the results and Enter runs the active one;
 Alt+S pins or unpins it without leaving the keyboard; Cmd/Ctrl+Home and Cmd/Ctrl+End jump to the first and last
@@ -363,12 +363,12 @@ result, while the bare keys stay with the text caret; Esc closes the palette.
 
 | Action | Shortcut |
 | --- | --- |
-| Search Commands | Cmd/Ctrl+K |
+| Open Search Commands | Cmd/Ctrl+K |
 | Move through results | ↑ ↓ |
 | Run the active result | Enter |
 | Pin or unpin the active result | Alt+S |
 | Jump to first or last result | Cmd/Ctrl+Home / Cmd/Ctrl+End |
-| Close the palette | Esc |
+| Close Search Commands | Esc |
 
 ### Cull Mode
 

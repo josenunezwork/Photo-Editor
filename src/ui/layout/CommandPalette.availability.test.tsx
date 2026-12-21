@@ -423,7 +423,7 @@ describe('CommandPalette complete result corpus', () => {
     expect(screen.getByRole('option', { name: /Matching Bravo/ }).getAttribute('data-active')).toBe('true');
 
     fireEvent.change(input, { target: { value: 'matching' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filter command palette to 1 result in Alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 result in Alpha' }));
     expect(input.getAttribute('aria-activedescendant')).toBe('command-option-0');
     expect(screen.getByRole('option', { name: /Matching Alpha/ }).getAttribute('data-active')).toBe('true');
   });
@@ -440,7 +440,7 @@ describe('CommandPalette complete result corpus', () => {
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'matching' } });
 
-    const delta = screen.getByRole('button', { name: 'Filter command palette to 1 result in Delta' });
+    const delta = screen.getByRole('button', { name: 'Show 1 result in Delta' });
     expect(delta).toBeTruthy();
     fireEvent.click(delta);
     expect(screen.getByRole('option', { name: /Matching Delta/ })).toBeTruthy();
@@ -464,7 +464,7 @@ describe('CommandPalette counts', () => {
     renderPalette(rows());
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'counted layer command' } });
 
-    expect(screen.getByRole('button', { name: /^Filter command palette to all 62 results/ }).textContent).toContain('62');
+    expect(screen.getByRole('button', { name: /^Show all 62 results/ }).textContent).toContain('62');
     const dialog = screen.getByRole('dialog').textContent ?? '';
     expect(dialog).not.toContain('runnable');
     expect(dialog).not.toMatch(/Page \d+ of \d+/);

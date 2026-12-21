@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { ASK_ENTRY_COPY, commandSearchDescription } from './askEntryCopy';
+import { ASK_ENTRY_COPY, commandSearchClearCopy, commandSearchDescription } from './askEntryCopy';
 
 /*
  * R59: an Agent-disabled build (`GIMPSHOP_AGENT_RUNS=0`) has no Ask entry —
@@ -39,5 +39,12 @@ describe('command palette description across build flags', () => {
     const palette = readFileSync(resolve(import.meta.dirname, '../../ui/layout/CommandPalette.tsx'), 'utf8');
     expect(palette).toContain('{commandSearchDescription(__AGENT_RUNS__)}');
     expect(palette).not.toContain('{ASK_ENTRY_COPY.searchDescription}');
+  });
+});
+
+describe('command search spoken labels', () => {
+  it('says "Clear search", never "command search"', () => {
+    expect(commandSearchClearCopy('blur').ariaLabel).toBe('Clear search “blur”');
+    expect(commandSearchClearCopy('').ariaLabel).toBe('Clear search');
   });
 });

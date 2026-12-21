@@ -264,9 +264,9 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
       expect(sections, shortcut).toHaveLength(1);
     }
 
-    const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Command Palette');
+    const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Search Commands');
 
-    expect(palette?.rows[0]).toEqual({ action: 'Search Commands', shortcut: SHORTCUTS.commandPalette });
+    expect(palette?.rows[0]).toEqual({ action: 'Open Search Commands', shortcut: SHORTCUTS.commandPalette });
     // Still found by the words a person types, from its new section.
     for (const query of ['command palette', 'project hub', 'keyboard shortcuts']) {
       expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).length, query).toBeGreaterThan(0);
@@ -360,8 +360,6 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
   });
 
   it.each([
-    ['command palette', 'Search Commands', SHORTCUTS.commandPalette],
-    ['search commands', 'Search Commands', SHORTCUTS.commandPalette],
     ['select none', 'Select none (deselect)', SHORTCUTS.selectNone],
     ['deselect', 'Select none (deselect)', SHORTCUTS.selectNone],
     ['group selected layers', 'Group selected layers', SHORTCUTS.groupLayer],
@@ -373,13 +371,20 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     expect(rows).toEqual([{ action, shortcut }]);
   });
 
+  it.each(['command palette', 'search commands', 'palette'])('finds the one Search Commands section, opened by its chord, for %s', (query) => {
+    const sections = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query);
+    expect(sections.map((section) => section.title)).toEqual(['Search Commands']);
+    expect(sections[0]?.rows[0]).toEqual({ action: 'Open Search Commands', shortcut: SHORTCUTS.commandPalette });
+    expect(sections[0]?.rows.map((row) => row.action)).toContain('Close Search Commands');
+  });
+
   it('uses the on-screen Save label in File', () => {
     const file = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'File');
     expect(file?.rows).toContainEqual({ action: 'Save', shortcut: SHORTCUTS.save });
   });
 
-  it('sources the Command Palette section from the palette key hints', () => {
-    const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Command Palette');
+  it('sources the Search Commands section from the palette key hints', () => {
+    const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Search Commands');
 
     expect(palette).toBeDefined();
     // The chord that opens the palette leads its section; the rest are the hints.
@@ -411,7 +416,7 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     // Bare Home/End belong to the text caret under the WAI-ARIA combobox pattern,
     // so a bare row here would publish a binding the palette does not have. The
     // Project Hub's own 'Home / End' row is a different surface and stays.
-    const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Command Palette');
+    const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Search Commands');
 
     expect(palette?.rows.some((row) => row.shortcut === 'Home / End')).toBe(false);
     expect(palette?.rows.some((row) => row.action === 'Jump to first or last result' && row.shortcut.includes('+Home'))).toBe(true);

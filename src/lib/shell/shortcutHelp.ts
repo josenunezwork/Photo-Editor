@@ -175,14 +175,14 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     ],
   },
   {
-    title: 'Command Palette',
+    title: 'Search Commands',
     // Sourced from `COMMAND_PALETTE_SHORTCUT_HINTS` (src/lib/command/commandPaletteCopy.ts)
     // so the cheat sheet, the palette's footer strip and its key handler share one
     // source of truth: held only in that footer, these five keys are unreachable
     // from the sheet's search. Chord text is spelled for the platform here,
     // exactly as every SHORTCUTS entry is.
     rows: [
-      { action: 'Search Commands', shortcut: SHORTCUTS.commandPalette },
+      { action: 'Open Search Commands', shortcut: SHORTCUTS.commandPalette },
       ...COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => ({
         action: hint.action,
         shortcut: shortcutDisplayLabel(hint.shortcut),
@@ -329,7 +329,7 @@ const sectionTitled = (title: string): ShortcutHelpSection[] => {
 };
 
 const SCREEN_ONLY_TITLES = new Set(['Cull Mode', 'Ask']);
-const EVERYWHERE_TITLES = ['General', 'Command Palette'];
+const EVERYWHERE_TITLES = ['General', 'Search Commands'];
 
 /**
  * The sections whose keys work on the given screen, first the screen's own and then what works everywhere.
@@ -392,6 +392,7 @@ const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   'resize canvas': 'canvas size',
   'export for web': EXPORT_IMAGE_COPY.title.toLowerCase(),
   'command palette': 'search commands',
+  palette: 'search commands',
   deselect: 'select none',
   'default colors': 'reset colors',
 };

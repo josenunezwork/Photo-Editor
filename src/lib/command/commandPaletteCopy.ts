@@ -57,7 +57,7 @@ export const COMMAND_PALETTE_SHORTCUT_HINTS: readonly CommandPaletteShortcutHint
   { action: 'Run the active result', footer: 'Enter run', shortcut: 'Enter' },
   { action: 'Pin or unpin the active result', footer: 'Alt+S pin', shortcut: 'Alt+S' },
   { action: 'Jump to first or last result', footer: 'Cmd+Home/End jump', shortcut: 'Cmd+Home / Cmd+End' },
-  { action: 'Close the palette', footer: 'Esc close', shortcut: 'Esc' },
+  { action: 'Close Search Commands', footer: 'Esc close', shortcut: 'Esc' },
 ];
 
 /**

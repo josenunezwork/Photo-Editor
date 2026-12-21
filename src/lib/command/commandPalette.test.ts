@@ -417,13 +417,13 @@ describe('commandPaletteSuggestedQueries', () => {
 
   it('leads Pro starter searches with photo tasks', () => {
     expect(commandPaletteSuggestedQueries(240, 'pro')).toEqual([
-      { ariaLabel: 'Search command palette for adjustment commands', label: 'Adjust', query: 'adjust' },
-      { ariaLabel: 'Search command palette for selection commands', label: 'Select', query: 'select' },
-      { ariaLabel: 'Search command palette for layer commands', label: 'Layers', query: 'layer' },
-      { ariaLabel: 'Search command palette for filter commands', label: 'Filters', query: 'filter' },
-      { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
-      { ariaLabel: 'Search command palette for view commands', label: 'View', query: 'view' },
-      { ariaLabel: 'Search command palette for export commands', label: 'Export', query: 'export' },
+      { ariaLabel: 'Search for adjustment commands', label: 'Adjust', query: 'adjust' },
+      { ariaLabel: 'Search for selection commands', label: 'Select', query: 'select' },
+      { ariaLabel: 'Search for layer commands', label: 'Layers', query: 'layer' },
+      { ariaLabel: 'Search for filter commands', label: 'Filters', query: 'filter' },
+      { ariaLabel: 'Search for text commands', label: 'Text', query: 'text' },
+      { ariaLabel: 'Search for view commands', label: 'View', query: 'view' },
+      { ariaLabel: 'Search for export commands', label: 'Export', query: 'export' },
     ]);
   });
 
@@ -761,24 +761,24 @@ describe('commandPaletteGroupFilterItems', () => {
     );
 
     expect(commandPaletteGroupFilterItems(matches, null)).toEqual([
-      { active: true, ariaLabel: 'Filter command palette to all 3 results', count: 3, group: null, label: 'All' },
+      { active: true, ariaLabel: 'Show all 3 results', count: 3, group: null, label: 'All' },
       {
         active: false,
-        ariaLabel: 'Filter command palette to 1 result in Look Presets',
+        ariaLabel: 'Show 1 result in Look Presets',
         count: 1,
         group: 'Look Presets',
         label: 'Look Presets',
       },
       {
         active: false,
-        ariaLabel: 'Filter command palette to 1 result in Layer Effects Presets',
+        ariaLabel: 'Show 1 result in Layer Effects Presets',
         count: 1,
         group: 'Layer Effects Presets',
         label: 'Layer Effects Presets',
       },
       {
         active: false,
-        ariaLabel: 'Filter command palette to 1 result in Type Style Presets',
+        ariaLabel: 'Show 1 result in Type Style Presets',
         count: 1,
         group: 'Type Style Presets',
         label: 'Type Style Presets',

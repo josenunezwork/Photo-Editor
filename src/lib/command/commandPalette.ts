@@ -126,13 +126,13 @@ const ESSENTIALS_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
 ];
 
 const PRO_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
-  { ariaLabel: 'Search command palette for adjustment commands', label: 'Adjust', query: 'adjust' },
-  { ariaLabel: 'Search command palette for selection commands', label: 'Select', query: 'select' },
-  { ariaLabel: 'Search command palette for layer commands', label: 'Layers', query: 'layer' },
-  { ariaLabel: 'Search command palette for filter commands', label: 'Filters', query: 'filter' },
-  { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
-  { ariaLabel: 'Search command palette for view commands', label: 'View', query: 'view' },
-  { ariaLabel: 'Search command palette for export commands', label: 'Export', query: 'export' },
+  { ariaLabel: 'Search for adjustment commands', label: 'Adjust', query: 'adjust' },
+  { ariaLabel: 'Search for selection commands', label: 'Select', query: 'select' },
+  { ariaLabel: 'Search for layer commands', label: 'Layers', query: 'layer' },
+  { ariaLabel: 'Search for filter commands', label: 'Filters', query: 'filter' },
+  { ariaLabel: 'Search for text commands', label: 'Text', query: 'text' },
+  { ariaLabel: 'Search for view commands', label: 'View', query: 'view' },
+  { ariaLabel: 'Search for export commands', label: 'Export', query: 'export' },
 ];
 
 function suggestedQueriesForMode(mode: ExperienceMode): readonly PaletteSuggestedQuery[] {
@@ -661,14 +661,14 @@ export function commandPaletteGroupFilterItems(
   return [
     {
       active: activeGroup === null,
-      ariaLabel: 'Filter command palette to all ' + pluralize(matches.length, 'result'),
+      ariaLabel: 'Show all ' + pluralize(matches.length, 'result'),
       count: matches.length,
       group: null,
       label: 'All',
     },
     ...groups.map((item) => ({
       active: item.group === activeGroup,
-      ariaLabel: 'Filter command palette to ' + pluralize(item.count, 'result') + ' in ' + item.group,
+      ariaLabel: 'Show ' + pluralize(item.count, 'result') + ' in ' + item.group,
       count: item.count,
       group: item.group,
       label: item.group,
