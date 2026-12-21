@@ -13,3 +13,8 @@ it('names what a project exports, rates and filters "photos", not "documents"', 
   expect(PROJECT_PHOTO_QUERY_COPY.titlePlaceholder).toBe('Find a photo in this project…');
   expect(PROJECT_PHOTO_QUERY_COPY.empty).toBe('No photos match these filters.');
 });
+
+it('leaves a finished export or results band with "Done"', () => {
+  expect(COPY.dismiss).toBe('Done');
+  expect(PROJECT_DOCUMENT_SELECTION_COPY.dismiss).toBe('Done');
+});

@@ -253,7 +253,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   clearProductDetails: 'Clear Product Details',
   applyRating: 'Apply Rating',
   cancel: 'Cancel',
-  dismiss: 'Dismiss Results',
+  dismiss: 'Done',
   retry: 'Retry Failed',
   undoMarks: 'Undo',
   marksUndone: 'Earlier ratings and flags restored.',

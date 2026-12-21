@@ -22,7 +22,7 @@ export const PROJECT_BATCH_EXPORT_COPY = {
     keep: 'Keep Exporting',
     stop: 'Stop and Leave',
   },
-  dismiss: 'Dismiss',
+  dismiss: 'Done',
   selected: 'Selected',
   all: 'All Photos',
   photoScopes: {

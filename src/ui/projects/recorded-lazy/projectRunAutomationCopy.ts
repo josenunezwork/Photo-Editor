@@ -11,7 +11,7 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   description: 'You review the results before anything is kept.',
   empty: 'No recipes yet. Record one from History.',
   unreadable: "Your saved recipes couldn't be read.",
-  close: 'Cancel',
+  close: 'Close',
   dismiss: 'Close',
   openInEditor: 'Open in editor',
   /** Why a chosen automation can't run on a whole project, known from its steps before any photo is read. */
