@@ -3,7 +3,6 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Search } from 'lucide-react';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
-import { countNoun } from '@/lib/shell/copyFormat';
 import {
   countShortcutRows,
   currentPlatformLabel,
@@ -230,7 +229,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       initialFocusRef={searchRef}
       onOpenChange={onOpenChange}
       open={open}
-      subtitle={`Showing the keys for ${SHORTCUT_CONTEXT_LABELS[context]} · ${countNoun(totalShortcutCount, 'shortcut')}`}
+      subtitle={`Keys for ${SHORTCUT_CONTEXT_LABELS[context]}`}
       surfaceWidthClass="w-[min(720px,calc(100vw-24px))]"
       title="Keyboard Shortcuts"
       tone="tool"
