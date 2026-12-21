@@ -607,6 +607,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     uncertain: 'Undo was interrupted. Check this photo before continuing.', ...PROJECT_PHOTO_TAB_COPY },
   // Undo All Kept: the per-photo Undo for every kept result of one run
   reviewMore: 'More',
+  importMenu: 'Import…',
   undoAllKept: (count: number) => `Undo All Kept (${count})…`,
   undoAllTitle: 'Undo All Kept',
   undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep its draft again.'

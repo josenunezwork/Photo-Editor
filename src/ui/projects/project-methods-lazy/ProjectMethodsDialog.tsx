@@ -1509,8 +1509,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               if (!recentReviewId) return;
               setJobId(recentReviewId); setView('review'); onReviewJob?.(recentReviewId);
             }} type="button">{COPY.reviewTitle}</button> : null}
-            <button className={GHOST} onClick={openOtherProjects} type="button">{COPY.useOtherProjectLook}</button>
-            <button className={GHOST} onClick={pickLookFile} type="button">{COPY.openLookFile}</button>
+            <ProjectMethodReviewMenu side="bottom" triggerClassName={GHOST} triggerDataAttribute="data-project-method-import-menu" triggerLabel={COPY.importMenu} items={[
+              { key: 'other-projects', label: COPY.useOtherProjectLook, dataAttribute: 'data-project-method-other-projects', onSelect: openOtherProjects },
+              { key: 'look-file', label: COPY.openLookFile, dataAttribute: 'data-project-method-open-look-file', onSelect: pickLookFile },
+            ]} />
             <button className={primaryApplyId ? BUTTON : PRIMARY} disabled={!!fixedScope && fixedScope.length < 3} onClick={() => { setPendingCandidate(null); setImportedLook(null); setReproof(null); setBase(null); setAuthoredSettings(null); setInventory(null); setSizeChoice(null); handSettingsEdited.current = false; lookEdits.current = { knobs: false, margin: false }; setMarginEdited(false); setSettings(NEW_LOOK_SETTINGS); setManualSamples(null); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
           </div> : null}
         </div>
