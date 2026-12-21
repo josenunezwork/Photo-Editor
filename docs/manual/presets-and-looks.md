@@ -304,8 +304,8 @@ and creates one history command named `Apply Hero text style`.
 **Tool Options bar → Type style preset** (Text tool active) sets the **tool's** defaults for the
 *next* text you create, and also sets the foreground colour to the preset's colour. It does not
 touch any existing layer. The dropdown is grouped: **Current** (a single entry labelled
-`Type style`, always listed, and selected whenever your settings match no preset), **Built-in**,
-and — if you have saved any — **Custom**. Selecting the `Type style` entry does nothing; it is the
+`No preset`, always listed, and selected whenever your settings match no preset), **Built-in**,
+and — if you have saved any — **Custom**. Selecting the `No preset` entry does nothing; it is the
 "you have edited these by hand" state.
 
 ### Value clamping
