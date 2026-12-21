@@ -157,7 +157,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
       // The sentence on its own line, then the step: Save & Next Photo filled with Save quiet beside it, or Save filled alone.
       ? <div data-ask-project-save-line="true" className="grid gap-1">
         <p>{COPY.keptDirty(project.name)}</p>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           {nextRef ? <button type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} aria-disabled={busy || undefined} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{pressed === 'next' ? COPY.savingNext : COPY.saveAndNext}</button> : null}
           <button type="button" className={nextRef ? SECONDARY_SAVE_CLASS : `${ASK_PRIMARY_CLASS} w-fit`} aria-disabled={busy || undefined} aria-label={busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}
             onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.save}</button>

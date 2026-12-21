@@ -306,7 +306,7 @@ it('is a quiet sentence and a step row under the Keep: Save & Next Photo filled,
   const next = screen.getByRole('button', { name: COPY.saveAndNext });
   const saveButton = screen.getByRole('button', { name: COPY.saveToProject(project.name) });
   expect(next.parentElement).toBe(saveButton.parentElement);
-  expect(next.parentElement!.className).toBe('flex gap-2');
+  expect(next.parentElement!.className).toBe('flex items-center gap-2');
   expect([...next.parentElement!.children]).toEqual([next, saveButton]);
   expect(next.className).toContain('bg-ask-action');
   expect(saveButton.className).not.toContain('bg-ask-action');
