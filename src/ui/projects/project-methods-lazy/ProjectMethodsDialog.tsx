@@ -22,7 +22,6 @@ import { savedLookOnlyRenamed } from '@/lib/automation/project/jobs/projectMetho
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
-import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { isTransparentLookBackground } from '@/lib/library/transparentLookBackground';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { Size } from '@/lib/marketplace/types';
@@ -1643,15 +1642,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   <p className="truncate text-[13px] font-medium text-primary" id={titleId}>{method.name}</p>
                   <p className="text-[11px] tabular-nums text-secondary" data-project-method-saved-meta="true">
                     {metaParts.map((part, index) => <span key={part}>{index > 0 ? ' · ' : ''}<span>{part}</span></span>)}</p>
-                  {/* The settings sentence appears on hover, on keyboard focus anywhere in the row, and when Versions is open. */}
-                  <div className={`${expanded === method.methodId ? 'grid' : 'hidden group-focus-within:grid group-hover:grid'} gap-0.5`} data-project-method-saved-details="true">
-                    {savedSettings ? <p className="text-[11px] text-secondary" data-project-method-saved-summary="true">{projectMethodSettingsSummary(savedSettings)}</p> : null}
-                    <p className="text-[11px] text-secondary">
-                      {COPY.provenOn(latest.proof.trials.length)}
-                      {typeof latest.savedAt === 'number' && Number.isFinite(latest.savedAt)
-                        ? ` · ${COPY.lookUpdatedRelative(formatRecentRelativeTime(latest.savedAt))}`
-                        : ''}
-                    </p>
+                  {/* Always one line, never a hover reveal: a row that grows on hover makes the rows below it jump. */}
+                  <div className="grid min-w-0" data-project-method-saved-details="true">
+                    {savedSettings ? <p className="truncate text-[11px] text-secondary" data-project-method-saved-summary="true" title={projectMethodSettingsSummary(savedSettings)}>{projectMethodSettingsSummary(savedSettings)}</p> : null}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
