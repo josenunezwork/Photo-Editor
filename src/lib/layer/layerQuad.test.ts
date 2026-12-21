@@ -6,6 +6,7 @@ import { layerDocumentBounds } from './layerTransform';
 import {
   layerMovedToPosition,
   layerTransformPosition,
+  layerVisibleBoxSize,
   layerQuadFromCorners,
   layerTypeSupportsQuad,
   normalizeLayerQuad,
@@ -170,5 +171,21 @@ describe('rotated layers report and take the position of the box the person sees
     const position = layerTransformPosition(turned);
     expect(layerMovedToPosition(turned, 'x', position.x)).toBe(turned);
     expect(layerMovedToPosition(turned, 'y', position.y)).toBe(turned);
+  });
+});
+
+describe('layerVisibleBoxSize', () => {
+  it('is the size of the box the layer covers, the box X and Y anchor', () => {
+    const plain = createRasterLayer({ id: 'box-plain', name: 'Plain', width: 1000, height: 500 });
+    expect(layerVisibleBoxSize(plain)).toEqual({ w: 1000, h: 500 });
+    for (const rotation of [Math.PI / 2, Math.PI / 6, -Math.PI / 3]) {
+      const turned = { ...plain, rotation };
+      const bounds = layerDocumentBounds(turned);
+      const size = layerVisibleBoxSize(turned);
+      expect(size.w).toBeCloseTo(bounds.w, 6);
+      expect(size.h).toBeCloseTo(bounds.h, 6);
+    }
+    const quad = { ...createRasterLayer({ id: 'box-quad', name: 'Quad', width: 100, height: 40 }), quad: VALID as LayerQuad };
+    expect(layerVisibleBoxSize(quad)).toEqual({ w: 100, h: 40 });
   });
 });

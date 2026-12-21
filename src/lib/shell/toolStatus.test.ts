@@ -1043,14 +1043,16 @@ describe('geometryToolGuideText', () => {
     } as const;
 
     expect(geometryToolGuideText('move', layer)).toBe('640 × 480 px');
-    expect(geometryToolGuideText('transform', { ...layer, rotation: Math.PI / 6 })).toBe('640 × 480 px');
+    // A turned layer reports the box the person sees, the box X and Y describe.
+    expect(geometryToolGuideText('transform', { ...layer, rotation: Math.PI / 6 })).toBe('794 × 736 px');
+    expect(geometryToolGuideText('move', { ...layer, size: { h: 500, w: 1000 }, rotation: Math.PI / 2 })).toBe('500 × 1000 px');
     expect(geometryToolGuideIsSizeOnly(layer)).toBe(true);
     expect(geometryToolGuideTooltip('move', layer)).toBe(
       'Move · Raster layer · ' + layer.name + ' · x 12, y -4 · 640 × 480 px',
     );
     // A rotated layer reports the top-left of the box the person sees, as the X/Y fields do.
     expect(geometryToolGuideTooltip('transform', { ...layer, name: 'Hero', rotation: Math.PI / 6 })).toBe(
-      'Transform · Raster layer · Hero · x -65, y -132 · 640 × 480 px · Angle 30°',
+      'Transform · Raster layer · Hero · x -65, y -132 · 794 × 736 px · Angle 30°',
     );
   });
 
@@ -1120,8 +1122,8 @@ describe('geometryToolGuideText', () => {
       type: 'raster',
     } as const;
 
-    expect(geometryToolGuideTooltip('move', placed)).toBe('Move · Smart Object layer · Retouch · x -55, y -108 · 640 × 480 px');
-    expect(geometryToolGuideTooltip('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x -55, y -108 · 640 × 480 px · Angle 22.5°');
+    expect(geometryToolGuideTooltip('move', placed)).toBe('Move · Smart Object layer · Retouch · x -55, y -108 · 775 × 688 px');
+    expect(geometryToolGuideTooltip('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x -55, y -108 · 775 × 688 px · Angle 22.5°');
     const locked = geometryToolGuideText('transform', { ...placed, locked: true, name: 'Locked plate' });
     expect(locked).toBe('Locked Smart Object layer · Locked plate');
     expect(locked).not.toContain('raster');
