@@ -3614,6 +3614,25 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         ) : null} />
     );
   };
+  // The need-you rows and the first row, drawn above either grid: By Product must not hide what the band counts.
+  const renderNeedYouBlock = () => (<>
+        {needYouMounted ? (() => {
+          const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
+            pinned={resultPinned.map(ref => renderGridTile(ref, true))} />;
+          // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
+          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
+            runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
+            onOpenFullReview={(photoId, opener) => openFullReview({ kind: 'review', jobId: resultRunId, section: 'checks' }, opener, photoId)}
+            setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
+            renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
+            onChoicesRecorded={remembered.refresh} secondLine={needYouSecondLine}
+            renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
+        })() : null}
+        {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}
+          // The lazy seat drops the row's photo type; the view holds this page's photos.
+          renderTile={ref => renderGridTile(ref as LibraryDocumentRef, true, { width: FIRST_ROW_TILE, height: Math.round(FIRST_ROW_TILE * grid.size.height / grid.size.width) }, true)}
+          onLookThrough={opener => { openResultWalk({ at: null, opener }); }} /></Suspense> : null}
+  </>);
   return (
     <div
       // The scrollbar's lane is kept on a short page too, so the header and the band sit at one right edge in every project.
@@ -4284,7 +4303,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {PROJECT_PHOTO_QUERY_COPY.clear}
           </button>
         </div>
-      ) : grid.scope.groupByProduct ? (
+      ) : grid.scope.groupByProduct ? (<>
+        {renderNeedYouBlock()}
         <Suspense fallback={null}>
           <ProjectProductFamiliesGrid
             lookStates={photoResolvedStates}
@@ -4326,23 +4346,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             working={working}
           />
         </Suspense>
-      ) : (<>
-        {needYouMounted ? (() => {
-          const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
-            pinned={resultPinned.map(ref => renderGridTile(ref, true))} />;
-          // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
-          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
-            runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
-            onOpenFullReview={(photoId, opener) => openFullReview({ kind: 'review', jobId: resultRunId, section: 'checks' }, opener, photoId)}
-            setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
-            renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
-            onChoicesRecorded={remembered.refresh} secondLine={needYouSecondLine}
-            renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
-        })() : null}
-        {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}
-          // The lazy seat drops the row's photo type; the view holds this page's photos.
-          renderTile={ref => renderGridTile(ref as LibraryDocumentRef, true, { width: FIRST_ROW_TILE, height: Math.round(FIRST_ROW_TILE * grid.size.height / grid.size.width) }, true)}
-          onLookThrough={opener => { openResultWalk({ at: null, opener }); }} /></Suspense> : null}
+      </>) : (<>
+        {renderNeedYouBlock()}
         <div
           className="mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}

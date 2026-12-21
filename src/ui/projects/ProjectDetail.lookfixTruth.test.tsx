@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
+import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -21,6 +22,7 @@ import { proposalRunIds } from './catalogue-flow/useCatalogueLookProposal';
 import { resetLookScopeForTests } from './catalogue-flow/useLookScope';
 import type { ProjectWaiting } from './projectWaitingModel';
 import { ProjectDetail } from './ProjectDetail';
+import { writeProjectGridView } from './projectGridViewState';
 import { askProjectStanding } from './askProjectStanding';
 import { askProjectRestState } from '@/ui/automation/agentRun/creative/partner/askProjectRestState';
 
@@ -44,6 +46,10 @@ const mocks = vi.hoisted(() => ({
   lookRefusal: null as string | null,
   passOptions: [] as { paused?: boolean; lookChanged?: boolean }[],
   realPass: false,
+  /** The photo ids each need-you decision recorded, in order (Use Originals, Leave Out). */
+  choices: [] as string[][],
+  /** Held rows the run's item list returns; null reads the real (empty) store. */
+  heldItems: null as unknown[] | null,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', async (original) => {
   const actual = await original<typeof import('@/ui/canvas/CanvasActionsContext')>();
@@ -123,6 +129,21 @@ vi.mock('@/ui/projects/catalogue-flow/CatalogueLookProposal', () => ({
       {CATALOGUE_LOOK_PROPOSAL_COPY.applyTo(runIds.length, runIds.length + leftAloneCount)}</button>;
   },
 }));
+// Passes through: only notes which photos each need-you decision wrote, so By Product can be held to the plain grid's.
+vi.mock('@/lib/automation/project/jobs/database', async (original) => {
+  const actual = await original<typeof import('@/lib/automation/project/jobs/database')>();
+  const real = actual.automationJobsDatabase;
+  const bound = (value: unknown) => typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(real) : value;
+  return { ...actual, automationJobsDatabase: new Proxy(real, { get: (target, key) => key === 'listItems' && mocks.heldItems
+    ? async () => ({ items: mocks.heldItems, corruptCount: 0 }) : bound(Reflect.get(target, key, target)) }) };
+});
+vi.mock('@/ui/projects/remember/recordChoice', async (original) => {
+  const actual = await original<typeof import('@/ui/projects/remember/recordChoice')>();
+  return { ...actual, recordPersonChoices: (...args: Parameters<typeof actual.recordPersonChoices>) => {
+    mocks.choices.push(args[2].map(row => row.refId));
+    return actual.recordPersonChoices(...args);
+  } };
+});
 vi.mock('./SyncControls', () => ({
   CloudBackupSection: () => null, PlaceholderDownloadButton: () => null, ProjectCardSyncBadge: () => null,
 }));
@@ -184,6 +205,8 @@ beforeEach(() => {
   mocks.lookRefusal = null;
   mocks.passOptions = [];
   mocks.realPass = false;
+  mocks.choices = [];
+  mocks.heldItems = null;
   localStorage.clear();
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
@@ -431,6 +454,78 @@ describe('Use Originals says what it did and keeps its Undo', () => {
     });
     await waitFor(() => expect(document.querySelector('[data-need-you-row]')).toBeNull());
     expect(document.querySelector('[data-catalogue-need-you-message]')?.textContent).toBe(said);
+  });
+});
+
+describe('By Product keeps the need-you rows', () => {
+  const needYouButton = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('[data-need-you-row] [data-need-you-action]')]
+    .find(item => name.test(item.textContent ?? ''));
+  /** 3 ready and 2 held at the frame's edge, with the run's item rows and look version, so the held ones can be decided. */
+  async function mountDecidable() {
+    const all = [...ids(3, 'r'), ...ids(2, 'h')];
+    const head = (id: string) => ({ headTileDocumentId: `tile-${id}`, revisionAtAdd: 1, versionCount: 0 });
+    mocks.heldItems = all.slice(3).map((id, index) => ({ jobId: 'job-1', ordinal: 3 + index, attachmentId: `m:${String(3 + index)}`,
+      documentRefId: id, startedAt: 1, endedAt: 2, exportCount: 0, status: 'skipped', needsCheck: true, skipReason: 'x',
+      methodFailureSourceHead: head(id), methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }));
+    project = projectOf(all);
+    mocks.states = new Map<string, ProjectPhotoResolvedLookState>(all.map((id, index) => [id, index < 3 ? 'ready' : 'needs-check']));
+    mocks.passed = new Set([0, 1, 2]);
+    mocks.waiting = readyWaiting(3);
+    const run = finishedRun(all);
+    const versionJson = JSON.stringify(await sampleTestVersion());
+    const method = run.plan.projectMethod!;
+    useAutomationJobsStore.setState({ jobs: [{ ...run, plan: { ...run.plan, projectMethod: { ...method, versionJson,
+      targets: all.map(id => ({ documentRefId: id, ...head(id) })) } } } as unknown as AutomationJobRecord] });
+    return mount(project);
+  }
+  /** Use Originals, its Undo, Leave Out and the band's Keep on 3 ready and 2 held photos; what each acted on. */
+  async function decideOnBoard(byProduct: boolean) {
+    if (byProduct) writeProjectGridView('project-wave1', { groupByProduct: true });
+    await mountDecidable();
+    await waitFor(() => expect(document.querySelector('[data-need-you-group="cropped-at-edge"]')).not.toBeNull());
+    const use = needYouButton(/^Use Originals \(2\)$/)!;
+    const heading = document.querySelector('[data-need-you-heading]')?.textContent;
+    const plainGrid = document.querySelector('[data-project-doc-grid]') !== null;
+    fireEvent.click(use);
+    await waitFor(() => expect(document.querySelector('[data-catalogue-need-you-undo]')).not.toBeNull());
+    const usedSaid = document.querySelector('[data-catalogue-need-you-message]')!.textContent;
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-catalogue-need-you-undo]')!);
+    await waitFor(() => expect(document.querySelector('[data-catalogue-need-you-undo]')).toBeNull());
+    const undoneSaid = document.querySelector('[data-catalogue-need-you-message]')?.textContent ?? null;
+    const leave = await waitFor(() => { const found = needYouButton(/^Leave Out \(2\)$/); expect(found).toBeTruthy(); return found!; });
+    fireEvent.click(leave);
+    await waitFor(() => expect(document.querySelector('[data-catalogue-need-you-undo]')).not.toBeNull());
+    const leftSaid = document.querySelector('[data-catalogue-need-you-message]')!.textContent;
+    await waitFor(() => expect(mocks.choices).toHaveLength(2));
+    fireEvent.click(bandButton(/^Keep 3$/)!);
+    await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
+    const seen = { heading, plainGrid, usedSaid, undoneSaid, leftSaid, choices: mocks.choices.map(refIds => [...refIds].sort()),
+      keep: mocks.keepCalls.map(call => ({ jobId: call.jobId, ordinals: [...call.onlyOrdinals ?? []].sort() })) };
+    cleanup();
+    mocks.choices = [];
+    mocks.keepCalls = [];
+    mocks.heldItems = null;
+    localStorage.clear();
+    return seen;
+  }
+  it('draws the same block above the product groups, and its buttons and the band\'s Keep act on the same photos', async () => {
+    const plain = await decideOnBoard(false);
+    expect(plain.plainGrid).toBe(true);
+    expect(plain.heading).toBe('2 need you');
+    expect(plain.choices).toEqual([['h0', 'h1'], ['h0', 'h1']]);
+    expect(plain.keep).toEqual([{ jobId: 'job-1', ordinals: [0, 1, 2] }]);
+    const grouped = await decideOnBoard(true);
+    expect(grouped.plainGrid).toBe(false);
+    expect(grouped).toEqual({ ...plain, plainGrid: false });
+  });
+  it('puts the need-you rows between the band and the product groups', async () => {
+    writeProjectGridView('project-wave1', { groupByProduct: true });
+    await mountBoard(3, 2, new Set([0, 1, 2]));
+    const families = await waitFor(() => { const found = document.querySelector('[data-project-families-grid]'); expect(found).not.toBeNull(); return found!; });
+    const row = document.querySelector('[data-need-you-row]')!;
+    expect(row).not.toBeNull();
+    expect(bandEl()!.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row.compareDocumentPosition(families) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
