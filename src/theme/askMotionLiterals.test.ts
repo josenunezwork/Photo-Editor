@@ -16,4 +16,10 @@ describe('Ask surfaces take their durations from the motion tokens', () => {
     }
     expect(readFileSync(resolve(root, 'src/ui/automation/agentRun/creative/partner/askStage.css'), 'utf8')).toContain('opacity var(--mo-swap) var(--ease-out)');
   });
+
+  it('fades the marked-area overlay on --mo-swap, not a 200 ms literal', () => {
+    const source = readFileSync(resolve(root, 'src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx'), 'utf8');
+    expect(source).not.toContain('duration-200');
+    expect(source).toContain('transition-opacity duration-[var(--mo-swap)] ease-out');
+  });
 });
