@@ -204,12 +204,12 @@ export function computeSchedulePreset(preset: Exclude<SchedulePreset, 'custom'>,
   return { at: nextEvening.getTime(), isNextDay: true };
 }
 
-/** Renders nothing unless the desktop shell can keep the Mac awake for a run (it is not offered in a browser). */
 /** Whether this build can schedule a run: the dialog and its ⋯ item exist only where the host runs in the background. */
 export function scheduleRunAvailable(): boolean {
   return Boolean(getPlatformHost().background);
 }
 
+/** Renders nothing unless the desktop shell can keep the Mac awake for a run (it is not offered in a browser). */
 export function ScheduleRunDialog({ project, opener }: { readonly project: LibraryProject; readonly opener?: ProjectMenuOpener }) {
   const host = getPlatformHost();
   return host.background ? <ScheduleRunDialogBody opener={opener} project={project} /> : null;
