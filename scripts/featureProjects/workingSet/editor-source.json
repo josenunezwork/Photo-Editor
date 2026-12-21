@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f3f18354ce936bc86fa28cc667cf25d1dce88a28",
-  "editorRevision": "f3f18354ce936bc86fa28cc667cf25d1dce88a28",
+  "qualifiedBase": "5b851847caec6ad4c2c332b89b07c58ea6cdb80d",
+  "editorRevision": "5b851847caec6ad4c2c332b89b07c58ea6cdb80d",
   "files": [
     {
       "path": "index.html",
@@ -11551,8 +11551,8 @@
     },
     {
       "path": "src/lib/text/pointTextSourcePlan.ts",
-      "sha256": "8dc8044ed77683239bd3dd4e8adc9a417c65b22303000a29a5d3913b594274ce",
-      "bytes": 9811
+      "sha256": "e7b54e10e53b313bf7f0609d4db8f4dcbf90069dcc3f10fd6f6e84d67d6bd86c",
+      "bytes": 9930
     },
     {
       "path": "src/lib/text/text.legacy.fixture.ts",
