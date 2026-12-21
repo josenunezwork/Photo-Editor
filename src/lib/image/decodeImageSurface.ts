@@ -59,7 +59,15 @@ export async function decodeImageSurface(request: ImageDecodeRequest, content?: 
   // Any other source here may carry partial alpha (tagged PNG/WebP, GIF, AVIF, APNG). `transferToImageBitmap`
   // hands over the canvas's premultiplied backing, and the straight-alpha texture upload shows it darkened
   // (real Chromium: 200,120,40 at alpha 64 became 50,30,10); `getImageData` returns the straight values.
-  const { data } = context.getImageData(0, 0, width, height);
+  let straight = null as ImageData | null;
+  try {
+    straight = context.getImageData(0, 0, width, height);
+  } catch {
+    // A photo near the texture limit can exceed what one ImageData may allocate. Opening it through the
+    // bitmap beats refusing it: opaque pixels are exact there, only partly transparent edges darken.
+  }
+  if (!straight) return { bitmap: canvas.transferToImageBitmap() };
+  const { data } = straight;
   return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
 }
 

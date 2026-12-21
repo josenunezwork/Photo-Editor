@@ -110,14 +110,54 @@ describe('decodeImageSurface keeps straight alpha on the sRGB-canvas path (real 
       }, { bytes, width: SOURCE.length });
       expect(result.glError).toBe(0);
       const texels = SOURCE.map((_, index) => result.texels.slice(index * 4, index * 4 + 4));
-      // Alpha is exact; colour may move by the premultiplied 8-bit quantum (255 / alpha, rounded) at most.
+      // Alpha is exact; an opaque pixel's colour is exact; otherwise colour may move by the premultiplied 8-bit
+      // quantum (255 / alpha, rounded) at most.
       SOURCE.forEach((pixel, index) => {
         const got = texels[index]!;
         expect(got[3], `alpha of pixel ${index} (${result.kind})`).toBe(pixel[3]);
-        const tolerance = Math.ceil(255 / pixel[3] / 2) + 1;
+        const tolerance = pixel[3] === 255 ? 0 : Math.ceil(255 / pixel[3] / 2) + 1;
         for (let channel = 0; channel < 3; channel += 1) {
           expect(Math.abs(got[channel]! - pixel[channel]!), `channel ${channel} of pixel ${index} (${result.kind}): got ${got.join(',')}`).toBeLessThanOrEqual(tolerance);
         }
+      });
+    } finally { await page.close(); }
+  }, 60_000);
+
+  it('a tagged PNG still opens through the bitmap route when the straight-alpha readback cannot be allocated', async () => {
+    const bytes = Array.from(rgbaPng([iccpChunk()]));
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async ({ bytes: input, width }) => {
+        const { decodeImageSurface } = await (0, eval)('import("/src/lib/image/decodeImageSurface.ts")') as typeof import('./decodeImageSurface');
+        // The size a huge photo hits near the texture limit: Chromium refuses the ImageData allocation.
+        let refused = 0;
+        OffscreenCanvasRenderingContext2D.prototype.getImageData = function refuse(): ImageData {
+          refused += 1;
+          throw new RangeError('Out of memory at ImageData creation');
+        };
+        const content = Uint8Array.from(input);
+        const file = new File([content], 'huge.png', { type: 'image/png' });
+        const payload = await decodeImageSurface({ file, width, height: 1, resized: false, preview: false }, content);
+        if (!('bitmap' in payload)) return { kind: 'deep' in payload ? 'deep' : 'pixels', refused, texels: [] as number[] };
+        const gl = document.createElement('canvas').getContext('webgl2', { premultipliedAlpha: false })!;
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, payload.bitmap);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0);
+        const texels = new Uint8Array(width * 4);
+        gl.readPixels(0, 0, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+        return { kind: 'bitmap', refused, texels: Array.from(texels) };
+      }, { bytes, width: SOURCE.length });
+      expect(result.refused).toBe(1);
+      expect(result.kind).toBe('bitmap');
+      SOURCE.forEach((pixel, index) => {
+        const got = result.texels.slice(index * 4, index * 4 + 4);
+        expect(got[3], `alpha of pixel ${index}`).toBe(pixel[3]);
+        // An opaque pixel is unchanged by the premultiplied bitmap route.
+        if (pixel[3] === 255) expect(got.slice(0, 3)).toEqual(pixel.slice(0, 3));
       });
     } finally { await page.close(); }
   }, 60_000);
@@ -197,7 +237,7 @@ describe('decodeImageSurface keeps straight alpha on the sRGB-canvas path (real 
         const reference = result.untagged.texels.slice(index * 4, index * 4 + 4);
         const got = result.tagged.texels.slice(index * 4, index * 4 + 4);
         expect(got[3]).toBe(reference[3]);
-        const tolerance = Math.ceil(255 / pixel[3] / 2) + 1;
+        const tolerance = pixel[3] === 255 ? 0 : Math.ceil(255 / pixel[3] / 2) + 1;
         for (let channel = 0; channel < 3; channel += 1) {
           expect(Math.abs(got[channel]! - reference[channel]!), `channel ${channel} of pixel ${index}: tagged ${got.join(',')} vs untagged ${reference.join(',')}`).toBeLessThanOrEqual(tolerance);
         }

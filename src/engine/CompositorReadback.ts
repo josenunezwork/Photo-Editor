@@ -839,7 +839,9 @@ export class CompositorReadback {
   /**
    * Float target for the 16-bit readbacks. The shader writes sRGB-encoded
    * values, so a half-float (10-bit mantissa) target would snap every code in
-   * 32768..65535 to a step of 32; RGBA32F keeps all 65,536. RGBA16F remains
+   * 32768..65535 to a step of 32. RGBA32F removes that second rounding, but the
+   * composite it encodes is itself half-float, so the result has about twice as
+   * many distinct codes, not all 65,536. RGBA16F remains
    * the fallback for a context that refuses a 32-bit float attachment, and the
    * refusal's GL error is drained so the readback's own error check stays true.
    */
