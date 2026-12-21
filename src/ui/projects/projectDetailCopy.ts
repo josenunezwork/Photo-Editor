@@ -46,6 +46,8 @@ export const PROJECT_DETAIL_COPY = {
   recipeNeedsPhotos: 'Add photos before applying a recipe',
   recipeIngestBusy: 'Finish adding files before applying a recipe',
   methodsNeedsPhotos: 'Add at least 3 photos to use Looks',
+  /** The line above a 1- or 2-photo grid: how many more until a look is suggested. */
+  lookNeedsMore: (missing: number): string => `Add ${missing.toString()} more ${missing === 1 ? 'photo' : 'photos'} to get a suggested look.`,
   methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${ready} ready, ${kept} kept`,
   methodsIngestBusy: 'Finish adding files before making them consistent',
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,

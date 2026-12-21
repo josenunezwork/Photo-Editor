@@ -122,6 +122,29 @@ describe('Project header menus: one place to add photos', () => {
     expect(opened).toBe(1);
   });
 
+  it('with 1 or 2 photos, one line above the grid says how many more photos a suggested look needs, with Add Photos… after it', async () => {
+    vi.mocked(supportsDirectoryPicker).mockReturnValue(false);
+    const user = userEvent.setup();
+    const doc = (id: string) => ({ ...versionedDocument(), id });
+    const one = renderDetail(project('project-1', [doc('a')]));
+    const line = screen.getByText('Add 2 more photos to get a suggested look.').parentElement!;
+    expect(line.tagName).toBe('P');
+    const add = within(line).getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    let opened = 0;
+    input.click = () => { opened += 1; };
+    await user.click(add);
+    expect(opened).toBe(1);
+    one.unmount();
+
+    const two = renderDetail(project('project-1', [doc('a'), doc('b')]));
+    expect(screen.getByText('Add 1 more photo to get a suggested look.')).toBeTruthy();
+    two.unmount();
+
+    renderDetail(project('project-1', [doc('a'), doc('b'), doc('c')]));
+    expect(screen.queryByText(/more photos? to get a suggested look/u)).toBeNull();
+  });
+
   it('Copy the Command… and Open Command-Line Results… each open their own card from Options', async () => {
     const user = userEvent.setup();
     renderDetail(project('project-1', [versionedDocument()]));

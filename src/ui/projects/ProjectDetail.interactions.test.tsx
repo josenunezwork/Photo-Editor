@@ -637,7 +637,9 @@ describe('Project Detail fallback picker intent', () => {
   it('keeps a project-scoped Add Photos action one click away in the Add menu once the project has photos', async () => {
     const user = userEvent.setup();
     renderDetail(project('project-1', [versionedDocument()]));
-    expect(screen.queryByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos })).toBeNull();
+    // The empty project's drop-box button is gone; only the 1–2 photo hint line's quiet Add Photos… remains on the page.
+    expect(document.querySelector('[data-project-add-photos]')).toBeNull();
+    expect(screen.getAllByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos })).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.add }));
     const addPhotos = await screen.findByRole('menuitem', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
     expect(addPhotos.getAttribute('data-project-add-photos')).toBe('true');

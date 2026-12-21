@@ -21,7 +21,7 @@ import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogueBandCopy';
 import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
 import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
-import { DANGER_GHOST, SECONDARY } from './projectButtonStyles';
+import { BAND_LINE_PACKED, DANGER_GHOST, SECONDARY, TEXT_LINK } from './projectButtonStyles';
 import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
@@ -4209,6 +4209,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ProjectTileCullStatus outcome={tileCull.outcome} onDismiss={tileCull.dismiss} />
       <ProjectOpenSessionStatus status={openSession.status} onDismiss={openSession.dismiss} />
 
+      {project.documents.length > 0 && project.documents.length < 3 && !ingestBusy ? (
+        <p className={`${BAND_LINE_PACKED} mt-2`}>
+          <span>{PROJECT_DETAIL_COPY.lookNeedsMore(3 - project.documents.length)}</span>
+          <button className={TEXT_LINK} onClick={() => void handleAddFiles()} type="button">{FIRST_RUN_EMPTY_COPY.addPhotos}</button>
+        </p>
+      ) : null}
       {project.documents.length === 0 ? (
         <div
           className={`relative mt-3 flex flex-col items-center rounded-panel border-2 border-dashed px-6 py-16 text-center transition-colors duration-150 ease-pro ${dragActive && !ingestBusy ? 'z-50 border-accent bg-panel-raised' : 'border-strong bg-panel'}`}
