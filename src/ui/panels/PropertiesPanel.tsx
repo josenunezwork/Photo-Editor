@@ -1899,7 +1899,6 @@ function LayerPositionSection({
           onClick={() => runInspectorEdit(() => resetLayerTransform(layer.id))}
           tooltip={canvasDisabledReason ?? 'Reset layer position and rotation'}
         >
-          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
           Reset
         </TooltipButton>
         <TooltipButton
