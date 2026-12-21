@@ -152,25 +152,16 @@ describe('NeedYouRow lines', () => {
     expect(document.querySelector<HTMLElement>('[data-need-you-row] [data-need-you-action]')?.textContent).toBe('Put Back');
   });
 
-  it('closes with one ready hint, and says nothing when nothing is ready (the heading already says the count)', () => {
-    const ready = mount({ held: EIGHT, readyCount: 156 });
-    expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('You can keep the ready ones now.');
-    ready.unmount();
-    const none = mount({ held: EIGHT, readyCount: 0 });
-    expect(document.querySelector('[data-need-you-waits]')).toBeNull();
-    none.unmount();
-    const omitted = mount({ held: EIGHT });
-    expect(document.querySelector('[data-need-you-waits]')).toBeNull();
-    omitted.unmount();
-
-    for (const [waiting, readyCount] of [[6, 3], [1, 3], [6, 1], [1, 1]] as const) {
-      const view = mount({ held: heldOf('tone-check', waiting), readyCount });
-      expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('You can keep the ready ones now.');
+  it('does not close with a ready hint (the band\'s Keep already says it), and its count heading is screen-reader only', () => {
+    for (const readyCount of [156, 0, undefined]) {
+      const view = mount({ held: EIGHT, readyCount });
+      expect(document.querySelector('[data-need-you-waits]')).toBeNull();
+      expect(document.body.textContent).not.toContain('You can keep the ready ones now.');
+      const heading = document.querySelector<HTMLElement>('[data-need-you-heading]')!;
+      expect(heading.className).toContain('sr-only');
+      expect(document.querySelector('[data-need-you-row]')?.getAttribute('aria-labelledby')).toBe(heading.id);
       view.unmount();
     }
-
-    mount({ held: [], setAside: [photo('aside-0')], readyCount: 3 });
-    expect(document.querySelector('[data-need-you-waits]')).toBeNull();
   });
 
   it('draws the set-aside flag in the reasons\' own hand, not the icon set\'s', () => {

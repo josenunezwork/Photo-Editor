@@ -538,7 +538,7 @@ async function measuredAtFullSize(jobId: string): Promise<ReadonlySet<number>> {
  */
 function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; columns: string; pinned: ReactNode }) {
   return <section aria-label={RESULT_GRID_COPY.needYouRegion} className="mt-2" data-project-result-pinned="true">
-    <h3 className="numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-project-result-pinned-heading="true">{RESULT_GRID_COPY.needYou(count)}</h3>
+    <h3 className="sr-only numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-project-result-pinned-heading="true">{RESULT_GRID_COPY.needYou(count)}</h3>
     <div className="grid items-start gap-2" style={{ gridTemplateColumns: columns }}>{pinned}</div>
   </section>;
 }

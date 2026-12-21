@@ -114,6 +114,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toMatch(/data-project-storage-meter="true"\s*\n\s*role="group"/u);
   });
 
+  it('keeps the pinned need-you heading for screen readers only, since the band already says the count', () => {
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/<h3 className="sr-only [^"]*" data-project-result-pinned-heading="true">/u);
+  });
+
   it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {
     // The walk never enumerates the files past the cap, so bulkIngest's summary
     // cannot count them even as skipped; this toast is the only place the user
