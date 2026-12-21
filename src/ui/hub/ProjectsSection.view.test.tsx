@@ -82,6 +82,7 @@ import { FIRST_RUN_COPY } from './firstRunCopy';
 import { rememberProjectHubBrowseState, resetProjectHubBrowseState } from './projectHubBrowseState';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
+import { PRIMARY } from '@/ui/projects/projectButtonStyles';
 
 const persistedMock = vi.mocked(browserStoragePersisted);
 const requestMock = vi.mocked(requestBrowserStoragePersistence);
@@ -177,7 +178,7 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
 });
 
-it('orders the Projects header select, New Project, Import Folder…, then icon buttons led by an icon-only Brand Kits', () => {
+it('orders the Projects header select, icon-only Brand Kits, New Project…, then Import Folder… as the one filled button', () => {
   seed([project({ id: 'row', name: 'Catalogue' })]);
   const { container } = renderSection();
   const header = container.querySelector<HTMLElement>('[data-projects-header="true"]')!;
@@ -188,8 +189,12 @@ it('orders the Projects header select, New Project, Import Folder…, then icon 
   const kits = screen.getByRole('button', { name: 'Brand Kits' });
   expect(kits.textContent).toBe('');
   expect(kits.className).toContain('w-7');
+  expect(kits.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(create.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(folder.compareDocumentPosition(kits) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // Only Import Folder… leads, at the same 28 px height as its neighbours.
+  expect(folder.className).toBe(PRIMARY);
+  expect(folder.className).toContain('min-h-7');
+  expect(header.querySelectorAll('.btn-solid')).toHaveLength(1);
   expect(PROJECTS_SECTION_COPY.dropHint).toBe('Drop photos here to start a project, or onto a project to add to it.');
 });
 
