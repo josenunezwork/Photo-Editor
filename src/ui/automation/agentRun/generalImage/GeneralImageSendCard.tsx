@@ -353,7 +353,11 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     : maxImageCostMicros > 0
       ? maxImageCostMicros
       : null;
-  const sendCardPaidDisclosure = formatSendCardPaidHoldDisclosure(paidHoldSummary, effectiveRemainingMicros);
+  // The field beside the cost line already shows the limit, so "· $X left" appears only once it differs (mid-request).
+  const sendCardPaidDisclosure = formatSendCardPaidHoldDisclosure(
+    paidHoldSummary,
+    allowImageServices && effectiveRemainingMicros === maxImageCostMicros ? null : effectiveRemainingMicros,
+  );
   const areaToolHint = areaFinding
     ? ASK_AREA_COPY.findingObject
     : areaToolMode === 'point'
@@ -583,9 +587,9 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           disabled={sending}
           onChange={event => onAllowImageServicesChange?.(event.target.checked)}
         />
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-6">
-          <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} className="min-w-0 flex-1 text-[11px] leading-4 text-secondary" />
-          {allowImageServices ? <label className="flex shrink-0 items-center gap-1.5 text-[11px] text-secondary" htmlFor={`${id}-image-cost`}>
+        <div className="grid min-w-0 gap-1.5 pl-6">
+          <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} className="min-w-0 text-[11px] leading-4 text-secondary" />
+          {allowImageServices ? <label className="flex w-fit shrink-0 items-center gap-1.5 text-[11px] text-secondary" htmlFor={`${id}-image-cost`}>
             {COPY.imageLimit}
             <input
               ref={limitInputRef}
