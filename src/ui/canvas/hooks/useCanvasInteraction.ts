@@ -2519,6 +2519,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (syncModifierKeys(false, false)) {
         refreshMarqueeForModifiers(false, false);
       }
+      // The release of a Draw Horizon line may never arrive: put its angle back now.
+      const live = interactionRef.current;
+      if (live?.type === 'crop' && live.horizon) {
+        const container = containerRef.current;
+        if (container?.hasPointerCapture?.(live.horizon.pointerId)) container.releasePointerCapture(live.horizon.pointerId);
+        const next = { ...live, angle: live.horizon.baseAngle, horizon: undefined };
+        interactionRef.current = next;
+        setInteraction(next);
+      }
     };
 
     window.addEventListener('keydown', onSelectionModifierKey);
@@ -2529,7 +2538,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       window.removeEventListener('keyup', onSelectionModifierKey);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, [brushCursorRef, interactionRef, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio]);
+  }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio]);
   const canvasKeyboardInteractionPorts = useMemo(() => ({
     isAutomationWorkspaceTarget,
     isEditableTarget,
@@ -8454,6 +8463,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       marqueeGestureRef.current = null;
       lassoGestureRef.current = null;
       setInteraction(null);
+      return;
+    }
+
+    // A Draw Horizon line that did not end in a release on the Crop tool puts
+    // back the angle it started from; the box stays.
+    if (interaction?.type === 'crop' && interaction.horizon?.pointerId === event.pointerId
+      && (cancelled || event.type !== 'pointerup' || activeTool !== 'crop')) {
+      setInteraction({ ...interaction, angle: interaction.horizon.baseAngle, horizon: undefined });
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       return;
     }
 

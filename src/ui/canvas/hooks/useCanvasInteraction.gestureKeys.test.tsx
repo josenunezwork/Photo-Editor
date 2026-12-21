@@ -519,6 +519,26 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     expect(crop(canvas)).toBeNull();
   });
 
+  it.each([
+    { name: 'a cancelled pointer', interrupt: (canvas: HTMLElement) => fireEvent(canvas, Object.assign(new MouseEvent('pointercancel', {
+      bubbles: true, cancelable: true, clientX: 70, clientY: 60, button: 0, buttons: 0,
+    }), { pointerId: 1, pointerType: 'mouse' })) },
+    { name: 'the window losing focus', interrupt: () => act(() => { window.dispatchEvent(new Event('blur')); }) },
+    { name: 'a tool switch', interrupt: (canvas: HTMLElement) => {
+      act(() => useEditorStore.setState({ activeTool: 'brush' }));
+      pointer(canvas, 'pointerup', [70, 60]);
+    } },
+  ])('an interrupted line ($name) puts back the angle it started with', ({ interrupt }) => {
+    const canvas = openCrop({ angle: 0.05, drawHorizon: true });
+    pointer(canvas, 'pointerdown', [30, 50]);
+    pointer(canvas, 'pointermove', [70, 60]);
+    expect(crop(canvas)?.angle).not.toBeCloseTo(0.05);
+    interrupt(canvas);
+    expect(crop(canvas)?.angle).toBe(0.05);
+    expect(crop(canvas)?.horizon).toBe(false);
+    expect(crop(canvas)?.rect).toEqual(box);
+  });
+
   it('shows a crosshair, not a resize cursor, over the box edges while Draw Horizon is armed', () => {
     const plain = openCrop({});
     pointer(plain, 'pointermove', [80, 80]);
