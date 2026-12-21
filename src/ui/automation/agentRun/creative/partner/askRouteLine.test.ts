@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
+import { askRouteLine, askTurnRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 
 const base = { hasWords: true, route: 'engine' as const, minutes: null, imageCapMicros: null };
 
@@ -23,5 +23,20 @@ describe('askRouteLine', () => {
   it('omits the cost when the cap is unknown or zero', () => {
     expect(askRouteLine({ ...base, imageCapMicros: 0 })).toBe('Image engine · usually a few minutes');
     expect(askRouteLine({ ...base, imageCapMicros: Number.NaN })).toBe('Image engine · usually a few minutes');
+  });
+});
+
+describe('askTurnRouteLine', () => {
+  it('says nothing for a turn with no known route', () => {
+    expect(askTurnRouteLine(null)).toBeNull();
+  });
+  it('says a device turn sent nothing', () => {
+    expect(askTurnRouteLine({ route: 'device' })).toBe('On this device · nothing sent');
+  });
+  it('reads the engine run’s own image allowance: positive is on with its cap, zero is off, unknown says nothing', () => {
+    expect(askTurnRouteLine({ route: 'engine', imageAllowanceMicros: 1_500_000 })).toBe('Sent to the image engine · paid images on, up to $1.50');
+    expect(askTurnRouteLine({ route: 'engine', imageAllowanceMicros: 0 })).toBe('Sent to the image engine · paid images off');
+    expect(askTurnRouteLine({ route: 'engine', imageAllowanceMicros: null })).toBeNull();
+    expect(askTurnRouteLine({ route: 'engine', imageAllowanceMicros: Number.NaN })).toBeNull();
   });
 });

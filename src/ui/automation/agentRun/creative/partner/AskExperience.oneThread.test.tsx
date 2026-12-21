@@ -108,6 +108,30 @@ describe('one thread: the engine turn is the Now turn of the same thread, with t
     expect(onInput).not.toHaveBeenCalled();
     expect(task.controller.start).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { paid: true, said: 'Sent to the image engine · paid images on, up to $2.00', imageCap: 2_000_000 },
+    { paid: false, said: 'Sent to the image engine · paid images off', imageCap: 0 },
+  ])('says under the engine’s rail that the turn went to the engine, with the paid images it started with (paid: $paid)', async ({ paid, said, imageCap }) => {
+    window.history.replaceState(null, '', `/#engine=${'ab'.repeat(32)}`);
+    act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+    act(() => { useEditorStore.setState({ document: createBlankDocument(4, 4, 'Photo') }); });
+    const task = makeController();
+    const status = paid ? worker : { ...worker, imageService: null };
+    render(<Thread onInput={vi.fn()} onSendToEngine={vi.fn()} engine={<GeneralImageTaskPanel initialGoal="Replace the background with a beach" confirmFromAsk onClose={vi.fn()}
+      pairWorker={vi.fn(async () => ({ controller: task.controller, status }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => capture)} />} />);
+    const send = await screen.findByRole('button', { name: SEND_COPY.sendWithPhoto }) as HTMLButtonElement;
+    await waitFor(() => expect(send.disabled).toBe(false));
+    // Nothing has gone yet: the Send card says what would, and no line claims a route.
+    expect(document.querySelector('[data-ask-turn-route]')).toBeNull();
+    fireEvent.click(send);
+    await waitFor(() => expect(document.querySelector('[data-general-image-phase="planning"]')).not.toBeNull());
+    // The line says exactly the image cap the run was started with.
+    expect(task.controller.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: imageCap }));
+    const line = document.querySelector('[data-ask-turn-route="engine"]');
+    expect(line?.textContent).toBe(said);
+    expect(document.querySelector('[data-general-image-progress]')?.nextElementSibling).toBe(line);
+  });
 });
 
 const sourceAsset: GeneralImageAsset = { id: 'source', name: 'photo.webp', role: 'source', ...encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))! };

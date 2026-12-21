@@ -79,6 +79,7 @@ import { GeneralImageCandidateInspector } from './GeneralImageCandidateInspector
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
+import { askTurnRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 import { GeneralImagePendingSteps, GeneralImageProgress, GeneralImageProgressUsage, GeneralImageRequestQuote, GeneralImageSpendLine, generalImageProgressFinished, generalImageProgressStopShown } from './GeneralImageProgress';
 import { GeneralImageLiveRequirements } from './GeneralImageLiveRequirements';
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
@@ -676,6 +677,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       ? state.view.spendSnapshot.remainingMicros
       : Math.max(0, activeAssignmentAllowance - state.view.imageCostMicros))
     : maxCostMicros;
+  // Paid images count as on only while this run was started with them and holds a positive allowance.
+  const engineTurnRouteLine = state.view?.taskId ? askTurnRouteLine({ route: 'engine', imageAllowanceMicros: allowImageServices ? effectiveAllowance : 0 }) : null;
   const syncedSnapshotAllowance = state.view?.spendSnapshot?.allowanceMicros ?? null;
   useEffect(() => {
     if (syncedSnapshotAllowance === null) return;
@@ -2529,6 +2532,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
                 onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} inThread={inThread} />
+              {/* In Ask's thread, under the rail for the whole run and on its result: this run went to the engine (a local
+                  controller has no worker and says nothing), with the image allowance it actually holds. */}
+              {inThread && state.worker !== null && engineTurnRouteLine !== null ? <p data-ask-turn-route="engine" className="min-w-0 break-words px-1 text-[11px] leading-4 text-secondary">{engineTurnRouteLine}</p> : null}
               {runLive ? <GeneralImageLiveRequirements requirements={view.requirements} activeRequirementIds={view.activeRequirementIds} /> : null}
               {runLive ? <GeneralImageTriesStrip candidates={view.candidates} states={tryStates}
                 drafting={generalImageRailStep(view) === 'painting'} selectedId={presentedSelected?.id ?? null}

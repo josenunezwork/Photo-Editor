@@ -156,6 +156,11 @@ export function askReplyLineV1(view: CreativeAssignmentViewV1): string | null {
 
 export interface AskConversationProps {
   readonly onReviewSavedPhoto?: (photo: StoredAskSavedPhoto) => void;
+  /**
+   * Where the turn named by `requestId` ran (`askTurnRouteLine`), said under its working row and its result. Drawn only
+   * while that request is the latest and no engine turn holds the seat: the engine's seat says its own.
+   */
+  readonly turnRoute?: Readonly<{ requestId: string; line: string }> | null;
   readonly view: CreativeAssignmentViewV1;
   readonly messages?: readonly AskMessage[];
   /** Absent where no runtime is bound; the control is then not rendered rather than inert. */
@@ -458,7 +463,7 @@ function useAskChipsReveal(root: { readonly current: HTMLElement | null }): void
   });
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
   // Only a change of kind while mounted plays either; reopening Ask on an old receipt does not.
@@ -619,6 +624,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     {working || seatTaken ? null
       : outcome ? <AskOutcome line={outcome.line} action={outcome.action} reveal={outcome.line !== spoken0.current.outcome} />
       : messages.length || view.brief ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
+    {turnRoute && turnRoute.requestId === latestRequestId && nowTurn == null && nowReply == null
+      ? <p data-ask-turn-route="true" className="min-w-0 break-words px-1 text-[11px] leading-4 text-secondary">{turnRoute.line}</p> : null}
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
     {waiting || latestDiscarded ? null : nowBelow}
     <AskChangeList withdrawEnabled={view.actions['withdraw-clause'].enabled}
