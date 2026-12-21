@@ -396,7 +396,7 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
         ) : null}
       </div>
 
-      {readyCount > 0 ? <p className="mt-1 text-[12px] leading-5 text-secondary" data-need-you-waits="true">{COPY.theyWait(readyCount)}</p> : null}
+      {held.length > 0 && COPY.theyWait(held.length, readyCount) !== '' ? <p className="mt-1 text-[12px] leading-5 text-secondary" data-need-you-waits="true">{COPY.theyWait(held.length, readyCount)}</p> : null}
     </section>
   );
 }

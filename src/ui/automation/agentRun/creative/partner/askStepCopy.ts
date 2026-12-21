@@ -40,7 +40,7 @@ export const ASK_STEP_COPY = {
   /** At the right edge of the newest kept row while its Keep is the top of History: the same Undo as Ask's own. */
   undo: 'Undo',
   /** At the right edge of an undone row while its Keep waits in Redo. */
-  redo: 'Redo',
+  redo: 'Keep Again',
   /** In an older kept row's opened state: opens the History panel. */
   showInHistory: 'Show in History',
   /** Once above a stack read back from storage, where the History that held its Keeps is gone. */

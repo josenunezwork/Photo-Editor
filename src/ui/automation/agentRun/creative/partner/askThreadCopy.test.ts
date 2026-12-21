@@ -26,5 +26,6 @@ describe('thread-truth: Ask names what it cannot remove and when it needs a poin
     expect(ASK_THREAD_COPY.removeCannot('cable', false)).toBe('I can’t remove the cable on this device. Paint it out with the Healing Brush.');
     expect(ASK_THREAD_COPY.removeCannot('cable', true)).toContain('image engine');
     expect(ASK_THREAD_COPY.removeCannot('cable', false)).not.toMatch(/npm|engine/u);
+    expect(ASK_THREAD_COPY.cannot).toBe('I can’t make that change on this device yet.');
   });
 });

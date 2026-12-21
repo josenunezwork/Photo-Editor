@@ -4,7 +4,7 @@ import { validFixedPhotoIds } from '@/lib/automation/project/jobs/projectMethodF
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   MAX_PROJECT_METHOD_FIXES, MAX_PROJECT_METHOD_FIXES_CHARS,
-  clearFix, loadFixes, parseProjectMethodFixes, recordFix, subscribeFixes,
+  clearFix, clearFixes, loadFixes, parseProjectMethodFixes, recordFix, recordFixesReplacing, subscribeFixes,
 } from './projectMethodFixes';
 
 const project = { id: 'p', createdAt: 10 };
@@ -53,6 +53,78 @@ describe('project method fix ledger', () => {
     expect(storage.setItem).not.toHaveBeenCalled();
     expect(clearFix(project, 'job', 0, storage)).toBe(true);
     expect(loadFixes(project, storage)).toEqual({ ok: true, fixes: [] });
+  });
+
+  it('hands back the record a write replaced, and an undo of that write restores exactly it', () => {
+    const storage = fixStorage();
+    const held = photo('a', 'run-head', 0);
+    const other = photo('b', 'other-head');
+    expect(recordFix(project, { jobId: 'job', ordinal: 1, kind: 'original', recordedHead: runHead }, other, storage, 3)).toBe(true);
+    expect(recordFix(project, { jobId: 'job', ordinal: 0, kind: 'left-out', recordedHead: runHead }, held, storage, 4)).toBe(true);
+    const before = storage.values.get(key)!;
+    const leftOut = savedFix({ kind: 'left-out', fixedHead: runHead, decidedAt: 4 });
+
+    const written = recordFixesReplacing(project, [{ fix: { jobId: 'job', ordinal: 0, kind: 'ask', recordedHead: runHead },
+      photo: photo('a', 'kept-head') }], storage, 7);
+    expect(written).toEqual({ records: [savedFix({ kind: 'ask', fixedHead: { tileDocumentId: 'kept-head', revisionAtAdd: 1, versionCount: 1 }, decidedAt: 7 })],
+      replaced: [leftOut] });
+    // A first record of a result replaces nothing.
+    expect(recordFixesReplacing(project, [{ fix: { jobId: 'job', ordinal: 2, kind: 'ask', recordedHead: runHead }, photo: photo('c', 'c-head') }],
+      storage, 7)?.replaced).toEqual([]);
+    expect(clearFix(project, 'job', 2, storage)).toBe(true);
+
+    expect(clearFixes(project, 'job', [{ ordinal: 0, kind: 'ask', decidedAt: 7, restore: written!.replaced[0]! }], storage)).toBe(true);
+    // The saved ledger is what it was before the replaced write: the same records, in the same order.
+    expect(JSON.parse(storage.values.get(key)!)).toEqual(JSON.parse(before));
+    const restored = loadFixes(project, storage);
+    expect(validFixedPhotoIds([held, other], restored.ok ? restored.fixes : [], ['left-out'])).toEqual(new Set(['a']));
+  });
+
+  it('restores nothing when the record to undo is no longer the saved one, and refuses a record of another result', () => {
+    const storage = fixStorage();
+    const held = photo('a', 'run-head', 0);
+    recordFix(project, { jobId: 'job', ordinal: 0, kind: 'left-out', recordedHead: runHead }, held, storage, 4);
+    const written = recordFixesReplacing(project, [{ fix: { jobId: 'job', ordinal: 0, kind: 'ask', recordedHead: runHead },
+      photo: photo('a', 'kept-head') }], storage, 7)!;
+    const restore = written.replaced[0]!;
+    // The person decided again after the write being undone: that decision stays and the older one does not return.
+    recordFix(project, { jobId: 'job', ordinal: 0, kind: 'original', recordedHead: runHead }, held, storage, 9);
+    storage.setItem.mockClear();
+    expect(clearFixes(project, 'job', [{ ordinal: 0, kind: 'ask', decidedAt: 7, restore }], storage)).toBe(true);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(loadFixes(project, storage)).toEqual({ ok: true, fixes: [savedFix({ kind: 'original', fixedHead: runHead, decidedAt: 9 })] });
+    // A record cleared since is not brought back either.
+    clearFix(project, 'job', 0, storage);
+    expect(clearFixes(project, 'job', [{ ordinal: 0, kind: 'ask', decidedAt: 7, restore }], storage)).toBe(true);
+    expect(loadFixes(project, storage)).toEqual({ ok: true, fixes: [] });
+    // `restore` may only fill the slot it is cleared from, and must be a valid record.
+    recordFix(project, { jobId: 'job', ordinal: 0, kind: 'ask', recordedHead: runHead }, held, storage, 11);
+    storage.setItem.mockClear();
+    expect(clearFixes(project, 'job', [{ ordinal: 0, restore: { ...restore, ordinal: 1 } }], storage)).toBe(false);
+    expect(clearFixes(project, 'job', [{ ordinal: 0, restore: { ...restore, jobId: 'other' } }], storage)).toBe(false);
+    expect(clearFixes(project, 'job', [{ ordinal: 0, restore: { ...restore, extra: 1 } as never }], storage)).toBe(false);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it('an undo of a write at the bound puts back the records it dropped only while the ledger is unchanged since', () => {
+    const storage = fixStorage();
+    const old = (ordinal: number) => ({ jobId: 'old', ordinal, documentRefId: 'o', kind: 'original' as const, recordedHead: runHead, fixedHead: runHead, decidedAt: ordinal });
+    const full = JSON.stringify({ v: 1, fixes: Array.from({ length: MAX_PROJECT_METHOD_FIXES }, (_, ordinal) => old(ordinal)) });
+    storage.values.set(key, full);
+    const write = () => recordFixesReplacing(project, [{ fix: { jobId: 'job', ordinal: 0, kind: 'ask', recordedHead: runHead }, photo: photo('a', 'kept-head') }], storage, 7)!;
+    const written = write();
+    expect(written.evicted).toEqual({ records: [old(0)], savedAs: storage.values.get(key) });
+    expect(clearFixes(project, 'job', [{ ordinal: 0, kind: 'ask', decidedAt: 7 }], storage, written.evicted)).toBe(true);
+    expect(storage.values.get(key)).toBe(full);
+    // A write since (here a clear and a new record elsewhere) means an empty slot may be a person's clear: nothing returns.
+    const again = write();
+    recordFix(project, { jobId: 'job', ordinal: 5, kind: 'by-hand', recordedHead: runHead }, photo('b', 'b-head'), storage, 8);
+    expect(clearFixes(project, 'job', [{ ordinal: 0, kind: 'ask', decidedAt: 7 }], storage, again.evicted)).toBe(true);
+    const after = loadFixes(project, storage);
+    expect(after.ok && after.fixes.map(fix => [fix.jobId, fix.ordinal])[0]).toEqual(['old', 2]);
+    expect(after.ok && after.fixes).toHaveLength(MAX_PROJECT_METHOD_FIXES - 1);
+    // A write with room drops nothing and carries no eviction.
+    expect(recordFixesReplacing(project, [{ fix: { jobId: 'job', ordinal: 9, kind: 'ask', recordedHead: runHead }, photo: photo('c', 'c-head') }], storage, 9)?.evicted).toBeUndefined();
   });
 
   it('stores only opaque ids, heads and a time', () => {

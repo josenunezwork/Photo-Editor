@@ -98,14 +98,37 @@ it('at the last photo Next refuses, and ArrowLeft from it browses back', () => {
   expect(onInspect).toHaveBeenCalledExactlyOnceWith('t-2');
 });
 
-it('shows browse and jump controls as named icon buttons with no visible words', () => {
-  render(<AskSetReviewSurface {...props(inspection('t-2', 2, false), vi.fn(), vi.fn())} />);
+it('shows browse and jump controls as named icon buttons with no visible words, segmented after the name, and right-side actions in order', () => {
+  render(<AskSetReviewSurface {...props(inspection('t-2', 2, false, { draftUrl: 'blob:after' }), vi.fn(), vi.fn())} />);
   for (const name of [COPY.inspectPrevious, COPY.inspectNext, COPY.inspectTop, COPY.inspectCenter, COPY.inspectBottom]) {
     const button = named(name);
     expect(button.textContent?.trim()).toBe('');
     expect(button.querySelector('svg')).not.toBeNull();
   }
-  expect(named(COPY.inspectClose).textContent).toBe(COPY.inspectClose);
+  const closeButton = named(COPY.inspectClose);
+  expect(closeButton.textContent).toBe('Close');
+  const header = document.querySelector<HTMLElement>('[data-ask-set-inspection="true"] header')!;
+  const heading = header.querySelector('h3')!;
+  const segmentGroup = heading.nextElementSibling as HTMLElement;
+  expect(segmentGroup.getAttribute('role')).toBe('group');
+  expect(segmentGroup.getAttribute('aria-label')).toBe(COPY.inspectRegions);
+  expect(segmentGroup.classList.contains('control-segmented')).toBe(true);
+  expect([...segmentGroup.querySelectorAll('button')].map(button => button.getAttribute('aria-label'))).toEqual([
+    COPY.inspectTop,
+    COPY.inspectCenter,
+    COPY.inspectBottom,
+  ]);
+  const rightGroup = header.querySelector('.ml-auto') as HTMLElement;
+  expect([...rightGroup.querySelectorAll('button')].map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
+    COPY.inspectPrevious,
+    COPY.inspectNext,
+    COPY.beforeTag,
+    COPY.keepOne,
+    COPY.inspectClose,
+  ]);
+  const coralButtons = [...header.querySelectorAll('button')].filter(button => button.className.includes('bg-ask-action'));
+  expect(coralButtons).toHaveLength(1);
+  expect(coralButtons[0]?.getAttribute('data-ask-set-inspection-keep')).toBe('true');
 });
 
 it('exposes dialog modal semantics and traps Tab and Shift+Tab inside the 100% view', () => {
@@ -115,7 +138,7 @@ it('exposes dialog modal semantics and traps Tab and Shift+Tab inside the 100% v
   expect(dialog.getAttribute('data-gimpshop-focus-layer')).toBe('true');
   expect(dialog.getAttribute('data-ask-set-inspection')).toBe('true');
 
-  const firstButton = named(COPY.inspectPrevious);
+  const firstButton = named(COPY.inspectTop);
   const viewport = document.querySelector<HTMLElement>('[data-ask-set-inspection-viewport="true"]')!;
 
   viewport.focus();
@@ -159,11 +182,13 @@ it('supports K to keep and held H to preview Before in the 100% view, refusing K
   const mounted = render(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn(), TILES, { onKeepTile })} />);
   const viewport = document.querySelector<HTMLElement>('[data-ask-set-inspection-viewport="true"]')!;
   const keepButton = document.querySelector<HTMLButtonElement>('[data-ask-set-inspection-keep="true"]')!;
-  const beforeButton = named(COPY.afterTag);
+  const beforeButton = named(COPY.beforeTag);
   const image = () => viewport.querySelector<HTMLImageElement>('img')!;
 
   expect(keepButton.getAttribute('aria-keyshortcuts')).toBe('K');
   expect(beforeButton.getAttribute('aria-keyshortcuts')).toBe('H');
+  expect(beforeButton.getAttribute('aria-pressed')).toBe('false');
+  expect(beforeButton.className).toContain('aria-pressed:bg-accent-surface');
   expect(image().getAttribute('src')).toBe('blob:after');
 
   // Holding H switches to Before and refuses K until H is released.
@@ -176,7 +201,7 @@ it('supports K to keep and held H to preview Before in the 100% view, refusing K
 
   fireEvent.keyUp(window, { key: 'h' });
   expect(image().getAttribute('src')).toBe('blob:after');
-  expect(named(COPY.afterTag).getAttribute('aria-pressed')).toBe('false');
+  expect(named(COPY.beforeTag).getAttribute('aria-pressed')).toBe('false');
   expect(keepButton.getAttribute('aria-disabled')).toBeNull();
 
   // Window blur also releases a held H so Before never sticks.
@@ -186,8 +211,9 @@ it('supports K to keep and held H to preview Before in the 100% view, refusing K
   expect(image().getAttribute('src')).toBe('blob:after');
 
   // Click-toggled Before also refuses K, and pressing/releasing H does not turn off the toggle.
-  fireEvent.click(named(COPY.afterTag));
+  fireEvent.click(named(COPY.beforeTag));
   expect(image().getAttribute('src')).toBe('blob:before');
+  expect(named(COPY.beforeTag).getAttribute('aria-pressed')).toBe('true');
   fireEvent.keyDown(viewport, { key: 'k' });
   expect(onKeepTile).not.toHaveBeenCalled();
   fireEvent.keyDown(viewport, { key: 'h' });
@@ -195,6 +221,7 @@ it('supports K to keep and held H to preview Before in the 100% view, refusing K
   expect(image().getAttribute('src')).toBe('blob:before');
   fireEvent.click(named(COPY.beforeTag));
   expect(image().getAttribute('src')).toBe('blob:after');
+  expect(named(COPY.beforeTag).getAttribute('aria-pressed')).toBe('false');
 
   // Modifiers and auto-repeat never trigger Keep; plain K keeps the inspected tile once.
   fireEvent.keyDown(viewport, { key: 'k', metaKey: true });
@@ -355,7 +382,7 @@ it('centres small photos on the dark field without shifting on Before/After or s
   expect(viewport.className).toBe(afterViewportClass);
   expect(image().style.height).toBe('400px');
 
-  fireEvent.click(named(COPY.afterTag));
+  fireEvent.click(named(COPY.beforeTag));
   expect(viewport.className).toBe(afterViewportClass);
   expect(image().classList.contains('m-auto')).toBe(true);
   expect(image().style.height).toBe('1200px');

@@ -44,12 +44,12 @@ export function askHeldPhotoAnswer(kind: ProjectMethodNeedCheckGroupKind): AskHe
     case 'person-or-animal': return { reason: 'may show a person or animal' };
     case 'would-enlarge': return { reason: 'too small for this size' };
     case 'cropped-at-edge': return { reason: 'product touches the edge of the photo' };
-    case 'framing-check': return { reason: 'product framing needs a check' };
+    case 'framing-check': return { reason: 'product framing needs you' };
     case 'background-check': return { reason: 'some of the old background still shows' };
     case 'tone-check': return { reason: 'light or dark detail could be lost' };
     case 'output-size-check': return { reason: 'result came out at the wrong size' };
     case 'logo-overlap': return { reason: 'the product would overlap the logo' };
-    case 'logo-check': return { reason: 'corner logo needs a check' };
+    case 'logo-check': return { reason: 'corner logo needs you' };
     case 'source-changed': return { reason: 'edited since the run' };
     case 'not-processed': return { reason: 'not reached before the run stopped' };
     case 'source-unreadable': return { reason: 'couldn’t prepare a result' };
@@ -61,5 +61,5 @@ export function askHeldPhotoAnswer(kind: ProjectMethodNeedCheckGroupKind): AskHe
   }
 }
 
-export const askHeldPhotoReason = (reason: string): string => `The look held this photo: ${reason}.`;
+export const askHeldPhotoReason = (reason: string): string => `This photo needs you: ${reason}.`;
 export const ASK_HELD_PHOTO_SUGGESTED = 'Suggested';

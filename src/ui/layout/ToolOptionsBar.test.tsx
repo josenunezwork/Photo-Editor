@@ -1473,8 +1473,10 @@ describe('preset and specialist controls', () => {
     expect(updated?.rotation).toBeCloseTo(Math.PI / 2);
 
     act(() => useEditorStore.getState().setLayerOffset(layer.id, { x: -12, y: 8 }));
-    expect(x.value).toBe('-12');
-    expect(y.value).toBe('8');
+    // The layer is now turned 90 degrees, so the fields show the visible box: the 128 × 96 layer
+    // stands 96 wide and 128 tall around the same centre.
+    expect(x.value).toBe('4');
+    expect(y.value).toBe('-8');
 
     act(() => useEditorStore.getState().setLayerLocked(layer.id, true));
     const disabledX = screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit X position`) });
@@ -1972,6 +1974,20 @@ describe('the brush-tip picker says which tip is chosen', () => {
     } finally {
       restoreCanvas();
     }
+  });
+});
+
+describe('clone and healing say the source state in the same words', () => {
+  it('reads "Set a source first" then "Source set" for both tools, with the key hint as Healing\'s tooltip', () => {
+    expect(toolOptionsBarCopy.cloneSourceNeeded).toBe('Set a source first');
+    expect(toolOptionsBarCopy.healSourceNeeded).toBe('Set a source first');
+    expect(toolOptionsBarCopy.cloneSourceReady).toBe('Source set');
+    expect(toolOptionsBarCopy.healSourceReady).toBe('Source set');
+    // The hint names the platform's own key (Option on a Mac), not a fixed "Alt".
+    expect(toolOptionsBarCopy.healSourceHint('MacIntel')).toBe('Option+click to set source');
+    expect(toolOptionsBarCopy.healSourceHint('Win32')).toBe('Alt+click to set source');
+    // The Brush summary uses the word every other tool uses; History keeps "Recipe" for recorded steps.
+    expect(toolOptionsBarCopy.moreGroupLabels['paint-guide']).toBe('Summary');
   });
 });
 

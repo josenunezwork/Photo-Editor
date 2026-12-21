@@ -33,7 +33,7 @@ import { replaceLayers, type Document as EditorDocument } from '@/model/Document
 import { createRasterLayer, findLayerById, isDefaultBlendIf } from '@/model/Layer';
 import { layerCanBeClippingBase } from '@/model/LayerClipping';
 import type { RectShape } from '@/model/Selection';
-import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayerOperationIds, useEditorStore, type CompletedDocumentResourceCommandOptions, type DocumentCommitWitness } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, hasLiveRasterGesture, liveRasterGestureSettled, normalizeLayerOperationIds, rollBackLiveRasterGesture, useEditorStore, type CompletedDocumentResourceCommandOptions, type DocumentCommitWitness } from '@/state/editorStore';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { MultiLayerMergeWorkerHost } from '@/ui/canvas/pixelOps/multiLayerMergeWorkerHost';
@@ -290,6 +290,8 @@ async function executeReviewedMerge(
   try {
     await deferHeavyWork(summary.busyLabel, () => {
       const run = (async () => {
+        // A reviewed merge lands on its own schedule, so it waits for a stroke in progress; nothing below yields before the reads.
+        await liveRasterGestureSettled();
         if (!owns('execution')) { outcome = { kind: 'retired' }; return; }
         const state = useEditorStore.getState();
         try { state.assertDocumentTransitionIdle(); state.assertDocumentMutationAuthority(); }
@@ -356,6 +358,8 @@ async function executeReviewedMerge(
           }
           // Post-compute publication fence: zero awaits from here through commitCompletedDocumentResourceCommand.
           if (!owns('execution')) throw new Error('Retired photographic merge.');
+          // No waiting inside the fence: a stroke begun while the worker ran is not in the inputs, so it is rolled back and the person told.
+          rollBackLiveRasterGesture('arrival');
           const outputPixels = new Uint8Array(output.data.buffer, output.data.byteOffset, output.data.length);
           const mergedLayer = createRasterLayer({ name: summary.layerName, width: output.width, height: output.height, parentId: summary.parentId });
           const afterLayers = [...source.layers];
@@ -475,6 +479,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     readTarget: EditorDocument,
     commitWithPixels: (pixels: ReadbackPixels) => void,
   ) => {
+    // The readback below would bake a stroke still in progress into the merged pixels.
+    rollBackLiveRasterGesture();
     if (beforeDocument.width * beforeDocument.height <= ASYNC_LAYER_MERGE_MIN_PIXELS) {
       compositor.invalidate();
       const pixels = withExactMergeReadback(compositor, () =>
@@ -523,6 +529,17 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
         }
         if (!pixels) {
           showToast(EDITOR_ERROR.merge, 'error');
+          return;
+        }
+        if (hasLiveRasterGesture()) {
+          // A stroke begun while the read was in flight may be in these pixels or not: the read samples
+          // the layer after a yield. The merge the person asked for stands, so the stroke goes (they are
+          // told) and the pixels are read again, at once, from layers History owns.
+          rollBackLiveRasterGesture('arrival');
+          compositor.invalidate();
+          commitWithPixels(withExactMergeReadback(compositor, () =>
+            readPixelOnlyDocumentOutput('flatten', readTarget, (target) => compositor.readCompositePixelsSrgb(target)),
+          ));
           return;
         }
         commitWithPixels(pixels);
@@ -800,6 +817,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       return;
     }
 
+    rollBackLiveRasterGesture();
     const normalizedIds = normalizeLayerOperationIds(currentDocument, currentState.selectedLayerIds, 'property');
     const summary = multiLayerMergeSummary(currentDocument, normalizedIds, kind);
 
@@ -894,6 +912,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
               return;
             }
 
+            // The roll-back at the top ran before the awaits above; a stroke begun since would be read into the inputs.
+            rollBackLiveRasterGesture('arrival');
             compositor.invalidate();
 
             const inputs = summary.layerIds.map((layerId, index) => {
@@ -985,6 +1005,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
               return;
             }
 
+            // A stroke begun while the worker ran is not in the inputs; History must not publish around it.
+            rollBackLiveRasterGesture('arrival');
             const outputPixels = new Uint8Array(output.data.buffer, output.data.byteOffset, output.data.length);
             const mergedLayer = createRasterLayer({
               name: summary.layerName,

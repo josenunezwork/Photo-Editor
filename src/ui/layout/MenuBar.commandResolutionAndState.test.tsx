@@ -204,7 +204,7 @@ describe('MenuBar command ID stability and resolution', () => {
 });
 
 describe('MenuBar disabled reasons and AskEditorTools tooltip integrity', () => {
-  it.fails(
+  it(
     'never attaches a disabledReason to an enabled command in MenuBar, editorCommandDescriptor, or AskEditorTools tooltips (MenuBar.tsx:4319, editorCommands.ts:610, AskEditorTools.tsx:108)',
     () => {
       // Defect: Over 30 menu rows pass unconditional literal disabledReason strings

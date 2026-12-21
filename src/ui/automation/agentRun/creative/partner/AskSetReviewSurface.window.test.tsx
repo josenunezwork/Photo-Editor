@@ -271,9 +271,8 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       expect(initialMounted).toBeGreaterThanOrEqual(15);
       expect(initialMounted).toBeLessThanOrEqual(35);
 
-      // Click Skip and checkbox on tile #2 to confirm callbacks still carry the exact tile id.
-      fireEvent.click(document.querySelector('[data-ask-set-skip="2"]')!);
-      expect(onToggleSkip).toHaveBeenCalledExactlyOnceWith('t-2');
+      // An included tile #2 has its checkbox and no Skip button; the checkbox carries the exact tile id.
+      expect(document.querySelector('[data-ask-set-skip="2"]')).toBeNull();
       const checkbox2 = within(document.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!).getByRole('checkbox');
       fireEvent.click(checkbox2);
       expect(onToggleChecked).toHaveBeenCalledExactlyOnceWith('t-2', false);
@@ -296,6 +295,11 @@ describe('AskSetReviewSurface virtualization and SetTileCard memoization', () =>
       expect(shortenSpy).toHaveBeenCalledTimes(1);
       expect(shortenSpy).toHaveBeenCalledWith('Photo 2.jpg', 24);
       expect(screen.getByRole('button', { name: COPY.keepAll(299) })).toBeTruthy();
+      // The skipped tile #2 swaps its checkbox for Include.
+      const tile2 = document.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
+      expect(within(tile2).queryByRole('checkbox')).toBeNull();
+      expect(within(tile2).getByRole('button', { name: `${COPY.includeOne} #2 Photo 2.jpg` })).toBeTruthy();
+      expect(onToggleSkip).not.toHaveBeenCalled();
     } finally {
       restoreGeometry();
     }

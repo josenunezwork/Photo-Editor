@@ -89,7 +89,7 @@ it('shows archived and deleted dates plus the project color dot when set', () =>
   const archDot = archivedView.container.querySelector('[data-project-row="arch-colored"] [data-project-row-color="blue"]') as HTMLElement | null;
   expect(archDot).not.toBeNull();
   expect(archDot?.getAttribute('role')).toBe('img');
-  expect(archDot?.getAttribute('aria-label')).toBe('Color tag blue');
+  expect(archDot?.getAttribute('aria-label')).toBe('Color label blue');
   expect(archDot?.style.backgroundColor).toBeTruthy();
   expect(PROJECT_COLOR_HEX.blue).toBeTruthy();
   expect(archivedView.container.querySelector('[data-project-row="arch-plain"] [data-project-row-color]')).toBeNull();
@@ -99,5 +99,5 @@ it('shows archived and deleted dates plus the project color dot when set', () =>
   const delMeta = deletedView.container.querySelector('[data-project-row-meta="del-colored"]');
   expect(delMeta?.textContent).toBe(COPY.deletedMeta(1, formatRecentRelativeTime(twoDaysAgo)));
   const delDot = deletedView.container.querySelector('[data-project-row="del-colored"] [data-project-row-color="red"]');
-  expect(delDot?.getAttribute('aria-label')).toBe('Color tag red');
+  expect(delDot?.getAttribute('aria-label')).toBe('Color label red');
 });

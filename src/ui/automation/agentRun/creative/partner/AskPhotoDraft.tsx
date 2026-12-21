@@ -417,6 +417,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, o
       ...(refine.scopable === undefined ? {} : { scopable: refine.scopable }),
       ...(refine.retryable === undefined ? {} : { retryable: refine.retryable }),
       scalable: refine.scalable ?? hasAmount,
+      amountOnBar: hasAmount,
       subjectBackground: refine.subjectBackground,
       notDoneParts: refine.notDoneParts,
     }}

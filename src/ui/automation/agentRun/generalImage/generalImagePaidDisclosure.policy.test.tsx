@@ -278,7 +278,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       />,
     );
     const sendCardHoldText = sendCardContainer.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent;
-    expect(sendCardHoldText).toBe(formatSendCardPaidHoldDisclosure(oneImageHold, 2_000_000));
+    expect(sendCardHoldText).toBe(formatSendCardPaidHoldDisclosure(oneImageHold, null));
     expect(sendCardHoldText).toContain(oneImageHold);
     rerenderSendCard(
       <GeneralImageSendCard
@@ -297,7 +297,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       />,
     );
     const sendCardThreeText = sendCardContainer.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent;
-    expect(sendCardThreeText).toBe(formatSendCardPaidHoldDisclosure(threeImageHold, 6_000_000));
+    expect(sendCardThreeText).toBe(formatSendCardPaidHoldDisclosure(threeImageHold, null));
     expect(sendCardThreeText).toContain(threeImageHold);
     cleanup();
 

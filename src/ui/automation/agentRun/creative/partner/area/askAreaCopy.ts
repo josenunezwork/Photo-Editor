@@ -51,7 +51,7 @@ export const ASK_AREA_COPY = Object.freeze({
   menuMarkLessTooltip: 'This covers most of the photo. Brush away what should stay as it is.',
   menuPickLayer: 'Pick Layer…',
   menuPaid: 'Paid',
-  menuPaidTooltip: 'May use paid image generation',
+  menuPaidTooltip: 'May use paid images',
   menuBrushAdd: 'Brush to add to the mark',
   menuBrushTakeAway: 'Brush to take away from the mark',
   /** The one line inside the tag while its brush is on. */

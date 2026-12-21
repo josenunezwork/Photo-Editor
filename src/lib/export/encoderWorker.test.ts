@@ -326,6 +326,95 @@ describe('preview worker reuse (Quality drag)', () => {
   });
 });
 
+describe('preview fallback encode (no canvas pixels) reuses one worker', () => {
+  it('encodes 20 blob previews on one worker, and a failed or crashed one never poisons the next', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    const { encodeBlobInWorker, disposeWarmExportSampleEncoder } = await import('./encoderWorker');
+    for (let tick = 1; tick <= 20; tick += 1) {
+      expect(await (await encodeBlobInWorker(new Blob(['png']), { format: 'jpeg', quality: tick / 100 })).text()).toBe('encoded');
+    }
+    expect(FakeWorker.instances).toHaveLength(1);
+    expect(FakeWorker.instances[0]!.postMessage).toHaveBeenCalledTimes(20);
+    expect(FakeWorker.instances[0]!.terminate).not.toHaveBeenCalled();
+
+    // An error answer and a crash each retire that worker; the next preview gets a fresh one and succeeds.
+    for (const how of ['error answer', 'crash'] as const) {
+      const before = FakeWorker.instances.length;
+      const broken = FakeWorker.instances.at(-1)!;
+      broken.postMessage.mockImplementationOnce((request: { id: number }) => queueMicrotask(() => {
+        if (how === 'crash') broken.onerror?.();
+        else (broken.onmessage as unknown as (event: { data: object }) => void)({ data: { id: request.id, error: 'decode failed' } });
+      }));
+      await expect(encodeBlobInWorker(new Blob(['png']), { format: 'jpeg' })).rejects.toThrow();
+      expect(broken.terminate).toHaveBeenCalledOnce();
+      expect(await (await encodeBlobInWorker(new Blob(['png']), { format: 'jpeg' })).text()).toBe('encoded');
+      expect(FakeWorker.instances).toHaveLength(before + 1);
+    }
+
+    // An older answer is ignored.
+    class HeldWorker extends FakeWorker { postMessage = vi.fn(); }
+    disposeWarmExportSampleEncoder();
+    vi.stubGlobal('Worker', HeldWorker);
+    const latest = encodeBlobInWorker(new Blob(['png']), { format: 'jpeg' });
+    const held = FakeWorker.instances.at(-1)!;
+    const id = (held.postMessage.mock.calls[0]![0] as { id: number }).id;
+    held.onmessage?.({ data: { id: id - 1, blob: new Blob(['older']) } });
+    held.onmessage?.({ data: { id, blob: new Blob(['newest']) } });
+    expect(await (await latest).text()).toBe('newest');
+
+    // Closing the dialog retires the idle worker.
+    expect(held.terminate).not.toHaveBeenCalled();
+    disposeWarmExportSampleEncoder();
+    expect(held.terminate).toHaveBeenCalledOnce();
+  });
+});
+
+describe('export bytes stay pinned (preview changes never reach the written file)', () => {
+  function drawn(width: number, height: number) {
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      const p = i / 4, x = p % width, y = Math.floor(p / width);
+      data[i] = (x * 23 + y * 7) & 255; data[i + 1] = (x * 3 + y * 31) & 255; data[i + 2] = (x * y * 5) & 255;
+      data[i + 3] = x < 4 ? 128 : 255;
+    }
+    return { width, height, data };
+  }
+
+  it.each([
+    // Quality 0.95 takes the full-chroma writer, which runs without a browser canvas.
+    ['jpeg', { format: 'jpeg', quality: 0.95 }],
+    ['png', { format: 'png' }],
+    ['tiff', { format: 'tiff' }],
+  ] as const)('runs the export worker on a drawn photo and writes the pinned %s bytes', async (format, options) => {
+    const { createHash } = await import('node:crypto');
+    const posted: Array<{ id: number; blob?: Blob; error?: string }> = [];
+    const originalOnMessage = (globalThis as { onmessage?: unknown }).onmessage;
+    const originalPostMessage = (globalThis as { postMessage?: unknown }).postMessage;
+    vi.stubGlobal('self', { name: 'export' });
+    (globalThis as { postMessage?: (msg: (typeof posted)[number]) => void }).postMessage = (msg) => { posted.push(msg); };
+    try {
+      vi.resetModules();
+      await import('./exportEncode.worker');
+      const onmessage = (globalThis as { onmessage: (ev: MessageEvent) => void }).onmessage;
+      onmessage({ data: { id: 1, pixels: drawn(23, 17), options: { ...options, metadataPolicy: 'strip-all' } } } as MessageEvent);
+      await vi.waitFor(() => { expect(posted).toHaveLength(1); });
+      expect(posted[0]!.error).toBeUndefined();
+      const bytes = new Uint8Array(await posted[0]!.blob!.arrayBuffer());
+      expect({ format, sha256: createHash('sha256').update(bytes).digest('hex') }).toEqual({ format, sha256: PINNED_EXPORT_SHA256[format] });
+    } finally {
+      (globalThis as { onmessage?: unknown }).onmessage = originalOnMessage;
+      (globalThis as { postMessage?: unknown }).postMessage = originalPostMessage;
+    }
+  });
+});
+
+// Measured on main at a6b63c3875, before this lane's preview changes.
+const PINNED_EXPORT_SHA256: Record<'jpeg' | 'png' | 'tiff', string> = {
+  jpeg: 'c184cc31b10702a9ab22ac21f8b95ef47d3cda3195af62913e549e34b1e25364',
+  png: 'cace17aa64798908a5a6fa57af02bc2785f3a37af55090643226b7859aeaefa6',
+  tiff: '9195b38b293a999594814443a8f99c8c7ef201167030a7922c21f5171e9bf6d7',
+};
+
 describe('overview failing after the size was published', () => {
   it.each(['error answer', 'worker crash'])('reports the %s to the caller instead of a lost rejection', async (how) => {
     class HeldWorker extends FakeWorker { postMessage = vi.fn(); }

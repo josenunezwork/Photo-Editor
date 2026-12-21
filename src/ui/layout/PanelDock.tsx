@@ -54,6 +54,7 @@ import {
   PRO_PANEL_DOCK_PANEL_HEADER_PX,
   clampProPanelDockSplitPercent,
   proPanelDockStackHeight,
+  proPanelDockHistoryHeight,
   proPanelDockColorHeight,
   hasSavedProPanelDockSplit,
   essentialPanelDockPanelLabel,
@@ -253,6 +254,7 @@ export function PanelDock({
   );
   const [customProSplit, setCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [colorHeight, setColorHeight] = useState(232);
+  const [historyRowHeight, setHistoryRowHeight] = useState(40);
   const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
   const [defaultSplitPercent, setDefaultSplitPercent] = useState(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
   // The lower-group panel just opened, and the room `proPanelDockRoom` made for it.
@@ -266,7 +268,9 @@ export function PanelDock({
   // `proPanelDockStackHeight` decides how many layer rows stay beside it.
   const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
   const colorPriority = !customProSplit && !collapsedPanels.color;
-  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : 84) + (collapsedPanels.color ? 37 : colorHeight);
+  // An open History below an open Layers keeps its rows at the default split; a placed divider shares the stack instead.
+  const historyReserve = !customProSplit && !collapsedPanels.layers && !collapsedPanels.history && !colorPriority ? proPanelDockHistoryHeight(historyRowHeight) : null;
+  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : historyReserve ?? 84) + (collapsedPanels.color ? 37 : colorHeight);
   // A saved divider never hides an upper header or the Layers footer: the row keeps each panel's
   // own minimum (Layers 216, an open History or Color 84, a closed header 37) and the lower group scrolls.
   const userStackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history ? 37 : 84) + (collapsedPanels.color ? 37 : 84);
@@ -296,9 +300,12 @@ export function PanelDock({
         + 2 * PRO_PANEL_DOCK_PANEL_HEADER_PX;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
       const rowHeight = row.getBoundingClientRect().height;
+      const historyRow = dock.querySelector<HTMLElement>('[data-pro-dock-scroll][aria-label="History"] [data-history-key]')?.getBoundingClientRect().height;
+      if (historyRow) setHistoryRowHeight(Math.ceil(historyRow));
       const height = proPanelDockStackHeight({
         height: dock.clientHeight, handle, chrome, row: rowHeight, layerCount,
         floor: stackMinimum, colorOpen: !collapsedPanels.color, adjustmentSelected: prioritizeAdjustment, userSplit: customProSplit,
+        historyRow: historyReserve === null ? undefined : historyRow || historyRowHeight,
       });
       if (height === null) return;
       setDefaultStackHeight(height);
@@ -317,7 +324,19 @@ export function PanelDock({
     const children = new MutationObserver(() => { observeChrome(); measure(); });
     children.observe(panel, { childList: true });
     return () => { observer.disconnect(); children.disconnect(); };
-  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, prioritizeAdjustment, collapsedPanels.color]);
+  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, prioritizeAdjustment, collapsedPanels.color, historyReserve, historyRowHeight]);
+  // The Inspector never scrolls sideways: a focus scroll after an overflowing field cut every label's start.
+  useEffect(() => {
+    const dock = proDockRef.current;
+    if (!dock) return;
+    const unscroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.scrollLeft !== 0
+        && target.matches('[data-pro-dock-group="inspector"], [data-pro-dock-group="inspector"] > section > [data-pro-dock-scroll]')) target.scrollLeft = 0;
+    };
+    dock.addEventListener('scroll', unscroll, true);
+    return () => dock.removeEventListener('scroll', unscroll, true);
+  }, [experienceMode]);
   useLayoutEffect(() => {
     if (customProSplit) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
@@ -842,6 +861,7 @@ export function PanelDock({
             } else togglePanelHeader('history')(event);
           }}
           title="History"
+          workingHeight={historyReserve ?? undefined}
         >
           <FullResolutionEditControls><HistoryPanel /></FullResolutionEditControls>
         </Panel>
@@ -1060,7 +1080,7 @@ function ProDockGroup({
     <section
       aria-describedby={detailId}
       aria-label={label}
-      className={clsx('flex min-h-0 min-w-0 w-full flex-col', name === 'inspector' ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden',
+      className={clsx('flex min-h-0 min-w-0 w-full flex-col', name === 'inspector' ? 'overflow-y-auto overflow-x-hidden overscroll-contain' : 'overflow-hidden',
         name === 'inspector' && '[&>section:first-of-type]:shrink-0')}
       data-adjustment-priority={prioritizeAdjustment || undefined}
       data-pro-dock-group={name}

@@ -26,7 +26,7 @@ vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', async original => 
 }));
 type Turn = Parameters<typeof import('@/lib/automation/provider/creativePartnerBrowserTurn').runCreativePartnerBrowserTurnV1>[0];
 
-const STOPPED = 'Stopped. Type a new request, or choose Continue to pick up where you left off.';
+const STOPPED = 'Stopped. Continue, or type a new request.';
 const sent: CreativePartnerProviderRequestV1[] = [];
 beforeEach(() => {
   sent.length = 0;

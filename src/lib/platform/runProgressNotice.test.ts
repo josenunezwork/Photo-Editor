@@ -79,7 +79,7 @@ describe('desktop finish notice', () => {
     const notifier = createRunFinishNotifier(environment);
     const open = vi.fn();
     notifier.notify('job-1', { kind: 'finished', ready: 5, needsCheck: 2 }, 'Secret Shop', open);
-    expect(show).toHaveBeenCalledWith({ title: 'Your run finished', body: '5 ready, 2 need a check.', tag: 'gimpshop-run-job-1' });
+    expect(show).toHaveBeenCalledWith({ title: 'Your run finished', body: '5 ready, 2 need you.', tag: 'gimpshop-run-job-1' });
     clicked({ tag: 'other' });
     expect(open).not.toHaveBeenCalled();
     clicked({ tag: 'gimpshop-run-job-1' });

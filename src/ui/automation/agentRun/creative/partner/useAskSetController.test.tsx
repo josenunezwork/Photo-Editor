@@ -272,6 +272,7 @@ it('waits for the exact kept History command to hydrate before reporting Undo', 
     expect(result.current.view.tiles[0]).toMatchObject({ status: 'kept', busyAction: 'undoing' });
     expect(useEditorStore.getState().history.undoStack).toEqual([command]);
     await act(async () => { release(); await undo; });
+    expect(result.current.view.tiles[0]?.note).toBe('Undone');
     expect(result.current.view.tiles[0]?.note).toBe(COPY.noteUndone);
     expect(useEditorStore.getState().document).toBe(original);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);

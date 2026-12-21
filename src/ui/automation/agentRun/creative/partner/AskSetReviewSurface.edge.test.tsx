@@ -197,7 +197,7 @@ describe('AskSetReviewSurface windowed grid and keyboard stepping defects', () =
   });
 
   // Defect: AskSetReviewSurface.tsx:928-947 handleHeightMeasured ignores tallTileIds when computing above-viewport row delta, shifting scrollTop by -84 px even though buildAskSetGridLayout keeps the row height unchanged.
-  it.fails('does not jump scrollTop backwards when a normal sibling in an above-viewport row with an unmeasured engineQuestion tile measures at default height', () => {
+  it('does not jump scrollTop backwards when a normal sibling in an above-viewport row with an unmeasured engineQuestion tile measures at default height', () => {
     let resizeCallback = null as ResizeObserverCallback | null;
     vi.stubGlobal('ResizeObserver', class {
       constructor(cb: ResizeObserverCallback) { resizeCallback = cb; }

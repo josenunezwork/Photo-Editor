@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const BRAND_KITS_COPY = Object.freeze({
-  open: 'Brand Kits…',
+  open: 'Brand Kits',
   openHint: 'Saved looks with your brand colors, ready to start any project',
   title: 'Brand Kits',
   description: 'A brand kit keeps one saved look and your brand colors. Use it from Looks… in any project. Kits stay on this device.',
@@ -14,11 +14,11 @@ export const BRAND_KITS_COPY = Object.freeze({
   edit: 'Edit',
   saveToFile: 'Save to File…',
   delete: 'Delete',
-  formNewTitle: 'New brand kit',
-  formEditTitle: 'Edit brand kit',
+  formNewTitle: 'New Brand Kit',
+  formEditTitle: 'Edit Brand Kit',
   nameLabel: 'Name',
   lookFieldLabel: 'Look',
-  keepCurrentLook: (name: string) => `Keep “${name}”`,
+  keepCurrentLook: (name: string) => `Current look: “${name}”`,
   chooseLook: 'Choose a saved look',
   lookOption: (look: string, project: string) => `${look} — ${project}`,
   looksLoading: 'Loading saved looks…',
@@ -26,7 +26,7 @@ export const BRAND_KITS_COPY = Object.freeze({
   looksRetry: 'Try Again',
   noLooks: 'Save a look in a project first, then make a brand kit from it.',
   swatchesLabel: 'Brand Colors',
-  swatchesHint: 'Up to 8 hex colors, separated by commas, such as #ffffff, #f4f3ef',
+  swatchesHint: 'Up to 8 hex colors, separated by commas',
   save: 'Save Brand Kit',
   saving: 'Saving…',
   cancel: 'Cancel',

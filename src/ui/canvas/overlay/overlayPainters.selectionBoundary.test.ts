@@ -165,6 +165,7 @@ describe('selection boundary reuse', () => {
         slices += 1;
         const full = extractScreenCoverageBoundaryEdges(
           realCoverage, state.width, state.height, state.screenMinX, state.screenMaxX, state.screenMinY, state.screenMaxY,
+          state.borderHalos,
         );
         expect(Array.from(state.edgeIndices)).toEqual(Array.from(full.edgeIndices));
         expect(Array.from(state.edgePhase)).toEqual(Array.from(full.edgePhase));
@@ -231,4 +232,64 @@ describe('selection boundary reuse', () => {
     for (let panY = 1; panY <= 4; panY++) selectionBoundary(first, { ...viewport, panY }, size, 'committed');
     expect(selectionBoundary(first, viewport, size, 'committed')).not.toBe(boundary);
   });
+});
+
+describe('zoomed-out ants stop at real selection edges, not the viewport frame', () => {
+  const stubCanvas = (puts: ImageData[]) => ({
+    createElement() {
+      return {
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData: (image: ImageData) => { puts.push(image); },
+        }),
+      };
+    },
+  } as unknown as Document);
+  const withCanvas = <T,>(run: (puts: ImageData[]) => T): T => {
+    const originalDocument = globalThis.document;
+    const puts: ImageData[] = [];
+    globalThis.document = stubCanvas(puts);
+    try {
+      return run(puts);
+    } finally {
+      globalThis.document = originalDocument;
+    }
+  };
+  const fullySelected = (side: number) => {
+    const mask = new Float32Array(side * side).fill(1);
+    const sel = createSelectionFromNormalizedMask(side, side, mask, 0, { x: 0, y: 0, w: side, h: side });
+    attachSelectionBlockSummary(sel, buildSelectionBlockSummary(side, side, mask, sel.bounds));
+    return sel;
+  };
+  const columnsAndRows = (indices: Uint32Array, width: number) => Array.from(indices, (index) => ({ x: index % width, y: Math.floor(index / width) }));
+
+  it('draws no ants when a large selection runs past every viewport edge', () => withCanvas(() => {
+    const boundary = selectionBoundary(fullySelected(1000), { zoom: 0.5, panX: -100, panY: -100 }, { width: 300, height: 300, dpr: 1 }, 'committed');
+    if (boundary.kind !== 'animated-raster') throw new Error('Expected an animated raster.');
+    expect(boundary.state.complete).toBe(true);
+    expect(boundary.state.edgeIndices.length).toBe(0);
+  }));
+
+  it('keeps ants on the document edge that is on screen and drops them on the edge that is not', () => withCanvas(() => {
+    const boundary = selectionBoundary(fullySelected(1000), { zoom: 0.5, panX: 0, panY: -100 }, { width: 300, height: 300, dpr: 1 }, 'committed');
+    if (boundary.kind !== 'animated-raster') throw new Error('Expected an animated raster.');
+    const cells = columnsAndRows(boundary.state.edgeIndices, boundary.state.width);
+    expect(cells.length).toBe(300);
+    expect(cells.every((cell) => cell.x === 0)).toBe(true);
+  }));
+
+  it('applies the same rule on the raster fallback for intricate selections', () => withCanvas((puts) => {
+    const side = 700;
+    const mask = new Float32Array(side * side);
+    for (let y = 0; y < side; y += 1) for (let x = (y & 1); x < side; x += 2) mask[y * side + x] = 1;
+    const sel = createSelectionFromNormalizedMask(side, side, mask, 0, { x: 0, y: 0, w: side, h: side });
+    const boundary = selectionBoundary(sel, { zoom: 0.5, panX: -50, panY: -50 }, { width: 200, height: 200, dpr: 1 }, 'committed');
+    expect(boundary.kind).toBe('raster');
+    const image = puts.at(-1)!;
+    let painted = 0;
+    for (let i = 3; i < image.data.length; i += 4) if (image.data[i]) painted += 1;
+    expect(painted).toBe(0);
+  }));
 });

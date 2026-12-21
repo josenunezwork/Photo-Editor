@@ -146,9 +146,12 @@ describe('AskSetReviewSurface', () => {
 
     expect(workspace.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
     expect(screen.getByText('3 photos · Catalogue')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
     const fidelity = screen.getByRole('combobox', { name: ASK_SET_COPY.fidelity });
     expect(fidelity.textContent).toContain(ASK_SET_COPY.editable);
     expect(document.getElementById(fidelity.getAttribute('aria-describedby')!)?.textContent).toBe(ASK_SET_COPY.renderedMeaning);
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
 
     // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.
     const keepAllButton = screen.getByRole('button', { name: 'Keep All (2)' });
@@ -168,8 +171,10 @@ describe('AskSetReviewSurface', () => {
     fireEvent.click(within(tile1).getByRole('button', { name: /Keep #1/u }));
     expect(onKeepTile).toHaveBeenCalledWith('t-1');
 
-    fireEvent.click(within(tile1).getByRole('button', { name: /Skip #1/u }));
-    expect(onToggleSkipTile).toHaveBeenCalledWith('t-1');
+    // One in/out control per tile: an included tile offers its checkbox and no Skip button.
+    expect(within(tile1).getByRole('checkbox')).toBeTruthy();
+    expect(within(tile1).queryByRole('button', { name: /^(Skip|Include) #1/u })).toBeNull();
+    expect(workspace.querySelector('[data-ask-set-skip]')).toBeNull();
 
     fireEvent.click(within(tile1).getByRole('button', { name: /Inspect #1/u }));
     expect(onInspectTile100).toHaveBeenCalledWith('t-1');
@@ -257,6 +262,7 @@ describe('AskSetReviewSurface', () => {
     expect(screen.getAllByText(ASK_SET_REVIEW_COPY.afterTag)).toHaveLength(1);
     expect(screen.queryByRole('button', { name: ASK_SET_COMPARE_COPY.compare })).toBeNull();
     expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions })).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton })).toBeNull();
     expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
   });
@@ -326,6 +332,87 @@ it('labels the smaller-version choice separately and excludes it from Keep All',
   expect(workspace.querySelector('[data-ask-set-note]')?.classList.contains('truncate')).toBe(false);
 });
 
+it('uses Keep for chosen-product and edge-check tiles on the card and in 100% view, while keeping smaller-version wording unchanged', () => {
+  const originalScroll = HTMLElement.prototype.scrollTo;
+  HTMLElement.prototype.scrollTo = vi.fn();
+  try {
+    const edgeTile = makeTile({
+      id: 'edge',
+      ordinal: 1,
+      name: 'edge.jpg',
+      matteConfidence: 'low',
+      subjectReview: 'check-edges',
+      checked: false,
+      note: ASK_SET_REVIEW_COPY.noteMatteUncertain,
+    });
+    const chosenTile = makeTile({
+      id: 'chosen',
+      ordinal: 2,
+      name: 'chosen.jpg',
+      productChosen: true,
+      note: ASK_SET_REVIEW_COPY.notePointFixed('White background replaced'),
+    });
+    const { container, rerender } = render(
+      <AskSetReviewSurface
+        {...surfaceProps(makeView({
+          tiles: [edgeTile, chosenTile],
+          inspection: {
+            tileId: edgeTile.id,
+            ordinal: edgeTile.ordinal,
+            name: edgeTile.name,
+            loading: false,
+            width: 400,
+            height: 300,
+            beforeUrl: 'blob:before',
+            afterUrl: 'blob:after',
+            draftUrl: 'blob:after',
+            error: null,
+          },
+        }))}
+      />,
+    );
+
+    const tile1 = container.querySelector('[data-ask-set-tile="1"]') as HTMLElement;
+    const tile2 = container.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+    expect(within(tile1).getByRole('button', { name: 'Keep #1 edge.jpg' }).textContent).toBe('Keep');
+    expect(within(tile1).getByText('Check the edges first.')).toBeTruthy();
+    expect(within(tile2).getByRole('button', { name: 'Keep #2 chosen.jpg' }).textContent).toBe('Keep');
+
+    const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
+    expect(overlay.querySelector('[data-ask-set-inspection-keep="true"]')?.textContent).toBe('Keep');
+
+    rerender(
+      <AskSetReviewSurface
+        {...surfaceProps(makeView({
+          tiles: [edgeTile, chosenTile],
+          inspection: {
+            tileId: chosenTile.id,
+            ordinal: chosenTile.ordinal,
+            name: chosenTile.name,
+            loading: false,
+            width: 400,
+            height: 300,
+            beforeUrl: 'blob:before',
+            afterUrl: 'blob:after',
+            draftUrl: 'blob:after',
+            error: null,
+          },
+        }))}
+      />,
+    );
+    expect(document.querySelector('[data-ask-set-inspection-keep="true"]')?.textContent).toBe('Keep');
+
+    expect(ASK_SET_REVIEW_COPY.noteKeptProject).toBe('Kept as a new version');
+    expect(ASK_SET_REVIEW_COPY.noteKeptTab).toBe('Kept in its tab');
+    expect(ASK_SET_REVIEW_COPY.keepSmallerVersion).toBe('Keep Smaller Version');
+    expect(ASK_SET_REVIEW_COPY.smallerVersionMeaning('Limit.')).toBe(
+      'Limit. Keep Smaller Version fits a rendered copy within that limit before applying the draft. The full-size original stays available in Versions; Undo restores it.',
+    );
+  } finally {
+    HTMLElement.prototype.scrollTo = originalScroll;
+  }
+});
+
 it('pans native pixels without browser image dragging, browses adjacent photos and centers outer-edge presets', () => {
   vi.stubGlobal('PointerEvent', MouseEvent);
   const scrollTo = vi.fn();
@@ -375,7 +462,7 @@ it('keeps Before at its source dimensions when After has a square frame', () => 
       onStop={() => undefined} onClose={() => undefined} />);
     const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
     expect(overlay.querySelector('img')?.getAttribute('width')).toBe('80');
-    fireEvent.click(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.afterTag }));
+    fireEvent.click(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.beforeTag }));
     expect(overlay.querySelector('img')?.getAttribute('width')).toBe('120');
     expect(overlay.querySelector('img')?.getAttribute('height')).toBe('80');
     expect(within(overlay).getByText(ASK_SET_REVIEW_COPY.inspectDimensions(120, 80))).toBeTruthy();
@@ -407,6 +494,8 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
       settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } } } });
     render(<TooltipProvider><AskSetReviewSurface {...surfaceProps(view)} /></TooltipProvider>);
     expect(read).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: LOOK_COPY.action })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
     fireEvent.click(screen.getByRole('button', { name: LOOK_COPY.action }));
     const accept = await screen.findByRole<HTMLButtonElement>('button', { name: LOOK_COPY.acceptAndSave });
     await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'));
@@ -663,7 +752,7 @@ it('points at the product on the 100% Before view only after Before loads, and n
     // The fix passing shows the new After.
     const fixedTiles = base.tiles.map(tile => tile.id === 't-2' ? { ...tile, matteConfidence: 'high' as const, checked: true } : tile);
     mounted.rerender(<AskSetReviewSurface {...props} view={{ ...base, tiles: fixedTiles }} />);
-    expect(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.afterTag }).getAttribute('aria-pressed')).toBe('false');
+    expect(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.beforeTag }).getAttribute('aria-pressed')).toBe('false');
     expect(overlay.querySelector('[data-ask-set-point-hint]')).toBeNull();
   } finally {
     HTMLElement.prototype.scrollTo = originalScroll;
@@ -895,6 +984,28 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('shows an undone engine result as undone, with no Keep, include or skip control that could never work', () => {
+    render(<AskSetReviewSurface {...surfaceProps(makeView({
+      engineRunning: false,
+      engineStarted: true,
+      tiles: [
+        makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true }),
+        makeTile({ id: 't-2', ordinal: 2, name: 'shoe-02.jpg', status: 'undone', engineDraft: true, checked: false, note: ASK_SET_REVIEW_COPY.noteUndoneEngine }),
+      ],
+    }))} />);
+    const ready = document.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
+    const undone = document.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
+    expect(ready.querySelector('[data-ask-set-keep="1"]')).toBeTruthy();
+    expect(undone.dataset.askSetTileStatus).toBe('undone');
+    expect(within(undone).getByText(ASK_SET_REVIEW_COPY.undoneBadge)).toBeTruthy();
+    expect(within(undone).getByText(ASK_SET_REVIEW_COPY.noteUndoneEngine)).toBeTruthy();
+    expect(undone.querySelector('[data-ask-set-keep]')).toBeNull();
+    expect(undone.querySelector('[data-ask-set-skip]')).toBeNull();
+    expect(undone.querySelector('[data-ask-set-undo]')).toBeNull();
+    expect(within(undone).queryByRole('checkbox')).toBeNull();
+    expect(within(undone).queryByRole('button')).toBeNull();
+  });
+
   it('blocks Close Review and Escape while Keep All is in progress, and dismisses an open Close Drafts guard if the review hides', () => {
     const props = surfaceProps(makeView({
       keepingAll: true,
@@ -931,5 +1042,60 @@ describe('Close Review and Escape guard for live image engine work', () => {
       tiles: [makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true })],
     })} />);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps scope, save format, and Save as Project Look in Options, hides the button when empty, and lets Escape dismiss only the popover', () => {
+    const onClose = vi.fn();
+    const projectLook = {
+      project: { id: 'proj-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject,
+      samples: [],
+      isCurrent: () => true,
+      settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep' as const, size: { width: 32, height: 32 } },
+    };
+    const richView = makeView({ hasSelection: true, hasMultipleTabs: true, projectLook });
+    const mounted = render(<AskSetReviewSurface {...surfaceProps(richView)} onClose={onClose} />);
+
+    // Header toolbar stays lean at rest: Results/Compare, Options, Keep All, and icon Close Review.
+    const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
+    expect(within(toolbar).getByRole('button', { name: ASK_SET_COMPARE_COPY.results })).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: 'Keep All (2)' })).toBeTruthy();
+    const optionsTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions });
+    const closeTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface });
+    expect(closeTrigger.textContent).toBe('');
+    // Direction order: Results|Compare, Options (a ghost text button), Keep All (the only coral control), Close Review.
+    expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
+      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Options', 'Keep All (2)', ASK_SET_REVIEW_COPY.closeSurface]);
+    expect(optionsTrigger.textContent).toBe('Options');
+    expect(toolbar.querySelectorAll('.bg-ask-action')).toHaveLength(1);
+    expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.targets })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
+    expect(screen.queryByRole('button', { name: LOOK_COPY.action })).toBeNull();
+
+    // Opening Options reveals all three secondary controls with visible labels inside a keymap-guarded popover.
+    fireEvent.click(optionsTrigger);
+    const popover = document.querySelector('[data-ask-set-options-popover="true"]') as HTMLElement;
+    expect(popover).not.toBeNull();
+    expect(popover.getAttribute('data-automation-workspace-host')).toBe('true');
+    expect(within(popover).getByText(ASK_SET_COPY.targets)).toBeTruthy();
+    expect(within(popover).getByRole('combobox', { name: ASK_SET_COPY.targets })).toBeTruthy();
+    expect(within(popover).getByText(ASK_SET_COPY.fidelity)).toBeTruthy();
+    expect(within(popover).getByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeTruthy();
+    expect(within(popover).getByRole('button', { name: LOOK_COPY.action })).toBeTruthy();
+
+    // Pressing Escape while Options is open dismisses only the popover, never closing the review.
+    fireEvent.keyDown(popover, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-ask-set-options-popover="true"]')).toBeNull();
+
+    // A flattened fidelity choice still shows its visible warning strip below the header when Options is closed.
+    mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({ fidelity: 'flattened' }))} onClose={onClose} />);
+    const fidelityNote = screen.getByText(ASK_SET_COPY.renderedMeaning);
+    expect(fidelityNote.classList.contains('sr-only')).toBe(false);
+
+    // When no secondary options apply (open tabs alone, no project), Options is not rendered at all.
+    mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({
+      scope: 'tabs', projectId: null, projectName: null, hasProject: false, hasSelection: false, hasMultipleTabs: true, projectLook: undefined,
+    }))} onClose={onClose} />);
+    expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions })).toBeNull();
   });
 });

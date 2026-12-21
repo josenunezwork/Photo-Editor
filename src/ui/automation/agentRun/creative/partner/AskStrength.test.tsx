@@ -260,7 +260,9 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     const onRedo = vi.fn();
     rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: false, onUndo: vi.fn(), undone: true, onRedo } })} />);
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
-    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-kept-redo="true"]')!);
+    const keepAgain = document.querySelector<HTMLButtonElement>('[data-ask-kept-redo="true"]')!;
+    expect(keepAgain.textContent).toBe('Keep Again');
+    fireEvent.click(keepAgain);
     expect(onRedo).toHaveBeenCalledTimes(1);
   });
 

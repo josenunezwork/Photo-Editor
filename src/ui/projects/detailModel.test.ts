@@ -4,6 +4,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 import {
   batchExportLabel,
+  photoQueryBatchExportButtonLabel,
   buildMetadataRows,
   showLayerCountRow,
   captureLine,
@@ -28,6 +29,8 @@ import {
   projectStorageEvictionPlacement,
 } from './detailModel';
 import { PROJECT_FOOTER_COPY as FOOTER_COPY } from './projectDetailCopy';
+import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
+import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 
 const CAP = 10_000;
 
@@ -237,6 +240,20 @@ describe('batchExportLabel', () => {
     expect(batchExportLabel('picks')).toBe('Export picks');
     expect(batchExportLabel('rejects')).toBe('Export shown');
     expect(batchExportLabel(2)).toBe('Export shown');
+  });
+});
+
+describe('photoQueryBatchExportButtonLabel', () => {
+  it('names the filtered-grid export buttons in Title Case with the dialog ellipsis', () => {
+    expect(photoQueryBatchExportButtonLabel({ ...EMPTY_PROJECT_PHOTO_QUERY, flag: 'pick' })).toBe('Export Picks…');
+    expect(photoQueryBatchExportButtonLabel(EMPTY_PROJECT_PHOTO_QUERY)).toBe('Export Shown…');
+  });
+});
+
+describe('the page has one control named Details', () => {
+  it('names the footer disclosure Project Info and leaves the band popover as Details', () => {
+    expect(FOOTER_COPY.details).toBe('Project Info');
+    expect(CATALOGUE_BAND_COPY.details).toBe('Details');
   });
 });
 

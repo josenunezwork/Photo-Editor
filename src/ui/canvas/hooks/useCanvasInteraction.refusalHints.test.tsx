@@ -25,7 +25,8 @@ import {
 } from '@/model/Layer';
 import { rasterizeRectangle, type Selection } from '@/model/Selection';
 import type { Compositor } from '@/engine/Compositor';
-import { flushPendingRasterCommit, hasPendingRasterCommit, type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasLiveRasterGesture, hasPendingRasterCommit, liveRasterGestureSettled, rollBackLiveRasterGesture, type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
+import { EDITOR_ACTION_ERROR_COPY } from '@/ui/canvas/editorActionErrorCopy';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
@@ -765,6 +766,88 @@ describe('hidden drawable refusal', () => {
     expect(bridge?.disposeBackup).toHaveBeenCalledWith(expect.stringMatching(/^paint-backup/));
     expect(showToast).toHaveBeenCalledExactlyOnceWith(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
     expect(useEditorStore.getState().history).toBe(history);
+    unmount();
+  });
+
+  it('rolls back an unfinished stroke before Delete layer copies the layer for Undo', () => {
+    const blank = createBlankDocument(64, 64, 'delete-during-stroke');
+    act(() => useEditorStore.getState().setDocument(blank));
+    act(() => useEditorStore.getState().addLayer());
+    const bridge = useEditorStore.getState().resourceBridge!;
+    const layerId = useEditorStore.getState().activeLayerId!;
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'brush', showToast } });
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    const strokeBackup = vi.mocked(bridge.copyLayer).mock.calls.at(-1)![1];
+    expect(strokeBackup).toMatch(/^paint-backup/);
+    const before = useEditorStore.getState().history.undoStack.length;
+
+    act(() => useEditorStore.getState().deleteActiveLayer());
+
+    const restored = vi.mocked(bridge.restoreLayer).mock.calls.findIndex(([backupId, id]) => backupId === strokeBackup && id === layerId);
+    const kept = vi.mocked(bridge.copyLayer).mock.calls.findIndex(([id, backupId]) => id === layerId && /^delete-layer-backup/.test(backupId));
+    expect(restored).toBeGreaterThanOrEqual(0);
+    expect(kept).toBeGreaterThanOrEqual(0);
+    expect(vi.mocked(bridge.restoreLayer).mock.invocationCallOrder[restored]!)
+      .toBeLessThan(vi.mocked(bridge.copyLayer).mock.invocationCallOrder[kept]!);
+
+    // The release finds no stroke: nothing more is restored and no stroke reaches History.
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+    expect(vi.mocked(bridge.restoreLayer).mock.calls.filter(([backupId]) => backupId === strokeBackup)).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack.slice(before).map((command) => command.label)).toEqual(['Delete layer']);
+    expect(showToast).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('says once that the stroke was cancelled when something the person did not do ends it', () => {
+    const blank = createBlankDocument(64, 64, 'arrival-during-stroke');
+    act(() => useEditorStore.getState().setDocument(blank));
+    const bridge = useEditorStore.getState().resourceBridge!;
+    const layerId = blank.activeLayerId!;
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'brush', showToast } });
+    expect(hasLiveRasterGesture()).toBe(false);
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    expect(hasLiveRasterGesture()).toBe(true);
+    const history = useEditorStore.getState().history;
+
+    act(() => rollBackLiveRasterGesture('arrival'));
+
+    expect(bridge.restoreLayer).toHaveBeenCalledWith(expect.stringMatching(/^paint-backup/), layerId);
+    expect(hasLiveRasterGesture()).toBe(false);
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(EDITOR_ACTION_ERROR_COPY.strokeCancelledByArrival, 'info');
+
+    // Nothing is left to cancel: a second arrival and the release say nothing more and write no History.
+    act(() => rollBackLiveRasterGesture('arrival'));
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().history).toBe(history);
+    unmount();
+  });
+
+  it('lets a background command wait for the release: the stroke reaches History and nothing is said', async () => {
+    const blank = createBlankDocument(64, 64, 'wait-during-stroke');
+    act(() => useEditorStore.getState().setDocument(blank));
+    const bridge = useEditorStore.getState().resourceBridge!;
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'brush', showToast } });
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    const before = useEditorStore.getState().history.undoStack.length;
+    let settled = false;
+    const waiting = liveRasterGestureSettled().then(() => { settled = true; });
+    await new Promise((resolve) => { setTimeout(resolve, 80); });
+    expect(settled).toBe(false);
+
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+    await waiting;
+    act(() => flushPendingRasterCommit());
+
+    expect(bridge.restoreLayer).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before + 1);
+    expect(showToast).not.toHaveBeenCalled();
     unmount();
   });
 

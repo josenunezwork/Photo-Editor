@@ -606,8 +606,9 @@ function ColorPanelBody() {
 
   return (
     <div className={essentials ? 'space-y-3 p-3' : 'space-y-1 p-1'}>
-      <div className="grid grid-cols-[72px_1fr] gap-3">
-        <div className="relative h-16 rounded bg-control-fill">
+      <div className={essentials ? 'grid grid-cols-1' : 'grid grid-cols-[72px_1fr] gap-3'}>
+        {/* Essentials draws no well: the FG/BG buttons below already show and select the target, so the spectrum takes the width. */}
+        {essentials ? null : <div className="relative h-16 rounded bg-control-fill">
           <RailSwatch
             active={activeColorTarget === 'background'}
             color={backgroundColor}
@@ -628,7 +629,7 @@ function ColorPanelBody() {
             onSelect={() => selectColorTarget('foreground')}
             target="foreground"
           />
-        </div>
+        </div>}
         <ColorSpectrumControl
           hsv={hsv}
           onBegin={colorEntryController.beginSpectrum}

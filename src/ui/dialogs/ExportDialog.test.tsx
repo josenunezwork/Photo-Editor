@@ -1756,6 +1756,10 @@ describe('ExportDialog', () => {
       (screen.getByRole('button', { name: 'Export Remaining' }) as HTMLButtonElement).disabled,
     ).toBe(false));
     expect(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.restart })).toBeTruthy();
+    // The two hints that only repeat a button's tooltip are not drawn; Set Up a New Export carries its hint as a title.
+    expect(screen.queryByText(EXPORT_WORKSPACE_COPY.restartHint)).toBeNull();
+    expect(screen.queryByText(RECEIPT_COPY.configureHint)).toBeNull();
+    expect(screen.getByRole('button', { name: RECEIPT_COPY.configure }).getAttribute('title')).toBe(RECEIPT_COPY.configureHint);
 
     await user.click(screen.getByRole('button', { name: 'Export Remaining' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
@@ -2497,8 +2501,10 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     fireEvent.submit(configure.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
-    await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
-    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.configure }));
+    // Export Again sits in the footer, immediately left of Done, without opening Details.
+    const again = screen.getByRole('button', { name: RECEIPT_COPY.exportAgain });
+    expect(again.nextElementSibling).toBe(configure.closest('[data-radix-popper-content-wrapper]') ?? configure);
+    await user.click(again);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBe(primary);
     expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining })).toBeNull();
@@ -3145,6 +3151,49 @@ describe('Export preview cost on a large photo', () => {
     act(() => useEditorStore.getState().setDocument(createBlankDocument(400, 300, 'Campaign', 300)));
     await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
     expect(document.querySelector('[data-export-encoded-bytes] .numeric')!.textContent).toBe('—');
+  });
+
+  it('pictures a large 16-bit TIFF from a bounded snapshot, never a full-size one', async () => {
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' }, bitDepth: 16 });
+    const actions = createCanvasActions(true);
+    actions.readExportPreviewPixels = vi.fn(async (): Promise<PixelBuffer> => ({ width: 6000, height: 4000, data: new Uint8Array(4) }));
+    renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
+    expect(screen.getByRole('radio', { name: '16-bit' }).getAttribute('aria-checked')).toBe('true');
+    await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
+    const edges = vi.mocked(actions.snapshotComposite).mock.calls.map(([request]) => request?.maxEdge ?? Infinity);
+    expect(edges.length).toBeGreaterThan(0);
+    // Same picture size a large 8-bit TIFF gets; 16-bit bytes are never measured from the preview.
+    expect(edges.every((edge) => edge <= 960)).toBe(true);
+    expect(actions.readExportPreviewPixels).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
+  });
+
+  it.each([['Web JPEG', 8], ['16-bit TIFF', 16]] as const)('holds at most one full-size buffer on the main thread and sends at most one to a worker on a 60 MP photo: %s', async (_name, bitDepth) => {
+    const [width, height] = [9_488, 6_324];
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: bitDepth === 16 ? 'tiff' : 'jpeg', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: bitDepth === 16 ? { kind: 'full' } : { kind: 'long-edge', pixels: 2048 }, bitDepth });
+    const actions = createCanvasActions(true);
+    actions.readExportPreviewPixels = vi.fn(async (): Promise<PixelBuffer> => ({ width, height, data: new Uint8Array(4) }));
+    renderExportDialog({ actions, documentWidth: width, documentHeight: height });
+    await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe(bitDepth === 16 ? 'too-large' : null));
+    if (bitDepth === 8) await waitFor(() => expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-encoded-bytes')).not.toBe('unavailable'));
+    // Full-size allocations in the fake pipeline: canvas reads (kept for the dialog), full-size snapshots, full-size posts.
+    const fullReads = vi.mocked(actions.readExportPreviewPixels!).mock.calls.length;
+    const fullSnapshots = vi.mocked(actions.snapshotComposite).mock.calls.filter(([request]) => (request?.maxEdge ?? Infinity) > 2048).length;
+    const fullPosts = requests.filter((request) => request.pixels && request.pixels.width === width).length;
+    expect({ fullReads, fullSnapshots, fullPosts }).toEqual(bitDepth === 16
+      ? { fullReads: 0, fullSnapshots: 0, fullPosts: 0 }
+      : { fullReads: 1, fullSnapshots: 0, fullPosts: 1 });
+  });
+
+  it('pictures a small 16-bit TIFF at its own size, as before', async () => {
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' }, bitDepth: 16 });
+    const actions = createCanvasActions(true);
+    renderExportDialog({ actions, documentWidth: 1200, documentHeight: 800 });
+    await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
+    expect(vi.mocked(actions.snapshotComposite).mock.calls.map(([request]) => request?.maxEdge)).toEqual([1200]);
   });
 
   it('estimates a large TIFF output from a region and pictures it small, without reading or encoding the whole photo', async () => {

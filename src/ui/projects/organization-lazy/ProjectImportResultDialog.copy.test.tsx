@@ -135,3 +135,10 @@ it('uses plain desktop wording for details, omitted rows, truncated fields, and 
   expect(COPY.omitted(1, 0)).toBe('Showing the first files only. Not listed: 1 more skipped.');
   expect(COPY.truncated(2)).toBe('2 long names or reasons shortened with “…” to fit.');
 });
+
+it('calls files the importer never reached "Not reached" in the summary and on their rows, and keeps the safety meaning in plain words', () => {
+  expect(COPY.tail).toBe('Not reached');
+  expect(COPY.tailRow).toBe('Not reached');
+  expect(COPY.recovery).toBe('Before adding the same files again, check the project. Adding them twice makes duplicates.');
+  expect(COPY.evidence).toBe('Check the project to see which photos were added. A skipped file can leave part of a photo behind.');
+});

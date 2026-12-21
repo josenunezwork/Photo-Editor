@@ -21,7 +21,7 @@ export type HubProjectRollupKind = typeof HUB_PROJECT_ROLLUP_KINDS[number];
 const STATUS_CHIP_LABELS: Readonly<Record<HubProjectRollupKind, string>> = {
   running: 'Running',
   stopped: 'Stopped',
-  review: 'Needs review',
+  review: 'Needs you',
   'new-photos': 'New photos',
   'stale-look': 'Look out of date',
   exported: 'Exported',
@@ -30,13 +30,12 @@ const STATUS_CHIP_LABELS: Readonly<Record<HubProjectRollupKind, string>> = {
 export const PROJECTS_SECTION_COPY = Object.freeze({
   title: 'Projects',
   loading: 'Loading projects…',
-  sortLabel: 'Sort:',
   emptyTitle: 'No projects yet',
   emptyDescription: 'Group a folder of photos to review and edit together.',
   newProject: 'New Project',
   createFirst: 'Create your first project',
-  createFirstEmpty: 'New empty project',
-  importFolderPrimary: 'Import a folder of photos',
+  createFirstEmpty: 'New Project',
+  importFolderPrimary: 'Import Folder…',
   importFolder: 'Import Folder…',
   importingFolder: 'Reading Folder…',
   importFolderHint: (maximum: number) => `Create a project from up to ${countNoun(maximum, 'supported file')} in a folder`,
@@ -49,7 +48,7 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
       ? `Import${target} stopped when you left Projects: ${countNoun(added, 'photo')} added.`
       : `Import${target} stopped when you left Projects, before any photos were added.`;
   },
-  dropHint: 'Or drop photos here.',
+  dropHint: 'Drop photos here to start a project, or onto a project to add to it.',
   sortNeedsYou: 'Needs you first',
   sortUpdated: 'Updated',
   sortName: 'Name',
@@ -65,7 +64,7 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
       clauses.push(names.length === 1 ? `the ${names[0]} status` : `the ${names.join(', ')} statuses`);
     }
     if (tags.length > 0) {
-      clauses.push(tags.length === 1 ? `the ${tags[0]} color tag` : `the ${tags.join(', ')} color tags`);
+      clauses.push(tags.length === 1 ? `the ${tags[0]} color label` : `the ${tags.join(', ')} color labels`);
     }
     if (clauses.length === 0) return 'No projects match the current filters.';
     return `No projects match ${clauses.join(' and ')}.`;

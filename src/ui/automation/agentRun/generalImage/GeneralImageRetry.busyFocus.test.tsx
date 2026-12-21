@@ -8,7 +8,7 @@ afterEach(cleanup);
 it('keeps the focused chip focusable but inert while busy, and sends nothing on a second click', () => {
   const onCorrection = vi.fn();
   const view = render(<GeneralImageRetry busy={false} onCorrection={onCorrection} />);
-  const chip = screen.getByRole('button', { name: REFINE.reasons.edges.label }) as HTMLButtonElement;
+  const chip = screen.getByRole('button', { name: REFINE.tryAgain }) as HTMLButtonElement;
   chip.focus();
   fireEvent.click(chip);
   expect(onCorrection).toHaveBeenCalledTimes(1);
@@ -17,7 +17,11 @@ it('keeps the focused chip focusable but inert while busy, and sends nothing on 
   expect(chip.disabled).toBe(false);
   expect(chip.getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(chip);
-  fireEvent.click(screen.getByRole('button', { name: REFINE.tryAgain }));
+  const more = screen.getByRole('button', { name: REFINE.moreMenuName }) as HTMLButtonElement;
+  expect(more.disabled).toBe(false);
+  expect(more.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.keyDown(more, { key: 'Enter' });
+  expect(screen.queryByRole('menu')).toBeNull();
   expect(onCorrection).toHaveBeenCalledTimes(1);
 });
 

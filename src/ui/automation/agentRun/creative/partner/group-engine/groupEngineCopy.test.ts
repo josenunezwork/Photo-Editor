@@ -54,6 +54,8 @@ const CARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_COPY]: readonly s
     GROUP_ENGINE_COPY.made(0, 1, 0),
     GROUP_ENGINE_COPY.made(0, 2, 3),
     GROUP_ENGINE_COPY.made(0, 0, 5),
+    GROUP_ENGINE_COPY.made(4, 0, 1),
+    GROUP_ENGINE_COPY.made(4, 0, 3, 2),
   ],
   didNotComeBack: COUNTS.map(GROUP_ENGINE_COPY.didNotComeBack),
   spent: [GROUP_ENGINE_COPY.spent(MONEY)],
@@ -77,6 +79,7 @@ const BOARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_BOARD_COPY]: rea
     GROUP_ENGINE_BOARD_COPY.made(0, 1, 0),
     GROUP_ENGINE_BOARD_COPY.made(0, 2, 3),
     GROUP_ENGINE_BOARD_COPY.made(0, 0, 5),
+    GROUP_ENGINE_BOARD_COPY.made(4, 0, 1),
   ],
   stopped: COUNTS.map(count => GROUP_ENGINE_BOARD_COPY.stopped(3, count)),
   lastSend: COUNTS.flatMap(count => [null, groupEngineSendDate(Date.UTC(2026, 11, 17, 12))].flatMap(when =>
@@ -101,6 +104,16 @@ describe('the group engine’s words', () => {
     expect(Object.keys(CARD_SAMPLES).sort()).toEqual(Object.keys(GROUP_ENGINE_COPY).sort());
     expect(Object.keys(BOARD_SAMPLES).sort()).toEqual(Object.keys(GROUP_ENGINE_BOARD_COPY).sort());
     for (const [key, text] of ALL) expect(text.trim().length, key).toBeGreaterThan(0);
+  });
+
+  it('names a result that is neither kept nor left to keep instead of letting it read as kept', () => {
+    // Five came back, one was kept and then undone: four are left, and the fifth is not a kept one.
+    expect(GROUP_ENGINE_COPY.made(4, 0, 1)).toBe('Made by the image engine · 4 of 5 left to keep · 1 not kept.');
+    expect(GROUP_ENGINE_BOARD_COPY.made(4, 0, 1)).toBe('Made by the image engine · 4 of 5 left to keep · 1 not kept');
+    expect(GROUP_ENGINE_COPY.made(4, 1, 0)).toBe('Made by the image engine · 4 of 5 left to keep.');
+    // The card names the ones that did not come back in their own sentence, so they are not also "not kept".
+    expect(GROUP_ENGINE_COPY.made(4, 0, 2, 2)).toBe('Made by the image engine · 4 of 6 left to keep.');
+    expect(GROUP_ENGINE_COPY.made(4, 0, 3, 2)).toBe('Made by the image engine · 4 of 7 left to keep · 1 not kept.');
   });
 
   it('uses no word the person should never read here', () => {
@@ -134,6 +147,7 @@ describe('the group engine’s words', () => {
   });
 
   it('the project page\'s Stop says what the card\'s Stop says', () => {
+    expect([GROUP_ENGINE_COPY.stop, GROUP_ENGINE_COPY.stopHere, GROUP_ENGINE_COPY.stopRest]).toEqual(['Stop', 'Stop the Rest', 'Stop the Rest']);
     expect([GROUP_ENGINE_BOARD_COPY.stop, GROUP_ENGINE_BOARD_COPY.stopRest]).toEqual([GROUP_ENGINE_COPY.stop, GROUP_ENGINE_COPY.stopRest]);
   });
 

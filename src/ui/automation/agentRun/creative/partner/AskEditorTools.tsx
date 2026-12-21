@@ -105,7 +105,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
       <div className="flex min-w-0 flex-wrap gap-2">
         {uniqueCommands.map(command => <div key={command.id} className="grid max-w-full gap-1">
           <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
-            data-ask-editor-command={command.id} disabled={!command.enabled} title={command.disabledReason}
+            data-ask-editor-command={command.id} disabled={!command.enabled} title={command.enabled ? undefined : command.disabledReason}
             aria-describedby={!command.enabled && command.disabledReason ? `${command.id}-ask-reason` : undefined}
             onClick={() => run(command.id)}>{command.title}{command.automation?.requiresInput ? '…' : ''}</button>
           {!command.enabled && command.disabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}

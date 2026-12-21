@@ -5,6 +5,8 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 export const START_SECTION_COPY = Object.freeze({
   imageSizes: 'Prepare Image Sizes…',
   marketplace: 'Make Marketplace-Ready Images',
+  /** The row's own name: it opens a dialog, so it carries the ellipsis its File menu twin has (MenuBar adds it to `marketplace`). */
+  marketplaceAction: 'Make Marketplace-Ready Images…',
   heading: 'Start Creating',
   dropHeadline: 'Start with a photo',
   folderHeadline: 'Bring in a folder of photos',
@@ -29,7 +31,7 @@ export const START_SECTION_COPY = Object.freeze({
   dropProjectLimit: (limit: number, omitted: number) => `One project holds up to ${countNoun(limit, 'photo')}. ${countNoun(omitted, 'photo')} left out. Drop the rest separately to start another project.`,
   dropProjectAdded: (count: number, name: string) => `${countNoun(count, 'photo')} added to “${name}”.`,
   /** The read itself failed: the whole notice, with a next step. */
-  dropProjectFailed: 'Could not make a project from these photos. Your files are unchanged. Try again, or use Import Folder as Project…',
+  dropProjectFailed: 'Could not make a project from these photos. Your files are unchanged. Try again, or use Import Folder…',
   /** The first sentence when a cause sentence follows it (storage full, a save that failed). */
   dropProjectFailedLead: 'Could not make a project from these photos.',
   /** Nothing could be read: how many files, why, and what to try instead. */
@@ -49,7 +51,7 @@ export const START_SECTION_COPY = Object.freeze({
   recentProjects: 'Recent projects',
   projectsDescription: 'Projects keep your work organized on this device.',
   newProject: 'New Project',
-  importFolderAsProject: 'Import Folder as Project…',
+  importFolderAsProject: 'Import Folder…',
   openFolderInTabs: 'Open Folder in Tabs',
   openFolderInTabsAria: 'Open folder in tabs',
   quickCanvas: 'Quick Canvas',

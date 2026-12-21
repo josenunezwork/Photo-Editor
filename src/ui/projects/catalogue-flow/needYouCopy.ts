@@ -17,7 +17,7 @@ export interface NeedYouReasonCopy {
  */
 export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouReasonCopy>> = {
   'busy-background': { label: 'Busy background', glyph: 'outline' },
-  'outline-uncertain': { label: 'Unclear product outline', glyph: 'outline' },
+  'outline-uncertain': { label: 'Product unclear', glyph: 'outline' },
   'no-product-found': { label: 'No product found', glyph: 'outline' },
   'multiple-products': { label: 'Several products', glyph: 'several' },
   'overlay-text': { label: 'Text over product', glyph: 'text' },
@@ -25,7 +25,7 @@ export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouRea
   'margin-text': { label: 'Text beside product', glyph: 'text' },
   'edge-text-or-marks': { label: 'Text at photo edge', glyph: 'text' },
   'adjacent-text-or-marks': { label: 'Marks beside product', glyph: 'text' },
-  'low-contrast': { label: 'Blends into background', glyph: 'outline' },
+  'low-contrast': { label: 'Blends in', glyph: 'outline' },
   'person-or-animal': { label: 'Person or animal', glyph: 'person' },
   'would-enlarge': { label: 'Too small', glyph: 'size' },
   'cropped-at-edge': { label: 'Touches the edge', glyph: 'edge' },
@@ -38,7 +38,7 @@ export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouRea
   'source-changed': { label: 'Edited since the run', glyph: 'changed' },
   'not-processed': { label: 'Not reached yet', glyph: 'changed' },
   'source-unreadable': { label: 'Couldn’t prepare', glyph: 'changed' },
-  uncertain: { label: 'Interrupted while saving', glyph: 'changed' },
+  uncertain: { label: 'Interrupted', glyph: 'changed' },
   'peer-busy': { label: 'Open in another tab', glyph: 'changed' },
   'storage-full': { label: 'No room left', glyph: 'changed' },
   'capability-held': { label: 'Stopped part-way', glyph: 'changed' },
@@ -67,8 +67,8 @@ export const NEED_YOU_COPY = {
   putBack: 'Put Back',
   moreReasons: (count: number) => count === 1 ? '1 More Reason' : `${count} More Reasons`,
   showFewer: 'Show Fewer',
-  /** Closes the row while ready results exist: the photos above do not block Keep. */
-  theyWait: (ready: number) => `They wait. You can keep the ${ready} first.`,
+  /** Closes the need-you row; the count is already said by the heading, so only the ready hint remains (empty when nothing is ready). */
+  theyWait: (_waiting: number, ready: number) => ready > 0 ? 'You can keep the ready ones now.' : '',
   showPhotos: (label: string) => `Show photos: ${label}`,
   hidePhotos: (label: string) => `Hide photos: ${label}`,
   moreThumbs: (count: number) => `+${count}`,

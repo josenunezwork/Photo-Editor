@@ -1,4 +1,3 @@
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
@@ -246,7 +245,8 @@ void main() {
 `;
 
 // Gradient overlay: fill the layer alpha with a linear gradient (linear-RGB colors), composited src-over.
-// uBoundsUv = (min u, min v, span u, span v) of the layer's visible box, so the gradient spans the layer.
+// The gradient spans (min u, min v, span u, span v): the layer's visible pixels from uVisibleBounds (texels, GL rows)
+// when given and not empty, otherwise uBoundsUv; so the whole gradient shows inside the visible shape.
 const styleGradientOverFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -261,6 +261,9 @@ uniform float uOpacity;
 uniform int uHasClipBase;
 uniform int uStyleRedChannel;
 uniform vec4 uBoundsUv;
+uniform highp usampler2D uVisibleBounds;
+uniform int uHasVisibleBounds;
+uniform vec2 uDocumentSize;
 out vec4 outColor;
 void main() {
   vec4 base = texture(uBase, vUv);
@@ -270,12 +273,81 @@ void main() {
   float a = clamp(styleCov * uOpacity * clipBase, 0.0, 1.0);
   float rad = radians(uAngle);
   vec2 dir = vec2(cos(rad), sin(rad));
-  vec2 localUv = (vUv - uBoundsUv.xy) / uBoundsUv.zw;
+  vec4 boundsUv = uBoundsUv;
+  if (uHasVisibleBounds == 1) {
+    uvec4 box = texelFetch(uVisibleBounds, ivec2(0), 0);
+    if (box.z > box.x && box.w > box.y) {
+      boundsUv = vec4(vec2(box.xy) / uDocumentSize, vec2(box.zw - box.xy) / uDocumentSize);
+    }
+  }
+  vec2 localUv = (vUv - boundsUv.xy) / boundsUv.zw;
   float t = clamp(dot(localUv - 0.5, dir) + 0.5, 0.0, 1.0);
   vec3 col = mix(uColor1, uColor2, t);
   float outA = a + base.a * (1.0 - a);
   vec3 outRgb = (outA > 1e-6) ? (col * a + base.rgb * base.a * (1.0 - a)) / outA : vec3(0.0);
   outColor = vec4(outRgb, outA);
+}
+`;
+
+// Visible bounds for Gradient Overlay, kept on the GPU (no readback). Each RGBA16UI texel holds (min x, min y,
+// max x + 1, max y + 1) of covered texels; empty is (65535, 65535, 0, 0). The first pass reads coverage (alpha
+// above zero: 0.5/255, so R8 and float coverage agree) 8 x 8 texels per output texel; later passes fold 16 x 16
+// boxes until one texel is left. Each pass reads each input texel once, so the cost is bounded by the texture
+// size, and the result is exact integer texels.
+const BOUNDS_BLOCK = 8;
+const BOUNDS_FOLD = 16;
+const styleBoundsBlockFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D uSource;
+uniform int uRedChannel;
+uniform int uSourceWidth;
+uniform int uSourceHeight;
+out uvec4 outBounds;
+void main() {
+  // Strided, not blocked: texel (i, j) of this output reads source (x + i * stride.x, y + j * stride.y), so
+  // neighbouring fragments read neighbouring texels on every step. Clamped reads past the right/top edge revisit
+  // the last real texel, which cannot change the box.
+  ivec2 cell = ivec2(gl_FragCoord.xy);
+  ivec2 size = ivec2(uSourceWidth, uSourceHeight);
+  ivec2 stride = (size + ${BOUNDS_BLOCK} - 1) / ${BOUNDS_BLOCK};
+  ivec2 last = size - 1;
+  uvec4 box = uvec4(65535u, 65535u, 0u, 0u);
+  for (int j = 0; j < ${BOUNDS_BLOCK}; ++j) {
+    for (int i = 0; i < ${BOUNDS_BLOCK}; ++i) {
+      ivec2 p = min(cell + ivec2(i, j) * stride, last);
+      vec4 s = texelFetch(uSource, p, 0);
+      float coverage = (uRedChannel == 1) ? s.r : s.a;
+      if (coverage > 0.5 / 255.0) box = uvec4(min(box.xy, uvec2(p)), max(box.zw, uvec2(p + 1)));
+    }
+  }
+  outBounds = box;
+}
+`;
+
+const styleBoundsFoldFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+uniform usampler2D uBoxes;
+uniform int uSourceWidth;
+uniform int uSourceHeight;
+out uvec4 outBounds;
+void main() {
+  ivec2 origin = ivec2(gl_FragCoord.xy) * ${BOUNDS_FOLD};
+  uvec4 box = uvec4(65535u, 65535u, 0u, 0u);
+  for (int j = 0; j < ${BOUNDS_FOLD}; ++j) {
+    int y = origin.y + j;
+    if (y >= uSourceHeight) break;
+    for (int i = 0; i < ${BOUNDS_FOLD}; ++i) {
+      int x = origin.x + i;
+      if (x >= uSourceWidth) break;
+      uvec4 part = texelFetch(uBoxes, ivec2(x, y), 0);
+      box = uvec4(min(box.xy, part.xy), max(box.zw, part.zw));
+    }
+  }
+  outBounds = box;
 }
 `;
 
@@ -330,6 +402,13 @@ interface CachedStyleEntry {
   readonly useRedChannel: boolean;
 }
 
+interface CachedGradientBounds {
+  readonly layerId: string;
+  fullKey: string;
+  /** 1 x 1 RGBA16UI: (min x, min y, max x + 1, max y + 1) of the visible texels, GL rows. */
+  readonly box: Framebuffer;
+}
+
 interface ResolvedStyleCoverage {
   readonly texture: Texture;
   readonly pooled: Framebuffer | null;
@@ -349,8 +428,17 @@ export class LayerStyleRenderer {
   private readonly styleBevelProgram: Program;
   private readonly styleBevelOverProgram: Program;
   private readonly styledLayerFadeProgram: Program;
+  private readonly boundsBlockProgram: Program;
+  private readonly boundsFoldProgram: Program;
+  /** Shared RGBA16UI fold targets for the current document size (every level but the last 1 x 1). */
+  private boundsLevels = null as { width: number; height: number; levels: Framebuffer[] } | null;
+  /** Empty 1 x 1 RGBA16UI bound when a gradient has no visible-bounds box, so the usampler is always valid. */
+  private noVisibleBounds = null as Framebuffer | null;
+  /** Bounds measurements run (for tests and profiling). */
+  visibleBoundsMeasurements = 0;
   private readonly maxCacheBytes: number;
   private readonly styleCache = new Map<string, CachedStyleEntry>();
+  private readonly gradientBoundsCache = new Map<string, CachedGradientBounds>();
   private readonly layerSlotKeys = new Map<string, Set<string>>();
   private readonly textureHandleIds = new WeakMap<WebGLTexture, number>();
   private nextTextureHandleId = 1;
@@ -384,6 +472,8 @@ export class LayerStyleRenderer {
     this.styleBevelProgram = new Program(gl, fullscreenVertexShader, styleBevelFragmentShader);
     this.styleBevelOverProgram = new Program(gl, fullscreenVertexShader, styleBevelOverFragmentShader);
     this.styledLayerFadeProgram = new Program(gl, fullscreenVertexShader, styledLayerFadeFragmentShader);
+    this.boundsBlockProgram = new Program(gl, fullscreenVertexShader, styleBoundsBlockFragmentShader);
+    this.boundsFoldProgram = new Program(gl, fullscreenVertexShader, styleBoundsFoldFragmentShader);
   }
 
   /** Retained VRAM currently held by cached style coverage textures, in bytes. */
@@ -397,6 +487,12 @@ export class LayerStyleRenderer {
 
   /** Destroys and evicts every cached style coverage texture for `layerId`. O(1) when uncached. */
   invalidateLayer(layerId: string): void {
+    for (const [slotKey, bounds] of this.gradientBoundsCache) {
+      if (bounds.layerId === layerId) {
+        this.gradientBoundsCache.delete(slotKey);
+        bounds.box.destroy();
+      }
+    }
     const slotKeys = this.layerSlotKeys.get(layerId);
     if (!slotKeys) return;
     for (const slotKey of slotKeys) {
@@ -416,6 +512,11 @@ export class LayerStyleRenderer {
     }
     this.styleCache.clear();
     this.layerSlotKeys.clear();
+    for (const bounds of this.gradientBoundsCache.values()) bounds.box.destroy();
+    this.gradientBoundsCache.clear();
+    this.releaseBoundsLevels();
+    this.noVisibleBounds?.destroy();
+    this.noVisibleBounds = null;
   }
 
   dispose(): void {
@@ -431,6 +532,8 @@ export class LayerStyleRenderer {
     this.styleBevelProgram.destroy();
     this.styleBevelOverProgram.destroy();
     this.styledLayerFadeProgram.destroy();
+    this.boundsBlockProgram.destroy();
+    this.boundsFoldProgram.destroy();
   }
 
   private styleColorLinear(hex: string): [number, number, number] {
@@ -565,7 +668,12 @@ export class LayerStyleRenderer {
     clipBase: Texture | null,
     useRedChannel = false,
     boundsUv: [number, number, number, number] = [0, 0, 1, 1],
+    visibleBounds: Texture | null = null,
   ): void {
+    const gl = this.gl;
+    const boundsTexture = visibleBounds ?? this.emptyVisibleBounds().texture;
+    gl.activeTexture(gl.TEXTURE3);
+    const previousUnit3 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
     target.bind();
     this.styleGradientOverProgram.use();
     base.texture.bind(0);
@@ -578,6 +686,10 @@ export class LayerStyleRenderer {
     this.styleGradientOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
     this.styleGradientOverProgram.setUniform('uStyleRedChannel', { kind: 'int', value: useRedChannel ? 1 : 0 });
     this.styleGradientOverProgram.setUniform('uBoundsUv', boundsUv);
+    boundsTexture.bind(3);
+    this.styleGradientOverProgram.setUniform('uVisibleBounds', { kind: 'sampler2D', value: 3 });
+    this.styleGradientOverProgram.setUniform('uHasVisibleBounds', { kind: 'int', value: visibleBounds ? 1 : 0 });
+    this.styleGradientOverProgram.setUniform('uDocumentSize', [styleAlpha.width, styleAlpha.height]);
 
     if (clipBase) {
       clipBase.bind(2);
@@ -589,17 +701,100 @@ export class LayerStyleRenderer {
     }
 
     this.quad.drawFullscreen(this.styleGradientOverProgram);
+    // The RGBA16UI box would fail any float sampler later pointed at unit 3 without rebinding it.
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, previousUnit3);
+    gl.activeTexture(gl.TEXTURE0);
   }
 
-  /** The layer's box clipped to the document, in GL UV (v = 0 at the document's bottom edge); whole document when empty. */
-  private gradientBoundsUv(layer: Layer, width: number, height: number): [number, number, number, number] {
-    const bounds = layerDocumentBounds(layer);
-    const left = Math.max(0, bounds.x);
-    const top = Math.max(0, bounds.y);
-    const right = Math.min(width, bounds.x + bounds.w);
-    const bottom = Math.min(height, bounds.y + bounds.h);
-    if (!(right - left >= 1 && bottom - top >= 1)) return [0, 0, 1, 1];
-    return [left / width, 1 - bottom / height, (right - left) / width, (bottom - top) / height];
+  /**
+   * The layer's visible-pixel box (coverage alpha above zero, after the mask) as a 1 x 1 RGBA16UI texture that the
+   * gradient shader reads, so nothing is read back to the CPU. Cached per style slot under the coverage cache's key
+   * (content revision, mask, box, effects): angle, colour and opacity edits reuse it; exact renders re-measure.
+   */
+  private visibleBoundsTexture(
+    layerId: string,
+    slotKey: string,
+    fullKey: string,
+    coverage: ResolvedStyleCoverage,
+    width: number,
+    height: number,
+    exactSpatialOps: boolean,
+  ): Texture {
+    let cached = this.gradientBoundsCache.get(slotKey);
+    if (!exactSpatialOps && cached && cached.fullKey === fullKey) return cached.box.texture;
+    if (!cached) {
+      cached = { layerId, fullKey: '', box: this.createBoundsTarget(1, 1) };
+      this.gradientBoundsCache.set(slotKey, cached);
+    }
+    cached.fullKey = '';
+    this.measureVisibleBounds(cached.box, coverage.texture, coverage.useRedChannel, width, height);
+    cached.fullKey = exactSpatialOps ? '' : fullKey;
+    return cached.box.texture;
+  }
+
+  private createBoundsTarget(width: number, height: number): Framebuffer {
+    const gl = this.gl;
+    return Framebuffer.create(gl, {
+      width,
+      height,
+      internalFormat: gl.RGBA16UI,
+      format: gl.RGBA_INTEGER,
+      type: gl.UNSIGNED_SHORT,
+      filter: gl.NEAREST,
+      wrap: gl.CLAMP_TO_EDGE,
+    });
+  }
+
+  private emptyVisibleBounds(): Framebuffer {
+    this.noVisibleBounds ??= this.createBoundsTarget(1, 1);
+    return this.noVisibleBounds;
+  }
+
+  private releaseBoundsLevels(): void {
+    for (const level of this.boundsLevels?.levels ?? []) level.destroy();
+    this.boundsLevels = null;
+  }
+
+  /** Fold targets for a width x height source: ceil(/8), then ceil(/16) per level, down to (not including) 1 x 1. */
+  private foldLevels(width: number, height: number): Framebuffer[] {
+    if (this.boundsLevels?.width === width && this.boundsLevels.height === height) return this.boundsLevels.levels;
+    this.releaseBoundsLevels();
+    const levels: Framebuffer[] = [];
+    let levelWidth = Math.ceil(width / BOUNDS_BLOCK);
+    let levelHeight = Math.ceil(height / BOUNDS_BLOCK);
+    while (levelWidth > 1 || levelHeight > 1) {
+      levels.push(this.createBoundsTarget(levelWidth, levelHeight));
+      levelWidth = Math.ceil(levelWidth / BOUNDS_FOLD);
+      levelHeight = Math.ceil(levelHeight / BOUNDS_FOLD);
+    }
+    this.boundsLevels = { width, height, levels };
+    return levels;
+  }
+
+  /** Writes the exact visible box of `coverage` into the 1 x 1 `box` target, on the GPU. */
+  private measureVisibleBounds(box: Framebuffer, coverage: Texture, useRedChannel: boolean, width: number, height: number): void {
+    this.visibleBoundsMeasurements += 1;
+    const levels = this.foldLevels(width, height);
+    const targets = [...levels, box];
+    targets[0]!.bind();
+    this.boundsBlockProgram.use();
+    coverage.bind(0);
+    this.boundsBlockProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.boundsBlockProgram.setUniform('uRedChannel', { kind: 'int', value: useRedChannel ? 1 : 0 });
+    this.boundsBlockProgram.setUniform('uSourceWidth', { kind: 'int', value: width });
+    this.boundsBlockProgram.setUniform('uSourceHeight', { kind: 'int', value: height });
+    this.quad.drawFullscreen(this.boundsBlockProgram);
+    for (let index = 1; index < targets.length; index += 1) {
+      const source = targets[index - 1]!.texture;
+      targets[index]!.bind();
+      this.boundsFoldProgram.use();
+      source.bind(0);
+      this.boundsFoldProgram.setUniform('uBoxes', { kind: 'sampler2D', value: 0 });
+      this.boundsFoldProgram.setUniform('uSourceWidth', { kind: 'int', value: source.width });
+      this.boundsFoldProgram.setUniform('uSourceHeight', { kind: 'int', value: source.height });
+      this.quad.drawFullscreen(this.boundsFoldProgram);
+    }
   }
 
   private compositeBevelOver(
@@ -800,6 +995,12 @@ export class LayerStyleRenderer {
   }
 
   private pruneRemovedLayerSlots(layerId: string, activeSlotKeys: ReadonlySet<string>): void {
+    for (const [slotKey, bounds] of this.gradientBoundsCache) {
+      if (bounds.layerId === layerId && !activeSlotKeys.has(slotKey)) {
+        this.gradientBoundsCache.delete(slotKey);
+        bounds.box.destroy();
+      }
+    }
     const layerSlots = this.layerSlotKeys.get(layerId);
     if (!layerSlots) return;
     for (const slotKey of [...layerSlots]) {
@@ -1105,7 +1306,8 @@ export class LayerStyleRenderer {
               Number(style.params.opacity ?? 0.85),
               clipBase,
               coverage.useRedChannel,
-              this.gradientBoundsUv(layer, width, height),
+              [0, 0, 1, 1],
+              this.visibleBoundsTexture(layer.id, slotKey, fullKey, coverage, width, height, exactSpatialOps),
             );
           } else if (style.type === 'bevel-emboss') {
             this.compositeBevelOver(

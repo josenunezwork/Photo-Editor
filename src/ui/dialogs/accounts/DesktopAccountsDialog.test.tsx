@@ -127,6 +127,9 @@ describe('DesktopAccountsDialog', () => {
     let answer = null as ((value: { ok: true; value: DesktopEngineSetup }) => void) | null;
     f.engine.setup.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
     const button = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checkAgain }) as HTMLButtonElement;
+    // Check again sits right of the sentence, as Start helper does; How to install stays full width below it.
+    expect(button.previousElementSibling?.textContent).toBe(SANDBOX_COPY['not-installed']);
+    expect(button.nextElementSibling?.tagName).toBe('DETAILS');
     await act(async () => { fireEvent.click(button); });
     expect(f.engine.setup.mock.calls.length).toBe(reads + 1);
     const busy = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checking }) as HTMLButtonElement;
@@ -314,7 +317,7 @@ describe('DesktopAccountsDialog focus and Forget question', () => {
     expect(document.activeElement).toBe(keyField());
   });
 
-  it('the first Forget asks and deletes nothing, with focus on Keep', async () => {
+  it('the first Forget asks and deletes nothing, with focus on Don’t forget', async () => {
     const f = fakeHost();
     await mount(f);
     fireEvent.click(button(COPY.forget));
@@ -324,10 +327,12 @@ describe('DesktopAccountsDialog focus and Forget question', () => {
     expect(f.store.forget).not.toHaveBeenCalled();
     expect(f.actions.configureEngine).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(within(question).getByRole('button', { name: COPY.keep }));
+    expect(within(question).queryByRole('button', { name: 'Keep' })).toBeNull();
+    expect(document.activeElement?.textContent).toBe('Don’t forget');
     expect(within(question).getByRole('button', { name: COPY.forget }).className).toContain('bg-danger-action');
   });
 
-  it('Keep leaves the key saved and puts focus back on Forget', async () => {
+  it('Don’t forget leaves the key saved and puts focus back on Forget', async () => {
     const f = fakeHost();
     await mount(f);
     fireEvent.click(button(COPY.forget));
@@ -338,7 +343,7 @@ describe('DesktopAccountsDialog focus and Forget question', () => {
     expect(document.activeElement).toBe(button(COPY.forget));
   });
 
-  it('Escape on the question answers Keep and leaves the dialog open', async () => {
+  it('Escape on the question answers Don’t forget and leaves the dialog open', async () => {
     const f = fakeHost();
     current.host = f.host;
     const onOpenChange = vi.fn();

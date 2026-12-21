@@ -50,7 +50,7 @@ export const REVIEW_PHOTO_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Open the photo to inspect it', shortcut: 'Enter' },
   { action: 'Hold or release the photo', shortcut: 'H' },
   { action: 'Open the fix menu', shortcut: 'X' },
-  { action: 'Tick a photo that needs a check', shortcut: 'Space' },
+  { action: 'Tick a photo that needs you', shortcut: 'Space' },
 ];
 
 /** Keys in Review's inspector (`ProjectMethodInspector`). */

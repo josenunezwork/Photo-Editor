@@ -285,7 +285,7 @@ budget, or its branch is discarded by a divergent edit, the bookmark goes with i
 
 ### How do I create one?
 
-1. Press **New** in the History Bookmarks header. The tooltip reads *Name this step*.
+1. Press **Add** in the History Bookmarks header. The tooltip reads *Add bookmark*.
 2. The **Create History Bookmark** dialog starts with the current state and a pre-filled name such
    as `Bookmark 3` (it skips names already in use). The **Choose a step** list also offers Undo
    and Redo steps, with their state number and command title. Choosing and naming a step leaves

@@ -27,3 +27,14 @@ export function provideAskProjectLook(port: AskProjectLookPort): () => void {
 export function askProjectLookPort(projectId: string | null | undefined): AskProjectLookPort | null {
   return projectId && current?.projectId === projectId ? current : null;
 }
+
+/**
+ * Whether project Ask's words revise the look on this project's page: the side-effect-free half of Ask's revise step.
+ * Send calls it and then `port.revise`; the send button reads it alone, so it never names a route the press skips.
+ */
+export function askProjectLookRevision(projectId: string | null | undefined, words: string):
+  Readonly<{ port: AskProjectLookPort; revision: Extract<LookRequestRouteResult, { kind: 'revise' }> }> | null {
+  const port = askProjectLookPort(projectId);
+  const route = port?.route(words) ?? null;
+  return port && route?.kind === 'revise' ? { port, revision: route } : null;
+}

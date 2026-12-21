@@ -87,7 +87,8 @@ it('shows Ready as a dense After-only storefront grid with one tab stop, and H s
   expect(cards.filter(card => card.tabIndex === 0)).toEqual([cards[1]]);
   fireEvent.keyDown(cards[1]!, { key: 'h' });
   expect(await nav.findByRole('link', { name: 'Ready (2) · 1 held' })).toBeTruthy();
-  expect(within(cards[1]!).getByText(REVIEW_COPY.heldBadge)).toBeTruthy();
+  // The badge and the pressed Held button now share a word; the badge is the one that is not a button.
+  expect(within(cards[1]!).getAllByText(REVIEW_COPY.heldBadge).filter(node => !node.closest('button'))).toHaveLength(1);
   // The choice belongs to the section and switches back.
   fireEvent.click(toggle);
   await waitFor(() => expect(tiles()).toHaveLength(0));
@@ -102,4 +103,10 @@ it('draws the Look margin over every tile only while Guides is on', async () => 
   expect(region.querySelectorAll('[data-method-guides]')).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.guides }));
   expect(region.querySelectorAll('[data-method-guides]')).toHaveLength(3);
+});
+
+it('uses one name for each thing: the step title matches the button that opens it, and the section says Ready', () => {
+  expect(REVIEW_COPY.title).toBe(COPY.reviewTitle);
+  expect(REVIEW_COPY.heldBadge).toBe(REVIEW_COPY.held);
+  expect(COPY.readySection(4)).toBe(REVIEW_COPY.ready(4));
 });

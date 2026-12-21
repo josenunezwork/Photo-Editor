@@ -639,9 +639,13 @@ function decollideProjectName(name: string, existing: readonly string[]): string
   return candidate;
 }
 
-/** Collapses path/reserved characters in a stored original filename to one safe segment. */
+/**
+ * Collapses path/reserved characters in a stored original filename to one safe segment. Its result must always pass
+ * safeArchiveEntryPath, or the archive is written and then cannot be opened: so NUL is replaced too, and leading
+ * dots and spaces go together (`"  .."` must not come out as `".."`).
+ */
 function sanitizePathSegment(name: string): string {
-  const cleaned = name.replace(/[\\/:*?"<>|]+/g, '_').replace(/^\.+/, '').trim();
+  const cleaned = name.replace(/[\\/:*?"<>|\u0000]+/g, '_').replace(/^[.\s]+/, '').trim();
   return cleaned.length > 0 ? cleaned : 'file';
 }
 

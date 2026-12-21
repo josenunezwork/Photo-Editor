@@ -39,18 +39,30 @@ function trimUtf8Bytes(value: string, maxBytes: number): string {
 }
 
 /**
- * `${stem}${tag}${extension}`, with the file name (after any `Folder/` prefix a ZIP entry carries) trimmed to the
- * 255-byte filesystem limit. A name whose last segment already fits comes back unchanged.
+ * `${stem}${keep}${after}${tag}${extension}`, with the file name (after any `Folder/` prefix a ZIP entry carries)
+ * trimmed to the 255-byte filesystem limit. A name whose last segment already fits comes back unchanged. `keep` (a
+ * sequence number) and `tag` (a ` (2)` collision mark) make the name unique, so they are never trimmed: the end of
+ * `stem` goes first, then the end of `after` (what follows the number, such as the custom suffix). Only when `keep`,
+ * `tag` and `extension` alone pass the limit is anything else cut, from the end of `keep` (or `stem`) and the extension.
+ * Every planner that joins a stem, a tag and an extension goes through here; a planner that joins them itself
+ * plans names a folder then refuses.
  */
-function fitExportFileName(stem: string, tag: string, extension: string): string {
-  const full = `${stem}${tag}${extension}`;
+export function fitExportFileName(stem: string, tag: string, extension: string, keep = '', after = ''): string {
+  const full = `${stem}${keep}${after}${tag}${extension}`;
   if (utf8ByteLength(full.slice(full.lastIndexOf('/') + 1)) <= MAX_EXPORT_NAME_BYTES) return full;
-  if (tag.includes('/') || extension.includes('/')) return full;
+  if (keep.includes('/') || after.includes('/') || tag.includes('/') || extension.includes('/')) return full;
   const folder = stem.slice(0, stem.lastIndexOf('/') + 1);
   const leaf = stem.slice(folder.length);
-  const maxLeafBytes = MAX_EXPORT_NAME_BYTES - utf8ByteLength(tag) - utf8ByteLength(extension);
-  if (maxLeafBytes > 0) return `${folder}${trimUtf8Bytes(leaf, maxLeafBytes)}${tag}${extension}`;
-  return `${folder}${trimUtf8Bytes(`${leaf}${extension}`, MAX_EXPORT_NAME_BYTES - utf8ByteLength(tag))}${tag}`;
+  const budget = MAX_EXPORT_NAME_BYTES - utf8ByteLength(keep) - utf8ByteLength(tag) - utf8ByteLength(extension);
+  if (budget > 0) {
+    const afterBytes = utf8ByteLength(after);
+    const fitted = afterBytes < budget
+      ? `${trimUtf8Bytes(leaf, budget - afterBytes)}${keep}${after}`
+      : `${keep}${trimUtf8Bytes(after, budget)}`;
+    return `${folder}${fitted}${tag}${extension}`;
+  }
+  const rest = keep ? `${keep}${extension}` : `${leaf}${extension}`;
+  return `${folder}${trimUtf8Bytes(rest, MAX_EXPORT_NAME_BYTES - utf8ByteLength(tag))}${tag}`;
 }
 /** A trailing `.ext` with at least one letter; an all-digit suffix (`Look 1.5`) is a version and stays. */
 const TRAILING_EXTENSION = /\.(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,16}$/;
@@ -101,14 +113,16 @@ export interface NamedExportSubject {
  * filename" is how one of them ends up silently clobbering.
  */
 export function decollideExportStems(
-  entries: readonly { id: string; title: string; stem: string }[],
+  entries: readonly { id: string; title: string; stem: string; keep?: string; after?: string }[],
   extension: string,
 ): BatchExportPlanEntry[] {
   const usedKeys = new Set<string>();
   return entries.map((entry) => ({
     id: entry.id,
     title: entry.title,
-    fileName: reserveExportFileName(entry.stem || 'document', extension, usedKeys),
+    fileName: entry.keep || entry.after
+      ? reserveExportFileName(entry.stem, extension, usedKeys, undefined, entry.keep, entry.after)
+      : reserveExportFileName(entry.stem || 'document', extension, usedKeys),
   }));
 }
 
@@ -116,15 +130,18 @@ export function decollideExportStems(
  * The one ` (2)`, ` (3)`… rule: returns `stem + extension` or the first numbered variant whose
  * {@link exportNameKey} is not in `usedKeys`, and records the key it returns. A numbered variant
  * must also avoid `reservedKeys` (names planned for other files); the requested name itself may not
- * be refused by them, since those are its own planned name.
+ * be refused by them, since those are its own planned name. `keep` and `after` follow `stem` as in
+ * {@link fitExportFileName}; the collision mark goes after them.
  */
 export function reserveExportFileName(
   stem: string,
   extension: string,
   usedKeys: Set<string>,
   reservedKeys?: ReadonlySet<string>,
+  keep = '',
+  after = '',
 ): string {
-  const requested = fitExportFileName(stem, '', extension);
+  const requested = fitExportFileName(stem, '', extension, keep, after);
   let candidate = requested;
   for (let suffix = 2; ; suffix += 1) {
     const key = exportNameKey(candidate);
@@ -132,7 +149,7 @@ export function reserveExportFileName(
       usedKeys.add(key);
       return candidate;
     }
-    candidate = fitExportFileName(stem, ` (${suffix.toString()})`, extension);
+    candidate = fitExportFileName(stem, ` (${suffix.toString()})`, extension, keep, after);
   }
 }
 

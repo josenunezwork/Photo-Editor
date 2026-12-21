@@ -27,6 +27,7 @@ import {
   defaultProPanelDockStackHeight,
   proPanelDockStackHeight,
   proPanelDockColorHeight,
+  proPanelDockHistoryHeight,
   wholeLayerListHeight,
   hasSavedProPanelDockSplit,
   clampProPanelDockSplitPercent,
@@ -242,6 +243,28 @@ describe('adaptive panel dock geometry', () => {
       expect(stack - color - 37).toBeGreaterThanOrEqual(216);
       expect(stack).toBeGreaterThan(proPanelDockStackHeight({ ...base, height })! - 53);
       expect(proPanelDockStackHeight({ ...base, height, floor, colorOpen: true, userSplit: true })).toBeNull();
+    });
+
+    // Measured at 1280x720 (612 px dock) and 1440x900 (792 px): 235 px of stack chrome with the
+    // History and Color headers, 40 px layer and History rows. 337 px is the divider's top
+    // extreme with Layers and History open and Color closed (216 + 84 + 37).
+    describe('with History open below Layers', () => {
+      const open = { handle: 24, chrome: 235, row: 40, floor: 0, adjustmentSelected: false, userSplit: false, historyRow: 40 };
+      it('reserves History three whole rows below its header', () => {
+        expect(proPanelDockHistoryHeight(40) - 37).toBeGreaterThanOrEqual(3 * 40);
+      });
+      it.each([[612, 2], [612, 8], [792, 2], [792, 8]])('a %i px dock with %i layers keeps three rows each and the Inspector header', (height, layerCount) => {
+        const stack = proPanelDockStackHeight({ ...open, height, layerCount })!;
+        const layerList = stack - open.chrome - (proPanelDockHistoryHeight(40) - 37);
+        expect(Math.floor(layerList / 40)).toBeGreaterThanOrEqual(Math.min(3, layerCount));
+        expect(height - 24 - stack).toBeGreaterThanOrEqual(37);
+      });
+      it.each([612, 792])('leaves the divider a real range both ways from the default in a %i px dock', height => {
+        const stack = proPanelDockStackHeight({ ...open, height, layerCount: 2 })!;
+        const percent = clampProPanelDockSplitPercent(stack / (height - 24) * 100);
+        expect(stack).toBeGreaterThan(337 + 40);
+        expect(percent).toBeLessThan(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT);
+      });
     });
 
     it('leaves a divider the person placed alone in every state', () => {

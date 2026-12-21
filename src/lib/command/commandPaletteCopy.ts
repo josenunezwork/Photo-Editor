@@ -5,9 +5,12 @@ import type { PaletteCommand } from './commandPaletteCore';
 export const COMMAND_PALETTE_SHORTCUT_MATCH_COPY = 'Shortcut match';
 
 export const COMMAND_PALETTE_CONTINUITY_COPY = {
-  resume: 'Resume Previous Search',
-  forget: 'Forget Previous Search',
-  previousSearch: 'Previous search',
+  resume: 'Resume',
+  forget: 'Forget',
+  /** Accessible names of the two controls: the visible words are short, the names still say what is resumed or forgotten. */
+  resumeLabel: 'Resume Previous Search',
+  forgetLabel: 'Forget Previous Search',
+  previousSearch: 'Previous search:',
   emptyQuery: 'Browse commands',
   previousScope: (group: string): string => `Group: “${group}”`,
   selectionMissing: 'The inspected command is no longer in these results. Choose a result with the arrow keys or pointer before running a command.',

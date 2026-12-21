@@ -193,7 +193,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   useEffect(() => {
     if (!focusLooksOnLoad.current || (looks === null && !looksFailed)) return;
     focusLooksOnLoad.current = false;
-    (looks === null ? saveButton.current : lookSelect.current)?.focus();
+    (looks === null ? saveButton.current : lookSelect.current ?? saveButton.current)?.focus();
   }, [looks, looksFailed]);
   useEffect(() => {
     if (formOpen) nameInput.current?.focus();
@@ -311,6 +311,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   // While the look is prepared the save has already read the form, so the fields hold still until it lands.
   const editForm = (patch: Partial<FormState>) => { if (form && !busy) setForm({ ...form, ...patch }); };
 
+  // Looks loaded and there are none to pick: the list would hold only its prompt, so the instruction takes its place.
+  const noLooksToPick = form !== null && !form.editing && !looksFailed && looks !== null && looks.length === 0;
   const formView = form ? <form aria-labelledby="brand-kit-form-title" className="grid gap-3" data-brand-kit-form="true"
     onSubmit={event => { event.preventDefault(); void submit(); }}>
     <h3 className="text-[13px] font-semibold text-primary" id="brand-kit-form-title">{form.editing ? COPY.formEditTitle : COPY.formNewTitle}</h3>
@@ -320,7 +322,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     </label>
     <div className="grid gap-1 text-[12px] text-secondary">
       <span>{COPY.lookFieldLabel}</span>
-      <Select
+      {noLooksToPick ? <p className="text-[13px] text-primary" role="status">{COPY.noLooks}</p> : <Select
         className="h-auto min-h-8 w-full bg-control-fill px-2.5 text-[13px] hover:bg-control-fill-hover"
         disabled={busy || (looks === null && !form.editing)}
         label={COPY.lookFieldLabel}
@@ -333,14 +335,13 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         ]}
         triggerRef={lookSelect}
         value={form.lookKey === '' ? CHOOSE_LOOK : form.lookKey}
-      />
+      />}
     </div>
     {looksFailed ? <div className="flex flex-wrap items-center gap-2">
       <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
       <button className={BUTTON} onClick={() => { focusLooksOnLoad.current = true; loadLooks(); }} type="button">{COPY.looksRetry}</button>
     </div>
-      : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.looksLoading}</p>
-        : !looks.length && !form.editing ? <p className="text-[12px] text-secondary" role="status">{COPY.noLooks}</p> : null}
+      : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.looksLoading}</p> : null}
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.swatchesLabel}
       <input className={INPUT} onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy}
@@ -352,7 +353,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     <div className="flex flex-wrap justify-end gap-2">
       {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
       <button aria-disabled={busy || undefined} className={GHOST} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
-      <button aria-disabled={busy || undefined} className={PRIMARY} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
+      <button aria-disabled={busy || noLooksToPick || undefined} className={noLooksToPick ? `${PRIMARY} opacity-50` : PRIMARY} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
     </div>
   </form> : null;
 

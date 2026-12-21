@@ -485,15 +485,25 @@ export function CropGeometryInput({
   accessibleLabel,
   label,
   max,
+  min = 0,
   onClamp,
+  onRefuse,
   onValue,
   value,
 }: {
   accessibleLabel: string;
   label: string;
   max: number;
-  /** A typed number outside 0..max: the canvas keeps `kept`, so the strip can say why. */
+  /** The smallest number the box can hold: 0 for a position, 1 for a side. */
+  min?: number;
+  /** A typed number above `max`: the canvas keeps `kept`, so the strip can say why. */
   onClamp?: (typed: number, kept: number) => void;
+  /**
+   * A typed number below `min` (a negative width). The box is left alone and the
+   * field keeps the text: forwarding it would redraw the field as the clamped
+   * number mid-typing, so "-10" collapsed the crop to 1 px and then read "10".
+   */
+  onRefuse?: (typed: number) => void;
   onValue: (value: number) => void;
   value: number;
 }) {
@@ -514,7 +524,7 @@ export function CropGeometryInput({
         aria-label={accessibleLabel}
         className="focus-ring numeric h-7 w-14 rounded border border-border bg-input px-1.5 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
         max={max}
-        min={0}
+        min={min}
         onBlur={() => {
           setFocused(false);
           setUnfinishedText(null);
@@ -522,9 +532,12 @@ export function CropGeometryInput({
         onChange={(event) => {
           const nextValue = event.currentTarget.valueAsNumber;
 
-          if (Number.isFinite(nextValue)) {
+          if (Number.isFinite(nextValue) && nextValue < min) {
+            setUnfinishedText(event.currentTarget.value);
+            onRefuse?.(nextValue);
+          } else if (Number.isFinite(nextValue)) {
             setUnfinishedText(null);
-            if (nextValue > max || nextValue < 0) onClamp?.(nextValue, Math.min(max, Math.max(0, nextValue)));
+            if (nextValue > max) onClamp?.(nextValue, max);
             onValue(nextValue);
           } else {
             setUnfinishedText(event.currentTarget.value);

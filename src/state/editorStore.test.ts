@@ -6793,6 +6793,64 @@ describe('editorStore clipping masks and adjustment scope', () => {
     expect(undoStack[undoStack.length - 1]?.label).toBe('Release clipping mask');
   });
 
+  it('clips and releases every selected layer together in one History step', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const retouch = createRasterLayer({ id: 'retouch', name: 'Retouch', width: 10, height: 10 });
+    const grade = createAdjustmentLayer({ id: 'grade', name: 'Grade', width: 10, height: 10, effects: [] });
+    const top = createRasterLayer({ id: 'top', name: 'Top', width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Multi clipping',
+      width: 10,
+      height: 10,
+      layers: [base, retouch, grade, top],
+      activeLayerId: grade.id,
+    }));
+    useEditorStore.getState().setLayerSelection([retouch.id, grade.id], grade.id);
+    const startDepth = useEditorStore.getState().history.undoStack.length;
+    const flags = () => useEditorStore.getState().document!.layers.map((layer) => [layer.id, layer.clipToBelow, layer.adjustmentScope]);
+
+    useEditorStore.getState().setLayerClipToBelow(grade.id, true);
+
+    expect(flags()).toEqual([
+      ['base', false, 'backdrop'],
+      ['retouch', true, 'backdrop'],
+      ['grade', true, 'clipping-base'],
+      ['top', false, 'backdrop'],
+    ]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(startDepth + 1);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Create clipping mask');
+
+    useEditorStore.getState().setLayerClipToBelow(grade.id, false);
+    expect(flags().map(([, clip]) => clip)).toEqual([false, false, false, false]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(startDepth + 2);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Release clipping mask');
+
+    useEditorStore.getState().undo();
+    expect(flags().map(([, clip]) => clip)).toEqual([false, true, true, false]);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([retouch.id, grade.id]);
+  });
+
+  it('clips only the requested layer when it is outside the selection or the selection is opted out', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const middle = createRasterLayer({ id: 'middle', name: 'Middle', width: 10, height: 10 });
+    const top = createRasterLayer({ id: 'top', name: 'Top', width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Single clipping',
+      width: 10,
+      height: 10,
+      layers: [base, middle, top],
+      activeLayerId: top.id,
+    }));
+    useEditorStore.getState().setLayerSelection([middle.id, top.id], top.id);
+
+    useEditorStore.getState().setLayerClipToBelow(top.id, true, false);
+    expect(useEditorStore.getState().document!.layers.map((layer) => layer.clipToBelow)).toEqual([false, false, true]);
+
+    useEditorStore.getState().setLayerSelection([top.id], top.id);
+    useEditorStore.getState().setLayerClipToBelow(middle.id, true);
+    expect(useEditorStore.getState().document!.layers.map((layer) => layer.clipToBelow)).toEqual([false, true, true]);
+  });
+
   it('rejects a clipping mask without a same-parent raster or group base', () => {
     const adjustment = createAdjustmentLayer({ id: 'adjustment', name: 'Adjustment', width: 10, height: 10, effects: [] });
     const color = createRasterLayer({ id: 'color', name: 'Color', width: 10, height: 10 });

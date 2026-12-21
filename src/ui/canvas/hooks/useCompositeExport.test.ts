@@ -410,6 +410,65 @@ describe('native export handoff evidence and byte limits', () => {
     } finally { encode.mockRestore(); encodeDeep.mockRestore(); }
   });
 
+  const privateMetadata = { author: 'Jane', copyright: '© 2026', description: 'Private' };
+
+  it.each([
+    ['strip-all', { metadataPolicy: 'strip-all' as const }, false],
+    ['the web preset', { preset: 'web' as const }, false],
+    ['keep', { metadataPolicy: 'keep' as const }, true],
+    ['no policy', {}, true],
+  ])('16-bit TIFF honours metadata policy %s', async (_label, policy, kept) => {
+    const native = nativePorts();
+    const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob').mockResolvedValue(new Blob(['12345']));
+    downloadBlob.mockReset();
+    const { result } = renderHook(() => useCompositeExport(native.ports));
+    try {
+      const receipt = await result.current.exportCompositeWithMetadata({
+        bitDepth: 16, format: 'tiff', fileName: 'final', quality: 1, metadata: privateMetadata, ...policy,
+      });
+      expect(receipt).toMatchObject({ status: 'download-requested' });
+      expect(encodeDeep).toHaveBeenCalledOnce();
+      const options = encodeDeep.mock.calls[0]![1]!;
+      if (kept) expect(options.metadata).toEqual(privateMetadata);
+      else expect(options).not.toHaveProperty('metadata');
+    } finally { encodeDeep.mockRestore(); }
+  });
+
+  it.each([
+    ['a long-edge resize', { resize: { mode: 'long-edge' as const, value: 1 } }],
+    ['a percent resize', { resize: { mode: 'percent' as const, value: 50 } }],
+    ['a pixel resize', { resize: { mode: 'pixels' as const, width: 4, height: 2 } }],
+    ['a square size', { squareSize: 8 }],
+  ])('refuses %s on a 16-bit TIFF instead of silently writing native size', async (_label, size) => {
+    const native = nativePorts();
+    const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob').mockResolvedValue(new Blob(['12345']));
+    downloadBlob.mockReset();
+    const { result } = renderHook(() => useCompositeExport(native.ports));
+    try {
+      const receipt = await result.current.exportCompositeWithMetadata({ bitDepth: 16, format: 'tiff', fileName: 'final', quality: 1, ...size });
+      expect(receipt).toMatchObject({ status: 'not-requested', reason: EXPORT_DELIVERY_COPY.deepNative });
+      expect(encodeDeep).not.toHaveBeenCalled();
+      expect(downloadBlob).not.toHaveBeenCalled();
+    } finally { encodeDeep.mockRestore(); }
+  });
+
+  it.each([
+    ['a 100% resize', { resize: { mode: 'percent' as const, value: 100 } }],
+    ['a native long edge', { resize: { mode: 'long-edge' as const, value: 2 } }],
+    ['native pixels', { resize: { mode: 'pixels' as const, width: 2, height: 1 } }],
+    ['the web preset on a small image', { preset: 'web' as const }],
+  ])('still writes a 16-bit TIFF for %s, which keeps the native size', async (_label, size) => {
+    const native = nativePorts();
+    const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob').mockResolvedValue(new Blob(['12345']));
+    downloadBlob.mockReset();
+    const { result } = renderHook(() => useCompositeExport(native.ports));
+    try {
+      const receipt = await result.current.exportCompositeWithMetadata({ bitDepth: 16, format: 'tiff', fileName: 'final', quality: 1, ...size });
+      expect(receipt).toMatchObject({ status: 'download-requested' });
+      expect(encodeDeep).toHaveBeenCalledOnce();
+    } finally { encodeDeep.mockRestore(); }
+  });
+
   it.each(['encode', 'fence', 'download', 'recent', 'toast'] as const)('shows recovery copy for a %s failure without losing native handoff evidence', async (phase) => {
     const native = nativePorts();
     const failure = new Error('Exact failure.');

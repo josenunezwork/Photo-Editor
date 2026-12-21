@@ -46,6 +46,8 @@ void main() {
   color = edge ? vec4(vec3(dash),1.0) : vec4(0.0);
 }`;
 
+const UNIFORMS = ['uScreen', 'uSize', 'uPan', 'uZoom', 'uDpr', 'uPhase', 'uMode'] as const;
+
 /** A private display context samples exact coverage without compositing or reading photo pixels. */
 export function createSelectionRefinementPreview(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
@@ -80,6 +82,9 @@ export function createSelectionRefinementPreview(canvas: HTMLCanvasElement) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  // Looked up once: a still view draws rarely, but marching ants draw every frame.
+  const uniform = Object.fromEntries(UNIFORMS.map((name) => [name, gl.getUniformLocation(program, name)])) as
+    Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
   let uploaded: Selection | null = null;
   return {
     draw(
@@ -95,13 +100,13 @@ export function createSelectionRefinementPreview(canvas: HTMLCanvasElement) {
         uploaded = mask;
       }
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.uniform2f(gl.getUniformLocation(program, 'uScreen'), canvas.width, canvas.height);
-      gl.uniform2f(gl.getUniformLocation(program, 'uSize'), documentSize.width, documentSize.height);
-      gl.uniform2f(gl.getUniformLocation(program, 'uPan'), viewport.panX, viewport.panY);
-      gl.uniform2f(gl.getUniformLocation(program, 'uZoom'), viewport.zoom, viewport.zoomY ?? viewport.zoom);
-      gl.uniform1f(gl.getUniformLocation(program, 'uDpr'), viewport.dpr ?? 1);
-      gl.uniform1f(gl.getUniformLocation(program, 'uPhase'), phase);
-      gl.uniform1i(gl.getUniformLocation(program, 'uMode'), ['ants', 'overlay', 'black', 'white', 'mask'].indexOf(mode));
+      gl.uniform2f(uniform.uScreen, canvas.width, canvas.height);
+      gl.uniform2f(uniform.uSize, documentSize.width, documentSize.height);
+      gl.uniform2f(uniform.uPan, viewport.panX, viewport.panY);
+      gl.uniform2f(uniform.uZoom, viewport.zoom, viewport.zoomY ?? viewport.zoom);
+      gl.uniform1f(uniform.uDpr, viewport.dpr ?? 1);
+      gl.uniform1f(uniform.uPhase, phase);
+      gl.uniform1i(uniform.uMode, ['ants', 'overlay', 'black', 'white', 'mask'].indexOf(mode));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     dispose() { gl.deleteProgram(program); gl.deleteTexture(texture); gl.deleteVertexArray(vao); },

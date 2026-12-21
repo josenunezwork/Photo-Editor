@@ -76,7 +76,6 @@ import { Select } from '@/ui/primitives/Select';
 import { localValueGesture } from '@/ui/primitives/energyEdge';
 import { FillBar } from '@/ui/panels/properties/custom/FillBar';
 import {
-  DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
@@ -130,7 +129,7 @@ const INLINE_NOTE_CLASS =
   'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary';
 const CALLOUT_CLASS =
   'flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary';
-/** A quiet text link: the footer's "Save as preset…". */
+/** A quiet text link: the preset row's "Save as preset…". */
 const LINK_CLASS =
   'focus-ring rounded px-1 text-[12px] font-medium text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline';
 
@@ -156,7 +155,7 @@ const PREVIEW_STRIP_MAX = 6;
 function ExportPreviewThumb({ photo }: { photo: LibraryDocumentRef }) {
   const source = useLibraryThumbnailSource(photo.thumbnail);
   return (
-    <li className="h-14 w-14 shrink-0 overflow-hidden rounded bg-inset shadow-[inset_0_0_0_1px_var(--hairline)]">
+    <li className="h-10 w-10 shrink-0 overflow-hidden rounded bg-inset shadow-[inset_0_0_0_1px_var(--hairline)]">
       {source ? <img alt={photo.title} className="h-full w-full object-cover" decoding="async" src={source} /> : <span className="sr-only">{photo.title}</span>}
     </li>
   );
@@ -256,10 +255,12 @@ function startingSettings(resume: BatchExportResume | undefined, initial: BatchE
 // ── 3. Saved Presets ─────────────────────────────────────────────────────────────────────────────
 
 /** Named export set-ups, kept on this device. Choosing one fills the settings; where and how to handle clashes stay as they are. */
-function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
+function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabled = false }: {
   readonly draft: BatchExportSettings;
-  /** Bumped by the footer's "Save as preset…" link; each bump opens the name field here. */
-  readonly saveRequest?: number;
+  /** Whether this row ends in the "Save as preset…" link, which opens the name field below. */
+  readonly showSaveLink: boolean;
+  /** True while a folder is being picked. */
+  readonly disabled?: boolean;
   readonly onApply: (preset: BatchExportPreset) => void;
   /** Every save, update and delete, after storage is written, so the dialog's ticked presets follow the list. */
   readonly onPresetsChange: (next: readonly BatchExportPreset[]) => void;
@@ -285,10 +286,6 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
     refocusDelete.current = false;
     deleteRef.current?.focus();
   }, [confirmingDelete]);
-  useEffect(() => {
-    if (saveRequest === 0 || !canSave) return;
-    setNaming(true); setProblem(null); setStatus(null);
-  }, [canSave, saveRequest]);
   const changed = chosen ? presetDiffersFromDraft(chosen, draft) : false;
   if (!canSave && presets.length === 0) return null;
 
@@ -313,7 +310,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
   const noneValue = presetNoneValue(presets.map(preset => preset.id));
   return (
     <div className="grid gap-1.5" data-batch-export-presets="true">
-      <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <span className={META_CLASS}>{COPY.presets.label}</span>
         <Select
           className="min-w-36 max-w-56"
@@ -356,6 +353,12 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
             type="button"
           >
             {COPY.presets.delete}
+          </button>
+        ) : null}
+        {showSaveLink && canSave ? (
+          <button className={`${LINK_CLASS} ml-auto`} data-batch-export-save-preset="true" disabled={disabled}
+            onClick={() => { setNaming(true); setProblem(null); setStatus(null); }} type="button">
+            {COPY.presets.save}
           </button>
         ) : null}
       </div>
@@ -566,8 +569,6 @@ export function ProjectBatchExportReviewDialog({
   const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
   const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
   // Probing storage writes a test key, so only the screens that show presets ask.
-  const [presetsCanSave] = useState(() => !lookOnlyMode && !resume && batchExportPresetsCanSave());
-  const [presetSaveRequest, setPresetSaveRequest] = useState(0);
   const resumedSeveral = useMemo(() => resumedSeveralPresets(resume), [resume]);
   // The saved presets the several-preset plan reads: refreshed on opening and by every save, update and delete in the
   // preset row, which also drops ticks for presets no longer saved.
@@ -1054,7 +1055,6 @@ export function ProjectBatchExportReviewDialog({
     }));
   }, [keptScope, scopeId, scopeOptions]);
 
-  const showPresetLink = presetsCanSave && !lookOnlyMode && !resume && showSingleSettings;
   const formatChoices: DialogChoice<BatchExportFormat>[] = (Object.keys(COPY.formats) as BatchExportFormat[]).map(format => ({
     value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format], icon: FORMAT_ICONS[format],
   }));
@@ -1088,6 +1088,25 @@ export function ProjectBatchExportReviewDialog({
     </>
   ) : null;
 
+  // Save to sits in the body, directly above More options, so a Folder choice and the file-exists choice it brings are read together.
+  // When the single-preset settings are collapsed it follows the edit-settings toggle instead, so it is always mounted once.
+  const whereGroup = (
+    <div className={GROUP_CLASS} data-batch-export-where="true">
+      <div className="grid gap-1">
+        <span className="text-[11px] font-medium text-secondary">{COPY.whereLabel}</span>
+        <Select
+          className={SELECT_CLASS}
+          disabled={picking}
+          label={COPY.whereLabel}
+          onChange={(value) => setWhereChoice(value as WhereKind)}
+          options={whereSelectOptions}
+          value={where}
+        />
+      </div>
+      {showConflictOutside ? conflictControl : null}
+    </div>
+  );
+
   // The label when nothing unfinished goes out; the button reserves its width so ticking photos does not move the footer.
   const primaryLabel = severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
     : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count);
@@ -1097,21 +1116,7 @@ export function ProjectBatchExportReviewDialog({
       descriptionClassName="sr-only"
       footer={
         <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
-          {showPresetLink ? (
-            <button className={LINK_CLASS} data-batch-export-save-preset="true" disabled={picking}
-              onClick={() => setPresetSaveRequest(request => request + 1)} type="button">
-              {COPY.presets.save}
-            </button>
-          ) : <span aria-hidden="true" />}
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2" data-batch-export-where="true">
-            <Select
-              className={`${DIALOG_ACTION_HEIGHT_CLASS} w-36`}
-              disabled={picking}
-              label={COPY.whereLabel}
-              onChange={(value) => setWhereChoice(value as WhereKind)}
-              options={whereSelectOptions}
-              value={where}
-            />
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
             <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={picking} onClick={onCancel} type="button">
               {COPY.cancel}
             </button>
@@ -1149,7 +1154,7 @@ export function ProjectBatchExportReviewDialog({
       tone="tool"
     >
       <div className="mt-1 grid gap-4 text-[12px] text-primary">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="grid min-w-0 gap-2">
           <ExportPreviewStrip photos={activeDocuments} />
           {lookOnlyMode || resume ? null : (
             <ExportPresetRow
@@ -1159,7 +1164,8 @@ export function ProjectBatchExportReviewDialog({
                 if (severalActive) setEditPresetOpen(true);
               }}
               onPresetsChange={presetsChanged}
-              saveRequest={presetSaveRequest}
+              disabled={picking}
+              showSaveLink={showSingleSettings}
             />
           )}
         </div>
@@ -1244,12 +1250,6 @@ export function ProjectBatchExportReviewDialog({
         )}
         </div>
 
-        {showConflictOutside ? (
-          <div className={GROUP_CLASS}>
-            {conflictControl}
-          </div>
-        ) : null}
-
         {severalActive ? (
           <div className="grid gap-1.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-several-summary="true">
             <span className={GROUP_LABEL_CLASS}>{COPY.presets.several.summaryTitle}</span>
@@ -1287,6 +1287,8 @@ export function ProjectBatchExportReviewDialog({
             <span className={GROUP_LABEL_CLASS}>{COPY.presets.several.editSettings}</span>
           </button>
         ) : null}
+
+        {showSingleSettings ? null : whereGroup}
 
         {showSingleSettings ? (
         <div className="grid gap-4" id={severalActive ? `${formId}-edit-preset-body` : undefined}>
@@ -1532,6 +1534,8 @@ export function ProjectBatchExportReviewDialog({
         )}
 
         </div>
+
+        {showSingleSettings ? whereGroup : null}
 
         <div data-batch-export-also-write="true">
         <button

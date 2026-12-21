@@ -34,7 +34,7 @@ it('shows Back to Review and the hold reason for the one photo sent from a run',
   const row = view.container.querySelector('[data-ask-project-arrival]')!;
   expect(row.getAttribute('data-ask-project-arrival')).toBe('run-1');
   expect(view.getByRole('button', { name: 'Back to Review' })).toBeTruthy();
-  expect(row.querySelector('[data-ask-project-arrival-reason]')?.textContent).toBe('Held in Review: background is too busy');
+  expect(row.querySelector('[data-ask-project-arrival-reason]')?.textContent).toBe('This photo needs you: background is too busy.');
   // The plain phrase shows, never the internal group kind.
   expect(row.textContent).not.toContain('busy-background');
   expect(row.querySelector('svg[data-ask-glyph="return"]')?.getAttribute('aria-hidden')).toBe('true');

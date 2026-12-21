@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerQuad } from '@/model/Layer';
 
+import { layerDocumentBounds } from './layerTransform';
 import {
   layerMovedToPosition,
+  layerTransformPosition,
   layerQuadFromCorners,
   layerTypeSupportsQuad,
   normalizeLayerQuad,
@@ -137,5 +139,36 @@ describe('layerMovedToPosition', () => {
 
     expect(layerMovedToPosition(layer, 'x', 30).offset).toEqual({ x: 30, y: 10.5 });
     expect(layerMovedToPosition(layer, 'y', 30).offset).toEqual({ x: 7.5, y: 30 });
+  });
+});
+
+describe('rotated layers report and take the position of the box the person sees', () => {
+  const turned = createRasterLayer({ name: 'Turned', width: 200, height: 100, offset: { x: 100, y: 100 }, rotation: Math.PI / 2 });
+
+  it('reads the visible top-left, not the hidden unrotated corner', () => {
+    const position = layerTransformPosition(turned);
+    expect(position.x).toBeCloseTo(150, 9);
+    expect(position.y).toBeCloseTo(50, 9);
+    const tilted = createRasterLayer({ name: 'Tilted', width: 100, height: 60, offset: { x: 20, y: 30 }, rotation: Math.PI / 5 });
+    const bounds = layerDocumentBounds(tilted);
+    expect(layerTransformPosition(tilted).x).toBeCloseTo(bounds.x, 9);
+    expect(layerTransformPosition(tilted).y).toBeCloseTo(bounds.y, 9);
+  });
+
+  it('moves the visible edge to the typed value and keeps size, rotation and the other axis', () => {
+    const left = layerMovedToPosition(turned, 'x', 0);
+    expect(layerDocumentBounds(left).x).toBeCloseTo(0, 9);
+    expect(left.offset.y).toBe(turned.offset.y);
+    expect(left.size).toEqual(turned.size);
+    expect(left.rotation).toBe(turned.rotation);
+    const top = layerMovedToPosition(turned, 'y', 0);
+    expect(layerDocumentBounds(top).y).toBeCloseTo(0, 9);
+    expect(top.offset.x).toBe(turned.offset.x);
+  });
+
+  it('returns the same layer when the typed value is the current visible position', () => {
+    const position = layerTransformPosition(turned);
+    expect(layerMovedToPosition(turned, 'x', position.x)).toBe(turned);
+    expect(layerMovedToPosition(turned, 'y', position.y)).toBe(turned);
   });
 });
