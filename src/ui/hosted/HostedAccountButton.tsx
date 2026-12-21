@@ -8,9 +8,7 @@ import {
   Trash2,
 } from 'lucide-react';
 
-import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
 import { Checkbox } from '@/ui/primitives/Checkbox';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { Dialog } from '@/ui/primitives/Dialog';
 
 import { useHostedAccess } from './HostedAccessContext';
@@ -86,7 +84,7 @@ export function HostedAccountButton() {
         {!paid ? <p className="mt-2 text-[11px] leading-4 text-muted">The current price, taxes, and renewal terms are shown by Stripe before you pay.</p> : null}
         <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
           <button
-            className={`${BUTTON_DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`}
+            className="focus-ring inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] text-primary hover:bg-danger-surface disabled:opacity-60"
             disabled={hosted.deleteBusy || hosted.signOutBusy}
             onClick={() => {
               setOpen(false);
@@ -96,7 +94,7 @@ export function HostedAccountButton() {
               setDeleteOpen(true);
             }}
             type="button"
-          ><Trash2 aria-hidden="true" className="h-3.5 w-3.5" />Delete account</button>
+          ><Trash2 aria-hidden="true" className="h-3.5 w-3.5 text-danger" />Delete account</button>
           <button className="btn btn-ghost focus-ring mo-press inline-flex items-center gap-1.5 rounded px-3 py-2 text-[11px] font-medium text-muted hover:bg-button-fill hover:text-primary" disabled={hosted.signOutBusy} onClick={() => {
             setOpen(false);
             void hosted.signOut();

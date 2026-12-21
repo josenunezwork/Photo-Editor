@@ -31,7 +31,6 @@ import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 import { recentFilePickAgainLabel, recentFileRemoveLabel, recentFileReopenAction, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
@@ -122,7 +121,7 @@ export function RecentFilesDialog({
       {entries.length > 0 ? (
         <button
           aria-disabled={busy}
-          className={`${BUTTON_DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`}
+          className={`focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto shrink-0 whitespace-nowrap rounded px-2 text-[12px] font-medium text-ai-error-raised transition-colors duration-150 ease-pro hover:bg-danger-surface hover:underline aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:no-underline`}
           onClick={() => {
             if (reopenWorkflow.isPending()) return;
             // Only asks: the caller may confirm first, and a cancelled

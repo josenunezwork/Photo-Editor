@@ -5,8 +5,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import type { SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import { TooltipProvider } from '@/ui/primitives';
-import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ManagementView } from './savedSelectionManagementModel';
 import { SAVED_SELECTION_MANAGEMENT_COPY as COPY, managementDeletePreview, managementRowLabel, managementRowSummary } from './savedSelectionManagementCopy';
 
@@ -56,11 +54,6 @@ it('keeps the rename and delete consequences reachable behind How it works and o
   expect(screen.getByRole('list', { name: COPY.deleteFactsLabel }).querySelectorAll('li')).toHaveLength(COPY.deleteFacts.length);
   fireEvent.click(confirm);
   expect(workflow.apply).toHaveBeenCalledWith('delete', expect.anything());
-});
-
-it('draws Review Delete… as the footer danger ghost at the left, red at rest', () => {
-  show(view());
-  expect(screen.getByRole('button', { name: COPY.deleteReview }).className).toBe(`${BUTTON_DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`);
 });
 
 it('shows an empty state instead of a sentence in a well', () => {

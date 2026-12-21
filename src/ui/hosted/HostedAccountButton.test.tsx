@@ -6,8 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HostedAccessConfig } from '@/lib/hosted/config';
 import type { HostedAccessGrant } from '@/lib/hosted/types';
 import { TooltipProvider } from '@/ui/primitives';
-import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { HostedAccessContext, type HostedAccessContextValue } from './HostedAccessContext';
 import { HostedAccountButton } from './HostedAccountButton';
@@ -203,11 +201,7 @@ describe('HostedAccountButton destructive confirmation', () => {
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: 'Hosted account. Free seat.' }));
     expect((screen.getByRole('button', { name: 'Signing out…' }) as HTMLButtonElement).disabled).toBe(true);
-    const deleteAccount = screen.getByRole('button', { name: 'Delete account' }) as HTMLButtonElement;
-    expect(deleteAccount.disabled).toBe(true);
-    // Red words at rest and the icon takes the text colour, not a red icon beside black words.
-    expect(deleteAccount.className).toBe(`${BUTTON_DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`);
-    expect(deleteAccount.querySelector('svg')!.getAttribute('class')).not.toContain('text-danger');
+    expect((screen.getByRole('button', { name: 'Delete account' }) as HTMLButtonElement).disabled).toBe(true);
     expect(access.signOut).not.toHaveBeenCalled();
   });
 });
