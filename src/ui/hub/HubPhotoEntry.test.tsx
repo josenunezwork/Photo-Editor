@@ -213,7 +213,8 @@ describe('a sample tile answers the click at once', () => {
     expect(picture.className).toContain('group-data-[busy=true]:border-accent');
     expect(picture.className).toContain('motion-reduce:transform-none');
     expect(picture.className).toContain('motion-reduce:transition-none');
-    expect(picture.className).toContain('transition-transform');
+    // The sample tile transitions transform with its hover brighten and busy border (hubMotion's sample-tile-hover).
+    expect(picture.className).toContain('transition-[filter,transform,border-color]');
     expect(picture.className).not.toMatch(/transition-(?:all|colors)|transition\b(?!-)/);
   });
 
