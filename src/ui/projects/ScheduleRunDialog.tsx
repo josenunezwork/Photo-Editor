@@ -18,7 +18,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { createScheduledRunNotifier, scheduledRunNoticeEnvironment } from '@/lib/platform/scheduledRunNotice';
 import { useLibraryStore } from '@/state/libraryStore';
-import { Checkbox, IconButton, Select, Switch } from '@/ui/primitives';
+import { Checkbox, IconButton, Select } from '@/ui/primitives';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_HEADER_RICH_CLASS,
@@ -403,44 +403,40 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
   ], []);
 
   const scheduledSection = (
-    <section aria-label={COPY.scheduledHeading} className="space-y-2 border-t border-hairline pt-3">
+    <section aria-label={COPY.scheduledHeading} className="space-y-2 border-b border-hairline pb-3">
       <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.scheduledHeading}</h3>
-      {entries.length === 0 ? (
-        <p className="text-[12px] text-muted">{COPY.none}</p>
-      ) : (
-        <ul aria-label={COPY.scheduledHeading} className={ROW_CARD_CLASS}>
-          {entries.map((entry) => {
-            const resolvedName = lookName(entry.methodId);
-            const formattedWhen = formatWhen(entry.at);
-            return (
-              <li className="flex min-h-9 items-center justify-between gap-2 px-3 py-2" key={entry.id}>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium leading-5 text-primary">{resolvedName}</p>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] tabular-nums text-secondary">{formattedWhen}</span>
-                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 ${statePillClass(entry.state)}`}>
-                      {COPY.state(entry.state)}
-                    </span>
-                  </div>
-                  {refusalLine(entry, resolvedName) ? (
-                    <p className="mt-0.5 text-[11px] leading-4 text-secondary">{refusalLine(entry, resolvedName)}</p>
-                  ) : null}
+      <ul aria-label={COPY.scheduledHeading} className={ROW_CARD_CLASS}>
+        {entries.map((entry) => {
+          const resolvedName = lookName(entry.methodId);
+          const formattedWhen = formatWhen(entry.at);
+          return (
+            <li className="flex min-h-9 items-center justify-between gap-2 px-3 py-2" key={entry.id}>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-medium leading-5 text-primary">{resolvedName}</p>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] tabular-nums text-secondary">{formattedWhen}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 ${statePillClass(entry.state)}`}>
+                    {COPY.state(entry.state)}
+                  </span>
                 </div>
-                {entry.state === 'waiting' ? (
-                  <button
-                    aria-label={COPY.cancelRunLabel(resolvedName, formattedWhen)}
-                    className={GHOST}
-                    onClick={() => { realScheduler()?.cancel(entry.id); }}
-                    type="button"
-                  >
-                    {COPY.cancelRun}
-                  </button>
+                {refusalLine(entry, resolvedName) ? (
+                  <p className="mt-0.5 text-[11px] leading-4 text-secondary">{refusalLine(entry, resolvedName)}</p>
                 ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+              </div>
+              {entry.state === 'waiting' ? (
+                <button
+                  aria-label={COPY.cancelRunLabel(resolvedName, formattedWhen)}
+                  className={GHOST}
+                  onClick={() => { realScheduler()?.cancel(entry.id); }}
+                  type="button"
+                >
+                  {COPY.cancelRun}
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 
@@ -492,6 +488,7 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
               <p className="py-6 text-center text-[12px] text-secondary" role="status">{COPY.loadingLooks}</p>
             ) : !canSchedule ? (
               <>
+                {entries.length > 0 ? scheduledSection : null}
                 {readError ? (
                   <div role="alert">
                     <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
@@ -499,10 +496,10 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
                 ) : (
                   <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
                 )}
-                {entries.length > 0 ? scheduledSection : null}
               </>
             ) : (
               <>
+                {entries.length > 0 ? scheduledSection : null}
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.look}</span>
                   <Select
@@ -549,10 +546,6 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
                   </label>
                 ) : null}
 
-                {blocked && blocked !== COPY.timeInvalid ? (
-                  <p className="text-[11px] leading-4 text-muted" id={reasonId}>{blocked}</p>
-                ) : null}
-
                 <div className="flex flex-col gap-1.5">
                   <UnattendedTick
                     busy={tick.busy}
@@ -562,13 +555,16 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
                     onChange={tick.onChange}
                     variant="schedule"
                   />
+                  {blocked && blocked !== COPY.timeInvalid ? (
+                    <p className="text-[11px] leading-4 text-muted" id={reasonId}>{blocked}</p>
+                  ) : null}
                   <Checkbox
                     checked={catchUp}
                     label={COPY.catchUp}
                     onChange={event => setCatchUp(event.currentTarget.checked)}
                   />
                   {login && openAtLogin !== null ? (
-                    <Switch
+                    <Checkbox
                       checked={openAtLogin}
                       label={COPY.openAtLogin}
                       onChange={event => toggleLogin(event.currentTarget.checked)}
@@ -604,8 +600,6 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
                     ) : null}
                   </div>
                 </DialogDetails>
-
-                {scheduledSection}
               </>
             )}
           </div>
