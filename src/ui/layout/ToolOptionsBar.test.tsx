@@ -692,20 +692,16 @@ describe('ToolOptionsBar tool-switch announcement', () => {
     expect(announced(switched)).not.toBe(before);
   });
 
-  it('announces a tool switch with no document open, beside the explanation that never changes', () => {
+  it('announces a tool switch with no document open from the one identity region', () => {
     useEditorStore.getState().setActiveTool('brush');
     renderBar();
 
     const bar = screen.getByRole('region', { name: 'Tool options unavailable without a document' });
     const identity = screen.getByLabelText(`${TOOL_LABELS.brush} tool, shortcut ${TOOL_SHORTCUTS.brush}`);
-    const explanation = screen
-      .getAllByRole('status')
-      .find((node) => node.textContent?.includes('Open, paste, or create a document to use tool options.'));
 
-    // Two regions, two jobs: the explanation is static and so never speaks
-    // after mount; the identity is the one that changes on a tool switch.
-    expect(explanation).toBeDefined();
-    expect(liveRegions(bar)).toEqual([identity, explanation]);
+    // The status bar already says how to start; this bar keeps only the dimmed tool identity.
+    expect(liveRegions(bar)).toEqual([identity]);
+    expect(bar.textContent).not.toContain('Open, paste, or create a document');
 
     setTool('eraser');
     expect(
@@ -722,10 +718,8 @@ describe('ToolOptionsBar branch routing', () => {
     const region = screen.getByRole('region', { name: 'Tool options unavailable without a document' });
     expect(region.getAttribute('aria-disabled')).toBe('true');
     expect(region.getAttribute('data-document-state')).toBe('empty');
-    // Two status regions now share this bar, so name the one under test by its
-    // content: `status` takes its name from the author, never from content.
-    expect(screen.getAllByRole('status').map((node) => node.textContent).join(' '))
-      .toContain('Open, paste, or create a document to use tool options.');
+    // The instruction lives once, in the status bar; the options bar says it no second time.
+    expect(region.textContent).not.toContain('to use tool options');
     expect(screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`)).not.toBeNull();
     expect(screen.queryByRole('button', { name: brushTipTriggerName() })).toBeNull();
     expect(screen.queryByRole('slider', { name: 'Brush size' })).toBeNull();

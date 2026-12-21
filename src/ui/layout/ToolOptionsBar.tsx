@@ -223,11 +223,6 @@ export function ToolOptionsBar() {
           <ActiveToolIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
           <span className="truncate text-[12px] font-medium text-secondary">{activeToolMeta.label}</span>
         </div>
-        <Separator orientation="vertical" />
-        <div className="flex min-w-0 items-center gap-2 text-[11px] text-secondary" role="status">
-          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-muted" />
-          <span className="truncate">Open, paste, or create a document to use tool options.</span>
-        </div>
       </section>
     );
   }
