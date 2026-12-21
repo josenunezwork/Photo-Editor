@@ -79,11 +79,13 @@ export function layerMaskEditLockedReason(
 }
 
 export function layerMaskCreateOptions(
-  layer: Pick<Layer, 'hasMask' | 'id' | 'locked' | 'parentId'> | null,
+  layer: (Pick<Layer, 'hasMask'> & Partial<Pick<Layer, 'id' | 'locked' | 'parentId'>>) | null,
   hasSelection: boolean,
   document?: Pick<Document, 'layers'> | null,
 ): LayerMaskCreateOption[] {
-  const lockedReason = layerMaskEditLockedReason(document, layer);
+  const lockedReason = layer?.locked
+    ? LAYER_MASK_APPLY_LOCKED_REASON
+    : layer?.id ? layerMaskEditLockedReason(document, { id: layer.id, locked: false, parentId: layer.parentId ?? null }) : undefined;
   const baseDisabledReason = !layer
     ? 'Select a layer first'
     : lockedReason
