@@ -682,7 +682,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       return;
     }
 
-    const lockReason = layerMergeDownLockReason(lower);
+    const lockReason = layerMergeDownLockReason(currentDocument, lower);
 
     if (lockReason) {
       showToast(lockReason + ' to merge down.', 'error');

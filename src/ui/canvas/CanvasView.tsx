@@ -12,6 +12,7 @@ import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { showDocumentEditSuccess } from './documentEditNotifications';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
+import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
@@ -983,8 +984,7 @@ function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
 // ── 5. Active targets and chrome helpers ─────────────────────────────────────
 
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
-  const layer = activeLayerOf(document);
-  return layer?.type === 'raster' && !layer.locked ? layer : null;
+  return activeUnlockedRasterLayer(document);
 }
 
 const MAX_RETOUCH_REGION_PIXELS = 1_000_000;

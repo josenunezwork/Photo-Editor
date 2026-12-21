@@ -1,6 +1,6 @@
 import { layerHasLockedAncestry, layerHasVisibleAncestry, layerMoveCarriesLock } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
-import { activeLayerOf } from '@/model/Layer';
+import { activeLayerOf, type Layer } from '@/model/Layer';
 import { toolsInFamily, type ToolId } from '@/model/toolRegistry';
 import type { ActiveEditTarget } from '@/state/editorStore';
 
@@ -36,6 +36,8 @@ export interface ToolPressBlockInput {
   readonly guidesShown?: boolean;
   /** This document has a Clone source point. Absent means unknown, and Clone is not blocked. */
   readonly cloneSourceSet?: boolean;
+  /** The Layers panel selection: a Move press carries all of it when it holds the target. */
+  readonly selectedLayerIds?: readonly string[];
 }
 
 export interface ToolPressBlock {
@@ -97,9 +99,9 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
 
 /**
  * Move and Transform refuse a locked or non-pixel active layer in their own
- * press branches, outside the raster-mutation set: Move drops a press on a
- * locked target (`if (!layer || layer.locked)`), and Transform draws no handles
- * and drops the press when `activeRasterLayer` (an unlocked pixel layer) is null.
+ * press branches, outside the raster-mutation set: Move refuses a press that
+ * would carry a locked layer (`moveRefusedByLock`), and Transform draws no
+ * handles and drops the press when `activeUnlockedRasterLayer` is null.
  */
 function layerToolBlock(
   input: ToolPressBlockInput,
@@ -109,17 +111,45 @@ function layerToolBlock(
   const layer = activeLayerOf(document);
   if (!layer || input.quickMaskActive) return null;
   if (input.activeTool === 'transform') {
-    if (layer.locked) return block('transform-locked');
+    // The same rule as the press (CanvasView `activeRasterLayer`).
+    if (layerHasLockedAncestry(document, layer)) return block('transform-locked');
     return layer.type === 'raster' ? null : block('transform-not-pixels');
   }
-  // Transform's press reads `layer.locked` alone (CanvasView `activeRasterLayer`), so
-  // its branch above stays on it: a refusal the press does not make would lie.
-  // Move carries nothing when a locked layer would come along (`moveTargetOffsets`).
-  if (!layerMoveCarriesLock(document, layer)) return null;
+  const maskTarget = input.activeEditTarget?.layerId === layer.id && input.activeEditTarget.kind === 'mask';
+  if (!moveRefusedByLock(document, layer, maskTarget ? layer.id : undefined, maskTarget ? undefined : input.selectedLayerIds)) return null;
   // A guide under the pointer still drags; the press position is unknown here.
   if (input.guidesShown && document.guides.length > 0) return null;
-  const maskTarget = input.activeEditTarget?.layerId === layer.id && input.activeEditTarget.kind === 'mask';
   return maskTarget || input.moveAutoSelect === 'off' ? block('move-locked') : null;
+}
+
+/**
+ * The active pixel layer a canvas command (Transform, Cut, Fill and the other
+ * pixel commands) may change: null when it is locked or sits in a locked group.
+ */
+export function activeUnlockedRasterLayer(document: Document | null): Layer | null {
+  const layer = activeLayerOf(document);
+  return document && layer?.type === 'raster' && !layerHasLockedAncestry(document, layer) ? layer : null;
+}
+
+/**
+ * True when a Move drag or nudge of `target` is refused because it would carry
+ * a locked layer: the press and the nudge show the locked hint instead of
+ * doing nothing. It mirrors the refusal in `moveTargetOffsets` (an unlinked
+ * mask moves alone; otherwise every selected layer counts), and
+ * `toolPressBlock.test.ts` pins the two together.
+ */
+export function moveRefusedByLock(
+  document: Document,
+  target: Layer,
+  maskTargetId?: string,
+  selectedLayerIds?: readonly string[],
+): boolean {
+  if (target.id === maskTargetId && target.hasMask && !target.maskLinked) return layerHasLockedAncestry(document, target);
+  const carried = selectedLayerIds && selectedLayerIds.length > 1 && selectedLayerIds.includes(target.id) ? selectedLayerIds : [target.id];
+  return carried.some((id) => {
+    const root = id === target.id ? target : document.layers.find((layer) => layer.id === id);
+    return root ? layerMoveCarriesLock(document, root) : false;
+  });
 }
 
 export interface ToolPressRefusalState {

@@ -1,4 +1,4 @@
-import { layerDocumentCorners } from '@/lib/layer/layerTransform';
+import { layerDocumentCorners, layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import {
   alignedLayerOffset,
   anchoredLayerOffset,
@@ -59,7 +59,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
   const commitTransform = (label: string, layerId: string, transform: (layer: Layer) => Layer) => {
     const document = get().document;
     const layer = findLayerById(document?.layers, layerId);
-    if (!document || !layer || layer.type !== 'raster' || layer.locked) return;
+    if (!document || !layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer)) return;
     const next = transform(layer);
     if (next === layer) return;
     commitDocumentChange(label, (current) => current === document ? updateLayer(current, layerId, () => next) : current);
@@ -74,7 +74,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
       const layer = findLayerById(document.layers, targetId) ?? null;
       const bounds = layerAlignTargetBounds(document, target);
 
-      if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
+      if (!layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer) || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
         return document;
       }
 
@@ -95,7 +95,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
     const layer = findLayerById(document?.layers, targetId) ?? null;
     const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
-    if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
+    if (!document || !layer || layer.type !== 'raster' || layer.text || layerHasLockedAncestry(document, layer) || !bounds) {
       return;
     }
 
@@ -161,7 +161,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         const targetId = layerId ?? document.activeLayerId ?? undefined;
         const layer = findLayerById(document.layers, targetId) ?? null;
 
-        if (!layer || layer.type !== 'raster' || layer.locked) {
+        if (!layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer)) {
           return document;
         }
 
@@ -203,7 +203,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         const targetId = layerId ?? document.activeLayerId ?? undefined;
         const layer = findLayerById(document.layers, targetId) ?? null;
 
-        if (!layer || layer.type !== 'raster' || layer.locked) {
+        if (!layer || layer.type !== 'raster' || layerHasLockedAncestry(document, layer)) {
           return document;
         }
 

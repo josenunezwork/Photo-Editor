@@ -1,8 +1,9 @@
 import type { Document } from '@/model/Document';
-import { isDefaultBlendIf, type Layer } from '@/model/Layer';
+import { findLayerById, isDefaultBlendIf, type Layer } from '@/model/Layer';
 import { layerCanBeClippingBase } from '@/model/LayerClipping';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { joinCopyList } from './layerCopyList';
+import { layerHasLockedAncestry } from './layerTransform';
 
 export interface LayerMergeDownSummary {
   activeLayerId: string;
@@ -38,11 +39,24 @@ function lowerLayerForMerge(document: Document, activeLayer: Layer, activeIndex:
 }
 
 /**
- * Merge Down replaces the lower layer's pixels, so a locked lower layer refuses it. A locked upper
- * layer only moves into the new layer and is removed, which confirmed Delete already allows.
+ * Merge Down replaces the lower layer's pixels, so a locked lower layer, or one inside a locked
+ * group, refuses it; the reason names whichever is locked. A locked upper layer only moves into
+ * the new layer and is removed, which confirmed Delete already allows.
  */
-export function layerMergeDownLockReason(lowerLayer: Layer): string | null {
-  return lowerLayer.locked ? 'Unlock ' + quoted(lowerLayer.name) + ' first' : null;
+export function layerMergeDownLockReason(document: Pick<Document, 'layers'>, lowerLayer: Layer): string | null {
+  return layerHasLockedAncestry(document, lowerLayer) ? 'Unlock ' + quoted(lockedOwnerName(document, lowerLayer)) + ' first' : null;
+}
+
+/** The layer itself when it is locked, else its nearest locked group. */
+function lockedOwnerName(document: Pick<Document, 'layers'>, layer: Layer): string {
+  const seen = new Set<string>();
+  let current: Layer | null = layer;
+  while (current && !seen.has(current.id)) {
+    if (current.locked) return current.name;
+    seen.add(current.id);
+    current = current.parentId ? findLayerById(document.layers, current.parentId) ?? null : null;
+  }
+  return layer.name;
 }
 
 /**
@@ -138,7 +152,7 @@ export function layerMergeDownActionMeta(document: Document | null, layer: Layer
     };
   }
 
-  const lockReason = layerMergeDownLockReason(lowerLayer);
+  const lockReason = layerMergeDownLockReason(document, lowerLayer);
 
   if (lockReason) {
     return { disabled: true, disabledReason: lockReason, label };
@@ -165,7 +179,7 @@ export function layerMergeDownSummary(document: Document | null, layerId: string
   const lowerLayer = lowerLayerForMerge(document, activeLayer, activeIndex);
 
   // A locked pair gets no confirmation; callers fall through to `mergeDown`, which says why it refused.
-  if (!lowerLayer || lowerLayer.type === 'group' || layerMergeDownLockReason(lowerLayer)) {
+  if (!lowerLayer || lowerLayer.type === 'group' || layerMergeDownLockReason(document, lowerLayer)) {
     return null;
   }
 

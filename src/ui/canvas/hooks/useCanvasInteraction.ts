@@ -264,7 +264,6 @@ import {
   moveTargetLayer,
   moveHistoryLabel,
   moveSelectionIds,
-  moveSelectionLocked,
   moveTargetOffsets,
   moveTargetVisibleBounds,
   nearestGuideAtPoint,
@@ -280,7 +279,7 @@ import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraight
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
-import { toolPressBlock, type ToolPressBlock } from './toolPressBlock';
+import { moveRefusedByLock, toolPressBlock, type ToolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
   CanvasInteraction,
@@ -3804,11 +3803,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const spotPointArmed = activeTool === 'heal' && ports.askSpotPointActive?.() === true;
   const cloneSourceSet = useEditorStore((state) => activeTool === 'clone' && cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   const moveAutoSelect = toolOptions.moveAutoSelect;
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const pressBlock = useMemo(() => toolPressBlock({
     activeTool, document, activeEditTarget, quickMaskActive, settingSource, altKey: modifierKeys.altKey,
     pickerSampleMerged: toolOptions.pickerSampleMerged, spotPointArmed,
-    moveAutoSelect, guidesShown: showGuides, cloneSourceSet: activeTool === 'clone' ? cloneSourceSet : undefined,
-  }), [activeEditTarget, activeTool, cloneSourceSet, document, modifierKeys.altKey, moveAutoSelect, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
+    moveAutoSelect, guidesShown: showGuides, cloneSourceSet: activeTool === 'clone' ? cloneSourceSet : undefined, selectedLayerIds,
+  }), [activeEditTarget, activeTool, cloneSourceSet, document, modifierKeys.altKey, moveAutoSelect, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   pressBlockedRef.current = pressBlock !== null;
@@ -7389,13 +7389,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const editTarget = useEditorStore.getState().activeEditTarget;
       const layer = editTarget?.kind === 'mask' ? activeLayerOf(document) : moveTargetLayer(document, docPoint, toolOptions.moveAutoSelect);
 
-      if (!layer || layer.locked) {
+      if (!layer) {
         return;
       }
 
       // Several selected layers move together when the press is on one of them.
       const selection = editTarget?.kind === 'mask' ? undefined : moveSelectionIds(layer, useEditorStore.getState().selectedLayerIds);
-      if (selection && moveSelectionLocked(document, selection)) {
+      if (moveRefusedByLock(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined, selection)) {
         showToast(toolPressBlockCopy['move-locked'], 'info');
         event.preventDefault();
         return;
@@ -9158,7 +9158,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         const editKind = useEditorStore.getState().activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
         const selection = editKind === 'mask' ? undefined : moveSelectionIds(layer, useEditorStore.getState().selectedLayerIds);
-        if (layer.locked || (selection && moveSelectionLocked(currentDocument, selection))) {
+        if (moveRefusedByLock(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection)) {
           // The same reason the pointer readout gives a locked layer's drag.
           event.preventDefault();
           showToast(toolPressBlockCopy['move-locked'], 'info');

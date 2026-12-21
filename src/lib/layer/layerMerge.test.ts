@@ -167,7 +167,18 @@ describe('Merge Down locks and look changes', () => {
     const lockedUpper = { ...upper, locked: true };
     const unlockedLower = { ...lower, locked: false };
     expect(layerMergeDownActionMeta(pairDocument(unlockedLower, lockedUpper), lockedUpper)).toEqual({ disabled: false, label: 'Merge Down' });
-    expect(layerMergeDownLockReason(unlockedLower)).toBeNull();
+    expect(layerMergeDownLockReason(pairDocument(unlockedLower, lockedUpper), unlockedLower)).toBeNull();
+  });
+
+  it('disables Merge Down inside a locked group and names the group', () => {
+    const group = { ...makeGroupLayer({ id: 'g', name: 'Shelf' }), locked: true };
+    const lower = makeRasterLayer({ id: 'lower', name: 'Lower', parentId: 'g' });
+    const upper = makeRasterLayer({ id: 'upper', name: 'Upper', parentId: 'g' });
+    const document = pairDocument(lower, upper, [group]);
+
+    expect(layerMergeDownActionMeta(document, upper)).toEqual({ disabled: true, disabledReason: 'Unlock “Shelf” first', label: 'Merge Down' });
+    expect(layerMergeDownSummary(document, upper.id)).toBeNull();
+    expect(layerMergeDownLockReason(pairDocument(lower, upper, [{ ...group, locked: false }]), lower)).toBeNull();
   });
 
   it('promises nothing extra when the merge keeps the look', () => {
