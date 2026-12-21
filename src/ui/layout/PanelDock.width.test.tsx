@@ -134,20 +134,20 @@ describe('Pro dock group labels', () => {
     const stack = screen.getByRole('group', { name: 'Layers, History and Color' });
     expect(stack.getAttribute('data-pro-dock-group')).toBe('stack');
     const stackDescription = document.getElementById(stack.getAttribute('aria-describedby') ?? '');
-    expect(stackDescription?.textContent).toBe('Layers, History and Color stay visible while you use the Inspector');
+    expect(stackDescription?.textContent).toBe('Layers, History and Color stay visible while you use the Adjust panel');
     expect(stackDescription?.className).toContain('sr-only');
 
-    const inspector = screen.getByRole('group', { name: 'Inspector and tools' });
+    const inspector = screen.getByRole('group', { name: 'Adjust and tools' });
     expect(inspector.getAttribute('data-pro-dock-group')).toBe('inspector');
     const description = document.getElementById(inspector.getAttribute('aria-describedby') ?? '');
     expect(description?.textContent).toBe('Settings for the selected layer, with other panels below');
     expect(description?.className).toContain('sr-only');
 
     const separator = screen.getByRole('separator', {
-      name: 'Resize panel groups: 45% Layers, History and Color; 55% Inspector and tools',
+      name: 'Resize panel groups: 45% Layers, History and Color; 55% Adjust and tools',
     });
     expect(separator.getAttribute('aria-valuetext')).toBe(
-      '45% Layers, History and Color; 55% Inspector and tools',
+      '45% Layers, History and Color; 55% Adjust and tools',
     );
     fireEvent.focus(separator);
     expect((await screen.findByRole('tooltip')).textContent).toBe(

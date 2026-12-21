@@ -89,7 +89,7 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
 
 **File ▸ Try Sample** (in the Pro File menu; in **Search Commands** in Essentials) opens a layered demo with masks, effects, and editable pixels. The three
 guided variants — **Editable type**, **Live stack**, **Handoff ready** — open the same sample and
-focus the relevant panel (Inspector, Layers, Inspector respectively). In the Pro File menu they are
+focus the relevant panel (Adjust, Layers, Adjust respectively). In the Pro File menu they are
 titled **Try Sample: Editable Type**, **Try Sample: Live Stack**, and **Try Sample: Text as Code**
 (the third keeps **Try Sample: Handoff** in the command palette). The palette also understands intent phrases such as
 `editable type demo`, `live stack mask`, and `handoff css sample`.
@@ -116,9 +116,9 @@ image/openraster, image/vnd.adobe.photoshop,
 image/png, image/jpeg, image/webp, image/*
 ```
 
-### Open Folder
+### Open Folder in Tabs
 
-**File ▸ Open Folder…** (command id `editor.file.open-folder`) uses the directory picker when
+**File ▸ Open Folder in Tabs…** (command id `editor.file.open-folder`) uses the directory picker when
 available, otherwise the multi-file picker. Directory scanning matches by name only, so it finds
 `.gimpshoproj`, `.gimpshop`, `.ora`, `.psd`, `.psb`, `.png`, `.jpg`, `.jpeg`, and `.webp`. Every
 match opens into its own tab, except `.gimpshoproj`, which is always routed to a Library project
@@ -315,7 +315,7 @@ Tab operations fail closed rather than half-finishing. You may see:
   `The document tab could not be closed.`
 - `The document tab was closed, but some resources could not be cleaned up.`
 
-An unfinished effect adjustment directs you to the Inspector's recovery controls. Choose **Finish
+An unfinished effect adjustment directs you to the Adjust panel's recovery controls. Choose **Finish
 Adjustment**, **Cancel Adjustment**, or, after a conflict, **Keep Current State**, then retry the tab
 action. A close confirmation also rechecks the current editing state before replacing the document.
 
@@ -369,7 +369,7 @@ For documents opened outside a Library project, use these file commands.
   and any editor follow-up. Check browser downloads, then choose **Done** or **Return to Editor**;
   a new copy requires reopening Save As. **Cancel** remains available before submission.
 
-An unfinished effect adjustment blocks saving with guidance to **Inspector**. Finish or cancel the
+An unfinished effect adjustment blocks saving with guidance to **Adjust**. Finish or cancel the
 adjustment, or choose **Keep Current State** if its context changed, then save again. Recovery does
 not resume a refused save automatically; **Save Project As…** may be needed for a separate copy.
 
@@ -530,7 +530,7 @@ Editable Levels admission requires an RGB8 document, composite-channel controls,
 identity individual RGB channels, Normal blending, full Fill and supported mask
 and layer settings. Clipped Levels, pixel masks, advanced blending and unsupported
 parameters receive explicit warnings. An admitted adjustment retains its source
-order, parent, visibility and opacity, and can be edited in the Inspector. Native
+order, parent, visibility and opacity, and can be edited in the Adjust panel. Native
 project saves preserve it. PSD export reports the loss of native adjustment effects.
 When only the document-wide flattened composite can be imported, its merged pixels
 are retained and each omitted adjustment is identified in the warning details.
@@ -550,7 +550,7 @@ millimetres are resolved through the document's resolution. What does not come a
 in the import summary rather than approximated:
 
 - **Effects on a group** are refused — layer styles render on raster layers only, so attaching them
-  to a folder would look right in the Inspector and draw nothing on the canvas.
+  to a folder would look right in the Adjust panel and draw nothing on the canvas.
 - **Satin** and **Pattern Overlay** have no counterpart here.
 - **Per-effect blend modes.** Photoshop lets each effect carry its own; layer styles composite with a
   fixed operator, so an effect whose blend mode was changed can look different.
@@ -835,7 +835,7 @@ interchangeable.
 Press **Cmd/Ctrl+K** for the command palette and search for the action rather than the menu:
 
 - `new` → the New Document setup dialog
-- `open` → Open…, `open folder` → Open Folder…, `open recent` → Open Recent…
+- `open` → Open…, `open folder` → Open Folder in Tabs…, `open recent` → Open Recent…
 - `place` → Place as Layer…, `replace contents` → Replace Contents…
 - `save project` → Save to Projects / Save Project, Save Project File, and Save Project As…
 - `export image` or `export as` → the Export Image dialog

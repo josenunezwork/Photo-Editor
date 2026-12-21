@@ -218,3 +218,50 @@ describe('linear-light healing', () => {
     expect(out[2]).toBe(out[0]);
   });
 });
+
+describe('healing beside a cut-out edge', () => {
+  // A bright subject (left half) beside transparent pixels (right half). The
+  // dab straddles the edge, so its ring touches both.
+  const W = 32;
+  const H = 32;
+  function cutout(hidden: readonly [number, number, number]): Uint8ClampedArray {
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let i = 0; i < W * H; i += 1) {
+      const opaque = i % W < 16;
+      data.set(opaque ? [200, 200, 200, 255] : [...hidden, 0], i * 4);
+    }
+    return data;
+  }
+  const source = grey(W, H, () => 180);
+  const mask = new Uint8Array(W * H);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+    if (Math.hypot(x + 0.5 - 15, y + 0.5 - 16) <= 7) mask[y * W + x] = 1;
+  }
+
+  it.each([
+    ['black', [0, 0, 0]],
+    ['saturated red', [255, 0, 0]],
+    ['saturated blue', [0, 0, 255]],
+  ] as const)('matches the visible tone with no fringe when the hidden colour is %s', (_label, hidden) => {
+    for (const multigrid of [true, false]) {
+      const destination = cutout(hidden);
+      const healed = healRegion(source, destination, mask, W, H, { linearLight: true, multigrid });
+      let worst = 0;
+      for (let i = 0; i < W * H; i += 1) {
+        if (!mask[i] || destination[i * 4 + 3] === 0) continue;
+        for (let c = 0; c < 3; c += 1) worst = Math.max(worst, Math.abs((healed[i * 4 + c] ?? 0) - 200));
+      }
+      expect(worst, `multigrid=${multigrid}`).toBeLessThanOrEqual(2);
+      // Alpha is never written.
+      for (let i = 0; i < W * H; i += 1) expect(healed[i * 4 + 3]).toBe(source[i * 4 + 3]);
+    }
+  });
+
+  it('keeps fully opaque destinations on the unchanged solve', () => {
+    const destination = grey(W, H, (x) => 120 + x);
+    const before = healRegion(source, destination, mask, W, H, { linearLight: true, multigrid: true });
+    destination[3] = 254; // A partly transparent ring pixel is still a real boundary colour.
+    const after = healRegion(source, destination, mask, W, H, { linearLight: true, multigrid: true });
+    expect(Array.from(after)).toEqual(Array.from(before));
+  });
+});

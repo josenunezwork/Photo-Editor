@@ -15,7 +15,7 @@ describe('AskPanelRail Ask launch', () => {
     expect(button.querySelectorAll('svg[data-ask-mark-live="true"]').length).toBe(1);
     expect(document.querySelectorAll('[data-ask-panel-rail] svg[data-ask-mark-live]').length).toBe(1);
     expect(screen.getAllByRole('button')[0]).toBe(button);
-    for (const name of ['Layers', 'Inspector', 'History', 'Color']) expect(screen.getByRole('button', { name })).not.toBeNull();
+    for (const name of ['Layers', 'Adjust', 'History', 'Color']) expect(screen.getByRole('button', { name })).not.toBeNull();
   });
 
   it('engages on hover and focus, and lets go on leave and blur', () => {

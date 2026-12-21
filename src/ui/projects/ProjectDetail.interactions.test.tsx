@@ -31,6 +31,8 @@ import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScannin
 import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_LOOKS_LAUNCH } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
+import { HOT_FOLDER_COPY } from './hotFolderCopy';
+import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
 import { describe, expect, it, vi } from 'vitest';
 import { installProjectDetailHarness, chooseProjectOption, deferredHandle, dropOnDetail, versionedDocument, project, renderDetail, RoutedProjectDetail, controlledAnimationFrames, ingest, getHandle } from './ProjectDetail.interactions.harness';
@@ -762,9 +764,12 @@ describe('Project Detail title row and Options', () => {
     }
     expect(resume).toBeNull();
     expect(container.querySelector('[data-project-automation-open]')).toBeNull();
-    // Three photos and no look: the suggested look takes the filled button, and the header never flashes filled
-    // while the suggestion finds out whether it applies. Fewer photos: Looks… (or empty drop box's Add Photos…) keeps it.
-    expect(Array.from(container.querySelectorAll('.bg-action'))).toEqual(count === 3 ? [] : [count ? methods : add]);
+    // Three photos and no look: the band's own Looks… holds the filled button until the suggested look takes it, and
+    // the header never flashes filled while the suggestion finds out whether it applies. Fewer photos: Looks… (or
+    // empty drop box's Add Photos…) keeps it.
+    const bandLooks = container.querySelector('[data-catalogue-band-primary="open-looks"]');
+    expect(Array.from(container.querySelectorAll('.bg-action'))).toEqual(count === 3 ? [bandLooks] : [count ? methods : add]);
+    if (count === 3) expect(bandLooks).not.toBeNull();
     if (count === 3) await waitFor(() => expect(container.querySelectorAll('.bg-action')).toHaveLength(1));
     if (count > 0 && count < 3) {
       expect(methods?.getAttribute('aria-label')).toBe(refusedProjectControlName(PROJECT_LOOKS_LAUNCH, PROJECT_DETAIL_COPY.methodsNeedsPhotos));
@@ -774,7 +779,41 @@ describe('Project Detail title row and Options', () => {
       fireEvent.click(methods!);
       expect(screen.queryByRole('dialog')).toBeNull();
     }
-    if (count === 3) expect(screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH }).getAttribute('aria-disabled')).toBeNull();
+    if (count === 3) {
+      expect(methods?.getAttribute('aria-label')).toBe(PROJECT_LOOKS_LAUNCH);
+      expect(methods?.getAttribute('aria-disabled')).toBeNull();
+    }
+  });
+
+  it.each([0, 2])('moves Watch Folder… and Schedule… into ⋯ after Project Activity… for %i photos and opens them from there', async (count) => {
+    installPlatformHost({ ...webPlatformHost, folders: { pick: vi.fn() } as never, background: { hold: vi.fn(), release: vi.fn() } as never });
+    try {
+      const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
+      renderDetail(project(`unattended-menu-${count}`, refs));
+      // Off and nothing waiting: neither shows in the header.
+      expect(screen.queryByRole('button', { name: HOT_FOLDER_COPY.launch })).toBeNull();
+      expect(screen.queryByRole('button', { name: SCHEDULE_RUN_COPY.launch })).toBeNull();
+      const user = userEvent.setup();
+      const options = screen.getByRole('button', { name: 'Project options' });
+      await user.click(options);
+      const watch = await screen.findByRole('menuitem', { name: HOT_FOLDER_COPY.launch });
+      const schedule = screen.getByRole('menuitem', { name: SCHEDULE_RUN_COPY.launch });
+      const history = screen.getByRole('menuitem', { name: PROJECT_DETAIL_COPY.recipeHistory });
+      expect(history.nextElementSibling?.getAttribute('role')).toBe('separator');
+      expect(history.nextElementSibling?.nextElementSibling).toBe(watch);
+      expect(watch.nextElementSibling).toBe(schedule);
+      await user.click(watch);
+      expect((await screen.findByRole('dialog', { name: HOT_FOLDER_COPY.title })).textContent).toContain(HOT_FOLDER_COPY.title);
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(document.activeElement).toBe(options));
+      await user.click(options);
+      await user.click(await screen.findByRole('menuitem', { name: SCHEDULE_RUN_COPY.launch }));
+      expect(await screen.findByRole('dialog', { name: SCHEDULE_RUN_COPY.title })).toBeTruthy();
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(document.activeElement).toBe(options));
+    } finally {
+      installPlatformHost(webPlatformHost);
+    }
   });
 
   it('opens recipes from the menu with only the selected photos', async () => {

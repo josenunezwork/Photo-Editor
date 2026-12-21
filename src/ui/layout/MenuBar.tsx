@@ -7,11 +7,12 @@ import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { IMAGE_SIZE_PACK_ENTRY } from '@/ui/projects/imageSizePackCopy';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
+import { getHubFileMenuCommands, subscribeHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
-import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 
 import { ArrowLeft, ArrowRight, Box, Search } from 'lucide-react';
@@ -110,7 +111,7 @@ import {
   experienceModeOption,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
-import { hubPaletteCommandAvailability, isHubMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
+import { hubMenuRows, hubPaletteCommandAvailability, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
@@ -290,7 +291,7 @@ const importAutomationRecipes = () => import('@/lib/automation/recipe/recipes');
 
 const panelLabels: Record<PanelId, string> = {
   layers: 'Layers',
-  properties: 'Inspector',
+  properties: 'Adjust',
   history: 'History',
   color: 'Color',
   scopes: 'Scopes',
@@ -918,6 +919,7 @@ export function MenuBar() {
   const setExperienceMode = useEditorStore((state) => state.setExperienceMode);
   const zenMode = useEditorStore((state) => state.zenMode);
   const hubOpen = useEditorStore((state) => state.hubOpen);
+  const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
@@ -2921,6 +2923,11 @@ export function MenuBar() {
       {
         label: 'File',
         items: [
+          // The Hub's own two actions, built only while it is open; they run the handlers Start's buttons run.
+          ...(hubOpen && hubFileCommands ? [
+            { label: START_SECTION_COPY.newProject + '…', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => { rememberDialogOpener(null); hubFileCommands.newProject(); } },
+            ...(hubFileCommands.importFolder ? [{ label: START_SECTION_COPY.importFolderAsProject, humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => { rememberDialogOpener(null); hubFileCommands.importFolder?.(); } } satisfies DropdownItem] : []),
+          ] satisfies DropdownItem[] : []),
           { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
           // Native file pickers never mount a React Dialog using useDialogFocusRestore,
           // so clear the opener captured by withRememberedDialogOpener to avoid hijacking
@@ -2928,7 +2935,7 @@ export function MenuBar() {
           { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => { rememberDialogOpener(null); actions?.openFilePicker(); } },
           { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
           { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Checkpoints…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
-          { label: 'Open Folder…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => { rememberDialogOpener(null); actions?.openFolderPicker(); } },
+          { label: START_SECTION_COPY.openFolderInTabs + '…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => { rememberDialogOpener(null); actions?.openFolderPicker(); } },
           { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => { rememberDialogOpener(null); actions?.placeFilePicker(); } },
           {
             label: 'Replace Contents…',
@@ -4284,6 +4291,7 @@ export function MenuBar() {
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
     toggleRulers, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
+    hubOpen, hubFileCommands,
   ]);
 
   // Use the same Hub menu allowlist for rendering and command availability so
@@ -4292,7 +4300,7 @@ export function MenuBar() {
     ? menusWithDisabledReasons
         .map((menu) => ({
           ...menu,
-          items: menu.items.filter((item) => isHubMenuCommandTitle(menu.label, menuCommandTitle(item))),
+          items: hubMenuRows(menu.label, menu.items, menuCommandTitle, { label: '-' }),
         }))
         .filter((menu) => menu.items.length > 0)
     : menusWithDisabledReasons), [hubOpen, menusWithDisabledReasons]);

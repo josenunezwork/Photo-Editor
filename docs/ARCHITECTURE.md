@@ -1008,7 +1008,7 @@ and its File System Access declarations support the feature-detected platform wr
   database, `src/lib/library/batchExport.ts` is the pure per-file "Export all documents" planner, and
   `src/lib/library/organization-lazy/` holds first-use planners for project subsets, collection appends, on-device
   product-list CSV matching, and replacing matching photos on import. The multi-file open,
-  `Open Folder…` import, and drag-drop-into-tabs flows are wired through these plus
+  `Open Folder in Tabs…` import, and drag-drop-into-tabs flows are wired through these plus
   `src/lib/platform/fsAccess.ts`.
 
 Project save/load should preserve document dimensions, color/profile metadata, canonical source/display geometry,

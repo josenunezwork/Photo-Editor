@@ -1,5 +1,6 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
+import { PROJECT_LOOKS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 
 /** The export's pace words, so a keep and an export read their time left the same way. */
 const timeLeft = (seconds: number) => seconds > 3600 ? 'more than an hour left'
@@ -25,8 +26,9 @@ export const CATALOGUE_BAND_COPY = {
   lastExportSection: 'Last export',
   alsoWaitingSection: 'Also waiting',
   noLook: (count: number) => `${countNoun(count, 'photo')} · no look yet`,
-  /** The no-look line points at the header button by name; the band holds no button of its own for it. */
-  noLookNext: 'Next: open Looks… to give these photos one look.',
+  noLookYet: 'No look yet',
+  /** The band's step before any look: the header button's own name, since it opens the same dialog. */
+  openLooks: PROJECT_LOOKS_LAUNCH,
   showProposal: 'Suggest a Look',
   noLookDetail: 'Try it on a few first; nothing changes until you keep it.',
   /** Results the person set aside, beside the band's other counts; the results line says it the same way. */

@@ -7,6 +7,7 @@ import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CatalogueBand, catalogueBatchFromModel, type CatalogueBandHandlers } from './CatalogueBand';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
+import { PRIMARY } from '@/ui/projects/projectButtonStyles';
 import { NotLookedAfter, RunSummary, type RunDetailsInput } from './RunDetails';
 
 afterEach(cleanup);
@@ -181,10 +182,16 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     expect(screen.queryByRole('button', { name: COPY.detailsLabel })).toBeNull();
   });
 
-  it('has no band button in the no-look stage; the headline names the header button', () => {
-    render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
-    expect(document.querySelector('[data-catalogue-band-primary]')).toBeNull();
-    expect(screen.getByRole('region', { name: new RegExp(`^${COPY.region}: `) }).textContent).toContain('Looks…');
+  it('offers Looks… as the filled band step in the no-look stage and runs the page’s Looks handler', async () => {
+    const onOpenLooks = vi.fn();
+    render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={{ ...handlers(), onOpenLooks }} />);
+    const looks = screen.getByRole('button', { name: 'Looks…' });
+    expect(looks.getAttribute('data-catalogue-band-primary')).toBe('open-looks');
+    expect(looks.className).toBe(PRIMARY);
+    expect(screen.getByRole('region', { name: new RegExp(`^${COPY.region}: `) }).textContent)
+      .toContain(`${COPY.noLookYet} · ${COPY.noLookDetail}`);
+    await userEvent.click(looks);
+    expect(onOpenLooks).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: COPY.detailsLabel })).toBeNull();
   });
 

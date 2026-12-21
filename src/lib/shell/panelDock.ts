@@ -150,7 +150,7 @@ export const DEFAULT_ACTIVE_ESSENTIAL_PANEL: EssentialPanelDockPanelId = 'layers
 // The label an operator reads for each dock panel. Panel order comes from PANEL_DOCK_PANEL_IDS.
 export const PANEL_DOCK_PANEL_LABELS: Record<PanelDockPanelId, string> = {
   layers: 'Layers',
-  properties: 'Inspector',
+  properties: 'Adjust',
   history: 'History',
   color: 'Color',
   scopes: 'Scopes',
@@ -511,8 +511,8 @@ export function persistPanelDockLayoutPrefs(prefs: PanelDockLayoutPrefs): void {
 
 export function panelDockRestoreTooltip(mode: ExperienceMode = 'pro'): string {
   return mode === 'essentials'
-    ? 'Show the Essentials Focus Dock: Layers, Inspector, History, and Color'
-    : 'Show Layers, Inspector, History, Color, Automation, Scopes, and Navigator panels';
+    ? 'Show the Essentials Focus Dock: Layers, Adjust, History, and Color'
+    : 'Show Layers, Adjust, History, Color, Automation, Scopes, and Navigator panels';
 }
 
 export interface PanelDockBadgeInput {

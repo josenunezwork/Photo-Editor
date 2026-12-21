@@ -173,7 +173,7 @@ Once a layer carries a perspective quad:
   opened — falls back to that retained transform instead of failing to render. No command clears the
   quad on its own, though: see the Reset paragraph below.
 - Masks, layer styles, clipping runs, and selection clipping follow the warp automatically.
-- The Inspector's **Position & transform** section shows a **Perspective active — drag the corners on
+- The Adjust panel's **Position & transform** section shows a **Perspective active — drag the corners on
   canvas to adjust** row with a **Reset** button. There are no per-corner numeric fields.
 - **Fit Layer** and **Fill Layer** will *reposition* a warped layer without resizing it, because the
   quad supersedes size. Use the corner handles to resize a warped layer, or Reset first.
@@ -181,7 +181,7 @@ Once a layer carries a perspective quad:
   unsolvable is **refused rather than clamped**: the handle simply stops moving and the last valid
   shape stays on screen.
 
-To clear a perspective, use **Layer ▸ Transform ▸ Reset Layer Transform**, the Inspector's **Reset**
+To clear a perspective, use **Layer ▸ Transform ▸ Reset Layer Transform**, the Adjust panel's **Reset**
 button, or **Reset layer transform** in the Layers-panel row context menu. All three clear the quad
 *and* reset offset, rotation, and display size back to the source size.
 
@@ -199,7 +199,7 @@ cannot take numeric geometry, a pill says why instead, naming the layer's kind f
 ladder as the Layers panel and the status bar: `No active layer`, `Locked Raster layer · Sky`, or
 `Group layer · numeric controls unavailable`.
 
-**Inspector ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
+**Adjust ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
 summary shows `x, y · w×h`. Expanded, it offers:
 
 - **X**, **Y**, and **Deg** fields for the active layer.
@@ -222,7 +222,7 @@ first"*, *"Use the Text fit controls for editable text"*.
 
 ## Centre, align, and snap a layer
 
-**Menu:** Layer ▸ Align & Snap. Also in the Inspector's
+**Menu:** Layer ▸ Align & Snap. Also in the Adjust panel's
 **Position & transform** section and the Layers-panel row context menu under **Align & Snap**.
 
 - **Center Layer in Canvas** and **Center Layer in Selection** centre an unlocked raster or text
@@ -243,7 +243,7 @@ active selection.
 
 ## Fit, Fill, and Crop a layer to the canvas or a selection
 
-**Menu:** Layer ▸ Transform. Also in the Inspector and in the Layers-panel row context menu.
+**Menu:** Layer ▸ Transform. Also in the Adjust panel and in the Layers-panel row context menu.
 
 | Command | What it does |
 | --- | --- |
@@ -252,7 +252,7 @@ active selection.
 | **Crop Layer to Canvas** / **Crop Layer to Selection** | Trims the layer's own stored pixels — and its mask — to the intersection of the layer and the target bounds. This is the one pair in this group that rewrites stored pixels. |
 
 Fit, Fill, and Crop require an **unlocked pixel layer**, and editable text layers are excluded. The
-two surfaces word the refusal differently. In the Inspector, Fit reports *"Use the Text fit controls
+two surfaces word the refusal differently. In the Adjust panel, Fit reports *"Use the Text fit controls
 for editable text"* and Fill/Crop report *"Select a pixel layer first"*; a locked layer reports
 *"Unlock the layer to fit it"* / *"fill it"* / *"crop it"*. In the Layer menu, Fit reports *"Use Fit
 Text commands for editable text"*, Fill reports *"Use pixel layers for fill commands"*, Crop reports
@@ -480,7 +480,7 @@ Undo re-applies the inverse operation, so both are exactly reversible.
 
 There is no arbitrary-angle *document* rotation command. To level a photo, use **Straighten** in the
 Crop tool; arbitrary rotation also exists at the layer level, through Free Transform or the
-Inspector's **Deg** field.
+Adjust panel's **Deg** field.
 
 **Flatten Image** is the other whole-document operation on this menu family; it bakes every visible
 layer into one raster layer as a single undoable step and is described under
@@ -548,7 +548,7 @@ These are stated so you do not go looking:
 
 - **No destructive "bake perspective into pixels" command.** A quad stays editable metadata forever,
   or you Reset it.
-- **No per-corner numeric fields.** The Inspector shows that a perspective is active and offers Reset.
+- **No per-corner numeric fields.** The Adjust panel shows that a perspective is active and offers Reset.
 - **No perspective, skew, or quad on group or adjustment layers.** A quad found on such a layer in a
   file is dropped and the layer renders by its retained offset/size/rotation.
 - **No arbitrary-angle document rotation** outside the Crop tool's **Straighten**.
@@ -598,8 +598,8 @@ It replaces the stack with one flattened **Background** layer by design. Undo re
 The carve runs at a working resolution capped at 1000 px on the long edge and is then resampled to the
 exact target size.
 
-**A menu item or Inspector button is greyed out.**
-Hover it. The disabled reason is always specific. The Inspector's geometry controls say *"Select a
+**A menu item or Adjust button is greyed out.**
+Hover it. The disabled reason is always specific. The Adjust panel's geometry controls say *"Select a
 layer first"*, *"Select a raster or text layer first"*, *"Select a pixel layer first"*, *"Unlock the
 layer to move it"* (or *fit it*, *fill it*, *crop it*), *"Make a selection first"*, *"Use the Text fit
 controls for editable text"*. The Layer-menu equivalents are worded for the menu — for example

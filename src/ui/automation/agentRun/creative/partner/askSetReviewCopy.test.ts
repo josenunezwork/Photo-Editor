@@ -50,6 +50,8 @@ describe('ASK_SET_REVIEW_COPY header status', () => {
       .toBe('2 waiting on your answer · 3 with the image engine · 3 need a check');
     expect(COPY.headerCounts({ ...zero, edgeChecks: 1 }, 0)).toBe('1 needs a check · 2 in Keep All');
     expect(COPY.headerCounts(zero, 0)).toBe('2 in Keep All');
+    expect(COPY.headerCounts(zero, 0, 1, 2)).toBe('1 stopped · 2 not sent · 2 in Keep All');
+    expect(COPY.headerCounts({ ...zero, waitingOnAnswer: 1, edgeChecks: 1 }, 2, 1, 2)).toBe('1 waiting on your answer · 1 stopped · 2 not sent');
   });
 
   it('shortens only the counts line, never preparing or keeping lines', () => {

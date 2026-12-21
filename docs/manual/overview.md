@@ -134,7 +134,7 @@ closing your last document does:
 - the Home button at the left of the document tab strip (**Back to the Project Hub**);
 - closing the last open tab.
 
-While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Prepare Image Sizes…**, **Make Marketplace-Ready Images…**, and **Open Folder…**. Every
+While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** starts with the hub's own **New Project…** and **Import Folder…**, then offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Checkpoints…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**. Every
 other command stays registered — the command palette still finds and describes them — but it holds
 them disabled with the reason "Return to the editor to use this command", and the global keymap
 yields too: only **Cmd+K**, **Cmd+/**, **Cmd+,**, **Cmd+N**, **Cmd+O**, **Cmd+S** (when a project photo is open), **Cmd+Shift+P**, and **?** / **F1** still fire from the hub.
@@ -145,7 +145,7 @@ There are two presentations of the same editor.
 
 **Essentials** keeps Move, Transform, Marquee, Crop, Brush, Eraser, Bucket, Gradient, Text, Color
 Picker, Zoom, and Hand directly on the toolbar; the rest stay in **More tools** with their normal
-shortcuts. Its right dock is a compact **Focus Dock** with four tabs — Layers, Inspector, History,
+shortcuts. Its right dock is a compact **Focus Dock** with four tabs — Layers, Adjust, History,
 Color — where only the selected panel is shown and it gets the full dock height. The status bar
 carries a short **Hint** line, and a contextual action bar over the canvas offers the best live next
 steps with a **More actions** button into the command center.
@@ -154,7 +154,7 @@ The empty canvas in Essentials initially favours **New Canvas** and **Open File*
 
 **Pro** puts every tool on the toolbar and adds the Automation, Scopes, Navigator, and Project dock
 panels, the full diagnostic status bar, and the top-bar editor-handoff control. Use it when you want
-Layers and History visible beside the full Inspector — typography, live effects, automation,
+Layers and History visible beside the full Adjust panel — typography, live effects, automation,
 scopes, and navigator controls all in view at once.
 
 This is a disclosure choice, not a capability level. Both workspaces use the same document, layers,
@@ -218,7 +218,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
   exact panel context each one had. In Essentials the selected panel gets its own scroll area for
   the full dock height, and panel
   searches and drafts stay mounted while you switch tabs; **Window ▸ Panels ▸ Open Layers Panel**
-  (and the matching entries for Inspector, History, and Color) selects that tab and restores the dock if it was hidden. In Pro the accordion
+  (and the matching entries for Adjust, History, and Color) selects that tab and restores the dock if it was hidden. In Pro the accordion
   lists Automation (collapsed by default), Scopes, and Navigator after the four core panels;
   **Window ▸ Go to Panel** moves keyboard focus to a panel header while preserving other open panels,
   and the command palette's **Focus … Panel** commands expand one panel while collapsing the other visible ones — Option-clicking a panel header does the same, including the **Automation** header, which
@@ -239,7 +239,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
   and color pipeline at 1440 px, so neither crowds the Hint at 1280 px — the paint target is still
   stated in the Layers panel and inside the tool hint at narrower windows; selection, document size
   and DPI at 1536 px; stack composition and `Mem` at 1760 px; and the geometry and cursor readouts —
-  the two the canvas, rulers, and Inspector already answer — at 1920 px. Nothing is dropped for good, and any readout the bar has to shorten
+  the two the canvas, rulers, and Adjust already answer — at 1920 px. Nothing is dropped for good, and any readout the bar has to shorten
   still carries its full text in its tooltip and its accessible name.
 
 The **Next** strip responds to the newest edit and avoids suggesting that same edit again.
@@ -250,7 +250,7 @@ photo. When space is tight it drops whole suggestions instead of cutting their l
 
 After a command adds an effect or a multi-effect look to one layer, a small on-photo pill offers
 **Less**, **More** and **Undo**. Less and More adjust the added effects together in 20% steps,
-from 20% to their original strength. Clicking the effect name opens it in the Inspector. Undo
+from 20% to their original strength. Clicking the effect name opens it in the Adjust panel. Undo
 removes that addition and its pill adjustments while they remain the newest edits. Navigation
 keeps the pill available; another edit, a draft, Escape or an editing gesture retires it.
 
@@ -262,7 +262,7 @@ Two accessibility affordances worth knowing: a **Skip to canvas** link is the fi
 the page, and the panel-dock and Agent-workspace resize handles are real keyboard controls.
 
 **Narrow windows.** At or below 699 px the right dock becomes a temporary drawer opened by an
-**Inspector** button on the canvas, closed with Escape or its close button.
+**Adjust** button on the canvas, closed with Escape or its close button.
 
 **Zen mode.** Press **F** (or **View ▸ Zen Mode**) to hide the menu bar, tool options, toolbar,
 panels, and status bar for a full-bleed canvas. A brief hint shows the way out; press **F** again,
