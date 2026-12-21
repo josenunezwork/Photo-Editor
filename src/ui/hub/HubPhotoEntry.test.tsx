@@ -263,3 +263,37 @@ describe('Start is one centred column', () => {
     expect(drawer.classList.contains('max-w-[480px]')).toBe(true);
   });
 });
+
+describe('More drawer reveal', () => {
+  const stubScroll = (reduced = false) => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduced && query.includes('reduce'), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    return scrollIntoView;
+  };
+  afterEach(() => { delete (Element.prototype as Partial<Element>).scrollIntoView; });
+
+  it('scrolls the opened drawer into view smoothly after a click, and not when it closes', async () => {
+    const scrollIntoView = stubScroll();
+    renderEntry();
+    await userEvent.setup().click(moreButton());
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+    expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById('empty-start-more-options'));
+    await userEvent.setup().click(moreButton());
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('jumps instead of animating under reduced motion', async () => {
+    const scrollIntoView = stubScroll(true);
+    renderEntry();
+    await userEvent.setup().click(moreButton());
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' });
+  });
+
+  it('never scrolls on first render when the remembered state is open', () => {
+    const scrollIntoView = stubScroll();
+    renderEntry({ moreOpen: true });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+});
