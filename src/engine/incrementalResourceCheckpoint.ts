@@ -166,10 +166,12 @@ export class IncrementalResourceCheckpoint {
   /**
    * Captures `readTargets()` and returns a snapshot equal to a full capture.
    *
-   * The returned snapshot shares its pixel arrays with this cache and the next
-   * call rewrites them in place: a caller must stop treating an earlier result
-   * as restorable before it calls again. Throws, committing nothing, when any
-   * resource changed while GPU reads were pending.
+   * The returned snapshot shares its pixel arrays with this cache, and a later
+   * call that patches a region rewrites them in place. `onRewritePrevious` runs
+   * once, synchronously, just before the first such rewrite: until then an
+   * earlier result is untouched and stays restorable, also when this call
+   * throws (over the limit, or a resource changed while GPU reads were
+   * pending). A call that throws commits nothing.
    */
   async capture(
     gl: WebGL2RenderingContext,
@@ -177,15 +179,11 @@ export class IncrementalResourceCheckpoint {
     revisionOf: (id: string) => number,
     maxBytes: number,
     signal?: AbortSignal,
+    onRewritePrevious?: () => void,
   ): Promise<{ readonly snapshot: ResourceManagerSnapshot; readonly stats: IncrementalCheckpointStats }> {
-    let targets: ResidentCheckpointTargets;
-    try {
-      targets = readTargets();
-    } catch (error) {
-      // Over the byte limit (or otherwise uncapturable): keep no pixels for a checkpoint that cannot exist.
-      this.cached.clear();
-      throw error;
-    }
+    // Over the byte limit (or otherwise uncapturable) before any readback: nothing was
+    // rewritten, so the cache still equals the last result and is kept for reuse.
+    const targets = readTargets();
     const liveIds = new Set(targets.resources.map((resource) => resource.id));
     for (const id of [...this.cached.keys()]) {
       if (!liveIds.has(id)) this.cached.delete(id);
@@ -223,6 +221,7 @@ export class IncrementalResourceCheckpoint {
     let texturesKept = 0;
     let texturesPatched = 0;
     let texturesRead = 0;
+    let rewrotePrevious = false;
     const refresh = async <S extends CheckpointTextureSnapshot>(
       texture: CheckpointTexture,
       role: RawTextureSnapshotRole,
@@ -240,6 +239,10 @@ export class IncrementalResourceCheckpoint {
           return previous;
         }
         if (regions && rect) {
+          if (!rewrotePrevious) {
+            rewrotePrevious = true;
+            onRewritePrevious?.();
+          }
           bytesRead += await refreshRawTextureSnapshotRegionAsync(gl, texture, previous.snapshot, role, rect, signal);
           texturesPatched += 1;
           return previous;
@@ -273,10 +276,7 @@ export class IncrementalResourceCheckpoint {
         this.knownSizes.delete(before.id);
       }
     }
-    if (knownBytes > maxBytes) {
-      this.cached.clear();
-      throw overLimit(knownBytes);
-    }
+    if (knownBytes > maxBytes) throw overLimit(knownBytes);
 
     // Actual stored bytes, checked as each texture lands: a colour texture that is not
     // exact 8-bit holds twice its floor, so the floor check alone does not bound the total.
@@ -284,7 +284,8 @@ export class IncrementalResourceCheckpoint {
     const hold = (bytes: number) => {
       byteLength += bytes;
       if (byteLength > maxBytes) {
-        this.cached.clear();
+        // A rewrite already spent the previous result: keep no pixels for a checkpoint that cannot exist.
+        if (rewrotePrevious) this.cached.clear();
         throw overLimit(byteLength);
       }
     };
