@@ -1030,6 +1030,13 @@
             "opensDialog": true
           },
           {
+            "label": "Layer via Copy",
+            "shortcut": "Ctrl+J",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.layer-via-copy"
+          },
+          {
             "label": "Add Text Layer…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -1082,7 +1089,6 @@
           },
           {
             "label": "Duplicate Layer",
-            "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.duplicate-layer"
@@ -2212,6 +2218,16 @@
       },
       {
         "items": [
+          {
+            "label": "Repeat Last Filter",
+            "shortcut": "Ctrl+F",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.filter.repeat-last-filter"
+          },
+          {
+            "label": "-"
+          },
           {
             "label": "Blur",
             "children": [
@@ -3860,6 +3876,13 @@
             "opensDialog": true
           },
           {
+            "label": "Layer via Copy",
+            "shortcut": "Ctrl+J",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.layer-via-copy"
+          },
+          {
             "label": "Add Text Layer…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -3912,7 +3935,6 @@
           },
           {
             "label": "Duplicate Layer",
-            "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.duplicate-layer"
@@ -5069,6 +5091,16 @@
       },
       {
         "items": [
+          {
+            "label": "Repeat Last Filter",
+            "shortcut": "Ctrl+F",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.filter.repeat-last-filter"
+          },
+          {
+            "label": "-"
+          },
           {
             "label": "Blur",
             "children": [
@@ -6684,6 +6716,13 @@
             "opensDialog": true
           },
           {
+            "label": "Layer via Copy",
+            "shortcut": "Ctrl+J",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.layer-via-copy"
+          },
+          {
             "label": "Add Text Layer…",
             "disabled": false,
             "opensDialog": true
@@ -6730,7 +6769,6 @@
           },
           {
             "label": "Duplicate Layer",
-            "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Select a layer first",
             "commandId": "editor.layer.duplicate-layer"
@@ -7873,6 +7911,16 @@
       },
       {
         "items": [
+          {
+            "label": "Repeat Last Filter",
+            "shortcut": "Ctrl+F",
+            "disabled": true,
+            "disabledReason": "Pick a layer that is not a group",
+            "commandId": "editor.filter.repeat-last-filter"
+          },
+          {
+            "label": "-"
+          },
           {
             "label": "Blur",
             "children": [

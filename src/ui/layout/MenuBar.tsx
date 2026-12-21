@@ -113,7 +113,8 @@ import {
 } from '@/lib/shell/experienceMode';
 import { hubMenuRows, hubPaletteCommandAvailability, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
-import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
+import { openNewAdjustmentLayer, openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
+import { REPEAT_LAST_FILTER_COPY, repeatLastFilter, repeatLastFilterLabel, useLastAppliedFilter } from '@/lib/shell/repeatLastFilter';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
@@ -752,13 +753,15 @@ function wakePaletteLauncherTooltip(event: { currentTarget: HTMLElement }): void
  * document or colour change re-renders none of their tooltips.
  */
 export const MenuBarLaunchers = memo(function MenuBarLaunchers({
-  commandCount, experienceMode, hubOpen, launch, paletteLauncherRef,
+  commandCount, experienceMode, hubOpen, launch, paletteLauncherRef, paletteOpen = false,
 }: {
   commandCount: number;
   experienceMode: ExperienceMode;
   hubOpen: boolean;
   launch: { changeExperienceMode: (mode: ExperienceMode) => void; openCommandPalette: () => void };
   paletteLauncherRef: RefObject<HTMLButtonElement>;
+  /** While the palette is open its tooltip stays shut: an open tooltip layer would take the palette's first Escape. */
+  paletteOpen?: boolean;
 }) {
   const paletteLauncher = commandPaletteLauncherMeta(commandCount, SHORTCUTS.commandPalette, experienceMode);
   // Each segment says what choosing it gives, whichever mode is current.
@@ -770,6 +773,7 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
       : 'Every panel and tool.',
   }));
   const [paletteTooltipOpen, setPaletteTooltipOpen] = useState(false);
+  useEffect(() => { if (paletteOpen) setPaletteTooltipOpen(false); }, [paletteOpen]);
   return (
     <>
     {hubOpen ? null : (
@@ -787,7 +791,7 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
     <Tooltip
       content={paletteLauncher.tooltip}
       onOpenChange={(next) => setPaletteTooltipOpen(next && paletteLauncherRef.current?.dataset.tooltipQuiet !== 'true')}
-      open={paletteTooltipOpen}
+      open={paletteTooltipOpen && !paletteOpen}
       side="bottom"
     >
       <button
@@ -1267,6 +1271,7 @@ export function MenuBar() {
   const activeGroup = activeLayer?.type === 'group' ? activeLayer : null;
   const canCutPixels = activeLayer?.type === 'raster' && !activeLayer.locked;
   const canAddEffect = activeLayer !== null && activeLayer.type !== 'group';
+  const lastFilter = useLastAppliedFilter();
   const canApplyLookPreset = canAddEffect;
   // Same sentence the store refuses with: only pixel and text layers can show layer styles.
   const layerStylePresetRefusal = activeLayer ? layerStyleTargetRefusal(activeLayer) : null;
@@ -1562,7 +1567,8 @@ export function MenuBar() {
   }, []);
 
   const beginLayerDuplicate = layerDuplicateWorkflow.begin;
-  const openDuplicateLayerDialog = useCallback(() => beginLayerDuplicate(), [beginLayerDuplicate]);
+  const openDuplicateLayerDialog = useCallback(() => beginLayerDuplicate({ wholeLayer: true }), [beginLayerDuplicate]);
+  const openLayerViaCopy = useCallback(() => beginLayerDuplicate(), [beginLayerDuplicate]);
   const openDuplicateLayerOptionsDialog = useCallback(() => beginLayerDuplicate({ options: true }), [beginLayerDuplicate]);
 
   const openDeleteLayerDialog = useCallback(() => {
@@ -2607,7 +2613,8 @@ export function MenuBar() {
     const addAdjustmentLayerItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
       label,
       disabled: !hasDocument,
-      onSelect: () => addAdjustmentLayer(type),
+      managesFocusOnClose: true,
+      onSelect: () => openNewAdjustmentLayer(() => addAdjustmentLayer(type)),
     });
 
     const opItemsForCategories = (
@@ -3310,6 +3317,8 @@ export function MenuBar() {
         items: [
           { label: 'New Layer…', opensDialog: true, shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: openNewLayerDialog },
           { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
+          // Cmd/Ctrl+J: the selected pixels on a new layer, or the whole layer when nothing is selected.
+          { label: 'Layer via Copy', commandId: 'editor.layer.layer-via-copy', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openLayerViaCopy },
           { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
           { label: CONTACT_SHADOW_COPY.menu, commandId: 'editor.layer.add-contact-shadow', sideEffect: 'reversible-edit',
             disabled: !canCutPixels || activeLayer.clipToBelow || !activeLayer.visible,
@@ -3326,7 +3335,7 @@ export function MenuBar() {
             ],
           },
           { label: '-' },
-          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
+          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
           { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
           { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
@@ -4059,7 +4068,18 @@ export function MenuBar() {
         label: 'Filter',
         // Denoise lives once, in Image ▸ Repair & Detail beside the other noise removers; the
         // palette and search still find it from anywhere.
-        items: opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
+        items: [
+          {
+            label: repeatLastFilterLabel(lastFilter),
+            commandId: 'editor.filter.repeat-last-filter',
+            shortcut: SHORTCUTS.repeatLastFilter,
+            disabled: !canAddEffect || !lastFilter,
+            disabledReason: !hasDocument ? noDocumentReason : !canAddEffect ? REPEAT_LAST_FILTER_COPY.noLayer : REPEAT_LAST_FILTER_COPY.noFilter,
+            onSelect: () => { repeatLastFilter(actions?.showToast); },
+          },
+          { label: '-' },
+          ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
+        ],
       },
       {
         label: 'View',
@@ -4302,10 +4322,10 @@ export function MenuBar() {
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSelection,
-    goToPanel, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
+    goToPanel, invertSelection, isolateLayerVisibility, lastFilter, lastPickDisabledReason, lastPickedColor,
     layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
-    openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
+    openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
@@ -4905,6 +4925,7 @@ export function MenuBar() {
             hubOpen={hubOpen}
             launch={launcherHandlers}
             paletteLauncherRef={commandPaletteLauncherRef}
+            paletteOpen={commandPaletteOpen}
           />
         </div>
       </header>

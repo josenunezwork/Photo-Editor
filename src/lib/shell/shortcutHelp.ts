@@ -53,6 +53,7 @@ const PRIMARY_SHORTCUT_KEYS = [
   'colorBalance',
   'invertColors',
   'desaturate',
+  'repeatLastFilter',
   'fit',
   'actualSize',
   'zoomIn',
@@ -238,6 +239,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Color Balance adjustment', shortcut: SHORTCUTS.colorBalance },
       { action: 'Invert colors', shortcut: SHORTCUTS.invertColors },
       { action: 'Desaturate', shortcut: SHORTCUTS.desaturate },
+      { action: 'Repeat last filter with the same settings', shortcut: SHORTCUTS.repeatLastFilter },
     ],
   },
   {
@@ -258,7 +260,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Layer',
     rows: [
       { action: 'New layer', shortcut: SHORTCUTS.newLayer },
-      { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
+      { action: 'New layer via copy (duplicates the layer when nothing is selected)', shortcut: SHORTCUTS.duplicateLayer },
       { action: 'Group selected layers', shortcut: SHORTCUTS.groupLayer },
       { action: 'Ungroup layer', shortcut: SHORTCUTS.ungroupLayer },
       { action: 'Move layer down', shortcut: SHORTCUTS.moveLayerDown },

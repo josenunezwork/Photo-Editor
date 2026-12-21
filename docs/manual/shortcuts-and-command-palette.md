@@ -455,6 +455,7 @@ without an image is left alone.
 | Color Balance adjustment | Cmd/Ctrl+B |
 | Invert colors | Cmd/Ctrl+I |
 | Desaturate | Shift+Cmd/Ctrl+U |
+| Repeat last filter with the same settings | Cmd/Ctrl+F |
 
 ### Select
 
@@ -482,7 +483,7 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Action | Shortcut |
 | --- | --- |
 | New layer | Shift+Cmd/Ctrl+N |
-| Duplicate layer | Cmd/Ctrl+J |
+| New layer via copy (duplicates the layer when nothing is selected) | Cmd/Ctrl+J |
 | Group selected layers | Cmd/Ctrl+G |
 | Ungroup layer | Shift+Cmd/Ctrl+G |
 | Move layer down | Cmd/Ctrl+[ |
@@ -602,7 +603,7 @@ intentional and worth memorising:
 | --- | --- |
 | **D** — default colors | **Cmd/Ctrl+D** — deselect |
 | **X** — swap colors | **Cmd/Ctrl+X** — cut pixels |
-| **J** — healing brush | **Cmd/Ctrl+J** — duplicate layer |
+| **J** — healing brush | **Cmd/Ctrl+J** — layer via copy |
 | **G** — gradient | **Cmd/Ctrl+G** — group layer |
 | **T** — text tool | **Cmd/Ctrl+T** — free transform |
 | **E** — eraser | **Cmd/Ctrl+E** — merge down |

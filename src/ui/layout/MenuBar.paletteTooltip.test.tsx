@@ -15,19 +15,22 @@ async function settle() {
   await act(async () => { await new Promise((resolve) => { window.setTimeout(resolve, 20); }); });
 }
 
+const paletteLauncherRef = createRef<HTMLButtonElement>();
+const launchers = (paletteOpen: boolean) => (
+  <TooltipProvider delayDuration={0}>
+    <MenuBarLaunchers
+      commandCount={479}
+      experienceMode="pro"
+      hubOpen={false}
+      launch={{ changeExperienceMode: vi.fn(), openCommandPalette: vi.fn() }}
+      paletteLauncherRef={paletteLauncherRef}
+      paletteOpen={paletteOpen}
+    />
+  </TooltipProvider>
+);
+
 function renderLaunchers() {
-  const paletteLauncherRef = createRef<HTMLButtonElement>();
-  render(
-    <TooltipProvider delayDuration={0}>
-      <MenuBarLaunchers
-        commandCount={479}
-        experienceMode="pro"
-        hubOpen={false}
-        launch={{ changeExperienceMode: vi.fn(), openCommandPalette: vi.fn() }}
-        paletteLauncherRef={paletteLauncherRef}
-      />
-    </TooltipProvider>,
-  );
+  render(launchers(false));
   return screen.getByRole('button', { name: /^Open Search Commands,/u });
 }
 
@@ -64,5 +67,26 @@ describe('Search Commands launcher tooltip after the palette closes', () => {
     fireEvent.pointerMove(launcher, { pointerType: 'mouse' });
     await settle();
     expect(launcherTooltipShown()).toBe(true);
+  });
+});
+
+describe('Search Commands launcher tooltip while the palette is open', () => {
+  it('closes when the palette opens, so one Escape closes the palette', async () => {
+    const { rerender } = render(launchers(false));
+    const launcher = screen.getByRole('button', { name: /^Open Search Commands,/u });
+    // Cmd+K then Escape hands focus back quietly; the pointer then wakes the tooltip on its way to a click.
+    act(() => { focusPaletteLauncherQuietly(launcher); });
+    fireEvent.pointerMove(launcher, { pointerType: 'mouse' });
+    await settle();
+    expect(launcherTooltipShown()).toBe(true);
+
+    rerender(launchers(true));
+    await settle();
+    expect(launcherTooltipShown()).toBe(false);
+
+    // An Escape now reaches the palette: no open tooltip layer claims it first.
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => { launcher.dispatchEvent(escape); });
+    expect(escape.defaultPrevented).toBe(false);
   });
 });

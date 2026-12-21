@@ -7,6 +7,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import { useGlobalKeymap } from './keymap';
+import { getLastAppliedFilter } from './repeatLastFilter';
 
 function Harness() {
   useGlobalKeymap(null, {
@@ -131,5 +132,59 @@ describe('Levels, Curves, Hue-Saturation and Color Balance shortcuts', () => {
 
     expect(effects().map((node) => node.type)).toEqual(['levels', 'levels']);
     expect(useEditorStore.getState().selectedEffectId).toBe(effects()[1]?.id);
+  });
+});
+
+describe('Cmd+F repeats the last filter', () => {
+  const pressF = () => fireEvent.keyDown(screen.getByTestId('canvas'), { key: 'f', metaKey: true, ctrlKey: true });
+  const layerId = () => useEditorStore.getState().document?.layers[0]?.id ?? '';
+
+  it('before any filter has run, Cmd+F adds nothing but still keeps browser Find away', () => {
+    render(<Harness />);
+    expect(getLastAppliedFilter()).toBeNull();
+
+    expect(pressF()).toBe(false);
+
+    expect(effects()).toEqual([]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('adds a fresh copy of the last filter with its last settings as one Undo step', () => {
+    render(<Harness />);
+    const store = useEditorStore.getState();
+    store.addEffectToActiveLayer('gaussian-blur');
+    const first = effects()[0]!;
+    useEditorStore.getState().setEffectParam(layerId(), first.id, 'stdDevX', 6);
+    // A tone adjustment afterwards is not a filter, so it is not what Cmd+F repeats.
+    useEditorStore.getState().addEffectToActiveLayer('levels');
+    const steps = useEditorStore.getState().history.undoStack.length;
+
+    expect(pressF()).toBe(false);
+
+    expect(effects().map((node) => node.type)).toEqual(['gaussian-blur', 'levels', 'gaussian-blur']);
+    const repeat = effects()[2]!;
+    expect(repeat.id).not.toBe(first.id);
+    expect(repeat.params.stdDevX).toBe(6);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
+    expect(useEditorStore.getState().selectedEffectId).toBe(repeat.id);
+
+    // The repeat owns its settings: changing it does not change what the next repeat copies.
+    useEditorStore.getState().setEffectParam(layerId(), repeat.id, 'stdDevY', 9);
+    expect(getLastAppliedFilter()?.params.stdDevY).toBe(9);
+    expect(first.params.stdDevY).not.toBe(9);
+
+    useEditorStore.getState().undo('press');
+    useEditorStore.getState().undo('press');
+    expect(effects().map((node) => node.type)).toEqual(['gaussian-blur', 'levels']);
+  });
+
+  it('Undo and Redo do not change what Cmd+F repeats', () => {
+    render(<Harness />);
+    useEditorStore.getState().addEffectToActiveLayer('gaussian-blur');
+    useEditorStore.getState().setEffectParam(layerId(), effects()[0]!.id, 'stdDevX', 3);
+    useEditorStore.getState().undo('press');
+    useEditorStore.getState().redo('press');
+    useEditorStore.getState().undo('press');
+    expect(getLastAppliedFilter()?.params.stdDevX).toBe(3);
   });
 });

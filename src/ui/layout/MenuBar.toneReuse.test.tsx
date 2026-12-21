@@ -2,9 +2,14 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { useEditorStore } from '@/state/editorStore';
+import { REPEAT_LAST_FILTER_COPY } from '@/lib/shell/repeatLastFilter';
+import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
-interface Item { label: string; disabled?: boolean; children?: Item[]; onSelect?: () => void }
+interface Item { label: string; disabled?: boolean; disabledReason?: string; shortcut?: string; children?: Item[]; onSelect?: () => void }
 const menus = new Map<string, Item[]>();
 vi.mock('@/ui/canvas/overlay/ContextualActionBarMount', () => ({ ContextualActionBarMount: () => null }));
 vi.mock('@/ui/primitives', async (original) => ({
@@ -66,5 +71,92 @@ describe('Image > Tone and Color menu items reuse an untouched effect like their
 
     expect(effects().map((node) => node.type)).toEqual(['levels', 'levels']);
     expect(store().selectedEffectId).toBe(effects()[1]?.id);
+  });
+});
+
+describe('Layer > New Adjustment Layer reveals the new adjustment', () => {
+  it('shows the Inspector on the new Curves adjustment even when panels are hidden', () => {
+    useEditorStore.setState({ showPanels: false, zenMode: true, panelDockFocusRequest: null, collapsedPanels: { ...store().collapsedPanels, properties: true } });
+    render(<MenuBar />);
+    const item = find(menus.get('Layer'), ['New Adjustment Layer', 'Curves']) as Item & { managesFocusOnClose?: boolean };
+    expect(item.managesFocusOnClose).toBe(true);
+
+    act(() => item.onSelect!());
+
+    const layer = store().document!.layers.find((entry) => entry.id === store().document!.activeLayerId)!;
+    expect(layer.effects.map((node) => node.type)).toEqual(['curves']);
+    expect(store().showPanels).toBe(true);
+    expect(store().zenMode).toBe(false);
+    expect(store().collapsedPanels.properties).toBe(false);
+    expect(store().panelDockFocusRequest).toMatchObject({ panel: 'properties', target: { kind: 'effect', layerId: layer.id, nodeId: layer.effects[0]!.id } });
+  });
+});
+
+describe('Filter > Repeat', () => {
+  it('is disabled with a reason until a filter runs, then repeats it with its settings as one History step', () => {
+    render(<MenuBar />);
+    const top = () => menus.get('Filter')![0]!;
+    expect(top()).toMatchObject({ label: 'Repeat Last Filter', disabled: true, disabledReason: REPEAT_LAST_FILTER_COPY.noFilter, shortcut: SHORTCUTS.repeatLastFilter });
+    expect(menus.get('Filter')![1]!.label).toBe('-');
+
+    act(() => store().addEffectToActiveLayer('gaussian-blur'));
+    const layerId = store().document!.activeLayerId!;
+    act(() => store().setEffectParam(layerId, effects()[0]!.id, 'stdDevX', 6));
+    const steps = store().history.undoStack.length;
+    expect(top()).toMatchObject({ label: 'Repeat Gaussian Blur', disabled: false });
+
+    act(() => top().onSelect!());
+
+    expect(effects().map((node) => [node.type, node.params.stdDevX])).toEqual([['gaussian-blur', 6], ['gaussian-blur', 6]]);
+    expect(store().history.undoStack).toHaveLength(steps + 1);
+    act(() => store().undo('press'));
+    expect(effects()).toHaveLength(1);
+  });
+});
+
+describe('Layer > Duplicate Layer and Layer via Copy', () => {
+  const bridge = {
+    createLayer: vi.fn(),
+    duplicateLayer: vi.fn(),
+    disposeLayer: vi.fn(),
+    applySelectionCoverage: vi.fn(() => true),
+    invalidateEffectCache: vi.fn(),
+    invalidateEffectCaches: vi.fn(),
+  } satisfies Partial<LayerResourceBridge>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store().setResourceBridge(bridge as unknown as LayerResourceBridge);
+    const mask = new Float32Array(40 * 30);
+    for (let y = 5; y < 15; y += 1) for (let x = 5; x < 15; x += 1) mask[y * 40 + x] = 1;
+    const source = createRasterLayer({ id: 'src', name: 'Photo', width: 40, height: 30 });
+    store().setDocument({ ...createDocument({ name: 'Copy', width: 40, height: 30, layers: [source], activeLayerId: source.id }), selection: createSelectionFromMask(40, 30, mask) });
+    store().clearHistory();
+  });
+  afterEach(() => { store().setResourceBridge(null); });
+
+  it('Duplicate Layer copies the whole layer even with a selection, and leaves Cmd+J to Layer via Copy', () => {
+    render(<MenuBar />);
+    const duplicate = find(menus.get('Layer'), ['Duplicate Layer']);
+    expect(duplicate.shortcut).toBeUndefined();
+
+    act(() => duplicate.onSelect!());
+
+    expect(store().document!.layers).toHaveLength(2);
+    expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
+    expect(bridge.duplicateLayer).toHaveBeenCalledTimes(1);
+    expect(store().history.undoStack.map((command) => command.label)).not.toContain('Layer via copy');
+  });
+
+  it('Layer via Copy owns Cmd+J and copies the selected pixels', () => {
+    render(<MenuBar />);
+    const viaCopy = find(menus.get('Layer'), ['Layer via Copy']);
+    expect(viaCopy.shortcut).toBe(SHORTCUTS.duplicateLayer);
+
+    act(() => viaCopy.onSelect!());
+
+    expect(store().document!.layers).toHaveLength(2);
+    expect(bridge.applySelectionCoverage).toHaveBeenCalledTimes(1);
+    expect(store().history.undoStack.map((command) => command.label)).toEqual(['Layer via copy']);
   });
 });

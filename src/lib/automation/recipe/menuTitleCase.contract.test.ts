@@ -23,6 +23,7 @@ const EXCEPTIONS: Readonly<Record<string, string>> = {
   'Subtract Mask from Selection': 'Selection-combine verbs read as a sentence: "from" connects operands.',
   'Subtract Layer Bounds from Selection': 'Selection-combine verbs read as a sentence: "from" connects operands.',
   'Subtract Text from Selection': 'Selection-combine verbs read as a sentence: "from" connects operands.',
+  'Layer via Copy': 'The name Photoshop and GIMP users know for Cmd/Ctrl+J; "via" connects the words.',
 };
 
 export function titleCaseViolations(titles: readonly string[], exceptions: Readonly<Record<string, string>>): string[] {

@@ -94,6 +94,7 @@ export const SHORTCUTS = {
   colorBalance: displayShortcut('Cmd+B'),
   invertColors: displayShortcut('Cmd+I'),
   desaturate: displayShortcut('Shift+Cmd+U'),
+  repeatLastFilter: displayShortcut('Cmd+F'),
   clearSelection: 'Delete',
   // One chord each: screen readers read this string as "shortcut …", and two alternatives
   // read as a riddle. The Delete key still fills too; Backspace is the key every keyboard has
