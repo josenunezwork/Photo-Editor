@@ -2097,7 +2097,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         <button ref={closeCancelRef} type="button" className={ASK_CONTROL_CLASS}
           onClick={() => setConfirmClose(false)}>{COPY.closeGuardCancel}</button>
         <button type="button" className={ASK_CONTROL_CLASS}
-          onClick={() => { setConfirmClose(false); onClose(); }}>{COPY.closeSurface}</button>
+          onClick={() => { setConfirmClose(false); onClose(); }}>{COPY.closeGuardConfirm}</button>
       </div>
     </Dialog>
   </>;

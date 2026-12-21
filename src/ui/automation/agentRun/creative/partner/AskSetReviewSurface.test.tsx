@@ -947,7 +947,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(props.onClose).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    // Clicking Close Review also opens the confirmation dialog; Keep Open dismisses it.
+    // Clicking Close Review also opens the confirmation dialog; Cancel dismisses it.
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
     expect(props.onClose).not.toHaveBeenCalled();
     const reopened = screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle });
@@ -958,7 +958,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     // Confirming Close Review inside the dialog closes the review.
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
     const confirmDialog = screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle });
-    fireEvent.click(within(confirmDialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeGuardConfirm }));
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -992,7 +992,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
       ],
       expectedBody: ASK_SET_REVIEW_COPY.closeGuardBody({ sending: false, unkeptCount: 1, keptCount: 2 }),
     },
-  ])('guards Close Review and reports accurate counts for $label, focusing Keep Open by default', async ({ engineRunning = false, tiles, expectedBody }) => {
+  ])('guards Close Review and reports accurate counts for $label, focusing Cancel by default', async ({ engineRunning = false, tiles, expectedBody }) => {
     const props = surfaceProps(makeView({ engineRunning, tiles }));
     render(<AskSetReviewSurface {...props} />);
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
@@ -1001,6 +1001,10 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(within(dialog).getByText(expectedBody)).toBeTruthy();
     const keepOpen = within(dialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeGuardCancel });
     await waitFor(() => expect(document.activeElement).toBe(keepOpen));
+    // Cancel first and focused, then the button that says it discards; the X outside keeps its own name.
+    expect(within(dialog).getAllByRole('button').filter(button => button.closest('.mt-4')).map(button => button.textContent))
+      .toEqual(['Cancel', 'Discard and Close']);
+    expect(document.querySelector('[data-ask-set-close="true"]')!.getAttribute('aria-label')).toBe('Close Review');
   });
 
   it('closes immediately without a guard once every engine draft has already been kept', () => {

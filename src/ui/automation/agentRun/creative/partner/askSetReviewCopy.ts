@@ -103,7 +103,9 @@ export const ASK_SET_REVIEW_COPY = {
   reviewOptions: 'Options',
   closeSurface: 'Close Review',
   closeGuardTitle: 'Close Review?',
-  closeGuardCancel: 'Keep Open',
+  closeGuardCancel: 'Cancel',
+  /** The guard's second button: closing here discards the unkept results, so it says so. The X keeps Close Review. */
+  closeGuardConfirm: 'Discard and Close',
   closeGuardBody: ({ sending, unkeptCount, keptCount }: { readonly sending: boolean; readonly unkeptCount: number; readonly keptCount: number }) => {
     const parts: string[] = [];
     if (sending && unkeptCount > 0) {
