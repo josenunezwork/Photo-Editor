@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { uint8ArrayToArrayBuffer, type PixelBuffer } from '@/lib/export/encode';
-import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { IMPORT_RESULTS_REVIEW_LABEL } from './bulkIngestSummary';
 
@@ -711,7 +710,7 @@ describe('batched writes and full storage', () => {
     const full = summary.storageFull!;
     expect(summary.added).toBe(30);
     expect(summary.stopped).toBe(true);
-    expect(full).toMatch(/Storage is full\. Adding this photo needs about [\d.]+ [KMG]?B .*1 B free.*Projects/u);
+    expect(full).toMatch(/Storage is full, so this photo was not added\..*Projects.*about [\d.]+ [KMG]?B needed, 1 B free/u);
     // The second group failed at its sixth photo, so only the files already read are accounted for.
     expect(openImageFileMock).toHaveBeenCalledTimes(2 * INGEST_WRITE_BATCH);
     expect(summary.skipped).toHaveLength(2 * INGEST_WRITE_BATCH - 30);
@@ -731,9 +730,9 @@ describe('batched writes and full storage', () => {
     expect(summary).toMatchObject({
       added: 0,
       stopped: true,
-      storageFull: expect.stringMatching(/^Stopped\. Storage is full\. Adding this photo needs about /u),
+      storageFull: expect.stringMatching(/^Stopped\. Storage is full, so this photo was not added\. .*about /u),
     });
-    expect(summary.storageFull).toContain(OPEN_PROJECTS_FOR_STORAGE);
+    expect(summary.storageFull).toContain('Remove saved photos or versions you no longer need in Projects, then try again');
     expect(summary.storageFull).not.toMatch(/GB free/u);
   });
 
@@ -819,7 +818,7 @@ describe('photos already read when storage runs out', () => {
     // One read at a time, so the saves (and the receipts they return) follow the file order.
     const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }, { file: makeFile('b.psd') }], 'p1', { ...deps, readConcurrency: 1 });
 
-    expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: expect.stringMatching(/Adding this photo needs about [\d.]+ [KMG]?B.*Projects/u) });
+    expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: expect.stringMatching(/this photo was not added\..*Projects.*about [\d.]+ [KMG]?B needed/u) });
     expect(discardSnapshotMock.mock.calls.map(([receipt]) => receipt)).toEqual([receiptA, receiptB]);
   });
 

@@ -196,7 +196,7 @@ describe('autosaveProtectionMeta', () => {
       { tabId: 'tab-b', code: 'quota', documentName: 'Studio Portrait' },
     ]);
     expect(autosaveDocumentProtectionMessage('quota', 'Mountain Sunset', 4096))
-      .toMatch(/Crash recovery for “Mountain Sunset” needs about 4\.0 KB.*Projects/u);
+      .toMatch(/crash recovery was not saved for “Mountain Sunset”\..*Projects.*about 4\.0 KB needed/u);
 
     for (const entry of getDiagnostics()) {
       expect(entry.message).not.toContain('Mountain Sunset');

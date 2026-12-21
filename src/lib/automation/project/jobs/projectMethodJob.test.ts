@@ -194,7 +194,7 @@ describe('saved local method Jobs', () => {
     const item = items[0];
     expect(item?.methodResult).toBeUndefined();
     expect((await s.database.listEvents('method-job')).events.map(event => event.payload)).toContainEqual(
-      { type: 'warning', message: expect.stringMatching(/Saving this draft needs about [\d.]+ [KMG]?B.*Projects/u) });
+      { type: 'warning', message: expect.stringMatching(/this draft was not saved\. Your photo is unchanged\..*in Projects.*about [\d.]+ [KMG]?B needed/u) });
     expect((await s.database.load('method-job')).job).toMatchObject({ status: 'paused',
       batchSummary: { nextOrdinal: 0, skipped: 0, resumeSafety: 'safe' },
       methodHold: { kind: 'storage-full', ordinal: 0, heldByOtherJobs: null, neededBytes: expect.any(Number) } });

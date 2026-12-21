@@ -314,7 +314,7 @@ it.each(['write', 'close'] as const)('aborts and removes the private ZIP on a qu
     }, { current: () => true, sourceCurrent: () => true, sourceChangedReason: 'Changed', progress: () => undefined });
     expect(outcome.summary.succeeded).toBe(0);
     expect(outcome.summary.failed.map(entry => entry.id)).toEqual(expect.arrayContaining(['first', 'unreadable']));
-    expect(outcome.summary.failed.every(entry => /Exporting this ZIP needs about [\d.]+ B.*Projects/u.test(entry.reason))).toBe(true);
+    expect(outcome.summary.failed.every(entry => /this ZIP was not exported\..*Projects.*about [\d.]+ B needed/u.test(entry.reason))).toBe(true);
     expect(getFile).not.toHaveBeenCalled();
     expect(abort).toHaveBeenCalledOnce();
     expect(removeEntry).toHaveBeenCalledOnce();
