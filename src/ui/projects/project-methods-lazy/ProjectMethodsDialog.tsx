@@ -86,6 +86,7 @@ import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
 import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
+import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { savedLookRunTarget, useProjectLookApply } from '@/ui/projects/catalogue-flow/useProjectLookApply';
 import type { ProjectLookProposalHandoff } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
@@ -1721,16 +1722,19 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               <p className="text-[11px] font-medium text-secondary">{COPY.versions}</p>
               <ul className="grid gap-1">
                 {method.versions.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
-                  <span>{entry.version.definition.name} · {COPY.version(entry.version.version)} · {COPY.provenOn(entry.proof.trials.length)}
+                  {/* The name shows only when this version was saved under another name than the look's current one. */}
+                  <span>{entry.version.definition.name !== method.name ? `${entry.version.definition.name} · ` : ''}{COPY.version(entry.version.version)} · {COPY.provenOn(entry.proof.trials.length)}
                     {entry.stale ? ` · ${COPY.earlierVersion}` : ''}</span>
-                  <span className="flex gap-1.5">
-                    {!latest.stale || !entry.stale ? <button className={BUTTON} onClick={() => {
+                  <span className="flex items-center gap-1.5">
+                    {/* The newest version is the row's own Apply…, so its line says Current instead of a second Apply. */}
+                    {entry === latest ? <span className="text-[12px] text-secondary">{COPY.currentVersion}</span>
+                      : !latest.stale || !entry.stale ? <button className={BUTTON} onClick={() => {
                       if (entry.stale) void retryStale(method, entry);
                       else openRun(method.methodId, entry);
                     }} type="button">
-                      {entry.stale ? COPY.retryStaleLook : COPY.rerun}
+                      {entry.stale ? COPY.retryStaleLook : COPY.applyVersion(entry.version.version)}
                     </button> : null}
-                    <button className={`${BUTTON} hover:border-danger`} onClick={() => setDeleting(entry.version)} type="button">{COPY.deleteVersion}</button>
+                    <button className={DANGER_GHOST} onClick={() => setDeleting(entry.version)} type="button">{COPY.deleteVersion}</button>
                   </span>
                 </li>)}
               </ul></div> : null}

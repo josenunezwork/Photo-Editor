@@ -1102,7 +1102,7 @@ it('offers Open in Editor on the card and settings and Close Review in the foote
   expect(document.getElementById(rerun.getAttribute('aria-describedby')!)?.textContent).toBe(COPY.changeSettingsHelp);
   fireEvent.click(rerun);
   expect(settings).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('button', { name: COPY.rerun })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
   fireEvent.click(footer.getByRole('button', { name: REVIEW_COPY.closeReview }));
   expect(done).toHaveBeenCalledTimes(1);
   expect(keep).not.toHaveBeenCalled();
