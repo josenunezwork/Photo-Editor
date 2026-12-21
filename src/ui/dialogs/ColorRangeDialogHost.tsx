@@ -1,5 +1,5 @@
 import { colorRangeSelectionFromPixels } from './colorRangeSelection';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { PixelBuffer } from '@/lib/export/encode';
@@ -70,6 +70,12 @@ export function ColorRangeDialogHost() {
   const [submitting, setSubmitting] = useState(false);
   const [showOverlay, setShowOverlay] = useState(true);
   const hostActiveRef = useRef(false);
+  // The scan reads only these fields; Combine is applied at commit, so changing it keeps the scan.
+  const { antialias, color, criterion, feather, threshold } = settings;
+  const scanSettings = useMemo<ColorRangeSettings>(
+    () => ({ antialias, color, criterion, feather, mode: 'replace', threshold }),
+    [antialias, color, criterion, feather, threshold],
+  );
 
   const abortSubmit = useCallback(() => {
     submitAbortRef.current?.abort();
@@ -141,7 +147,7 @@ export function ColorRangeDialogHost() {
 
     if (!computeAsync) {
       const timer = window.setTimeout(() => {
-        const selection = computeSelection(settings);
+        const selection = computeSelection(scanSettings);
         setPreviewBounds(selection?.bounds ?? null);
         setPreviewState({ ready: selection !== null, selection });
       }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
@@ -152,7 +158,7 @@ export function ColorRangeDialogHost() {
     cancelPendingPreview();
     const controller = new AbortController();
     previewAbortRef.current = controller;
-    const maskKey = colorRangeMaskKey(settings);
+    const maskKey = colorRangeMaskKey(scanSettings);
     const timer = window.setTimeout(() => {
       previewTimerRef.current = null;
       if (controller.signal.aborted || submitAbortRef.current !== null) {
@@ -162,7 +168,7 @@ export function ColorRangeDialogHost() {
       if (!expectedDocument) {
         return;
       }
-      void computeAsync(settings, controller.signal).then((selection) => {
+      void computeAsync(scanSettings, controller.signal).then((selection) => {
         if (controller.signal.aborted || submitAbortRef.current !== null) {
           return;
         }
@@ -196,7 +202,7 @@ export function ColorRangeDialogHost() {
       }
       controller.abort();
     };
-  }, [computeAsync, cancelPendingPreview, computeSelection, liveDocument, open, session, setPreviewBounds, settings]);
+  }, [computeAsync, cancelPendingPreview, computeSelection, liveDocument, open, scanSettings, session, setPreviewBounds]);
 
   // Keep the live canvas marching-ants overlay in sync with both the resolved preview and the eye toggle
   // so hiding/restoring the overlay never re-runs the worker or flashes ants back on after a slider edit.

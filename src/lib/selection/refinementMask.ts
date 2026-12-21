@@ -14,6 +14,12 @@ export function refinementMask(source: Selection, kind: Exclude<RefinementKind, 
   return growSelection(shrinkSelection(shrinkSelection(growSelection(source, radius), radius, true), radius, true), radius);
 }
 
+/** The colour grid Refine Edge hands the GPU edge refiner (`useSelectionRefinementWorkflow` refineEdge, inline there): four cells per radius, never finer than 2 px. */
+export function edgeRefinementGrid(width: number, height: number, radius: number): { width: number; height: number } {
+  const spacing = Math.max(2, radius / 4);
+  return { width: Math.max(1, Math.ceil(width / spacing)), height: Math.max(1, Math.ceil(height / spacing)) };
+}
+
 export function edgeRefinementSeed(source: Selection): Uint8Array {
   // Plain loops here and below: the mapping form of `TypedArray.from` runs the iterator protocol per pixel.
   const seed = new Uint8Array(source.data.length);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGradientPixels, instantiateGradientPreset, normalizeGradientStops, sampleGradientStops, GRADIENT_PRESETS, type GradientLine, type GradientOptions } from './gradient';
 import { srgbToLinearChannel } from '@/lib/color/color';
+import { gradientFillMaskValue, gradientFillPaintAt, gradientFillSpec } from './gradientRamp';
 import { createSelectionFromMask } from '@/model/Selection';
 
 const NO_OFFSET = { x: 0, y: 0 };
@@ -406,5 +407,51 @@ describe('non-destructively scaled layer gradient geometry', () => {
 
     expect(pixelAt(pixels, 2, 0, 0).a).toBe(0);
     expect(pixelAt(pixels, 2, 1, 0).a).toBe(255);
+  });
+});
+
+describe('createGradientPixels — layer mask output', () => {
+  const width = 64;
+  const line: GradientLine = { start: { x: 0, y: 0 }, end: { x: width, y: 0 } };
+
+  // A dithered fill is held to the undithered mirror: the two paths use different noise, each within half a step.
+  function worstMirrorDiff(options: GradientOptions, foreground: string, background: string): number {
+    const pixels = createGradientPixels(width, 1, NO_OFFSET, line, foreground, background, options, null, 0, 'mask');
+    const spec = gradientFillSpec(line, foreground, background, { ...options, dither: false });
+    if (!spec) throw new Error('expected a shader spec');
+    const paint = new Float32Array(4);
+    let worst = 0;
+    for (let x = 0; x < width; x += 1) {
+      gradientFillPaintAt(spec, x, 0, paint);
+      const expected = gradientFillMaskValue(paint) * 255;
+      const px = pixelAt(pixels, width, x, 0);
+      expect(px.g).toBe(px.r);
+      expect(px.b).toBe(px.r);
+      worst = Math.max(worst, Math.abs((px.r ?? 0) - expected));
+    }
+    return worst;
+  }
+
+  it('gives the shader mask value at the midpoint (byte 128 for black to white)', () => {
+    const pixels = createGradientPixels(2, 1, NO_OFFSET, { start: { x: 0, y: 0 }, end: { x: 2, y: 0 } }, BLACK, WHITE, baseOptions(), null, 0, 'mask');
+    // Pixel 0 centre is at ratio 0.25, pixel 1 at 0.75: a straight coverage ramp gives 64 and 191.
+    expect(pixelAt(pixels, 2, 0, 0).r).toBe(64);
+    expect(pixelAt(pixels, 2, 1, 0).r).toBe(191);
+  });
+
+  it('matches gradientFillMaskValue within one byte for perceptual, linear and custom ramps', () => {
+    expect(worstMirrorDiff(baseOptions(), BLACK, WHITE)).toBeLessThanOrEqual(1);
+    expect(worstMirrorDiff(baseOptions({ blendSpace: 'linear' }), BLACK, WHITE)).toBeLessThanOrEqual(1);
+    expect(worstMirrorDiff(baseOptions({ colorMode: 'custom', stops: instantiateGradientPreset(GRADIENT_PRESETS[2]!) }), BLACK, WHITE)).toBeLessThanOrEqual(1);
+    expect(worstMirrorDiff(baseOptions({ dither: true }), '#203040', '#f0c080')).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps the alpha and leaves colour-layer output unchanged', () => {
+    const options = baseOptions({ colorMode: 'fg-transparent' });
+    const layer = createGradientPixels(width, 1, NO_OFFSET, line, '#336699', WHITE, options, null);
+    const explicit = createGradientPixels(width, 1, NO_OFFSET, line, '#336699', WHITE, options, null, 0, 'layer');
+    const mask = createGradientPixels(width, 1, NO_OFFSET, line, '#336699', WHITE, options, null, 0, 'mask');
+    expect(explicit).toEqual(layer);
+    for (let x = 0; x < width; x += 1) expect(pixelAt(mask, width, x, 0).a).toBe(pixelAt(layer, width, x, 0).a);
   });
 });

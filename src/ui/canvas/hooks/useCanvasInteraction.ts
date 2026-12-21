@@ -6132,7 +6132,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         stops: toolOptions.gradientStops,
       };
       const cpuPixels = () => createGradientPixels(target.width, target.height, target.offset, layerLine, foregroundColor, backgroundColor,
-        gradientOptions, currentDocument.selection, target.layer);
+        gradientOptions, currentDocument.selection, target.layer, target.kind);
       // The shader draws the ramp in about a frame; the CPU fill blocks for most of a second at 12 MP.
       // It keeps the fill a shader cannot take: a selection under rotation, scale or a quad, or a ramp past the stop limit.
       const bridge = useEditorStore.getState().resourceBridge;

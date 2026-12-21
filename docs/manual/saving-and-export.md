@@ -270,8 +270,8 @@ Encoded size is skipped in two honest cases:
 
 - Above 16 megapixels (source or target): *"Measured size is skipped above 16 megapixels to keep the
   editor responsive."* The preview itself still renders, capped at 960 px on its long edge.
-- For 16-bit TIFF: *"Encoded size is not measured for 16-bit TIFF: the live preview snapshot is
-  8-bit."* Measuring an 8-bit snapshot and calling it a 16-bit estimate would be a lie, so the app
+- For 16-bit TIFF: *"The file size is not shown for 16-bit TIFF because the preview works in 8-bit
+  color."* Measuring an 8-bit snapshot and calling it a 16-bit estimate would be a lie, so the app
   declines.
 
 When measurement fails for another reason the note becomes *"Preview ready, but encoded size could
