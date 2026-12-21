@@ -153,9 +153,9 @@ export class DraftDownsampler {
  * One bilinear sample per pixel, as the old copy took, except where a neighbour is not opaque: there the four texels
  * are weighted by their coverage, so a clear neighbour's hidden colour adds no dark rim. Where all four are opaque
  * the hardware sample is returned untouched, so an opaque image gives exactly the old bytes. `u_whole` reads the
- * whole texture by `vUv` (the readback grid); otherwise `u_rect` is the source rectangle in texels from the top
- * row, and pixels whose centre falls outside the texture are clear (the resample grid). The source must be bound
- * with LINEAR filtering by the caller.
+ * whole texture by `vUv`, keeping its orientation (the readback grid); otherwise `u_rect` is the source rectangle
+ * in texels from the top row, and pixels whose centre falls outside the texture are clear (the resample grid).
+ * The source must be bound with LINEAR filtering by the caller.
  */
 const COVERAGE_TAP_FRAGMENT = `#version 300 es
 precision highp float;
@@ -175,7 +175,8 @@ void main() {
   vec2 size = vec2(textureSize(u_source, 0));
   vec2 uv;
   if (u_whole == 1) {
-    uv = vec2(vUv.x, 1.0 - vUv.y);
+    // Same orientation as the source, so a 1:1 readback of the target flips it exactly as it flips the source.
+    uv = vUv;
   } else {
     vec2 targetPx = vec2(vUv.x * u_rect.z, (1.0 - vUv.y) * u_rect.w);
     vec2 sourcePx = u_rect.xy + targetPx;

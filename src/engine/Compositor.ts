@@ -5702,15 +5702,38 @@ export class Compositor {
         sourceHeight,
       };
     }
+    return { pixels: this.readShrunkTextureSrgb(texture, width, height), sourceWidth, sourceHeight };
+  }
+
+  /**
+   * One bilinear sample per pixel, read back in sRGB, as filter previews and scopes always took it, except that a
+   * clear neighbour is weighted out (`CoverageTap`) so a cut-out shows no dark rim. The tap lands in a float target
+   * and is read 1:1, so an opaque image reads exactly the old bytes. Without float targets the old read stays.
+   */
+  private readShrunkTextureSrgb(texture: Texture, width: number, height: number): ReadbackPixels {
+    if (!this.caps?.colorBufferFloat) {
+      try {
+        texture.setFilter(this.gl.LINEAR);
+        return this.readTextureSrgb(texture, width, height, false);
+      } finally {
+        texture.setFilter(this.gl.NEAREST);
+      }
+    }
+    const tapped = Framebuffer.create(this.gl, {
+      width, height, internalFormat: this.gl.RGBA32F, format: this.gl.RGBA, type: this.gl.FLOAT, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+    });
     try {
-      texture.setFilter(this.gl.LINEAR);
-      return {
-        pixels: this.readTextureSrgb(texture, width, height, false),
-        sourceWidth,
-        sourceHeight,
-      };
+      this.withGlState(() => this.withScissorDisabled(() => {
+        texture.setFilter(this.gl.LINEAR);
+        try {
+          (this.coverageTap ??= new CoverageTap(this.gl, this.quad)).draw(texture, tapped.texture, null);
+        } finally {
+          texture.setFilter(this.gl.NEAREST);
+        }
+      }));
+      return this.readTextureSrgb(tapped.texture, width, height, false);
     } finally {
-      texture.setFilter(this.gl.NEAREST);
+      tapped.destroy();
     }
   }
 
@@ -6216,23 +6239,13 @@ export class Compositor {
       if (width === direct.width && height === direct.height) {
         return this.readTextureSrgb(direct, width, height, false);
       }
-      try {
-        direct.setFilter(this.gl.LINEAR);
-        return this.readTextureSrgb(direct, width, height, false);
-      } finally {
-        direct.setFilter(this.gl.NEAREST);
-      }
+      return this.readShrunkTextureSrgb(direct, width, height);
     }
     const composite = this.composite(document);
     if (width === document.width && height === document.height) {
       return this.readTextureSrgb(composite.texture, width, height, false);
     }
-    try {
-      composite.texture.setFilter(this.gl.LINEAR);
-      return this.readTextureSrgb(composite.texture, width, height, false);
-    } finally {
-      composite.texture.setFilter(this.gl.NEAREST);
-    }
+    return this.readShrunkTextureSrgb(composite.texture, width, height);
   }
 
   /**
