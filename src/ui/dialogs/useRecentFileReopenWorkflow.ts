@@ -33,6 +33,11 @@ interface RecentFileReopenPresentation {
   readonly phase: RecentFileReopenPhase;
 }
 
+/** A moved or deleted file: a retry fails the same way. Matched by name, as a relayed error keeps only that. */
+function isNotFound(error: unknown): boolean {
+  return (error as { name?: unknown } | null)?.name === 'NotFoundError';
+}
+
 export function useRecentFileReopenWorkflow({
   open,
   onOpenChange,
@@ -107,7 +112,7 @@ export function useRecentFileReopenWorkflow({
         const read = await readLinkedFile(link, { prompt: false });
         if (!isCurrent()) return;
         if (!read.ok) {
-          setAttempt({ entry: target.entry, phase: 'read-failed' });
+          setAttempt({ entry: target.entry, phase: read.reason === 'missing' ? 'not-found' : 'read-failed' });
           return;
         }
         file = read.file;
@@ -127,7 +132,9 @@ export function useRecentFileReopenWorkflow({
         targetRef.current = null;
         setAttempt(null);
       } else {
-        const failurePhase = phase === 'opening' ? 'open-unconfirmed' : phase === 'reading' ? 'read-failed' : 'access-failed';
+        const failurePhase = phase === 'opening' ? 'open-unconfirmed'
+          : phase === 'reading' ? (isNotFound(error) ? 'not-found' : 'read-failed')
+          : 'access-failed';
         setAttempt({ entry: target.entry, phase: failurePhase });
       }
     } finally {

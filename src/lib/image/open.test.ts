@@ -6,8 +6,8 @@ import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE } from './colorProfile';
-import { imageResizeWarning } from './imageOpenCopy';
-import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, probePlacedImageSourceSize, releaseWarmedImageOpen, warmImageOpen } from './open';
+import { imageImportNoteCopy, imageResizeWarning } from './imageOpenCopy';
+import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, imageImportNotes, probePlacedImageSourceSize, releaseWarmedImageOpen, warmImageOpen } from './open';
 
 /** Real pixel payload: the production exact decoder now runs in the density test. */
 function minimalPng(): Uint8Array {
@@ -471,5 +471,92 @@ describe('hover warmup and progressive document open', () => {
     expect(full?.height).toBe(6000);
     expect(full?.bitmap).toBe(fullBitmap);
     expect(createBitmap).toHaveBeenCalledTimes(2);
+  });
+});
+
+/** A little-endian TIFF header: one IFD per page, each `[tag, type, count, value]` (SHORT=3, LONG=4), values inline. */
+function syntheticTiff(pages: ReadonlyArray<ReadonlyArray<readonly [number, number, number, number]>>, { truncateAt }: { truncateAt?: number } = {}): Uint8Array {
+  const ifdSize = (entries: number) => 2 + entries * 12 + 4;
+  const bytes = new Uint8Array(8 + pages.reduce((sum, entries) => sum + ifdSize(entries.length), 0));
+  const view = new DataView(bytes.buffer);
+  bytes.set([0x49, 0x49, 0x2a, 0x00]);
+  view.setUint32(4, 8, true);
+  let at = 8;
+  pages.forEach((entries, page) => {
+    view.setUint16(at, entries.length, true);
+    entries.forEach(([tag, type, count, value], index) => {
+      const entry = at + 2 + index * 12;
+      view.setUint16(entry, tag, true);
+      view.setUint16(entry + 2, type, true);
+      view.setUint32(entry + 4, count, true);
+      if (type === 3) view.setUint16(entry + 8, value, true);
+      else view.setUint32(entry + 8, value, true);
+    });
+    const next = at + ifdSize(entries.length);
+    view.setUint32(at + 2 + entries.length * 12, page < pages.length - 1 ? next : 0, true);
+    at = next;
+  });
+  return truncateAt === undefined ? bytes : bytes.slice(0, truncateAt);
+}
+
+const rgbPage = (bits = 8, extra: ReadonlyArray<readonly [number, number, number, number]> = []) => [
+  [256, 3, 1, 3], [257, 3, 1, 2], [258, 3, 1, bits], [262, 3, 1, 2], ...extra,
+] as const;
+
+function pngHeader(bitDepth: number): Uint8Array {
+  const bytes = new Uint8Array(33);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  bytes.set([0, 0, 0, 3, 0, 0, 0, 2, bitDepth, 2], 16);
+  return bytes;
+}
+
+describe('what an opened image lost on the way in', () => {
+  async function openedWarning(bytes: Uint8Array, name: string, type: string, mode: 'open' | 'place' = 'open'): Promise<string | null> {
+    const file = new File([uint8ArrayToArrayBuffer(bytes)], name, { type });
+    const options = {
+      probe: { file, width: 3, height: 2, source: { width: 3, height: 2 } },
+      decodeSurface: async () => ({ bitmap: { width: 3, height: 2 } as unknown as ImageBitmap }),
+    };
+    if (mode === 'place') return (await decodeToLayer(file, resourcesStub(), vi.fn(), { x: 0, y: 0 }, options)).warning;
+    return (await decodeToDocument(file, resourcesStub(), vi.fn(), options)).warning;
+  }
+
+  it('says once that only the first page of a multi-page TIFF opened', async () => {
+    const warning = await openedWarning(syntheticTiff([rgbPage(), rgbPage(), rgbPage()]), 'scan.tif', 'image/tiff');
+    expect(warning).toBe(imageImportNoteCopy.firstPageOnly('scan', 3));
+    expect(warning).toBe('Only the first page of “scan” was opened; its other 2 pages were left out.');
+  });
+
+  it('does not count a reduced-resolution preview or mask as a page', () => {
+    expect(imageImportNotes(syntheticTiff([rgbPage(), rgbPage(8, [[254, 4, 1, 1]])]), 'scan')).toEqual([]);
+    expect(imageImportNotes(syntheticTiff([rgbPage(), rgbPage(8, [[254, 4, 1, 4]])]), 'scan')).toEqual([]);
+    expect(imageImportNotes(syntheticTiff([rgbPage(), rgbPage(8, [[254, 4, 1, 1]]), rgbPage()]), 'scan'))
+      .toEqual([imageImportNoteCopy.firstPageOnly('scan', 2)]);
+  });
+
+  it('says CMYK colors were approximated only when no color profile came with them', async () => {
+    const cmyk = [[256, 3, 1, 3], [257, 3, 1, 2], [258, 3, 1, 8], [262, 3, 1, 5]] as const;
+    expect(await openedWarning(syntheticTiff([cmyk]), 'print.tif', 'image/tiff')).toBe(imageImportNoteCopy.cmykApproximated);
+    expect(imageImportNotes(syntheticTiff([[...cmyk, [34675, 7, 0, 0]]]), 'print')).toEqual([]);
+  });
+
+  it('says a 16-bit or 32-bit TIFF and a 16-bit PNG were reduced to 8 bits, for Open and Place alike', async () => {
+    expect(await openedWarning(syntheticTiff([rgbPage(16)]), 'deep.tif', 'image/tiff')).toBe(imageImportNoteCopy.reducedTo8Bit(16, false));
+    expect(imageImportNotes(syntheticTiff([rgbPage(32, [[339, 3, 1, 3]])]), 'hdr')).toEqual([imageImportNoteCopy.reducedTo8Bit(32, true)]);
+    expect(await openedWarning(pngHeader(16), 'deep.png', 'image/png')).toBe(imageImportNoteCopy.reducedTo8Bit(16, false));
+    expect(await openedWarning(pngHeader(16), 'deep.png', 'image/png', 'place')).toBe(imageImportNoteCopy.reducedTo8Bit(16, false));
+    expect(imageImportNoteCopy.reducedTo8Bit(16, false)).toBe('This 16-bit image was reduced to 8 bits per channel for editing.');
+  });
+
+  it('stays quiet for an ordinary 8-bit TIFF or PNG and for a truncated or foreign header', async () => {
+    expect(await openedWarning(syntheticTiff([rgbPage()]), 'plain.tif', 'image/tiff')).toBeNull();
+    expect(await openedWarning(pngHeader(8), 'plain.png', 'image/png')).toBeNull();
+    for (let cut = 0; cut < 40; cut += 1) {
+      expect(() => imageImportNotes(syntheticTiff([rgbPage(16), rgbPage()], { truncateAt: cut }), 'x')).not.toThrow();
+    }
+    const loop = syntheticTiff([rgbPage(), rgbPage()]);
+    new DataView(loop.buffer).setUint32(8 + 2 + 4 * 12 + 4 + 2 + 4 * 12, 8, true);
+    expect(imageImportNotes(loop, 'loop')).toEqual([imageImportNoteCopy.firstPageOnly('loop', 2)]);
+    expect(imageImportNotes(new Uint8Array([0xff, 0xd8, 0xff]), 'x')).toEqual([]);
   });
 });

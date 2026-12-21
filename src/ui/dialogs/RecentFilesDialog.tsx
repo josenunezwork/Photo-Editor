@@ -33,7 +33,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
-import { recentFilePickAgainLabel, recentFileReopenAction, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
+import { recentFilePickAgainLabel, recentFileRemoveLabel, recentFileReopenAction, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
 import { useRecentFileReopenWorkflow } from './useRecentFileReopenWorkflow';
 
 export function RecentFilesDialog({
@@ -42,6 +42,7 @@ export function RecentFilesDialog({
   onOpenChange,
   onOpenFile,
   onPickFile,
+  onRemoveEntry,
   open,
 }: {
   entries: RecentFileEntry[];
@@ -51,6 +52,8 @@ export function RecentFilesDialog({
   onOpenFile: (file: File, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   /** Fallback: reopen the generic picker so the user re-selects the file. */
   onPickFile: () => void;
+  /** Drops one entry from the list; offered only for a file that is gone. */
+  onRemoveEntry?: (entry: RecentFileEntry) => void;
   open: boolean;
 }) {
   const [recentSearch, setRecentSearch] = useState('');
@@ -216,8 +219,10 @@ export function RecentFilesDialog({
               const handle = fsAccess ? capturedHandle : undefined;
               const link = capturedHandle ? undefined : recentLibraryLink(entry, projects);
               const retained = attempt?.entry.id === entry.id && attempt.entry.timestamp === entry.timestamp;
-              const retry = retained && !busy;
-              const canReopen = Boolean(handle || link || retained);
+              // A file that is gone cannot be reopened from its old place: the row chooses it again.
+              const gone = retained && attempt.phase === 'not-found';
+              const retry = retained && !busy && !gone;
+              const canReopen = !gone && Boolean(handle || link || retained);
               const reopenMeta = recentFileReopenAction(entry.name, retry);
               const relativeTime = formatRecentRelativeTime(entry.timestamp);
               const fullTime = formatRecentTime(entry.timestamp);
@@ -311,6 +316,20 @@ export function RecentFilesDialog({
                             {recentFileReopenCopy.pickAgain}
                           </button>
                         )}
+                        {gone && onRemoveEntry ? (
+                          <button
+                            aria-label={recentFileRemoveLabel(entry.name)}
+                            className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} ml-2 inline-flex items-center rounded px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
+                            data-recent-action="remove"
+                            onClick={() => {
+                              reopenWorkflow.clearPresentation();
+                              onRemoveEntry(entry);
+                            }}
+                            type="button"
+                          >
+                            {recentFileReopenCopy.removeFromList}
+                          </button>
+                        ) : null}
                       </>
                     ) : null}
                   </div>
