@@ -183,7 +183,7 @@ export function projectItemCount(count: number, allPhotos: boolean): string {
 
 export const PROJECT_FOOTER_COPY = {
   region: 'On this device',
-  details: 'Details',
+  details: 'Project Info',
   count: projectItemCount,
   size: (bytes: string) => bytes,
   projectStorageDetail: 'Project storage includes saved copies and project details. Linked originals stay in their folders.',
