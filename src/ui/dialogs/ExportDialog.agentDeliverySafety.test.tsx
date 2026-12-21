@@ -61,7 +61,6 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { ExportDialog } from './ExportDialog';
-import { EXPORT_COMPLETION_COPY } from './exportCompletionCopy';
 import { EXPORT_WORKSPACE_COPY, exportSelectedActionLabel, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_REMAINING_REVISION_COPY } from './exportRemainingRevisionCopy';
