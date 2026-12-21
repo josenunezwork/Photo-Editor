@@ -23,8 +23,8 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     full: 'Engine full',
     lost: 'Engine connection lost',
     working: 'Engine working',
-    onImagesOn: 'Engine on · images on',
-    onImagesOff: 'Engine on · images off',
+    onImagesOn: 'Engine on · image service ready',
+    onImagesOff: 'Engine on · no image service',
     replay: 'Stand-in engine · replay',
   }),
   sentence: Object.freeze({
@@ -75,7 +75,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   disconnect: 'Disconnect',
   /** The engine address field, kept only inside a fix state of the door. */
   address: 'Engine Address',
-  /** Always below a rule, whatever the state: what Ask does without the engine. */
+  /** Below a rule while the engine is not on: what Ask does without the engine. */
   withoutEngine: 'Without the image engine, Ask still edits on this device: colour, light, crop, white or blurred backgrounds.',
   close: 'Close',
 });
