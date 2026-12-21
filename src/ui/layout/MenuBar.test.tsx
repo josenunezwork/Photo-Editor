@@ -1763,7 +1763,7 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
   it.each([
     ['editor.view.toggle-rulers', 'Rulers', 'showRulers', 'Hide Rulers', 'Show Rulers'],
     ['editor.view.toggle-snap-to-guides', 'Snap to Guides', 'snapToGuides', 'Disable Snap to Guides', 'Enable Snap to Guides'],
-    ['editor.view.toggle-panels', 'Panels', 'showPanels', 'Hide Panels', 'Show Panels'],
+    ['editor.view.toggle-panels', 'All Panels', 'showPanels', 'Hide Panels', 'Show Panels'],
     ['editor.view.toggle-performance-hud', 'Performance HUD', 'showPerfHud', 'Hide Performance HUD', 'Show Performance HUD'],
   ] as const)('%s reads "%s" with a check, and the palette keeps the action title', (id, label, key, onTitle, offTitle) => {
     for (const on of [true, false]) {
@@ -2438,7 +2438,7 @@ describe('File and View task regrouping', () => {
       'Before and After',
     ]);
     expect(viewSections[2]).toEqual([
-      'Panels',
+      'All Panels',
       'Zen Mode',
       'Performance HUD',
       'Inspect Pixel Provenance',

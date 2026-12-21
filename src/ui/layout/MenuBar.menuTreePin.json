@@ -2449,7 +2449,7 @@
             "label": "-"
           },
           {
-            "label": "Panels",
+            "label": "All Panels",
             "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
@@ -5215,7 +5215,7 @@
             "label": "-"
           },
           {
-            "label": "Panels",
+            "label": "All Panels",
             "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
@@ -7930,7 +7930,7 @@
             "label": "-"
           },
           {
-            "label": "Panels",
+            "label": "All Panels",
             "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
