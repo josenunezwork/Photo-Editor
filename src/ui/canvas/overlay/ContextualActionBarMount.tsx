@@ -105,7 +105,7 @@ export function ContextualActionBarMount({
       return;
     }
 
-    const preset = contextualPreviewPreset(suggestion.preview, () => state.resourceBridge?.captureHistogram(layer));
+    const preset = contextualPreviewPreset(suggestion.preview, () => (state.resourceBridge?.captureSelectionHistogram ?? state.resourceBridge?.captureHistogram)?.(layer));
 
     if (preset && actions.previewLookPreset({ kind: 'show', layerId: layer.id, preset })) {
       auditionRef.current = { layerId: layer.id, presetId: preset.id };

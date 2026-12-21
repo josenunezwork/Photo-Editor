@@ -223,6 +223,8 @@ export interface LayerResourceBridge {
   invalidateEffectCache: (nodeId: string) => void;
   invalidateEffectCaches: (nodeIds: Iterable<string>) => void;
   captureHistogram: (layer: Layer) => HistogramData | null;
+  /** Histogram of the selected pixels only (whole layer without a selection); used by the Auto adjustments. */
+  captureSelectionHistogram?: (layer: Layer) => HistogramData | null;
   captureCurveInput?: (layerId: string, nodeId: string) => ScopeSourceData | null;
   captureCurveInputAsync?: (layerId: string, nodeId: string, signal?: AbortSignal) => Promise<ScopeSourceData | null>;
   /** Monotonic per-layer GPU pixel/mask revision so upstream samplers refresh on paint or mask edits. */

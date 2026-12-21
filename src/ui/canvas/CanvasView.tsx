@@ -3518,7 +3518,8 @@ export function CanvasView() {
           compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
         invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
-        captureHistogram: (layer) => compositor.captureLayerHistogram(layer, 256, 192, useEditorStore.getState().document?.selection ?? null),
+        captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
+        captureSelectionHistogram: (layer) => compositor.captureLayerHistogram(layer, 256, 192, useEditorStore.getState().document?.selection ?? null),
         captureCurveInput: (layerId, nodeId) => {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument ? compositor.captureCurveInput(currentDocument, layerId, nodeId) : null;
