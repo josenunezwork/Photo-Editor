@@ -5,13 +5,50 @@ import { createReducedPreviewSelection } from '@/model/selectionBlockSummary';
 import { computeWandSelection, type PixelBuffer, type WandSelectOptions } from './fuzzy';
 import type { WandSelectLayerToDocumentSpec } from './wandSelectWorkerProtocol';
 
-let reducedScratchBuffer = new Uint8Array(0);
+interface ReducedSourceCopy {
+  readonly width: number;
+  readonly height: number;
+  readonly gridWidth: number;
+  readonly gridHeight: number;
+  readonly data: Uint8Array;
+}
 
-function ensureScratchRgba(byteLength: number): Uint8Array {
-  if (reducedScratchBuffer.length < byteLength) {
-    reducedScratchBuffer = new Uint8Array(byteLength);
+// Hover reuses one reduced copy per readback buffer: readbacks are fresh, never rewritten, so identity means same pixels.
+const reducedSourceCopies = new WeakMap<PixelBuffer['data'], ReducedSourceCopy>();
+
+function reducedSourceCopy(sourcePixels: PixelBuffer, gridWidth: number, gridHeight: number): Uint8Array {
+  const { width: srcWidth, height: srcHeight, data: srcData } = sourcePixels;
+  const cached = reducedSourceCopies.get(srcData);
+  if (
+    cached
+    && cached.width === srcWidth
+    && cached.height === srcHeight
+    && cached.gridWidth === gridWidth
+    && cached.gridHeight === gridHeight
+  ) {
+    return cached.data;
   }
-  return reducedScratchBuffer.subarray(0, byteLength);
+
+  const subsampled = new Uint8Array(gridWidth * gridHeight * 4);
+  const invScaleX = srcWidth / gridWidth;
+  const invScaleY = srcHeight / gridHeight;
+  for (let gy = 0; gy < gridHeight; gy += 1) {
+    const sy = Math.min(srcHeight - 1, Math.floor((gy + 0.5) * invScaleY));
+    const srcRow = sy * srcWidth;
+    const dstRow = gy * gridWidth;
+
+    for (let gx = 0; gx < gridWidth; gx += 1) {
+      const sx = Math.min(srcWidth - 1, Math.floor((gx + 0.5) * invScaleX));
+      const sOff = (srcRow + sx) * 4;
+      const dOff = (dstRow + gx) * 4;
+      subsampled[dOff] = srcData[sOff]!;
+      subsampled[dOff + 1] = srcData[sOff + 1]!;
+      subsampled[dOff + 2] = srcData[sOff + 2]!;
+      subsampled[dOff + 3] = srcData[sOff + 3]!;
+    }
+  }
+  reducedSourceCopies.set(srcData, { width: srcWidth, height: srcHeight, gridWidth, gridHeight, data: subsampled });
+  return subsampled;
 }
 
 function scaleLayerGeometryForPreview(
@@ -84,50 +121,36 @@ export function computeReducedWandPreview(
   const gridHeight = Math.max(1, Math.round(srcHeight * scale));
   const srcData = sourcePixels.data;
 
-  let gridBuffer: PixelBuffer;
-  let rx: number;
-  let ry: number;
-
+  let reducedSelection: Selection;
   if (gridWidth === srcWidth && gridHeight === srcHeight) {
-    gridBuffer = sourcePixels;
-    rx = sampleX;
-    ry = sampleY;
+    reducedSelection = computeWandSelection(sourcePixels, sampleX, sampleY, options);
   } else {
-    const subsampled = ensureScratchRgba(gridWidth * gridHeight * 4);
-    const invScaleX = srcWidth / gridWidth;
-    const invScaleY = srcHeight / gridHeight;
-
-    for (let gy = 0; gy < gridHeight; gy += 1) {
-      const sy = Math.min(srcHeight - 1, Math.floor((gy + 0.5) * invScaleY));
-      const srcRow = sy * srcWidth;
-      const dstRow = gy * gridWidth;
-
-      for (let gx = 0; gx < gridWidth; gx += 1) {
-        const sx = Math.min(srcWidth - 1, Math.floor((gx + 0.5) * invScaleX));
-        const sOff = (srcRow + sx) * 4;
-        const dOff = (dstRow + gx) * 4;
-        subsampled[dOff] = srcData[sOff]!;
-        subsampled[dOff + 1] = srcData[sOff + 1]!;
-        subsampled[dOff + 2] = srcData[sOff + 2]!;
-        subsampled[dOff + 3] = srcData[sOff + 3]!;
-      }
-    }
-
-    rx = Math.min(gridWidth - 1, Math.max(0, Math.floor((sampleX + 0.5) * (gridWidth / srcWidth))));
-    ry = Math.min(gridHeight - 1, Math.max(0, Math.floor((sampleY + 0.5) * (gridHeight / srcHeight))));
+    const subsampled = reducedSourceCopy(sourcePixels, gridWidth, gridHeight);
+    const rx = Math.min(gridWidth - 1, Math.max(0, Math.floor((sampleX + 0.5) * (gridWidth / srcWidth))));
+    const ry = Math.min(gridHeight - 1, Math.max(0, Math.floor((sampleY + 0.5) * (gridHeight / srcHeight))));
     // Preserve the exact clicked pixel as the reduced seed so subsampling never
-    // shifts the reference colour onto an adjacent highlight or edge pixel.
+    // shifts the reference colour onto an adjacent highlight or edge pixel; the
+    // shared copy gets its own pixel back afterwards for the next hover.
     const exactSrcOff = (sampleY * srcWidth + sampleX) * 4;
     const seedDstOff = (ry * gridWidth + rx) * 4;
+    const saved0 = subsampled[seedDstOff]!;
+    const saved1 = subsampled[seedDstOff + 1]!;
+    const saved2 = subsampled[seedDstOff + 2]!;
+    const saved3 = subsampled[seedDstOff + 3]!;
     subsampled[seedDstOff] = srcData[exactSrcOff]!;
     subsampled[seedDstOff + 1] = srcData[exactSrcOff + 1]!;
     subsampled[seedDstOff + 2] = srcData[exactSrcOff + 2]!;
     subsampled[seedDstOff + 3] = srcData[exactSrcOff + 3]!;
-
-    gridBuffer = { width: gridWidth, height: gridHeight, data: subsampled };
+    try {
+      reducedSelection = computeWandSelection({ width: gridWidth, height: gridHeight, data: subsampled }, rx, ry, options);
+    } finally {
+      subsampled[seedDstOff] = saved0;
+      subsampled[seedDstOff + 1] = saved1;
+      subsampled[seedDstOff + 2] = saved2;
+      subsampled[seedDstOff + 3] = saved3;
+    }
   }
 
-  let reducedSelection = computeWandSelection(gridBuffer, rx, ry, options);
   const documentWidth = layerToDocument ? layerToDocument.documentWidth : srcWidth;
   const documentHeight = layerToDocument ? layerToDocument.documentHeight : srcHeight;
 
