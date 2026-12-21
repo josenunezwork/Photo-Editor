@@ -138,13 +138,8 @@ export function DesktopAccountsDialog({
       <div ref={bodyRef} tabIndex={-1} className="grid gap-4 pt-2 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
         {readiness !== null && setup !== null ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}
           checking={state.checkingClis} actions={actions} onCheck={checkClis} onSetup={setSetup} /> : null}
-        {host.keys !== null ? <Section heading={COPY.keysHeading} id="accounts-keys" glyph={<Glyph icon={Lock} name="lock" />}>
-          {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
-          {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
-            saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
-            loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
-            onStored={reloadKeys} onSetup={setSetup} onTested={onTested} />)}
-        </Section> : null}
+        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} onRecheck={reloadSetup} clis={clis ?? undefined}
+          confirmed={readiness?.kind === 'ready'} /> : null}
         {host.accounts !== null ? <Section heading={COPY.clisHeading} id="accounts-clis" glyph={<Glyph icon={SquareTerminal} name="terminal" />}>
           {state.clis === 'unreadable' ? <p role="status">{COPY.clisUnreadable}</p> : null}
           {state.clis !== null && state.clis !== 'unreadable' ? DESKTOP_ACCOUNT_CLIS.map(id => {
@@ -152,8 +147,13 @@ export function DesktopAccountsDialog({
             return cli ? <CliRow key={id} cli={cli} checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null;
           }) : null}
         </Section> : null}
-        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} onRecheck={reloadSetup} clis={clis ?? undefined}
-          confirmed={readiness?.kind === 'ready'} /> : null}
+        {host.keys !== null ? <Section heading={COPY.keysHeading} id="accounts-keys" glyph={<Glyph icon={Lock} name="lock" />}>
+          {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
+          {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
+            saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
+            loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
+            onStored={reloadKeys} onSetup={setSetup} onTested={onTested} />)}
+        </Section> : null}
       </div>
     </Dialog>
   );
@@ -178,6 +178,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
 }>) {
   const name = PROVIDER_NAMES[provider];
   const fieldId = useId();
+  const keyUseSpendId = useId();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState<'save' | 'test' | 'forget' | 'switch' | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -293,12 +294,12 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
     {tested !== null ? <p role="status" data-key-test={tested} className="flex items-center gap-1.5">
       <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
     {saved && setup !== null ? <div className="flex items-start gap-2">
-      <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} disabled={busy !== null}
+      <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} aria-describedby={keyUseSpendId} disabled={busy !== null}
         className={clsx('focus-ring mt-px h-[18px] w-[30px] shrink-0 rounded-full p-0.5 transition-colors duration-150 ease-pro disabled:opacity-40', allowed ? 'bg-accent' : 'bg-control-track')}
         onClick={event => void toggle(event)}>
         <span aria-hidden="true" className={clsx('block h-3.5 w-3.5 rounded-full [box-shadow:var(--thumb-shadow)] transition-transform duration-150 ease-pro', allowed ? 'translate-x-3 bg-on-accent' : 'translate-x-0 bg-white')} />
       </button>
-      <span className="leading-4">{COPY.keyUse}{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
+      <span className="leading-4">{COPY.keyUse}<span className="block text-muted" id={keyUseSpendId}>{COPY.keyUseSpend}</span>{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}
     {/* A saved key with a readable setup shows its own switch, so the note is for a forgotten key or a hidden switch. */}
     {(switchStillOn && listed && (!saved || setup === null)) || (!saved && listed && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}

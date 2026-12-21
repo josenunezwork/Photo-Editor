@@ -6,7 +6,7 @@ import { arrowText } from '@/lib/shell/copyFormat';
 
 /** How each tool is named, and the command a person runs to sign in to it; the command only for the command-line tools. */
 const TOOLS: Readonly<Record<GeneralImageEngineProblemTool, Readonly<{ name: string; command?: string }>>> = Object.freeze({
-  'claude-cli': { name: 'Claude', command: 'claude' },
+  'claude-cli': { name: 'Claude Code', command: 'claude' },
   'codex-cli': { name: 'Codex', command: 'codex' },
   'agy-cli': { name: 'Antigravity', command: 'agy' },
   gemini: { name: 'Gemini' },
@@ -83,7 +83,7 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
         : `${name ?? 'The model service'} didn’t accept the engine’s key. Check the key, then restart the engine.`;
     case 'sandbox-down':
       return desktop
-        ? `The cut-out helper isn’t running. In ${ACCOUNTS}, choose Start helper, then send again.`
+        ? `The cut-out helper isn’t running. In ${ACCOUNTS}, choose Start Cut-out Helper, then send again.`
         : 'The engine’s sandbox isn’t running. Start Docker, then send again.';
     case 'offline':
       return `The engine couldn’t reach ${name ?? 'the model service'}. Check this computer’s internet connection, then try again.`;

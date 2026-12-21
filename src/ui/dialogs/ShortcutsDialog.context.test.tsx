@@ -49,7 +49,10 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
 
   it('names the screen and searches only its keys', () => {
     render(<TooltipProvider><ShortcutsDialog context="quicklook" onOpenChange={vi.fn()} open /></TooltipProvider>);
-    expect(screen.getByText('Showing the keys for Quick Look · 5 shortcuts')).toBeTruthy();
+    // The total is said once, by the search field's count, not again in the subtitle.
+    expect(screen.getByText('Keys for Quick Look')).toBeTruthy();
+    expect(screen.getByText('5 of 5')).toBeTruthy();
+    expect(screen.queryByText(/5 shortcuts/)).toBeNull();
     expect(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Shortcut context' })).toBeNull();
   });
@@ -59,24 +62,24 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     render(<TooltipProvider><ShortcutsDialog onOpenChange={vi.fn()} open /></TooltipProvider>);
     const dialog = screen.getByRole('dialog');
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('hub');
-    expect(dialog.textContent).toContain('Showing the keys for Project Hub ·');
+    expect(screen.getByText('Keys for Project Hub')).toBeTruthy();
     expect(dialog.textContent).toContain('Open file');
     expect(dialog.textContent).toContain('New document');
 
     await user.click(screen.getByRole('radio', { name: 'Projects' }));
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('project');
-    expect(dialog.textContent).toContain('Showing the keys for Project photos ·');
+    expect(screen.getByText('Keys for Project photos')).toBeTruthy();
 
     await user.click(screen.getByRole('radio', { name: 'Ask' }));
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('ask');
-    expect(dialog.textContent).toContain('Showing the keys for Ask ·');
+    expect(screen.getByText('Keys for Ask')).toBeTruthy();
     expect(dialog.textContent).toContain('Open Ask');
     expect(dialog.textContent).toContain('Send the request');
     expect(screen.getAllByText('Open Ask')).toHaveLength(1);
 
     await user.click(screen.getByRole('radio', { name: 'Editor' }));
     expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('editor');
-    expect(dialog.textContent).toContain('Showing the keys for Editor ·');
+    expect(screen.getByText('Keys for Editor')).toBeTruthy();
     expect(dialog.textContent).toContain('New document');
   });
 

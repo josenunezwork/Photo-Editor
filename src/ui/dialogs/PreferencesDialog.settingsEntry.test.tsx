@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_APPEARANCE } from '@/lib/platform/appearance';
 import { TooltipProvider } from '@/ui/primitives';
@@ -54,12 +54,15 @@ describe('Accounts opened from Settings…', () => {
     const onOpenChange = vi.fn();
     render(prefs(true, 0, onOpenChange));
     const button = screen.getByRole('button', { name: ACCOUNTS_PREFERENCE_COPY.open });
-    // A glyph beside the words, hidden from screen readers; the old description beside the button is gone.
+    // A glyph beside the words, hidden from screen readers.
     expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    expect(screen.queryByText('API keys and AI tools this app can use.')).toBeNull();
-    // The section is named for assistive tech; no heading repeats the button's word over it.
-    expect(screen.getByRole('region', { name: ACCOUNTS_PREFERENCE_COPY.heading })).toBeTruthy();
-    expect(screen.queryByText(ACCOUNTS_PREFERENCE_COPY.heading, { selector: 'div' })).toBeNull();
+    // A visible heading names the section, and one row says what lives behind the button, which sits at its right edge.
+    const region = screen.getByRole('region', { name: 'Accounts' });
+    expect(within(region).getByText('Accounts', { selector: 'div' }).id).toBe(region.getAttribute('aria-labelledby'));
+    const line = within(region).getByText('API keys, AI tool sign-ins and the AI that Ask plans with.');
+    expect(line.parentElement).toBe(button.parentElement);
+    expect(button.parentElement?.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'justify-between']));
+    expect(button.parentElement?.lastElementChild).toBe(button);
     fireEvent.click(button);
     expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
     expect(onOpenChange).toHaveBeenCalledWith(false);

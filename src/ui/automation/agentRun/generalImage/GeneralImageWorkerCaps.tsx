@@ -71,13 +71,18 @@ function WorkerCapsForm({ pairingAddress }: Readonly<{ pairingAddress: string }>
   return <form aria-label={COPY.limits} className="mt-2 grid gap-2" onSubmit={save}>
     <p id={id}>{COPY.help}</p>
     <fieldset aria-describedby={id} disabled={!editable} className="grid gap-2">
-      {([{ key: 'session', label: COPY.session, value: session, set: setSession },
-        { key: 'daily', label: COPY.daily, value: daily, set: setDaily }]).map(({ key, label, value, set }) =>
-        <label key={key} className="grid gap-1 text-primary">{label}
-          <input type="number" min="0" max={maxSpendDollars()} step="0.000001" inputMode="decimal" required
-            className="numeric control-field focus-ring h-7 w-full rounded bg-control-fill px-2 text-[12px] tabular-nums text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
-            value={value} onChange={event => { set(event.currentTarget.value); setStatus('ready'); }} />
-        </label>)}
+      <div className="grid grid-cols-2 gap-3">
+        {([{ key: 'session', label: COPY.session, help: COPY.sessionHelp, value: session, set: setSession },
+          { key: 'daily', label: COPY.daily, help: COPY.dailyHelp, value: daily, set: setDaily }]).map(({ key, label, help, value, set }) =>
+          <div key={key} className="grid min-w-0 content-start gap-1">
+            <label className="grid gap-1 text-primary">{label}
+              <input type="number" min="0" max={maxSpendDollars()} step="0.000001" inputMode="decimal" required aria-describedby={`${id}-${key}`}
+                className="numeric control-field focus-ring h-7 w-24 rounded bg-control-fill px-2 text-[12px] tabular-nums text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+                value={value} onChange={event => { set(event.currentTarget.value); setStatus('ready'); }} />
+            </label>
+            <p className="text-muted" id={`${id}-${key}`}>{help}</p>
+          </div>)}
+      </div>
       <button type="submit" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={sessionMicros === null || dailyMicros === null}>{COPY.save}</button>
     </fieldset>
     {message ? <p role="status">{message}</p> : null}

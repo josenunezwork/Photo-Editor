@@ -21,7 +21,7 @@ export interface GeneralImageRouteOfferInput {
   readonly worker: GeneralImageWorkerStatus | null;
   /** The choices remembered from the last request this tab sent, or null. */
   readonly setup: GeneralImageSessionSetup | null;
-  /** The profile's "Allow paid image generation in Ask" choice; null means never changed (on). */
+  /** The profile's "Allow paid images" choice; null means never changed (on). */
   readonly paidImageChoice: boolean | null;
 }
 

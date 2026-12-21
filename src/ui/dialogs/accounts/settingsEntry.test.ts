@@ -49,3 +49,27 @@ describe('About on desktop', () => {
     expect(items[0].label).toBe('About GIMPshop Web');
   });
 });
+
+describe('Cmd+, on desktop', () => {
+  it('shows no key beside Preferences… on desktop, where Cmd+, opens Accounts; the web keeps it', async () => {
+    const { displayMenuItems } = await import('./settingsEntry');
+    const items = [{ label: 'Preferences…', shortcut: 'Cmd+,', commandId: 'p' }, { label: 'Free Transform', shortcut: 'Cmd+T' }];
+    const desktop = displayMenuItems(items, true);
+    expect(desktop[0].shortcut).toBeUndefined();
+    expect(desktop[0].commandId).toBe('p');
+    expect(desktop[1].shortcut).toBe('Cmd+T');
+    expect(displayMenuItems(items, false)).toBe(items);
+    expect(items[0].shortcut).toBe('Cmd+,');
+  });
+
+  it('names the Keyboard Shortcuts row Accounts on desktop and Preferences on the web', async () => {
+    const { displayShortcutSections } = await import('./settingsEntry');
+    const sections = [{ title: 'General', rows: [{ action: 'Open Ask', shortcut: 'Cmd+J' }, { action: 'Preferences', shortcut: 'Cmd+,' }] }];
+    expect(displayShortcutSections(sections, true)[0].rows).toEqual([
+      { action: 'Open Ask', shortcut: 'Cmd+J' },
+      { action: 'Accounts', shortcut: 'Cmd+,' },
+    ]);
+    expect(displayShortcutSections(sections, false)).toBe(sections);
+    expect(sections[0].rows[1].action).toBe('Preferences');
+  });
+});

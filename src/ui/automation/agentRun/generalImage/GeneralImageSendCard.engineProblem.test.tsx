@@ -91,7 +91,7 @@ describe('Send card: remembered news is a warning and never holds Send back', ()
 
 describe('Send card on the desktop app: its sign-in check clears the warning on "yes" and never holds Send back', () => {
   const remembered: GeneralImageEngineProblem = { kind: 'cli-signed-out', tool: 'claude-cli' };
-  const warning = 'The Claude command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign in… for Claude, then send again.';
+  const warning = 'The Claude Code command-line tool isn’t signed in. In Preferences → Accounts…, choose Sign in… for Claude Code, then send again.';
   const signedOutCard = async () => {
     const desktop = desktopAccounts('no');
     const view = card(worker('claude-cli', { engineProblem: remembered }));

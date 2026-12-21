@@ -35,7 +35,7 @@ In the full setup, **Use Current Photo** explicitly captures the composite befor
 used. **Limits** holds the spending limit ($1.50 initial model allowance by default) and pace.
 **What Is Shared** holds the full disclosure. **Let the image service edit this photo** starts
 enabled when a service is available, with a $2.00 initial image-service allowance (capped at $0.50
-for regional crop handoffs). Turn it off here or turn off **Allow paid image generation in Ask** in
+for regional crop handoffs). Turn it off here or turn off **Allow paid images** in
 **Preferences**. **Start** submits the captured photo with these reviewed choices;
 it does not capture a replacement automatically. During a request, **Details** →
 **Request setup** shows the choices that were used.

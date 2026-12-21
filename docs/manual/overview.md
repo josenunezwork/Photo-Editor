@@ -168,8 +168,7 @@ converts a file.
   "Switch to *X* workspace. Current workspace: *Y*.");
 - **Search Commands (Cmd+K) → Use Essentials Workspace** or **Use Pro Workspace**;
 - **Edit ▸ Preferences…** under **Workspace**, which shows both options with their descriptions —
-  Essentials: "Focused tools, core panels, and guided workflows."; Pro: "Full tools, precision
-  panels, and automation."
+  Essentials: "Shows the core tools and panels. Your photos, history and shortcuts are the same in both."; Pro: "Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both."
 
 The choice is saved locally on this device and is not embedded in project files. A browser profile
 with confidently empty GIMPshop storage starts in Essentials; an existing profile with no saved

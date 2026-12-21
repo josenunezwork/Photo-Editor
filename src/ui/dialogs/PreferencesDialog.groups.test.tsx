@@ -69,26 +69,28 @@ describe('PreferencesDialog groups', () => {
     expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().open).toBe(false);
   });
-  it('groups the three settings sections in two columns on desktop, Editor across both', () => {
+  it('groups the settings sections in two columns on desktop, Ask and Editor across both', () => {
     renderPreferences();
     const workspace = screen.getByRole('region', { name: 'Editor' });
     expect(workspace.parentElement!.className).toContain('sm:grid-cols-2');
     expect(workspace.className).toContain('sm:col-span-2');
+    expect(screen.getByRole('region', { name: 'Ask' }).className).toContain('sm:col-span-2');
   });
 
-  it('exposes the three visible groups as named regions in reading order', () => {
+  it('exposes the four visible groups as named regions in reading order, Ask before Editor', () => {
     renderPreferences();
 
     const regions = screen.getAllByRole('region');
-    expect(regions).toHaveLength(3);
+    expect(regions).toHaveLength(4);
     expect(regions).toEqual([
       screen.getByRole('region', { name: 'Workspace' }),
       screen.getByRole('region', { name: 'Appearance' }),
+      screen.getByRole('region', { name: 'Ask' }),
       screen.getByRole('region', { name: 'Editor' }),
     ]);
   });
 
-  it('keeps pixel grid, Ask on open, paid generation and Reset Workspace; drops rulers, panels and colours', () => {
+  it('keeps pixel grid, Ask on open, paid images and Reset Workspace; drops rulers, panels and colours', () => {
     renderPreferences();
 
     expect(screen.queryByRole('region', { name: 'Mode' })).toBeNull();
@@ -96,10 +98,18 @@ describe('PreferencesDialog groups', () => {
     expect(screen.getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
     expect(within(workspace).getAllByRole('switch').map((box) => box.closest('label')?.textContent)).toEqual([
       'Show pixel grid',
-      ASK_PHOTO_OPEN_COPY.preference,
-      PAID_IMAGE_GENERATION_PREFERENCE_COPY.label,
     ]);
-    expect(within(workspace).getByRole('switch', { name: PAID_IMAGE_GENERATION_PREFERENCE_COPY.label })).toHaveProperty('checked', true);
+    const ask = screen.getByRole('region', { name: 'Ask' });
+    expect(within(ask).getAllByRole('switch').map((box) => box.closest('label')?.textContent)).toEqual([
+      'Show Ask when a photo opens',
+      'Allow paid images',
+    ]);
+    const paid = within(ask).getByRole('switch', { name: 'Allow paid images' });
+    expect(paid).toHaveProperty('checked', true);
+    expect(document.getElementById(paid.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one.',
+    );
+    expect(PAID_IMAGE_GENERATION_PREFERENCE_COPY.label).toBe('Allow paid images');
     expect(screen.queryByRole('switch', { name: 'Show rulers' })).toBeNull();
     expect(screen.queryByRole('switch', { name: 'Show panels' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Colors' })).toBeNull();
@@ -229,7 +239,7 @@ describe('PreferencesDialog dialogParts language', () => {
     // The three headings below say it; a subtitle repeating them was removed.
     expect(screen.queryByText('Workspace, appearance, and editor defaults')).toBeNull();
 
-    for (const name of ['Workspace', 'Appearance', 'Editor']) {
+    for (const name of ['Workspace', 'Appearance', 'Ask', 'Editor']) {
       const heading = screen.getByText(name, { selector: 'div' });
       expect(heading.className).toContain('text-[11px]');
       expect(heading.className).toContain('font-semibold');
@@ -295,14 +305,17 @@ describe('PreferencesDialog dialogParts language', () => {
     const describedById = swatch.getAttribute('aria-describedby');
     expect(describedById).toBeTruthy();
     expect(document.getElementById(describedById!)?.textContent).toBe(`Current colour ${rawAccent}`);
-    expect(within(appearance).getByText(rawAccent)).toBeTruthy();
+    // The pill says what it is; the hex is its tooltip, not printed text.
+    expect(within(appearance).getByText('Custom…')).toBeTruthy();
+    expect(within(appearance).queryByText(rawAccent)).toBeNull();
     expect(within(appearance).getByText(PREFERENCES_COPY.accentAdjusted(clampedAccent))).toBeTruthy();
 
     // Graphite and unclamped Dark/Light accents hide the adjustment note.
     view.unmount();
     const graphiteView = renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'light', accent: GRAPHITE_ACCENT });
     expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
-    expect(screen.getByText(accentVarsFor(GRAPHITE_ACCENT, 'light').accent)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Custom accent color' }).getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent))
+      .toContain(`Current colour ${accentVarsFor(GRAPHITE_ACCENT, 'light').accent}`);
 
     graphiteView.unmount();
     const darkView = renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'dark', accent: rawAccent });
@@ -311,6 +324,14 @@ describe('PreferencesDialog dialogParts language', () => {
     darkView.unmount();
     renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'light', accent: '#000000' });
     expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
+  });
+
+  it('labels the custom accent pill Custom… and shows its hex as the pill\'s tooltip', async () => {
+    renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'dark', accent: '#6366f1' });
+    const chip = within(screen.getByRole('region', { name: 'Appearance' })).getByText('Custom…');
+    expect(chip.className).toContain('whitespace-nowrap');
+    fireEvent.pointerMove(chip, { pointerType: 'mouse' });
+    expect((await screen.findByRole('tooltip')).textContent).toBe('#6366f1');
   });
 
   it('keeps the custom accent picker thumb from snapping back to darkened contrast values in Light mode', () => {
@@ -378,7 +399,8 @@ describe('PreferencesDialog dialogParts language', () => {
   it('falls back safely to Graphite for an unknown accent and tracks System theme flips for the contrast note', () => {
     const unknownView = renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'light', accent: 'unknown-accent' });
     const unknownAppearance = screen.getByRole('region', { name: 'Appearance' });
-    expect(within(unknownAppearance).getByText(accentVarsFor(GRAPHITE_ACCENT, 'light').accent)).toBeTruthy();
+    expect(within(unknownAppearance).getByRole('button', { name: 'Custom accent color' }).getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent))
+      .toContain(`Current colour ${accentVarsFor(GRAPHITE_ACCENT, 'light').accent}`);
     expect(within(unknownAppearance).getByRole('button', { name: 'Accent Graphite' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
     unknownView.unmount();

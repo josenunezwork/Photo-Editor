@@ -271,7 +271,9 @@ export function PreferencesDialog({
               </div>
               <div className="inline-flex w-fit max-w-full items-center gap-2 rounded-floating bg-control-fill py-0.5 pl-1.5 pr-2.5">
                 <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={pickerAccent} />
-                <span className="min-w-0 break-all font-mono text-[11px] tabular-nums text-secondary">{pickerAccent}</span>
+                <Tooltip content={<span className="numeric font-mono uppercase">{pickerAccent}</span>} side="top">
+                  <span className="whitespace-nowrap text-[11px] text-secondary">{COPY.customAccentChip}</span>
+                </Tooltip>
               </div>
               {accentAdjusted ? (
                 <p className="text-[11px] leading-4 text-muted">{COPY.accentAdjusted(resolvedAccent)}</p>
@@ -279,15 +281,9 @@ export function PreferencesDialog({
             </div>
           </div>
         </section>
-        <section aria-labelledby="preferences-workspace-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
+        <section aria-labelledby="preferences-ask-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-ask-heading">{COPY.askHeading}</div>
           <div className="divide-y divide-hairline rounded-floating bg-control-fill">
-            <PreferenceCheck
-              checked={showPixelGrid}
-              description={COPY.pixelGridDescription}
-              label={COPY.pixelGrid}
-              onChange={onTogglePixelGrid}
-            />
             <PreferenceCheck
               checked={showAskOnPhotoOpen}
               description={ASK_PHOTO_OPEN_COPY.description}
@@ -302,11 +298,24 @@ export function PreferencesDialog({
             /> : null}
           </div>
         </section>
+        <section aria-labelledby="preferences-workspace-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
+          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
+            <PreferenceCheck
+              checked={showPixelGrid}
+              description={COPY.pixelGridDescription}
+              label={COPY.pixelGrid}
+              onChange={onTogglePixelGrid}
+            />
+          </div>
+        </section>
         {desktopAccounts ? (
-          <section aria-label={ACCOUNTS_PREFERENCE_COPY.heading} className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
-            <div className="flex flex-wrap items-center gap-2">
+          <section aria-labelledby="preferences-accounts-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+            <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-accounts-heading">{ACCOUNTS_PREFERENCE_COPY.heading}</div>
+            <div className="flex items-center justify-between gap-3">
+              <p className="min-w-0 text-[12px] text-secondary">{ACCOUNTS_PREFERENCE_COPY.description}</p>
               <button
-                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}
+                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}
                 onClick={openAccountsFromPreferences}
                 ref={accountsButtonRef}
                 type="button"

@@ -25,7 +25,9 @@ export const ACCOUNTS_COPY = Object.freeze({
   /** Cancels a Forget; not 'Keep', which is the editor's word for applying a draft to the photo. */
   keep: 'Don’t forget',
   forgetFailed: 'Couldn’t forget this key. Try again.',
-  keyUse: 'The image engine may use this key (it can then spend on image generation)',
+  keyUse: 'Let the image engine use this key',
+  /** The switch's second line, read as its description: the cost is said in the open, not in a bracket. */
+  keyUseSpend: 'It can then spend on image generation with this key.',
   restartToUse: 'Restart the engine to use it.',
   forgetSwitchKept: 'This key was forgotten, but the image engine setting for this provider could not be turned off. It will apply to the next key you save.',
   keyUseFailed: 'Couldn’t change this setting. Try again.',
@@ -46,12 +48,12 @@ export const ACCOUNTS_COPY = Object.freeze({
   plannerLabel: 'Ask plans with',
   plannerNone: 'Choose…',
   plannerFailed: 'Couldn’t change how Ask plans. Try again.',
-  startSandbox: 'Start helper',
+  startSandbox: 'Start Cut-out Helper',
   startingSandbox: 'Starting the cut-out helper…',
   sandboxFailed: 'Couldn’t start the cut-out helper.',
   sandboxHowToSummary: 'How to install',
-  sandboxHowTo: 'The helper app is Colima. In Terminal, run: brew install colima docker, then choose Check again.',
-  sandboxCheckFailed: 'Couldn’t check for the helper app. Try again.',
+  sandboxHowTo: 'The cut-out helper runs on Colima. In Terminal, run: brew install colima docker, then choose Check again.',
+  sandboxCheckFailed: 'Couldn’t check for the cut-out helper. Try again.',
   notSignedInPlanner: 'not signed in',
   cantTellPlanner: 'sign-in not confirmed',
   // The default (not set up) needs nothing from the person, so it shows nothing.
@@ -74,7 +76,7 @@ export const KEY_TEST_COPY = Object.freeze({
 } satisfies Record<KeyTestResult, string>);
 
 export const CLI_NAMES = Object.freeze({
-  claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', agy: 'Antigravity (agy)',
+  claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', agy: 'Antigravity',
 } satisfies Record<DesktopAccountCliId, string>);
 
 /** Where to get each tool: plain text, never a link or a command the app runs. */
@@ -162,7 +164,7 @@ export function plannerReadinessLine(readiness: PlannerReadiness): string | null
     case 'not-installed': return `Ask is set to plan with ${name}, but ${name} isn’t installed on this Mac, so Ask can’t plan.`;
     case 'not-signed-in': return `Ask is set to plan with ${name}, but ${name} isn’t signed in, so Ask can’t plan yet.`;
     case 'cant-tell': return `Ask is set to plan with ${name}, but this app can’t confirm ${name} is signed in, so Ask may not work. Open Terminal and run ${CLI_COMMAND[readiness.cli ?? 'claude']} once to sign in, then check again.`;
-    case 'key-refused': return `Ask is set to plan with your ${name}, but the provider refused that key. Save a new key above.`;
+    case 'key-refused': return `Ask is set to plan with your ${name}, but the provider refused that key. Save a new key below.`;
   }
 }
 

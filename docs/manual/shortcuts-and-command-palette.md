@@ -304,6 +304,8 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | Keyboard shortcuts (alternate) | F1 |
 | Constrain move to axis | Shift+drag |
 
+In the desktop app the **Preferences** row reads **Accounts**: there **Cmd+,** opens Accounts.
+
 Each shortcut is listed in one section: the command palette's chord is under **Command Palette** and
 Project Hub's under **Project Hub**.
 
