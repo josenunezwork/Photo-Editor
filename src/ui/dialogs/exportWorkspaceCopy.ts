@@ -90,7 +90,7 @@ export const EXPORT_WORKSPACE_COPY = {
   retainedHint: 'Review the per-file outcomes in Export details before closing.',
   noMetadata: 'No metadata included',
   planned: 'Size',
-  privacySimple: 'Location and camera details are always removed. Switch to Pro to add an author or copyright.',
+  privacySimple: 'Location and camera details are always removed. To add an author or copyright, choose More export options.',
   scale: 'Scale %',
   width: 'Width',
   height: 'Height',

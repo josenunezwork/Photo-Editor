@@ -35,7 +35,7 @@ describe('AskEnginePausedLine', () => {
     expect(mark().querySelector('[data-energy-mark]')).toBeNull();
     expect(mark().querySelector('[data-ask-available-mark]')?.getAttribute('aria-hidden')).toBe('true');
     expect(document.querySelector('[data-engine-failure-sentence]')?.textContent).toBe(ENGINE_FAILURE_COPY.back);
-    expect(view.queryByRole('button', { name: 'Open in the Engine' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Open in Image Engine' })).toBeNull();
     // The held request goes only on a click, never because the pause lifted.
     expect(onOpen).not.toHaveBeenCalled();
     fireEvent.click(view.getByRole('button', { name: 'Send Again' }));
@@ -48,7 +48,7 @@ describe('AskEnginePausedLine', () => {
     const view = render(<AskEnginePausedLine paused={held(false, onOpen)} onOpenEngineDoor={onOpenEngineDoor} />);
     await ready();
     expect(document.querySelectorAll('[data-engine-failure-primary]')).toHaveLength(1);
-    fireEvent.click(view.getByRole('button', { name: 'Engine…' }));
+    fireEvent.click(view.getByRole('button', { name: 'Image Engine…' }));
     expect(onOpenEngineDoor).toHaveBeenCalledTimes(1);
     expect(onOpen).not.toHaveBeenCalled();
   });
@@ -57,7 +57,7 @@ describe('AskEnginePausedLine', () => {
     const onOpen = vi.fn();
     const view = render(<AskEnginePausedLine paused={held(false, onOpen)} />);
     await ready();
-    fireEvent.click(view.getByRole('button', { name: 'Engine…' }));
+    fireEvent.click(view.getByRole('button', { name: 'Image Engine…' }));
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 

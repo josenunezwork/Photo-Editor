@@ -100,7 +100,7 @@ export const ASK_COPY = Object.freeze({
   quickEditsNeedOpaque: 'This photo has transparent areas. Add a filled background, choose Flatten Image, then ask again.',
   sendToEngine: 'Send to Image Engine', engineCanMeaning: 'The image engine edits the photo as you see it.',
   engineReply: 'The image engine can try this change from your words.',
-  openInEngine: 'Open in the Engine',
+  openInEngine: 'Open in Image Engine',
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
   markArea: 'Mark Area',
   brushAreaOnPhoto: 'Brush on Photo',
@@ -129,7 +129,7 @@ export const ASK_COPY = Object.freeze({
   matchDraft: (axes: readonly string[], peers: string) =>
     `Adjusted ${axes.length > 2 ? `${axes.slice(0, -1).join(', ')} and ${axes.at(-1)}` : axes.join(' and ')} to match ${peers}.`,
   initialLabel: 'Describe a change…', correctionLabel: 'What would you change next?',
-  submit: 'Show Me', submitEngine: 'Send to Image Engine', submitUndecided: 'Send', steer: 'Change Direction', answer: 'Reply',
+  submit: 'Send', submitEngine: 'Send to Image Engine', submitUndecided: 'Send', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
   /** Under a failed request: send the same words again, or put them back in the box to reword. */
   tryAgain: 'Try Again', editWords: 'Edit Words',
@@ -327,7 +327,7 @@ export const ASK_ASSESSMENT_COPY: Readonly<Record<CreativeAssignmentAssessmentV1
 export const ASK_ANNOUNCEMENT_COPY: Readonly<Record<NonNullable<CreativeAssignmentViewV1['announcement']>['code'], string>> = {
   idle: 'Ready for your request.', working: 'Working on your draft.', 'draft-ready': 'The full-size draft is ready to review.',
   'choice-required': 'Your choice is needed.', paused: 'Work paused.', stopped: 'Work stopped. Review any edit already kept.',
-  committed: 'The edit was kept. You can undo it in History.', partial: 'A partial draft is ready. Some parts of your request remain unmet.',
+  committed: 'The edit was kept. Undo takes it back.', partial: 'A partial draft is ready. Some parts of your request remain unmet.',
   'clause-withdrawn': 'That part of your request was withdrawn. Everything else is unchanged.',
   'source-changed': ASK_COPY.sourceChanged, 'recovery-required': ASK_COPY.recovery,
 };

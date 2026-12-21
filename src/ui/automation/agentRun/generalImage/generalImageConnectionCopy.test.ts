@@ -148,3 +148,21 @@ describe('provider state', () => {
     expect(engineConnectionState(connected(worker({ newerModels: ['gemini-5-carbon'] })), false)).toBe('connected');
   });
 });
+
+describe('one name for the image engine', () => {
+  it('says "Image Engine" on the door, its buttons and its entries, never bare "Engine"', async () => {
+    const { ENGINE_DOOR_COPY: DOOR } = await import('./engineDoorCopy');
+    const { GENERAL_IMAGE_COPY } = await import('./generalImageCopy');
+    const { DESKTOP_ENGINE_COPY } = await import('./desktopEngineStart');
+    const { ENGINE_FAILURE_COPY } = await import('./engineProblemFixCopy');
+    const { ASK_COPY } = await import('@/ui/automation/agentRun/creative/partner/askCopy');
+    expect([DOOR.title, DOOR.entry]).toEqual(['Image Engine', 'Image Engine…']);
+    expect([DOOR.action.start, DESKTOP_ENGINE_COPY.start]).toEqual(Array(2).fill('Turn On Image Engine'));
+    // A found engine is already running: its button pairs, so it says Connect, never Turn On.
+    expect([DOOR.action.connect, ENGINE_CONNECTION_COPY.connect]).toEqual(Array(2).fill('Connect Image Engine'));
+    expect([GENERAL_IMAGE_COPY.launch, ENGINE_CONNECTION_COPY.showSetup, GENERAL_IMAGE_COPY.engineOptions, ENGINE_FAILURE_COPY.actions.engine]).toEqual(Array(4).fill('Image Engine…'));
+    expect(ASK_COPY.openInEngine).toBe('Open in Image Engine');
+    expect([DOOR.headline.found, DOOR.headline.fix, DOOR.headline.paused, DOOR.headline.full, DOOR.headline.working])
+      .toEqual(['Image Engine found', 'Image Engine needs a fix', 'Image Engine paused', 'Image Engine full', 'Image Engine working']);
+  });
+});

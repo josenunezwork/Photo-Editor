@@ -5,7 +5,7 @@ import type { EngineConnectionState, EngineHostMismatch } from './generalImageCo
 /**
  * What the engine door shows for one engine state: one headline, one sentence and exactly one primary action.
  * Pure, so every state × {desktop app, browser} is decided in one table and tested without rendering. The actions
- * only name controls that already exist (Start Engine, Connect, Reconnect, Restart Engine, Accounts, the Terminal
+ * only name controls that already exist (Turn On Image Engine, Connect, Reconnect, Restart Engine, Accounts, the Terminal
  * commands); the door moves where they are shown, never what they do or what they ask the person first.
  */
 export type EngineDoorSurface = 'desktop' | 'browser';

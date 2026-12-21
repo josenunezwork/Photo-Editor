@@ -654,12 +654,13 @@ describe('Ask production workspace host', () => {
         'Clean up', 'White background', 'Remove something…Needs the image engine', 'Blur background', 'Add a shadowNeeds the image engine', 'Looks',
         ASK_COMPOSER_COPY.ideas, ASK_COMPOSER_COPY.addImage, ASK_AREA_COPY.brushToolLabel, ASK_COPY.submit]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-      expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
+      // Setup's button shares More Options' "Image Engine…" row name; none shows outside that menu.
+      expect(screen.queryAllByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }).filter(button => !options.contains(button))).toEqual([]);
       expect(options.querySelector('[data-general-image-candidate-options]')).toBeNull();
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
-      expect(screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeNull();
+      expect(screen.queryAllByRole('button', { name: GENERAL_IMAGE_COPY.launch }).filter(button => !options.contains(button))).toEqual([]);
       expect(screen.queryByRole('button', { name: 'Enter Address' })).toBeNull();
 
       // The request names its layer limit; optional engine setup keeps its place in More Options.
@@ -1943,7 +1944,7 @@ describe('Ask production workspace host', () => {
       expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: warmer.text }));
     });
 
-    it('shows the draft on one click through Show Me\'s path and clears any audition first', async () => {
+    it('shows the draft on one click through Send\'s path and clears any audition first', async () => {
       const { audition, auditionClear, starter, dispatch } = await mount();
       fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
       await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
@@ -3385,7 +3386,7 @@ it('opens explicit engine setup for a compound perspective request without captu
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: words } });
-  // The press opens the engine's setup, not this device, so the button takes the neutral name, never Show Me.
+  // The press opens the engine's setup, not this device, so the button takes the neutral Send, never the engine's name.
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitUndecided }));
   expect(actions.generalImage.capture).not.toHaveBeenCalled();
   const connect = await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.connect });

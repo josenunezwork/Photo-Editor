@@ -599,10 +599,6 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           when they arrive. */}
       {nothingToShow ? null : <div className="flex min-h-[18px] min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5" data-catalogue-look-proposal-summary-line>
         {shown ? <p className="min-w-0 text-[12px] leading-[18px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(shown)}</p> : null}
-        {/* The one-click changes and the exact numbers, closed until asked for, so the strip stays one row. */}
-        {adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className="focus-ring inline-flex items-center gap-0.5 rounded text-[11px] text-secondary underline decoration-dotted underline-offset-2 hover:text-primary"
-          data-catalogue-look-adjust onClick={() => setAdjustOpen(open => !open)} type="button">
-          {COPY.adjust}<span aria-hidden="true" className={`inline-block transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`}>›</span></button> : null}
         {chips.canUndo ? <button className={`${QUIET_TEXT} -my-1.5 text-[11px]`} data-catalogue-look-undo disabled={!proposal.canAdjust}
           onClick={() => proposal.undoChange()} type="button">{COPY.undoChange}</button> : null}
       </div>}
@@ -634,13 +630,18 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </button>}
       {nothingToShow ? null : inStripLine && leftAloneLineShows(inStripLine) ? <LeftAloneLine {...inStripLine} variant="in-strip" />
         : nothingToRun ? null : <p className="text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-kept>{COPY.untilKept}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-x-1">
+      {/* The filled primary stands alone; the quieter choices share one row under it, Not Now at its right end. */}
+      <div className="flex flex-wrap items-center gap-x-1">
         {onChangeWithAsk ? <button aria-disabled={committing || undefined} className={`${GHOST} -ml-3`} data-catalogue-look-proposal-change-with-ask
           onClick={() => { if (!committing) onChangeWithAsk(proposal.handoff); }} type="button">{COPY.changeWithAsk}</button> : null}
+        {/* The one-click changes and the exact numbers, closed until asked for, so the strip stays one row. */}
+        {!nothingToShow && adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className="focus-ring inline-flex min-h-7 items-center gap-0.5 rounded px-1 text-[11px] text-secondary underline decoration-dotted underline-offset-2 hover:text-primary"
+          data-catalogue-look-adjust onClick={() => setAdjustOpen(open => !open)} type="button">
+          {COPY.adjust}<span aria-hidden="true" className={`inline-block transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`}>›</span></button> : null}
         {logoUncertain ? <button className={GHOST} data-catalogue-look-proposal-keep-logos disabled={!proposal.canAdjust} onClick={keepLogos} type="button">
           {COPY.keepLogos}
         </button> : null}
-        <button className={QUIET_TEXT} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
+        <button className={`${QUIET_TEXT} ml-auto`} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
       </div>
     </div>
     </div>

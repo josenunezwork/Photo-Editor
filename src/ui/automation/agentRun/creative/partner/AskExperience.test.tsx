@@ -301,7 +301,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getByRole('region', { hidden: true, name: 'Engine entry' }).closest('[hidden]')).not.toBeNull();
     // An empty box offers nothing to clear.
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
-    // MAGIC1 A1: a job acts — one click on a sending row sends its words through Show Me's own submit; the box stays empty.
+    // MAGIC1 A1: a job acts — one click on a sending row sends its words through Send's own submit; the box stays empty.
     const row = document.querySelector<HTMLButtonElement>('[data-ask-job-list] [data-ask-job-action="send"]')!;
     fireEvent.click(row);
     expect(onInput).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'submit', context: view.inputContext }));

@@ -194,7 +194,7 @@ other operating systems and runtime configurations need their own qualification.
 ### Run a request
 
 1. Open the link printed by `npm run engine` to open Ask connected to that engine. Alternatively,
-   open **Ask** and choose **Set Up the Engine** (**Open Engine** once configured), then
+   open **Ask** and choose **Image Engine…**, then
    **Enter Address**, paste the pairing address, and choose **Connect**. Connecting does not share images.
 2. Describe the change in Ask. The first engine send card shows the photo, named provider and
    spending limit. Choose **Send with photo** or **Send only words to the planner** to

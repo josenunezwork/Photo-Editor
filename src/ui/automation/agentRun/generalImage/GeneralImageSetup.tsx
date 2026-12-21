@@ -114,6 +114,20 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
     const paceLabel = props.pace === 'until-complete' ? SHARED_COPY.paceUntilComplete : props.pace === 'each-candidate' ? SHARED_COPY.paceEachCandidate : SHARED_COPY.paceUntilAccepted;
     const routing = generalImageRoutingSummary(props.worker);
     const addressField = <section aria-label={COPY.pairing} className="flex flex-wrap items-end gap-2"><label className="grid min-w-0 flex-1 gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairingAddress}<input id={`${id}-pairing`} aria-label={COPY.pairingAddress} className="control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11" type="password" autoComplete="off" value={props.pairingAddress} onChange={event => { setReconnectAddress(null); setStartAddress(null); pairAfterStart.current = false; props.onPairingAddressChange(event.target.value); }} disabled={props.locked || reconnecting} /><span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label><button type="button" className={ASK_CONTROL_CLASS} disabled={props.locked || props.pairing || reconnecting} onClick={props.onPair}>{props.pairing ? COPY.checkingWorker : COPY.checkWorker}</button></section>;
+    // With Ask's words carried in and the photo captured, only the request, the sharing sentence, its choices and Start
+    // stay in the open; references, a mask and the edit area fold into one closed More options after the choices.
+    const compact = requestHidden && source !== null;
+    const fileButtons = <>
+      <FileButton label={COPY.addReference} role="reference" disabled={props.loadingAsset || props.locked} onAdd={props.onAddFile} />
+      <FileButton label={COPY.addMask} role="mask" disabled={props.loadingAsset || props.locked} onAdd={props.onAddFile} />
+    </>;
+    const editArea = <details data-general-image-edit-area="true">
+      <summary className="focus-ring inline-flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11">{COPY.editArea(selectionLabel)}</summary>
+      <div className="grid gap-2">
+        <fieldset className="grid gap-1" disabled={props.locked || props.loadingAsset}><legend className="text-[12px] text-primary">{COPY.selectionChoice}</legend><p className="text-[11px] leading-4 text-secondary">{props.capturedSelection === false ? COPY.selectionUnavailable : COPY.selectionMeaning}</p><RadioGroup label={COPY.selectionChoice} hideLabel name={`${id}-selection`} rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" value={props.selectionChoice} onValueChange={value => props.onSelectionChoiceChange(value as typeof props.selectionChoice)} options={[{ value: 'editable', label: COPY.selectionEditable }, { value: 'protected', label: COPY.selectionProtected }, { value: 'ignore', label: COPY.selectionIgnore }]} /></fieldset>
+        <p className="text-[11px] leading-4 text-secondary">{COPY.maskMeaning}</p>
+      </div>
+    </details>;
     return <section aria-labelledby={`${id}-title`} className="grid gap-3 animate-pop-in">
       <h4 id={`${id}-title`} className="sr-only">{COPY.setup}</h4>
       <section aria-label={COPY.stepConnect} data-general-image-step="connect" className="grid gap-1 border-b border-border pb-3">
@@ -145,16 +159,9 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
             {/* Capturing stays the person's own action (ADR 0091: the source is visible before submission; ADR 0093:
                 opening captures nothing), so the photo is taken by this one button, never by Start. */}
             <button type="button" className={source ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} onClick={() => props.onCapture(props.selectionChoice)} disabled={props.loadingAsset || props.locked}>{COPY.useCurrentPhoto}</button>
-            <FileButton label={COPY.addReference} role="reference" disabled={props.loadingAsset || props.locked} onAdd={props.onAddFile} />
-            <FileButton label={COPY.addMask} role="mask" disabled={props.loadingAsset || props.locked} onAdd={props.onAddFile} />
+            {compact ? null : fileButtons}
           </div>
-          <details data-general-image-edit-area="true">
-            <summary className="focus-ring inline-flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11">{COPY.editArea(selectionLabel)}</summary>
-            <div className="grid gap-2">
-              <fieldset className="grid gap-1" disabled={props.locked || props.loadingAsset}><legend className="text-[12px] text-primary">{COPY.selectionChoice}</legend><p className="text-[11px] leading-4 text-secondary">{props.capturedSelection === false ? COPY.selectionUnavailable : COPY.selectionMeaning}</p><RadioGroup label={COPY.selectionChoice} hideLabel name={`${id}-selection`} rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" value={props.selectionChoice} onValueChange={value => props.onSelectionChoiceChange(value as typeof props.selectionChoice)} options={[{ value: 'editable', label: COPY.selectionEditable }, { value: 'protected', label: COPY.selectionProtected }, { value: 'ignore', label: COPY.selectionIgnore }]} /></fieldset>
-              <p className="text-[11px] leading-4 text-secondary">{COPY.maskMeaning}</p>
-            </div>
-          </details>
+          {compact ? null : editArea}
           {props.selectionNeedsRecapture ? <p className="text-[11px] leading-4 text-secondary">{COPY.selectionRecapture}</p> : null}
           {source ? <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2"><GeneralImagePreviewImage key={source.id} pixels={source} assetId={source.id} role="source" className="h-14 w-20" alt={COPY.photoAndAssets} /><div className="min-w-0"><p className="break-words text-[12px] font-medium text-primary">{generalImageAssetSummary(source.name, source.width, source.height, source.role)}</p><button type="button" className={`${ASK_CONTROL_CLASS} mt-2`} disabled={props.locked} onClick={() => props.onRemoveAsset(source.id)}>{COPY.remove}</button></div></div> : null}
           {props.assets.filter(asset => asset.role !== 'source').map(asset => <div key={asset.id} className="flex items-center gap-2 border-t border-border py-2"><GeneralImagePreviewImage pixels={asset} assetId={asset.id} role="reference" /><p className="min-w-0 flex-1 break-words text-[12px] text-primary">{generalImageAssetSummary(asset.name, asset.width, asset.height, asset.role)}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={props.locked} onClick={() => props.onRemoveAsset(asset.id)}>{COPY.remove}</button></div>)}
@@ -175,6 +182,13 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
           <CheckRow checked={props.allowImageServices} disabled={props.locked} label={COPY.imageServiceConsent} meaning={props.allowImageServices ? COPY.imageServiceConsentMeaning(serviceName) : undefined} onChange={props.onAllowImageServicesChange} />
           {props.allowImageServices ? <ImageLimitField id={id} {...props} /> : null}
         </div> : null}
+        {compact ? <details className="border-t border-border">
+          <summary className="focus-ring inline-flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11">{COPY.moreOptions}</summary>
+          <div className="grid gap-2 pb-2">
+            <div className="flex flex-wrap items-center gap-2">{fileButtons}</div>
+            {editArea}
+          </div>
+        </details> : null}
         <details data-general-image-shared="true" className="border-t border-border">
           <summary className="focus-ring inline-flex min-h-7 cursor-pointer items-center rounded px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11">{COPY.whatIsShared}</summary>
           <div className="grid gap-2 pb-2 text-[11px] leading-4 text-secondary">

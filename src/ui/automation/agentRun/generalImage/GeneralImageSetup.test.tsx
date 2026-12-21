@@ -153,6 +153,24 @@ describe('GeneralImageSetup', () => {
     rendered.rerender(<GeneralImageSetup {...input} goal="N" requestFromAsk />);
     expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy();
   });
+  it('folds references, the mask and the edit area into one closed More options after the sharing choices once Ask\'s request and the photo are in', () => {
+    const rendered = render(<GeneralImageSetup {...props()} requestFromAsk assets={[source]} worker={serviceWorker} />);
+    const share = rendered.container.querySelector<HTMLElement>('[data-general-image-step="share"]')!;
+    const more = [...share.querySelectorAll('details')].find(details => details.querySelector(':scope > summary')?.textContent === COPY.moreOptions)!;
+    expect(more.open).toBe(false);
+    for (const control of [screen.getByLabelText(COPY.addReference), screen.getByLabelText(COPY.addMask), rendered.container.querySelector('details[data-general-image-edit-area="true"]')!]) expect(more.contains(control)).toBe(true);
+    expect(rendered.container.querySelector('[data-general-image-attach="true"]')!.contains(screen.getByRole('button', { name: COPY.useCurrentPhoto }))).toBe(true);
+    // Order in the open: the quoted request, the sharing sentence, both choices, then More options, then What Is Shared.
+    const order = [screen.getByText(COPY.requestQuote(props().goal)), screen.getByText(COPY.sharingSummary('openai / routine-model')), screen.getByLabelText(COPY.previews), screen.getByLabelText(COPY.imageServiceConsent), more, rendered.container.querySelector('details[data-general-image-shared="true"]')!];
+    for (let index = 1; index < order.length; index += 1) expect(order[index - 1]!.compareDocumentPosition(order[index]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByLabelText(COPY.previews).closest('details')).toBeNull();
+    expect(screen.getByLabelText(COPY.imageServiceConsent).closest('details')).toBeNull();
+  });
+  it('keeps the attach row and edit area in the open until both Ask\'s request and the photo are in', () => {
+    render(<GeneralImageSetup {...props()} requestFromAsk />);
+    expect(screen.queryByText(COPY.moreOptions)).toBeNull();
+    expect(document.querySelector('[data-general-image-attach="true"]')!.contains(screen.getByLabelText(COPY.addReference))).toBe(true);
+  });
   it('keeps the request box when the request did not come from Ask, or came empty', () => {
     const first = render(<GeneralImageSetup {...props()} />); expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy(); first.unmount();
     render(<GeneralImageSetup {...props()} goal="" requestFromAsk />); expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy(); expect(screen.queryByRole('button', { name: COPY.changeRequest })).toBeNull();
@@ -324,7 +342,7 @@ function fakeDesktopEngine(status: DesktopEngineState, start: DesktopEngineState
 }
 
 describe('GeneralImageSetup on desktop', () => {
-  it('hides npm/Terminal text, shows Start Engine, and tucks Engine address behind a closed Advanced disclosure even when addressOpen is requested', async () => {
+  it('hides npm/Terminal text, shows Turn On Image Engine, and tucks Engine address behind a closed Advanced disclosure even when addressOpen is requested', async () => {
     const fake = fakeDesktopEngine('stopped');
     installPlatformHost({ ...webPlatformHost, engine: fake.engine });
     const discover = vi.spyOn(generalImageConnection, 'discover').mockResolvedValue();
@@ -363,7 +381,7 @@ describe('GeneralImageSetup on desktop', () => {
     expect(rendered.container.querySelector('[data-general-image-reconnect]')).toBeNull();
   });
 
-  it('shows the desktop missing-engine message and Start Engine without npm when engine is not-configured', async () => {
+  it('shows the desktop missing-engine message and Turn On Image Engine without npm when engine is not-configured', async () => {
     const fake = fakeDesktopEngine('not-configured');
     installPlatformHost({ ...webPlatformHost, engine: fake.engine });
     vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });

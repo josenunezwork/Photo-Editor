@@ -33,7 +33,7 @@ const model = (change: Partial<ObjectModelAskModel>): ObjectModelAskModel =>
 it('asks once with the size and one Download button, and the click downloads once', () => {
   const ask = model({});
   render(<ObjectModelAsk ask={ask} />);
-  expect(screen.getByRole('status').textContent).toBe('This look needs a 176 MB download, once.');
+  expect(screen.getByRole('status').textContent).toBe('To find the product in each photo, this look needs a one-time 176 MB download.');
   const button = screen.getByRole('button', { name: 'Download' });
   expect(button.getAttribute('type')).toBe('button');
   fireEvent.click(button);
@@ -42,10 +42,10 @@ it('asks once with the size and one Download button, and the click downloads onc
 
 it('says how many new photos wait when they came by themselves', () => {
   render(<ObjectModelAsk ask={model({})} waiting={3} />);
-  expect(screen.getByRole('status').textContent).toBe('3 new photos are waiting. The look needs a 176 MB download first.');
+  expect(screen.getByRole('status').textContent).toBe('3 new photos are waiting. The look needs a one-time 176 MB download first.');
   cleanup();
   render(<ObjectModelAsk ask={model({})} waiting={1} />);
-  expect(screen.getByRole('status').textContent).toBe('1 new photo is waiting. The look needs a 176 MB download first.');
+  expect(screen.getByRole('status').textContent).toBe('1 new photo is waiting. The look needs a one-time 176 MB download first.');
 });
 
 it('renders nothing while unknown, once on the device, or with the yes on record', () => {
@@ -106,7 +106,7 @@ it('puts no never-on-screen word in any sentence it can show', () => {
 
 it('reads its own state when the page gives none, and mounting it downloads nothing', async () => {
   render(<ObjectModelAsk />);
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('This look needs a 176 MB download, once.'));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('To find the product in each photo, this look needs a one-time 176 MB download.'));
   await new Promise(resolve => setTimeout(resolve, 10));
   expect(client.fetchEarly).not.toHaveBeenCalled();
   expect(client.page).not.toHaveBeenCalled();
