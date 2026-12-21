@@ -2,5 +2,5 @@
   "lane": "hx-shadermaths",
   "files": ["src/engine/ops/registry.ts", "src/engine/ops/presets.ts"],
   "kind": "equivalent",
-  "reason": "Adds the hidden Lens Flare setting posYFromTop (registry versionedParams; only createNewAdjustmentNode adds it, createAdjustmentNode used by saved Looks does not) and sets it on the built-in Cinematic Flare Look. Only the GPU executor reads it. The CPU renderer that writes saved-Look output (applyAdjustmentNodeToRaster) draws no Lens Flare: a lens-flare node with and without the setting returns the source bytes unchanged (probe in the lane report), and hiddenOpSettings.routes.test.ts replays every route with identical CPU pixels."
+  "reason": "Adds two hidden versioned settings: Lens Flare posYFromTop and Selective Color channelBound (registry versionedParams; only createNewAdjustmentNode adds them, createAdjustmentNode used by saved Looks does not). Sets posYFromTop on the built-in Cinematic Flare Look. Only the GPU executor reads either. The CPU renderer that writes saved-Look output (applyAdjustmentNodeToRaster) draws neither Lens Flare nor Selective Color: nodes with and without each setting return the source bytes unchanged (vite-node probes in the lane report), and hiddenOpSettings.routes.test.ts replays every route with identical CPU pixels."
 }

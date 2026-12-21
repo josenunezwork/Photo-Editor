@@ -173,36 +173,53 @@ export const colorBalanceFragmentShader = [
   '}',
 ].join('\n');
 
+/** The nine Selective Color slider rows (Reds, Yellows, Greens, Cyans, Blues, Magentas, Whites, Neutrals, Blacks). */
+export interface SelectiveColorInks { cyan: readonly number[]; magenta: readonly number[]; yellow: readonly number[]; black: readonly number[] }
+
 /**
- * Selective Color range weights for one sRGB pixel, in shader order (Reds, Yellows, Greens, Cyans, Blues, Magentas,
- * Whites, Neutrals, Blacks). The TypeScript twin of `selectiveColorFragmentShader`; they change together.
+ * Channel-bound Selective Color range weights for one sRGB pixel, in slider order. Each range applies only where its
+ * channel is the largest (Reds, Greens, Blues: max - mid) or smallest (Cyans, Magentas, Yellows: mid - min); Whites
+ * take 2*min - 1, Blacks 1 - 2*max and Neutrals 1 - |max - 0.5| - |min - 0.5|. Together they sum to 1.
  */
 export function selectiveColorWeights(r: number, g: number, b: number): number[] {
   const mx = Math.max(r, g, b);
   const mn = Math.min(r, g, b);
-  const chroma = mx - mn;
-  let h6 = 0;
-  if (chroma > 1e-6) {
-    if (mx === r) h6 = (g - b) / chroma;
-    else if (mx === g) h6 = (b - r) / chroma + 2;
-    else h6 = (r - g) / chroma + 4;
-    if (h6 < 0) h6 += 6;
-  }
-  const weights = Array.from({ length: 6 }, (_, k) => {
-    const d = Math.abs(h6 - k);
-    return Math.max(0, 1 - Math.min(d, 6 - d)) * chroma;
-  });
-  weights.push(Math.max(0, 2 * mn - 1), Math.max(0, 1 - Math.abs(mx - 0.5) - Math.abs(mn - 0.5)), Math.max(0, 1 - 2 * mx));
-  return weights;
+  const md = Math.max(Math.min(r, g), Math.min(Math.max(r, g), b));
+  const top = (v: number) => (v === mx ? mx - md : 0);
+  const bottom = (v: number) => (v === mn ? md - mn : 0);
+  return [
+    top(r), bottom(b), top(g), bottom(r), top(b), bottom(g),
+    Math.max(0, 2 * mn - 1), Math.max(0, 1 - Math.abs(mx - 0.5) - Math.abs(mn - 0.5)), Math.max(0, 1 - 2 * mx),
+  ];
+}
+
+/**
+ * One sRGB pixel through the channel-bound Selective Color: the TypeScript twin of
+ * `selectiveColorChannelBoundFragmentShader`; they change together. Per range and channel the shift is
+ * (-1 - ink) * black - ink, times the channel's own ink (1 - v) in Relative, clipped to [-v, 1 - v], then weighted.
+ */
+export function selectiveColorChannelBoundPixel(rgb: readonly [number, number, number], inks: SelectiveColorInks, relative: boolean): [number, number, number] {
+  const w = selectiveColorWeights(...rgb);
+  const rows = [inks.cyan, inks.magenta, inks.yellow];
+  return rgb.map((v, channel) => {
+    let shift = 0;
+    for (let range = 0; range < 9; range++) {
+      if (w[range]! <= 0) continue;
+      const ink = rows[channel]![range] ?? 0;
+      let step = (-1 - ink) * (inks.black[range] ?? 0) - ink;
+      if (relative) step *= 1 - v;
+      shift += w[range]! * Math.min(1 - v, Math.max(-v, step));
+    }
+    return Math.min(1, Math.max(0, v + shift));
+  }) as [number, number, number];
 }
 
 // Photoshop-style Selective Color: per-hue-range CMYK ink adjustment. Nine ranges in a fixed
 // order — Reds, Yellows, Greens, Cyans, Blues, Magentas (chromatic), then Whites, Neutrals,
-// Blacks (tonal). The weights are Photoshop's channel-bound ones: a primary range takes
-// max - mid and a secondary mid - min, written here as the triangular blend of the two nearest
-// hue sextants times RGB chroma (max - min), so a one-level tint on a white wall gets a
-// one-level weight, not HSL saturation's 100%. Whites take 2*min - 1, Blacks 1 - 2*max and
-// Neutrals 1 - |max - 0.5| - |min - 0.5|, so the nine weights sum to 1 for every colour. Deltas are applied to CMY inks (c=1-r, etc.); the Black
+// Blacks (tonal). Each pixel's membership in the six chromatic ranges is a saturation-weighted
+// triangular blend of the two nearest hue sextants (mirrors the hue-saturation bucket logic);
+// the three tonal ranges partition lightness and are weighted by desaturation, so the nine
+// weights form a partition of unity. Deltas are applied to CMY inks (c=1-r, etc.); the Black
 // slider shifts all three channels. Relative mode scales each delta by the ink already present
 // (ink*(1+delta)); absolute adds directly. Alpha is preserved.
 export const selectiveColorFragmentShader = [
@@ -232,17 +249,21 @@ export const selectiveColorFragmentShader = [
   'void main() {',
   '  vec4 source = texture(uSource, vUv);',
   '  vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0));',
-  '  float h6 = rgb2hsl(rgb).x * 6.0;',
-  '  float mx = max(rgb.r, max(rgb.g, rgb.b));',
-  '  float mn = min(rgb.r, min(rgb.g, rgb.b));',
-  '  float chroma = mx - mn;',
+  '  vec3 hsl = rgb2hsl(rgb);',
+  '  float h6 = hsl.x * 6.0;',
+  '  float s = hsl.y;',
+  '  float L = hsl.z;',
   '  float w[9];',
   '  for (int k = 0; k < 6; k++) {',
-  '    w[k] = max(0.0, 1.0 - hexDist(h6, float(k))) * chroma;',
+  '    w[k] = max(0.0, 1.0 - hexDist(h6, float(k))) * s;',
   '  }',
-  '  w[6] = max(0.0, 2.0 * mn - 1.0);',
-  '  w[7] = max(0.0, 1.0 - abs(mx - 0.5) - abs(mn - 0.5));',
-  '  w[8] = max(0.0, 1.0 - 2.0 * mx);',
+  '  float blackTri = max(0.0, 1.0 - 2.0 * L);',
+  '  float whiteTri = max(0.0, 2.0 * L - 1.0);',
+  '  float neutralTri = 1.0 - blackTri - whiteTri;',
+  '  float achroma = 1.0 - s;',
+  '  w[6] = whiteTri * achroma;',
+  '  w[7] = neutralTri * achroma;',
+  '  w[8] = blackTri * achroma;',
   '  float dC = 0.0;',
   '  float dM = 0.0;',
   '  float dY = 0.0;',
@@ -259,6 +280,58 @@ export const selectiveColorFragmentShader = [
   '  float y = applyInk(1.0 - rgb.b, dY + dK, relative);',
   '  vec3 outRgb = clamp(vec3(1.0 - c, 1.0 - m, 1.0 - y), 0.0, 1.0);',
   '  outColor = vec4(srgb_to_linear(outRgb), source.a);',
+  '}',
+].join('\n');
+
+/**
+ * Selective Color for nodes carrying the hidden `channelBound: 1` setting (see `selectiveColorChannelBoundPixel`). Same
+ * nine ranges and uniforms as `selectiveColorFragmentShader`; nodes without the setting keep that shader.
+ */
+export const selectiveColorChannelBoundFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform float uCyan[9];',
+  'uniform float uMagenta[9];',
+  'uniform float uYellow[9];',
+  'uniform float uBlack[9];',
+  'uniform int uRelative;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  '// One channel of one range: the ink change, scaled by the ink present in Relative, kept inside [-v, 1 - v].',
+  'float rangeShift(float v, float ink, float k, bool relative) {',
+  '  float shift = (-1.0 - ink) * k - ink;',
+  '  if (relative) shift *= 1.0 - v;',
+  '  return clamp(shift, -v, 1.0 - v);',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0));',
+  '  float mx = max(rgb.r, max(rgb.g, rgb.b));',
+  '  float mn = min(rgb.r, min(rgb.g, rgb.b));',
+  '  float md = max(min(rgb.r, rgb.g), min(max(rgb.r, rgb.g), rgb.b));',
+  '  float w[9];',
+  '  w[0] = rgb.r == mx ? mx - md : 0.0;',
+  '  w[1] = rgb.b == mn ? md - mn : 0.0;',
+  '  w[2] = rgb.g == mx ? mx - md : 0.0;',
+  '  w[3] = rgb.r == mn ? md - mn : 0.0;',
+  '  w[4] = rgb.b == mx ? mx - md : 0.0;',
+  '  w[5] = rgb.g == mn ? md - mn : 0.0;',
+  '  w[6] = max(0.0, 2.0 * mn - 1.0);',
+  '  w[7] = max(0.0, 1.0 - abs(mx - 0.5) - abs(mn - 0.5));',
+  '  w[8] = max(0.0, 1.0 - 2.0 * mx);',
+  '  bool relative = uRelative == 1;',
+  '  vec3 shift = vec3(0.0);',
+  '  for (int r = 0; r < 9; r++) {',
+  '    if (w[r] <= 0.0) continue;',
+  '    shift += w[r] * vec3(',
+  '      rangeShift(rgb.r, uCyan[r], uBlack[r], relative),',
+  '      rangeShift(rgb.g, uMagenta[r], uBlack[r], relative),',
+  '      rangeShift(rgb.b, uYellow[r], uBlack[r], relative));',
+  '  }',
+  '  outColor = vec4(srgb_to_linear(clamp(rgb + shift, 0.0, 1.0)), source.a);',
   '}',
 ].join('\n');
 

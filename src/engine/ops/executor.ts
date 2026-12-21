@@ -39,7 +39,7 @@ import {
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, lensFlareReadsYFromTop, stableParamHash, usesEdgeSafeDetail } from './registry';
+import { effectsHash, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -54,7 +54,7 @@ import {
   tiltShiftCompositeFragmentShader,
   unsharpFragmentShader,
 } from '@/engine/shaders/ops/blur';
-import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, lut3dFragmentShader, photoFilterFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '@/engine/shaders/ops/color';
+import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, lut3dFragmentShader, photoFilterFragmentShader, selectiveColorChannelBoundFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '@/engine/shaders/ops/color';
 import { copyFragmentShader, downsampleFragmentShader, effectFadeFragmentShader, glowCompositeFragmentShader, selectionClipFragmentShader, upsampleFragmentShader } from '@/engine/shaders/ops/composite';
 import { chromaticAberrationFragmentShader, kaleidoscopeFragmentShader, lensCorrectionFragmentShader, lensDistortionFragmentShader, pinchFragmentShader, polarFragmentShader, rippleFragmentShader, twirlFragmentShader, wavesFragmentShader } from '@/engine/shaders/ops/distort';
 import { cloudsFragmentShader, filmGrainFragmentShader, spreadFragmentShader } from '@/engine/shaders/ops/noise';
@@ -1327,7 +1327,10 @@ export class OpExecutor {
   private applySelectiveColor(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     return leasePass(this.pool, width, height, (target) => {
       target.bind();
-      const program = this.program('selective-color', selectiveColorFragmentShader);
+      // Stored nodes without the hidden setting keep the older shader, byte for byte.
+      const program = usesChannelBoundSelectiveColor(node.params)
+        ? this.program('selective-color-channel-bound', selectiveColorChannelBoundFragmentShader)
+        : this.program('selective-color', selectiveColorFragmentShader);
       program.use();
       source.bind(0);
       program.setUniform('uSource', { kind: 'sampler2D', value: 0 });

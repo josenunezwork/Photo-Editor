@@ -72,6 +72,12 @@ export const EDGE_SAFE_DETAIL_PARAM = 'edgeSafe';
  */
 export const LENS_FLARE_TOP_Y_PARAM = 'posYFromTop';
 
+/**
+ * Hidden versioned setting of Selective Color: `1` selects the channel-bound rule (`selectiveColorChannelBoundPixel`
+ * in `@/engine/shaders/ops/color`); absent is the older HSL-saturation rule, kept so stored edits do not change.
+ */
+export const SELECTIVE_COLOR_CHANNEL_BOUND_PARAM = 'channelBound';
+
 export interface OpDefinition {
   type: AdjustmentOpType;
   label: string;
@@ -301,6 +307,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
         ],
       },
     ],
+    versionedParams: { [SELECTIVE_COLOR_CHANNEL_BOUND_PARAM]: 1 },
   },
   'gaussian-blur': {
     label: 'Gaussian Blur',
@@ -903,6 +910,11 @@ export function opSelectsVersionedRule(type: string, params: Readonly<Record<str
 /** True when a Sharpen or Clarity node selects the edge-safe rule (`edgeSafeDetail.ts`). */
 export function usesEdgeSafeDetail(type: string, params: Readonly<Record<string, unknown>>): boolean {
   return opSelectsVersionedRule(type, params, EDGE_SAFE_DETAIL_PARAM);
+}
+
+/** True when a Selective Color node uses the channel-bound rule (`SELECTIVE_COLOR_CHANNEL_BOUND_PARAM`). */
+export function usesChannelBoundSelectiveColor(params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule('selective-color', params, SELECTIVE_COLOR_CHANNEL_BOUND_PARAM);
 }
 
 /** True when a Lens Flare node reads Position Y from the top (`LENS_FLARE_TOP_Y_PARAM`). */
