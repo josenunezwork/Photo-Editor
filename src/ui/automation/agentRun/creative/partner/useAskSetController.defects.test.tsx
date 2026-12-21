@@ -280,7 +280,7 @@ describe('set scope: remembered selection scope after clearing selection', () =>
 });
 
 describe('per-photo include and skip defects', () => {
-  // Defect: useAskSetSession.ts:69-70 commitTiles forces checked=false while internal.personChecked===false, and useAskSetFollowUps.ts:107-111 never clears personChecked on "include #N", yet replies "Included #2 ticked to keep."
+  // Defect: useAskSetSession.ts:69-70 commitTiles forces checked=false while internal.personChecked===false, and useAskSetFollowUps.ts:107-111 never clears personChecked on "include #N", yet replies "Ticked #2 to keep."
   it.fails('typed "include #2" re-ticks a photo the person previously unticked so Keep All actually keeps it', async () => {
     const reply = vi.fn();
     const { result } = renderHookStrict(() => useAskSetController({ actions: null, onReply: reply }));

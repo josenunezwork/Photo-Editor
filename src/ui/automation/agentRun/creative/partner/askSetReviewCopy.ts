@@ -253,7 +253,7 @@ export const ASK_SET_REVIEW_COPY = {
   replySkippedTiles: (ordinals: readonly number[]) =>
     `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>
-    `Included ${ordinals.map(n => `#${n}`).join(', ')} to keep.`,
+    `Ticked ${ordinals.map(n => `#${n}`).join(', ')} to keep.`,
   replyNothingToUndo: 'There was nothing to undo.',
   replyRequeuedTiles: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} back in the engine queue. Run the image engine to send ${ordinals.length === 1 ? 'it' : 'them'}.`,

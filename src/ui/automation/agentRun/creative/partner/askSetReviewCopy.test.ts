@@ -65,5 +65,5 @@ it('labels the bulk Keep "Keep N", with plain "Keep" at zero, and never calls th
   expect(COPY.keepAll(12)).toBe('Keep 12');
   expect(COPY.keepAll(0)).toBe('Keep');
   expect(COPY.includeCheckboxLabel(3, 'Mug')).toBe('Include #3 Mug');
-  expect(COPY.replyIncludedTiles([1, 2])).toBe('Included #1, #2 to keep.');
+  expect(COPY.replyIncludedTiles([1, 2])).toBe('Ticked #1, #2 to keep.');
 });
