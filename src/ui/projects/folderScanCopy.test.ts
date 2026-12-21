@@ -4,6 +4,7 @@ import { DIRECTORY_SCAN_MAX_FILES } from '@/lib/platform/fsAccess';
 
 import { DOCUMENT_IO_ERROR_COPY } from '@/ui/canvas/hooks/documentIoErrorCopy';
 import { PROJECTS_SECTION_COPY } from '@/ui/hub/projectsSectionCopy';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 
 import {
   DROP_SOURCE_READ_FAILED,
@@ -99,6 +100,8 @@ describe('a folder or drop that could not be read', () => {
     expect(PROJECTS_SECTION_COPY.importFolderFailed).toBe(DOCUMENT_IO_ERROR_COPY.openFolder);
     expect(PROJECTS_SECTION_COPY.importFolderFailed).toBe('The folder could not be read. Your files are unchanged. Check that you can access the folder and try again.');
     expect(DROP_SOURCE_READ_FAILED).toBe('The dropped files could not be read. Your files are unchanged. Drop them again.');
-    for (const notice of [PROJECTS_SECTION_COPY.importFolderFailed, DROP_SOURCE_READ_FAILED]) expect(notice).not.toMatch(/^Could not/);
+    // A failure after the files were read says they were not all added, not that they could not be read.
+    expect(PROJECT_CARD_COPY.importFailed).toBe('The import stopped before every dropped file was added. Your files are unchanged. Drop them again.');
+    for (const notice of [PROJECTS_SECTION_COPY.importFolderFailed, DROP_SOURCE_READ_FAILED, PROJECT_CARD_COPY.importFailed]) expect(notice).not.toMatch(/^Could not/);
   });
 });
