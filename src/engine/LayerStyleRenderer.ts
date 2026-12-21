@@ -485,10 +485,16 @@ export class LayerStyleRenderer {
     return bytes;
   }
 
-  /** Destroys and evicts every cached style coverage texture for `layerId`. O(1) when uncached. */
-  invalidateLayer(layerId: string): void {
+  /**
+   * Destroys and evicts every cached style coverage texture for `layerId`. O(1) when uncached. A `contentEdit` keeps
+   * each Gradient Overlay box target and only marks it stale, so the next measurement reuses it instead of allocating.
+   */
+  invalidateLayer(layerId: string, contentEdit = false): void {
     for (const [slotKey, bounds] of this.gradientBoundsCache) {
-      if (bounds.layerId === layerId) {
+      if (bounds.layerId !== layerId) continue;
+      if (contentEdit) {
+        bounds.fullKey = '';
+      } else {
         this.gradientBoundsCache.delete(slotKey);
         bounds.box.destroy();
       }

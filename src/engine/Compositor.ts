@@ -8020,8 +8020,8 @@ export class Compositor {
   private bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.recoveryRegionRuns?.delete(layerId);
-    this.ops.markLayerStale(layerId);
-    this.layerStyles?.invalidateLayer(layerId);
+    this.ops.markLayerStale(layerId, true);
+    this.layerStyles?.invalidateLayer(layerId, true);
     if (this.displayPyramid && this.resources) {
       const layerTex = this.resources.getTexture(layerId);
       if (layerTex) {
@@ -8047,8 +8047,8 @@ export class Compositor {
     this.residentCheckpoint?.noteRegion(layerId, kind, rect, revisionBefore);
     this.noteRecoveryRegion(layerId, kind, rect, revisionBefore);
     this.sourceRevisions.set(layerId, revisionBefore + 1);
-    this.ops.markLayerStale(layerId);
-    this.layerStyles?.invalidateLayer(layerId);
+    this.ops.markLayerStale(layerId, true);
+    this.layerStyles?.invalidateLayer(layerId, true);
     this.contentGeneration += 1;
     if (kind === 'layer' && this.displayPyramid && this.resources) {
       const layerTex = this.resources.getTexture(layerId);
