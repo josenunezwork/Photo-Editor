@@ -57,12 +57,15 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   scope: (name: string, scope: string, total: number) => `“${name}” · ${scope} · ${countNoun(total, 'photo')}`,
   progress: (done: number, total: number, requested: number, title?: string) =>
     `${done.toString()} of ${countNoun(total, 'photo')} processed · ${countNoun(requested, 'photo')} sent${title ? ` · Preparing “${title}”…` : ''}`,
-  /** Only the clauses that are not zero, and no place: the same line is drawn for Downloads, folder and ZIP exports. */
+  /**
+   * Only the clauses that are not zero, and no place: the same line is drawn for Downloads, folder and ZIP exports.
+   * Failed and never-reached photos share one word, "not exported"; the noun is said once, on the first clause.
+   */
   result: (requested: number, failed: number, unrequested: number) => {
+    const notExported = failed + unrequested;
     const clauses = [
       requested > 0 ? `${countNoun(requested, 'photo')} exported` : '',
-      failed > 0 ? `${countNoun(failed, 'photo')} to check` : '',
-      unrequested > 0 ? `${countNoun(unrequested, 'photo')} not exported` : '',
+      notExported > 0 ? `${requested > 0 ? notExported.toString() : countNoun(notExported, 'photo')} not exported` : '',
     ].filter(Boolean);
     return (clauses.length > 0 ? clauses.join(' · ') : 'No photos exported') + '.';
   },

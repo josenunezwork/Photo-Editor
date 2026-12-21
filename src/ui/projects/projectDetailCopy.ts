@@ -306,11 +306,11 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   get 'download-requested'(): string {
     return savesGoStraightToDownloads() ? 'Saved to Downloads' : 'Browser download requested';
   },
-  written: 'Written',
+  written: 'Exported',
   skipped: 'Skipped',
-  exportFailed: 'Failed',
+  exportFailed: 'Not exported',
   deliverySummary: (written: number, skipped: number, failed: number) =>
-    `${written} written · ${skipped} skipped · ${failed} failed`,
+    `${written} exported · ${skipped} skipped · ${failed} not exported`,
   zipSaved: (count: number, fileName: string) => `Saved ${countNoun(count, 'photo')} in “${fileName}”`,
   get zipNotice(): string {
     return savesGoStraightToDownloads() ? 'The ZIP is in your Downloads folder.' : 'Check Downloads to confirm the ZIP saved.';

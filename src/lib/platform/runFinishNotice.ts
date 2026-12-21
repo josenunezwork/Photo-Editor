@@ -70,7 +70,8 @@ export function runFinishNoticeTag(runId: string): string {
 function exportCountsText(exported: number, toCheck: number): string {
   const parts = [] as string[];
   if (exported > 0) parts.push(`${exported} ${exported === 1 ? 'photo' : 'photos'} exported`);
-  if (toCheck > 0) parts.push(`${toCheck} to check`);
+  // Same word as the export band: "not exported", with the noun only when no exported clause carries it.
+  if (toCheck > 0) parts.push(`${exported > 0 ? toCheck : `${toCheck} ${toCheck === 1 ? 'photo' : 'photos'}`} not exported`);
   return parts.join(' · ');
 }
 

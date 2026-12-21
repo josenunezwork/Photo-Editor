@@ -27,7 +27,7 @@ export const BATCH_EXPORT_FAILURE_COPY = {
   permissionDenied: 'Permission to read the file was denied.',
   folderPermissionDenied: 'Permission to write to that folder was denied. Choose the folder again or download a ZIP.',
   folderNotFound: 'The chosen folder could not be found. Choose the folder again or download a ZIP.',
-  unreadablePixels: 'The document’s pixels could not be read.',
+  unreadablePixels: 'The photo could not be read.',
   unconfirmed: 'The export request could not be confirmed. Check this document and browser downloads before trying again.',
   unconfirmedFolder: 'The export request could not be confirmed. Check the chosen folder before trying again.',
   unconfirmedZip: 'The ZIP was not saved. Try again.',
@@ -76,5 +76,8 @@ export function batchExportFirstFailureDetail(
     ? reason
     : batchExportUnconfirmedReason(delivery);
 
-  return `First failure: “${titleText}”. ${detail}`;
+  // The reason continues the sentence after the colon, so its capital drops unless it starts a name ("PNG", "ZIP").
+  const tail = /^[A-Z](?:[a-z]|\s)/u.test(detail) ? detail.charAt(0).toLowerCase() + detail.slice(1) : detail;
+  // A reason that already says the photo is unchanged (storage full) is not told so twice.
+  return `“${titleText}” was not exported: ${tail}${/\bunchanged\b/.test(detail) ? '' : ' Your photos are unchanged.'}`;
 }
