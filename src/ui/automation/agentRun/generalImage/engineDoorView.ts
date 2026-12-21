@@ -63,6 +63,8 @@ export interface EngineDoorInput {
   readonly methodUnavailableSentence?: string;
   /** The engine names an image service. */
   readonly imagesOn?: boolean;
+  /** The person turned paid images off in Preferences; it changes the On headline's words only. */
+  readonly paidImagesTurnedOff?: boolean;
   readonly on?: EngineDoorOnDetails;
 }
 
@@ -199,7 +201,8 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
     case 'replay':
       return view('ready', COPY.headline.replay, COPY.sentence.replay, done, { on: true });
     case 'connected':
-      return view('ready', input.imagesOn === false ? COPY.headline.onImagesOff : COPY.headline.onImagesOn, input.providerSentence ?? onSentence(input.on), done,
+      return view('ready', input.imagesOn === false ? COPY.headline.onImagesOff
+        : input.paidImagesTurnedOff === true ? COPY.headline.onImagesTurnedOff : COPY.headline.onImagesOn, input.providerSentence ?? onSentence(input.on), done,
         { on: true, details: onDetails(input.on) });
   }
 }

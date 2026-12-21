@@ -92,6 +92,9 @@ describe('engineDoorView', () => {
     expect(view.sentence).toBe(COPY.planner('Gemini'));
     expect(view.details).toEqual([COPY.usualTime(2), COPY.spend('$0.40', '$5.00')]);
     expect(engineDoorView({ ...input, imagesOn: false }).headline).toBe(COPY.headline.onImagesOff);
+    // "paid images off" is the person's own choice; an engine with no image service says so instead, whatever the choice.
+    expect(engineDoorView({ ...input, paidImagesTurnedOff: true }).headline).toBe(COPY.headline.onImagesTurnedOff);
+    expect(engineDoorView({ ...input, imagesOn: false, paidImagesTurnedOff: true }).headline).toBe(COPY.headline.onImagesOff);
   });
 
   it('never shows the home folder, whatever the folder is called', () => {

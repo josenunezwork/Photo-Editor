@@ -24,7 +24,10 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     lost: 'Engine connection lost',
     working: 'Image Engine working',
     onImagesOn: 'Engine on · paid images on',
-    onImagesOff: 'Engine on · paid images off',
+    /** The engine names no image service: nothing to turn on, so it never says the person turned anything off. */
+    onImagesOff: 'Engine on · no image service',
+    /** Only when the person turned "Allow paid image generation in Ask" off in Preferences. */
+    onImagesTurnedOff: 'Engine on · paid images off',
     replay: 'Stand-in engine · replay',
   }),
   sentence: Object.freeze({

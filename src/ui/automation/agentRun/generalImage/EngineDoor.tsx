@@ -21,6 +21,7 @@ import { engineEstimate } from './generalImageEstimate';
 import { ENGINE_CHECK_MIN_MS, ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
 import { engineDoorView, type EngineDoorAction } from './engineDoorView';
 import { usesAppEngineSetup } from './generalImageSetupCopy';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 
 // The desktop Accounts dialog loads only when a person opens it from the door on the desktop app; the web never loads it.
 const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
@@ -77,6 +78,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
   const [waiting, setWaiting] = useState(false);
   const [arrived, setArrived] = useState(false);
   const [commandAsked, setCommandAsked] = useState(false);
+  const paidImagesTurnedOff = usePaidImageGenerationPreference(s => s.choice) === false;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -102,6 +104,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     methodUnavailableSentence: methodStatus === 'unavailable' ? ENGINE_CONNECTION_COPY.methodUnavailable : undefined,
     useOnDevice: onUseOnDevice !== undefined,
     imagesOn: !engineImageServiceOff(state) && (state.worker?.imageService ?? null) !== null,
+    paidImagesTurnedOff,
     on: { planner: plannerDisplayName(state.worker), usualMinutes: state.worker ? engineEstimate(state.worker).minutes : null, spend: null },
   });
 
