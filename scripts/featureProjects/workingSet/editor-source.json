@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d99f8dbb73413a079480b252635650a5a4c60d3d",
-  "editorRevision": "d99f8dbb73413a079480b252635650a5a4c60d3d",
+  "qualifiedBase": "5065babe05a4a2e4dee6d48093d055fc621be486",
+  "editorRevision": "5065babe05a4a2e4dee6d48093d055fc621be486",
   "files": [
     {
       "path": "index.html",
@@ -3286,8 +3286,8 @@
     },
     {
       "path": "src/engine/gpuPaint.ts",
-      "sha256": "4e9fb076ed3f2c77a447968d617d0b168d84e41ad9951a480abe3f6a423dfbfc",
-      "bytes": 48885
+      "sha256": "f94f77d911905ad55dbdf396c59ed69c1391544b206304643070316bfa14752e",
+      "bytes": 49212
     },
     {
       "path": "src/engine/groupCompositing.ts",
@@ -12021,8 +12021,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "68afc5ef85b2d38efa332b8bddbd40ae42cbe965f92d0746ae6b683d831c1868",
-      "bytes": 64424
+      "sha256": "888347294c0031564c248f071a093db899ce24a954fefbebdb7db7384c1e2800",
+      "bytes": 66280
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -12096,8 +12096,8 @@
     },
     {
       "path": "src/tools/paint/symmetry.ts",
-      "sha256": "29381681038fd8f5c94b602cbee937b9b5184f6be43cc5d9703b51a0c07a5795",
-      "bytes": 5266
+      "sha256": "c4a7002ef14a3f9d393f99d10a7f8e13ae27ab3b39c3f6a5200e5c572d3e3abe",
+      "bytes": 5940
     },
     {
       "path": "src/tools/select/fuzzy.ts",
@@ -15696,8 +15696,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "ce76c9fc7434b6ca209bffef2133f86d5ff7bfad91adf09e7cc9dafc75431042",
-      "bytes": 238053
+      "sha256": "3e9063fa51e6f1480ea637ba95b8274a2872e5336fdd64e690bbf47562a85869",
+      "bytes": 242990
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
@@ -15986,8 +15986,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/selectionOutline.ts",
-      "sha256": "23b85503f9f14a93e1e548cd8197d51cb0e73263b44ea1798d7eba39c4dd193c",
-      "bytes": 58390
+      "sha256": "2580f20f2927a51484d8480ab794abedd02ef7fe6f687114e3a201ed0c9ec153",
+      "bytes": 60990
     },
     {
       "path": "src/ui/canvas/overlay/straightPaintCopy.ts",
@@ -16531,8 +16531,8 @@
     },
     {
       "path": "src/ui/canvas/snapshot/exportRegions.ts",
-      "sha256": "05d51662183411219ae8d6bf5c9e58415a212080ff081c10f189d4aaf5951d73",
-      "bytes": 15497
+      "sha256": "1ff7f99c1e8044833dba53c62919755dcfdd975eaa35f54654b35d90e3ecf113",
+      "bytes": 16047
     },
     {
       "path": "src/ui/canvas/snapshot/imagePaletteCopy.ts",
