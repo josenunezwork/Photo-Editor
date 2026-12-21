@@ -16,10 +16,15 @@ describe('Ask source refusal', () => {
     expect(askSourceRefusalCopy({ reason: 'unsupported', source: 'translucent' })).toBe(ASK_COPY.quickEditsNeedOpaque);
     expect(askSourceRefusalCopy({ reason: 'busy' })).toBe(ASK_REFUSAL_COPY.busy);
   });
-  it('explains draft and photo capacity in plain words without saying "resource limit"', () => {
+  it('explains draft and photo capacity in plain words without saying "resource limit" or "quick edits"', () => {
     expect(ASK_REFUSAL_COPY.capacity).not.toMatch(/resource limit/i);
     expect(ASK_REFUSAL_COPY.capacity).toMatch(/Keep this draft first/i);
-    expect(askSourceRefusalCopy({ reason: 'capacity' })).not.toMatch(/resource limit/i);
-    expect(askSourceRefusalCopy({ reason: 'capacity' })).toMatch(/too large/i);
+    expect(askSourceRefusalCopy({ reason: 'capacity' })).toBe('This photo is too large to edit on this device.');
+    for (const layerReason of ['layer-count', 'layer-topology', 'geometry', 'effect-count', 'effect-type', 'effect-parameters'] as const) {
+      const result = askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 3, layerReason });
+      expect(result, layerReason).not.toMatch(/quick edits|cannot/i);
+      expect(result, layerReason).toContain('on this device');
+    }
+    expect(askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 3 })).not.toMatch(/quick edits|cannot/i);
   });
 });
