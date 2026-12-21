@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2b51bcb3e0bcdcd5c844c64937d7e6018aefc536",
-  "editorRevision": "2b51bcb3e0bcdcd5c844c64937d7e6018aefc536",
+  "qualifiedBase": "77b7f39f33bb91f00e5f823c1c936644933112e2",
+  "editorRevision": "77b7f39f33bb91f00e5f823c1c936644933112e2",
   "files": [
     {
       "path": "index.html",
@@ -12461,8 +12461,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx",
-      "sha256": "4895cf98f7dcf67bb21dba6226ec83433df253366af8e56fe039f4ef2d710873",
-      "bytes": 8818
+      "sha256": "e6f3188ab6772cc6eceae180e3350d5248c3068cea1b4e66f9ea62deced053be",
+      "bytes": 8393
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx",
@@ -13038,6 +13038,11 @@
       "path": "src/ui/automation/agentRun/creative/partner/askSetLook.ts",
       "sha256": "97ee27840ba755edd24e0962a9d5c28b09b7215219775894a022799e3ef7570b",
       "bytes": 8987
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/askSetOpenProjectLooks.ts",
+      "sha256": "d04dec4fb9325fc738c68efa2d1f257bf63d117f76236afac2fb626903f03726",
+      "bytes": 647
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetPreviewTabs.ts",
@@ -13701,8 +13706,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetController.ts",
-      "sha256": "9f38c3310640f5b63e18eaf1e9ea4c5b6b5a0a224180ac6d3cf0d7e582123628",
-      "bytes": 41501
+      "sha256": "ee4ce1c5c2d50e9052db402baa21fa63b8cbee4c907910a7891c01182fe4edf9",
+      "bytes": 41694
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetEngine.ts",
