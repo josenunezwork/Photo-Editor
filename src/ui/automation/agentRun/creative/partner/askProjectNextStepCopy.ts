@@ -2,6 +2,7 @@
  * The line under a kept project photo in Ask that says what is left in its run, and the button back to Review.
  * Plain words for the person; the hold reasons themselves never show.
  */
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { ContextHoldReason } from '@/lib/automation/project/context/contextTypes';
 import { holdReasonPhrase } from '@/lib/automation/project/context/contextWhyCopy';
 
@@ -19,7 +20,7 @@ export const ASK_PROJECT_NEXT_STEP_COPY = {
    * engine repeat sends each photo and may cost money, so its label says the image engine will do it.
    */
   repeat(count: number, phrase: string | null, engine: boolean): string {
-    const photos = count === 1 ? 'the other photo that needs' : `the other ${count} photos that need`;
+    const photos = count === 1 ? 'the other photo that needs' : `the other ${countNoun(count, 'photo')} that need`;
     return `Try the same on ${photos} you for ${phrase ?? 'the same reason'}${engine ? ' with the image engine' : ''}`;
   },
   /** Beside Back to Review when a held photo arrives from Review's Fix > Ask; `reason` is `askHeldPhotoAnswer`'s phrase. */
