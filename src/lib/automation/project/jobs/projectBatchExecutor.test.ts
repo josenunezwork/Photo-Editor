@@ -155,7 +155,7 @@ describe('project batch executor', () => {
     expect(flat).not.toHaveBeenCalled();
   });
   it('rejects a stale, missing, or reordered selected ref at strict execution preflight', () => {
-    expect(() => prepareProjectBatchExecution(plan(['a']), { ...project(), updatedAt: 43 })).toThrow(/changed after the automation job was queued/i);
+    expect(() => prepareProjectBatchExecution(plan(['a']), { ...project(), updatedAt: 43 })).toThrow(/changed after the automation run was queued/i);
     expect(() => prepareProjectBatchExecution(plan(['a', 'c']), { ...project(), documents: project().documents.filter((document) => document.id !== 'c') })).toThrow(/changed or are out of order/i);
     expect(() => prepareProjectBatchExecution(plan(['a', 'c']), { ...project(), documents: [project().documents[2]!, project().documents[0]!, project().documents[1]!] })).toThrow(/changed or are out of order/i);
   });
