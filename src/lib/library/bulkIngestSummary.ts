@@ -6,7 +6,7 @@
 import { hasRawImageExtension } from '@/lib/image/foreignImageFormat';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
-import { STORAGE_FULL_OPERATION, StorageFullError, storageFullMessage } from '@/lib/platform/storageFullCopy';
+import { STORAGE_FULL_LEAD, STORAGE_FULL_OPERATION, StorageFullError, storageFullMessage } from '@/lib/platform/storageFullCopy';
 
 import {
   LIBRARY_PROJECT_BYTES_MESSAGE,
@@ -78,25 +78,27 @@ function defaultStorageEstimate(): Promise<{ quota?: number; usage?: number } | 
  * A stopped ingest leads with the number of photos it was able to add.
  */
 export function ingestStoppedSummary(added: number, total: number, destination = ''): string {
-  return 'Stopped. Added ' + added.toString() + ' of ' + total.toString() + destination + '.';
+  return `Stopped after adding ${added.toString()} of ${countNoun(total, 'photo')}${destination}.`;
 }
 
+/** The Import Results button's label (projectImportResultCopy.ts `review`); a test keeps the two equal. */
+export const IMPORT_RESULTS_REVIEW_LABEL = 'View Import Results…';
+
+/** The storage-full stop is told in the toast's own three sentences, not the per-file storage sentence. */
+const STORAGE_STOP_PREFIX = 'Stopped. ' + STORAGE_FULL_LEAD;
+
 /**
- * Renders an {@link IngestSummary} into the single aggregate toast string every
- * ingest entry point shows — `Added N · Skipped M (reason1; reason2, …)`. It names
- * up to the first two DISTINCT skip reasons (in first-seen order) so the user gets
- * an actual diagnosis, not a bare count; a `, …` tail marks any further distinct
- * reasons. With nothing skipped it collapses to `Added N` (no empty parenthetical).
- * Pure — the DECISION was to make the enriched toast the diagnosis instead of a
- * new dialog/popover (bundle).
+ * Renders an {@link IngestSummary} into the single aggregate toast every ingest entry point shows:
+ * at most three sentences, what happened, that skipped files are unchanged, and where to look. It
+ * never lists skip reasons or the already-in-project count; those live in Import Results rows.
  *
- * A stopped batch leads with {@link ingestStoppedSummary} and keeps the skip
- * reasons. A drop can add its saved project name when no banner shows it.
+ * A stopped batch leads with {@link ingestStoppedSummary}. A drop can add its saved project name
+ * when no banner shows it.
  */
 export function ingestSummaryToast(summary: IngestSummary, projectName?: string): string {
   const destination = projectName === undefined ? '' : ` to “${projectName}”`;
   const already = summary.alreadyInProject ?? 0;
-  // A storage stop already leads with its reason; listing it again as a skip reason would say it twice.
+  // A storage stop already leads with its reason; counting it again as a skip would say it twice.
   const skipped = summary.storageFull
     ? summary.skipped.filter((entry) => entry.reason !== summary.storageFull)
     : summary.skipped;
@@ -105,33 +107,21 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string)
     return alreadyInProjectSentence(already);
   }
 
-  const added = summary.storageFull
-    ? summary.storageFull + ' Added ' + summary.added.toString() + ' of ' + summary.total.toString() + destination + '.'
-    : summary.stopped
-      ? ingestStoppedSummary(summary.added, summary.total, destination)
-      : 'Added ' + summary.added.toString() + destination;
-  const withAlready = already > 0 ? `${added} · ${alreadyInProjectSentence(already)}` : added;
-
-  if (skipped.length === 0) {
-    return withAlready;
+  const counted = `${summary.added.toString()} of ${countNoun(summary.total, 'photo')}`;
+  if (summary.storageFull?.startsWith(STORAGE_STOP_PREFIX)) {
+    return `Storage is full, so the import stopped after ${counted}. The other files are unchanged. `
+      + 'Remove saved photos or versions you no longer need, then add them again.';
   }
+  if (summary.storageFull) return `${summary.storageFull} Added ${counted}${destination}.`;
 
-  const base = withAlready + ' · Skipped ' + skipped.length.toString();
-
-  const distinctReasons: string[] = [];
-  for (const { reason } of skipped) {
-    if (!distinctReasons.includes(reason)) {
-      distinctReasons.push(reason);
-    }
-  }
-
-  if (distinctReasons.length === 0) {
-    return base;
-  }
-
-  const named = distinctReasons.slice(0, 2).join('; ');
-  const tail = distinctReasons.length > 2 ? ', …' : '';
-  return base + ' (' + named + tail + ')';
+  const added = summary.stopped
+    ? ingestStoppedSummary(summary.added, summary.total, destination)
+    : summary.added === summary.total
+      ? `Added ${countNoun(summary.added, 'photo')}${destination}.`
+      : `Added ${counted}${destination}.`;
+  if (skipped.length === 0) return added;
+  const files = skipped.length === 1 ? '1 file was skipped and is unchanged.' : `${skipped.length.toString()} files were skipped and are unchanged.`;
+  return `${added} ${files} Choose ${IMPORT_RESULTS_REVIEW_LABEL} to see why.`;
 }
 
 /** Plain, closed skip reasons shown in import toasts and Import Results rows. */

@@ -3,6 +3,9 @@ import { isQuotaExceededError } from './errorLog';
 
 export const OPEN_PROJECTS_FOR_STORAGE = 'Open Projects';
 
+/** How every storage-full sentence starts; the import toast recognises a storage stop by it. */
+export const STORAGE_FULL_LEAD = 'Storage is full';
+
 export const STORAGE_FULL_OPERATION = {
   importPhoto: 'Adding this photo',
   saveThumbnail: 'Saving the thumbnail',
@@ -25,7 +28,7 @@ export function storageFullMessage(
   const route = destination === 'drive'
     ? 'Free space on the destination drive or choose another folder, then try again.'
     : 'Open Projects to review saved photos and versions you can remove, then try again.';
-  return `Storage is full. ${operation}${needs}${free}. ${route}`;
+  return `${STORAGE_FULL_LEAD}. ${operation}${needs}${free}. ${route}`;
 }
 
 /** Carries the attempted write size across the repository boundary without exposing native error text. */
