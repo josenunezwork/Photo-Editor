@@ -56,6 +56,9 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   smallerSize: (chip: string) => `Smaller Size: ${chip}`,
   starting: (done: number, total: number) => `Starting · reading ${done} of ${countNoun(total, 'photo')}…`,
   saving: 'Saving the look…',
+  /** Why Undo Change, Fill More, Smaller Size and Keep Logos refuse a press: one line per state that holds them (`canAdjust`). */
+  adjustWaitSaving: 'Wait while the look is saved.',
+  adjustWaitSamples: 'Wait for the samples to finish.',
   waiting: 'Waiting',
   /** A refused sample: the name keeps one line (ellipsis on the name), the reason gets its own line in full. */
   trialFailed: (name: string, reason: string) => `${name}: ${reason}`,

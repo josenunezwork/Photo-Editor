@@ -41,7 +41,7 @@ export const CHIP = 'focus-ring mo-press inline-flex h-6 shrink-0 items-center g
 /** A 24 px control that floats on a photo: opaque fill and a hairline, no shadow. */
 export const ON_PHOTO_CHIP = 'focus-ring mo-press inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-panel px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11';
 /** The one in-sentence control, for a dialog callout or a sentence where a 28 px button cannot sit. It is not a `.btn`, so it draws its own refused look. */
-export const TEXT_LINK = 'focus-ring rounded px-1 text-[11px] font-medium text-primary underline underline-offset-2 transition-colors duration-150 ease-pro hover:text-secondary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline';
+export const TEXT_LINK = 'focus-ring rounded px-1 text-[11px] font-medium text-primary underline underline-offset-2 transition-colors duration-150 ease-pro hover:text-secondary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:no-underline';
 
 /** One 28 px line under the band or under a need-you line: sentence left, controls right. The seat it sits in has the side padding; this has none. */
 export const BAND_LINE = 'flex min-h-7 min-w-0 items-center justify-between gap-x-3 text-[12px] leading-4 text-secondary';

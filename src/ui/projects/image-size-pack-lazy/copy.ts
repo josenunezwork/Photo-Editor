@@ -21,7 +21,7 @@ export const COPY = {
   targetErrors: { name: 'Enter a name of 1–80 characters without control characters.', 'duplicate-name': 'Use a distinct name for each size (ignoring case and outer spaces).', dimension: 'Enter whole pixels from 1 to 4096. Width × height must be at most 2,073,600.', 'duplicate-dimensions': 'Use distinct width and height dimensions for each size.' },
   delivery: 'Selected Delivery', directory: 'Choose Destination…', zip: 'Download Selected ZIP',
   zipFact: 'A ZIP download can’t confirm that the files were saved.',
-  none: 'Select ready outputs to deliver.', stopped: 'Stopped. Previous results and selections have been cleared.',
+  none: 'Select ready outputs to deliver.', selectFirst: 'Select at least one ready output first.', stopped: 'Stopped. Previous results and selections have been cleared.',
   delivering: 'Preparing delivery. Closing or stopping prevents further writes; files already created remain.',
   source: (index: number, name: string) => `${name} · Source ${index + 1}`,
   duplicateName: 'Same display name as another selected file; source numbers distinguish them.',

@@ -275,3 +275,25 @@ it('keeps Prepare focusable and says why while the colour confirmation is off', 
   fireEvent.click(prepare());
   expect(worker.postMessage).toHaveBeenCalledOnce();
 });
+it('holds both delivery buttons with their reason until an output is selected', async () => {
+  window.showDirectoryPicker = vi.fn();
+  mount(); start(); await ready();
+  const zipWorker = { onmessage: null, onerror: null, postMessage: vi.fn(), terminate: vi.fn() };
+  vi.mocked(createZipWorker).mockReturnValue(zipWorker as unknown as Worker);
+  fireEvent.click(screen.getByRole('button', { name: COPY.clearSelection }));
+  for (const name of [COPY.directory, COPY.zip]) {
+    const button = screen.getByRole('button', { name }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.title).toBe(COPY.selectFirst);
+    fireEvent.click(button);
+  }
+  expect(window.showDirectoryPicker).not.toHaveBeenCalled();
+  expect(createZipWorker).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText(COPY.selectOutput('s01-source.png')));
+  for (const name of [COPY.directory, COPY.zip]) {
+    const button = screen.getByRole('button', { name });
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(button.hasAttribute('title')).toBe(false);
+  }
+});
