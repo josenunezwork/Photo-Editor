@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason } from './openImportCopy';
+import { UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, unsupportedOpenFileMessage } from './openImportCopy';
 
 describe('open failure copy', () => {
+  it('tells a GIMP .xcf apart from other unsupported files and says how to export it', () => {
+    const message = 'GIMP .xcf files can’t be opened yet. In GIMP, export “edit.xcf” as OpenRaster (.ora), Photoshop (.psd) or PNG, then open that copy.';
+    expect(unsupportedOpenFileMessage({ name: 'edit.xcf', type: '' })).toBe(message);
+    expect(unsupportedOpenFileMessage({ name: 'edit', type: 'image/x-xcf' })).toContain('OpenRaster (.ora)');
+    expect(unsupportedOpenFileMessage({ name: 'logo.svg', type: 'image/svg+xml' })).toBe(UNSUPPORTED_OPEN_FILE_MESSAGE);
+    expect(unsupportedOpenFileMessage({ name: 'shot.nef', type: '' })).toBe(openDecodeFailureMessage('raw', 'shot.nef'));
+    expect(openBatchFailureMessage([{ name: 'edit.XCF', reason: 'unsupported' }, { name: 'logo.svg', reason: 'unsupported' }])).toBe(
+      '2 files were not opened: edit.XCF (GIMP file: export it as .ora, .psd or PNG), logo.svg (file type not supported). Your open work is unchanged.',
+    );
+    expect(openBatchFailureMessage([{ name: 'edit.xcf', reason: 'damaged' }])).not.toContain('damaged');
+  });
+
   it('names JPEG, PNG or TIFF for a camera RAW in a batch', () => {
     expect(openBatchFailureMessage([{ name: 'a.nef', reason: 'raw' }])).toBe(
       '1 file was not opened: a.nef (camera RAW: convert to JPEG, PNG or TIFF). Your open work is unchanged.',

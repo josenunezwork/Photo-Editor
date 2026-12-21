@@ -16,6 +16,17 @@ export const OPEN_FILE_INPUT_ACCEPT = '.gimpshoproj,.gimpshop,.ora,.psd,.psb,app
 
 export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type can’t be opened. Try a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.';
 
+function isGimpXcfFile(file: Pick<File, 'name' | 'type'>): boolean {
+  return file.name.toLowerCase().endsWith('.xcf') || file.type.toLowerCase() === 'image/x-xcf';
+}
+
+/** The refusal for one file the open path does not admit: a GIMP file and a camera RAW each get their way out. */
+export function unsupportedOpenFileMessage(file: Pick<File, 'name' | 'type'>): string {
+  if (isGimpXcfFile(file)) return `GIMP .xcf files can’t be opened yet. In GIMP, export “${file.name}” as OpenRaster (.ora), Photoshop (.psd) or PNG, then open that copy.`;
+  if (hasRawImageExtension(file.name)) return openDecodeFailureMessage('raw', file.name);
+  return UNSUPPORTED_OPEN_FILE_MESSAGE;
+}
+
 export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed.';
 
 export function recentAccessFallbackMessage(name: string): string {
@@ -50,7 +61,7 @@ export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: st
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download' | 'xcf';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -64,11 +75,14 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   stalled: 'stopped responding, try again',
   raw: 'camera RAW: convert to JPEG, PNG or TIFF',
   'heic-download': 'HEIC needs an internet connection the first time',
+  xcf: 'GIMP file: export it as .ora, .psd or PNG',
 };
 
-/** A camera RAW refused by type or failed in decode is still a photo: say what to do with it. */
+/** A camera RAW or GIMP file refused by type or failed in decode is still a picture: say what to do with it. */
 function batchReason({ name, reason }: OpenBatchFailure): OpenFailureReason {
-  return (reason === 'unsupported' || reason === 'damaged') && hasRawImageExtension(name) ? 'raw' : reason;
+  if (reason !== 'unsupported' && reason !== 'damaged') return reason;
+  if (hasRawImageExtension(name)) return 'raw';
+  return isGimpXcfFile({ name, type: '' }) ? 'xcf' : reason;
 }
 
 const OPEN_BATCH_NAMES_SHOWN = 3;

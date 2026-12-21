@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { isSupportedImageFile } from './imageFileSupport';
 import {
   isBatchCliImageFileName, isRasterImageFileName, isTiffSignature, RASTER_IMAGE_EXTENSIONS,
 } from './openableImageFile';
@@ -33,5 +34,29 @@ describe('shared single-image predicate', () => {
   it('lists each extension once, lower case, with a dot', () => {
     expect(new Set(RASTER_IMAGE_EXTENSIONS).size).toBe(RASTER_IMAGE_EXTENSIONS.length);
     expect(RASTER_IMAGE_EXTENSIONS.every((extension) => /^\.[a-z]+$/.test(extension))).toBe(true);
+  });
+});
+
+describe('open-path admission', () => {
+  const file = (name: string, type = '') => new File([], name, { type });
+
+  it.each([
+    ['logo.svg', 'image/svg+xml'],
+    ['edit.xcf', 'image/x-xcf'],
+    ['edit.xcf', ''],
+    ['scan.jp2', 'image/jp2'],
+    ['art.pnm', 'image/x-portable-anymap'],
+    ['', 'image/x-unknown'],
+  ])('refuses %s (%s): a type the decoders cannot read is unsupported, never "damaged"', (name, type) => {
+    expect(isSupportedImageFile(file(name, type))).toBe(false);
+  });
+
+  it.each([
+    ['a.png', 'image/png'], ['a.jpg', 'image/jpeg'], ['a.webp', 'image/webp'], ['a.gif', 'image/gif'],
+    ['a.bmp', 'image/bmp'], ['a.avif', 'image/avif'], ['a.tif', 'image/tiff'], ['a.heic', 'image/heic'],
+    ['pasted', 'image/png'], ['image', 'image/jpeg'], ['fav.ico', 'image/x-icon'], ['a.apng', 'image/apng'],
+    ['shot.dng', 'image/x-adobe-dng'], ['shot.cr2', 'image/x-canon-cr2'], ['a.heic', ''], ['A.TIFF', ''],
+  ])('admits %s (%s)', (name, type) => {
+    expect(isSupportedImageFile(file(name, type))).toBe(true);
   });
 });
