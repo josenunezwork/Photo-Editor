@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "43aee45d0d4a78ea0cba0cb5f3cd360dbb7b8e23",
-  "editorRevision": "43aee45d0d4a78ea0cba0cb5f3cd360dbb7b8e23",
+  "qualifiedBase": "7540b0037800c024f89896452d390597661708ca",
+  "editorRevision": "7540b0037800c024f89896452d390597661708ca",
   "files": [
     {
       "path": "index.html",
@@ -12311,8 +12311,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskEngineNeededReply.tsx",
-      "sha256": "1790cfa52da3be8cfa27faed58c0f4a5da495b17c545d576df256620eb80ddc8",
-      "bytes": 3319
+      "sha256": "f7178e5bbe75f9b8cbeaaa353de761aa69f2b12c59c5b45abc49954610eb2ff5",
+      "bytes": 3336
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskEnginePausedLine.tsx",
@@ -12371,8 +12371,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskPhotoDraft.tsx",
-      "sha256": "c7ea884feb029beda2ad801297891a9f9796d1443023a3231595591af9ec26f2",
-      "bytes": 28395
+      "sha256": "2150f698a0ef04adbc5fa8f56370a843af82b363bba350ae9a25e00133067e4d",
+      "bytes": 28425
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskPresenceMark.tsx",
@@ -12411,13 +12411,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskRefineRow.tsx",
-      "sha256": "eadca7ac0ee1e0dbe1a6ba2b6316582e8885dd63c08bde47cf22814960e408e4",
-      "bytes": 7908
+      "sha256": "14a510566c4f854093ce246a78d5d5d18006b16af2cf61a46adf93ccf0b8b824",
+      "bytes": 11861
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskResultBar.tsx",
-      "sha256": "7223319ac872beec10ead8c913cb2ace6bae08d62882d94ecdf88b6dbf2dcf6f",
-      "bytes": 31077
+      "sha256": "d49552362280691994c7e5eb82da2fe744ecc12dd5543d9a2e997d6b3281b998",
+      "bytes": 30804
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSelectedAreaAction.tsx",
@@ -12441,8 +12441,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
-      "sha256": "b66c58141f834e4df5e039ffa85d4ae5c18be99fd6f8ec6faa185264cb66e928",
-      "bytes": 90912
+      "sha256": "16dbd4ed84135817ab7dc16be5a917a3a3022e25265a1d86816e200fe38d740a",
+      "bytes": 95941
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx",
@@ -12561,8 +12561,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/askStatusCopy.ts",
-      "sha256": "4a5693bc797740663218aa243749005d3fae1acff4a978a11732f536f3699ca7",
-      "bytes": 611
+      "sha256": "5a8568429c72e84cbfbcab6f4e6861879f9e0f808d91160fc0932c33b30a67b3",
+      "bytes": 597
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/openQuestionTypes.ts",
@@ -12646,8 +12646,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaCopy.ts",
-      "sha256": "8f488f0d84178fe1b8f9f635187b2230595451bab262dc4ef47da3b3ade34be4",
-      "bytes": 3635
+      "sha256": "107a7b3eb580d9b86381ad7cb3a8752c31a922571bd745a52f06b77c13991558",
+      "bytes": 3625
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaHideCover.ts",
@@ -12736,8 +12736,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "f1c2b30058f5204f2d53ef1b9b9a611bf35b5b6765f0d0572661ee9728c7c535",
-      "bytes": 42736
+      "sha256": "39498eb717db4c42bfd669f9e10202e693975cec6e3a5d8b16026851459aa13e",
+      "bytes": 41622
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -12776,8 +12776,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askEngineChipCopy.ts",
-      "sha256": "8b9439e4ecc0fd41b232771075ac82cf452c8c2c63714f170d5e1d4960494ba2",
-      "bytes": 1868
+      "sha256": "4010f25a01e8b88985c273a630c857d9926393d1c79ae47aa5d32996bad2a6f2",
+      "bytes": 1878
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askEngineChipKind.ts",
@@ -12801,8 +12801,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askJobListCopy.ts",
-      "sha256": "cb3ff0402af92ea02152d30f361bbe6ca40d49bdbfed67180c9dfd585b8ad58a",
-      "bytes": 6072
+      "sha256": "1bdeb0775a27e2e0b8386bfe3c50d16c53e6dae8edca74906d6b2b4dabfe5509",
+      "bytes": 6062
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askJobRows.ts",
@@ -12831,8 +12831,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOfferCopy.ts",
-      "sha256": "2ed6bcdf7b47e6d5936f06ed5c6ed2119fa74f58b6799c2e3865496cf7efc221",
-      "bytes": 840
+      "sha256": "952bd45af63b48fd5e95b71271fd446b1d5f1c47c366951d0c26086c51339498",
+      "bytes": 863
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOnDevice.ts",
@@ -12886,8 +12886,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askProjectNextStepCopy.ts",
-      "sha256": "0196ef4ade74656c6e8646ae69bd0b97d59ac442f20dace7b34e3dee3e28e727",
-      "bytes": 2283
+      "sha256": "fe70b7fe02a3c9b4e1352c70e17902650579f88238ff1bf145f87d46240a8f18",
+      "bytes": 2290
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askProjectNextStepModel.ts",
@@ -12921,13 +12921,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askRefineRowCopy.ts",
-      "sha256": "0911330dc458b986375179f400fc054f24abb3ca8f7c9e5fbcb1f3f9f9b98894",
-      "bytes": 2345
+      "sha256": "778ddbd35f53020de812bd45a92067aa582f23f0578255fbb9453cbc19129e39",
+      "bytes": 2408
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askRefineRowModel.ts",
-      "sha256": "b524e61103296691ebbfcde0d7d5d31d8c59a244d82ee48c7f76a7bcd160e1ee",
-      "bytes": 7946
+      "sha256": "d9b445d1523fae865df4bcdb36ad6bd4b0772fedd60b23a0c92c80f87cd95ea8",
+      "bytes": 9171
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askRequestParts.ts",
@@ -12936,8 +12936,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askResultBarCopy.ts",
-      "sha256": "6751c283d5d0bfbadf3f46440238c9973ad30535bc42e0d2da763effafc51642",
-      "bytes": 928
+      "sha256": "5865d3337ad310d598e8b1036d2e55ab4253627c169a6091e8d153d189377348",
+      "bytes": 839
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askRouteLine.ts",
@@ -12946,8 +12946,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askRouteLineCopy.ts",
-      "sha256": "e56a1c3e316c5de8286c464cb795adcb331488f0507990eac6f7d12ea62fbf5c",
-      "bytes": 717
+      "sha256": "2fd0803b1072bc9b6dc830c161aabdb987792f1d227f5eceef59a74e630521bb",
+      "bytes": 713
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSelectedAreaCopy.ts",
@@ -12981,8 +12981,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetCopy.ts",
-      "sha256": "9cc2adfdf61fdb77680b5d487e229523ec889085c67ad3f6f6ca6b407c7423a8",
-      "bytes": 10581
+      "sha256": "f012da35f7acda70112970215053d6a0911508841e899099affa3e55dcdb60e0",
+      "bytes": 10583
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts",
@@ -13061,8 +13061,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetReviewCopy.ts",
-      "sha256": "44b3652bc029bca0586a4003f0b5e873fca4e7729f5b3ffa67c37bad44a77c28",
-      "bytes": 20291
+      "sha256": "241a626b90996de4fd0bad18c8be40d0f5d0bbdab51ace1c9cc73651bd92150f",
+      "bytes": 21230
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetSourceRevision.ts",
@@ -13111,8 +13111,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askStartingPointsCopy.ts",
-      "sha256": "936fb6e0e745acbbc3677285bbbb075ff8699143aa1cc88bb8b8d138311211f7",
-      "bytes": 4619
+      "sha256": "fb84831ea15738f7f88dfa3e7acfe6b3ba232b400626a3f6bbd4a865a3cb8a5b",
+      "bytes": 4615
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askStepCopy.ts",
