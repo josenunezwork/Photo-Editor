@@ -39,7 +39,9 @@ export const CONTEXT_HOLD_REASONS = [
 export type ContextHoldReason = typeof CONTEXT_HOLD_REASONS[number];
 
 /** `PROJECT_METHOD_COPY.staleSource` and `.failedChecks`: the prepare step reports these sentences as its reason. */
-export const CONTEXT_STALE_SOURCE_COPY = 'The source photo changed. Run the method again on this photo.';
+export const CONTEXT_STALE_SOURCE_COPY = 'This photo changed after the run started. Its result was not saved. Run the look again on it.';
+/** The same reason as stored before it was reworded; saved records still carry it. */
+export const CONTEXT_LEGACY_STALE_SOURCE_COPY = 'The source photo changed. Run the method again on this photo.';
 export const CONTEXT_FAILED_CHECKS_COPY = 'This photo needs a check before it can continue.';
 
 const HOLD_REASON_TABLE: ReadonlyMap<string, ContextHoldReason> = new Map<string, ContextHoldReason>([
@@ -48,6 +50,7 @@ const HOLD_REASON_TABLE: ReadonlyMap<string, ContextHoldReason> = new Map<string
   ['capability-subject-mask:invalid-excluded-masks', 'capability-subject-mask-invalid-excluded-masks'],
   ['background-residual:glass-sweep', 'method-check-failed'],
   [CONTEXT_STALE_SOURCE_COPY, 'stale-source'],
+  [CONTEXT_LEGACY_STALE_SOURCE_COPY, 'stale-source'],
   [CONTEXT_FAILED_CHECKS_COPY, 'failed-checks'],
 ]);
 
