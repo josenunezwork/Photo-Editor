@@ -10,7 +10,7 @@ import { ASK_OFFER_COPY } from './askOfferCopy';
  * to Image Engine sends the person's own words through the normal send with its consent and spend steps, and a chip
  * sends its words once, as the person's pick.
  */
-export function AskEngineNeededReply({ plan, engineOn, onTurnOnEngine, onSendToEngine, onReviewInEngine, onPick, pickDisabled = false, describedBy }: Readonly<{
+export function AskEngineNeededReply({ plan, engineOn, onTurnOnEngine, onSendToEngine, onReviewInEngine, reviewLabel = ASK_OFFER_COPY.reviewInEngine, onPick, pickDisabled = false, describedBy }: Readonly<{
   plan: ImageEngineFallbackPlan;
   /** The engine is connected now, so the primary opens or sends the request there. */
   engineOn: boolean;
@@ -19,6 +19,8 @@ export function AskEngineNeededReply({ plan, engineOn, onTurnOnEngine, onSendToE
   onSendToEngine?: (() => void) | undefined;
   /** Opens the Send card when the engine is connected without a tab setup yet; sends nothing by itself. */
   onReviewInEngine?: (() => void) | undefined;
+  /** The review button's name, from the host's route for these words (askEngineOpenLabel); without a host route it reads Review and Send…. */
+  reviewLabel?: string | undefined;
   onPick: (alternative: ImageEngineFallbackAlternative) => void;
   /** The box's own safety gate: a pick waits (aria-disabled) while the photo is stale or a Keep is uncertain. */
   pickDisabled?: boolean;
@@ -28,7 +30,7 @@ export function AskEngineNeededReply({ plan, engineOn, onTurnOnEngine, onSendToE
   const review = engineOn && !send ? onReviewInEngine : undefined;
   const primary = send ?? review ?? onTurnOnEngine;
   const primaryKind = send ? 'send' : review ? 'review' : 'turn-on';
-  const primaryLabel = send ? ASK_OFFER_COPY.sendToEngine : review ? ASK_OFFER_COPY.reviewInEngine : ASK_OFFER_COPY.turnOnEngine;
+  const primaryLabel = send ? ASK_OFFER_COPY.sendToEngine : review ? reviewLabel : ASK_OFFER_COPY.turnOnEngine;
   return <div data-ask-engine-needed={plan.kind} className="grid min-w-0 basis-full gap-2">
     <p data-ask-reply="true" data-ask-reply-kind="hint" className="min-w-0 max-w-full break-words text-[13px] leading-5 text-primary">{plan.sentence}</p>
     {primary ? <button type="button" data-ask-engine-primary={primaryKind} className={`${ASK_PRIMARY_CLASS} w-fit`}

@@ -19,6 +19,7 @@ import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectCo
 import { askProjectConversationKey, askProjectThreadForDisplay, useAskProjectConversation, withAskProjectKeptFix } from './askProjectConversations';
 import { AskProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/AskProjectPinnedRow';
 import { askProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/askProjectPinnedRowModel';
+import { askEngineOpenRoute, type AskEngineOpenRoute } from '@/ui/automation/agentRun/creative/partner/askEngineOpenRoute';
 import { askProjectLookPort, askProjectLookRevision } from './askProjectLookPort';
 import { ASK_PROJECT_STORAGE_CLEAR, askProjectStorageFailed, recordAskProjectStorage, type AskProjectStorageFlag } from './askProjectStorageFlag';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
@@ -2562,14 +2563,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * region removal decides, with retouch, glass, compound perspective and explicit engine words, that the request opens
    * its sharing review even with remembered settings. Every other request with a remembered setup is an express send.
    */
-  const engineHandOffFor = (text: string): EngineHandOff => {
-    if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) return { sink: 'setup', goal: text };
-    if (generalImageSessionSetup.get() !== null && !engineRequestIsRemoval(text)
-      && !isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text) && typeof (readPerspectiveStraightenRequest(text) ?? false) !== 'object') {
-      return { sink: 'express', goal: text };
-    }
-    return { sink: 'review', goal: text };
-  };
+  const engineHandOffFor = (text: string): Readonly<{ sink: AskEngineOpenRoute; goal: string }> => ({
+    sink: askEngineOpenRoute(generalImageSessionSetup.get() !== null, Boolean(generalImageSessionSetup.getOffer()), () => engineRequestIsRemoval(text)
+      || isExplicitImageEngineRequest(text) || isGlassRealismEdit(text) || typeof (readPerspectiveStraightenRequest(text) ?? false) === 'object'),
+    goal: text,
+  });
   /** A removal, read with Ask's marked area ("Remove this" over a brushed or pointed mark is one). */
   const engineRequestIsRemoval = (text: string) => readRetouchRemoveTarget(text) !== null
     || readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(resolveActiveAskArea(useEditorStore.getState().document)) }) !== null;
@@ -2583,7 +2581,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     handOffToEngine(engineHandOffFor(text), how, ownsReply);
   };
   /** Ask's Open in engine and its automatic open: a removal keeps its own words; otherwise words waiting for setup win. */
-  const openEngineFromAsk = (text: string, how: EngineHandOffSource) => openEngine(engineRequestIsRemoval(text) ? text : connectionGoal ?? text, how);
+  const askEngineGoal = (text: string) => engineRequestIsRemoval(text) ? text : connectionGoal ?? text;
+  const openEngineFromAsk = (text: string, how: EngineHandOffSource) => openEngine(askEngineGoal(text), how);
   /**
    * A removal the device declined, handed to the engine's review with the person's words. Only a paired or offered
    * engine qualifies, so this never starts the connect flow, and it only opens the review: the person chooses Send.
@@ -2996,6 +2995,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           handOffToEngine({ sink: 'review', goal: text, localUpscale: true }, 'person');
         } : undefined}
         onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngineFromAsk(text, 'person') : undefined}
+        engineOpenRoute={engineOffered && (!subjectFailure || engineSetup !== null) ? text => engineHandOffFor(askEngineGoal(text)).sink : undefined}
         onAutoOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngineFromAsk(text, 'automatic') : undefined}
         engineAutoOpenPaused={engineAutoOpenPaused}
         enginePaused={heldHandOff ? { id: heldHandOff.id, goal: heldHandOff.handOff.goal, express: reviewedHandOff(heldHandOff.handOff).sink === 'express', available: !engineAutoOpenPaused, ownsReply: heldHandOff.ownsReply, onOpen: () => openHeldHandOff(heldHandOff.id) } : null}
