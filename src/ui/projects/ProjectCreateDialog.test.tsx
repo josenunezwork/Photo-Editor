@@ -36,7 +36,8 @@ describe('ProjectCreateDialog', () => {
     const dialog = screen.getByRole('dialog', { name: COPY.title });
     expect(COPY.subtitle).toBe('Saved on this device');
     expect(dialog.textContent).not.toContain('browser');
-    expect(dialog.querySelector('[data-project-create-starts-empty]')!.textContent).toBe('Starts empty. Add photos after it opens.');
+    expect(COPY.startsEmpty).toBe('Starts empty. Add photos after it opens.');
+    expect(within(dialog).getByText(COPY.startsEmpty).className).toContain('text-[12px]');
     expect(within(dialog).getByRole('button', { name: 'Create Project' })).toBeTruthy();
     view.unmount();
     render(
@@ -44,7 +45,7 @@ describe('ProjectCreateDialog', () => {
         <ProjectCreateDialog nameId="project-create-name" workflow={makeWorkflow({ phase: 'pending', name: 'Studio' })} />
       </TooltipProvider>,
     );
-    expect(document.querySelector('[data-project-create-starts-empty]')).toBeNull();
+    expect(screen.queryByText(COPY.startsEmpty)).toBeNull();
   });
 
   it('renders DialogIconTile, one-line subtitle, borderless 13px input, pinned footer, and focuses the Name input', () => {

@@ -105,7 +105,7 @@ export function ProjectCreateDialog({ workflow, nameId }: {
           />
         </div>
         {shown.phase === 'draft' ? (
-          <p className="!mt-1.5 pl-[80px] text-[12px] leading-4 text-secondary" data-project-create-starts-empty="true">{COPY.startsEmpty}</p>
+          <p className="!mt-1.5 pl-[80px] text-[12px] leading-4 text-secondary">{COPY.startsEmpty}</p>
         ) : null}
         <div
           aria-atomic="true"
