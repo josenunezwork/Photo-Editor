@@ -17,7 +17,6 @@ import {
 } from '@/lib/wholeLayerFilterCopy';
 import {
   WHOLE_LAYER_FILTER_PARAMS,
-  photoActionHistoryLabel,
   type WholeLayerFilterParamTable,
 } from '@/lib/wholeLayerFilterParams';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -29,12 +28,7 @@ import { itemSpecs, planCustomControls } from '@/ui/panels/properties/custom/cus
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
-  DialogDetails,
-  type DialogFact,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
@@ -364,30 +358,9 @@ export function PhotoActionDialog({
   // A locked seed is kept through Reset, as the lock says.
   const keepsSeed = (name: string) => name === 'seed' && isSeedLocked(node.id);
   const atDefaults = table.params.every((spec) => keepsSeed(spec.name) || values[spec.name] === table.defaults[spec.name]);
-  const historyLabel = photoActionHistoryLabel(method, label, values);
   const subtitle = liveDocument
     ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height, '')} · Active layer`
     : 'Applies to the active layer';
-
-  const detailFacts: DialogFact[] = [
-    {
-      label: historyLabel,
-      tone: 'muted',
-      value: 'History',
-    },
-    {
-      label: selectionMissesLayer
-        ? 'Active selection does not overlap this layer'
-        : table.selectionClippable ? 'Respects active selection' : 'Runs on full layer',
-      tone: selectionMissesLayer ? 'warn' : table.selectionClippable ? 'success' : 'muted',
-      value: table.selectionClippable ? 'Selection' : 'Whole layer',
-    },
-    {
-      label: 'Bakes pixels into active layer',
-      tone: 'warn',
-      value: 'One Undo step',
-    },
-  ];
 
   const footer = (
     <>
@@ -486,18 +459,17 @@ export function PhotoActionDialog({
         </div>
 
         {/*
-          The History entry uses the exact string History will record, tucked into Details so the
-          main view stays uncluttered while keeping the full consequence readable on demand.
-        */}
-        <DialogDetails summary="Details">
-          <DialogChecklist facts={detailFacts} label="Filter details" />
-        </DialogDetails>
-
-        {/*
           Keeps native Enter-to-submit and DraftNumberInput's clamp-before-submit guard active
           while the visible primary button stays pinned in Dialog's footer band.
         */}
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit disabled={selectionMissesLayer} tabIndex={-1} type="submit" />
+
+        <p className="text-[11px] leading-4 text-muted">
+          Changes this layer&apos;s pixels. Undo once to put them back.
+          {table.selectionClippable && liveDocument?.selection
+            ? ' Changes only the selected part of this layer. Undo once to put it back.'
+            : ''}
+        </p>
       </form>
     </Dialog>
   );

@@ -123,7 +123,7 @@ describe('PhotoActionDialog', () => {
     expect(label.className).not.toContain('truncate');
   });
 
-  it('heads the dialog with the title prop while the History text keeps the label', () => {
+  it('heads the dialog with the title prop and leaves the label for History', () => {
     render(
       <TooltipProvider>
         <PhotoActionDialog
@@ -139,20 +139,25 @@ describe('PhotoActionDialog', () => {
       </TooltipProvider>,
     );
     expect(screen.getByRole('dialog', { name: 'Local Contrast' })).toBeTruthy();
-    expect(screen.getByText('Adaptive Equalize (CLAHE) (Haze removal 80%)')).toBeTruthy();
+    expect(screen.queryByText('Details')).toBeNull();
   });
 
-  it('shows the History entry with the same unit the controls use', () => {
-    renderDialog('dehazeImage', { patchRadius: 7, omega: 0.8, smoothRadius: 12 });
-    expect(screen.getByText('Filter (Haze removal 80%)')).toBeTruthy();
+  it('says the one consequence outright, with no Details disclosure', () => {
+    renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
+    expect(screen.getByText("Changes this layer's pixels. Undo once to put them back.")).toBeTruthy();
+    expect(screen.getByRole('dialog').querySelector('details')).toBeNull();
+    expect(screen.queryByText('Changes only the selected part of this layer', { exact: false })).toBeNull();
   });
 
-  it('shows the History entry on one line with plain labels', () => {
-    renderDialog('pixelSortImage', { direction: 'horizontal', low: 60, high: 200, ascending: false });
-    expect(screen.getByText('Filter (Ascending off)')).toBeTruthy();
+  it('adds the selection sentence only when a clippable filter has a selection', () => {
+    const layer = createRasterLayer({ name: 'L', width: 10, height: 10 });
+    const selection = { id: 's', width: 10, height: 10, data: new Float32Array(100).fill(1), bounds: { x: 0, y: 0, w: 10, h: 10 } } as Selection;
+    useEditorStore.setState({ document: { ...createDocument({ name: 'D', width: 10, height: 10, layers: [layer], activeLayerId: layer.id }), selection } });
+    renderDialog('surfaceBlur', WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults);
+    expect(screen.getByText('Changes only the selected part of this layer. Undo once to put it back.', { exact: false })).toBeTruthy();
   });
 
-  it('renders the dialog icon tile, subtitle, content-sized toggle rows, and Details checklist', () => {
+  it('renders the dialog icon tile, subtitle and content-sized toggle rows', () => {
     renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
     const dialog = screen.getByRole('dialog');
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
@@ -165,12 +170,6 @@ describe('PhotoActionDialog', () => {
     expect(directionGroup.parentElement?.className).not.toContain('grid-cols-');
     expect(ascendingGroup.parentElement?.className).toContain('flex');
     expect(ascendingGroup.parentElement?.className).not.toContain('grid-cols-');
-
-    // Consequence and History facts live inside the collapsed Details disclosure.
-    const details = dialog.querySelector('details');
-    expect(details).toBeTruthy();
-    expect(details?.hasAttribute('open')).toBe(false);
-    expect(screen.getByRole('list', { name: 'Filter details' })).toBeTruthy();
   });
 
   it('submits via the pinned footer Apply Filter button and cancels via Cancel', () => {
