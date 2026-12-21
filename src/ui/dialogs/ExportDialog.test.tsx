@@ -3385,7 +3385,7 @@ describe('Export Image format cards and the Other format Select', () => {
 
   it('keeps TIFF, BMP and PDF out of the cards and in one Select that starts at its placeholder', async () => {
     const user = userEvent.setup({ delay: null });
-    renderExportDialog({ initialFormat: 'png', moreOptions: true });
+    renderExportDialog({ initialFormat: 'png' });
     const names = within(formatCards()).getAllByRole('radio').map((card) => card.textContent);
     expect(names.some((name) => /TIFF|BMP|PDF/u.test(name ?? ''))).toBe(false);
     expect(otherValue()).toBe('choose');
