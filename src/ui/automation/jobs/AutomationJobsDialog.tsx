@@ -405,11 +405,11 @@ export function automationJobReviewAcknowledgement(
   const remainsSaved = job.status === 'paused' || job.status === 'interrupted';
   return remainsSaved
     ? {
-        announcement: 'Alert acknowledged. The saved job remains operational.',
+        announcement: 'Alert acknowledged. The saved run remains operational.',
         destination: 'saved',
       }
     : {
-        announcement: 'Alert acknowledged. The job moved to History.',
+        announcement: 'Alert acknowledged. The run moved to History.',
         destination: 'history',
       };
 }
@@ -482,10 +482,10 @@ export function automationJobResumeAvailability(
     return { disabled: false, description: null };
   const reason =
     runner.capability.reason === 'web-locks-rejected'
-      ? 'This tab could not obtain the Web Locks coordination required to resume Jobs.'
+      ? 'This tab could not obtain the Web Locks coordination required to resume runs.'
       : runner.capability.reason === 'insecure-context'
-        ? 'This tab must be opened over HTTPS before it can coordinate a resumed Job.'
-        : 'This tab does not provide the Web Locks coordination required to resume Jobs.';
+        ? 'This tab must be opened over HTTPS before it can coordinate a resumed run.'
+        : 'This tab does not provide the Web Locks coordination required to resume runs.';
   return {
     disabled: true,
     description: `${reason} This applies only to this tab; another tab’s runner may differ.`,
@@ -536,12 +536,12 @@ export function automationJobsRefreshFeedback(
   const recovered =
     refreshResolved && state.error === null && state.refreshError === null;
   return recovered
-    ? { id, kind: 'status', text: 'Job list refreshed.' }
+    ? { id, kind: 'status', text: 'Run list refreshed.' }
     : state.error !== null
       ? {
           id,
           kind: 'failure',
-          text: 'Local job history still could not be loaded.',
+          text: 'Local run history still could not be loaded.',
         }
       : {
           id,
@@ -650,7 +650,7 @@ export function automationJobCancelCopy(
 ): AutomationJobCancelCopy | null {
   const isProjectBatch = job.plan.kind === 'project-batch-v1';
   const subject = isProjectBatch ? 'Batch' : 'Job';
-  const retrySubject = isProjectBatch ? 'another batch' : 'retrying this job';
+  const retrySubject = isProjectBatch ? 'another batch' : 'retrying this run';
   const hasQueuedBatchCheckpoint =
     job.status === 'queued' &&
     isProjectBatch &&
@@ -669,7 +669,7 @@ export function automationJobCancelCopy(
           ? `The remaining targets will not start. ${browserDownloadCaveat}`
           : isProjectBatch
             ? `This queued batch will not start. No target work or browser download requests have begun. ${browserDownloadCaveat}`
-            : `This queued job will not start. No work or browser download requests have begun. ${browserDownloadCaveat}`,
+            : `This queued run will not start. No work or browser download requests have begun. ${browserDownloadCaveat}`,
         cancelLabel: hasQueuedBatchCheckpoint
           ? 'Keep Remaining Batch'
           : 'Keep Queued',
@@ -680,7 +680,7 @@ export function automationJobCancelCopy(
         title: `Cancel Running ${subject}?`,
         body: isProjectBatch
           ? `The batch will stop at a safe target checkpoint. Any target interrupted after dispatch will require review before another batch. ${browserDownloadCaveat}`
-          : `The job will stop at a safe checkpoint. Work interrupted after dispatch will require review before retrying this job. ${browserDownloadCaveat}`,
+          : `The run will stop at a safe checkpoint. Work interrupted after dispatch will require review before retrying this run. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Running',
         confirmLabel: `Cancel ${subject}`,
       };
@@ -689,14 +689,14 @@ export function automationJobCancelCopy(
         title: `Cancel Paused ${subject}?`,
         body: isProjectBatch
           ? `The remaining targets will not start. This saved batch will be terminally cancelled. ${browserDownloadCaveat}`
-          : `This saved job will be terminally cancelled. ${browserDownloadCaveat}`,
+          : `This saved run will be terminally cancelled. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Paused',
         confirmLabel: `Cancel ${subject}`,
       };
     case 'interrupted':
       return {
         title: `Cancel Interrupted ${subject}?`,
-        body: `Cancellation terminalizes this saved job. Uncertain work still requires review before ${retrySubject}. ${browserDownloadCaveat}`,
+        body: `Cancellation terminalizes this saved run. Uncertain work still requires review before ${retrySubject}. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Interrupted',
         confirmLabel: `Cancel ${subject}`,
       };
@@ -856,7 +856,7 @@ function MissionScopeDetails({
         frozen {presentation.targetCount === 1 ? 'target' : 'targets'}
       </summary>
       <div className="mt-2 grid min-w-0 gap-2 leading-4">
-        <p>Loaded Library revalidation: current as of this Jobs opening.</p>
+        <p>Loaded Library revalidation: current as of this Activity opening.</p>
         <ul className="grid min-w-0 gap-1 break-words">
           {presentation.ruleSummary.map((line) => (
             <li key={line}>{line}</li>
@@ -1852,7 +1852,7 @@ function JobRowMoreDetails({
                 <dd>{project.id}</dd>
               </>
             ) : null}
-            <dt className="text-muted">Job ID</dt>
+            <dt className="text-muted">Run ID</dt>
             <dd>{job.id}</dd>
             {technicalCorrelation.hidden ? (
               <>
@@ -2364,7 +2364,7 @@ export function AutomationJobsDialog({
           new Map(current).set(jobId, {
             text: kind === 'copy-report'
               ? 'Report summary copied.'
-              : 'Model activity copied locally. No job authority changed.',
+              : 'Model activity copied locally. No run authority changed.',
           }),
         );
       } catch {
@@ -2585,7 +2585,7 @@ export function AutomationJobsDialog({
       : null;
     const destination = exactRow ?? fallback;
     if (handoff === 'missing') {
-      announceDialog('The requested job is not in this local Jobs snapshot. Showing the current Jobs status.');
+      announceDialog('The requested run is not in this local Activity snapshot. Showing the current Activity status.');
     }
     if (destination && automationJobsMayFocusExactTargetDestination(handoff, mayTakeFocus, root)) {
       destination.scrollIntoView({ block: 'nearest' });

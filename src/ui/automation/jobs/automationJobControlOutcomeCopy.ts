@@ -7,19 +7,19 @@ import type {
 import { AUTOMATION_JOBS_RESUME_SAVED_COPY } from './automationJobsCopy';
 
 export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
-  latestHeading: 'Latest Job Control Result',
+  latestHeading: 'Latest Run Control Result',
   check: 'Check Saved State',
   checking: 'Checking Saved State…',
-  checkPending: 'Reading this job’s saved state.',
+  checkPending: 'Reading this run’s saved state.',
   captured: 'Saved state captured by this read. It may change after the read; it does not establish what caused the saved state.',
-  missing: 'This read found no saved job record.',
-  corrupt: 'This read found an unreadable job record.',
-  readUnavailable: 'This job’s saved state could not be read. The prior control result remains unchanged.',
+  missing: 'This read found no saved run record.',
+  corrupt: 'This read found an unreadable run record.',
+  readUnavailable: 'This run’s saved state could not be read. The prior control result remains unchanged.',
   unconfirmed: 'The control result is unconfirmed. The change may have been saved before the call ended. Check Saved State before deciding what to do next.',
-  cancelPending: 'Cancel requested. Its saved result is pending; a running job must reach a safe checkpoint before it can stop.',
+  cancelPending: 'Cancel requested. Its saved result is pending; a running one must reach a safe checkpoint before it can stop.',
   cancelPendingAtRead: 'The Cancel call was still pending when this read began. Its result remains unconfirmed by this read.',
   cancelUnconfirmed: 'The returned record does not show a cancelled state or a recorded Cancel request. The result remains unconfirmed. Check Saved State before deciding what to do next.',
-  cancelRecorded: 'The returned record is still running and contains a Cancel request for a safe checkpoint. This return does not confirm that the job has stopped.',
+  cancelRecorded: 'The returned record is still running and contains a Cancel request for a safe checkpoint. This return does not confirm that the run has stopped.',
   cancelSettled: 'The returned record is cancelled. This return does not establish which request cancelled it or whether earlier effects occurred.',
   cancelAfterSuccess: 'The returned record succeeded before cancellation could apply. The Cancel request is recorded; it did not prevent that completion.',
   cancelAfterFailure: 'The returned record failed before cancellation could apply. The Cancel request is recorded; it did not prevent that failure or undo earlier effects.',
@@ -49,7 +49,7 @@ export function automationJobControlPendingText(command: AutomationJobControlCom
   if (command.kind === 'cancel') return AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelPending;
   if (command.kind === 'pause') return 'Saving the Pause request.';
   if (command.kind === 'resume') return 'Saving the Resume request.';
-  if (command.kind === 'start-now') return 'Removing the queued job’s start time floor.';
+  if (command.kind === 'start-now') return 'Removing the queued run’s start time floor.';
   if (command.kind === 'earliest-start') return `Saving the earliest start of ${automationJobEarliestStartTime(command.requested)}.`;
   if (command.kind === 'acknowledge') return 'Saving the alert acknowledgement.';
   return command.requested ? 'Saving the pinned state.' : 'Saving the unpinned state.';
@@ -81,11 +81,11 @@ export function automationJobControlReturnedText(
     ? 'The returned record is pinned; local retention protects it.'
     : 'The returned record is unpinned; normal local retention applies.';
   if (command.kind === 'start-now') return state.notBeforeAt === null
-    ? 'The returned record has no start time floor. The queued job may start when the local runner next checks.'
+    ? 'The returned record has no start time floor. The queued run may start when the local runner next checks.'
     : 'The returned record still has a start time floor. Check Saved State before trying again.';
   if (state.control === 'cancel') return 'Cancellation already owns control in the returned record; this Pause request did not replace it.';
   if (state.status === 'paused') return 'The returned record is paused.';
-  if (state.control === 'pause') return 'The returned record requests a pause at the next safe checkpoint; the job has not yet paused.';
+  if (state.control === 'pause') return 'The returned record requests a pause at the next safe checkpoint; the run has not yet paused.';
   return 'The returned record does not show a paused state or a pending Pause request. Check Saved State before trying again.';
 }
 
