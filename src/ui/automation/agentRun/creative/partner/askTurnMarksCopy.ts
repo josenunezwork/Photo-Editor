@@ -2,7 +2,7 @@
 export const ASK_TURN_MARKS_COPY = {
   kept: 'Kept',
   draft: 'Draft, not kept',
-  undone: 'Kept, then undone',
+  undone: 'Undone',
   showInHistory: 'Show in History',
   earlier: 'Earlier',
 } as const;

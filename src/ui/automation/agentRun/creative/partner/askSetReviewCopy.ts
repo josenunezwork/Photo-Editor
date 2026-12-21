@@ -31,7 +31,7 @@ function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly str
 
 export const ASK_SET_REVIEW_COPY = {
   ...ASK_SET_REVIEW_THREAD_COPY,
-  title: 'Drafts',
+  title: 'Review',
   projectAskButton: 'Ask Set…',
   photoCount: (total: number) => countNoun(total, 'photo'),
   preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
@@ -64,15 +64,16 @@ export const ASK_SET_REVIEW_COPY = {
   originalTag: 'Original',
   inspectPrevious: 'Previous Photo', inspectNext: 'Next Photo',
   inspectTop: 'Top Edge', inspectCenter: 'Center', inspectBottom: 'Bottom / Shadow',
+  inspectRegions: 'Jump to region',
   inspectViewport: '100% photo view. Drag to pan; Left and Right browse photos.',
-  inspectClose: 'Close 100% View',
+  inspectClose: 'Close',
   inspectLoading: 'Rendering full-resolution 100% view…',
   inspectDimensions: (width: number, height: number) => `${dimensionText(width, height)} at 100%`,
   beforeAfterLabel: arrowText('Before', 'After'),
   beforeTag: 'Before',
   afterTag: 'After',
   closeSurface: 'Close Review',
-  closeGuardTitle: 'Close Drafts?',
+  closeGuardTitle: 'Close Review?',
   closeGuardCancel: 'Keep Open',
   closeGuardBody: ({ sending, unkeptCount, keptCount }: { readonly sending: boolean; readonly unkeptCount: number; readonly keptCount: number }) => {
     const parts: string[] = [];
@@ -98,8 +99,6 @@ export const ASK_SET_REVIEW_COPY = {
   noteChooseProduct: 'Point to the product to prepare its cutout.',
   noteChooseProductFace: 'This photo may show a person or pet. If it’s a product, point to it to prepare its cutout.',
   noteScenePhoto: 'No product was isolated. The original is shown. Skip this photo to leave it as-is.',
-  keepChosenProduct: 'Keep Chosen Product',
-  keepAfterEdgeCheck: 'Keep After Edge Check',
   noteWithSubject: (note: string, subject: string | null) => subject ? `${note} · ${subject}` : note,
   replyNeedsSubject: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} still need a draft before they can be included.`,
@@ -112,7 +111,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteStoppedDraft: 'Stopped before this draft was finished. Retry to finish it.',
   noteStoppedNoRetry: 'Stopped before this photo was prepared.',
   noteBackgroundReplaced: (label: string) => `${label} background replaced`,
-  noteMatteUncertain: 'Check the edges against the original before keeping.',
+  noteMatteUncertain: 'Check the edges first.',
   noteMoreThanOneProduct: 'Needs a check: more than one product',
   noteToneMatched: 'Tone matched to the set',
   noteProductToneMatched: 'Tone matched within this product group',
@@ -129,10 +128,10 @@ export const ASK_SET_REVIEW_COPY = {
   noteSkippedNotPortrait: 'Portrait uncertain — skipped',
   noteSkippedBlurry: 'Skipped — blurry',
   noteSkippedManual: 'Skipped',
-  noteKeptProject: 'Saved as new project version',
-  noteKeptTab: 'Kept in open tab (1 History step)',
+  noteKeptProject: 'Kept as a new version',
+  noteKeptTab: 'Kept in its tab',
   noteKeptTabUnconfirmed: 'Kept in open tab. To undo it, use Edit > Undo in that tab.',
-  noteUndone: 'Reverted to previous state',
+  noteUndone: 'Undone',
   noteUndoRefused: 'Not undone: this photo changed after it was kept. Its versions are in the project.',
   noteUndoFailed: 'This photo could not be undone. Check its versions in the project, then try again.',
   noteUndoNoSlot: 'Not undone: this photo has no free version slot. Remove a version in the project first.',
@@ -222,7 +221,7 @@ export const ASK_SET_REVIEW_COPY = {
   replyNoAdjustments: 'That request made no changes to the drafts.',
   replyEngineSetAdjustUnavailable: 'These photos are queued for the image engine. Skip or include photos here, or open one photo to adjust it.',
   replyAreaOnOnePhoto: 'Open a photo and mark an area to edit just that part. Your set drafts are still ready.',
-  replyKeepUnavailable: 'Choose the ready drafts to keep in the set review.',
+  replyKeepUnavailable: 'Choose the ready drafts to keep in this review.',
   replyNewSetPreparing: 'The new set is being prepared. Send that again once it shows.',
   replyChangeInProgress: 'The change in progress has to finish first. Send that again once it’s done.',
   replyRepeatNoPhotos: 'None of those photos are in the project any more, so there’s nothing to try this on.',
@@ -244,20 +243,20 @@ export const ASK_SET_REVIEW_COPY = {
   replySkippedForEngine: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} skipped and waiting for the image engine, so the words weren’t applied. Include ${ordinals.length === 1 ? 'it' : 'them'} to put ${ordinals.length === 1 ? 'it' : 'them'} back in the engine queue.`,
   replyUndoneTiles: (ordinals: readonly number[]) =>
-    `Reverted ${ordinals.map(n => `#${n}`).join(', ')} only.`,
+    `Undid ${ordinals.map(n => `#${n}`).join(', ')} only.`,
   replyClarifyOnce: (phrase: string, candidates: readonly number[], total: number) => {
     const shown = candidates.length > 0 && candidates.length < total
       ? `candidates ${candidates.map(n => `#${n}`).join(', ')} (out of #1–#${total})`
-      : `tiles #1–#${total}`;
-    return `Which photo do you mean by “${phrase}”? Reply with a tile number (${shown}).`;
+      : `#1–#${total}`;
+    return `Which photo do you mean by “${phrase}”? Reply with its number (${shown}).`;
   },
   replyNoneBlurry: (total: number) =>
-    `None of the ${countNoun(total, 'photo')} look blurry on this device. Name a tile number (#1–#${total}) to skip one.`,
+    `None of the ${countNoun(total, 'photo')} look blurry on this device. Name a photo number (#1–#${total}) to skip one.`,
   replyNoneUncertain: 'Every cutout matte in this set passed edge checks.',
   replyNoPriorFocus: (total: number) =>
-    `Name which tile number to undo (#1–#${total}), for example “undo #3”.`,
+    `Name which photo number to undo (#1–#${total}), for example “undo #3”.`,
   replyOutOfRange: (requested: number, total: number) =>
-    `Tile #${requested} is outside this review (#1–#${total}).`,
+    `Photo #${requested} is not in this review (#1–#${total}).`,
   /**
    * The one line after a move closed a set that was working or held unkept image engine results. `running` says work
    * was stopped; otherwise only the unkept results went, and "Stopped" would claim a run that had already ended.

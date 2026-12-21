@@ -326,6 +326,87 @@ it('labels the smaller-version choice separately and excludes it from Keep All',
   expect(workspace.querySelector('[data-ask-set-note]')?.classList.contains('truncate')).toBe(false);
 });
 
+it('uses Keep for chosen-product and edge-check tiles on the card and in 100% view, while keeping smaller-version wording unchanged', () => {
+  const originalScroll = HTMLElement.prototype.scrollTo;
+  HTMLElement.prototype.scrollTo = vi.fn();
+  try {
+    const edgeTile = makeTile({
+      id: 'edge',
+      ordinal: 1,
+      name: 'edge.jpg',
+      matteConfidence: 'low',
+      subjectReview: 'check-edges',
+      checked: false,
+      note: ASK_SET_REVIEW_COPY.noteMatteUncertain,
+    });
+    const chosenTile = makeTile({
+      id: 'chosen',
+      ordinal: 2,
+      name: 'chosen.jpg',
+      productChosen: true,
+      note: ASK_SET_REVIEW_COPY.notePointFixed('White background replaced'),
+    });
+    const { container, rerender } = render(
+      <AskSetReviewSurface
+        {...surfaceProps(makeView({
+          tiles: [edgeTile, chosenTile],
+          inspection: {
+            tileId: edgeTile.id,
+            ordinal: edgeTile.ordinal,
+            name: edgeTile.name,
+            loading: false,
+            width: 400,
+            height: 300,
+            beforeUrl: 'blob:before',
+            afterUrl: 'blob:after',
+            draftUrl: 'blob:after',
+            error: null,
+          },
+        }))}
+      />,
+    );
+
+    const tile1 = container.querySelector('[data-ask-set-tile="1"]') as HTMLElement;
+    const tile2 = container.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+    expect(within(tile1).getByRole('button', { name: 'Keep #1 edge.jpg' }).textContent).toBe('Keep');
+    expect(within(tile1).getByText('Check the edges first.')).toBeTruthy();
+    expect(within(tile2).getByRole('button', { name: 'Keep #2 chosen.jpg' }).textContent).toBe('Keep');
+
+    const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
+    expect(overlay.querySelector('[data-ask-set-inspection-keep="true"]')?.textContent).toBe('Keep');
+
+    rerender(
+      <AskSetReviewSurface
+        {...surfaceProps(makeView({
+          tiles: [edgeTile, chosenTile],
+          inspection: {
+            tileId: chosenTile.id,
+            ordinal: chosenTile.ordinal,
+            name: chosenTile.name,
+            loading: false,
+            width: 400,
+            height: 300,
+            beforeUrl: 'blob:before',
+            afterUrl: 'blob:after',
+            draftUrl: 'blob:after',
+            error: null,
+          },
+        }))}
+      />,
+    );
+    expect(document.querySelector('[data-ask-set-inspection-keep="true"]')?.textContent).toBe('Keep');
+
+    expect(ASK_SET_REVIEW_COPY.noteKeptProject).toBe('Kept as a new version');
+    expect(ASK_SET_REVIEW_COPY.noteKeptTab).toBe('Kept in its tab');
+    expect(ASK_SET_REVIEW_COPY.keepSmallerVersion).toBe('Keep Smaller Version');
+    expect(ASK_SET_REVIEW_COPY.smallerVersionMeaning('Limit.')).toBe(
+      'Limit. Keep Smaller Version fits a rendered copy within that limit before applying the draft. The full-size original stays available in Versions; Undo restores it.',
+    );
+  } finally {
+    HTMLElement.prototype.scrollTo = originalScroll;
+  }
+});
+
 it('pans native pixels without browser image dragging, browses adjacent photos and centers outer-edge presets', () => {
   vi.stubGlobal('PointerEvent', MouseEvent);
   const scrollTo = vi.fn();
@@ -375,7 +456,7 @@ it('keeps Before at its source dimensions when After has a square frame', () => 
       onStop={() => undefined} onClose={() => undefined} />);
     const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
     expect(overlay.querySelector('img')?.getAttribute('width')).toBe('80');
-    fireEvent.click(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.afterTag }));
+    fireEvent.click(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.beforeTag }));
     expect(overlay.querySelector('img')?.getAttribute('width')).toBe('120');
     expect(overlay.querySelector('img')?.getAttribute('height')).toBe('80');
     expect(within(overlay).getByText(ASK_SET_REVIEW_COPY.inspectDimensions(120, 80))).toBeTruthy();
@@ -663,7 +744,7 @@ it('points at the product on the 100% Before view only after Before loads, and n
     // The fix passing shows the new After.
     const fixedTiles = base.tiles.map(tile => tile.id === 't-2' ? { ...tile, matteConfidence: 'high' as const, checked: true } : tile);
     mounted.rerender(<AskSetReviewSurface {...props} view={{ ...base, tiles: fixedTiles }} />);
-    expect(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.afterTag }).getAttribute('aria-pressed')).toBe('false');
+    expect(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.beforeTag }).getAttribute('aria-pressed')).toBe('false');
     expect(overlay.querySelector('[data-ask-set-point-hint]')).toBeNull();
   } finally {
     HTMLElement.prototype.scrollTo = originalScroll;
