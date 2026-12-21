@@ -674,6 +674,30 @@ export class LayerStyleRenderer {
     const boundsTexture = visibleBounds ?? this.emptyVisibleBounds().texture;
     gl.activeTexture(gl.TEXTURE3);
     const previousUnit3 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    try {
+      this.drawGradientOver(base, target, styleAlpha, color1, color2, angle, opacity, clipBase, useRedChannel, boundsUv, visibleBounds !== null, boundsTexture);
+    } finally {
+      // The RGBA16UI box would fail any float sampler later pointed at unit 3 without rebinding it, even after a throw.
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, previousUnit3);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+  }
+
+  private drawGradientOver(
+    base: Framebuffer,
+    target: Framebuffer,
+    styleAlpha: Texture,
+    color1: [number, number, number],
+    color2: [number, number, number],
+    angle: number,
+    opacity: number,
+    clipBase: Texture | null,
+    useRedChannel: boolean,
+    boundsUv: [number, number, number, number],
+    hasVisibleBounds: boolean,
+    boundsTexture: Texture,
+  ): void {
     target.bind();
     this.styleGradientOverProgram.use();
     base.texture.bind(0);
@@ -688,7 +712,7 @@ export class LayerStyleRenderer {
     this.styleGradientOverProgram.setUniform('uBoundsUv', boundsUv);
     boundsTexture.bind(3);
     this.styleGradientOverProgram.setUniform('uVisibleBounds', { kind: 'sampler2D', value: 3 });
-    this.styleGradientOverProgram.setUniform('uHasVisibleBounds', { kind: 'int', value: visibleBounds ? 1 : 0 });
+    this.styleGradientOverProgram.setUniform('uHasVisibleBounds', { kind: 'int', value: hasVisibleBounds ? 1 : 0 });
     this.styleGradientOverProgram.setUniform('uDocumentSize', [styleAlpha.width, styleAlpha.height]);
 
     if (clipBase) {
@@ -701,10 +725,6 @@ export class LayerStyleRenderer {
     }
 
     this.quad.drawFullscreen(this.styleGradientOverProgram);
-    // The RGBA16UI box would fail any float sampler later pointed at unit 3 without rebinding it.
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, previousUnit3);
-    gl.activeTexture(gl.TEXTURE0);
   }
 
   /**
