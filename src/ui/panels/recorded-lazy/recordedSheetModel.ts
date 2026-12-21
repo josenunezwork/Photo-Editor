@@ -75,7 +75,7 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   discardQuestion: 'Discard these recorded steps? They have not been saved.',
   discard: 'Discard',
   keepEditing: 'Keep Editing',
-  savedWhere: 'Run it from a project’s ' + arrowText('⋯ menu', 'Run Automation…') + '.',
+  savedWhere: 'Run it from a project’s ' + arrowText('⋯ menu', 'Run Recipe…') + '.',
   cancelShort: 'Cancel',
   stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
   lockedWhileSending: 'Locked while sending, so what is shown stays what is leaving.',
