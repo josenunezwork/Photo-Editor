@@ -380,6 +380,8 @@ export interface LayerStyleRenderContext {
   readonly maskTexture?: Texture | null;
   readonly effectsKey?: string;
   readonly exactSpatialOps?: boolean;
+  /** A stroke or other live edit is changing the layer: Gradient Overlay keeps its last measured box until it settles. */
+  readonly liveEdit?: boolean;
 }
 
 interface StyleCacheFormatSpec {
@@ -439,6 +441,8 @@ export class LayerStyleRenderer {
   private readonly maxCacheBytes: number;
   private readonly styleCache = new Map<string, CachedStyleEntry>();
   private readonly gradientBoundsCache = new Map<string, CachedGradientBounds>();
+  /** Style slots whose last frame used a box measured before the current content (a live edit). */
+  private readonly staleBoundsSlots = new Set<string>();
   private readonly layerSlotKeys = new Map<string, Set<string>>();
   private readonly textureHandleIds = new WeakMap<WebGLTexture, number>();
   private nextTextureHandleId = 1;
@@ -476,6 +480,11 @@ export class LayerStyleRenderer {
     this.boundsFoldProgram = new Program(gl, fullscreenVertexShader, styleBoundsFoldFragmentShader);
   }
 
+  /** True when a frame showed a Gradient Overlay box older than its layer's content; a fresh frame clears it. */
+  hasStaleBounds(): boolean {
+    return this.staleBoundsSlots.size > 0;
+  }
+
   /** Retained VRAM currently held by cached style coverage textures, in bytes. */
   retainedBytes(): number {
     let bytes = 0;
@@ -496,6 +505,7 @@ export class LayerStyleRenderer {
         bounds.fullKey = '';
       } else {
         this.gradientBoundsCache.delete(slotKey);
+        this.staleBoundsSlots.delete(slotKey);
         bounds.box.destroy();
       }
     }
@@ -520,6 +530,7 @@ export class LayerStyleRenderer {
     this.layerSlotKeys.clear();
     for (const bounds of this.gradientBoundsCache.values()) bounds.box.destroy();
     this.gradientBoundsCache.clear();
+    this.staleBoundsSlots.clear();
     this.releaseBoundsLevels();
     this.noVisibleBounds?.destroy();
     this.noVisibleBounds = null;
@@ -736,7 +747,8 @@ export class LayerStyleRenderer {
   /**
    * The layer's visible-pixel box (coverage alpha above zero, after the mask) as a 1 x 1 RGBA16UI texture that the
    * gradient shader reads, so nothing is read back to the CPU. Cached per style slot under the coverage cache's key
-   * (content revision, mask, box, effects): angle, colour and opacity edits reuse it; exact renders re-measure.
+   * (content revision, mask, box, effects): angle, colour and opacity edits reuse it; exact renders re-measure. During a
+   * live edit the last box is reused whatever changed, and the slot is reported stale until a fresh frame measures it.
    */
   private visibleBoundsTexture(
     layerId: string,
@@ -746,9 +758,15 @@ export class LayerStyleRenderer {
     width: number,
     height: number,
     exactSpatialOps: boolean,
+    liveEdit: boolean,
   ): Texture {
     let cached = this.gradientBoundsCache.get(slotKey);
     if (!exactSpatialOps && cached && cached.fullKey === fullKey) return cached.box.texture;
+    if (!exactSpatialOps && cached && liveEdit) {
+      this.staleBoundsSlots.add(slotKey);
+      return cached.box.texture;
+    }
+    this.staleBoundsSlots.delete(slotKey);
     if (!cached) {
       cached = { layerId, fullKey: '', box: this.createBoundsTarget(1, 1) };
       this.gradientBoundsCache.set(slotKey, cached);
@@ -1024,6 +1042,7 @@ export class LayerStyleRenderer {
     for (const [slotKey, bounds] of this.gradientBoundsCache) {
       if (bounds.layerId === layerId && !activeSlotKeys.has(slotKey)) {
         this.gradientBoundsCache.delete(slotKey);
+        this.staleBoundsSlots.delete(slotKey);
         bounds.box.destroy();
       }
     }
@@ -1333,7 +1352,7 @@ export class LayerStyleRenderer {
               clipBase,
               coverage.useRedChannel,
               [0, 0, 1, 1],
-              this.visibleBoundsTexture(layer.id, slotKey, fullKey, coverage, width, height, exactSpatialOps),
+              this.visibleBoundsTexture(layer.id, slotKey, fullKey, coverage, width, height, exactSpatialOps, context?.liveEdit === true),
             );
           } else if (style.type === 'bevel-emboss') {
             this.compositeBevelOver(

@@ -451,4 +451,103 @@ describe('Gradient Overlay spans the visible pixels', () => {
       await page.close();
     }
   }, 120_000);
+
+  it('keeps the last bounds during a live edit and settles on one fresh frame', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const [{ Compositor }, { createDocument }, { createRasterLayer, createLayerStyle }] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer')];
+        const width = 200;
+        const height = 120;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false });
+        if (!gl) throw new Error('WebGL2 unavailable');
+        const renderer = new Compositor(canvas);
+        let settleFrames = 0;
+        renderer.onSettleFrame = () => { settleFrames++; };
+        const styles = (renderer as unknown as { layerStyles: { visibleBoundsMeasurements: number; invalidateAll(): void } }).layerStyles;
+        const quiet = () => new Promise<void>(resolve => setTimeout(resolve, 400));
+        const hash = async (data: ArrayBufferView) => {
+          const bytes = new Uint8Array(data.byteLength);
+          bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+          const digest = await crypto.subtle.digest('SHA-256', bytes);
+          return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+        };
+        const presented = (doc: ReturnType<typeof createDocument>) => {
+          const shot = renderer.captureCreativeNativeSnapshot(doc);
+          if (!shot) throw new Error('Native snapshot unavailable');
+          return shot.data;
+        };
+        try {
+          const layer = createRasterLayer({ id: 'live-layer', name: 'Live', width, height, offset: { x: 0, y: 0 } });
+          const pixels = new Uint8Array(width * height * 4);
+          for (let py = 20; py < 60; py++) pixels.fill(255, (py * width + 20) * 4, (py * width + 60) * 4);
+          renderer.uploadPixelsToLayer(layer.id, width, height, pixels);
+          const style = createLayerStyle('gradient-overlay');
+          style.params = { ...style.params, color1: '#ff0000', color2: '#0000ff', angle: 0, opacity: 1 };
+          const doc = createDocument({ id: 'doc', name: 'Doc', width, height, layers: [{ ...layer, styles: [style] }] });
+          renderer.composite(doc);
+          await quiet();
+          const settlesAfterSetup = settleFrames;
+
+          // A stroke: six dabs, one frame each. Only the first dab of the burst measures.
+          let measured = styles.visibleBoundsMeasurements;
+          for (let step = 0; step < 6; step++) {
+            for (let py = 20; py < 60; py++) pixels.fill(255, (py * width + 20) * 4, (py * width + 70 + step * 10) * 4);
+            renderer.uploadPixelsToLayer(layer.id, width, height, pixels);
+            renderer.composite(doc);
+          }
+          const strokeMeasurements = styles.visibleBoundsMeasurements - measured;
+          const liveFrame = await hash(presented(doc));
+
+          // An exact render mid-edit (export) always measures.
+          measured = styles.visibleBoundsMeasurements;
+          renderer.invalidate();
+          renderer.withExactSpatialOps(() => renderer.composite(doc));
+          const exactMeasurements = styles.visibleBoundsMeasurements - measured;
+          renderer.uploadPixelsToLayer(layer.id, width, height, pixels);
+          renderer.composite(doc);
+
+          // The edit ends: one settle request, and the next frame measures fresh.
+          await quiet();
+          const settlesAfterStroke = settleFrames;
+          measured = styles.visibleBoundsMeasurements;
+          const settledFrame = await hash(presented(doc));
+          const settleMeasurements = styles.visibleBoundsMeasurements - measured;
+          await quiet();
+          const settlesLater = settleFrames;
+
+          // Reference: today's picture, everything measured fresh.
+          styles.invalidateAll();
+          renderer.invalidate();
+          const freshFrame = await hash(presented(doc));
+          return {
+            settlesAfterSetup, strokeMeasurements, exactMeasurements, settlesAfterStroke, settleMeasurements, settlesLater,
+            liveFrame, settledFrame, freshFrame, glError: gl.getError(),
+          };
+        } finally {
+          renderer.dispose();
+        }
+      });
+      console.info(`live edit: ${JSON.stringify(result)}`);
+      expect(result.glError).toBe(0);
+      expect(result.settlesAfterSetup, 'no settle frame when no stale box was shown').toBe(0);
+      expect(result.strokeMeasurements, 'only the first dab of a burst measures').toBe(1);
+      expect(result.exactMeasurements, 'exact renders measure fresh mid-edit').toBe(1);
+      expect(result.settlesAfterStroke, 'one settle frame requested when the edit ends').toBe(1);
+      expect(result.settleMeasurements, 'the settle frame measures fresh').toBe(1);
+      expect(result.settlesLater, 'nothing more once settled').toBe(1);
+      expect(result.liveFrame, 'the live frame kept the earlier bounds').not.toBe(result.freshFrame);
+      expect(result.settledFrame, 'the settled picture is exactly today\'s').toBe(result.freshFrame);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
 });

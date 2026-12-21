@@ -313,6 +313,11 @@ export class Compositor {
   private quickMaskView = false;
   private readonly readback: CompositorReadback;
   private readonly layerStyles: LayerStyleRenderer;
+  /** Set by the canvas owner: renders one more frame once a live edit that showed stale style bounds goes quiet. */
+  onSettleFrame = null as (() => void) | null;
+  private readonly liveEdits = new Map<string, { atMs: number; live: boolean }>();
+  private liveEditTimer = null as ReturnType<typeof setTimeout> | null;
+  private static readonly LIVE_EDIT_QUIET_MS = 150;
   private readonly presentProgram: Program;
   private channelView: ChannelView = ALL_CHANNELS_VISIBLE;
   private channelTarget: ChannelTarget = ALL_CHANNELS_TARGETED;
@@ -3216,6 +3221,7 @@ export class Compositor {
     this.thumbnailSamplerChild = null;
     this.thumbnailSamplerInUse = false;
     this.programWarmup?.dispose();
+    if (this.liveEditTimer) clearTimeout(this.liveEditTimer);
     this.cancelStrokeBackupWarm();
     this.creativeGpuProof?.dispose();
     this.creativeGpuProof = null;
@@ -7354,6 +7360,7 @@ export class Compositor {
           maskTexture: rawMask,
           effectsKey: this.resizingLayerId === layer.id ? `${effectsKey}|resizing` : effectsKey,
           exactSpatialOps: this.ops.isExactSpatialOps?.() ?? false,
+          liveEdit: Boolean(this.onSettleFrame) && this.liveEdits.get(layer.id)?.live === true,
         });
       }
       this.layerStyles?.invalidateLayer(layer.id);
@@ -8010,6 +8017,22 @@ export class Compositor {
     }
   }
 
+  /** A layer's second content edit within the quiet window starts a live edit; the timer settles it. */
+  private noteLiveEdit(layerId: string): void {
+    if (!this.onSettleFrame) return;
+    const atMs = performance.now();
+    const previous = this.liveEdits.get(layerId);
+    this.liveEdits.set(layerId, { atMs, live: previous !== undefined && atMs - previous.atMs < Compositor.LIVE_EDIT_QUIET_MS });
+    if (this.liveEditTimer) clearTimeout(this.liveEditTimer);
+    this.liveEditTimer = setTimeout(() => {
+      this.liveEditTimer = null;
+      this.liveEdits.clear();
+      if (this.disposed || !this.layerStyles.hasStaleBounds()) return;
+      this.invalidate();
+      this.onSettleFrame?.();
+    }, Compositor.LIVE_EDIT_QUIET_MS);
+  }
+
   /**
    * A content edit, not a resource teardown: the revision-bearing effect-cache
    * key already forces a recompute, so the cached framebuffer is marked stale
@@ -8020,8 +8043,9 @@ export class Compositor {
   private bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.recoveryRegionRuns?.delete(layerId);
-    this.ops.markLayerStale(layerId, true);
+    this.ops.markLayerStale(layerId);
     this.layerStyles?.invalidateLayer(layerId, true);
+    this.noteLiveEdit(layerId);
     if (this.displayPyramid && this.resources) {
       const layerTex = this.resources.getTexture(layerId);
       if (layerTex) {
@@ -8047,8 +8071,9 @@ export class Compositor {
     this.residentCheckpoint?.noteRegion(layerId, kind, rect, revisionBefore);
     this.noteRecoveryRegion(layerId, kind, rect, revisionBefore);
     this.sourceRevisions.set(layerId, revisionBefore + 1);
-    this.ops.markLayerStale(layerId, true);
+    this.ops.markLayerStale(layerId);
     this.layerStyles?.invalidateLayer(layerId, true);
+    this.noteLiveEdit(layerId);
     this.contentGeneration += 1;
     if (kind === 'layer' && this.displayPyramid && this.resources) {
       const layerTex = this.resources.getTexture(layerId);
