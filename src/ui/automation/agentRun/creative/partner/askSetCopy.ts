@@ -49,6 +49,8 @@ export const ASK_SET_HEADER_COPY = {
   project: (projectName: string, count: number) => withProject(countNoun(count, 'photo'), projectName),
   selection: (projectName: string, count: number) => withProject(countNoun(count, 'selected photo'), projectName),
   openTabs: (count: number) => countNoun(count, 'open photo'),
+  /** Once every keepable photo is kept: "12 kept · Products". */
+  kept: (projectName: string, count: number) => withProject(`${count} kept`, projectName),
   title: (scope: string) => `${scope.replace(/[.!?…]+$/u, '')}. Ask for an edit across your photos.`,
 };
 

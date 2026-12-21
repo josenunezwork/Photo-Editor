@@ -70,6 +70,8 @@ export const ASK_SET_REVIEW_COPY = {
   selectionTarget: (name: string | null) => name ? `Selected photos in ${name}` : ASK_SET_COPY.selection,
   unchangedBadge: 'Unchanged',
   keepAll: (count: number) => count > 0 ? `Keep ${count}` : 'Keep',
+  /** Replaces the spent Keep once everything is kept and nothing waits; it closes the review like the X. */
+  done: 'Done',
   keepingAll: (done: number, total: number) => `Keeping ${done} of ${total}…`,
   keepOne: 'Keep',
   keepingOne: 'Keeping…',

@@ -13,6 +13,7 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
+import { ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COPY } from './askSetCopy';
 import { ASK_SET_COMPARE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
@@ -1127,4 +1128,37 @@ it('tips the review Keep with what it keeps, in the grid bar\'s own words', asyn
   const keep = screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(2) });
   fireEvent.focus(keep);
   expect((await screen.findByRole('tooltip')).textContent).toContain('Keeps the 2 ticked photos, with one Undo each.');
+});
+
+it('once every keepable photo is kept, the spent Keep becomes a filled Done that closes like the X, guard included', () => {
+  const kept = [
+    makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'kept', checked: false }),
+    makeTile({ id: 't-2', ordinal: 2, name: 'bag-02.jpg', status: 'kept', checked: false }),
+  ];
+  const props = surfaceProps(makeView({ tiles: kept }));
+  const { container, unmount } = render(<AskSetReviewSurface {...props} />);
+  expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(0) })).toBeNull();
+  expect(container.querySelector('[data-ask-set-target]')!.textContent).toBe('2 kept · Catalogue');
+  expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface })).toBeTruthy();
+  const done = screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.done });
+  expect(done.className).toBe(ASK_PRIMARY_CLASS);
+  fireEvent.click(done);
+  expect(props.onClose).toHaveBeenCalledOnce();
+  unmount();
+
+  // An unkept image engine result still asks before closing.
+  const guarded = surfaceProps(makeView({ tiles: [...kept, makeTile({ id: 't-3', ordinal: 3, name: 'cup-03.jpg', engineDraft: true, checked: false })] }));
+  render(<AskSetReviewSurface {...guarded} />);
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.done }));
+  expect(guarded.onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle })).toBeTruthy();
+});
+
+it('keeps the disabled Keep while a photo still needs the person', () => {
+  render(<AskSetReviewSurface {...surfaceProps(makeView({ tiles: [
+    makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'kept', checked: false }),
+    makeTile({ id: 't-2', ordinal: 2, name: 'busy.jpg', matteConfidence: 'low', checked: false }),
+  ] }))} />);
+  expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.done })).toBeNull();
+  expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(0) }).hasAttribute('disabled')).toBe(true);
 });

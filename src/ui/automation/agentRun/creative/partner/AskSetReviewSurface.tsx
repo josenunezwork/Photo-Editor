@@ -1479,10 +1479,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const headerStatus = askSetHeaderStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
   const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
+  // Stopped and not-sent photos wait for the engine, so withEngine already counts them.
+  const allKept = keepAllCount === 0 && counts.kept > 0 && counts.waitingOnAnswer + counts.edgeChecks + counts.subjectChoices
+    + counts.scenes + counts.unavailable + counts.withEngine === 0;
   const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
     : view.scope === 'selection' ? COPY.selectionTarget(view.projectName) : COPY.projectTarget(view.projectName);
   // Same order and separator as the Ask header ("8 photos · Products"), so the two lines never read in reverse.
   const scopeLine = waitingForTiles ? target
+    : allKept ? ASK_SET_HEADER_COPY.kept(view.scope === 'tabs' ? '' : view.projectName ?? '', counts.kept)
     : view.scope === 'tabs' ? ASK_SET_HEADER_COPY.openTabs(counts.total)
       : view.scope === 'selection' ? ASK_SET_HEADER_COPY.selection(view.projectName ?? '', counts.total)
         : ASK_SET_HEADER_COPY.project(view.projectName ?? '', counts.total);
@@ -1684,6 +1688,10 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           {view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen) ? (
             <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
               {COPY.stopPreparing}
+            </button>
+          ) : allKept ? (
+            <button type="button" onClick={requestClose} className={ASK_PRIMARY_CLASS}>
+              {COPY.done}
             </button>
           ) : (
             <AskTip content={ASK_SET_GRID_COPY.keepAllMeaning(keepAllCount)}>
