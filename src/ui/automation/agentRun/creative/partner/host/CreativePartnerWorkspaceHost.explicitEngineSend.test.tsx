@@ -9,6 +9,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { renderStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
@@ -154,7 +155,7 @@ describe('Ask explicit image-engine send', () => {
     fireEvent.change(composer, { target: { value: request } });
     expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000)}`);
     const sendButton = screen.getByTestId('drive-ask-send') as HTMLButtonElement;
-    expect(sendButton.getAttribute('aria-label')).toBe(ASK_COPY.submitEngine);
+    expect(sendButton.getAttribute('aria-label')).toBe(ASK_OFFER_COPY.reviewInEngine);
     expect(sendButton.getAttribute('data-ask-send-kind')).toBe('engine');
     expect(sendButton.disabled).toBe(false);
 
@@ -187,7 +188,7 @@ describe('Ask explicit image-engine send', () => {
     fireEvent.change(composer, { target: { value: request } });
     expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe(ASK_ROUTE_LINE_COPY.engine(null));
     const sendButton = screen.getByTestId('drive-ask-send') as HTMLButtonElement;
-    expect(sendButton.getAttribute('aria-label')).toBe(ASK_COPY.submitEngine);
+    expect(sendButton.getAttribute('aria-label')).toBe(ASK_OFFER_COPY.reviewInEngine);
 
     fireEvent.click(sendButton);
     await waitFor(() => expect(document.querySelector('[data-general-image-send-card="true"]')).not.toBeNull(), { timeout: 10_000 });

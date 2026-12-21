@@ -255,7 +255,7 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
     onPointerDown={() => { if (!sendable && !composing && !empty && !holding) setPressed(count => count + 1); }}>
     <button ref={buttonRef} className={sendClass} data-testid="drive-ask-send" data-ask-send-kind={kind} data-ask-send-face={face} data-mo-ready={ready ? 'true' : undefined} data-mo-nudge={nudging ?? undefined}
       type="submit" aria-label={heldWords ? `${label}. ${heldWords}` : label} aria-keyshortcuts="Enter Meta+Enter Control+Enter" aria-describedby={describedBy ?? undefined} disabled={!sendable || composing}>
-      {enginePill ? <span aria-hidden="true">{ASK_SEND_COPY.enginePill}</span> : null}
+      {enginePill ? <span aria-hidden="true">{label}</span> : null}
       {glyphs}
     </button>
     {holding ? <HeldRing held={held} still={reduced} pill={enginePill} /> : null}

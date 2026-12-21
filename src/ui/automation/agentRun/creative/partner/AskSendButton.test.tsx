@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ASK_COPY } from './askCopy';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
+import { ASK_OFFER_COPY } from './askOfferCopy';
 import { ASK_SEND_COPY } from './askSendCopy';
 import { AskComposer, type AskComposerProps } from './AskComposer';
 import { AskSendButton, type AskSendButtonProps } from './AskSendButton';
@@ -86,13 +87,25 @@ describe('AskSendButton glyphs', () => {
     const button = send();
     expect(button.className.split(' ')).toEqual(expect.arrayContaining(['h-7', 'w-auto', 'rounded-full', 'text-[12px]', 'font-medium', 'whitespace-nowrap']));
     expect(button.parentElement!.className.split(' ')).toContain('w-auto');
-    expect(button.textContent).toBe(ASK_SEND_COPY.enginePill);
+    expect(button.textContent).toBe(ASK_COPY.submitEngine);
     expect(button.getAttribute('aria-label')).toBe(ASK_COPY.submitEngine);
     expect(button.getAttribute('data-ask-send-face')).toBe('engine');
     const labelSpan = button.querySelector('span[aria-hidden="true"]')!;
     const glyph = button.querySelector('[data-ask-send-glyph]')!;
-    expect(labelSpan.textContent).toBe(ASK_SEND_COPY.enginePill);
+    expect(labelSpan.textContent).toBe(ASK_COPY.submitEngine);
     expect(labelSpan.compareDocumentPosition(glyph) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('shows the engine press\'s own name in the pill when the press opens the Send card or setup', () => {
+    for (const label of [ASK_OFFER_COPY.reviewInEngine, ASK_COPY.openInEngine]) {
+      cleanup();
+      render(props({ label, empty: false, sendable: true }));
+      const button = send();
+      expect(button.getAttribute('data-ask-send-face')).toBe('engine');
+      expect(button.textContent).toBe(label);
+      expect(button.textContent).not.toContain(ASK_COPY.submitEngine);
+      expect(button.getAttribute('aria-label')).toBe(label);
+    }
   });
 
   it('draws a pill held ring when the engine send waits on the photo', () => {
