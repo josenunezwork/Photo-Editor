@@ -312,7 +312,7 @@ export function formatSeconds(value: number): string {
   const seconds = Math.max(0, Math.floor(value));
   const minutes = Math.floor(seconds / 60);
   const remainder = seconds % 60;
-  return minutes > 0 ? `${minutes}m ${remainder}s` : `${remainder}s`;
+  return `${String(minutes)}:${String(remainder).padStart(2, '0')}`;
 }
 
 function formatMoney(value: number): string {
