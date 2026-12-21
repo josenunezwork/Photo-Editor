@@ -17,3 +17,11 @@ it('calls the surface "Activity" in every message that points back to it', () =>
     expect(automationJobControlError(status)).toContain('Refresh Activity');
   }
 });
+
+it('calls one batch a run, never a job, in the refusals that point back to Activity', () => {
+  for (const status of ['missing', 'corrupt', 'fenced', 'invalid-transition'] as const) {
+    expect(automationJobControlRefusalText(status)).not.toMatch(/\bjob\b/);
+    expect(automationJobControlError(status)).not.toMatch(/\bjob\b/);
+  }
+  expect(automationJobControlError('missing')).toBe('This run no longer exists. Refresh Activity.');
+});
