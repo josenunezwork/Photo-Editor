@@ -59,7 +59,7 @@ import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { croppedLayerRefusal, LAYER_STACK_END_REASON, layerAlignTargetBounds, layerSetMoveEndRefusal, type LayerAlignTarget } from '@/lib/layer/layerAlign';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
-import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
@@ -375,8 +375,13 @@ function contextMenuItems(
   hasStyleClipboard = false,
   selectedLayerIds: ReadonlySet<string> = new Set(),
 ): LayerContextMenuItem[] {
-  const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection);
-  const maskApplyDisabledReason = layerMaskApplyDisabledReason(layer);
+  const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection, document);
+  // A lock on the layer or a group it sits in refuses every mask edit, as Layer > Mask says;
+  // view and read rows (Show Mask, Mask to Selection, Copy Mask) stay open.
+  const maskLockedReason = layerMaskEditLockedReason(document, layer);
+  const maskEditReason = !layer.hasMask ? MASK_COMMAND_COPY.noMask : maskLockedReason;
+  const maskEditDisabled = !layer.hasMask || maskLockedReason !== undefined;
+  const maskApplyDisabledReason = layerMaskApplyDisabledReason(layer) ?? maskLockedReason;
   const mergeDownMeta = layerMergeDownActionMeta(document, layer);
   const stampVisibleMeta = stampVisibleActionMeta(document);
   const setGroupPassThroughMeta = layerGroupCompositingContextActionMeta('pass-through', layer);
@@ -829,22 +834,22 @@ function contextMenuItems(
       disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask,
     })),
     { label: MASK_COMMAND_COPY.copy, action: 'mask-copy', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
-    { label: MASK_COMMAND_COPY.paste, action: 'mask-paste', disabled: layer.locked || !hasMaskClipboard,
-      disabledReason: layer.locked ? MASK_COMMAND_COPY.locked : MASK_COMMAND_COPY.noClipboard },
-    { label: MASK_COMMAND_COPY.copyTo, action: 'mask-copy-to', disabled: !layer.hasMask || !document.layers.some(candidate => candidate.id !== layer.id && !candidate.locked),
+    { label: MASK_COMMAND_COPY.paste, action: 'mask-paste', disabled: maskLockedReason !== undefined || !hasMaskClipboard,
+      disabledReason: layer.locked ? MASK_COMMAND_COPY.locked : maskLockedReason ?? MASK_COMMAND_COPY.noClipboard },
+    { label: MASK_COMMAND_COPY.copyTo, action: 'mask-copy-to', disabled: !layer.hasMask || !document.layers.some(candidate => candidate.id !== layer.id && !layerMaskEditLockedReason(document, candidate)),
       disabledReason: !layer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noDestination },
     ...(['feather', 'density'] as const).map(kind => ({ label: MASK_COMMAND_COPY[kind], action: 'mask-' + kind,
-      disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask })),
+      disabled: maskEditDisabled, disabledReason: maskEditReason })),
     { label: MASK_COMMAND_COPY.refine, action: 'mask-refine', disabled: !hasSelection, disabledReason: MASK_COMMAND_COPY.noSelection },
-    { label: 'Invert Mask', action: 'mask-invert', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
-    { label: layer.maskLinked ? 'Unlink Mask' : 'Link Mask', action: 'mask-link', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
+    { label: 'Invert Mask', action: 'mask-invert', disabled: maskEditDisabled, disabledReason: maskEditReason },
+    { label: layer.maskLinked ? 'Unlink Mask' : 'Link Mask', action: 'mask-link', disabled: maskEditDisabled, disabledReason: maskEditReason },
     { label: 'Show Mask Alone', action: 'mask-alone', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
     { label: 'Show Mask Overlay', action: 'mask-overlay', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects },
     {
       label: layer.maskEnabled ? 'Disable Mask' : 'Enable Mask',
       action: 'mask-toggle',
-      disabled: !layer.hasMask,
-      disabledReason: !layer.hasMask ? 'Add a layer mask first' : undefined,
+      disabled: maskEditDisabled,
+      disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
     },
     {
       label: 'Apply Mask',
@@ -855,8 +860,8 @@ function contextMenuItems(
     {
       label: 'Delete Mask',
       action: 'mask-delete',
-      disabled: !layer.hasMask,
-      disabledReason: !layer.hasMask ? 'Add a layer mask first' : undefined,
+      disabled: maskEditDisabled,
+      disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
     },
     { label: 'Copy Layer Style', action: 'style-copy', disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
     { label: batchSelection ? 'Paste Layer Style to ' + selectedLayerCountLabel : 'Paste Layer Style', action: 'style-paste',
@@ -1438,12 +1443,13 @@ export function LayersPanel() {
     workflowFiltersActive: workflowFilterCount > 0,
   });
   const maskCreateOptions = useMemo(
-    () => layerMaskCreateOptions(activeLayer, hasSelection),
-    [activeLayer, hasSelection],
+    () => layerMaskCreateOptions(activeLayer, hasSelection, document),
+    [activeLayer, document, hasSelection],
   );
   const canCreateMask = maskCreateOptions.some((option) => !option.disabled);
+  // Offered only when it would work: a lock on the layer or its group refuses the mask.
   const showSelectionMaskAction = activeLayer && filteredLayerIdSet.has(activeLayer.id)
-    && hasSelection && canCreateLayerMask(activeLayer);
+    && hasSelection && canCreateLayerMask(activeLayer) && !layerMaskEditLockedReason(document, activeLayer);
   const showMaskBackdropHint = useMemo(
     () => Boolean(document && activeLayer && hasVisibleLayerBelowMask(document.layers, activeLayer)),
     [activeLayer, document],
@@ -1541,7 +1547,12 @@ export function LayersPanel() {
   const layerStackCopyMeta = layerStackSummaryCopyMeta(Boolean(document), layerFilterActive);
   const addLayerMeta = layerPanelFooterActionMeta('add-layer', footerActionContext);
   const addGroupMeta = layerPanelFooterActionMeta('add-group', footerActionContext);
-  const addMaskMeta = layerPanelFooterActionMeta('add-mask', footerActionContext);
+  const addMaskFooterMeta = layerPanelFooterActionMeta('add-mask', footerActionContext);
+  // A lock refuses the mask, so the button says which lock instead of offering one it cannot add.
+  const addMaskLockedReason = activeLayer && !activeLayer.hasMask ? layerMaskEditLockedReason(document, activeLayer) : undefined;
+  const addMaskMeta = addMaskLockedReason
+    ? { ariaLabel: addMaskFooterMeta.ariaLabel + ', unavailable: ' + addMaskLockedReason, tooltip: addMaskLockedReason }
+    : addMaskFooterMeta;
   const duplicateLayerMeta = selectionCount > 1
     ? {
         ariaLabel: 'Duplicate ' + selectionCount.toString() + ' selected layers',
