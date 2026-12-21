@@ -4,6 +4,7 @@ import { StrictMode, type ComponentProps } from 'react';
 import { IDBFactory } from 'fake-indexeddb';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
 import { pngFixture } from '@/lib/referenceImages/testFixtures';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
@@ -432,9 +433,13 @@ describe('CP13 project Forget and live preference leaf actions', () => {
     expect(screen.getByText(COPY.forgetMeaning)).not.toBeNull();
     expect(screen.getByText(COPY.forgetOnlyProject)).not.toBeNull();
     expect(screen.queryByRole('button', { name: COPY.forgetConfirm })).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.forgetAction }).className).toBe(BUTTON_DANGER_GHOST);
     fireEvent.click(screen.getByRole('button', { name: COPY.forgetAction }));
     // The first press only asks; nothing has been destroyed yet.
-    expect(await screen.findByRole('button', { name: COPY.forgetConfirm })).not.toBeNull();
+    const confirm = await screen.findByRole('button', { name: COPY.forgetConfirm });
+    // Red words for the destructive confirm, and the way out comes first so the destructive press is last.
+    expect(confirm.className).toBe(BUTTON_DANGER_GHOST);
+    expect(screen.getByRole('button', { name: COPY.forgetCancel }).compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ id: expect.any(String) }] });
     fireEvent.click(screen.getByRole('button', { name: COPY.forgetCancel }));
     expect(screen.queryByRole('button', { name: COPY.forgetConfirm })).toBeNull();

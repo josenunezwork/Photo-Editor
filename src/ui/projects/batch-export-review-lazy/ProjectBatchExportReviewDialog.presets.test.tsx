@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { BATCH_EXPORT_PRESETS_STORAGE_KEY, readBatchExportPresets } from '@/lib/library/batchExportPresets';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
@@ -121,9 +122,15 @@ it('names the delete button Delete, keeps its full accessible name, and still as
   await saveAs(user, 'Site');
   const del = screen.getByRole('button', { name: COPY.presets.deleteLabel('Site') });
   expect(del.textContent).toBe('Delete');
+  expect(del.className).toBe(DANGER_GHOST);
   await user.click(del);
   expect(readBatchExportPresets()).toHaveLength(1);
   expect(screen.getByText(COPY.presets.deleteConfirmBody('Site'))).toBeTruthy();
+  // The confirm row reads Cancel, then the red destructive action last.
+  const confirm = screen.getByRole('button', { name: COPY.presets.deleteConfirmLabel('Site') });
+  expect(confirm.className).toBe(DANGER_GHOST);
+  const keep = screen.getByRole('button', { name: COPY.presets.deleteCancel });
+  expect(keep.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('puts the preset row after the Photos group', () => {

@@ -99,7 +99,7 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
 import { EXPORT_RECORD_COPY } from './export-record/exportRecordCopy';
-import { GHOST, RESERVE_LABEL, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { DANGER_GHOST, GHOST, RESERVE_LABEL, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Classes and Preview Strip       — Shared classes, icons, and the small photo strip.
@@ -343,7 +343,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, linkSl
         {chosen && !confirmingDelete ? (
           <button
             aria-label={COPY.presets.deleteLabel(chosen.name)}
-            className={GHOST}
+            className={DANGER_GHOST}
             onClick={() => { setConfirmingId(chosen.id); setStatus(null); }}
             ref={deleteRef}
             type="button"
@@ -368,17 +368,17 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, linkSl
           }}
         >
           <p className={META_CLASS} id={`${id}-delete-body`}>{COPY.presets.deleteConfirmBody(chosen.name)}</p>
+          <button className={GHOST} onClick={cancelDelete} type="button">{COPY.presets.deleteCancel}</button>
           <button
             aria-describedby={`${id}-delete-body`}
             aria-label={COPY.presets.deleteConfirmLabel(chosen.name)}
             autoFocus
-            className={SECONDARY}
+            className={DANGER_GHOST}
             onClick={confirmDelete}
             type="button"
           >
             {COPY.presets.deleteConfirm}
           </button>
-          <button className={GHOST} onClick={cancelDelete} type="button">{COPY.presets.deleteCancel}</button>
         </div>
       ) : null}
       {status ? <p className={META_CLASS} role="status">{status}</p> : null}
