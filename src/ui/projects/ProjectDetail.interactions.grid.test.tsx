@@ -865,7 +865,11 @@ it('opens the unified export dialog from Export Photos and Export Shown with pro
 
   // Filtering and clicking Export Shown routes through the same batch export review dialog.
   fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'locker-1' } });
-  await user.click(document.querySelector<HTMLButtonElement>('[data-doc-batch-export]')!);
+  const shownButton = document.querySelector<HTMLButtonElement>('[data-doc-batch-export]')!;
+  expect(shownButton.textContent).toBe('Export Shown…');
+  expect(shownButton.className).toContain('min-h-7');
+  expect(shownButton.className).not.toContain('min-h-8');
+  await user.click(shownButton);
   const shownDialog = await screen.findByRole('dialog', { name: 'Export Selected Photos' });
   expect(within(shownDialog).getByRole('button', { name: 'Export 1 Photo' })).toBeTruthy();
 });

@@ -13,20 +13,23 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   picks: 'Picks', rejects: 'Rejects', fourStars: '4★ & Up',
   size: 'Size', anySize: 'Any size', under500: 'Smaller than 500 px', under1000: 'Smaller than 1000 px', atLeast1000: '1000 px or larger',
   shape: 'Shape', anyShape: 'Any shape', square: 'Square', wide: 'Wide', tall: 'Tall',
-  lookState: 'Look', anyLookState: 'Any look state', keptLook: 'Has a kept look', readyLook: 'Ready to keep', heldLook: 'Held', needsCheckLook: 'Needs a check', fixedLook: 'Fixed by you', noLookYet: 'No look yet', leftAloneLook: 'Left alone', usualChoiceLook: 'Your usual choice', changedSinceExport: 'Changed since last export',
+  lookState: 'Look', anyLookState: 'Any look state', keptLook: 'Has a kept look', readyLook: 'Ready to keep', heldLook: 'Held', needsCheckLook: 'Needs you', fixedLook: 'Fixed by you', noLookYet: 'No look yet', leftAloneLook: 'Left alone', usualChoiceLook: 'Your usual choice', changedSinceExport: 'Changed since last export',
   flag: 'Flag', rating: 'Rating', camera: 'Camera', capture: 'Capture Date',
   from: 'From', to: 'To', anyFlag: 'Any flag', pick: 'Pick', reject: 'Reject', unflagged: 'Unflagged',
   anyRating: 'Any rating', unrated: 'Unrated', anyCamera: 'Any camera', unknownCamera: 'Unknown camera',
   anyCapture: 'Any capture date', knownCapture: 'Known capture date', unknownCapture: 'Unknown capture date',
-  dateHelp: 'Dates include both local calendar days. A date range excludes documents with an unknown capture date.',
-  metadataHelp: 'Unrated and unflagged describe stored metadata; they do not mean a document has never been reviewed.',
-  invalidDates: 'Enter valid dates to show matching documents.',
+  /** The three sentences that name what is shown take `photosOnly`, as the empty message does: a photos-only project says photos. */
+  dateHelp: (photosOnly = false) => `Dates include both local calendar days. A date range excludes ${photosOnly ? 'photos' : 'documents'} with an unknown capture date.`,
+  metadataHelp: (photosOnly = false) => `Unrated and unflagged describe stored metadata; they do not mean a ${photosOnly ? 'photo' : 'document'} has never been reviewed.`,
+  invalidDates: (photosOnly = false) => `Enter valid dates to show matching ${photosOnly ? 'photos' : 'documents'}.`,
   invertedDates: 'The From date must be on or before the To date.',
   empty: 'No documents match these filters.',
   removeRejects: 'Remove All Project Rejects',
   removeRejectsScope: 'Remove all rejects in this project, including those hidden by filters',
-  removeRejectsHelp: 'For removal limited to the shown set, enter selection mode, Clear Selection, Select Shown, then Remove Selected.',
+  removeRejectsHelp: 'Removes every reject in this project, including ones the filters hide.',
   exportShown: 'Export shown', exportPicks: 'Export picks',
+  /** The filtered-grid buttons open the export dialog, so they carry the ellipsis; the plain forms stay as that dialog's scope line. */
+  exportShownButton: 'Export Shown…', exportPicksButton: 'Export Picks…',
 } as const;
 
 /** A title search alone names what found nothing; any other filter keeps the general sentence. */
@@ -77,8 +80,8 @@ export function projectPhotoFilterSummary(query: ProjectPhotoQuery): string {
   return parts.join(' · ');
 }
 
-export function projectPhotoCullTooltip(active: boolean, shown: number): string {
-  return active ? `Cull the ${countNoun(shown, 'document')} shown with the keyboard` : 'Cull this project with the keyboard';
+export function projectPhotoCullTooltip(active: boolean, shown: number, photosOnly = false): string {
+  return active ? `Cull the ${countNoun(shown, photosOnly ? 'photo' : 'document')} shown with the keyboard` : 'Cull this project with the keyboard';
 }
 
 export function projectPhotoRemoveRejectsBody(project: string, count: number): string {

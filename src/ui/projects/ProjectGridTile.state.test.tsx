@@ -6,8 +6,9 @@ import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/pr
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { ProjectGridTile, type ProjectGridTileHost, type ProjectGridTileProps } from './ProjectGridTile';
-import { PROJECT_GRID_COPY, projectGridHoldReason } from './projectGridCopy';
+import { PROJECT_GRID_COPY, PROJECT_GRID_HOLD_REASONS, projectGridHoldReason } from './projectGridCopy';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
+import { NEED_YOU_REASON_COPY } from './catalogue-flow/needYouCopy';
 
 const reads = vi.hoisted(() => ({ items: [] as unknown[], count: 0 }));
 vi.mock('@/lib/automation/project/jobs/database', async importOriginal => {
@@ -84,9 +85,10 @@ describe('one state per grid card', () => {
     expect(state()?.querySelectorAll('svg')).toHaveLength(1);
   });
 
-  it('uses "Needs you" for tile state labels and sr-only text while keeping the filter chip wording', async () => {
+  it('uses one name, "Needs you", for tile state labels, sr-only text and the filter chip, select and summary', async () => {
     expect(PROJECT_GRID_COPY.lookStates['needs-check']).toBe('Needs you');
-    expect(PROJECT_PHOTO_QUERY_COPY.needsCheckLook).toBe('Needs a check');
+    expect(PROJECT_PHOTO_QUERY_COPY.needsCheckLook).toBe('Needs you');
+    expect(PROJECT_PHOTO_QUERY_COPY.needsCheckLook).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
     useAutomationJobsStore.setState({ jobs: [job('run', ['bottle'])] });
     reads.items = [item(0, 'bottle', ['shadow-policy-conflict'])];
     const { container } = renderTile(photo('bottle'), 'needs-check');
@@ -118,10 +120,19 @@ describe('look-state glyphs', () => {
 });
 
 describe('projectGridHoldReason', () => {
+  it('names a hold reason the same on the tile and on its group line', () => {
+    const tile = new Set(PROJECT_GRID_HOLD_REASONS.map(reason => reason.short));
+    for (const [kind, label] of [['outline-uncertain', 'Product unclear'], ['low-contrast', 'Blends in'], ['background-check', 'Old background shows'],
+      ['framing-check', 'Framing is off'], ['uncertain', 'Interrupted']] as const) {
+      expect(NEED_YOU_REASON_COPY[kind].label).toBe(label);
+      expect(tile.has(label)).toBe(true);
+    }
+  });
+
   it('names the common holds in a few words and never shows a raw token', () => {
     expect(projectGridHoldReason(['shadow-policy-conflict'], null).short).toBe('Hard shadow');
     expect(projectGridHoldReason(['matte-confidence-too-low'], null).short).toBe('Product unclear');
-    expect(projectGridHoldReason(['background-residual:outside-method-threshold'], null).short).toBe('Old background left over');
+    expect(projectGridHoldReason(['background-residual:outside-method-threshold'], null).short).toBe('Old background shows');
     expect(projectGridHoldReason(['point-cutout-failed; more-than-one-product'], null).short).toBe('Several products');
     expect(projectGridHoldReason(['capability-verdict:Clean margin'], null).short).toBe('Held by a step');
     expect(projectGridHoldReason(['made-up-token'], 'made-up-token').short).toBe(PROJECT_GRID_COPY.openToCheck);

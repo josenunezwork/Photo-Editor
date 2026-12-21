@@ -152,27 +152,20 @@ describe('NeedYouRow lines', () => {
     expect(document.querySelector<HTMLElement>('[data-need-you-row] [data-need-you-action]')?.textContent).toBe('Put Back');
   });
 
-  it('closes with the waiting hint and drops the ready sentence when nothing is ready', () => {
+  it('closes with one ready hint, and says nothing when nothing is ready (the heading already says the count)', () => {
     const ready = mount({ held: EIGHT, readyCount: 156 });
-    expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('These 8 wait for you. The 156 ready ones can be kept now.');
+    expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('You can keep the ready ones now.');
     ready.unmount();
     const none = mount({ held: EIGHT, readyCount: 0 });
-    expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('These 8 wait for you.');
+    expect(document.querySelector('[data-need-you-waits]')).toBeNull();
     none.unmount();
     const omitted = mount({ held: EIGHT });
-    expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('These 8 wait for you.');
+    expect(document.querySelector('[data-need-you-waits]')).toBeNull();
     omitted.unmount();
 
-    const cases: Array<[number, number, string]> = [
-      [6, 3, 'These 6 wait for you. The 3 ready ones can be kept now.'],
-      [1, 3, 'This 1 waits for you. The 3 ready ones can be kept now.'],
-      [6, 1, 'These 6 wait for you. The 1 ready one can be kept now.'],
-      [1, 1, 'This 1 waits for you. The 1 ready one can be kept now.'],
-      [1, 0, 'This 1 waits for you.'],
-    ];
-    for (const [waiting, readyCount, expected] of cases) {
+    for (const [waiting, readyCount] of [[6, 3], [1, 3], [6, 1], [1, 1]] as const) {
       const view = mount({ held: heldOf('tone-check', waiting), readyCount });
-      expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe(expected);
+      expect(document.querySelector('[data-need-you-waits]')?.textContent).toBe('You can keep the ready ones now.');
       view.unmount();
     }
 

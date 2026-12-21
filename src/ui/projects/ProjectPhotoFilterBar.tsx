@@ -14,7 +14,6 @@ import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
-import { SECONDARY } from './projectButtonStyles';
 
 const SIZE_OPTIONS = [
   { value: 'any', label: COPY.anySize }, { value: 'under-500', label: COPY.under500 },
@@ -170,15 +169,12 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         </div>
         {children ? <div className={stackGridControls ? 'flex basis-full flex-wrap items-center gap-x-4 gap-y-2' : 'contents'}>{children}</div> : null}
       </div>
-      {summary ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
+      {summary && activeFilterCount > 0 ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
-        id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates}</p> : null}
-      <ProjectPhotoQuickFilters query={query} onChange={onChange} />
+        id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates(photosOnly)}</p> : null}
+      {expanded ? null : <ProjectPhotoQuickFilters onChange={onChange} pressedOnly query={query} />}
       <div hidden={!expanded} id={disclosureId}>
-        <div className="flex flex-wrap items-center gap-2">
-          <button aria-controls={advancedId} aria-expanded={advanced} className={SECONDARY}
-            onClick={() => setAdvanced(!advanced)} type="button">{COPY.moreFilters}</button>
-        </div>
+        <ProjectPhotoQuickFilters onChange={onChange} query={query} />
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.size}:</span>
             <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.size} options={SIZE_OPTIONS}
@@ -189,6 +185,13 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.lookState}:</span>
             <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.lookState} options={lookStateOptions}
               onChange={value => onChange({ lookState: value as ProjectPhotoLookStateFilter })} value={query.lookState} /></div>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button aria-controls={advancedId} aria-expanded={advanced} className={PROJECT_TOOLBAR_GHOST}
+            onClick={() => setAdvanced(!advanced)} type="button">
+            {COPY.moreFilters}
+            {advanced ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" />}
+          </button>
         </div>
         <div hidden={!advanced} id={advancedId}>
           {/* Remount only on explicit clearing so native date segments with an empty value cannot retain a partial entry. */}
@@ -219,8 +222,8 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
                   onChange={changeTo} onInput={changeTo}
                   type="date" value={query.to} /></label>
             </div>
-            <p className="mt-2 text-[11px] leading-4 text-secondary" id={dateHelpId}>{COPY.dateHelp}</p>
-            <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.metadataHelp}</p>
+            <p className="mt-2 text-[11px] leading-4 text-secondary" id={dateHelpId}>{COPY.dateHelp(photosOnly)}</p>
+            <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.metadataHelp(photosOnly)}</p>
             {showSourceFields ? <ProjectSourceFilterFields query={query} inventory={sourceInventory} onChange={onChange} /> : null}
           </div>
         </div>

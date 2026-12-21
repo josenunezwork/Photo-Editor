@@ -278,8 +278,12 @@ export function batchExportLabel(cull: DocumentCullFilter): string {
 }
 
 /** Query labels describe the exact shown set; the legacy cull helpers retain their caller contract. */
-export function photoQueryCullTooltip(query: ProjectPhotoQuery, shownCount: number): string {
-  return projectPhotoCullTooltip(projectPhotoQueryActive(query), shownCount);
+export function photoQueryCullTooltip(query: ProjectPhotoQuery, shownCount: number, photosOnly = false): string {
+  return projectPhotoCullTooltip(projectPhotoQueryActive(query), shownCount, photosOnly);
+}
+
+export function photoQueryBatchExportButtonLabel(query: ProjectPhotoQuery): string {
+  return query.flag === 'pick' ? PROJECT_PHOTO_QUERY_COPY.exportPicksButton : PROJECT_PHOTO_QUERY_COPY.exportShownButton;
 }
 
 export function photoQueryBatchExportLabel(query: ProjectPhotoQuery): string {
