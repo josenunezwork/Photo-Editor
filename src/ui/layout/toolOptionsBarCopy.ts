@@ -216,6 +216,8 @@ export const toolOptionsBarCopy = {
   brushTipsHeading: 'Brush tips',
   noDocumentRegion: 'Tool options unavailable without a document',
   ready: 'Ready',
+  /** Caption before the bare width × height figure Move and Free Transform show after their position fields. */
+  geometrySizeCaption: 'Size',
   altModifier: altModifierWord,
   directSelectGuide: (platform?: string) =>
     `Drag an anchor or its handles on the active shape or path layer. ${altModifierWord(platform)}-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin.`,

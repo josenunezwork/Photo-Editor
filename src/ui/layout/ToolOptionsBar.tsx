@@ -991,7 +991,10 @@ export function ToolOptionsBar() {
           pill says why they cannot. The tooltip keeps the whole sentence. */}
       {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? (
         <Tooltip content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText} side="bottom">
-          <span className="numeric shrink-0 text-[11px] text-secondary">{geometryGuideText}</span>
+          <span className="flex shrink-0 items-center gap-2">
+            <span className="text-[11px] text-secondary">{toolOptionsBarCopy.geometrySizeCaption}</span>
+            <span className="numeric text-[11px] text-secondary">{geometryGuideText}</span>
+          </span>
         </Tooltip>
       ) : geometryGuideText ? (
         <ToolGuidePill
@@ -1234,7 +1237,7 @@ export function ToolOptionsBar() {
         silently every time a tool is added, which is exactly what `renders no fallback` now pins.
       */}
       {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'directSelect' && activeTool !== 'liquify' ? (
-        <div className="text-[11px] text-secondary">{toolOptionsBarCopy.ready}</div>
+        <div className="min-w-0 truncate text-[12px] text-secondary">{activeToolMeta.hint}</div>
       ) : null}
     </>
   );

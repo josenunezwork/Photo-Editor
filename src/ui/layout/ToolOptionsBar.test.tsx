@@ -278,11 +278,11 @@ const branchExpectations = {
     absent: () => screen.queryByRole('combobox', { name: 'Crop aspect ratio' }),
   },
   zoom: {
-    present: () => screen.getByText('Ready'),
+    present: () => screen.getByText(/^Click to zoom in, .*-click to zoom out, drag to frame an area; Esc cancels\.$/u),
     absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
   },
   hand: {
-    present: () => screen.getByText('Ready'),
+    present: () => screen.getByText('Drag to pan the canvas; Space temporarily pans from most tools.'),
     absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
   },
 } satisfies Record<ToolId, BranchExpectation>;
@@ -762,17 +762,17 @@ describe('ToolOptionsBar branch routing', () => {
   // tools that have no branch of their own, which `expectedBranchFamily` already declares as
   // `null`. A tool added tomorrow with controls but no exclusion fails here, which is the drift
   // that actually happens.
-  it('shows the Ready fallback for exactly the tools that have no controls of their own', () => {
+  it('shows the tool hint fallback for exactly the tools that have no controls of their own', () => {
     renderReadyBar('move');
 
     for (const tool of TOOL_IDS) {
       setTool(tool);
-      const fallback = screen.queryByText('Ready');
+      const fallback = screen.getByRole('region', { name: /^.+ options$/u }).querySelector('div.min-w-0.truncate.text-secondary');
 
       if (expectedBranchFamily[tool] === null) {
-        expect(fallback, `${tool} has no controls, so it should show the Ready fallback`).not.toBeNull();
+        expect(fallback, `${tool} has no controls, so it should show the hint fallback`).not.toBeNull();
       } else {
-        expect(fallback, `${tool} renders its own ${expectedBranchFamily[tool]} controls and must not also show Ready`).toBeNull();
+        expect(fallback, `${tool} renders its own ${expectedBranchFamily[tool]} controls and must not also show the hint fallback`).toBeNull();
       }
     }
   });
@@ -888,6 +888,12 @@ describe('Direct Selection guide pill', () => {
 
     expect(screen.getByText('Edit anchors · Select a shape or path layer first')).not.toBeNull();
     expect(screen.queryByText('Ready')).toBeNull();
+  });
+
+  it('never prints the bare word Ready for Zoom or Hand: the tool hint fills the bar', () => {
+    renderReadyBar('zoom');
+    expect(screen.queryByText('Ready')).toBeNull();
+    expect(screen.getByText(/^Click to zoom in, /u).className).toContain('truncate');
   });
 
   it('names the vector layer it is acting on and the live anchor selection', () => {
@@ -1529,6 +1535,8 @@ describe('preset and specialist controls', () => {
     const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Move') });
 
     expect(within(region).getByText('128 × 96 px').className).toContain('text-secondary');
+    // The bare figure carries a caption, so it is not read as a stray number.
+    expect(within(region).getByText('Size').nextElementSibling?.textContent).toBe('128 × 96 px');
     expect(region.textContent).not.toContain('Move · ');
     expect(region.textContent).not.toContain('x 0, y 0');
 
