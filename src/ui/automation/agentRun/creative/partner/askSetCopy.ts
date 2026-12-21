@@ -140,7 +140,7 @@ export const ASK_PROJECT_REST_COPY = {
   exportSplit: (count: number, split: string) => `Export ${count.toString()} is ${split}.`,
   exportChanged: (count: number) => `Export ${count} changed`,
   applyLookToNew: (count: number) => `Use the look on ${count} new`,
-  changeLook: 'Change the look…',
+  changeLook: 'Looks…',
   lookRowLabel: 'Look on the page',
   lookChangesLabel: 'Changes to this look',
   nextStepsLabel: 'Next steps',

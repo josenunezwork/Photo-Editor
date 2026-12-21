@@ -35,7 +35,7 @@ describe('Project Ask: where the project stands, read from its page', () => {
     publishAskProjectStandingPage('standing', { key: 'ready', band: ready, actions: { onKeepReady, onExport } });
     const view = render(rest());
     expect(status(view.container)).toBe('6 ready');
-    expect(steps(view.container)).toEqual(['Keep 6', 'Change the look…']);
+    expect(steps(view.container)).toEqual(['Keep 6', 'Looks…']);
     fireEvent.click(view.getByRole('button', { name: 'Keep 6' }));
     expect(onKeepReady).toHaveBeenCalledWith('run', 6);
     // Kept: the page's band moves on, and so does Ask, without being reopened.
@@ -45,14 +45,14 @@ describe('Project Ask: where the project stands, read from its page', () => {
     expect(onExport).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the look on the page as its row with the strip\'s own primary, in place of a Change the look… chip that had nothing to open', () => {
+  it('shows the look on the page as its row with the strip\'s own primary, in place of a Looks… chip that had nothing to open', () => {
     const apply = vi.fn();
     publishAskProjectStandingPage('standing', { key: 'no-look', band: { ...band, proposal: 'showing' }, actions: {} });
     publishAskProjectStandingLook('standing', { summary: 'White · Square · Roomy framing', photoCount: 6, ready: true, apply,
       settings: { name: '', request: '', margin: 0.25, background: '#ffffff', shadow: 'keep' } });
     const view = render(rest());
     expect(view.container.querySelector('[data-ask-project-look-summary]')?.textContent).toBe('White · Square · Roomy framing');
-    expect(view.queryByRole('button', { name: 'Change the look…' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Looks…' })).toBeNull();
     expect(within(view.container.querySelector('[data-ask-project-look-changes]') as HTMLElement).getAllByRole('button').length).toBeGreaterThanOrEqual(3);
     fireEvent.click(view.getByRole('button', { name: 'Use This Look on All 6' }));
     expect(apply).toHaveBeenCalledTimes(1);
@@ -78,7 +78,7 @@ describe('Project Ask: where the project stands, read from its page', () => {
     const view = render(rest(true));
     const row = view.container.querySelector('[data-ask-set-start="pinned"]') as HTMLElement;
     expect(status(row)).toBe('6 ready');
-    expect(steps(row)).toEqual(['Keep 6', 'Change the look…']);
+    expect(steps(row)).toEqual(['Keep 6', 'Looks…']);
     expect(view.container.querySelector('[data-ask-project-look-row], [data-ask-project-look-changes], [data-ask-set-strip]')).toBeNull();
     // With a look on the page the pinned row offers the strip's primary as its one step.
     const apply = vi.fn();

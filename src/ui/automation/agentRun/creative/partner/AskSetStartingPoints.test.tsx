@@ -171,7 +171,7 @@ describe('AskSetStartingPoints', () => {
     expect(onShowHeld).toHaveBeenCalledWith('job-run');
   });
 
-  it('results-waiting stage shows ready and need-you counts and wires Keep, Show, and Change the look…', () => {
+  it('results-waiting stage shows ready and need-you counts and wires Keep, Show, and Looks…', () => {
     useLibraryStore.setState({ projects: [project(6)] });
     const actions: AskProjectRestActions = {
       onKeepReady: vi.fn(),
@@ -194,7 +194,7 @@ describe('AskSetStartingPoints', () => {
     );
     expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('192 ready, 8 need you');
     const buttons = within(view.container.querySelector('[data-ask-project-rest-steps]') as HTMLElement).getAllByRole('button');
-    expect(buttons.map(btn => btn.textContent)).toEqual(['Keep 192', 'Show the 8', 'Change the look…']);
+    expect(buttons.map(btn => btn.textContent)).toEqual(['Keep 192', 'Show the 8', 'Looks…']);
     fireEvent.click(buttons[0]!);
     expect(actions.onKeepReady).toHaveBeenCalledWith('job-ready', 192);
     fireEvent.click(buttons[1]!);
@@ -203,7 +203,7 @@ describe('AskSetStartingPoints', () => {
     expect(actions.onChangeLook).toHaveBeenCalledTimes(1);
   });
 
-  it('kept stage shows Export, Change the look…, and Use the look on N new for newly added photos', () => {
+  it('kept stage shows Export, Looks…, and Use the look on N new for newly added photos', () => {
     useLibraryStore.setState({ projects: [project(6)] });
     const newWaiting: ProjectWaiting = {
       label: '14 new photos without a saved look',
@@ -232,7 +232,7 @@ describe('AskSetStartingPoints', () => {
     );
     expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('200 photos have this look');
     const buttons = within(view.container.querySelector('[data-ask-project-rest-steps]') as HTMLElement).getAllByRole('button');
-    expect(buttons.map(btn => btn.textContent)).toEqual(['Export 200', 'Change the look…', 'Use the look on 14 new']);
+    expect(buttons.map(btn => btn.textContent)).toEqual(['Export 200', 'Looks…', 'Use the look on 14 new']);
     fireEvent.click(buttons[0]!);
     expect(actions.onExport).toHaveBeenCalledTimes(1);
     fireEvent.click(buttons[1]!);
