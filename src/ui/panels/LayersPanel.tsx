@@ -3597,7 +3597,7 @@ const LayerRow = memo(function LayerRow({
                   <Tooltip content={'Clipped to ' + (clippingBaseName ?? 'the sibling below')} side="left">
                     <span
                       aria-label={'Clipped to ' + (clippingBaseName ?? 'the sibling below')}
-                      className="grid h-5 w-5 shrink-0 place-items-center text-accent-hover"
+                      className="grid h-5 w-3.5 shrink-0 place-items-center text-accent-hover"
                       role="img"
                     >
                       <CornerDownRight aria-hidden="true" className="h-3.5 w-3.5" />
@@ -3634,7 +3634,7 @@ const LayerRow = memo(function LayerRow({
                     aria-label={layer.name}
                     aria-current={active ? 'true' : undefined}
                     className={clsx(
-                      'focus-ring min-h-5 min-w-0 flex-1 rounded px-1 text-left text-[12px] font-medium leading-5 [@media(pointer:coarse)]:min-h-6 [@media(pointer:coarse)]:leading-6 group-hover:pr-7 group-focus-within:pr-7 [@media(pointer:coarse)]:pr-7',
+                      'focus-ring min-h-5 min-w-0 flex-1 rounded px-1 text-left text-[12px] font-medium leading-5 [@media(pointer:coarse)]:min-h-6 [@media(pointer:coarse)]:leading-6',
                       matchedSearch ? 'text-accent-hover' : 'text-primary',
                     )}
                     onClick={(event) => {
@@ -3672,8 +3672,8 @@ const LayerRow = memo(function LayerRow({
                 <Tooltip content="Rename layer" side="left">
                   <button
                     aria-label={'Rename ' + layer.name}
-                    // The name makes room for the pencil on hover, focus, and touch so it cannot cover a copy suffix.
-                    className="focus-ring absolute right-0 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded bg-hover text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                    // The pencil is drawn over the last 24px of the name with a fade, so the name keeps its full width.
+                    className="focus-ring absolute right-0 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded bg-gradient-to-l from-hover from-60% to-transparent text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
                     onClick={(event) => {
                       event.stopPropagation();
                       handlers.onRenameStart(layer);
@@ -3742,30 +3742,28 @@ const LayerRow = memo(function LayerRow({
           </span>
           <span className="grid place-items-center" role="gridcell">
             {/*
-              The only Lock control used to sit inside the find popover's Layer Tools, which renders 0x0 until the
-              search button opens it. The toggle lives in the lock track instead: always on a locked row, and on
-              an unlocked row only while it is hovered or holds focus, because this `auto` track collapses to
-              nothing when empty and that is the name width LayersPanel.rowWidth.test.ts pins.
+              A row shows a lock only when the layer is locked, so it can be unlocked in place. Locking an unlocked
+              layer is "Lock" in the context menu, and the `auto` track stays empty (zero width) on every other row,
+              which is the name width LayersPanel.rowWidth.test.ts pins.
             */}
-            <Tooltip content={lockMeta.tooltip} side="left">
-              <button
-                aria-label={lockMeta.ariaLabel}
-                aria-pressed={layer.locked}
-                className={clsx(
-                  'focus-ring h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
-                  layer.locked ? 'grid text-muted' : 'hidden text-secondary group-focus-within:grid group-hover:grid',
-                )}
-                data-layer-row-lock="true"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  handlers.onToggleLock(layer, event.currentTarget);
-                }}
-                tabIndex={focusable ? 0 : -1}
-                type="button"
-              >
-                {layer.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
-              </button>
-            </Tooltip>
+            {layer.locked ? (
+              <Tooltip content={lockMeta.tooltip} side="left">
+                <button
+                  aria-label={lockMeta.ariaLabel}
+                  aria-pressed={layer.locked}
+                  className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  data-layer-row-lock="true"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handlers.onToggleLock(layer, event.currentTarget);
+                  }}
+                  tabIndex={focusable ? 0 : -1}
+                  type="button"
+                >
+                  <Lock aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
+            ) : null}
           </span>
         </div>
       </ContextMenu.Trigger>

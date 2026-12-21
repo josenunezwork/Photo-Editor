@@ -224,3 +224,29 @@ it('lets row metadata use the trailing grid gap while preserving its left inset'
   expect(metadata![1]).toContain('pl-1');
   expect(metadata![1]).not.toContain('px-1');
 });
+
+describe('the row gives the name its full width (layers-row-name-fit)', () => {
+  const NAME_BUTTON = /aria-label=\{layer\.name\}\s+aria-current=\{active \? 'true' : undefined\}\s+className=\{clsx\(\s+'([^']+)'/;
+
+  it('no longer reserves a pencil gutter on the name', () => {
+    const name = NAME_BUTTON.exec(SOURCE);
+    expect(name, 'the name button is still findable').not.toBeNull();
+    expect((name as RegExpExecArray)[1]).not.toContain('pr-7');
+  });
+
+  it('fades the pencil over the end of the name', () => {
+    const button = /<button[\s\S]{0,900}?aria-label=\{'Rename ' \+ layer\.name\}[\s\S]{0,700}?className="([^"]+)"/.exec(SOURCE);
+    expect((button as RegExpExecArray)[1]).toContain('bg-gradient-to-l');
+  });
+
+  it('draws the clip glyph 14px wide with no box', () => {
+    const clip = /role="img"\s*>\s*<CornerDownRight/.exec(SOURCE);
+    expect(clip, 'the clip glyph is still findable').not.toBeNull();
+    expect(SOURCE).toContain('className="grid h-5 w-3.5 shrink-0 place-items-center text-accent-hover"');
+  });
+
+  it('renders the row lock only for a locked layer', () => {
+    expect(SOURCE).toMatch(/\{layer\.locked \? \(\s+<Tooltip content=\{lockMeta\.tooltip\}/);
+    expect(SOURCE).not.toContain('group-focus-within:grid group-hover:grid');
+  });
+});

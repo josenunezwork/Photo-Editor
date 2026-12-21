@@ -1061,13 +1061,11 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(layerById(hero.id).locked).toBe(false);
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Unlock layer');
 
-    const lock = within(row('Hero Glow')).getByRole('button', { name: 'Lock layer Hero Glow' });
-    // Unlocked: shown on row hover or focus only, so the collapsed `auto` track keeps the name's width.
-    expect(lock.className.split(' ')).toContain('hidden');
-    expect(lock.className).toContain('group-hover:grid');
-    expect(lock.className).toContain('group-focus-within:grid');
-    await user.click(lock);
-    expect(layerById(hero.id).locked).toBe(true);
+    // Unlocked: the row has no lock button at all (the name keeps the width); "Lock" lives in the context menu.
+    expect(within(row('Hero Glow')).queryByRole('button', { name: 'Lock layer Hero Glow' })).toBeNull();
+    expect(row('Hero Glow').querySelector('[data-layer-row-lock]')).toBeNull();
+    useEditorStore.getState().setLayerLocked(hero.id, true, false);
+    expect(await within(row('Hero Glow')).findByRole('button', { name: 'Unlock layer Hero Glow' })).toBeTruthy();
   });
 
   it('switches between layer pixels and its mask, while Shift-click toggles mask enablement', async () => {
