@@ -220,7 +220,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   removeStep: 'Remove',
   removeStepLabel: (name: string) => `Remove step “${name}”`,
   stepProvenCounts: (samples: number, heldOut: number) =>
-    `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'held-out photo')}`,
+    `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'unseen test photo')}`,
   stepProvenInProject: (samples: number) => `Checked on ${countNoun(samples, 'sample')} in this project`,
   stepUpdatedRelative: (relative: string) => `Changed ${relative.toLowerCase()}`,
   stepAddedInVersion: (version: number) => `Added in Version ${version}`,
