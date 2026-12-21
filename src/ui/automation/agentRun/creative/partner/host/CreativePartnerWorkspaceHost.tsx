@@ -1213,6 +1213,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [measuredEnhanceReader] = useState(() => createDeferredAskOnDeviceGraphCacheV1(() => settleMeasuredEnhance(count => count + 1)));
   useEffect(() => measuredEnhanceReader.dispose, [measuredEnhanceReader]);
   const measuredEnhance = currentPhoto ? measuredEnhanceReader.read('enhance', currentPhoto, measuredStatistics) : null;
+  // Scheduled after commit, never in render: StrictMode's discarded first mount render would orphan the timer.
+  // No deps: `request` is a no-op while the same reading is settled or pending, and StrictMode's remount re-arms it.
+  useEffect(() => { if (currentPhoto) measuredEnhanceReader.request('enhance', currentPhoto, measuredStatistics); });
   const selectedAreaView = session?.selectedArea?.getView();
   const areaStarters = view?.scope.kind === 'region' || (selectedAreaView !== undefined
     && (selectedAreaView.target === 'selected-area' || (selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything')));
