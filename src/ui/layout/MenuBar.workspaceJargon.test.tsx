@@ -59,7 +59,7 @@ import { useEditorStore } from '@/state/editorStore';
 const ESSENTIALS_HIDDEN = [
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
   'Canny Edges…', 'Normal Map…', 'SAM 3.1 Object…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange',
-  'Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Text as Code', 'Try Sample: Handoff',
+  'Samples', 'Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Text as Code', 'Try Sample: Handoff',
 ];
 const ALGORITHM_IN_PARENS = /\([^)]*\b[A-Z]{3,}\b[^)]*\)|\((?:Non-Local Means|Anisotropic Kuwahara)\)/u;
 
@@ -90,6 +90,26 @@ describe('MenuBar workspace jargon', () => {
     // The rows leave the menus, not the catalog: saved recipes, Ask and search still reach every command.
     expect(essentials.commands).toEqual(pro.commands);
     expect(essentials.commands).toEqual(expect.arrayContaining(['editor.select.sam2', 'editor.view.toggle-performance-hud', 'editor.layer.stamp-visible', 'editor.image.canny-edges']));
+  });
+
+  it('names the palette row Search Commands… and the checked mask row Quick Mask, keeping both registered ids', () => {
+    for (const mode of ['essentials', 'pro'] as const) {
+      const { labels, commands } = renderMenus(mode);
+      cleanup();
+      expect(labels, mode).toEqual(expect.arrayContaining(['Search Commands…', 'Quick Mask']));
+      expect(labels, mode).not.toContain('Command Palette…');
+      expect(labels, mode).not.toContain('Toggle Quick Mask');
+      expect(commands, mode).toContain('editor.select.toggle-quick-mask');
+    }
+  });
+
+  it('drops the parent\'s words from Layer ▸ Labels and New Adjustment Layer rows without moving their registered titles', () => {
+    const { rows } = renderMenus('pro');
+    const childLabels = (parent: string) => rows.find((row) => row.label === parent)?.children?.filter((row) => !row.label.startsWith('-')).map((row) => row.label);
+    expect(childLabels('Labels')).toEqual(['None', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Gray']);
+    expect(childLabels('New Adjustment Layer')).toEqual(['Curves', 'Levels', 'Exposure', 'Hue-Saturation', 'White Balance']);
+    const titles = registered.map((command) => command.title);
+    expect(titles).toEqual(expect.arrayContaining(['Label: Red', 'Label: None', 'New Curves Adjustment Layer', 'New White Balance Adjustment Layer']));
   });
 
   it('shows no parenthesised algorithm name in any menu label, in either workspace', () => {

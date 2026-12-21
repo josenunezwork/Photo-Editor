@@ -1,6 +1,6 @@
 export const COLOR_RANGE_SAMPLE_ERROR = 'Color Range needs a rendered document to sample.';
-export const COLOR_RANGE_COMPUTE_ERROR = 'Color Range could not finish. Press OK to try again.';
-export const COLOR_RANGE_DOCUMENT_CHANGED_ERROR = 'The photo changed. Press OK again.';
+export const COLOR_RANGE_COMPUTE_ERROR = 'Color Range could not finish. Choose Select Colors to try again.';
+export const COLOR_RANGE_DOCUMENT_CHANGED_ERROR = 'The photo changed. Choose Select Colors again.';
 
 /** Every visible string in Select ▸ Color Range. */
 export const COLOR_RANGE_COPY = {

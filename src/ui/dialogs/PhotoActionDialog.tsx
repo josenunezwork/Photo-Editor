@@ -1,11 +1,10 @@
 import { useCallback, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
-import { RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal } from 'lucide-react';
 
 import type { ParamSpec } from '@/engine/ops/registry';
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { isSeedLocked } from '@/lib/effect/seedLock';
-import { dimensionText } from '@/lib/shell/copyFormat';
 import {
   formatPhotoActionParamValue,
   photoActionDisplayNumber,
@@ -17,7 +16,6 @@ import {
 } from '@/lib/wholeLayerFilterCopy';
 import {
   WHOLE_LAYER_FILTER_PARAMS,
-  photoActionHistoryLabel,
   type WholeLayerFilterParamTable,
 } from '@/lib/wholeLayerFilterParams';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -27,14 +25,8 @@ import { wholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterS
 import { ParamControlList, type ParamGroupGestureFactory } from '@/ui/panels/properties/ParamControl';
 import { itemSpecs, planCustomControls } from '@/ui/panels/properties/custom/customControlRegistry';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
-import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
-  DialogDetails,
-  type DialogFact,
-} from '@/ui/primitives/dialogParts';
+import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
@@ -309,6 +301,7 @@ export function PhotoActionDialog({
   onValuesChange,
   open,
   preview,
+  title,
   values,
 }: {
   /** The filter's plain label, e.g. "Non-local means denoise". */
@@ -321,6 +314,8 @@ export function PhotoActionDialog({
   readonly open: boolean;
   /** Optional live preview slot owned by the caller so this dialog stays pure presentation. */
   readonly preview?: ReactNode;
+  /** The dialog heading only; defaults to `label`. History text and the preview keep using `label`. */
+  readonly title?: string;
   readonly values: EditorCommandParameters;
 }) {
   const formId = useId();
@@ -361,33 +356,20 @@ export function PhotoActionDialog({
   // A locked seed is kept through Reset, as the lock says.
   const keepsSeed = (name: string) => name === 'seed' && isSeedLocked(node.id);
   const atDefaults = table.params.every((spec) => keepsSeed(spec.name) || values[spec.name] === table.defaults[spec.name]);
-  const historyLabel = photoActionHistoryLabel(method, label, values);
-  const subtitle = liveDocument
-    ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height, '')} · Active layer`
-    : 'Applies to the active layer';
-
-  const detailFacts: DialogFact[] = [
-    {
-      label: historyLabel,
-      tone: 'muted',
-      value: 'History',
-    },
-    {
-      label: selectionMissesLayer
-        ? 'Active selection does not overlap this layer'
-        : table.selectionClippable ? 'Respects active selection' : 'Runs on full layer',
-      tone: selectionMissesLayer ? 'warn' : table.selectionClippable ? 'success' : 'muted',
-      value: table.selectionClippable ? 'Selection' : 'Whole layer',
-    },
-    {
-      label: 'Bakes pixels into active layer',
-      tone: 'warn',
-      value: 'One Undo step',
-    },
-  ];
+  const subtitle = activeLayer ? `Layer “${activeLayer.name}”` : 'No layer selected';
+  const resetToDefaults = () => onValuesChange({ ...table.defaults, ...Object.fromEntries(table.params.filter((spec) => keepsSeed(spec.name) && values[spec.name] !== undefined).map((spec) => [spec.name, values[spec.name]])) });
 
   const footer = (
     <>
+      {/* aria-disabled, not disabled: pressing Reset lands the values on their defaults, and a natively disabled button would drop focus. */}
+      <button
+        aria-disabled={atDefaults || undefined}
+        className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+        onClick={() => { if (!atDefaults) resetToDefaults(); }}
+        type="button"
+      >
+        Reset
+      </button>
       <button
         className={DIALOG_CANCEL_BUTTON_CLASS}
         onClick={() => onOpenChange(false)}
@@ -417,7 +399,8 @@ export function PhotoActionDialog({
       open={open}
       scrollHint
       subtitle={subtitle}
-      title={label}
+      subtitleTitle={subtitle}
+      title={title ?? label}
       tone="tool"
     >
       <form
@@ -443,20 +426,6 @@ export function PhotoActionDialog({
           </p>
         ) : null}
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className={DIALOG_SECTION_LABEL_CLASS}>Settings</span>
-            <TooltipIconButton
-              disabled={atDefaults}
-              label="Reset to defaults"
-              onClick={() => onValuesChange({ ...table.defaults, ...Object.fromEntries(table.params.filter((spec) => keepsSeed(spec.name) && values[spec.name] !== undefined).map((spec) => [spec.name, values[spec.name]])) })}
-              side="left"
-              size="sm"
-              tooltip={atDefaults ? 'Already at defaults' : 'Reset to defaults'}
-            >
-              <RotateCcw aria-hidden="true" size={14} />
-            </TooltipIconButton>
-          </div>
-          {/* Outside the header so initial focus lands on the first parameter, never on Reset. */}
           <div className="space-y-3" ref={paramsRef}>
             {layout.map((row) => row.kind === 'custom' ? (
               <ParamControlList
@@ -483,18 +452,16 @@ export function PhotoActionDialog({
         </div>
 
         {/*
-          The History entry uses the exact string History will record, tucked into Details so the
-          main view stays uncluttered while keeping the full consequence readable on demand.
-        */}
-        <DialogDetails summary="Details">
-          <DialogChecklist facts={detailFacts} label="Filter details" />
-        </DialogDetails>
-
-        {/*
           Keeps native Enter-to-submit and DraftNumberInput's clamp-before-submit guard active
           while the visible primary button stays pinned in Dialog's footer band.
         */}
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit disabled={selectionMissesLayer} tabIndex={-1} type="submit" />
+
+        <p className="text-[11px] leading-4 text-muted">
+          {table.selectionClippable && liveDocument?.selection
+            ? 'Changes only the selected part of this layer. Undo once to put it back.'
+            : "Changes this layer's pixels. Undo once to put them back."}
+        </p>
       </form>
     </Dialog>
   );

@@ -81,11 +81,11 @@ describe('PhotoActionDialog', () => {
 
   it('disables Reset at defaults and enables it once a value moves', () => {
     renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
-    expect(screen.getByRole('button', { name: 'Reset to defaults' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Reset' }).getAttribute('aria-disabled')).toBe('true');
     cleanup();
 
     const onValuesChange = renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
-    const reset = screen.getByRole('button', { name: 'Reset to defaults' });
+    const reset = screen.getByRole('button', { name: 'Reset' });
     expect(reset.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(reset);
     expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
@@ -123,21 +123,59 @@ describe('PhotoActionDialog', () => {
     expect(label.className).not.toContain('truncate');
   });
 
-  it('shows the History entry with the same unit the controls use', () => {
-    renderDialog('dehazeImage', { patchRadius: 7, omega: 0.8, smoothRadius: 12 });
-    expect(screen.getByText('Filter (Haze removal 80%)')).toBeTruthy();
+  it('heads the dialog with the title prop and leaves the label for History', () => {
+    render(
+      <TooltipProvider>
+        <PhotoActionDialog
+          label="Adaptive Equalize (CLAHE)"
+          method="dehazeImage"
+          onOpenChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onValuesChange={vi.fn()}
+          open
+          title="Local Contrast"
+          values={{ patchRadius: 7, omega: 0.8, smoothRadius: 12 }}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.getByRole('dialog', { name: 'Local Contrast' })).toBeTruthy();
+    expect(screen.queryByText('Details')).toBeNull();
   });
 
-  it('shows the History entry on one line with plain labels', () => {
-    renderDialog('pixelSortImage', { direction: 'horizontal', low: 60, high: 200, ascending: false });
-    expect(screen.getByText('Filter (Ascending off)')).toBeTruthy();
+  it('names the layer in the subtitle, drops the Settings caption and puts a text Reset first in the footer', () => {
+    const layer = createRasterLayer({ name: 'Product shot', width: 10, height: 10 });
+    useEditorStore.setState({ document: createDocument({ name: 'a-very-long-file-name-that-used-to-crowd-out-the-subtitle', width: 10, height: 10, layers: [layer], activeLayerId: layer.id }) });
+    renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
+    expect(screen.getByText('Layer “Product shot”')).toBeTruthy();
+    expect(screen.queryByText('a-very-long-file-name', { exact: false })).toBeNull();
+    expect(screen.queryByText('Settings')).toBeNull();
+    const reset = screen.getByRole('button', { name: 'Reset' });
+    const footerButtons = [...reset.parentElement!.querySelectorAll('button')].map((button) => button.textContent);
+    expect(footerButtons).toEqual(['Reset', 'Cancel', 'Apply Filter']);
+    expect(reset.className).toContain('mr-auto');
   });
 
-  it('renders the dialog icon tile, subtitle, content-sized toggle rows, and Details checklist', () => {
+  it('says the one consequence outright, with no Details disclosure', () => {
+    renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
+    expect(screen.getByText("Changes this layer's pixels. Undo once to put them back.")).toBeTruthy();
+    expect(screen.getByRole('dialog').querySelector('details')).toBeNull();
+    expect(screen.queryByText('Changes only the selected part of this layer', { exact: false })).toBeNull();
+  });
+
+  it('adds the selection sentence only when a clippable filter has a selection', () => {
+    const layer = createRasterLayer({ name: 'L', width: 10, height: 10 });
+    const selection = { id: 's', width: 10, height: 10, data: new Float32Array(100).fill(1), bounds: { x: 0, y: 0, w: 10, h: 10 } } as Selection;
+    useEditorStore.setState({ document: { ...createDocument({ name: 'D', width: 10, height: 10, layers: [layer], activeLayerId: layer.id }), selection } });
+    renderDialog('surfaceBlur', WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults);
+    expect(screen.getByText('Changes only the selected part of this layer. Undo once to put it back.')).toBeTruthy();
+    expect(screen.queryByText("Changes this layer's pixels", { exact: false })).toBeNull();
+  });
+
+  it('renders the dialog icon tile, subtitle and content-sized toggle rows', () => {
     renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
     const dialog = screen.getByRole('dialog');
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    expect(screen.getByText('Applies to the active layer')).toBeTruthy();
+    expect(screen.getByText('No layer selected')).toBeTruthy();
 
     // Both Direction and Ascending segmented groups sit in flex rows so they size to their content.
     const directionGroup = screen.getByRole('radiogroup', { name: 'Direction' });
@@ -146,12 +184,6 @@ describe('PhotoActionDialog', () => {
     expect(directionGroup.parentElement?.className).not.toContain('grid-cols-');
     expect(ascendingGroup.parentElement?.className).toContain('flex');
     expect(ascendingGroup.parentElement?.className).not.toContain('grid-cols-');
-
-    // Consequence and History facts live inside the collapsed Details disclosure.
-    const details = dialog.querySelector('details');
-    expect(details).toBeTruthy();
-    expect(details?.hasAttribute('open')).toBe(false);
-    expect(screen.getByRole('list', { name: 'Filter details' })).toBeTruthy();
   });
 
   it('submits via the pinned footer Apply Filter button and cancels via Cancel', () => {
@@ -250,7 +282,7 @@ describe('PhotoActionDialog', () => {
   it('keeps a locked seed through Reset to defaults', () => {
     const onValuesChange = renderDialog('stippleImage', { density: 0.1, iterations: 3, dotRadius: 2, seed: 42 });
     fireEvent.click(screen.getByRole('button', { name: 'Lock seed' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(onValuesChange).toHaveBeenLastCalledWith({ density: 0.05, iterations: 6, dotRadius: 1.4, seed: 42 });
   });
 
