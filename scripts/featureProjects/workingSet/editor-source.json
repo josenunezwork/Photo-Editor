@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c989c3050d4ec5bd5b031c0f43880cdfa332c00f",
-  "editorRevision": "c989c3050d4ec5bd5b031c0f43880cdfa332c00f",
+  "qualifiedBase": "29487055dc4c4b47b6cc14b3c4775849c10364a1",
+  "editorRevision": "29487055dc4c4b47b6cc14b3c4775849c10364a1",
   "files": [
     {
       "path": "index.html",
@@ -17591,8 +17591,8 @@
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
-      "sha256": "175560813bbec39209eb29a8795780671ffa0fd9670a75d432f800af57fecb1f",
-      "bytes": 3679
+      "sha256": "f2d0c631afb0e4a8cf3ff5b87d64bfebcc3cbee71d581742b1853fbdea0b63c9",
+      "bytes": 4136
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
@@ -17786,8 +17786,8 @@
     },
     {
       "path": "src/ui/layout/useToolGeometryDraft.ts",
-      "sha256": "91f37f8bc46e2e7e64307ee75b79e18b19c276231c65074c1aea3f7b53555cec",
-      "bytes": 22816
+      "sha256": "99c21d6eb5494c57b4ddae75968fc62e3b14b8274e05d68155fe89524d275990",
+      "bytes": 23349
     },
     {
       "path": "src/ui/layout/useVectorAnchorGeometryWorkflow.ts",
