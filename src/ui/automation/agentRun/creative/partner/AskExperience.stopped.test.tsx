@@ -137,6 +137,19 @@ it('after Stop, a typed request starts and the stopped one is gone', async () =>
   expect(button(ASK_COPY.resume)).toBeNull();
 });
 
+it('after Stop, Continue sits directly under the stopped sentence, once, and not in the band above the thread', async () => {
+  const f = await setup();
+  f.hold.render = true;
+  await f.ask('brighten it');
+  await waitFor(() => expect(f.client.getView().execution).toBe('rendering'));
+  await f.stop();
+  await waitFor(() => expect(shown(STOPPED)).toHaveLength(1));
+  const row = shown(STOPPED)[0]!.closest('[data-ask-outcome="true"]');
+  expect(row).not.toBeNull();
+  expect(screen.getAllByRole('button', { name: ASK_COPY.resume })).toHaveLength(1);
+  expect(row!.contains(button(ASK_COPY.resume))).toBe(true);
+});
+
 it('after Stop, Continue still runs the stopped request', async () => {
   const f = await setup();
   f.hold.render = true;
