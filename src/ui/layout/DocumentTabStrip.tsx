@@ -3,7 +3,6 @@ import { ChevronLeft, ChevronRight, FilePlus2, Files, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
-import { formatBytes } from '@/lib/document/documentStats';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { openProjectHub } from '@/lib/shell/projectHub';
@@ -396,7 +395,7 @@ export function DocumentTabStrip() {
                 }}
                 role="tab"
                 tabIndex={active ? 0 : -1}
-                title={[label, DOCUMENT_TAB_STRIP_COPY.origin(tab.origin), tab.memoryBytes > 0 ? `${formatBytes(tab.memoryBytes)} live session` : ''].filter(Boolean).join(' · ')}
+                title={[tab.title, DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ')}
                 type="button"
               >
                 <span aria-hidden="true" className="grid h-5 w-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
@@ -481,7 +480,7 @@ export function DocumentTabStrip() {
       </div>
       <div className="flex shrink-0 items-center gap-0.5 border-l border-strong px-1">
         <Tooltip content={DOCUMENT_NAVIGATOR_COPY.open} side="bottom">
-          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
             onClick={(event) => { rememberDialogOpener(event.currentTarget); recovery.dismiss(); navigator.openDocumentNavigator(); }} type="button">
             <Files aria-hidden="true" className="h-4 w-4" />
           </button>

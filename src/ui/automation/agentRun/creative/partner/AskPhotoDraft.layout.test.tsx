@@ -63,14 +63,15 @@ it('shows which look the strength scales beside the slider, and nothing when it 
   expect(bar.querySelector('[data-ask-draft-name]')!.className).not.toContain('flex-1');
 });
 
-it('floats in the bottom-centre seat as one 40 px row with Keep the only filled control', () => {
+it('floats in the bottom-centre seat as one 36 px row with Keep the only filled control', () => {
   const { bar, resize } = mountBar();
   expect(bar.style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
   expect(bar.style.left).toBe('var(--canvas-draft-x, 50%)');
   expect(bar.style.width).toBe('var(--canvas-draft-width, calc(100% - 24px))');
   expect(bar.style.maxWidth).toBe('640px');
   expect(bar.style.top).toBe('');
-  for (const token of ['floating-material', 'rounded-floating', 'min-h-10', 'grid-cols-[minmax(0,1fr)_auto]']) expect(bar.className).toContain(token);
+  for (const token of ['floating-material', 'rounded-floating', 'min-h-9', 'py-[3px]', 'shadow-black/20', 'grid-cols-[minmax(0,1fr)_auto]']) expect(bar.className).toContain(token);
+  expect(bar.className).not.toContain('shadow-black/30');
   expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('112px');
   // The separate per-cent readout is gone, and with it the switch that hid it on a narrow bar.
   expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('');

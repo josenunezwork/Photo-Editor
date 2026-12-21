@@ -106,10 +106,10 @@ export function documentSaveStatusText(
   }
 
   if (dirty) {
-    return savedProjectName ? 'Unsaved changes' : 'Unsaved document';
+    return 'Unsaved changes';
   }
 
-  if (!savedProjectName) return 'No unsaved changes';
+  if (!savedProjectName) return 'Not saved yet';
   if (savedProjectDestination === 'on-disk') return 'Saved to disk';
   if (savedProjectDestination === 'downloaded') return 'Download requested';
   return 'Saved project';

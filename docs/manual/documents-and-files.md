@@ -67,8 +67,7 @@ immediately:
 
 - **Quick Canvas** in the Project Hub's Start section, the first card under **More starting options**
   (accessible name: "Create a quick 1600 by 1000 pixel transparent canvas").
-- The **+** button at the right end of the document tab strip ("Create a new blank document tab",
-  tooltip **New blank document tab**).
+- The **+** button at the right end of the document tab strip (named and tooltipped **New Document**).
 
 ### The Project Hub Start tiles
 
@@ -252,7 +251,7 @@ the editor available and never starts a close automatically.
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
-  **Document tab limit reached — close a tab before opening another.**, and other open paths report `Up to 24 documents can stay open at
+  **Close a document before opening another.**, and other open paths report `Up to 24 documents can stay open at
   once. Save and close a tab before opening another.`
 - **About 512 MiB per tab** and **about 1 GiB across all tabs** of retained live-session memory.
   Exceeding either refuses the capture with a message naming the estimate and the limit, and asking

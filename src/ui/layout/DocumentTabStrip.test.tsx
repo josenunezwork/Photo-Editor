@@ -95,7 +95,7 @@ function renderStrictStrip(actions: CanvasActions) {
 }
 
 function tabTransitionStatus(): HTMLElement {
-  const status = screen.getByRole('button', { name: 'Create a new blank document tab' })
+  const status = screen.getByRole('button', { name: 'New Document' })
     .parentElement?.querySelector<HTMLElement>('[role="status"]');
   if (!status) throw new Error('Expected the document-tab transition status.');
   return status;
@@ -201,7 +201,7 @@ describe('DocumentTabStrip', () => {
     ] }));
     const tab = screen.getByRole('tab', { name: 'photo (3), unsaved changes' });
     expect(tab.querySelector('img')?.getAttribute('src')).toBe(preview);
-    expect(tab.title).toContain(DOCUMENT_TAB_STRIP_COPY.origin(origin));
+    expect(tab.title).toBe('photo (3) · ' + DOCUMENT_TAB_STRIP_COPY.origin(origin));
     fireEvent.click(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }));
     const row = await screen.findByRole('option');
     expect(row.querySelector('img')?.getAttribute('src')).toBe(preview);
@@ -242,7 +242,7 @@ describe('DocumentTabStrip', () => {
     const pendingTab = await screen.findByRole('tab', { name: 'Pending title' });
     expect((pendingTab as HTMLButtonElement).disabled).toBe(true);
     expect(pendingTab.getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Create a new blank document tab' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'New Document' }).getAttribute('aria-disabled')).toBe('true');
     expect(tabTransitionStatus().textContent).toBe(DOCUMENT_TAB_STRIP_COPY.busyStatus);
     expect(screen.getByText('0 KB retained').getAttribute('data-document-tabs-memory')).toBe('true');
 
@@ -262,10 +262,10 @@ describe('DocumentTabStrip', () => {
     expect((active as HTMLButtonElement).disabled).toBe(false);
     expect(active.getAttribute('aria-selected')).toBe('true');
     expect(active.getAttribute('tabindex')).toBe('0');
-    expect(active.getAttribute('title')).toBe('Ready second draft, unsaved changes · 2.0 MB live session');
+    expect(active.getAttribute('title')).toBe('Ready second draft');
     expect(screen.getByRole('tab', { name: 'Renamed first draft' }).getAttribute('aria-selected')).toBe('false');
     expect(screen.queryByRole('tab', { name: 'Pending title' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Create a new blank document tab' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'New Document' }).getAttribute('aria-disabled')).toBeNull();
     // Quiet at rest: the region is mounted and empty so it speaks only on a
     // real transition. The figure itself stays readable on demand, non-live.
     expect(tabTransitionStatus().textContent).toBe('');
@@ -291,7 +291,7 @@ describe('DocumentTabStrip', () => {
     );
     expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-a', undefined);
 
-    await user.click(screen.getByRole('button', { name: 'Create a new blank document tab' }));
+    await user.click(screen.getByRole('button', { name: 'New Document' }));
     expect(actions.createNewDocument).toHaveBeenCalledWith({
       dpi: 72,
       fill: 'transparent',
@@ -645,7 +645,7 @@ describe('DocumentTabStrip', () => {
     const close = screen.getByRole('button', { name: 'Close First draft' });
     expect(close.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(close);
-    const newTab = screen.getByRole('button', { name: 'Create a new blank document tab' });
+    const newTab = screen.getByRole('button', { name: 'New Document' });
     expect(newTab.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(newTab);
     expect(actions.createNewDocument).not.toHaveBeenCalled();
@@ -702,7 +702,7 @@ describe('DocumentTabStrip', () => {
       renderStrip(actions);
       await screen.findByRole('tab', { name: 'First draft' });
 
-      const newTab = screen.getByRole('button', { name: 'Create a new blank document tab' }) as HTMLButtonElement;
+      const newTab = screen.getByRole('button', { name: 'New Document' }) as HTMLButtonElement;
       expect(newTab.disabled).toBe(false);
       expect(newTab.getAttribute('aria-disabled')).toBe('true');
       expect(newTab.hasAttribute('title')).toBe(false);
@@ -710,7 +710,7 @@ describe('DocumentTabStrip', () => {
       expect(document.activeElement).toBe(newTab);
       act(() => { newTab.blur(); });
       // The same sentence as the toast for this limit (ProjectPanel, MenuBar).
-      expect(await tooltipText(newTab)).toContain('Document tab limit reached — close a tab before opening another.');
+      expect(await tooltipText(newTab)).toContain('Close a document before opening another.');
       fireEvent.click(newTab);
       expect(actions.createNewDocument).not.toHaveBeenCalled();
     });
@@ -718,9 +718,14 @@ describe('DocumentTabStrip', () => {
     it('names the New button the same way below the cap', async () => {
       renderStrip(makeActions());
       await screen.findByRole('tab', { name: 'First draft' });
-      const newTab = screen.getByRole('button', { name: 'Create a new blank document tab' });
+      const newTab = screen.getByRole('button', { name: 'New Document' });
       expect(newTab.getAttribute('aria-disabled')).toBeNull();
       expect(await tooltipText(newTab)).toContain(DOCUMENT_TAB_STRIP_COPY.newTab);
+      // Both end icons share one quiet tone.
+      expect(newTab.className).toContain('text-muted');
+      expect(newTab.className).toContain('hover:text-primary');
+      expect(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }).className).toContain('text-muted');
+      expect(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }).className).not.toContain('text-secondary');
     });
 
     it('uses the File menu wording on the Close tooltip, with plain words for unsaved changes', async () => {

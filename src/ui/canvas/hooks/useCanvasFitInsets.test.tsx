@@ -82,8 +82,8 @@ it('reserves a one-row bar\'s room when Ask opens, before any draft, and only fo
   const panel = askPanel();
   await act(async () => { document.body.append(panel); });
   act(() => { vi.advanceTimersByTime(20); });
-  // 12 px edge + the 42 px one-row bar + the 8 px gap.
-  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 62 });
+  // The one-row bar is 36 px: 12 px edge + 36 px = 752, exactly the 8 px gap below the tall photo's 744, so it covers nothing and the fit does not move.
+  expect(state.canvasSize.fitInsets).toBeUndefined();
   cleanup(); document.body.replaceChildren(); vi.useRealTimers();
   const wide = setup(true, false, false, { width: 1600, height: 400 });
   await act(async () => { document.body.append(askPanel()); });

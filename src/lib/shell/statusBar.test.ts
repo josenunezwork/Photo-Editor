@@ -93,19 +93,19 @@ describe('statusBarEffectComparisonMeta', () => {
     expect(statusBarEffectComparisonMeta(false, 0.5, false)).toBeNull();
   });
 
-  it('labels the Before/After split and normalizes its percentage', () => {
+  it('labels the Without effects/With effects split and normalizes its percentage', () => {
     expect(statusBarEffectComparisonMeta(true, 1.4, false)).toEqual({
-      ariaLabel: 'Before and After effects comparison, split at 100%',
-      label: 'Before 100% · After',
-      tooltip: 'Before effects on the left and After on the right · split at 100%',
+      ariaLabel: 'Without effects and with effects comparison, split at 100%',
+      label: 'Without effects 100% · With effects',
+      tooltip: 'Without effects on the left, with effects on the right · split at 100%',
     });
   });
 
   it('gives the momentary Before preview precedence over the retained split', () => {
     expect(statusBarEffectComparisonMeta(true, 0.35, true)).toEqual({
-      ariaLabel: 'Before effects preview is active',
-      label: 'Before effects',
-      tooltip: 'Before effects preview · eligible effects and layer styles are temporarily bypassed',
+      ariaLabel: 'Without effects preview is active',
+      label: 'Without effects',
+      tooltip: 'Showing the photo without effects',
     });
   });
 });

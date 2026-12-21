@@ -368,7 +368,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
   const partSep = (key: string) => <span key={key} aria-hidden="true" className="shrink-0 text-secondary">·</span>;
   return <section ref={setRoot} tabIndex={-1} aria-label={label} data-ask-result-bar="true" {...rootProps}
     style={{ ...style, '--ask-strength-slider-width': `${layout.slider}px` } as CSSProperties}
-    className={`group/askbar pointer-events-auto grid min-h-10 focus-ring items-center gap-x-2 gap-y-1 rounded-floating border border-border floating-material py-1.5 pl-3 pr-1.5 shadow-xl shadow-black/30 ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'} ${className}`}>
+    className={`group/askbar pointer-events-auto grid focus-ring items-center gap-x-2 gap-y-1 rounded-floating border border-border floating-material pl-3 pr-1.5 shadow-xl shadow-black/20 ${layout.stacked ? 'min-h-10 py-1.5 grid-cols-1' : 'min-h-9 py-[3px] grid-cols-[minmax(0,1fr)_auto]'} ${className}`}>
     <div className="flex min-w-0 items-center gap-2" data-ask-result-part="name" data-ask-name-truncated={nameOverflow || undefined}>
       {activeParts ? <div ref={node => { visibleNameRef.current = node; }} data-ask-draft-name="true" data-ask-result-parts={String(partCount)} title={shownName}
         className="relative flex min-w-0 items-center gap-1 text-[12px] font-medium leading-4 text-primary">

@@ -48,7 +48,7 @@ afterEach(() => {
 
 it('a zoom step re-renders the view bar\'s zoom field and none of its buttons', () => {
   let barRenders = 0;
-  render(<TooltipProvider><Profiler id="bar" onRender={() => { barRenders += 1; }}><CanvasViewBar guideEditIsActive={never} onZoomReadout={noop} /></Profiler></TooltipProvider>);
+  render(<TooltipProvider><Profiler id="bar" onRender={() => { barRenders += 1; }}><CanvasViewBar guideEditIsActive={never} /></Profiler></TooltipProvider>);
   tooltipRenders.length = 0;
   barRenders = 0;
 
@@ -66,7 +66,7 @@ it('a layer click, a visibility change or a re-render of its owner does not re-r
   function Owner() {
     const [, setTick] = useState(0);
     rerenderOwner = () => setTick((tick) => tick + 1);
-    return <Profiler id="bar" onRender={() => { barRenders += 1; }}><CanvasViewBar guideEditIsActive={never} onZoomReadout={noop} /></Profiler>;
+    return <Profiler id="bar" onRender={() => { barRenders += 1; }}><CanvasViewBar guideEditIsActive={never} /></Profiler>;
   }
   render(<TooltipProvider><Owner /></TooltipProvider>);
   barRenders = 0;
