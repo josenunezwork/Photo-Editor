@@ -212,6 +212,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   busyWaiting: 'Waiting for the current photo action to finish…',
   /** Why Export, Ask, Clear and the More actions are refused while Select is on with nothing chosen. */
   selectFirst: 'Select photos first',
+  /** The floating bar's one line while Select is on and nothing is chosen yet. */
+  clickToSelect: 'Click photos to select them',
   moreLabel: 'More Selection Actions',
   ask: 'Ask',
   askPhotosUnavailable: 'At least one of these photos is unavailable on this device.',
