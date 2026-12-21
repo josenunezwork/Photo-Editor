@@ -1254,6 +1254,22 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
   });
 
+  // Crop's five equal-weight text controls: Ratio, Custom, Flip, then one "Start from" pair in photo words.
+  it('puts the crop start buttons behind a Start from caption in photo words, keeping full accessible names', () => {
+    renderReadyBar('crop');
+    const whole = screen.getByRole('button', { name: 'Start from whole photo' });
+    const selection = screen.getByRole('button', { name: 'Start from selection' });
+    expect(whole.textContent).toBe('Whole photo');
+    expect(selection.textContent).toBe('Selection');
+    expect(whole.parentElement?.parentElement?.textContent).toBe('Start fromWhole photoSelection');
+    expect(screen.getByRole('button', { name: 'Flip' }).textContent).toBe('Flip');
+    expect(toolOptionsBarCopy.cropStartCanvasHint).toContain('the whole photo');
+    expect(toolOptionsBarCopy.cropStartCanvasHint).not.toMatch(/canvas/iu);
+    const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Crop') });
+    const all = Array.from(region.querySelectorAll('*'));
+    expect(all.indexOf(screen.getByRole('button', { name: 'Flip' }))).toBeLessThan(all.indexOf(whole));
+  });
+
   // Gradient: Shape, Color, Opacity, Space, then Reverse and Dither as two on/off buttons.
   it('orders the gradient bar Opacity before Space, with Reverse and Dither as pressed buttons', () => {
     renderReadyBar('gradient');

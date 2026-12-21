@@ -1112,28 +1112,34 @@ export function ToolOptionsBar() {
             value={options.cropAspectRatio}
           />
           <CropSessionOptions restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }} />
-          <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
-            <button
-              aria-disabled={!actions?.startCropPreview}
-              className={GHOST_OPTION_BUTTON_CLASS}
-              onClick={(event) => { actions?.startCropPreview?.('canvas', event.currentTarget); }}
-              type="button"
-            >
-              {toolOptionsBarCopy.cropStartCanvas}
-            </button>
-          </Tooltip>
-          <Tooltip content={!actions?.startCropPreview ? toolOptionsBarCopy.cropEntryUnavailableHint : document?.selection?.bounds ? toolOptionsBarCopy.cropStartSelectionHint : toolOptionsBarCopy.cropSelectionUnavailableHint} side="bottom">
-            <button
-              aria-disabled={!actions?.startCropPreview || !document?.selection?.bounds}
-              className={GHOST_OPTION_BUTTON_CLASS}
-              onClick={(event) => {
-                if (document?.selection?.bounds) actions?.startCropPreview?.('selection', event.currentTarget);
-              }}
-              type="button"
-            >
-              {toolOptionsBarCopy.cropStartSelection}
-            </button>
-          </Tooltip>
+          <Separator orientation="vertical" />
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-secondary">{toolOptionsBarCopy.cropStartCaption}</span>
+            <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
+              <button
+                aria-disabled={!actions?.startCropPreview}
+                aria-label={toolOptionsBarCopy.cropStartCanvasAria}
+                className={GHOST_OPTION_BUTTON_CLASS}
+                onClick={(event) => { actions?.startCropPreview?.('canvas', event.currentTarget); }}
+                type="button"
+              >
+                {toolOptionsBarCopy.cropStartCanvas}
+              </button>
+            </Tooltip>
+            <Tooltip content={!actions?.startCropPreview ? toolOptionsBarCopy.cropEntryUnavailableHint : document?.selection?.bounds ? toolOptionsBarCopy.cropStartSelectionHint : toolOptionsBarCopy.cropSelectionUnavailableHint} side="bottom">
+              <button
+                aria-disabled={!actions?.startCropPreview || !document?.selection?.bounds}
+                aria-label={toolOptionsBarCopy.cropStartSelectionAria}
+                className={GHOST_OPTION_BUTTON_CLASS}
+                onClick={(event) => {
+                  if (document?.selection?.bounds) actions?.startCropPreview?.('selection', event.currentTarget);
+                }}
+                type="button"
+              >
+                {toolOptionsBarCopy.cropStartSelection}
+              </button>
+            </Tooltip>
+          </div>
         </>
       ) : null}
 
