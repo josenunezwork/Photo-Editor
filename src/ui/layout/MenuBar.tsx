@@ -4797,7 +4797,7 @@ export function MenuBar() {
       ) : null}
       {documentNavigatorLoadFailed ? <DocumentNavigatorLoadFailureNotice onDismiss={dismissDocumentNavigatorLoadFailure} /> : null}
       {commandPaletteOpen ? (
-          <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening command palette…</p>}>
+          <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening Search Commands…</p>}>
             <CommandPalette
               beforeRun={admitPaletteCommand}
               commands={searchPaletteCommands}

@@ -235,9 +235,9 @@ describe('CommandPalette home with nothing typed', () => {
   });
 
   it.each([
-    ['a pin', () => localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id])), {}],
-    ['a recent command', () => localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id])), {}],
-    ['a previous search', () => undefined, { previousSearch: { query: 'crop', group: null, page: 0, commandId: null } }],
+    ['a pin', (): void => localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id])), {}],
+    ['a recent command', (): void => localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id])), {}],
+    ['a previous search', (): void => undefined, { previousSearch: { query: 'crop', group: null, page: 0, commandId: null } }],
   ] as const)('draws no suggested-search row when %s is shown', (_name, seed, extra) => {
     seed();
     renderPalette([exportCmd], 'pro', extra);
@@ -428,5 +428,32 @@ describe('CommandPalette home strips', () => {
     const chip = document.querySelector<HTMLElement>('[data-command-palette-suggested-query]')!;
     expect(chip.textContent).toMatch(/^\D+$/);
     expect(chip.getAttribute('title')).toMatch(/\d/);
+  });
+});
+
+describe('CommandPalette display names', () => {
+  const handoff: PaletteCommand = {
+    enabled: true,
+    group: 'File',
+    id: 'editor.file.try-sample-handoff',
+    run: vi.fn(),
+    title: 'Try Sample: Handoff',
+  };
+
+  it('prints the File menu name for Try Sample: Handoff and keeps the catalogue title', () => {
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([handoff.id]));
+    renderPalette([handoff]);
+    const recent = document.querySelector<HTMLElement>(`[data-command-palette-recent-command="${handoff.id}"]`)!;
+    expect(recent.textContent).toContain('Try Sample: Text as Code');
+    expect(recent.getAttribute('aria-label')).toContain('Recent command Try Sample: Text as Code');
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'try' } });
+    const option = screen.getByRole('option', { name: /^Try Sample: Text as Code, File/ });
+    expect(option.textContent).toContain('Try Sample: Text as Code');
+    expect(option.textContent).not.toContain('Handoff');
+    expect([...option.querySelectorAll('mark')].map((mark) => mark.textContent).join('')).toBe('Try');
+    // The row's rail star and the footer button.
+    expect(screen.getAllByRole('button', { name: 'Pin Try Sample: Text as Code' })).toHaveLength(2);
+    expect(handoff.title).toBe('Try Sample: Handoff');
   });
 });

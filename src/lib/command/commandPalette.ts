@@ -1,7 +1,7 @@
 import { commandPhraseRank } from './commandAliases';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askEntryCopy';
-import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY } from '@/lib/command/commandPaletteCopy';
+import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY, commandPaletteDisplayTitle } from '@/lib/command/commandPaletteCopy';
 import {
   fuzzyMatch,
   type FuzzyMatch,
@@ -564,7 +564,7 @@ export function commandPaletteFooterMeta(
   const selected = activeIndex >= 0 ? matches[activeIndex] : undefined;
   const selectedDisabledReason = selected ? normalizedDisabledReason(selected.command) : null;
   const runHint = selected?.command.enabled
-    ? 'Enter to run ' + selected.command.title
+    ? 'Enter to run ' + commandPaletteDisplayTitle(selected.command)
     : selected
       ? selectedDisabledReason ?? 'Unavailable'
       : 'Choose a command';
@@ -732,7 +732,7 @@ export function commandPaletteKeywordCue(match: PaletteCommandMatch): string | n
 }
 
 export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): string {
-  const parts = [match.command.title, match.command.group];
+  const parts = [commandPaletteDisplayTitle(match.command), match.command.group];
   const keywordCue = commandPaletteKeywordCue(match);
 
   if (keywordCue) {
@@ -925,7 +925,7 @@ export function commandPaletteRecentCommandItems(
     }
 
     const disabledReason = normalizedDisabledReason(command);
-    const ariaParts = ['Recent command ' + command.title, command.group];
+    const ariaParts = ['Recent command ' + commandPaletteDisplayTitle(command), command.group];
 
     if (command.shortcut) {
       ariaParts.push('shortcut ' + command.shortcut);

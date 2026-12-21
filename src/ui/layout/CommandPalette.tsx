@@ -10,6 +10,7 @@ import {
   COMMAND_PALETTE_PAGE_COPY,
   COMMAND_PALETTE_CONTINUITY_COPY,
   COMMAND_PALETTE_EFFECT_COPY,
+  commandPaletteDisplayTitle,
   commandPaletteFavoriteCommandAriaLabel,
   commandPaletteSharedReasonLine,
 } from '@/lib/command/commandPaletteCopy';
@@ -115,7 +116,17 @@ export function commandPaletteAnnouncement(
     : activeGroupFilter + ': ' + queryInsight.resultSummary;
 }
 
-function highlightTitle(title: string, ranges: MatchRange[]) {
+/**
+ * `ranges` index the catalogue title; when the row prints a display name
+ * instead, only ranges inside the prefix both names share stay lit.
+ */
+function highlightTitle(title: string, catalogueRanges: MatchRange[], catalogueTitle: string = title) {
+  let shared = 0;
+  while (shared < title.length && title[shared] === catalogueTitle[shared]) {
+    shared += 1;
+  }
+  const ranges = catalogueRanges.filter(([, end]) => end <= shared);
+
   if (ranges.length === 0) {
     return title;
   }
@@ -734,7 +745,7 @@ export function CommandPalette({
                   <div className="grid gap-2 sm:grid-cols-3">
                     {contextualSuggestions.map((suggestion) => (
                       <button
-                        aria-label={'Run suggested action ' + suggestion.command.title + '. ' + suggestion.rationale}
+                        aria-label={'Run suggested action ' + commandPaletteDisplayTitle(suggestion.command) + '. ' + suggestion.rationale}
                         className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded-floating bg-control-fill p-2.5 text-left transition-[background,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-control-fill-hover"
                         data-contextual-command={suggestion.command.id}
                         key={suggestion.command.id}
@@ -744,7 +755,7 @@ export function CommandPalette({
                         type="button"
                       >
                         <span className="flex w-full min-w-0 items-start justify-between gap-2">
-                          <span className="truncate text-[12px] font-medium text-primary">{suggestion.command.title}</span>
+                          <span className="truncate text-[12px] font-medium text-primary">{commandPaletteDisplayTitle(suggestion.command)}</span>
                           <ArrowRight aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-150 ease-pro group-hover:translate-x-0.5 group-hover:text-accent-hover" />
                         </span>
                         <span className="mt-1 min-h-[32px] text-[11px] leading-4 text-secondary">{suggestion.rationale}</span>
@@ -790,7 +801,7 @@ export function CommandPalette({
                         onKeyDown={(event) => event.stopPropagation()}
                         type="button"
                       >
-                        <span className="max-w-[180px] truncate">{command.title}</span>
+                        <span className="max-w-[180px] truncate">{commandPaletteDisplayTitle(command)}</span>
                         <span className="numeric shrink-0 text-[11px] leading-none text-muted">
                           {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
                         </span>
@@ -825,7 +836,7 @@ export function CommandPalette({
                         onKeyDown={(event) => event.stopPropagation()}
                         type="button"
                       >
-                        <span className="max-w-[180px] truncate">{item.command.title}</span>
+                        <span className="max-w-[180px] truncate">{commandPaletteDisplayTitle(item.command)}</span>
                         <span className="numeric shrink-0 text-[11px] leading-none text-muted">
                           {item.caption}
                         </span>
@@ -1058,7 +1069,7 @@ export function CommandPalette({
                       )}
                     >
                       <span className="flex min-w-0 items-baseline gap-1.5">
-                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(command.title, match.ranges)}</span>
+                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges, command.title)}</span>
                         {keywordCue ? (
                           // Shrinks to nothing before the title gives up a letter.
                           <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')} data-command-palette-keyword-cue="true">
@@ -1100,7 +1111,7 @@ export function CommandPalette({
 
                   return (
                     <button
-                      aria-label={(favorite ? 'Unpin ' : 'Pin ') + match.command.title}
+                      aria-label={(favorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(match.command)}
                       aria-pressed={favorite}
                       className={clsx(
                         'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary hover:opacity-100',
@@ -1186,7 +1197,7 @@ export function CommandPalette({
             </span>
             {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (
               <button
-                aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + activeMatch.command.title}
+                aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(activeMatch.command)}
                 aria-pressed={activeMatchFavorite}
                 className={clsx(
                   'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',

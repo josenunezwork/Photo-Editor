@@ -7,6 +7,21 @@ import type { PaletteCommand } from './commandPaletteCore';
 export const COMMAND_PALETTE_SHORTCUT_MATCH_COPY = 'Shortcut match';
 
 /**
+ * Display-only names, keyed by catalogue title: the palette prints the File
+ * menu's words for these commands. The catalogue title stays the automation
+ * identity (AGENTS.md rule 6) and is what ranking, ids and Ask read.
+ */
+export const COMMAND_PALETTE_DISPLAY_TITLES: Readonly<Record<string, string>> = {
+  'Try Sample: Handoff': 'Try Sample: Text as Code',
+};
+
+export function commandPaletteDisplayTitle(command: { readonly title: string }): string {
+  return Object.hasOwn(COMMAND_PALETTE_DISPLAY_TITLES, command.title)
+    ? COMMAND_PALETTE_DISPLAY_TITLES[command.title] ?? command.title
+    : command.title;
+}
+
+/**
  * On the hub every unavailable row gives one of these two reasons. The palette
  * says it once, on a line under the search field, instead of a chip per row; the
  * row keeps the reason in its tooltip, its accessible name and the footer.
@@ -100,7 +115,7 @@ export const COMMAND_PALETTE_PAGE_COPY = {
 
 export function commandPaletteFavoriteCommandAriaLabel(command: PaletteCommand): string {
   const parts = [
-    (command.enabled ? 'Run pinned command ' : 'Pinned command ') + command.title,
+    (command.enabled ? 'Run pinned command ' : 'Pinned command ') + commandPaletteDisplayTitle(command),
     command.group,
   ];
 
