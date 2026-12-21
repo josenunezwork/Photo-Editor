@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "92ee7c807ac43c318ecedb88ea44cc03b05337d8",
-  "editorRevision": "92ee7c807ac43c318ecedb88ea44cc03b05337d8",
+  "qualifiedBase": "f9da3212c56cb2df657d9a50eaa66fae6fa69229",
+  "editorRevision": "f9da3212c56cb2df657d9a50eaa66fae6fa69229",
   "files": [
     {
       "path": "index.html",
@@ -16636,8 +16636,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "b78f1af03f5b1b2ee2b7749567bba56d373fcda55e6be384906655ce6ad72548",
-      "bytes": 149565
+      "sha256": "4b1a0ccb24cc262bdce8d93429f48e3a3dafe13aebe14966b30ebbd7fc3e8b93",
+      "bytes": 153256
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -19121,8 +19121,8 @@
     },
     {
       "path": "src/ui/primitives/Tooltip.tsx",
-      "sha256": "2fb4420c34170db04a2be8fc9bdf38e48dcfe38799c52a77397ab9f654e59cfa",
-      "bytes": 4029
+      "sha256": "721c3cbd9a33b02edf23c323ec58e7188cbd618cfafa98c71b6437e36dd7a755",
+      "bytes": 4267
     },
     {
       "path": "src/ui/primitives/TooltipIconButton.tsx",
