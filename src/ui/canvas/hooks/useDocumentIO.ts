@@ -844,13 +844,22 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const parentId = parentForNewLayer(currentDocument);
       const insertIndex = insertionIndexAboveActive(currentDocument, parentId);
       const layers = [...currentDocument.layers];
+      // Like Photoshop's Place, an image larger than the canvas is scaled to fit
+      // inside it. Only the display size changes: the source pixels stay at full
+      // resolution, so scaling the layer back up loses nothing.
+      const fit = Math.min(1, currentDocument.width / layer.size.w, currentDocument.height / layer.size.h);
+      const placedSize = fit < 1
+        ? { w: Math.max(1, Math.round(layer.size.w * fit)), h: Math.max(1, Math.round(layer.size.h * fit)) }
+        : layer.size;
       layers.splice(insertIndex, 0, {
         ...layer,
         parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
+        sourceSize: layerSourceSize(layer),
+        size: placedSize,
         offset: {
-          x: Math.round((currentDocument.width - layer.size.w) * 0.5),
-          y: Math.round((currentDocument.height - layer.size.h) * 0.5),
+          x: Math.round((currentDocument.width - placedSize.w) * 0.5),
+          y: Math.round((currentDocument.height - placedSize.h) * 0.5),
         },
       });
       const deferredPublication: OpenPublicationEffect[] = [];

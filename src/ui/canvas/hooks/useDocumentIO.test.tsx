@@ -1381,6 +1381,33 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(ports.showToast).not.toHaveBeenCalledWith(expect.any(String), 'error');
   });
 
+  it.each([
+    { name: 'fits a photo larger than the canvas inside it, keeping every source pixel', w: 4000, h: 2000,
+      size: { w: 1000, h: 500 }, offset: { x: 0, y: 250 } },
+    { name: 'fits a photo taller than the canvas inside it', w: 600, h: 3000,
+      size: { w: 200, h: 1000 }, offset: { x: 400, y: 0 } },
+    { name: 'keeps a photo that already fits at 1:1, centred', w: 400, h: 200,
+      size: { w: 400, h: 200 }, offset: { x: 300, y: 400 } },
+  ])('$name', async ({ w, h, size, offset }) => {
+    const source = createBlankDocument(1000, 1000, 'Canvas');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = lifecyclePorts(source);
+    const layer = createRasterLayer({ name: 'Placed', width: w, height: h });
+    ports.compositorRef.current = { caps: { maxTextureSize: 8192 }, resources: {}, disposeLayerResource: vi.fn() } as never;
+    const file = new File(['placed'], 'placed.png', { type: 'image/png' });
+    vi.mocked(probePlacedImageSourceSize).mockResolvedValueOnce({ file, width: w, height: h, source: { width: w, height: h } } as never);
+    vi.mocked(decodeToLayer).mockResolvedValueOnce({ layer, warning: null } as never);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.openImageInDocumentTab(file, 'place')).resolves.toBe(true);
+
+    const placed = useEditorStore.getState().document!.layers.find((candidate) => candidate.id === layer.id)!;
+    expect(placed.sourceSize).toEqual({ w, h });
+    expect(placed.size).toEqual(size);
+    expect(placed.offset).toEqual(offset);
+  });
+
   it('places a pasted image without adding it to Open Recent', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     useEditorStore.getState().setDocument(source, { dirty: false });
