@@ -50,6 +50,7 @@ import { AskThreadScrollCues } from './AskThreadScrollCues';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { AskNextWords } from './AskNextWords';
+import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from './askKeptStep';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusal';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -166,6 +167,11 @@ export function AskExperience(props: AskExperienceProps) {
   // Counts the person's sends from this box (and starting points); an engine reply opens the engine once per send.
   const [sendCount, setSendCount] = useState(0);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  // Offers the project's save line and next step handed to the kept Next row (askKeptStep.ts).
+  const [keptOffers, setKeptOffers] = useState<AskKeptOffers>({});
+  const reportKeptOffer = useCallback<AskKeptSeat['report']>((key, value) => {
+    setKeptOffers(current => (current[key] === value ? current : { ...current, [key]: value }));
+  }, []);
   // Without the engine's door from the host, Engine… opens the host's engine status as its own popover under More
   // Options (AskEngineDoorPopover); the menu closes, so it never expands a door inside it.
   const [engineDoorOpen, setEngineDoorOpen] = useState(false);
@@ -1302,9 +1308,12 @@ export function AskExperience(props: AskExperienceProps) {
     disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}
     onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }}
     onSameOnOtherPhotos={props.onApplyToOtherPhotos} onExport={exportCommand ? openKeptExport : undefined}
-    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} /> : null;
+    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} /> : null;
   // After Keep the save line sits under the kept reply, above Export…: Save is the photo's next step, not an afterthought.
   const keptNoteFirst = kept && !undone && !setReviewOpen && !taskWorkspaceActive;
+  // The note's save line and next step hand their buttons to the Next row only where that row is drawn beside them.
+  const keptSeated = keptNoteFirst && nextMoment === 'kept';
+  const keptSeat = useMemo<AskKeptSeat>(() => ({ seated: keptSeated, report: reportKeptOffer }), [keptSeated, reportKeptOffer]);
   const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
   const followUps = unkeptDraft
     ? squareChoice ? <Suspense fallback={null}><AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={text => sendWords(text)} /></Suspense> : null
@@ -1781,7 +1790,7 @@ export function AskExperience(props: AskExperienceProps) {
           nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen ? null : props.turnRoute ?? null}
           nowTurn={taskWorkspaceActive ? <div ref={setEngineTurnAnchor} data-ask-engine-turn="true" className="grid min-w-0" /> : null}
           outcome={outcomeLine === null ? null : { line: outcomeLine, action: outcomeChips ?? outcomeRetry ?? (continueInOutcome ? <div className="flex flex-wrap gap-2">{continueButton}</div> : null), retry: outcomeChips === null && outcomeRetry !== null }}
-          showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <>{keptNoteFirst ? slots?.conversationNote : null}{followUps}{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+          showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <><AskKeptSeatContext.Provider value={keptSeat}>{keptNoteFirst ? slots?.conversationNote : null}{followUps}</AskKeptSeatContext.Provider>{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
             if (canDraftInRegion && latestWords.trim().length > 0) {
               beginAskAreaPendingRequest({
                 key: replyRequestKey,

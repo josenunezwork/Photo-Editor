@@ -18,6 +18,9 @@ import {
   AskProjectNextStep, askConversationNote, askProjectNeedYouCount, readAskProjectNextStep, useAskProjectStillHeld, type AskProjectNextStepSources,
 } from './AskProjectNextStep';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { AskNextWords } from './AskNextWords';
+import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from './askKeptStep';
 
 const link = vi.hoisted(() => vi.fn());
 vi.mock('@/ui/projects/projectDocumentLinkage', () => ({ getProjectDocumentLink: link }));
@@ -450,5 +453,37 @@ describe('useAskProjectStillHeld', () => {
     const { result } = renderHook(() => useAskProjectStillHeld('doc', read));
     await act(async () => { await Promise.resolve(); });
     expect(result.current).toBeNull();
+  });
+});
+
+describe('AskProjectNextStep under the kept row', () => {
+  function SeatedRow({ children }: Readonly<{ children: ReactNode }>) {
+    const [offers, setOffers] = useState<AskKeptOffers>({});
+    const report = useCallback<AskKeptSeat['report']>((key, value) => setOffers(current => ({ ...current, [key]: value })), []);
+    const seat = useMemo(() => ({ seated: true, report }), [report]);
+    return <AskKeptSeatContext.Provider value={seat}>{children}
+      <AskNextWords turnId="t" graph={{ operations: [] }} moment="kept" disabled={false} onSend={vi.fn()} onEdit={vi.fn()} onExport={vi.fn()} exportQuiet offers={offers} />
+    </AskKeptSeatContext.Provider>;
+  }
+
+  it('hands the consent offer to the row as its one filled step, once, through the same onRepeat', async () => {
+    const onRepeat = vi.fn();
+    const onLeave = vi.fn();
+    const { container } = render(<SeatedRow><AskProjectNextStep documentId="doc" kept undone={false} onLeave={onLeave} sources={sources()}
+      perPhotoCostMicros={50_000} keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} /></SeatedRow>);
+    const offer = await screen.findByRole('button', { name: 'Try the Same on 4 Photos with the Image Engine…' });
+    expect(container.querySelector('[data-ask-project-next-step]')).toBeNull();
+    expect(offer.closest('[data-ask-next-words]')).not.toBeNull();
+    expect(offer.className).toContain('bg-ask-action');
+    expect(offer.getAttribute('data-ask-project-repeat')).toBe('needs-consent');
+    expect(screen.getAllByText('4 more photos need you for size.')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Try the Same/u })).toHaveLength(1);
+    await userEvent.dblClick(offer);
+    expect(onRepeat).toHaveBeenCalledTimes(1);
+    expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 4 });
+    expect(offer.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Project' }));
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(onLeave).toHaveBeenCalledTimes(1);
   });
 });
