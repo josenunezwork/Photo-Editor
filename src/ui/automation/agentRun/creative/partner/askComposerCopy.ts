@@ -8,8 +8,13 @@ export const ASK_COMPOSER_COPY = Object.freeze({
   placeholderKeepable: 'Change this draft, or press ↵ to keep it',
   /** With a draft on the photo that Enter cannot keep (Keep is busy, Before is showing, or no Keep is offered). */
   placeholderDraft: 'Change this draft',
+  /** A project request with no photo open covers every photo in scope; the box says how many. */
+  placeholderSet: (count: number) => count === 1 ? 'Describe a change for this photo' : `Describe a change for all ${count} photos`,
+  /** A grid selection narrows the project request to the selected photos. */
+  placeholderSelection: (count: number) => count === 1 ? 'Describe a change for the selected photo' : `Describe a change for the ${count} selected photos`,
   ideas: 'Ideas',
   ideasTooltip: 'Things Ask can do with this photo',
+  ideasTooltipSet: 'Things Ask can do with these photos',
   addImage: 'Add image',
   recallPosition: (n: number, of: number) => `${n} / ${of}`,
 });
