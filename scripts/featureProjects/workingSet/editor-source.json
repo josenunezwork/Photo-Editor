@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "48ae544155d3f9cb5559454734319deef314ba93",
-  "editorRevision": "48ae544155d3f9cb5559454734319deef314ba93",
+  "qualifiedBase": "25d6a7af99e41ee9bb45751cd23dfb821f20bd90",
+  "editorRevision": "25d6a7af99e41ee9bb45751cd23dfb821f20bd90",
   "files": [
     {
       "path": "index.html",
@@ -11566,13 +11566,13 @@
     },
     {
       "path": "src/lib/text/textCss.ts",
-      "sha256": "7c9a87280246be0721e77c10730d5c8b8ffdb8fefd451028c8d53670ab8f57eb",
-      "bytes": 20109
+      "sha256": "21a42025ae3ae57ab96816a20f71c14ea6f70a695246fd8e8a1bdb8e333ce689",
+      "bytes": 20280
     },
     {
       "path": "src/lib/text/textDraft.ts",
-      "sha256": "6db539dcdb0e117d1afc0f5bb64c9ba259386bcaab49856b268fd4592b60045a",
-      "bytes": 6093
+      "sha256": "a8596ca6d4f5b2cbe3bb4a0885943cae135bdf6387c62324d56d2837909b0a45",
+      "bytes": 6429
     },
     {
       "path": "src/lib/text/textEditing.ts",
@@ -11586,8 +11586,8 @@
     },
     {
       "path": "src/lib/text/textInputSplice.ts",
-      "sha256": "1b5d189352b07d243f43041327fbe536d868fd7bf083fc43ea9b8b93c9b691fa",
-      "bytes": 8232
+      "sha256": "11d5b774a47b2cf14aa8008a71ffd2780bc39ee12c1b2ac121e04f682c9b1a06",
+      "bytes": 9802
     },
     {
       "path": "src/lib/text/textOptions.ts",
@@ -15706,8 +15706,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useInlineTextBox.ts",
-      "sha256": "e20d34a58fdab83bca80dce8de215302ddb9016b3a261ef6b276b17688f2e1e2",
-      "bytes": 7944
+      "sha256": "eb0658255684812fd38ea738b974b17f0db78e0388842388ac19e230307c31da",
+      "bytes": 9333
     },
     {
       "path": "src/ui/canvas/hooks/useLayerMergeActions.ts",
@@ -16816,8 +16816,8 @@
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.tsx",
-      "sha256": "7de07770bbe290d721fa205f47a67093d40d2dc7e2e5ade6776cbe6e5831f536",
-      "bytes": 18273
+      "sha256": "fdac69f102f8542a27cd51f1946f220df77f33278aa9fc5164f6953187cd8b26",
+      "bytes": 18833
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
@@ -17221,8 +17221,8 @@
     },
     {
       "path": "src/ui/hooks/useTextInputSplices.ts",
-      "sha256": "9c1fcc7742dc0931478df9ca68a2e73f027314ebb1501ab6bc6e8e6d6fba240d",
-      "bytes": 8703
+      "sha256": "1fd4fb128e2ffd5f2fd7954c0a7db3ff81db1b1b79df7a7fb98be7c1a77682ef",
+      "bytes": 9790
     },
     {
       "path": "src/ui/hooks/useThrottledLiveAnnouncement.ts",
@@ -17826,8 +17826,8 @@
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
-      "sha256": "4c4a013ea936fa42243c933f54a115720d194a9620defbf7f5d920a15fda8977",
-      "bytes": 15345
+      "sha256": "d5dc088b81a217fc545c389afcb237c21a434fa6f14b63bac127bd5dff446f53",
+      "bytes": 18299
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
