@@ -5,8 +5,8 @@ import { keepProjectMethodResults } from '@/lib/automation/project/jobs/projectM
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { catalogueStatusCounts } from '@/ui/projects/catalogue-flow/catalogueStage';
-import { loadFixes } from '@/ui/projects/projectMethodFixes';
-import { clearAskSetHeldFix, readAskSetHeldRun, recordAskSetHeldFix } from './askSetHeldFix';
+import { loadFixes, recordFix } from '@/ui/projects/projectMethodFixes';
+import { undoAskSetHeldFix, readAskSetHeldRun, recordAskSetHeldFix } from './askSetHeldFix';
 
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -51,12 +51,46 @@ describe('a held photo kept from Ask\'s set review', () => {
     // Before the record the kept version alone counts for nothing: "nothing in the project has changed yet".
     expect((await counts()).kept).toBe(1);
     const fix = recordAskSetHeldFix(project, run!, held, storage, 100);
-    expect(fix).toEqual({ projectId: project.id, projectCreatedAt: project.createdAt, jobId: 'method-job', ordinal: 2, decidedAt: 100 });
+    expect(fix).toEqual({ projectId: project.id, projectCreatedAt: project.createdAt, jobId: 'method-job', ordinal: 2, decidedAt: 100, replaced: null });
     expect(loadFixes(project, storage)).toMatchObject({ ok: true, fixes: [{ documentRefId: held.id, kind: 'ask' }] });
     expect((await counts()).kept).toBe(2);
 
-    expect(clearAskSetHeldFix(fix!, storage)).toBe(true);
+    expect(undoAskSetHeldFix(fix!, storage)).toBe(true);
     expect(loadFixes(project, storage)).toEqual({ ok: true, fixes: [] });
     expect((await counts()).kept).toBe(1);
+  });
+
+  it('Undo of a Keep that replaced Leave Out leaves the photo left out again when its head returns exactly', async () => {
+    const { project, database, coordinator, publication, sources } = await methodJobTestSetup();
+    const held = project.documents[2] as LibraryDocumentRef;
+    publication.readSource.mockImplementation(async (_project, id) => {
+      if (id === held.id) throw new Error('Unavailable');
+      return sources.find(source => source.identity === id)!;
+    });
+    await coordinator.runNext();
+    const run = (await readAskSetHeldRun(project, held.id, database))!;
+    const storage = memoryStorage();
+    const leftOutIds = () => {
+      const loaded = loadFixes(project, storage);
+      return [...validFixedPhotoIds(project.documents, loaded.ok ? loaded.fixes : [], ['left-out'])];
+    };
+    expect(recordFix(project, { jobId: run.jobId, ordinal: run.ordinal, kind: 'left-out', recordedHead: run.recordedHead }, held, storage, 60)).toBe(true);
+    const decided = loadFixes(project, storage);
+    expect(leftOutIds()).toEqual([held.id]);
+    // The fix menu's decision does not move the head, so the run still holds the photo and Ask may keep a result for it.
+    expect(await readAskSetHeldRun(project, held.id, database)).toEqual(run);
+
+    const before = { source: held.source, versions: held.versions };
+    keepNewVersion(held, 'kept-from-set');
+    const fix = recordAskSetHeldFix(project, run, held, storage, 100)!;
+    expect(fix.replaced).toEqual(decided.ok && decided.fixes[0]);
+    expect(leftOutIds()).toEqual([]);
+
+    // At the version limit Undo returns the photo to the very head it had (no version is added).
+    held.source = before.source;
+    held.versions = before.versions;
+    expect(undoAskSetHeldFix(fix, storage)).toBe(true);
+    expect(loadFixes(project, storage)).toEqual(decided);
+    expect(leftOutIds()).toEqual([held.id]);
   });
 });
