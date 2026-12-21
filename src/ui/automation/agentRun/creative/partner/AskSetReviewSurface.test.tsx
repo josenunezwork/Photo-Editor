@@ -224,6 +224,9 @@ describe('AskSetReviewSurface', () => {
 
     expect(screen.getByText(ASK_SET_REVIEW_COPY.engineCost(3, generalImageMoney(120_000)))).toBeTruthy();
     expect(screen.getByText(ASK_SET_REVIEW_COPY.engineOverBudget)).toBeTruthy();
+    // It names real controls: the button below and the setup's Limits disclosure, never a missing "Engine Options".
+    expect(ASK_SET_REVIEW_COPY.engineOverBudget).toContain(`Choose ${ASK_SET_REVIEW_COPY.openEngineButton}, then raise it under Limits`);
+    expect(ASK_SET_REVIEW_COPY.engineOverBudget).not.toContain('Engine Options');
     expect(onOpenEngine).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));

@@ -8,6 +8,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import type { GeneralImageTaskEntry as Entry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
@@ -188,10 +189,10 @@ describe('Ask route with the engine panel open', () => {
 
 describe('Ask route for a compound perspective request', () => {
   const words = 'Fix the perspective and brighten the photo.';
-  it('says Send to Engine with a pairing, and the press opens the engine review, not this device', async () => {
+  it('says Review and Send… with a pairing, and the press opens the engine review, not this device', async () => {
     const composer = await renderAsk('connected', true);
     type(composer, words);
-    expect(send()).toBe(ASK_COPY.submitEngine);
+    expect(send()).toBe(ASK_OFFER_COPY.reviewInEngine);
     expect(line()).toBe(ASK_ROUTE_LINE_COPY.engine(null));
     await press();
     expect(effects.opened).toEqual([words]);

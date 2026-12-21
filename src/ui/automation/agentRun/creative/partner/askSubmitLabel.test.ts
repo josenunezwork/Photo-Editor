@@ -9,6 +9,18 @@ describe('askSubmitLabel', () => {
     // No route named: the neutral name, never the on-device one.
     expect(askSubmitLabel({ route: null, needsAnswer: false, steer: false })).toBe('Send');
   });
+  // The composer's engine press reads the same route-to-name rule as Ask's reply buttons: it never says Send for a
+  // press that only opens the Send card, setup, or a project page's photo.
+  it('names an engine press by where it lands', () => {
+    const engine = (engineOpen: 'express' | 'review' | 'setup' | 'hub-photo') => askSubmitLabel({ route: 'engine', needsAnswer: false, steer: false, engineOpen });
+    expect(engine('express')).toBe('Send to Image Engine');
+    expect(engine('review')).toBe('Review and Send…');
+    expect(engine('setup')).toBe(ASK_COPY.openInEngine);
+    expect(engine('hub-photo')).toBe(ASK_COPY.openInEngine);
+    // Only the engine route reads it.
+    expect(askSubmitLabel({ route: 'device', needsAnswer: false, steer: false, engineOpen: 'review' })).toBe('Show Me');
+    expect(askSubmitLabel({ route: 'engine', needsAnswer: true, steer: false, engineOpen: 'review' })).toBe(ASK_COPY.answer);
+  });
   it('lets a reply or a steer win over the route', () => {
     expect(askSubmitLabel({ route: 'engine', needsAnswer: true, steer: true })).toBe(ASK_COPY.answer);
     expect(askSubmitLabel({ route: 'engine', needsAnswer: false, steer: true })).toBe('Change Direction');

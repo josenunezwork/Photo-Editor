@@ -6,7 +6,6 @@ import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskComposer } from './AskComposer';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_COPY } from './askCopy';
-import { ASK_SEND_COPY } from './askSendCopy';
 import { AskAreaComposerTools } from './area/AskAreaComposerBar';
 import { ASK_AREA_COPY } from './area/askAreaCopy';
 import { TooltipProvider } from '@/ui/primitives';
@@ -70,7 +69,7 @@ it('shows the engine pill and collapses the area tools to icon-only while keepin
   expect(row.className.split(' ')).toContain('group/tools');
   const send = screen.getByTestId('drive-ask-send');
   expect(send.getAttribute('data-ask-send-face')).toBe('engine');
-  expect(send.textContent).toBe(ASK_SEND_COPY.enginePill);
+  expect(send.textContent).toBe(ASK_COPY.submitEngine);
   expect(row.className.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full', 'w-full', 'flex-nowrap']));
   expect(row.className.split(' ')).not.toContain('flex-wrap');
   const brush = screen.getByRole('button', { name: ASK_AREA_COPY.brushToolLabel });

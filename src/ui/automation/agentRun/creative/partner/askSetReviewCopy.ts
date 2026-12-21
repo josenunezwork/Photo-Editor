@@ -175,7 +175,7 @@ export const ASK_SET_REVIEW_COPY = {
   engineCost: (totalPhotos: number, totalFormattedCost: string) =>
     `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: about ${totalFormattedCost} before sending.`,
   engineEstimateUnavailable: 'A cost estimate is unavailable. Review your spending limit before sending.',
-  engineOverBudget: 'The estimated cost for the set is higher than your engine spending limit for one photo. Review Engine Options before sending.',
+  engineOverBudget: 'The estimated cost for the set is higher than your engine spending limit for one photo. Choose Review and Send…, then raise it under Limits before sending.',
   openEngineButton: 'Review and Send…',
   runEngine: 'Review and Send…',
   engineSetOverBudget: 'The estimate exceeds this set’s spending limit. The engine stops starting photos when the next one no longer fits.',

@@ -7,6 +7,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { recordEngineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
@@ -143,11 +144,14 @@ describe('Ask send button name', () => {
     expect(line()).toBe(ASK_ROUTE_LINE_COPY.onDevice);
     expect(send()).toBe(ASK_COPY.submit);
   });
-  it('says Send to Image Engine while typing an engine-named request that names an on-device adjustment', async () => {
+  // Engine-named words open the engine's Send card even with a remembered setup (`engineHandOffFor`), so the press sends
+  // nothing yet: the button reads the reply buttons' name for that route, never Send.
+  it('says Review and Send… while typing an engine-named request that names an on-device adjustment', async () => {
     const composer = await renderAsk(true);
     fireEvent.change(composer, { target: { value: 'Use the image engine to make the photo a little warmer.' } });
     expect(line()).toContain(ASK_ROUTE_LINE_COPY.engine(null));
-    expect(send()).toBe(ASK_COPY.submitEngine);
+    expect(send()).toBe(ASK_OFFER_COPY.reviewInEngine);
+    expect(document.querySelector('button[type="submit"]')?.textContent).toBe(ASK_OFFER_COPY.reviewInEngine);
   });
   // The first status reply takes a couple of seconds after Ask opens; Send never waited for it, so the name must not either.
   it('names the engine before the first status reply, and one press then goes to the engine, not this device', async () => {
