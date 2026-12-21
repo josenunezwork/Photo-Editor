@@ -620,7 +620,7 @@ const SetTileCard = memo(function SetTileCard({
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne;
   // Ready and kept tiles show After alone at full width; Before covers it only while pointed at or while the tile
-  // holds focus. Check Edges and Choose the Product stay side by side: the person clicks their Before picture.
+  // holds keyboard focus (not focus-within: a mouse tick would leave Before covering After). Check Edges and Choose the Product stay side by side: the person clicks their Before picture.
   const onePicture = (tile.status === 'ready' || tile.status === 'kept') && !needsEngine && !originalOnly
     && reviewLabel !== COPY.needsCheckBadge && reviewLabel !== COPY.chooseProductBadge;
   const inspectButton = tile.status === 'ready' || tile.status === 'kept' ? (
@@ -724,7 +724,7 @@ const SetTileCard = memo(function SetTileCard({
             />
           ) : null}
           {tile.beforeUrl ? (
-            <div className="pointer-events-none absolute inset-0 bg-panel-raised opacity-0 transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/pic:opacity-100 group-focus-within/tile:opacity-100">
+            <div className="pointer-events-none absolute inset-0 bg-panel-raised opacity-0 transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/pic:opacity-100 group-has-[:focus-visible]/tile:opacity-100">
               <img
                 ref={beforeImageRef}
                 src={tile.beforeUrl}
@@ -1482,8 +1482,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const headerStatus = askSetHeaderStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
   const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
-  // Stopped and not-sent photos wait for the engine, so withEngine already counts them.
-  const allKept = keepAllCount === 0 && counts.kept > 0 && counts.waitingOnAnswer + counts.edgeChecks + counts.subjectChoices
+  // Stopped and not-sent photos wait for the engine, so withEngine already counts them. No unkept draft may remain
+  // (ticked or not, image engine results included), or Done would read as finished over photos still to keep.
+  const allKept = keepAllCount === 0 && counts.drafts === 0 && counts.kept > 0 && counts.waitingOnAnswer + counts.edgeChecks + counts.subjectChoices
     + counts.scenes + counts.unavailable + counts.withEngine === 0;
   const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
     : view.scope === 'selection' ? COPY.selectionTarget(view.projectName) : COPY.projectTarget(view.projectName);

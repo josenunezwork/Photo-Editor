@@ -1122,7 +1122,9 @@ it('shows a ready tile as one After picture with Before over it only on hover or
   const beforeLayer = beforeChip.parentElement!;
   expect(beforeLayer.className).toContain('opacity-0');
   expect(beforeLayer.className).toContain('group-hover/pic:opacity-100');
-  expect(beforeLayer.className).toContain('group-focus-within/tile:opacity-100');
+  expect(beforeLayer.className).toContain('group-has-[:focus-visible]/tile:opacity-100');
+  // A mouse tick focuses the checkbox; that must not leave Before covering After.
+  expect(beforeLayer.className).not.toContain('group-focus-within/tile');
   expect(beforeLayer.parentElement!.className).toContain('aspect-[4/3]');
   // The After picture stays mounted under the Before layer, so its onLoad still reports.
   expect(beforeLayer.parentElement!.querySelector('img[src="blob:after"]')).not.toBeNull();
@@ -1138,7 +1140,7 @@ it('tips the review Keep with what it keeps, in the grid bar\'s own words', asyn
   expect((await screen.findByRole('tooltip')).textContent).toContain('Keeps the 2 ticked photos, with one Undo each.');
 });
 
-it('once every keepable photo is kept, the spent Keep becomes a filled Done that closes like the X, guard included', () => {
+it('once every keepable photo is kept, the spent Keep becomes a filled Done that closes like the X', () => {
   const kept = [
     makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'kept', checked: false }),
     makeTile({ id: 't-2', ordinal: 2, name: 'bag-02.jpg', status: 'kept', checked: false }),
@@ -1154,12 +1156,16 @@ it('once every keepable photo is kept, the spent Keep becomes a filled Done that
   expect(props.onClose).toHaveBeenCalledOnce();
   unmount();
 
-  // An unkept image engine result still asks before closing.
-  const guarded = surfaceProps(makeView({ tiles: [...kept, makeTile({ id: 't-3', ordinal: 3, name: 'cup-03.jpg', engineDraft: true, checked: false })] }));
-  render(<AskSetReviewSurface {...guarded} />);
-  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.done }));
-  expect(guarded.onClose).not.toHaveBeenCalled();
-  expect(screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle })).toBeTruthy();
+  // An unkept draft, an unticked one or an image engine result, is not "all kept": no Done, the Keep stays.
+  for (const extra of [
+    makeTile({ id: 't-3', ordinal: 3, name: 'cup-03.jpg', engineDraft: true, checked: false }),
+    makeTile({ id: 't-3', ordinal: 3, name: 'cup-03.jpg', checked: false }),
+  ]) {
+    const { unmount: unmountOne } = render(<AskSetReviewSurface {...surfaceProps(makeView({ tiles: [...kept, extra] }))} />);
+    expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.done })).toBeNull();
+    expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(0) }).hasAttribute('disabled')).toBe(true);
+    unmountOne();
+  }
 });
 
 it('keeps the disabled Keep while a photo still needs the person', () => {
