@@ -48,6 +48,16 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   cropFirstPillDetail: 'Only a crop around the marked area, with an outline of that area, leaves this device unless you approve the whole photo in a separate click.',
   /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
   whatLeavesDevice: 'What leaves this device',
+  /**
+   * The setup form's sharing notes (GENERAL_IMAGE_SETUP_COPY noSharing, modelSharing, previewsMeaning) said with this
+   * card's verb: the card has Send buttons, not Start. Every fact must stay word for word with the setup strings.
+   */
+  noSharing: 'No image bytes leave this device before you send.',
+  modelSharing: 'Sending sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
+  previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after you send. Shared maps can increase model usage within your spending limit.',
+  /** Names the card's own image-service box, not the setup form's "Allow optional image services". */
+  imageServiceOn: 'The image service is on for this request.',
+  imageServiceOff: 'The image service is off for this request.',
   /** Raw image-service identifier and hold terms kept inside the disclosure, never on the card face. */
   sharedImageServiceDetail: (rawServiceName: string, holdAmount: string) =>
     `Image service: ${rawServiceName} (up to ${holdAmount} held per image; an empty reply may retry once within your spending limit; you pay what the service reports).`,

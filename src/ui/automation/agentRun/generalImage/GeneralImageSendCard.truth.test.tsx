@@ -857,3 +857,23 @@ it('stacks the cost line above the Image limit field and says what is left only 
   rerender(<GeneralImageSendCard {...props} remainingImageAllowanceMicros={500_000} />);
   expect(line().textContent).toBe('Never more than $1.50 · $0.50 left');
 });
+
+it('says Send, not Start, in What leaves this device, with every other fact word for word from the setup form', () => {
+  const { container, rerender } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices maxImageCostMicros={2_000_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  const shared = () => container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
+  expect(within(shared()).getByText('No image bytes leave this device before you send.')).toBeTruthy();
+  expect(within(shared()).getByText(GENERAL_IMAGE_SEND_CARD_COPY.modelSharing)).toBeTruthy();
+  expect(within(shared()).getByText(GENERAL_IMAGE_SEND_CARD_COPY.previewsMeaning)).toBeTruthy();
+  expect(within(shared()).getByText('The image service is on for this request.')).toBeTruthy();
+  expect(shared().textContent).not.toMatch(/\bStart\b/u);
+  // Only the verb differs from the setup form's strings, which stay as they were.
+  expect(GENERAL_IMAGE_SEND_CARD_COPY.modelSharing).toBe(GENERAL_IMAGE_SETUP_COPY.modelSharing.replace('Start sends', 'Sending sends'));
+  expect(GENERAL_IMAGE_SEND_CARD_COPY.previewsMeaning).toBe(GENERAL_IMAGE_SETUP_COPY.previewsMeaning.replace('after Start', 'after you send'));
+  expect(GENERAL_IMAGE_SEND_CARD_COPY.noSharing).toBe(GENERAL_IMAGE_SETUP_COPY.noSharing.replace('before Start', 'before you send'));
+  rerender(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices={false} maxImageCostMicros={2_000_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  expect(within(shared()).getByText('The image service is off for this request.')).toBeTruthy();
+});

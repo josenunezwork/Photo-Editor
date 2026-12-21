@@ -652,11 +652,11 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             }</p> : null}
             {approvedReferenceNames.length > 0 ? <p data-general-image-shared-approved-references="true" className="break-words">{COPY.sharedApprovedReferences(serviceLabel, approvedReferenceNames)}</p> : null}
             {unapprovedReferenceNames.length > 0 ? <p data-general-image-shared-unapproved-references="true" className="break-words">{COPY.sharedUnapprovedReferences(unapprovedReferenceNames)}</p> : null}
-            <p>{SETUP_COPY.noSharing}</p>
-            <p>{SETUP_COPY.modelSharing}</p>
+            <p>{COPY.noSharing}</p>
+            <p>{COPY.modelSharing}</p>
             {routing ? <p className="break-words">{routing}</p> : null}
-            <p>{SETUP_COPY.previewsMeaning}</p>
-            <p>{imageServiceActive ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff}</p>
+            <p>{COPY.previewsMeaning}</p>
+            <p>{imageServiceActive ? COPY.imageServiceOn : COPY.imageServiceOff}</p>
             {imageServiceActive ? <p>{SETUP_COPY.imageServicesMeaning}</p> : null}
             <p data-general-image-shared-model-limit="true">{SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}</p>
             <p>{SETUP_COPY.modelCostMeaning}</p>
