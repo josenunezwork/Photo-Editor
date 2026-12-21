@@ -178,7 +178,7 @@ describe('HotFolderPanel', () => {
     await openRunningPanel(COPY.launchWatching);
     const popover = screen.getByRole('dialog');
     expect(popover.textContent).not.toContain('method-id-7f3a');
-    expect(popover.textContent).toContain(COPY.watchingNoLook('Old'));
+    expect(popover.textContent).not.toContain(COPY.watchingNoLook('Old'));
   });
 
   it('does not name another Look when the running Look is gone', async () => {
@@ -188,15 +188,31 @@ describe('HotFolderPanel', () => {
     const popover = screen.getByRole('dialog');
     expect(popover.textContent).not.toContain('Soft Shadow');
     expect(popover.textContent).not.toContain('look-1');
-    expect(popover.textContent).toContain(COPY.watchingNoLook('Old'));
+    expect(popover.textContent).not.toContain(COPY.watchingNoLook('Old'));
   });
 
-  it('says new photos get the Look by themselves only once the folder is ticked', async () => {
+  it('does not repeat the folder name in a sentence while watching, but keeps the reason when paused', async () => {
     runAs({ kind: 'watching', ...counts });
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
     await openRunningPanel(COPY.launchWatching);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
-    expect(screen.getByRole('dialog').textContent).toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
+    const text = screen.getByRole('dialog').textContent ?? '';
+    expect(text).not.toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
+    expect(text).not.toContain(COPY.watchingNoLook('Old'));
+    expect((screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Old') }) as HTMLInputElement).checked).toBe(true);
+    cleanup();
+    runAs({ kind: 'paused', reason: 'too-many', ...counts });
+    await openRunningPanel(COPY.launch);
+    expect(screen.getByRole('dialog').textContent).toContain(COPY.paused('too-many', 'Old', runningConfig.outputSubfolder));
+  });
+
+  it('puts the unattended tick after the Look field while setting up', async () => {
+    fake.pick.mockResolvedValueOnce({ ok: true, value: { id: 'g9', name: 'Drop In' } });
+    await openPanel();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFolder })); });
+    const tick = screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Drop In') });
+    const lookLabel = screen.getByText(COPY.look);
+    expect(Boolean(lookLabel.compareDocumentPosition(tick) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
   it('says photos wait for the person when the folder is not ticked', async () => {
@@ -242,11 +258,11 @@ describe('HotFolderPanel', () => {
     expect(screen.getByText('Clean White')).toBeTruthy();
   });
 
-  it('renders the Activity stat row and warn header tile when paused', async () => {
+  it('renders the Photos stat row and warn header tile when paused', async () => {
     runAs({ kind: 'paused', reason: 'too-many', queued: 3, done: 12, failed: 1 });
     await openRunningPanel(COPY.launch);
     expect(document.querySelector('[data-dialog-icon-tile="warn"]')).toBeTruthy();
-    const activity = screen.getByRole('region', { name: 'Activity' });
+    const activity = screen.getByRole('region', { name: 'Photos' });
     expect(activity.textContent).toContain('3');
     expect(activity.textContent).toContain('12');
     expect(activity.textContent).toContain('1');
@@ -278,7 +294,7 @@ describe('HotFolderPanel', () => {
     };
     await openRunningPanel(COPY.launchWatching);
     expect(screen.getByText('Watching')).toBeTruthy();
-    const activity = screen.getByRole('region', { name: 'Activity' });
+    const activity = screen.getByRole('region', { name: 'Photos' });
     expect(activity.textContent).toContain('2');
     expect(activity.textContent).toContain('5');
   });
