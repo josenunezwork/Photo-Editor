@@ -485,6 +485,80 @@ describe('ColorRangeDialogHost', () => {
     });
     expect(dialogPropsMock.current?.showOverlay).toBe(true);
   });
+
+  it('reuses the colour scan when only Combine changes, then applies the chosen mode', async () => {
+    const pixels = splitPixels(16, 8);
+    const computeColorRangeSelectionAsync = vi.fn(
+      async (nextSettings: ColorRangeSettings, _signal: AbortSignal) => colorRangeSelectionFromPixels(pixels, nextSettings),
+    );
+    canvasActionsMock.current = {
+      computeColorRangeSelectionAsync,
+      previewSelectionOverlay: vi.fn(),
+      sampleMergedPixels: vi.fn(() => pixels),
+      showToast: vi.fn(),
+    };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Combine reuse') });
+    useEditorStore.getState().setForegroundColor('#ff0000');
+    render(<ColorRangeDialogHost />);
+    act(() => {
+      openColorRangeDialog();
+    });
+    // The photo already has the white right half selected.
+    const settings = useColorRangeDialogStore.getState().settings;
+    const whiteHalf = colorRangeSelectionFromPixels(pixels, { ...settings, color: '#ffffff' });
+    act(() => {
+      useEditorStore.getState().setSelectionDirect(whiteHalf, 'Prior selection');
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+      await Promise.resolve();
+    });
+    const scannedPreview = dialogPropsMock.current?.previewSelection ?? null;
+    expect(scannedPreview?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(1);
+
+    for (const mode of ['add', 'subtract', 'intersect', 'add'] as const) {
+      act(() => {
+        dialogPropsMock.current?.onSettingsChange({ mode });
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(200);
+        await Promise.resolve();
+      });
+      expect(dialogPropsMock.current?.previewSelection).toBe(scannedPreview);
+      expect(dialogPropsMock.current?.previewReady).toBe(true);
+    }
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(1);
+    expect(computeColorRangeSelectionAsync.mock.calls[0]![1].aborted).toBe(false);
+
+    act(() => {
+      dialogPropsMock.current?.onSubmit();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(1);
+    // Add: red left half joined with the white right half covers the photo.
+    expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ h: 8, w: 16, x: 0, y: 0 });
+    expect(useColorRangeDialogStore.getState().open).toBe(false);
+
+    // Changing the sampled colour still rescans.
+    act(() => {
+      openColorRangeDialog();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+      await Promise.resolve();
+    });
+    act(() => {
+      dialogPropsMock.current?.onSettingsChange({ color: '#ffffff' });
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+      await Promise.resolve();
+    });
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(3);
+  });
 });
 
 // UX9 G9. Every ToggleGroup in ColorRangeDialog was 28 px tall on a touch screen, half
