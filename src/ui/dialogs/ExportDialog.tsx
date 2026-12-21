@@ -2417,6 +2417,25 @@ export function ExportDialog({
                       : remainingReason ?? EXPORT_WORKSPACE_COPY.remainingHint}
                   </div>
                 ) : null}
+                {partialBatch && !settledComplete ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[12px]">
+                    <Tooltip content={exportDisabledReason ?? EXPORT_WORKSPACE_COPY.restartHint} side="top">
+                      <button
+                        aria-label={exportActionLabel(EXPORT_WORKSPACE_COPY.restart, exportDisabledReason)}
+                        className="focus-ring rounded text-primary underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={exportDisabledReason !== null}
+                        {...sizeGuard.press}
+                        onClick={(event) => { if (sizeGuard.admit(event)) void submit('restart'); }}
+                        type="button"
+                      >
+                        {EXPORT_WORKSPACE_COPY.restart}
+                      </button>
+                    </Tooltip>
+                    <button
+                      className="focus-ring rounded text-primary underline underline-offset-2"
+                      onClick={(event) => configureNewDelivery(event.currentTarget)} title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button>
+                  </div>
+                ) : null}
                 {partialBatch && partialBatch.files.some((file) => file.status === 'download-requested' || file.hadUnconfirmedRequest)
                   ? <div className="mt-1 space-y-1 text-[11px] leading-4 text-secondary">
                     <p>{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.duplicateHint}</p>
@@ -2463,23 +2482,6 @@ export function ExportDialog({
                     {partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.label}
                   </button>
                 </Tooltip>}
-                {partialBatch && !settledComplete ? <button
-                  className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
-                  onClick={(event) => configureNewDelivery(event.currentTarget)} title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button> : null}
-                {partialBatch && !settledComplete ? (
-                  <Tooltip content={exportDisabledReason ?? EXPORT_WORKSPACE_COPY.restartHint} side="top">
-                    <button
-                      aria-label={exportActionLabel(EXPORT_WORKSPACE_COPY.restart, exportDisabledReason)}
-                      className={DIALOG_CANCEL_BUTTON_CLASS}
-                      disabled={exportDisabledReason !== null}
-                      {...sizeGuard.press}
-                      onClick={(event) => { if (sizeGuard.admit(event)) void submit('restart'); }}
-                      type="button"
-                    >
-                      {EXPORT_WORKSPACE_COPY.restart}
-                    </button>
-                  </Tooltip>
-                ) : null}
                 {successfulCompletion ? <button
                   className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
                   onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.exportAgain}</button> : null}

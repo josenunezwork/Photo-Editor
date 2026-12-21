@@ -1760,6 +1760,17 @@ describe('ExportDialog', () => {
     expect(screen.queryByText(EXPORT_WORKSPACE_COPY.restartHint)).toBeNull();
     expect(screen.queryByText(RECEIPT_COPY.configureHint)).toBeNull();
     expect(screen.getByRole('button', { name: RECEIPT_COPY.configure }).getAttribute('title')).toBe(RECEIPT_COPY.configureHint);
+    // The button row holds exactly Done then Export Remaining; the two other recoveries are links under the hint.
+    const stoppedFooter = screen.getByRole('dialog').querySelector('footer')!;
+    const buttonRow = screen.getByRole('button', { name: 'Export Remaining' }).parentElement!;
+    expect([...buttonRow.querySelectorAll('button')].map((button) => button.textContent)).toEqual([RECEIPT_COPY.done, 'Export Remaining']);
+    for (const name of [EXPORT_WORKSPACE_COPY.restart, RECEIPT_COPY.configure]) {
+      const link = screen.getByRole('button', { name });
+      expect(stoppedFooter.contains(link)).toBe(true);
+      expect(buttonRow.contains(link)).toBe(false);
+      expect(link.className).toContain('underline');
+    }
+    expect(screen.getByText(EXPORT_WORKSPACE_COPY.remainingHint).textContent).toBe('Export Remaining sends only the files not sent yet.');
 
     await user.click(screen.getByRole('button', { name: 'Export Remaining' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
