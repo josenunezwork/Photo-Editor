@@ -11,7 +11,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectCard, type CardIngestPhase } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
-import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 
 const original = useLibraryStore.getState();
 const project: LibraryProject = { id: 'a', name: 'Spring', createdAt: 10, updatedAt: 10, documents: [] };
