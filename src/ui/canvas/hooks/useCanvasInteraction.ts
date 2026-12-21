@@ -3311,6 +3311,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         straightPaintGesture?.settle(pointerId, null, endpoint);
         return;
       }
+      // 0% Exposure or Rate can change nothing; put back any colour round-trip the live preview made.
+      const zeroStrength = activeTool === 'dodgeBurn' ? toolOptions.dodgeBurnExposure <= 0 : activeTool === 'sponge' && toolOptions.spongeRate <= 0;
+      if (zeroStrength) {
+        const bridge = useEditorStore.getState().resourceBridge;
+        if (session.targetKind === 'mask') bridge?.restoreMask(session.backupId, session.layerId);
+        else bridge?.restoreLayer(session.backupId, session.layerId);
+        bridge?.disposeBackup(session.backupId);
+        dirtyRef.current = true;
+        showToast(activeTool === 'dodgeBurn'
+          ? 'Exposure is 0%, so nothing changed. Raise Exposure in the options bar.'
+          : 'Rate is 0%, so nothing changed. Raise Rate in the options bar.', 'info');
+        strokeRef.current = null;
+        straightPaintGesture?.settle(pointerId, null, endpoint);
+        return;
+      }
 
       const backupId = session.backupId;
       const label = activeTool === 'eraser'
