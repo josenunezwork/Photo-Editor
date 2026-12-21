@@ -1,6 +1,0 @@
-{
-  "lane": "hx-decodealpha",
-  "files": ["src/lib/image/decodeImageSurface.ts"],
-  "kind": "identity-change",
-  "reason": "The sRGB-canvas branch of decodeImageSurface (colour-tagged PNG/WebP, GIF, AVIF, APNG; every non-JPEG source that is not transform-free) now always returns straight getImageData pixels instead of the canvas's premultiplied bitmap, which the straight-alpha texture upload showed darkened (real Chromium: 200,120,40 at alpha 64 became 50,30,10). Saved Looks and batch runs on such images with partial alpha now see the true edge colours; opaque pixels are byte-identical (premultiply is the identity at alpha 255), JPEG keeps its unchanged bitmap path, and untagged PNG/WebP, TIFF and deep paths are untouched."
-}

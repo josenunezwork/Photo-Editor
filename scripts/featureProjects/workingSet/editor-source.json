@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a4989b210677dfcc64a9bd1fc4fb1f6ed43d61e3",
-  "editorRevision": "a4989b210677dfcc64a9bd1fc4fb1f6ed43d61e3",
+  "qualifiedBase": "70fecc72d0d7083abc47f63db6c8797dc34fc7aa",
+  "editorRevision": "70fecc72d0d7083abc47f63db6c8797dc34fc7aa",
   "files": [
     {
       "path": "index.html",
@@ -6021,7 +6021,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "c8184735b61ebea46422cd944238c0df896e5ce39146a546565ba778d06cb0e6",
+      "sha256": "db03996d21d5eadd64b6427a1e4c0767af6af3430d650469b4fcc4b85fce6136",
       "bytes": 20542
     },
     {
@@ -9301,8 +9301,8 @@
     },
     {
       "path": "src/lib/image/decodeImageSurface.ts",
-      "sha256": "56426ae13b22cda6e325948b5dd1a952d0f8fbc3fcfb4f69f905d8eb159d1013",
-      "bytes": 8268
+      "sha256": "829d7a943e8baf670007f77fc0db84aa3f990deb14b9a1bfb8ce46914dc7cbfd",
+      "bytes": 8422
     },
     {
       "path": "src/lib/image/decodeWorkerClient.ts",
