@@ -697,7 +697,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                   checked: !item.engineDraft && !item.smallerVersionAvailable && item.matteConfidence !== 'low' && !item.skipped,
                   busyAction: null,
                   canUndo: false,
-                  note: COPY.noteUndone,
+                  // The engine's draft went with its task (disposed above): the photo says so, and shows no Keep.
+                  note: item.engineDraft ? COPY.noteUndoneEngine : COPY.noteUndone,
                 }
               : item,
           ),

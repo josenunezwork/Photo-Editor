@@ -81,11 +81,14 @@ export const GROUP_ENGINE_COPY = Object.freeze({
   backSoFar: (back: number, count: number) => `${back.toString()} of ${count.toString()} ${back === 1 ? 'is' : 'are'} back.`,
   spentSoFar: (money: string) => `${money} spent so far.`,
   stopRest: 'Stop the Rest',
-  made: (leftToKeep: number, kept: number, notKept: number) => {
+  made: (leftToKeep: number, kept: number, notKept: number, failed = 0) => {
     const total = kept + leftToKeep + notKept;
     if (leftToKeep > 0) {
+      // "3 of 5 left" alone reads as two kept: a result skipped or undone is named, never folded into the kept ones.
+      // The card says "did not come back" for the failed ones itself, so they are not named twice.
+      const rest = notKept > failed ? ` · ${(notKept - failed).toString()} not kept` : '';
       return total > 1
-        ? `Made by the image engine · ${leftToKeep.toString()} of ${total.toString()} left to keep.`
+        ? `Made by the image engine · ${leftToKeep.toString()} of ${total.toString()} left to keep${rest}.`
         : `Made by the image engine · ${leftToKeep.toString()} left to keep.`;
     }
     if (notKept > 0) return `Made by the image engine · ${kept.toString()} kept · ${notKept.toString()} not kept.`;

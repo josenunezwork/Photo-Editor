@@ -376,6 +376,11 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
   await act(() => result.current.undoTile(tile.id));
   expect(useEditorStore.getState().document).toBe(first);
   expect(result.current.view.tiles[0]?.status).toBe('undone');
+  // Undo ends the engine's task and its draft with it: the photo says so, and a second Keep publishes nothing.
+  expect(result.current.view.tiles[0]?.note).toBe(COPY.noteUndoneEngine);
+  await act(() => result.current.keepTile(tile.id));
+  expect(publish).toHaveBeenCalledOnce();
+  expect(result.current.view.tiles[0]?.status).toBe('undone');
 });
 
 it('refuses to mark an engine draft keepable on a mismatched preview URL and stores the exact presented candidate bytes on Keep', async () => {

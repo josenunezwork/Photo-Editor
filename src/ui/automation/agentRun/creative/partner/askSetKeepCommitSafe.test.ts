@@ -332,7 +332,7 @@ it('engine Keep: a check failing after the Library write committed still records
   }
   const expected = { saves: 1, publishes: 1, kept: { status: 'kept', canUndo: true, note: REVIEW.noteKeptProject },
     keptHead: { kind: 'snapshot', tileDocumentId: 'kept-tile', fidelity: 'editable' },
-    undone: { status: 'undone', canUndo: false, note: REVIEW.noteUndone, checks: 0 }, asMain: true };
+    undone: { status: 'undone', canUndo: false, note: REVIEW.noteUndoneEngine, checks: 0 }, asMain: true };
   expect(outcomes).toEqual({ none: expected, 'revision-moved': expected, 'history-moved': expected, 'document-gone': expected });
 });
 

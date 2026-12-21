@@ -625,7 +625,7 @@ const SetTileCard = memo(function SetTileCard({
       className={`flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-3 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' ? (
+        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone' ? (
           <Checkbox
             label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
@@ -651,6 +651,10 @@ const SetTileCard = memo(function SetTileCard({
         ) : tile.status === 'kept' ? (
           <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
             {COPY.keptBadge}
+          </span>
+        ) : tile.status === 'undone' ? (
+          <span className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-4 text-secondary">
+            {COPY.undoneBadge}
           </span>
         ) : tile.isReferenceSource ? (
           <span className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-4 text-secondary">
@@ -792,7 +796,7 @@ const SetTileCard = memo(function SetTileCard({
           >
             {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
           </button>
-        ) : !tile.isReferenceSource ? (
+        ) : tile.status === 'undone' ? null : !tile.isReferenceSource ? (
           <>
             {tile.status === 'error' ? (tile.engineRetry || tile.prepRetry) && canRetry && onRetry ? <button
               type="button"
