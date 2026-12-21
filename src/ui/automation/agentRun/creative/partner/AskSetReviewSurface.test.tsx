@@ -1102,6 +1102,16 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(within(popover).getByRole('button', { name: LOOK_COPY.action }).className).toContain('w-full');
   });
 
+  it('in Ask\'s column shows Results even when the review was left on Compare, since the column has no way back', () => {
+    const props = surfaceProps(makeView());
+    const mounted = render(<AskSetReviewSurface {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_COMPARE_COPY.compare }));
+    expect(document.querySelector('[data-ask-set-tile]')).toBeNull();
+    mounted.rerender(<AskSetReviewSurface {...props} inline />);
+    expect(document.querySelector('[data-ask-set-tile]')).not.toBeNull();
+    expect(screen.queryByText(ASK_SET_COMPARE_COPY.loading)).toBeNull();
+  });
+
   it('keeps scope and save format in Options, puts Save as Look… in the header, hides Options when empty, and lets Escape dismiss only the popover', () => {
     const onClose = vi.fn();
     const projectLook = {

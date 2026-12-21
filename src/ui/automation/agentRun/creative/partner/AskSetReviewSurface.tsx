@@ -1811,7 +1811,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             ))}
           </div> : null}
 
-          {/* The next step after reviewing a set sits in the header, left of Options, not as the popover's last row. */}
+          {/* The next step after reviewing a set sits in the header, left of Options, not as the popover's last row. In Ask's column it is the popover's last row instead. */}
           {showProjectLook && !lookInOptions ? (
             <button
               type="button"
@@ -1881,7 +1881,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   {lookInOptions ? (
                     <button
                       type="button"
-                      data-ask-set-options-look="true"
                       className={`${BUTTON_GHOST} w-full`}
                       onClick={() => {
                         setOptionsOpen(false);
@@ -1973,7 +1972,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               </p>
               {/* Cost and limit sit together before the choice; the send confirmation does not repeat the limit. */}
               {engineCost && engineCost.spendingLimitMicros !== null
-                ? <p data-ask-set-engine-limit="true" className="text-[11px] text-secondary">{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p> : null}
+                ? <p className="text-[11px] text-secondary">{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p> : null}
               {overEngineBudget ? (
                 <p className="text-[11px] font-medium text-primary">{onStartEngine && engineCost?.consentKey ? COPY.engineSetOverBudget : COPY.engineOverBudget}</p>
               ) : null}
@@ -2022,7 +2021,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       >
         {waitingForTiles ? null : view.tiles.length === 0 ? (
           <p className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
-        ) : mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
+        ) : !inline && mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={handleInspectTile100} />
           </Suspense>
