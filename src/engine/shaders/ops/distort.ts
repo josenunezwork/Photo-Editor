@@ -211,7 +211,9 @@ void main() {
   if (uMode == 0) {
     vec2 c = vUv - 0.5;
     c.x *= aspect;
-    float r = clamp(length(c) * 2.0, 0.0, 1.0);
+    // Unclamped: outside the inscribed circle r > 1 falls to the transparent edge policy below
+    // instead of smearing the top row across the sides and corners.
+    float r = length(c) * 2.0;
     float a = atan(c.y, c.x) / (2.0 * PI) + 0.5;
     uv = vec2(a, r);
   } else {
