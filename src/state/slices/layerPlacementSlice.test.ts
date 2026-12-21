@@ -259,3 +259,28 @@ it('fits and fills a rotated layer by its visible box once, with no second histo
     expect(labels).toHaveLength(1);
   }
 });
+
+describe('layerPlacementSlice and locked groups', () => {
+  it('leaves a layer inside a locked group where it is, as it leaves a locked layer', () => {
+    const group = createGroupLayer({ id: 'g', name: 'Group', width: 100, height: 80, locked: true });
+    const child = createRasterLayer({ id: 'active', name: 'Raster', width: 40, height: 30, parentId: 'g', offset: { x: 5, y: 7 } });
+    const start = createDocument({ name: 'Placement', width: 100, height: 80, layers: [group, child], activeLayerId: 'active' });
+    let document = start;
+    const commitDocumentChange = (_label: string, buildNext: (current: Document) => Document) => {
+      document = buildNext(document);
+    };
+    const slice = createLayerPlacementSlice({ get: () => ({ document }), commitDocumentChange });
+
+    slice.setLayerOffset('active', { x: 20, y: 20 });
+    slice.alignLayer('active', 'left');
+    slice.centerLayer('active');
+    slice.fitLayerToBounds('active');
+    slice.fillLayerToBounds('active');
+    slice.rotateLayerByDegrees('active', 90);
+    slice.resetLayerTransform('active');
+    slice.setLayerSize('active', { w: 10, h: 10 });
+    slice.setLayerRotation('active', 0.5);
+
+    expect(document).toBe(start);
+  });
+});

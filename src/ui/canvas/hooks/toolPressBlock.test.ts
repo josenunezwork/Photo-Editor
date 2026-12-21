@@ -6,7 +6,8 @@ import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { TOOL_IDS, type ToolId } from '@/model/toolRegistry';
 
-import { toolPressBlock, type ToolPressBlockInput } from './toolPressBlock';
+import { moveTargetOffsets } from './gestureGeometry';
+import { activeUnlockedRasterLayer, moveRefusedByLock, toolPressBlock, type ToolPressBlockInput } from './toolPressBlock';
 import { isProtectedLayerRasterMutationTool } from './useCanvasInteraction';
 import { useDrawableTarget } from './useDrawableTarget';
 
@@ -198,5 +199,53 @@ describe('a locked group protects every layer inside it', () => {
     expect(drawable(docWith(child, [lockedGroup]))).toBeNull();
     expect(drawable(docWith(child, [outer, inner]))).toBeNull();
     expect(drawable(docWith(child, [createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32 })]))?.layer.id).toBe('paint');
+  });
+});
+
+describe('one lock rule for Transform, canvas commands and Move refusals', () => {
+  const lockedGroup = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32, locked: true });
+  const freeGroup = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32 });
+  const child = raster({ parentId: 'g' });
+
+  it('gives Transform, Cut and Fill no target on a child of a locked group', () => {
+    expect(activeUnlockedRasterLayer(docWith(child, [lockedGroup]))).toBeNull();
+    expect(activeUnlockedRasterLayer(docWith(raster({ locked: true })))).toBeNull();
+    expect(activeUnlockedRasterLayer(docWith(child, [freeGroup]))?.id).toBe('paint');
+    expect(activeUnlockedRasterLayer(docWith(freeGroup))).toBeNull();
+    expect(activeUnlockedRasterLayer(null)).toBeNull();
+  });
+
+  it('shows the Transform refusal on a child of a locked group', () => {
+    expect(toolPressBlock(input(child, { activeTool: 'transform' }, [lockedGroup]))?.kind).toBe('transform-locked');
+    expect(toolPressBlock(input(child, { activeTool: 'transform' }, [freeGroup]))).toBeNull();
+  });
+
+  it('refuses a move exactly when the gesture would carry nothing because of a lock', () => {
+    const lockedKid = raster({ id: 'kid', parentId: 'g', locked: true });
+    const holding = createDocument({ name: 'm', width: 32, height: 32, layers: [freeGroup, lockedKid], activeLayerId: 'g' });
+    const cases: Array<[ReturnType<typeof docWith>, Layer, string | undefined, readonly string[] | undefined]> = [
+      [docWith(child, [lockedGroup]), child, undefined, undefined],
+      [docWith(child, [freeGroup]), child, undefined, undefined],
+      [holding, freeGroup, undefined, undefined],
+      // An unlinked mask moves alone, so a locked layer inside the group does not stop it.
+      [{ ...holding, layers: [{ ...freeGroup, hasMask: true, maskLinked: false }, lockedKid] }, { ...freeGroup, hasMask: true, maskLinked: false }, 'g', undefined],
+    ];
+    for (const [document, target, maskId, selection] of cases) {
+      const carriesNothing = Object.keys(moveTargetOffsets(document, target, maskId, selection)).length === 0;
+      expect(moveRefusedByLock(document, target, maskId, selection), target.id + String(maskId)).toBe(carriesNothing);
+    }
+  });
+
+  it('checks every selected layer, not just the active one', () => {
+    const other = raster({ id: 'other', locked: true });
+    const document = createDocument({ name: 'm', width: 32, height: 32, layers: [other, raster()], activeLayerId: 'paint' });
+    const selected = ['paint', 'other'];
+    expect(moveRefusedByLock(document, raster(), undefined, selected)).toBe(true);
+    expect(moveRefusedByLock(document, raster(), undefined, ['paint'])).toBe(false);
+    const press = (selectedLayerIds: readonly string[]) => toolPressBlock({
+      activeTool: 'move', document, activeEditTarget: null, quickMaskActive: false, settingSource: false, moveAutoSelect: 'off', selectedLayerIds,
+    });
+    expect(press(selected)?.kind).toBe('move-locked');
+    expect(press(['paint'])).toBeNull();
   });
 });
