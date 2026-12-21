@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e3275ded31a8ded11ceefb3987045077533d91ec",
-  "editorRevision": "e3275ded31a8ded11ceefb3987045077533d91ec",
+  "qualifiedBase": "a4989b210677dfcc64a9bd1fc4fb1f6ed43d61e3",
+  "editorRevision": "a4989b210677dfcc64a9bd1fc4fb1f6ed43d61e3",
   "files": [
     {
       "path": "index.html",
@@ -8711,8 +8711,8 @@
     },
     {
       "path": "src/lib/clipboard/clipboardCopy.ts",
-      "sha256": "6d2d87d4cd4219aba2b34e835b1e4a61831bf3e4293917e37c095604d6e6a9ba",
-      "bytes": 843
+      "sha256": "251972c235b58fddaba75d642cabe399f7acabdca3b7edd0c14d2ad39b288d8b",
+      "bytes": 866
     },
     {
       "path": "src/lib/clipboard/clipboardImage.ts",
@@ -9546,8 +9546,8 @@
     },
     {
       "path": "src/lib/layer/layerQuad.ts",
-      "sha256": "8a7baef6ccd28b50123200c5b16f6f9812136b9150d0277d77e47260dd022983",
-      "bytes": 13356
+      "sha256": "866dcb01ad9f5897b8feaf1b3a2c5b274c7f85f402dc57e1b683cdda852983fd",
+      "bytes": 14135
     },
     {
       "path": "src/lib/layer/layerStackSummary.ts",
@@ -11476,8 +11476,8 @@
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
-      "sha256": "d08a3ec6db485730885665d75fad0131f639629f0850e80f925379b35d378085",
-      "bytes": 49347
+      "sha256": "a8dbdbd5b125b7d92b9ca7bdb7c93d2f8599182462c2484568fe6a67e787d7f3",
+      "bytes": 49495
     },
     {
       "path": "src/lib/shell/toolbarColors.ts",
@@ -17886,8 +17886,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "05077b012cb38dad43ee3f20043ccde0de3ceec3d9f871aa3d5df08f3adebc67",
-      "bytes": 193730
+      "sha256": "af6d3349a2865fcb79353ec49f161c2651f0f219ee36f2d19ab5e42ccdd5a8c4",
+      "bytes": 194840
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
