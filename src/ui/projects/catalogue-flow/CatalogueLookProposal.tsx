@@ -54,7 +54,7 @@ function backgroundName(settings: HandBuiltMethodSettings): string {
 
 /**
  * The look as a person would describe it, a word or two each: background, the frame's shape, the framing, then anything
- * not left at its default. Exact pixels, Original Size and the margin percentage stay in `lookSummary`, in the Adjust row.
+ * not left at its default. Size and margin are the Adjust row's chips; `lookSummary` keys the preview crossfade.
  */
 export function plainLookSummary(settings: HandBuiltMethodSettings): string {
   const { width, height } = settings.size ?? HAND_BUILT_DEFAULTS.size;
@@ -648,9 +648,6 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     </div>
     {adjustable && adjustOpen ? <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2" data-catalogue-look-adjust-row id={adjustId}>
       <LookChips chips={chips} disabled={!proposal.canAdjust} onChip={chip => proposal.adjust(chip)} />
-      {/* The exact size and margin, for the person who needs the numbers. Words only: an unlabelled swatch and a second
-          percentage chip used to sit here and read as unfinished controls. */}
-      <span className="numeric text-[11px] text-secondary" data-catalogue-look-proposal-exact>{lookSummary(shown, ownSize)}</span>
     </div> : null}
   </section>;
 }

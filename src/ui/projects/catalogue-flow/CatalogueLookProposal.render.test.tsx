@@ -90,16 +90,18 @@ it('reads the look summary\'s size from the same value as the Size chip', () => 
   // The sample photos' sizes are not known here, so the summary cannot lean on them: the chip alone says the look follows the photos.
   const { unmount } = renderPanel();
   expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('true');
-  // The plain line names the shape; Original Size and the exact pixels sit in the Adjust row.
+  // The plain line names the shape; the Size chip says Original Size, and no third line repeats the settings.
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainLandscape);
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).not.toContain('sample size');
-  expect(document.querySelector('[data-catalogue-look-proposal-exact]')!.textContent).toContain(COPY.originalSize(4000, 3000));
+  expect(document.querySelector('[data-catalogue-look-adjust-row]')).not.toBeNull();
+  expect(document.querySelector('[data-catalogue-look-proposal-exact]')).toBeNull();
+  expect(document.body.textContent).not.toContain(COPY.originalSize(4000, 3000));
   unmount();
   setup({ settings: { ...settings, size: { width: 2000, height: 2000 } } });
   renderPanel();
   expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('false');
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainSquare);
-  expect(document.querySelector('[data-catalogue-look-proposal-exact]')!.textContent).toContain(COPY.size(2000, 2000));
+  expect(document.body.textContent).not.toContain(COPY.size(2000, 2000));
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).not.toContain('Original size');
 });
 
@@ -238,15 +240,18 @@ vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodComparison', async impo
 
 const renderPreview = () => render(<LookPreview pixels={{ before: fakePixels, after: fakePixels }} />);
 
-it('says the exact look in words in the Adjust row, with no unlabelled swatch or second percentage chip beside them', () => {
+it('shows the look once in the Adjust row: the chips, with no swatch, second percentage chip or third line of words', () => {
   setup({ settings: { ...settings, background: '#FFEEDD', margin: 0.125, shadow: 'add' } });
   renderPanel();
   const row = document.querySelector<HTMLElement>('[data-catalogue-look-adjust-row]')!;
   expect(row.querySelector('[data-catalogue-look-glyphs], [data-catalogue-look-glyph]')).toBeNull();
   expect(row.querySelector('[data-catalogue-look-chips]')).not.toBeNull();
-  expect(row.querySelector('[data-catalogue-look-proposal-exact]')!.textContent).toContain(COPY.margin(12.5));
-  // The row's last element is the words; nothing follows or sits between them and the chips.
-  expect([...row.children].map(child => child.tagName)).toEqual(['DIV', 'SPAN']);
+  expect(row.querySelector('[data-catalogue-look-proposal-exact]')).toBeNull();
+  expect(row.textContent).not.toContain(COPY.margin(12.5));
+  // The chips are the row's only child.
+  expect([...row.children].map(child => child.tagName)).toEqual(['DIV']);
+  // One name for the offer, the one the rest of the project page uses.
+  expect(document.getElementById('catalogue-look-proposal-title')!.textContent).toBe('Suggested look');
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.shadowAdded);
 });
 
