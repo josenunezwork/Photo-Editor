@@ -965,12 +965,12 @@
     {
       "file": "src/engine/ops/registry.ts",
       "row": "21504e92388d4fa2987f66446c6db3959f2f0bd7eccf55f047a799415f375e49",
-      "accepted": "8fe13e350bde7ef25607686904b3cbc9cd06ab0c71c6f3d1e4228e534f003bf3"
+      "accepted": "fcc99303029d5a1a67c35df65f4902405a674bef3e8383e9213a7a30215faf9e"
     },
     {
       "file": "src/engine/ops/presets.ts",
       "row": "2d4b140db7ab1763c68ad911784aad38d4f000b7edd0739b42f94597b642c0ae",
-      "accepted": "2d4b140db7ab1763c68ad911784aad38d4f000b7edd0739b42f94597b642c0ae"
+      "accepted": "9a688701d0a11a0f51d0cdf3103249e880a8834c6ffba2f333c7df9851f005c4"
     },
     {
       "file": "src/lib/automation/generalImage/generalImageLimits.ts",

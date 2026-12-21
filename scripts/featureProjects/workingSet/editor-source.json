@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "eb44fc6c2c71240e407afa055b38efa892bfb128",
-  "editorRevision": "eb44fc6c2c71240e407afa055b38efa892bfb128",
+  "qualifiedBase": "ddcd5cc6d1f898c38a971acc54f899591d5e38a7",
+  "editorRevision": "ddcd5cc6d1f898c38a971acc54f899591d5e38a7",
   "files": [
     {
       "path": "index.html",
@@ -3326,8 +3326,8 @@
     },
     {
       "path": "src/engine/ops/executor.ts",
-      "sha256": "528a60cb2e0224ae79e0dfe2b34f318a65d1f8d7203ac1b9f0c970a59ae66452",
-      "bytes": 126338
+      "sha256": "b776d70f3055b86f2cc176e5441544e3c18265341fb2992495cc9931c4f6d9f4",
+      "bytes": 126960
     },
     {
       "path": "src/engine/ops/gaussianPyramid.ts",
@@ -3346,18 +3346,18 @@
     },
     {
       "path": "src/engine/ops/presets.ts",
-      "sha256": "2d4b140db7ab1763c68ad911784aad38d4f000b7edd0739b42f94597b642c0ae",
-      "bytes": 18945
+      "sha256": "9a688701d0a11a0f51d0cdf3103249e880a8834c6ffba2f333c7df9851f005c4",
+      "bytes": 18961
     },
     {
       "path": "src/engine/ops/programPreparation.ts",
-      "sha256": "346fcfe52dbf7b99ee2bc79a52a3d0bd7eb1853964f1d83d1cb2b1f8e2a86c08",
-      "bytes": 9652
+      "sha256": "de634ad6877644bdb8993fd7b560b24b841233d320bc03fb5383d0e4b60db6f8",
+      "bytes": 9844
     },
     {
       "path": "src/engine/ops/registry.ts",
-      "sha256": "8fe13e350bde7ef25607686904b3cbc9cd06ab0c71c6f3d1e4228e534f003bf3",
-      "bytes": 42409
+      "sha256": "fcc99303029d5a1a67c35df65f4902405a674bef3e8383e9213a7a30215faf9e",
+      "bytes": 43694
     },
     {
       "path": "src/engine/ops/shadowsHighlights.ts",
@@ -3416,8 +3416,8 @@
     },
     {
       "path": "src/engine/shaders/ops/color.ts",
-      "sha256": "9e2b8287a9b7f7df6f99a03a5fbd466e8536f2df938939275952ae27305a12aa",
-      "bytes": 18754
+      "sha256": "9d6581dca4ed47b0bf5fef94e1e5ddfe7f315e1e9712094364381359f46da0af",
+      "bytes": 23720
     },
     {
       "path": "src/engine/shaders/ops/composite.ts",
@@ -3426,8 +3426,8 @@
     },
     {
       "path": "src/engine/shaders/ops/distort.ts",
-      "sha256": "1a5caa6bdcbb851587807dec41b39a820112ed6f0a924aab8d5dd80aa452ac26",
-      "bytes": 9502
+      "sha256": "0f539b5c1dc3b7dfdb0cfab4350037c004559539740ce8a7a6c8333b7a09d295",
+      "bytes": 9887
     },
     {
       "path": "src/engine/shaders/ops/edgeSafeDetail.ts",
@@ -3451,8 +3451,8 @@
     },
     {
       "path": "src/engine/shaders/ops/pixel.ts",
-      "sha256": "8de38d750f61fc6b66908262d246ffcc7df4b7d04899ea27c6288ce8da56838a",
-      "bytes": 8864
+      "sha256": "6d4447b00a0ce9d01e70257638f06a2ef6ad0e39d7e6d69514895d97588e4b25",
+      "bytes": 12312
     },
     {
       "path": "src/engine/shaders/ops/regionalGaussianBlur.ts",
@@ -3471,8 +3471,8 @@
     },
     {
       "path": "src/engine/shaders/ops/stylize.ts",
-      "sha256": "94482d03b5794c64974e2a05b3126c56fcde979c73d32e862cf0a31b79cbf551",
-      "bytes": 10819
+      "sha256": "8076109d4283f717ecec50b1770d34b26830f0501f5d573c1066dcd32357591c",
+      "bytes": 11980
     },
     {
       "path": "src/engine/shaders/ops/tone.ts",
@@ -7086,8 +7086,8 @@
     },
     {
       "path": "src/lib/automation/project/aiTreatmentPlan.ts",
-      "sha256": "548d6c303807605714c78cd84afc8b49c47ce79338663d23f1b731cbc0990b63",
-      "bytes": 60392
+      "sha256": "776a44b52538806dd2273c2cd15024c3b42622a17c2da3cb165bc36437ab5492",
+      "bytes": 61061
     },
     {
       "path": "src/lib/automation/project/aiTreatmentPlanningContract.ts",

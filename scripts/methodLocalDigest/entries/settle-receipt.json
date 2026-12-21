@@ -1,16 +1,15 @@
 {
-  "base": "25963bc3d50d51214c967c4d7d5ec1529866d2723731ff5d9cb989a36e7f7ce4",
-  "accepted": "f3a338cbc285cb1f92f3314cd9a0a65c0c1919f64c43d9269acfd37858ac97d0",
+  "base": "f3a338cbc285cb1f92f3314cd9a0a65c0c1919f64c43d9269acfd37858ac97d0",
+  "accepted": "c10c2a66d070f5cb8580d79903ea9ff899f6e5b01dba19c4630c56e049e79f06",
   "declarations": [
     {
-      "lane": "mb-b-f2-looks",
+      "lane": "hx-shadermaths",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodKeep.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
+        "src/engine/ops/registry.ts",
+        "src/engine/ops/presets.ts"
       ],
       "kind": "equivalent",
-      "reason": "Intersect protectedContentDigests with stored versions in saveProvenProjectMethod, fail closed on unavailable saved-Look storage in savedLookRefusal, recognize restoredArchivedOriginal in reconcileProjectMethodUndo, and use folder-aware witness comparison (sameProjectMethodFolderWitness) in review resolution; no saved Look output, hold, or proof changes."
+      "reason": "Adds two hidden versioned settings: Lens Flare posYFromTop and Selective Color channelBound (registry versionedParams; only createNewAdjustmentNode adds them, createAdjustmentNode used by saved Looks does not). Sets posYFromTop on the built-in Cinematic Flare Look. Only the GPU executor reads either. The CPU renderer that writes saved-Look output (applyAdjustmentNodeToRaster) draws neither Lens Flare nor Selective Color: nodes with and without each setting return the source bytes unchanged (vite-node probes in the lane report), and hiddenOpSettings.routes.test.ts replays every route with identical CPU pixels."
     }
   ],
   "legacyIdentity": []
