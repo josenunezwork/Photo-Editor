@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "049fec35656d1bfab6791ecd9c39c5bf7934aad0",
-  "editorRevision": "049fec35656d1bfab6791ecd9c39c5bf7934aad0",
+  "qualifiedBase": "a21baf224628dd7aff88388f29454d1a4c000b6e",
+  "editorRevision": "a21baf224628dd7aff88388f29454d1a4c000b6e",
   "files": [
     {
       "path": "index.html",
@@ -3286,8 +3286,8 @@
     },
     {
       "path": "src/engine/gpuPaint.ts",
-      "sha256": "2cbed0cd947ce4805c7c5047f31b8cbc8f5e43e4ee466ce47971c28f3daca1e3",
-      "bytes": 48566
+      "sha256": "4e9fb076ed3f2c77a447968d617d0b168d84e41ad9951a480abe3f6a423dfbfc",
+      "bytes": 48885
     },
     {
       "path": "src/engine/groupCompositing.ts",
@@ -12046,8 +12046,8 @@
     },
     {
       "path": "src/tools/paint/heal.ts",
-      "sha256": "1f32d64c7e3aaf025c64638417f16336c10717976823ed92202f33217c74d886",
-      "bytes": 18477
+      "sha256": "1a33d075c36acd5b1107ae59e2b70e80962e83ac3532a8302b000838e3c945bb",
+      "bytes": 20142
     },
     {
       "path": "src/tools/paint/healMembraneMultigrid.ts",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "fbf46e37cc84e6155b357b282dfd03054c9b08d270f04c6a5112d2aa8d67acf0",
-      "bytes": 388312
+      "sha256": "d826641bea2284b4f2ecb2679de7c4788bf99b445034e4a534461c995e2e4c99",
+      "bytes": 389395
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
