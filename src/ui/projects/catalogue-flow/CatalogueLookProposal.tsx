@@ -356,7 +356,7 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
 
 const SEGMENT = 'focus-ring control-segment inline-flex h-6 items-center justify-center rounded-[6px] px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent aria-pressed:bg-elevated aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]';
 // The ways back from a widened margin: small, rounded and quiet, so the status line stays one line high.
-const SUGGESTION = 'focus-ring inline-flex h-6 items-center rounded-full bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)]';
+const SUGGESTION = 'focus-ring inline-flex h-6 items-center rounded-full bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] aria-disabled:cursor-default aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)]';
 const TRACK = 'control-segmented inline-flex gap-0.5 overflow-hidden rounded bg-control-fill p-0.5';
 
 function sizeChipLabel(choice: LookSizeChoice): string {
@@ -566,6 +566,9 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     if (!proposal.canAdjust) return;
     chips.revise({ ...authoring.settings, logos: { policy: 'keep' } }, chips.view.size === 'photos');
   };
+  // Held while the look is being saved, else until the samples' first try settles (`canAdjust` in useCatalogueLookProposal).
+  const holdAdjust = !proposal.canAdjust;
+  const adjustReason = holdAdjust ? (committing ? COPY.adjustWaitSaving : COPY.adjustWaitSamples) : undefined;
   const lookKey = tried ? lookSummary(tried, ownSize) : '';
   const adjustable = shown !== null && !nothingToShow;
   // Every photo left alone: no primary, because it would start a run on nothing.
@@ -597,8 +600,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           when they arrive. */}
       {nothingToShow ? null : <div className="flex min-h-[18px] min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5" data-catalogue-look-proposal-summary-line>
         {shown ? <p className="min-w-0 text-[12px] leading-[18px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(shown)}</p> : null}
-        {chips.canUndo ? <button className={TEXT_LINK} data-catalogue-look-undo disabled={!proposal.canAdjust}
-          onClick={() => proposal.undoChange()} type="button">{COPY.undoChange}</button> : null}
+        {chips.canUndo ? <button className={TEXT_LINK} data-catalogue-look-undo
+          {...busyRefusal(holdAdjust, () => proposal.undoChange(), adjustReason)} type="button">{COPY.undoChange}</button> : null}
       </div>}
       {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
       <div className="flex min-h-4 flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
@@ -607,16 +610,16 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         {/* After the automatic sizing fix: why the products sit smaller, and the two ways back to a fuller frame. */}
         {proposal.marginWhy ? <p className="flex flex-wrap items-baseline gap-x-2" data-catalogue-look-proposal-margin-why>
           <span>{COPY.marginWidened(proposal.marginWhy.percent)}</span>
-          {proposal.marginWhy.fillMore ? <button className={SUGGESTION} data-catalogue-look-proposal-fill-more disabled={!proposal.canAdjust}
-            onClick={() => proposal.marginWhy?.fillMore?.()} type="button">{COPY.fillMore}</button> : null}
-          {proposal.marginWhy.smallerSize ? <button className={SUGGESTION} data-catalogue-look-proposal-smaller-size disabled={!proposal.canAdjust}
-            onClick={() => proposal.marginWhy?.smallerSize?.choose()} type="button">
+          {proposal.marginWhy.fillMore ? <button className={SUGGESTION} data-catalogue-look-proposal-fill-more
+            {...busyRefusal(holdAdjust, () => proposal.marginWhy?.fillMore?.(), adjustReason)} type="button">{COPY.fillMore}</button> : null}
+          {proposal.marginWhy.smallerSize ? <button className={SUGGESTION} data-catalogue-look-proposal-smaller-size
+            {...busyRefusal(holdAdjust, () => proposal.marginWhy?.smallerSize?.choose(), adjustReason)} type="button">
             {COPY.smallerSize(sizeChipLabel(proposal.marginWhy.smallerSize.choice))}</button> : null}
         </p> : null}
         {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
         {/* The way out sits after its own reason, so the quiet row under the primary keeps to one line. */}
         {logoUncertain ? <p data-catalogue-look-proposal-logo-why>{COPY.keepLogosWhy}{' '}
-          <button className={TEXT_LINK} data-catalogue-look-proposal-keep-logos disabled={!proposal.canAdjust} onClick={keepLogos} type="button">
+          <button className={TEXT_LINK} data-catalogue-look-proposal-keep-logos {...busyRefusal(holdAdjust, keepLogos, adjustReason)} type="button">
             {COPY.keepLogos}
           </button></p> : null}
       </div>

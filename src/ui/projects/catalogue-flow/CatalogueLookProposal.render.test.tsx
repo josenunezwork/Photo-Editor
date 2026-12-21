@@ -348,3 +348,44 @@ it('shows a sample refused for enlarging its product as waiting while the automa
   renderPanel();
   expect(document.querySelector('[data-catalogue-look-proposal-sample="b"]')!.textContent).toContain('would enlarge');
 });
+
+it('holds Undo Change, Fill More, Smaller Size and Keep Logos with the reason that holds them, and lets them work once free', () => {
+  const proposal = mocks.proposal as Record<string, unknown> & { chips: object; authoring: object };
+  const fillMore = vi.fn(); const choose = vi.fn();
+  const revise = vi.fn();
+  proposal.chips = { ...proposal.chips, canUndo: true, revise };
+  proposal.marginWhy = { percent: 29, fillMore, smallerSize: { choice: 'photos', choose } };
+  // Stuck on samples whose logo could not be confirmed, so Keep Logos As They Are is offered.
+  proposal.authoring = { ...proposal.authoring, settings: { ...settings, logos: { policy: 'remove' } },
+    trials: [{ refId: 'a', trial: { result: { status: 'needs-check', receipt: { failures: ['logo-uncertain'] } } } }] };
+  proposal.step = { kind: 'stuck', reason: 'failed-samples' };
+  proposal.ready = false;
+  const buttons = () => ['[data-catalogue-look-undo]', '[data-catalogue-look-proposal-fill-more]',
+    '[data-catalogue-look-proposal-smaller-size]', '[data-catalogue-look-proposal-keep-logos]']
+    .map(selector => document.querySelector<HTMLButtonElement>(selector)!);
+  const pressAll = () => { for (const button of buttons()) fireEvent.click(button); };
+  const calls = () => [proposal.undoChange, fillMore, choose, revise].map(fn => (fn as ReturnType<typeof vi.fn>).mock.calls.length);
+
+  for (const [committing, reason] of [[false, COPY.adjustWaitSamples], [true, COPY.adjustWaitSaving]] as const) {
+    proposal.canAdjust = false; proposal.committing = committing;
+    renderPanel();
+    for (const button of buttons()) {
+      // Focusable and announced as unavailable, with its reason, never a silent native disabled.
+      expect(button.disabled).toBe(false);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(button.title).toBe(reason);
+    }
+    pressAll();
+    expect(calls()).toEqual([0, 0, 0, 0]);
+    cleanup();
+  }
+
+  proposal.canAdjust = true; proposal.committing = false;
+  renderPanel();
+  for (const button of buttons()) {
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(button.hasAttribute('title')).toBe(false);
+  }
+  pressAll();
+  expect(calls()).toEqual([1, 1, 1, 1]);
+});

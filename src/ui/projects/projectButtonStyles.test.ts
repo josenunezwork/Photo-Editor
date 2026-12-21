@@ -69,6 +69,8 @@ describe('project button recipes', () => {
   it('greys a disabled text link, which has no `.btn` to draw it', () => {
     expect(classes(styles.TEXT_LINK)).not.toContain('btn');
     expect(classes(styles.TEXT_LINK)).toEqual(expect.arrayContaining(['disabled:text-[var(--button-disabled-text)]', 'disabled:no-underline']));
+    // A held link stays focusable (aria-disabled, busyRefusal) and must still look held.
+    expect(classes(styles.TEXT_LINK)).toEqual(expect.arrayContaining(['aria-disabled:text-[var(--button-disabled-text)]', 'aria-disabled:no-underline']));
   });
 
   it('uses the bare radius and never an opacity modifier on a colour token', () => {

@@ -11,6 +11,7 @@ import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Switch } from '@/ui/primitives/Switch';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
@@ -296,8 +297,8 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         {locked ? <button className={secondary} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : <>
           <button type="button" className={settled ? secondary : primary} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={prepare}>{COPY.prepare(targets.length)}</button>
           {state.outcomes.length ? <>
-            {directorySupported ? <button className={primary} type="button" disabled={!selectedRows.length} onClick={() => startDelivery('directory')}>{COPY.directory}</button> : null}
-            <button className={directorySupported ? secondary : primary} type="button" disabled={!selectedRows.length} onClick={() => startDelivery('zip')}>{COPY.zip}</button>
+            {directorySupported ? <button className={primary} type="button" {...busyRefusal(!selectedRows.length, () => startDelivery('directory'), selectedRows.length ? undefined : COPY.selectFirst)}>{COPY.directory}</button> : null}
+            <button className={directorySupported ? secondary : primary} type="button" {...busyRefusal(!selectedRows.length, () => startDelivery('zip'), selectedRows.length ? undefined : COPY.selectFirst)}>{COPY.zip}</button>
           </> : null}
         </>}
       </div>
