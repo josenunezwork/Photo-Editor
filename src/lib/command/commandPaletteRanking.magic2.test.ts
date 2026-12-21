@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { commandAliasKeywords } from './commandAliases';
-import { commandPaletteRowAppliesAtOnce, rankPaletteCommands, type PaletteCommand } from './commandPalette';
+import { commandPaletteRowAppliesAtOnce, firstActiveResultIndex, rankPaletteCommands, type PaletteCommand } from './commandPalette';
+import { hubPaletteCommandAvailability } from '@/lib/shell/menuCommands';
 
 /**
  * MAGIC2 P2 — the palette's real menu corpus (the pinned Pro-with-a-document menu tree, every leaf, then each
@@ -139,10 +140,10 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
         "resize": [
           "Image > Image Size",
           "Image > Canvas Size",
-          "File > Prepare Image Sizes",
           "Edit > Free Transform",
           "Layer > Fit Layer to Canvas",
           "Layer > Fit Layer to Selection",
+          "File > Prepare Image Sizes",
         ],
         "rotate": [
           "Image > Rotate 90° CW",
@@ -257,5 +258,45 @@ describe('MAGIC2 P4: which rows say Applies', () => {
     expect(commandPaletteRowAppliesAtOnce(row('File', 'editor.file.close-document', 'destructive'))).toBe(false);
     expect(commandPaletteRowAppliesAtOnce(row('Image', 'editor.image.copy-status', 'external'))).toBe(false);
     expect(commandPaletteRowAppliesAtOnce({ id: 'tool:crop', title: 'Crop', group: 'Tools', enabled: true, run: () => {} })).toBe(false);
+  });
+});
+
+/**
+ * The same corpus as the Project Hub with no document sees it: most commands unavailable, a few hub-safe ones
+ * runnable. Match class outranks availability, so a runnable command that only an alias names no longer sits
+ * above the commands the query spells.
+ */
+describe('Search rank on the Project Hub', () => {
+  const hub = corpus.map((command) => ({ ...command, ...hubPaletteCommandAvailability(command, true, false) }));
+  const hubTop = (query: string, count = 8) => rankPaletteCommands(hub, query, count).map((match) => match.command.title);
+
+  it('lists the commands "exp" spells, not the runnable rows an alias fragment found', () => {
+    const all = rankPaletteCommands(hub, 'exp', hub.length);
+    expect(all[0]?.command.title).toBe('Exposure');
+    expect(all.slice(0, 5).map((match) => match.command.title)).toEqual(['Exposure', 'Export Image', 'Export OpenRaster (.ora)', 'Export OpenRaster — Flattened (.ora)', 'Export Photoshop (.psd)']);
+    expect(all.map((match) => match.command.title)).not.toContain('Try Sample: Handoff');
+    expect(all.map((match) => match.command.title)).not.toContain('Use Pro Workspace');
+    // Row 0 is named directly, so it stays active with its reason.
+    expect(firstActiveResultIndex(all)).toBe(0);
+  });
+
+  it('lists the Export rows for "export", then the sample a whole alias word names', () => {
+    expect(hubTop('export', 7)).toEqual([
+      'Export Image', 'Export OpenRaster (.ora)', 'Export OpenRaster — Flattened (.ora)', 'Export Photoshop (.psd)',
+      'Quick Export', 'Quick Export PNG', 'Try Sample: Handoff',
+    ]);
+  });
+
+  it('puts Black & White first for "bl" and the commands "mask" spells above the Live Stack sample', () => {
+    expect(hubTop('bl', 1)).toEqual(['Black & White']);
+    expect(hubTop('bl', 12)).not.toContain('New');
+    expect(hubTop('mask', 1)).toEqual(['Add Mask']);
+  });
+
+  it('leaves the editor order for exp, export, mask and rotate as it was', () => {
+    expect(top('exp', 5)).toEqual(['Image > Exposure', 'File > Export Image', 'File > Export OpenRaster (.ora)', 'File > Export OpenRaster — Flattened (.ora)', 'File > Export Photoshop (.psd)']);
+    expect(top('export', 7)).toEqual(['File > Export Image', 'File > Export OpenRaster (.ora)', 'File > Export OpenRaster — Flattened (.ora)', 'File > Export Photoshop (.psd)', 'File > Quick Export', 'File > Quick Export PNG', 'File > Try Sample: Handoff']);
+    expect(top('mask', 3)).toEqual(['Layer > Add Mask', 'Layer > Hide All', 'Layer > Reveal Selection']);
+    expect(top('rotate', 7)).toEqual(['Image > Rotate 90° CW', 'Image > Rotate 180°', 'Image > Rotate 90° CCW', 'Layer > Rotate Layer 90° CCW', 'Layer > Rotate Layer 90° CW', 'Edit > Free Transform', 'Filter > Twirl']);
   });
 });

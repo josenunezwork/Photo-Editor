@@ -1,7 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PaletteCommand } from './commandPaletteCore';
-import { COMMAND_PALETTE_SHORTCUT_HINTS, commandPaletteFavoriteCommandAriaLabel, commandPaletteFooterHintLabel } from './commandPaletteCopy';
+import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
+import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
+
+import {
+  COMMAND_PALETTE_DISPLAY_TITLES,
+  COMMAND_PALETTE_SHORTCUT_HINTS,
+  commandPaletteDisplayTitle,
+  commandPaletteFavoriteCommandAriaLabel,
+  commandPaletteFooterHintLabel,
+  commandPaletteHiddenReasonLine,
+} from './commandPaletteCopy';
 
 function command(overrides: Partial<PaletteCommand> = {}): PaletteCommand {
   return {
@@ -43,5 +53,40 @@ describe('commandPaletteFooterHintLabel', () => {
     expect(footers.map((footer) => commandPaletteFooterHintLabel(footer, 'Win32'))).toEqual([
       '↑↓ move', 'Enter run', 'Alt+S pin', 'Ctrl+Home/End jump', 'Esc close',
     ]);
+  });
+});
+
+describe('commandPaletteDisplayTitle', () => {
+  it.each([
+    ['Adaptive Equalize (CLAHE)', 'Local Contrast'],
+    ['Total Variation Denoise', 'Flatten Noise'],
+    ['Copy Editor Handoff Pack', 'Copy Full Editor Report'],
+    ['Rotate Layer 90° CCW', 'Rotate Layer 90° Left'],
+    ['Try Sample: Handoff', 'Try Sample: Text as Code'],
+  ])('prints the menu words for %s', (title, shown) => {
+    expect(commandPaletteDisplayTitle({ title })).toBe(shown);
+  });
+
+  it('keeps the registered title where the plain words only read right inside their submenu', () => {
+    expect(commandPaletteDisplayTitle({ title: 'Label: Red' })).toBe('Label: Red');
+    expect(commandPaletteDisplayTitle({ title: 'New Curves Adjustment Layer' })).toBe('New Curves Adjustment Layer');
+  });
+
+  it('never prints another catalogue command\'s title, and every renamed title is a catalogue title', () => {
+    const catalogue = new Set(PINNED_EDITOR_COMMANDS.map((entry) => entry.title));
+    for (const [registered, shown] of Object.entries(COMMAND_PALETTE_DISPLAY_TITLES)) {
+      expect(catalogue.has(shown), shown).toBe(false);
+      expect(shown).not.toMatch(/…$/u);
+      expect(registered).not.toMatch(/…$/u);
+    }
+    expect(catalogue.has('Adaptive Equalize (CLAHE)')).toBe(true);
+  });
+});
+
+describe('commandPaletteHiddenReasonLine', () => {
+  it('counts the rows left out and names the shared reason', () => {
+    expect(commandPaletteHiddenReasonLine(450, menuCommandsCopy.openOrCreateDocument)).toBe('450 more commands need an open document. Type to find one.');
+    expect(commandPaletteHiddenReasonLine(1, menuCommandsCopy.openOrCreateDocument)).toBe('1 more command needs an open document. Type to find one.');
+    expect(commandPaletteHiddenReasonLine(12, menuCommandsCopy.returnToEditor)).toBe('12 more commands work in the editor. Type to find one.');
   });
 });
