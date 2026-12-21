@@ -5133,11 +5133,6 @@ export function MenuBar() {
               setRecentDialogOpen(false);
               void actions?.openFilePicker();
             }}
-            onRemoveEntry={(entry) => {
-              void useEditorStore.getState().removeRecentFile(entry).then((removed) => {
-                if (!removed) actions?.showToast(`Couldn’t remove “${entry.name}” from the list. Try again.`, 'error');
-              });
-            }}
             open={recentDialogOpen}
           />
           <SaveProjectAsDialog

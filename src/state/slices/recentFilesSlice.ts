@@ -1,5 +1,5 @@
-import { clearRecentFiles as clearStoredRecentFiles, forgetRecentFile, loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent/recent';
-import { clearRecentAssets, deleteRecentAsset } from '@/lib/library/libraryDb';
+import { clearRecentFiles as clearStoredRecentFiles, loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent/recent';
+import { clearRecentAssets } from '@/lib/library/libraryDb';
 
 type SetState = (partial: Partial<RecentFilesSliceState>) => void;
 
@@ -11,8 +11,6 @@ export interface RecentFilesSlice {
   recentFiles: RecentFileEntry[];
   rememberRecentFile: (name: string, kind: RecentFileKind) => void;
   clearRecentFiles: () => Promise<boolean>;
-  /** Remove from List: drops one entry and deletes its saved file access. False keeps the entry. */
-  removeRecentFile: (entry: Pick<RecentFileEntry, 'id'>) => Promise<boolean>;
 }
 
 export interface RecentFilesSlicePorts {
@@ -48,20 +46,6 @@ export function createRecentFilesSlice(ports: RecentFilesSlicePorts): RecentFile
       const { useLibraryStore } = await import('@/state/libraryStore');
       useLibraryStore.setState({ recentAssets: {} });
       set({ recentFiles: [] });
-      return true;
-    },
-    removeRecentFile: async (entry) => {
-      // The saved file access goes first, as in clearRecentFiles: a row the
-      // user removed must not keep a re-grantable handle behind it.
-      if (!(await deleteRecentAsset(entry.id))) {
-        return false;
-      }
-
-      const { useLibraryStore } = await import('@/state/libraryStore');
-      const recentAssets = { ...useLibraryStore.getState().recentAssets };
-      delete recentAssets[entry.id];
-      useLibraryStore.setState({ recentAssets });
-      set({ recentFiles: forgetRecentFile(entry.id) });
       return true;
     },
   };

@@ -108,17 +108,6 @@ export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestam
   return next;
 }
 
-/** Removes one entry from the persisted MRU and returns the list that is left. */
-export function forgetRecentFile(id: string): RecentFileEntry[] {
-  const next = loadRecentFiles().filter((entry) => entry.id !== id);
-  try {
-    window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
-  } catch {
-    // The session list still drops it, as rememberRecentFile does on a refused write.
-  }
-  return next;
-}
-
 /** Returns whether the persisted MRU is known to have been erased. */
 export function clearRecentFiles(): boolean {
   try {
