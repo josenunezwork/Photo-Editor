@@ -91,7 +91,7 @@ describe('ColorPanel in Essentials', () => {
     expect(screen.queryByText(recentColorsEmptyState(FOREGROUND, 'foreground').title)).toBeNull();
   });
 
-  it('draws no overlapping swatch well in Essentials, and keeps it in Pro', () => {
+  it('draws no overlapping swatch well in Essentials or in Pro', () => {
     const well = () => document.querySelector('button[data-color-swatch][aria-label^="Foreground color"]');
     renderPanel();
     expect(well()).toBeNull();
@@ -99,7 +99,21 @@ describe('ColorPanel in Essentials', () => {
     cleanup();
     setMode('pro');
     renderPanel();
-    expect(well()).not.toBeNull();
+    expect(well()).toBeNull();
+    expect(document.querySelector('button[data-color-swatch]')).toBeNull();
+    expect(screen.getByRole('group', { name: /Color spectrum/ }).closest('.grid')?.className).toContain('grid-cols-1');
+  });
+
+  it('draws Swap as two opposed arrows and Reset as the contrast glyph, never shuffle or rotate-ccw', () => {
+    for (const mode of ['essentials', 'pro'] as const) {
+      setMode(mode);
+      renderPanel();
+      const glyph = (name: RegExp) => screen.getByRole('button', { name }).querySelector('svg')?.getAttribute('class') ?? '';
+      expect(glyph(/^Swap foreground and background colors/)).toContain('lucide-arrow-left-right');
+      expect(glyph(/^Reset foreground and background colors/)).toContain('lucide-contrast');
+      expect(glyph(/^Reset foreground and background colors/)).not.toContain('rotate-ccw');
+      cleanup();
+    }
   });
 
   it('opens More from the keyboard, reveals every section in a named region, and remembers the choice', async () => {

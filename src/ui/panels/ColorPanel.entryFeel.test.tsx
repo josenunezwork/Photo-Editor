@@ -142,10 +142,14 @@ describe('ColorPanel entry feel', () => {
     expect(useEditorStore.getState().recentColors.slice(0, 2)).toEqual(['#12ab34', '#f4f1ea']);
   });
 
-  it('does not flood Recent while dragging inside the ColorPanel RailSwatch popover and commits once on close', () => {
+  it('does not flood Recent while dragging inside a ColorSwatch popover and commits once on close', () => {
     useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: ['#010203', '#040506'] });
-    renderPanel();
-    const foregroundSwatch = document.querySelector<HTMLElement>('button[data-color-swatch][aria-label^="Foreground color"]')!;
+    function PreviewSwatch() {
+      const value = useEditorStore((state) => state.foregroundColor);
+      return <ColorSwatch label="Foreground color" onChange={(color) => useEditorStore.getState().setForegroundColor(color, false)} onClose={(color) => useEditorStore.getState().setForegroundColor(color, true)} value={value} />;
+    }
+    render(<TooltipProvider><PreviewSwatch /></TooltipProvider>);
+    const foregroundSwatch = screen.getByRole('button', { name: 'Foreground color' });
     fireEvent.click(foregroundSwatch);
 
     const hue = screen.getByRole('slider', { name: 'Hue' });
