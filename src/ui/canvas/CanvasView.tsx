@@ -3384,7 +3384,6 @@ export function CanvasView() {
     const initialize = ({ Compositor }: typeof import('@/engine/Compositor')) => {
     try {
       const compositor = new Compositor(canvas);
-      compositor.onSettleFrame = () => { dirtyRef.current = true; };
       compositor.scheduleProgramWarmup(() => dirtyRef.current || renderHaltedRef.current || sourceDocumentEditIsActive() || hasPendingRasterCommit());
       setRenderPrecision(compositor.caps.colorBufferFloat ? 'float16' : 'uint8');
       compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
