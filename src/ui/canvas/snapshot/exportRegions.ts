@@ -130,10 +130,14 @@ function scopedExportPixelsInner(compositor: Compositor, document: EditorDocumen
         const sourceOffset = (documentY * composite.width + documentX) * 4;
         const targetOffset = (y * bounds.w + x) * 4;
         const coverage = selectionValue(selection, documentX, documentY);
+        // Pixels that end up fully transparent stay [0,0,0,0] (the buffer starts zeroed), so no
+        // colour from unselected areas hides under alpha 0 and fringes when placed elsewhere.
+        const alpha = coverage > 0 ? Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage) : 0;
+        if (alpha === 0) continue;
         data[targetOffset] = composite.data[sourceOffset] ?? 0;
         data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
         data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
-        data[targetOffset + 3] = Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage);
+        data[targetOffset + 3] = alpha;
       }
     }
 
@@ -214,10 +218,14 @@ function scopedExportPixels16Inner(compositor: Compositor, document: EditorDocum
         const sourceOffset = (documentY * composite.width + documentX) * 4;
         const targetOffset = (y * bounds.w + x) * 4;
         const coverage = selectionValue(selection, documentX, documentY);
+        // Pixels that end up fully transparent stay [0,0,0,0] (the buffer starts zeroed), so no
+        // colour from unselected areas hides under alpha 0 and fringes when placed elsewhere.
+        const alpha = coverage > 0 ? Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage) : 0;
+        if (alpha === 0) continue;
         data[targetOffset] = composite.data[sourceOffset] ?? 0;
         data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
         data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
-        data[targetOffset + 3] = Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage);
+        data[targetOffset + 3] = alpha;
       }
     }
 
