@@ -653,7 +653,7 @@ export function CommandPalette({
           </div>
 
           {sharedReasonLine ? (
-            <p className="flex h-7 items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary" data-command-palette-shared-reason="true">
+            <p className="flex h-7 items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary">
               <span className="min-w-0 flex-1 truncate">{sharedReasonLine}</span>
             </p>
           ) : null}
@@ -1072,7 +1072,7 @@ export function CommandPalette({
                         <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges, command.title)}</span>
                         {keywordCue ? (
                           // Shrinks to nothing before the title gives up a letter.
-                          <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')} data-command-palette-keyword-cue="true">
+                          <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>
                             matches “{keywordCue}”
                           </span>
                         ) : null}

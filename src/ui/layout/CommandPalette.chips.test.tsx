@@ -311,8 +311,7 @@ describe('CommandPalette row meta', () => {
     expect(others.length).toBeGreaterThan(0);
     for (const row of rows) {
       expect(row.textContent).not.toContain('Alias:');
-      const cue = row.querySelector('[data-command-palette-keyword-cue="true"]')!;
-      expect(cue.textContent).toBe('matches “eyedropper”');
+      const cue = within(row).getByText('matches “eyedropper”');
       expect(cue.className).toContain('text-[11px] text-muted');
       // Same left block as the title, and it gives way first.
       expect(cue.parentElement?.firstElementChild?.textContent).toMatch(/^Color (Picker|Sampler)$/);
@@ -347,10 +346,9 @@ describe('CommandPalette row meta', () => {
     renderPalette([deadA, deadB, other]);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
 
-    const shared = document.querySelectorAll('[data-command-palette-shared-reason="true"]');
+    const shared = screen.getAllByText(line);
     expect(shared).toHaveLength(1);
-    expect(shared[0]!.textContent).toBe(line);
-    expect(shared[0]!.className).toContain('h-7');
+    expect(shared[0]!.parentElement!.className).toContain('h-7');
     const [rowA, rowB, rowC] = screen.getAllByRole('option');
     expect(rowA!.textContent).not.toContain(reason);
     expect(rowB!.textContent).not.toContain(reason);
@@ -364,7 +362,8 @@ describe('CommandPalette row meta', () => {
     const dead: PaletteCommand = { disabledReason: 'Select a layer first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
     renderPalette([dead]);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
-    expect(document.querySelector('[data-command-palette-shared-reason="true"]')).toBeNull();
+    expect(screen.queryByText('Dimmed commands need an open document.')).toBeNull();
+    expect(screen.queryByText('Dimmed commands work in the editor.')).toBeNull();
   });
 });
 
