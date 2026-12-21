@@ -1046,8 +1046,9 @@ read-permission grant from the browser each session. Approve the prompt, or use 
 preview** in cull mode to re-request it. Denying it means that document is skipped from a
 portable export rather than failing the whole archive.
 
-**"This document's pixels are no longer available."** The original file behind a
-File-backed reference has moved or been deleted. Re-add it, or remove the reference.
+**"This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add
+the original file to the project again."** The photo's saved data is gone (for example, browser
+storage was cleared, or the original file behind a reference moved). Add the original file again.
 
 **"This Library snapshot is unavailable on this device."** / **"The Library snapshot is
 corrupt."** Opening stops with an error instead of pretending the document is editable or
