@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5dc050bb36a1f6dd60af10944c9c9e5318e26d8d",
-  "editorRevision": "5dc050bb36a1f6dd60af10944c9c9e5318e26d8d",
+  "qualifiedBase": "2e6ef456bf66cf07a158e37896032385fa6d7dc4",
+  "editorRevision": "2e6ef456bf66cf07a158e37896032385fa6d7dc4",
   "files": [
     {
       "path": "index.html",
@@ -7231,8 +7231,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/coordinator.ts",
-      "sha256": "59f927f79a5a798776c23843df9b7216ed6b066bb47a02160de253efd0c02394",
-      "bytes": 85001
+      "sha256": "8166b1d9c26d17ff44b978acf337f98aeb6f3a7b6dcb5f224d19562f227362c2",
+      "bytes": 85353
     },
     {
       "path": "src/lib/automation/project/jobs/creativeSeriesContinuation.ts",
@@ -7251,8 +7251,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/database.ts",
-      "sha256": "ad2a43e802f6648d92542da0a8cdcb5dba00c0b4bd41e17b2264c23d340792f1",
-      "bytes": 168688
+      "sha256": "40847ebf9e88cdce639645187308846c87f029e260d49fc30d529a24613d3fc6",
+      "bytes": 168580
     },
     {
       "path": "src/lib/automation/project/jobs/goalEnvelope.ts",
@@ -7431,8 +7431,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorageReclaim.ts",
-      "sha256": "b7ee60c2bb94d3ac72df680ec9efe2c6f86c48307447eb2754f00012d27cfb59",
-      "bytes": 13735
+      "sha256": "da0efd0a17976241f0b2b36bda5636734338d24c79b5471f5a1cb618f6814d74",
+      "bytes": 13744
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodTestFixtures.ts",
@@ -9763,6 +9763,11 @@
       "path": "src/lib/library/libraryDb.ts",
       "sha256": "2db25a90651178a25f4fc32f6df33761674f5bce5d2860cce8186b245bfbdb6a",
       "bytes": 124644
+    },
+    {
+      "path": "src/lib/library/libraryDbLazyReads.ts",
+      "sha256": "fa667ced29fa046ad7f8e225502b718d67c663032ea8b1e040316750a759e16b",
+      "bytes": 365
     },
     {
       "path": "src/lib/library/libraryMaintenance.ts",
@@ -21806,8 +21811,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "f1d948a68cecf380cc4fad2894a0e787658c0e807e171a1d402e6d11020bf2f1",
-      "bytes": 202635
+      "sha256": "3b7853d57673a2a62dbb49d211bf6f2e61b3a170bf48aee8050aa3bc18c73a44",
+      "bytes": 202726
     }
   ]
 }

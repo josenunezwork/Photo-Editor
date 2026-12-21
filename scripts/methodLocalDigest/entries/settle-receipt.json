@@ -1,14 +1,14 @@
 {
-  "base": "4c0557516be48af9e99138a477c5a585decc02762b2cfa86b141babe1d6a5d71",
-  "accepted": "7f873b0b5ebad9836872a12dd018219773f21d16c6e1063bcb123694b4566bbd",
+  "base": "7f873b0b5ebad9836872a12dd018219773f21d16c6e1063bcb123694b4566bbd",
+  "accepted": "66db1deb945edaa876241d2ceb61cb732ebf35fa1acff60ffae4884c5d217b87",
   "declarations": [
     {
-      "lane": "hx-blursample",
+      "lane": "hx-keeptrim",
       "files": [
-        "src/engine/ops/registry.ts"
+        "src/lib/automation/project/jobs/database.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds hidden versioned settings: yShiftFromTop on Lens Correction and smoothTaps on Motion Blur (and Radial Blur if built). Only nodes made now (createNewAdjustmentNode) carry them; stored Looks rebuilt with createAdjustmentNode keep the older rules byte for byte (executor.centerCoordinates.test.ts; bilinearAlpha.parity.browser.test.ts renders flag-less nodes against the pre-fix shader text), and the CPU renderer draws none of these ops."
+      "reason": "Import moves only: the library reads import the same three functions through a re-export leaf, and the memory and mask store sweep moved from AutomationJobsDatabase.garbageCollect to its only production caller, the coordinator, just before garbageCollect. No pixel, Look or method code changes, so no saved Look can change."
     }
   ],
   "legacyIdentity": []
