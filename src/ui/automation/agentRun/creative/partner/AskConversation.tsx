@@ -125,14 +125,18 @@ export function AskReply({ line, kind = 'reply', detail = null, action = null, r
   reveal?: boolean }>) {
   const { lineRef, rowRef } = useAskSpoken<HTMLParagraphElement, HTMLDivElement>(line, reveal);
   const marked = kind === 'kept' || kind === 'undone';
+  const keptNamed = kind === 'kept' && Boolean(detail);
   return line || action ? <div ref={rowRef} data-ask-thread-row="reply" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1">
     {/* Keep and Undo arrive with their mark; it draws only when the line itself was said (`reveal`). The mark is a
         sibling of the line (not a wrapper) because the scroll-into-view reads the line's parent as the row; its
         negative margin plus the row gap leaves 6 px, and the line gives up those 20 px so the two never wrap apart. */}
     {line && marked ? <AskTurnGlyph key={kind} kind={kind} size={14} drawn={reveal} className="-mr-1.5" /> : null}
+    {/* After Keep with a named change the row reads "✓ Warmer +26%  Undo": the change's name is the visible line and
+        "Kept." stays for screen readers only, because the photo's pill already says Kept beside its own Undo. */}
+    {keptNamed ? <p data-ask-kept-summary="true" className="min-w-0 max-w-[calc(100%-20px)] break-words text-[13px] leading-5 text-primary">{detail}</p> : null}
     {line ? <p ref={lineRef} data-ask-reply="true" data-ask-reply-kind={kind} data-ask-kept-receipt={kind === 'kept' ? 'true' : undefined}
-      className={`min-w-0 ${marked ? 'max-w-[calc(100%-20px)]' : 'max-w-full'} break-words text-[13px] leading-5 text-primary`}>{line}</p> : null}
-    {detail ? <p data-ask-kept-summary="true" className="min-w-0 break-words text-[12px] leading-5 text-secondary">{detail}</p> : null}
+      className={keptNamed ? 'sr-only' : `min-w-0 ${marked ? 'max-w-[calc(100%-20px)]' : 'max-w-full'} break-words text-[13px] leading-5 text-primary`}>{line}</p> : null}
+    {detail && !keptNamed ? <p data-ask-kept-summary="true" className="min-w-0 break-words text-[12px] leading-5 text-secondary">{detail}</p> : null}
     {action}
   </div> : null;
 }
