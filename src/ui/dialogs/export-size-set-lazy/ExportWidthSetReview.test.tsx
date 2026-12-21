@@ -155,11 +155,17 @@ describe('ExportWidthSetReview primary action contrast and dialogParts layout', 
     expect(check.className.split(/\s+/)).not.toContain('bg-panel');
   });
 
-  it('renders a DialogIconTile header, compact checklist, old→new table inside DialogDetails, and one reassurance sentence', () => {
+  it('renders a flat header, compact checklist, old→new table inside DialogDetails, and one reassurance sentence', () => {
     setup(() => null);
     checkWidths('400, 800, 1200');
     const review = document.getElementById('export-width-set-review')!;
-    expect(review.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+    // No dialog inside the dialog: no ringed card, no icon tile, no visible 15 px title. The title stays as the section's name.
+    expect(review.querySelector('[data-dialog-icon-tile]')).toBeNull();
+    expect(review.firstElementChild?.className).not.toMatch(/ring-|bg-elevated|rounded-floating/);
+    const title = review.querySelector('#export-width-set-title')!;
+    expect(title.className).toBe('sr-only');
+    expect(title.textContent).toBe(COPY.title);
+    expect(review.getAttribute('aria-labelledby')).toBe('export-width-set-title');
     expect(review.querySelectorAll('dl')).toHaveLength(0);
 
     const facts = review.querySelectorAll('[data-fact-tone]');

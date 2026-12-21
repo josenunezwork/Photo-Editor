@@ -33,7 +33,7 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, pr
 }) {
   const guidance = exportByteLimitPreviewGuidance(maxBytes, previewBytes, previewEstimated);
   return <section aria-labelledby="export-byte-limit-title" className="space-y-2">
-    <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted" id="export-byte-limit-title">{COPY.title}</h3>
+    <h3 className="sr-only" id="export-byte-limit-title">{COPY.title}</h3>
     <span title={COPY.presets}>
       <Checkbox checked={draft.enabled} disabled={disabled} aria-description={COPY.presets} label={COPY.enable}
         onChange={(event) => {
