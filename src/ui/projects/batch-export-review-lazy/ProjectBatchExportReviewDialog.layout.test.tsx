@@ -67,6 +67,15 @@ describe('project export dialog layout', () => {
     expect(Object.values(COPY.namingPatterns)).toEqual(['Photo name', 'SKU', 'Project + number', 'Photo name + number', 'Prefix + photo name', 'Prefix + number', 'Custom…']);
   });
 
+  it('says in one always-visible line that location and camera details are removed, right under Save to', () => {
+    show();
+    const line = document.querySelector<HTMLElement>('[data-batch-export-privacy]')!;
+    expect(line.textContent).toBe('Location and camera details are always removed from exported photos.');
+    expect(line.className).toContain('text-[11px]');
+    expect(line.previousElementSibling).toBe(document.querySelector('[data-batch-export-where]'));
+    expect(COPY.fileMetadata.help).toBe('Written into every JPEG and PNG.');
+  });
+
   it('puts the folder-conflict choice in the collapsed options and names it in the summary', () => {
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     show();

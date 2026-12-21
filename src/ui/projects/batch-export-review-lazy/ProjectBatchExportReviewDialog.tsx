@@ -1091,6 +1091,7 @@ export function ProjectBatchExportReviewDialog({
   // Save to sits in the body, directly above More options, so a Folder choice and the file-exists choice it brings are read together.
   // When the single-preset settings are collapsed it follows the edit-settings toggle instead, so it is always mounted once.
   const whereGroup = (
+    <>
     <div className={GROUP_CLASS} data-batch-export-where="true">
       <div className="grid gap-1">
         <span className="text-[11px] font-medium text-secondary">{COPY.whereLabel}</span>
@@ -1105,6 +1106,8 @@ export function ProjectBatchExportReviewDialog({
       </div>
       {showConflictOutside ? conflictControl : null}
     </div>
+    <p className={`${META_CLASS} -mt-2`} data-batch-export-privacy="true">{COPY.privacyLine}</p>
+    </>
   );
 
   // The label when nothing unfinished goes out; the button reserves its width so ticking photos does not move the footer.

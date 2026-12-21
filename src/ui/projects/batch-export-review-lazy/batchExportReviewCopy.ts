@@ -162,7 +162,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     authorLabel: 'Author in each file',
     copyrightLabel: 'Copyright in each file',
     placeholder: 'None',
-    help: 'Written into every JPEG and PNG. Nothing else from the original photos is kept.',
+    help: 'Written into every JPEG and PNG.',
     webpNote: 'WebP files carry no author or copyright. Choose JPEG or PNG to include them.',
     altTextNote: 'Alt text, when set, is also written into each JPEG and PNG as its description.',
   },
@@ -258,6 +258,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   cancel: 'Cancel',
   saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
   whereLabel: 'Save to',
+  /** Always shown under Save to: every export file is encoded again and carries only the typed fields. */
+  privacyLine: 'Location and camera details are always removed from exported photos.',
   whereOptions: {
     downloads: 'Downloads',
     zip: 'One ZIP file',
