@@ -26,6 +26,7 @@ import {
   commandPaletteEmptyState,
   commandPaletteFooterMeta,
   commandPaletteGroupFilterItems,
+  commandPaletteKeywordCue,
   commandPalettePaginationMeta,
   commandPaletteOptionAriaLabel,
   commandPaletteQueryInsight,
@@ -940,6 +941,7 @@ export function CommandPalette({
                 const { command } = match;
                 const canActivateByPointer = canActivatePaletteResultByPointer(displayMatches, index);
                 const disabledReasonLabel = commandPaletteDisabledReasonLabel(command);
+                const keywordCue = commandPaletteKeywordCue(match);
                 const isAgentOffer = command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID;
 
                 if (isAgentOffer && agentOfferGoal !== null) {
@@ -1052,13 +1054,16 @@ export function CommandPalette({
                         active ? 'text-primary' : 'text-secondary',
                       )}
                     >
-                      <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(command.title, match.ranges)}</span>
-                      <span className="flex max-w-[400px] shrink-0 items-center gap-2">
-                        {active && match.matchHint?.kind === 'keyword' ? (
-                          <span className="max-w-[126px] truncate rounded-full bg-accent-surface px-2 py-0.5 text-[11px] leading-none text-accent">
-                            Alias: {match.matchHint.label}
+                      <span className="flex min-w-0 items-baseline gap-1.5">
+                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(command.title, match.ranges)}</span>
+                        {keywordCue ? (
+                          // Shrinks to nothing before the title gives up a letter.
+                          <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')} data-command-palette-keyword-cue="true">
+                            matches “{keywordCue}”
                           </span>
                         ) : null}
+                      </span>
+                      <span className="flex max-w-[400px] shrink-0 items-center gap-2">
                         {disabledReasonLabel ? (commandPaletteSharedReasonLine(disabledReasonLabel) !== null ? null : (
                           <span className="max-w-[200px] truncate rounded-full bg-control-fill px-2 py-0.5 text-[11px] leading-none text-secondary">
                             {disabledReasonLabel}

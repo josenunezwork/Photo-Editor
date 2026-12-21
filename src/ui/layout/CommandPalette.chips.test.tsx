@@ -267,7 +267,7 @@ describe('CommandPalette row meta', () => {
   const picker: PaletteCommand = { enabled: true, group: 'Tools', id: 'tool.picker', keywords: 'eyedropper', run: vi.fn(), shortcut: 'I', title: 'Color Picker' };
   const sampler: PaletteCommand = { enabled: true, group: 'Tools', id: 'tool.sampler', keywords: 'eyedropper', run: vi.fn(), title: 'Color Sampler' };
 
-  it('shows the alias chip on the active row only, never the word "Recent", and the shortcut as a last key chip', () => {
+  it('shows the alias word on every keyword-matched row, never the word "Recent", and the shortcut as a last key chip', () => {
     localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([picker.id]));
     renderPalette([picker, sampler]);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'eyedropper' } });
@@ -275,9 +275,17 @@ describe('CommandPalette row meta', () => {
     const rows = screen.getAllByRole('option');
     const active = rows.find((row) => row.getAttribute('data-active') === 'true')!;
     const others = rows.filter((row) => row !== active);
-    expect(active.textContent).toContain('Alias: eyedropper');
     expect(others.length).toBeGreaterThan(0);
-    for (const row of others) expect(row.textContent).not.toContain('Alias:');
+    for (const row of rows) {
+      expect(row.textContent).not.toContain('Alias:');
+      const cue = row.querySelector('[data-command-palette-keyword-cue="true"]')!;
+      expect(cue.textContent).toBe('matches “eyedropper”');
+      expect(cue.className).toContain('text-[11px] text-muted');
+      // Same left block as the title, and it gives way first.
+      expect(cue.parentElement?.firstElementChild?.textContent).toMatch(/^Color (Picker|Sampler)$/);
+      expect(cue.className).toContain('shrink-[999]');
+    }
+    expect(active.getAttribute('aria-label')).toContain('matches eyedropper');
     for (const row of rows) expect(row.textContent).not.toContain('Recent');
 
     const pickerRow = rows.find((row) => row.textContent?.includes('Color Picker'))!;

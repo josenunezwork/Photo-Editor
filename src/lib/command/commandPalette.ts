@@ -697,11 +697,35 @@ export function commandPaletteQueryInsight(
   };
 }
 
+/**
+ * The hidden keyword a row was found by, as a whole word: a partial alias hit
+ * keeps the typed fragment in `matchHint.label` ("exp"), which Ask's catalogue
+ * compares against the query, so the word the row shows ("export") is derived
+ * here for display and never written back into the hint.
+ */
+export function commandPaletteKeywordCue(match: PaletteCommandMatch): string | null {
+  if (match.matchHint?.kind !== 'keyword') {
+    return null;
+  }
+
+  const label = match.matchHint.label.trim();
+  const words = (match.command.keywords ?? '').toLowerCase().split(/[^\p{L}\p{N}°:]+/u).filter(Boolean);
+  const needle = label.toLowerCase();
+  const whole = words.find((word) => word.includes(needle));
+
+  if (whole) {
+    return whole;
+  }
+
+  return needle.split(/\s+/).filter(Boolean).map((part) => words.find((word) => word.includes(part)) ?? part).join(' ');
+}
+
 export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): string {
   const parts = [match.command.title, match.command.group];
+  const keywordCue = commandPaletteKeywordCue(match);
 
-  if (match.matchHint?.kind === 'keyword') {
-    parts.push('matched alias ' + match.matchHint.label);
+  if (keywordCue) {
+    parts.push('matches ' + keywordCue);
   }
 
   if (match.recent) {

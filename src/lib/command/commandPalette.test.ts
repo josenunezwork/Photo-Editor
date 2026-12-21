@@ -21,6 +21,7 @@ import {
   commandPaletteFooterMeta,
   commandPaletteGroupFilterItems,
   commandPaletteLauncherMeta,
+  commandPaletteKeywordCue,
   commandPaletteOptionAriaLabel,
   commandPalettePaginationMeta,
   commandPaletteQueryInsight,
@@ -898,7 +899,18 @@ describe('commandPaletteOptionAriaLabel', () => {
       'eyedropper',
     );
 
-    expect(match ? commandPaletteOptionAriaLabel(match) : '').toBe('Color Picker, Tools, matched alias eyedropper');
+    expect(match ? commandPaletteOptionAriaLabel(match) : '').toBe('Color Picker, Tools, matches eyedropper');
+  });
+
+  it('names the whole alias word, never the typed fragment', () => {
+    const [match] = rankPaletteCommands(
+      [command({ id: 'a', title: 'Handoff Sample', group: 'File', keywords: 'demo export handoff' })],
+      'exp',
+    );
+
+    expect(match?.matchHint).toEqual({ kind: 'keyword', label: 'exp' });
+    expect(match ? commandPaletteKeywordCue(match) : null).toBe('export');
+    expect(match ? commandPaletteOptionAriaLabel(match) : '').toBe('Handoff Sample, File, matches export');
   });
 
   it('marks disabled commands as unavailable', () => {

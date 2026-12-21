@@ -109,8 +109,8 @@ Each command is matched against three things, in this order of preference:
    brush requests still find **Blur / Sharpen Brush**). The word
    *and* is read as the ampersand and the slash the menu titles use, so typing a command's name the
    way you say it finds it. When a match
-   came from an alias rather than the visible label, the row shows a badge reading **Alias: <word>**
-   so you can see why it surfaced. Alias matching is token-aware: a precise multi-word query such
+   came from an alias rather than the visible label, the row shows, after its title, *matches “<word>”*
+   (the whole alias word, even when you typed part of it) so you can see why it surfaced. Alias matching is token-aware: a precise multi-word query such
    as `css handoff` or `isolated group mode` matches the curated phrase rather than scattering its
    letters across unrelated commands, so the fuzzy subsequence rule above is what drives short
    abbreviations, not phrases.
