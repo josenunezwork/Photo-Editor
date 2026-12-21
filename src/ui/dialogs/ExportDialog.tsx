@@ -1961,7 +1961,7 @@ export function ExportDialog({
                   <div className="text-[11px] text-muted" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   {displayedPreview.error ? <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
                   {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className={DIALOG_SECTION_LABEL_CLASS}>Preview backdrop</span>
+                    <span className={DIALOG_SECTION_LABEL_CLASS}>Show preview on</span>
                     <ToggleGroup
                       coarse="floor"
                       items={[
@@ -1970,7 +1970,7 @@ export function ExportDialog({
                         { value: 'white', label: 'White' },
                         { value: 'black', label: 'Black' },
                       ]}
-                      label="Preview backdrop"
+                      label="Show preview on"
                       onValueChange={(value) => setPreviewBackdrop(value as ExportPreviewBackdrop)}
                       value={previewBackdrop}
                     />
@@ -2077,9 +2077,9 @@ export function ExportDialog({
                       <ToggleGroup
                         coarse="floor"
                         items={[
-                          { value: 'transparent', label: EXPORT_FLOW_COPY.matteTransparent, tooltip: 'Keep transparency' },
-                          { value: 'white', label: EXPORT_FLOW_COPY.matteWhite, ariaLabel: 'White output matte', tooltip: 'Flatten alpha onto white' },
-                          { value: 'black', label: EXPORT_FLOW_COPY.matteBlack, ariaLabel: 'Black output matte', tooltip: 'Flatten alpha onto black' },
+                          { value: 'transparent', label: EXPORT_FLOW_COPY.matteTransparent, tooltip: 'Keeps transparent areas' },
+                          { value: 'white', label: EXPORT_FLOW_COPY.matteWhite, ariaLabel: 'White background', tooltip: 'Fills transparent areas with white' },
+                          { value: 'black', label: EXPORT_FLOW_COPY.matteBlack, ariaLabel: 'Black background', tooltip: 'Fills transparent areas with black' },
                         ]}
                         label="Export output matte"
                         onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
@@ -2268,8 +2268,8 @@ export function ExportDialog({
                     <ToggleGroup
                       coarse="floor"
                       items={[
-                        { value: 'white', label: EXPORT_FLOW_COPY.matteWhite, ariaLabel: 'White output matte', tooltip: 'Flatten alpha onto white' },
-                        { value: 'black', label: EXPORT_FLOW_COPY.matteBlack, ariaLabel: 'Black output matte', tooltip: 'Flatten alpha onto black' },
+                        { value: 'white', label: EXPORT_FLOW_COPY.matteWhite, ariaLabel: 'White background', tooltip: 'Fills transparent areas with white' },
+                        { value: 'black', label: EXPORT_FLOW_COPY.matteBlack, ariaLabel: 'Black background', tooltip: 'Fills transparent areas with black' },
                       ]}
                       label="Export output matte"
                       onValueChange={(value) => onBackgroundChange(value as ExportBackground)}

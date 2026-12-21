@@ -257,7 +257,7 @@ browser-decoded output would be misleading.
 
 Under the image:
 
-- **Preview backdrop** (full form) — **Grid** (checkerboard), **White**, or **Black**. This changes
+- **Show preview on** (full form) — **Grid** (checkerboard), **White**, or **Black**. This changes
   only how you view the preview; it never changes the exported pixels. Use it to inspect edge halos
   and semi-transparent areas.
 - **Encoded size** — the measured byte size of the file you are about to produce, encoded with the

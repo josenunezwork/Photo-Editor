@@ -983,13 +983,13 @@ describe('ExportDialog', () => {
     await user.selectOptions(presets, 'png');
     const builtInName = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'png')!.name;
     expect(presets.selectedOptions[0]?.textContent).toBe(builtInName);
-    await user.click(screen.getByRole('radio', { name: 'White output matte' }));
+    await user.click(screen.getByRole('radio', { name: 'White background' }));
     expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
     await selectValue(user, 'Export format', 'jpeg');
     await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
     await user.selectOptions(presets, 'webp');
     await user.selectOptions(presets, 'png');
-    expect(presets.selectedOptions[0]?.textContent).toMatch(/Custom JPEG.*White fill/u);
+    expect(presets.selectedOptions[0]?.textContent).toMatch(/Custom JPEG.*White background/u);
     expect(presets.selectedOptions[0]?.textContent).not.toContain(builtInName);
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([
@@ -1317,7 +1317,7 @@ describe('ExportDialog', () => {
     // JPEG has no alpha: no Transparent choice, and the fill colour moves to Source and Color.
     expect(screen.queryByRole('radio', { name: 'Transparent' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Transparent\./u })).toBeNull();
-    expect(screen.getByRole('radio', { name: 'White output matte' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'White background' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText(exportFillNote('jpeg'))).toBeTruthy();
     expect(screen.getByText(
       'Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.',
@@ -1336,7 +1336,7 @@ describe('ExportDialog', () => {
 
     await selectValue(user, 'Export format', 'pdf');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
-    await user.click(screen.getByRole('radio', { name: 'White output matte' }));
+    await user.click(screen.getByRole('radio', { name: 'White background' }));
     expect(await screen.findByRole('slider', { name: 'Export quality' })).toBeTruthy();
 
     await selectValue(user, 'Export format', 'bmp');
@@ -1956,7 +1956,7 @@ describe('ExportDialog', () => {
   it('gives its toggle groups the 44px coarse-pointer floor the rest of the dialog has', () => {
     renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
 
-    for (const label of [EXPORT_FLOW_COPY.previewMode, 'Preview backdrop', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
+    for (const label of [EXPORT_FLOW_COPY.previewMode, 'Show preview on', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
       const group = document.querySelector('[aria-label="' + label + '"][role="radiogroup"]');
       expect(group, label).toBeTruthy();
 
@@ -2656,7 +2656,7 @@ describe('Export for Web in Essentials', () => {
     expect(screen.getByText('File size')).toBeTruthy();
     // PNG has no quality; JPEG does.
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
-    for (const hidden of ['Export scope', 'Preview backdrop', 'Source capture', EXPORT_BYTE_LIMIT_COPY.title,
+    for (const hidden of ['Export scope', 'Show preview on', 'Source capture', EXPORT_BYTE_LIMIT_COPY.title,
       EXPORT_FORMAT_SET_COPY.title, 'Saved preset', RECEIPT_COPY.title, 'Compare Encodings…']) {
       expect(screen.queryByText(hidden)).toBeNull();
     }
@@ -2883,7 +2883,7 @@ describe('Export Image real-app findings (2026-12-13)', () => {
     expect(presets.value).toBe('png');
     expect([...presets.options].map((option) => option.textContent)).not.toContain(EXPORT_FLOW_COPY.modifiedPreset);
     // A change that matches no preset still says so.
-    await user.click(screen.getByRole('radio', { name: 'Black output matte' }));
+    await user.click(screen.getByRole('radio', { name: 'Black background' }));
     expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
   });
 

@@ -50,7 +50,7 @@ export function exportHiddenSettings({ scope, queue, formats, primary, byteLimit
     queue.items.length > 1 ? countNoun(queue.items.length, 'size') : queue.items.some((item) => item.suffix || !item.included) && 'size settings',
     companions.length > 0 && companions.map(exportDeliveryFormatLabel).join(' + ') + ' copies',
     byteLimit && 'size limit',
-    background !== 'transparent' && (background === 'white' ? 'white background' : background + ' matte'),
+    background !== 'transparent' && (background === 'white' ? 'white background' : 'black background'),
     deepColor && '16-bit',
     metadata && 'metadata',
   ].filter(Boolean);
