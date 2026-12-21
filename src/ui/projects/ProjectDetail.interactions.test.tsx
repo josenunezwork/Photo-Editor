@@ -764,9 +764,12 @@ describe('Project Detail title row and Options', () => {
     }
     expect(resume).toBeNull();
     expect(container.querySelector('[data-project-automation-open]')).toBeNull();
-    // Three photos and no look: the suggested look takes the filled button, and the header never flashes filled
-    // while the suggestion finds out whether it applies. Fewer photos: Looks… (or empty drop box's Add Photos…) keeps it.
-    expect(Array.from(container.querySelectorAll('.bg-action'))).toEqual(count === 3 ? [] : [count ? methods : add]);
+    // Three photos and no look: the band's own Looks… holds the filled button until the suggested look takes it, and
+    // the header never flashes filled while the suggestion finds out whether it applies. Fewer photos: Looks… (or
+    // empty drop box's Add Photos…) keeps it.
+    const bandLooks = container.querySelector('[data-catalogue-band-primary="open-looks"]');
+    expect(Array.from(container.querySelectorAll('.bg-action'))).toEqual(count === 3 ? [bandLooks] : [count ? methods : add]);
+    if (count === 3) expect(bandLooks).not.toBeNull();
     if (count === 3) await waitFor(() => expect(container.querySelectorAll('.bg-action')).toHaveLength(1));
     if (count > 0 && count < 3) {
       expect(methods?.getAttribute('aria-label')).toBe(refusedProjectControlName(PROJECT_LOOKS_LAUNCH, PROJECT_DETAIL_COPY.methodsNeedsPhotos));
@@ -776,7 +779,10 @@ describe('Project Detail title row and Options', () => {
       fireEvent.click(methods!);
       expect(screen.queryByRole('dialog')).toBeNull();
     }
-    if (count === 3) expect(screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH }).getAttribute('aria-disabled')).toBeNull();
+    if (count === 3) {
+      expect(methods?.getAttribute('aria-label')).toBe(PROJECT_LOOKS_LAUNCH);
+      expect(methods?.getAttribute('aria-disabled')).toBeNull();
+    }
   });
 
   it.each([0, 2])('moves Watch Folder… and Schedule… into ⋯ after Project Activity… for %i photos and opens them from there', async (count) => {
