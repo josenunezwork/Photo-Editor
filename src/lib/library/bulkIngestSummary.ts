@@ -120,7 +120,7 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string)
       ? `Added ${countNoun(summary.added, 'photo')}${destination}.`
       : `Added ${counted}${destination}.`;
   if (skipped.length === 0) return added;
-  const files = skipped.length === 1 ? '1 file was skipped and is unchanged.' : `${skipped.length.toString()} files were skipped and are unchanged.`;
+  const files = `${countNoun(skipped.length, 'file')} ${skipped.length === 1 ? 'was skipped and is' : 'were skipped and are'} unchanged.`;
   return `${added} ${files} Choose ${IMPORT_RESULTS_REVIEW_LABEL} to see why.`;
 }
 
