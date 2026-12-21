@@ -455,7 +455,7 @@ function ProjectGridTileView({
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
           <span
-            className="pointer-events-none absolute left-1.5 top-1.5 rounded-full bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary shadow-sm"
+            className="pointer-events-none absolute left-1/2 top-1/2 max-w-[calc(100%-12px)] -translate-x-1/2 -translate-y-1/2 truncate rounded-full bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary shadow-sm"
             data-project-doc-badge={ref.source.kind}
           >
             {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
@@ -505,7 +505,7 @@ function ProjectGridTileView({
           </span>
         ) : null}
       </div>
-      {(corner || offerSetAside) && !selectionMode ? <div className="absolute left-2 top-2 z-10 opacity-0 transition-opacity duration-150 ease-pro focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+      {(corner || offerSetAside) && !selectionMode && !(draft && (peeking || showOriginal)) ? <div className="absolute left-2 top-2 z-10 opacity-0 transition-opacity duration-150 ease-pro focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
         data-project-doc-corner={ref.id} style={selected ? { opacity: 1 } : undefined}>
         {corner ?? <NotThisOne tabIndex={tabStop ? 0 : -1} onPress={() => call(actions => actions.setAside?.(ref))} />}
       </div> : null}
