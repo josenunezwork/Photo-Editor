@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
@@ -12,9 +13,11 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PhotoActionDialog } from './PhotoActionDialog';
+import { forgetPhotoActionValues } from './photoActionSessionMemory';
 
 afterEach(() => {
   cleanup();
+  forgetPhotoActionValues();
   useEditorStore.setState({ document: null });
 });
 
@@ -360,5 +363,50 @@ describe('PhotoActionDialog', () => {
     expect(applyUnclipped.hasAttribute('aria-describedby')).toBe(false);
     fireEvent.click(applyUnclipped);
     expect(onSubmitUnclipped).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens a filter at the values last applied, keeps them through Cancel, and Reset returns to defaults', () => {
+    const onSubmit = vi.fn();
+    // Mirrors the menu bar: every open seeds the filter's defaults; submit and Cancel both close.
+    function Host() {
+      const [open, setOpen] = useState(false);
+      const [values, setValues] = useState<EditorCommandParameters>({});
+      return (
+        <TooltipProvider>
+          <button onClick={() => { setValues({ ...WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults }); setOpen(true); }} type="button">Open filter</button>
+          <PhotoActionDialog
+            label="Surface Blur"
+            method="surfaceBlur"
+            onOpenChange={(next) => { if (!next) setOpen(false); }}
+            onSubmit={() => { onSubmit(values); setOpen(false); }}
+            onValuesChange={setValues}
+            open={open}
+            values={values}
+          />
+        </TooltipProvider>
+      );
+    }
+    render(<Host />);
+    const field = () => screen.getByRole('spinbutton', { name: 'Edge threshold value' }) as HTMLInputElement;
+    const setField = (value: string) => { fireEvent.change(field(), { target: { value } }); fireEvent.blur(field()); };
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open filter' }));
+    expect(field().value).toBe('30');
+    setField('55');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Filter' }));
+    expect(onSubmit).toHaveBeenLastCalledWith({ radius: 4, rangeSigma: 55 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open filter' }));
+    expect(field().value).toBe('55');
+    expect(screen.getByRole('button', { name: 'Reset' }).getAttribute('aria-disabled')).toBeNull();
+    setField('80');
+    expect(field().value).toBe('80');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open filter' }));
+    expect(field().value).toBe('55');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(field().value).toBe('30');
+    expect(screen.getByRole('button', { name: 'Reset' }).getAttribute('aria-disabled')).toBe('true');
   });
 });
