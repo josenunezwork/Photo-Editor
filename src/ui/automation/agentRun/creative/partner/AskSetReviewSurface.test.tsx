@@ -456,7 +456,7 @@ it('keeps Before at its source dimensions when After has a square frame', () => 
       onStop={() => undefined} onClose={() => undefined} />);
     const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
     expect(overlay.querySelector('img')?.getAttribute('width')).toBe('80');
-    fireEvent.click(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.afterTag }));
+    fireEvent.click(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.beforeTag }));
     expect(overlay.querySelector('img')?.getAttribute('width')).toBe('120');
     expect(overlay.querySelector('img')?.getAttribute('height')).toBe('80');
     expect(within(overlay).getByText(ASK_SET_REVIEW_COPY.inspectDimensions(120, 80))).toBeTruthy();
@@ -744,7 +744,7 @@ it('points at the product on the 100% Before view only after Before loads, and n
     // The fix passing shows the new After.
     const fixedTiles = base.tiles.map(tile => tile.id === 't-2' ? { ...tile, matteConfidence: 'high' as const, checked: true } : tile);
     mounted.rerender(<AskSetReviewSurface {...props} view={{ ...base, tiles: fixedTiles }} />);
-    expect(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.afterTag }).getAttribute('aria-pressed')).toBe('false');
+    expect(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.beforeTag }).getAttribute('aria-pressed')).toBe('false');
     expect(overlay.querySelector('[data-ask-set-point-hint]')).toBeNull();
   } finally {
     HTMLElement.prototype.scrollTo = originalScroll;

@@ -184,6 +184,10 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
 
 /** The 100% view's 28 px icon controls; a refused browse step goes flat and muted via `.btn` while keeping focus. */
 const INSPECT_ICON_CLASS = `${ASK_HEADER_ICON_CLASS}`;
+/** Segments of the Top/Center/Bottom jump strip: 24 px buttons in a 2 px track match the header's 28 px height. */
+const INSPECT_SEGMENT_CLASS = 'control-segment focus-ring inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+/** Matches the draft bar's Before toggle: ghost at rest, tinted while pressed. */
+const INSPECT_BEFORE_CLASS = `${BUTTON_GHOST_WRAPPING} aria-pressed:bg-accent-surface aria-pressed:text-primary aria-pressed:hover:bg-accent-surface`;
 
 function InspectionOverlay({
   inspection,
@@ -353,6 +357,18 @@ function InspectionOverlay({
         <h3 id={headingId} className="text-[13px] font-semibold text-primary">
           #{inspection.ordinal} · {inspection.name}
         </h3>
+        <div
+          role="group"
+          aria-label={COPY.inspectRegions}
+          className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5"
+        >
+          <AskTip content={COPY.inspectTop}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectTop}
+            onClick={() => jumpToRegion('top')}><ArrowUpToLine size={16} aria-hidden="true" /></button></AskTip>
+          <AskTip content={COPY.inspectCenter}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectCenter}
+            onClick={() => jumpToRegion('center')}><AlignVerticalJustifyCenter size={16} aria-hidden="true" /></button></AskTip>
+          <AskTip content={COPY.inspectBottom}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectBottom}
+            onClick={() => jumpToRegion('bottom')}><ArrowDownToLine size={16} aria-hidden="true" /></button></AskTip>
+        </div>
         {inspection.width > 0 ? (
           <span className="rounded bg-control-fill px-2 py-0.5 text-[11px] leading-4 text-secondary">
             {COPY.inspectDimensions(imageWidth, imageHeight)}
@@ -369,19 +385,13 @@ function InspectionOverlay({
             onClick={() => { if (!nextRefused && next) onInspect(next.id); }}><ChevronRight size={16} aria-hidden="true" /></button></AskTip>
           {inspection.afterUrl ? <button
             type="button"
-            className={ASK_CONTROL_CLASS}
+            className={INSPECT_BEFORE_CLASS}
             aria-pressed={showingBefore}
             aria-keyshortcuts={ASK_ARIA_KEYS.before}
             onClick={() => setShowingBefore(prev => !prev)}
           >
-            {showingBefore ? COPY.beforeTag : COPY.afterTag}
+            {COPY.beforeTag}
           </button> : null}
-          <AskTip content={COPY.inspectTop}><button type="button" className={INSPECT_ICON_CLASS} aria-label={COPY.inspectTop}
-            onClick={() => jumpToRegion('top')}><ArrowUpToLine size={16} aria-hidden="true" /></button></AskTip>
-          <AskTip content={COPY.inspectCenter}><button type="button" className={INSPECT_ICON_CLASS} aria-label={COPY.inspectCenter}
-            onClick={() => jumpToRegion('center')}><AlignVerticalJustifyCenter size={16} aria-hidden="true" /></button></AskTip>
-          <AskTip content={COPY.inspectBottom}><button type="button" className={INSPECT_ICON_CLASS} aria-label={COPY.inspectBottom}
-            onClick={() => jumpToRegion('bottom')}><ArrowDownToLine size={16} aria-hidden="true" /></button></AskTip>
           {showKeep && tile ? (
             <button
               type="button"
@@ -396,7 +406,7 @@ function InspectionOverlay({
           <button
             type="button"
             data-ask-set-inspection-close="true"
-            className={showKeep ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS}
+            className={ASK_CONTROL_CLASS}
             onClick={onClose}
           >
             {COPY.inspectClose}
