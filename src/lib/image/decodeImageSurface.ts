@@ -52,15 +52,19 @@ export async function decodeImageSurface(request: ImageDecodeRequest, content?: 
   const context = canvas.getContext('2d', { colorSpace: 'srgb', alpha: true });
   if (!context) { bitmap.close(); throw new Error('An sRGB decode surface is unavailable in this browser.'); }
   try { context.drawImage(bitmap, 0, 0, width, height); } finally { bitmap.close(); }
-  if (isAvif(bytes) || isAnimatedPng(bytes)) {
-    // AVIF always declares colour (nclx) and often alpha; an APNG (`acTL`) always takes this canvas path
-    // (srgbSource). `transferToImageBitmap` would hand over the canvas's premultiplied backing, which a
-    // straight-alpha upload shows darkened at partial alpha; `getImageData` returns the straight values.
-    // Other formats keep their existing path unchanged.
-    const { data } = context.getImageData(0, 0, width, height);
-    return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
+  if (isJpeg(bytes)) {
+    // JPEG has no alpha, so the premultiplied backing equals the straight values: keep the zero-copy bitmap.
+    return { bitmap: canvas.transferToImageBitmap() };
   }
-  return { bitmap: canvas.transferToImageBitmap() };
+  // Any other source here may carry partial alpha (tagged PNG/WebP, GIF, AVIF, APNG). `transferToImageBitmap`
+  // hands over the canvas's premultiplied backing, and the straight-alpha texture upload shows it darkened
+  // (real Chromium: 200,120,40 at alpha 64 became 50,30,10); `getImageData` returns the straight values.
+  const { data } = context.getImageData(0, 0, width, height);
+  return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
+}
+
+function isJpeg(bytes: Uint8Array): boolean {
+  return bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8;
 }
 
 /** ISO-BMFF `ftyp` whose major or compatible brands name AVIF (`avif` still, `avis` sequence). */
