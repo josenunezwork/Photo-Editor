@@ -98,11 +98,13 @@ it('says the editor was updated, not the look, for a stale look or run, while st
   expect(isStaleProjectLookOrRunError(COPY.editorUpdatedLook)).toBe(false);
 });
 
-it('writes "version N" in lower case inside a sentence, and Rename\'s confirm says Rename', () => {
+it('writes "version N" in lower case inside a sentence, and Rename says it goes on to samples', () => {
   expect(COPY.stepTurnedOffNotice('Shadow', 'White', 3)).toBe('Turned off “Shadow” in “White” (version 3).');
   expect(COPY.stepTurnedOnNotice('Shadow', 'White', 3)).toBe('Turned on “Shadow” in “White” (version 3).');
   expect(COPY.stepRemovedNotice('Shadow', 'White', 3)).toBe('Removed “Shadow” from “White” (version 3).');
   expect(COPY.stepAddedInVersion(3)).toBe('Added in version 3');
   expect(COPY.version(3)).toBe('Version 3');
-  expect(COPY.renameContinue).toBe('Check Samples and Rename');
+  expect(COPY.renameContinue).toBe('Continue to Samples');
+  expect(COPY.renameHelp).toBe('Renaming saves a new version, so the look is checked on samples first.');
+  expect(COPY.chooseSamplesToRename).toBe('Try the look on these samples to save the new name.');
 });

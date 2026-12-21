@@ -1685,6 +1685,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   <ProjectMethodReviewMenu ariaDescribedBy={titleId} triggerClassName={GHOST} items={rowMenuItems} side="bottom" triggerDataAttribute="data-project-method-saved-menu" />
                 </div>
               </div>
+              {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
               {/* No Go Back: making an earlier version current saves a successor and runs a new proof; nothing here may start that. */}
               <LookChangeLine kept={keptToRedoByLook.get(method.methodId) ?? 0} />
               {latest.stale ? <p className="text-[12px] text-secondary">{COPY.editorUpdatedLook}</p> : null}
@@ -1726,7 +1727,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   readOnly={latest.stale}
                 />
               ) : null}
-              {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
               {expanded === method.methodId ? <div className="grid gap-1 border-t border-hairline pt-2" data-project-method-versions-list="true">
               <p className="text-[11px] font-medium text-secondary">{COPY.versions}</p>
               <ul className="grid gap-1">

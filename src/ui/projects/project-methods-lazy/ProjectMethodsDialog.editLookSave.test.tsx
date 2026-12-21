@@ -145,6 +145,10 @@ it('renames an on-device Look directly to sample trial (skipping Settings) and k
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
   const input = screen.getByLabelText(COPY.renameTo);
+  // The form opens right under the name and status lines, not at the foot of the row below the steps.
+  const row = input.closest<HTMLElement>('[data-project-method-saved]')!;
+  expect(row.children[1]?.contains(input)).toBe(true);
+  expect(within(row.children[1] as HTMLElement).getByText(COPY.renameHelp)).toBeTruthy();
   fireEvent.change(input, { target: { value: 'Renamed studio' } });
   await user.click(screen.getByRole('button', { name: COPY.renameContinue }));
 
