@@ -9,7 +9,7 @@
  *   intrinsic width, so the row measured ~340px and drew Copy hex and Copy CSS token past the
  *   viewport. The dock cannot scroll sideways to reach them (`src/index.css:94-103`), so those two
  *   actions did not exist for the user.
- * - The Saved header's seven `shrink-0` icon buttons plus an eyebrow and a capacity badge could not fit
+ * - The Palette header (then headed Saved) had seven `shrink-0` icon buttons plus an eyebrow and a capacity badge; they could not fit
  *   246px on one line, so the word SAVED was drawn on the extract-palette icon. Two stay in view now.
  * - The Contrast row's four actions were drawn on the two 12px chips that say which pair the ratio
  *   refers to.
@@ -104,18 +104,18 @@ describe('the HEX row fits the dock it is drawn in', () => {
   });
 });
 
-describe('the Saved palette header fits its card', () => {
+describe('the Palette header fits its card', () => {
   const CONTENT = PANEL_CONTENT - CARD_INSET; // 246
-  const EYEBROW_AND_BADGE = 80; // "SAVED" at 11px plus the borderless 0/24 capacity badge
+  const EYEBROW_AND_BADGE = 96; // "PALETTE" at 11px plus the borderless 0/24 capacity badge
   const header = capture(
-    /<div className="([^"]*)">\s*<div className="flex min-w-0 items-center gap-1\.5">\s*<div className=\{DIALOG_SECTION_LABEL_CLASS\}>Saved<\/div>/,
-    "the Saved header's row",
+    /<div className="([^"]*)">\s*<div className="flex min-w-0 items-center gap-1\.5">\s*<div className=\{DIALOG_SECTION_LABEL_CLASS\}>Palette<\/div>/,
+    "the Palette header's row",
   );
   const group = capture(
     /<div className="([^"]*)">\s*<TooltipIconButton\s+disabled=\{activeSaved\}/,
-    "the Saved header's action group",
+    "the Palette header's action group",
   );
-  const scope = region('>Saved</div>', '{colors.length > 0 ?');
+  const scope = region('>Palette</div>', '{colors.length > 0 ?');
   // Add swatch, plus the one "More palette actions" menu trigger that holds the rest.
   const actions = countButtons(scope, 'TooltipIconButton') + [...scope.matchAll(/<Dropdown[\s>]/g)].length;
   const width = actions * smallIconButtonPx() + (actions - 1) * tailwindPx('gap-1');
@@ -128,7 +128,7 @@ describe('the Saved palette header fits its card', () => {
   });
 
   it('fits on the eyebrow and badge line without wrapping', () => {
-    // 60 against the 166 left on a single line.
+    // 60 against the 150 left on a single line.
     expect(width).toBeLessThanOrEqual(CONTENT - EYEBROW_AND_BADGE);
     // The wrap stays as a safety net, right-aligned by `ml-auto`.
     expect(header).toContain('flex-wrap');
