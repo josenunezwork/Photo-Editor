@@ -127,7 +127,6 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
     return () => { active = false; };
   }, [canOfferReload, checkpoint]);
   const unprotected = !result?.ok;
-  const buttonClass = BUTTON_GHOST_LARGE;
   if (canOfferReload) {
     // What happened, what is safe, one action: a reload is the only remedy that can work here, so it is the
     // primary; Close (or Try Again for a seat with no Close) stays quiet beside it.
@@ -147,7 +146,7 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
               return next.ok || unprotected;
             }, reload).then(() => setSaving(false));
           }}>{saving ? COPY.saving : unprotected ? COPY.unsafeReload : COPY.reloadToUpdate}</button>
-          {secondary ? <button type="button" className={buttonClass} aria-disabled={saving && secondary.run === onRetry || undefined}
+          {secondary ? <button type="button" className={BUTTON_GHOST_LARGE} aria-disabled={saving && secondary.run === onRetry || undefined}
             onClick={() => { if (!(saving && secondary.run === onRetry)) secondary.run(); }}>{secondary.label}</button> : null}
         </div>
       </div>
@@ -160,12 +159,15 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
       : showBackOnline
         ? COPY.backOnline(name)
         : COPY.message(name);
-  const retryButtonClass = showOffline || showBackOnline ? SURFACE_PRIMARY_BUTTON_CLASS : buttonClass;
+  const retryIsPrimary = showOffline || showBackOnline;
+  const retryButtonClass = retryIsPrimary ? SURFACE_PRIMARY_BUTTON_CLASS : SURFACE_BUTTON_CLASS;
+  // Only a Close beside the filled Try Again takes the 32 px ghost; without a primary both keep the quiet fill.
+  const closeButtonClass = onRetry && retryIsPrimary ? BUTTON_GHOST_LARGE : SURFACE_BUTTON_CLASS;
   const body = <div className="space-y-3 text-[12px] text-primary">
     <p role="alert" className="leading-5 text-secondary">{message}</p>
     <div className="flex flex-wrap gap-2">
       {onRetry ? <button type="button" className={retryButtonClass} onClick={onRetry}>{COPY.retry}</button> : null}
-      {onClose ? <button type="button" className={buttonClass} onClick={onClose}>{COPY.close}</button> : null}
+      {onClose ? <button type="button" className={closeButtonClass} onClick={onClose}>{COPY.close}</button> : null}
     </div>
   </div>;
   return <SurfaceFrame name={name} onClose={onClose} presentation={presentation}>{body}</SurfaceFrame>;
