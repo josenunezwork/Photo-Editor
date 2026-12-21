@@ -804,3 +804,12 @@ describe('Ask conversation: answering an open part from the change list', () => 
     expect(disabled.title).toBe(refusal);
   });
 });
+
+describe('Ask conversation: Ask’s own lines carry no visible caption', () => {
+  it('names an Ask line "Ask" for screen readers only', () => {
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[{ id: 'u1', role: 'user', text: 'warmer' }, { id: 'a1', role: 'assistant', text: 'Made it warmer.' }]} />);
+    const caption = screen.getByText(ASK_COPY.assistant);
+    expect(caption.className.split(/\s+/u)).toContain('sr-only');
+    expect(caption.className.split(/\s+/u)).not.toContain('mb-1');
+  });
+});
