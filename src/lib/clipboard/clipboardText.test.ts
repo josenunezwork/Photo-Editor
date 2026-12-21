@@ -157,7 +157,11 @@ describe('clipboard text helpers', () => {
     const clipboard: TextClipboardReader = { readText: vi.fn().mockResolvedValue('no colors here') };
 
     await expect(readPaletteFromClipboard(null)).rejects.toThrow(CLIPBOARD_COPY.readUnavailable);
-    await expect(readPaletteFromClipboard(clipboard)).rejects.toThrow('valid HEX');
+    // CSS colours are read too, so the refusal names both forms with an example of each.
+    await expect(readPaletteFromClipboard(clipboard)).rejects.toThrow(
+      'No color found in the clipboard. Copy a HEX or CSS color such as #ff8000 or rgb(255, 128, 0).',
+    );
+    await expect(readHexColorFromClipboard({ readText: vi.fn().mockResolvedValue('orange') })).rejects.toThrow(/^No color found/);
   });
 
   it('reads every common CSS colour form as exactly that colour', () => {
