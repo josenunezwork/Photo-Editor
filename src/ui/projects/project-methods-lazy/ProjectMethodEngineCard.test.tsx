@@ -433,7 +433,7 @@ it('keeps the standalone request step on this device', async () => {
 });
 
 it.each([[500_000, 500_000], [750_000, 750_000], [3_000_000, 2_000_000]])(
-  'shows and sends the tighter cap when Engine Options is set to %i', async (limit, expected) => {
+  'shows and sends the tighter cap when the request spending limit is %i', async (limit, expected) => {
     sessionCap = limit;
     await confirmRun();
     expect(mocks.author).toHaveBeenCalledOnce();
