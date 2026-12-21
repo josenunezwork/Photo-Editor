@@ -108,7 +108,7 @@ describe('refining the marked area in place', () => {
 });
 
 describe('the composer names the area it is about', () => {
-  const composer = () => <AskComposer text="" continuation={false} requestHistory={[]} requestSessionId="s" submitLabel="Send"
+  const composer = () => <AskComposer text="" continuation={false} requestHistory={[]} requestSessionId="s" submitLabel="Show Me"
     canSubmit disabledReason={null} onChange={() => {}} onSubmit={() => {}} onClear={() => {}} composing={false}
     onCompositionChange={() => {}} areaControls={<AskAreaComposerBar />} />;
 

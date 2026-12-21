@@ -48,7 +48,7 @@ charged. The paid line then reads **Up to 2 tries** with the most both can hold,
 tick nothing about the graphic is sent or charged. A graphic too close in colour to its surface, and a photo
 larger than about 2.8 megapixels, keep the on-device placement at no cost.
 
-After the first request, **Send** or a starting point can reuse the kept choices. Requests
+After the first request, **Show Me** or a starting point can reuse the kept choices. Requests
 with paid image editing show the named image service and the allowance before you send.
 A changed image service requires a fresh choice.
 **Image Engine…** opens setup again; **Disconnect** forgets the connection. The connection is

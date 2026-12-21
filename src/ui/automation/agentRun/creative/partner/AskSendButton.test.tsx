@@ -22,7 +22,7 @@ function reducedMotion(on: boolean) {
 
 function props(overrides: Partial<AskSendButtonProps> = {}): AskSendButtonProps {
   return { label: ASK_COPY.submit, sendable: false, composing: false, primary: true, empty: true, held: null, nudge: 0, glyphRef: { current: null },
-    tooltip: 'Send', reason: null, describedBy: null, ...overrides };
+    tooltip: 'Show Me', reason: null, describedBy: null, ...overrides };
 }
 
 function tree(input: AskSendButtonProps): ReactElement {
