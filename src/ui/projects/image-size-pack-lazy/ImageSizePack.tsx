@@ -6,6 +6,7 @@ import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
 import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
 import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner';
 import { ImagePlus, Images, Plus, X } from 'lucide-react';
+import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { Checkbox } from '@/ui/primitives/Checkbox';
@@ -13,7 +14,7 @@ import { Switch } from '@/ui/primitives/Switch';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
-const secondary = 'btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
+const secondary = BUTTON_SECONDARY_LARGE;
 const toggleButton = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
 const input = 'focus-ring mt-1 min-h-8 w-full min-w-0 rounded bg-elevated px-2 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:min-h-11';
 const primary = DIALOG_SUBMIT_BUTTON_CLASS;

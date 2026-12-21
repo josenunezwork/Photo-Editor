@@ -665,7 +665,15 @@ export function CircleItCandidateHost({
           </p>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-hairline bg-dialog-footer px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-hairline bg-dialog-footer px-4 py-2.5">
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={cancel} type="button">
+          {CIRCLE_IT_CANCEL_LABEL}
+        </button>
+        {onDrawAgain ? (
+          <button className={SECONDARY_BUTTON_CLASS} onClick={drawAgain} type="button">
+            {CIRCLE_IT_DRAW_AGAIN_LABEL}
+          </button>
+        ) : null}
         <button
           className={DIALOG_SUBMIT_BUTTON_CLASS}
           data-testid="circle-it-accept"
@@ -673,14 +681,6 @@ export function CircleItCandidateHost({
           type="button"
         >
           {CIRCLE_IT_ACCEPT_LABEL}
-        </button>
-        {onDrawAgain ? (
-          <button className={SECONDARY_BUTTON_CLASS} onClick={drawAgain} type="button">
-            {CIRCLE_IT_DRAW_AGAIN_LABEL}
-          </button>
-        ) : null}
-        <button className={`${DIALOG_CANCEL_BUTTON_CLASS} ml-auto`} onClick={cancel} type="button">
-          {CIRCLE_IT_CANCEL_LABEL}
         </button>
       </div>
     </section>

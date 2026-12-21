@@ -3,7 +3,7 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
-import { PRIMARY } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
@@ -1487,13 +1487,13 @@ export function ProjectsSection() {
           ) : null}
           <p className={landingInView.phase === 'adding' ? 'sr-only' : 'min-w-0 flex-1 text-primary'} role="status">{dropLandingStatus(landingInView)}</p>
           {landingInView.phase === 'adding' || landingInView.phase === 'stopping' ? (
-            <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline [@media(pointer:coarse)]:min-h-11"
+            <button className={GHOST}
               disabled={landingInView.phase === 'stopping'} onClick={landingInView.stop} type="button">{START_SECTION_COPY.dropProjectStop}</button>
           ) : null}
           {landingInView.projectId === null && queuedDrops > 0 ? (
             <>
               <span className="text-secondary" role="status">{START_SECTION_COPY.dropProjectQueued(queuedDrops)}</span>
-              <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+              <button className={GHOST}
                 onClick={() => {
                   if (landingInView.phase === 'adding') landingInView.stop();
                   clearPendingDropProjects();
@@ -1626,7 +1626,7 @@ export function ProjectsSection() {
                   })}
                   {statusFilterActive ? (
                     <button
-                      className="focus-ring inline-flex h-7 items-center rounded px-2 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:h-10"
+                      className={TEXT_LINK}
                       data-project-status-reset="true"
                       onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
                       type="button"

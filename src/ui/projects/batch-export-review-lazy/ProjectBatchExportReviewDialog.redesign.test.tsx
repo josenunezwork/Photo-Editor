@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { GHOST } from '@/ui/projects/projectButtonStyles';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { EXPORT_LAYOUT_COPY, ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
@@ -73,7 +74,8 @@ describe('Export Photos dialog language', () => {
     const link = document.querySelector<HTMLButtonElement>('[data-batch-export-save-preset]')!;
     expect(link.textContent).toBe(COPY.presets.save);
     expect(link.className).not.toContain('bg-action');
-    expect(link.className).toContain('ml-auto');
+    // It stands alone at the end of the row, so it is the ghost button, not a text link.
+    expect(link.className).toBe(`${GHOST} ml-auto`);
     const presetRow = document.querySelector('[data-batch-export-presets]')!;
     expect(presetRow.contains(link)).toBe(true);
     // The photo strip comes first, then the Photos group, then the preset controls.

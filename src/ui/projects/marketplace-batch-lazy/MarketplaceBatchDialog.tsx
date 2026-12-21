@@ -12,6 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
+import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { Check, Image as ImageIcon, ImagePlus, Package, Scissors, ShoppingBag, ShoppingCart, Store, Tag, X, type LucideIcon } from 'lucide-react';
@@ -26,7 +27,7 @@ type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?:
 /** Radix items cannot carry an empty value, so the prompt row has its own; choosing it does nothing. */
 const projectPromptValue = (ids: readonly string[]) => { let value = '__choose__'; while (ids.includes(value)) value += '_'; return value; };
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
-const secondary = 'btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 py-1.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-[44px]';
+const secondary = BUTTON_SECONDARY_LARGE;
 const quietIcon = 'btn btn-ghost focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 const card = (selected: boolean, unavailable = false) => 'relative flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-floating p-3 text-left transition-colors duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
   (selected ? 'bg-accent-surface-strong' : unavailable ? 'cursor-default bg-control-fill text-muted' : 'bg-control-fill hover:bg-control-fill-hover');

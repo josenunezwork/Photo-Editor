@@ -11,6 +11,8 @@ import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTes
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PRIMARY } from './projectMethodsStyles';
+import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
+import { CONFIRM_ACTION_BUTTON_CLASS, CONFIRM_CANCEL_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 
 const requestJobControl = vi.hoisted(() => vi.fn());
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
@@ -84,6 +86,9 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   const footer = renderReview();
   const { user, dialog } = await openUndoAll(footer, 4);
   expect(dialog.getByText(COPY.undoAllBody(4))).toBeTruthy();
+  // The confirmation footer every other dialog uses: 32 px ghost Cancel, then the filled action (not danger: it can be kept again).
+  expect(dialog.getByRole('button', { name: COPY.cancel }).className).toBe(CONFIRM_CANCEL_BUTTON_CLASS);
+  expect(dialog.getByRole('button', { name: COPY.undoAllConfirm }).className).toBe(CONFIRM_ACTION_BUTTON_CLASS);
   await user.click(dialog.getByRole('button', { name: COPY.cancel }));
   expect(screen.queryByRole('alertdialog')).toBeNull();
   await waitFor(() => expect(document.activeElement).toBe(footer.getByRole('button', { name: REVIEW_COPY.moreLabel })));
@@ -196,6 +201,7 @@ for (const how of ['Stop', 'closing the dialog'] as const) {
     await waitFor(() => expect(undo).toHaveBeenCalledTimes(1));
     expect(footer.getByText(COPY.undoAllProgress(0, 4))).toBeTruthy();
     if (how === 'Stop') {
+      expect(dialog.getByRole('button', { name: COPY.undoAllStop }).className).toBe(BUTTON_SECONDARY_LARGE);
       await user.click(dialog.getByRole('button', { name: COPY.undoAllStop }));
       expect(dialog.getByText(COPY.undoAllStopping)).toBeTruthy();
     } else {

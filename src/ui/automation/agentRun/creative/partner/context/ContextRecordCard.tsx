@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { ContextRecordCardProps } from './contextPresentationTypes';
@@ -43,7 +44,7 @@ export function ContextRecordCard({ record, included, consumed, selection, onIns
         label={<span id={inclusionActionId}>{CONTEXT_SELECTION_COPY.proposed}</span>} /> : <button type="button" className={ASK_CONTROL_CLASS} disabled={!inclusionAction.enabled}
         aria-labelledby={namedDirection ? `${inclusionActionId} ${titleId}` : undefined}
         onClick={() => { if (inclusionAction.enabled) onSetIncluded(dependency, !included); }}><span id={inclusionActionId}>{included ? COPY.remove : COPY.include}</span></button>}
-      <button type="button" className={ASK_CONTROL_CLASS} disabled={selection !== undefined || !record.delete.enabled}
+      <button type="button" className={BUTTON_DANGER_GHOST} disabled={selection !== undefined || !record.delete.enabled}
         aria-labelledby={namedDirection ? `${deleteActionId} ${titleId}` : undefined}
         aria-describedby={namedDirection ? directionDeletionId : undefined}
         onClick={event => {

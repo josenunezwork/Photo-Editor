@@ -58,6 +58,7 @@ import { DROP_PREVIEW_LIMIT, requestDropProject, takeDropProjectRequest } from '
 import { ProjectsSection } from './ProjectsSection';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
+import { GHOST } from '@/ui/projects/projectButtonStyles';
 
 const ingest = vi.mocked(ingestFilesToProject);
 const discard = vi.mocked(discardIngestedSnapshots);
@@ -466,6 +467,8 @@ describe('several photos dropped on the hub', () => {
 
     await waitFor(() => expect(document.querySelector('[data-hub-drop-project="adding"] [role="status"]')?.textContent)
       .toBe(START_SECTION_COPY.dropProjectAdding(1, 3, 'Studio')));
+    // Stopping keeps the photos already added, so Stop is the ghost button, not an accent link.
+    expect(screen.getByRole('button', { name: START_SECTION_COPY.dropProjectStop }).className).toBe(GHOST);
     fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.dropProjectStop }));
     expect(screen.getByText(START_SECTION_COPY.dropProjectStopping)).toBeTruthy();
     expect(ingest.mock.calls[0]![3]?.signal?.aborted).toBe(true);
@@ -513,6 +516,7 @@ describe('several photos dropped on the hub', () => {
     act(() => requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Later', openInTabs: vi.fn() }));
     expect(screen.getByText(START_SECTION_COPY.dropProjectQueued(1))).toBeTruthy();
     expect(ingest).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: START_SECTION_COPY.dropProjectStopAll }).className).toBe(GHOST);
     expect(document.querySelector('[data-projects-empty]')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.dropProjectStopAll }));

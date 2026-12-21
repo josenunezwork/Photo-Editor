@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { MoreHorizontal } from 'lucide-react';
+import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
+import { CONFIRM_ACTION_BUTTON_CLASS, CONFIRM_CANCEL_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { BUTTON } from './projectMethodsStyles';
 
 /** One secondary action in a More menu. */
 export interface ProjectMethodReviewMenuItem {
@@ -82,13 +84,13 @@ export function ProjectMethodUndoAllDialog({ phase, onConfirm, onStop, onClose, 
         {phase.stopping ? COPY.undoAllStopping : COPY.undoAllProgress(phase.done, phase.total)}</p> : null}
       <div className="flex justify-end gap-2">
         {running
-          ? <button className={BUTTON} disabled={phase.stopping} onClick={event => {
+          ? <button className={BUTTON_SECONDARY_LARGE} disabled={phase.stopping} onClick={event => {
             if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) progress.current?.focus();
             onStop();
           }} ref={safeChoice} type="button">{COPY.undoAllStop}</button>
           : <>
-            <button className={BUTTON} onClick={onClose} ref={safeChoice} type="button">{COPY.cancel}</button>
-            <button className={PRIMARY} onClick={onConfirm} type="button">{COPY.undoAllConfirm}</button>
+            <button className={CONFIRM_CANCEL_BUTTON_CLASS} onClick={onClose} ref={safeChoice} type="button">{COPY.cancel}</button>
+            <button className={CONFIRM_ACTION_BUTTON_CLASS} onClick={onConfirm} type="button">{COPY.undoAllConfirm}</button>
           </>}
       </div>
     </div>

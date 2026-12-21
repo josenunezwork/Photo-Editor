@@ -5,6 +5,7 @@ import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ImageSizePack } from './ImageSizePack';
 import { COPY } from './copy';
+import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { createPackWorker, createZipWorker } from '@/lib/export/pngSizePack/session';
 import { hashBytes, type RunRequest, type WorkerReply } from '@/lib/export/pngSizePack/contract';
 import type { PackWorker } from '@/lib/export/pngSizePack/session';
@@ -109,6 +110,8 @@ it('selects settled ready outputs without inspection and preserves selection acr
   act(() => worker.onmessage?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>));
   expect(screen.queryByRole('img')).toBeNull();
   expect(screen.getByText(COPY.visits(false, false))).toBeTruthy();
+  // The footer's secondary buttons share the 32 px, 13 px dialog size with the filled action beside them.
+  expect(screen.getByRole('button', { name: COPY.allReady(1) }).className).toBe(BUTTON_SECONDARY_LARGE);
   fireEvent.click(screen.getByRole('button', { name: COPY.allReady(1) }));
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.inspect('one.png') }));

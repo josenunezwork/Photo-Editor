@@ -4,7 +4,8 @@ import { SquareDashed, Trash2 } from 'lucide-react';
 import { normalizeSavedSelectionName } from '@/model/SavedSelection';
 import type { SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import { Select } from '@/ui/primitives/Select';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { BUTTON_DANGER_GHOST } from '@/ui/primitives/buttonStyles';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { managementNameProblem } from './savedSelectionManagementModel';
 import { SAVED_SELECTION_MANAGEMENT_COPY as COPY, managementDeletePreview, managementRefusal, managementRenamePreview, managementRowSummary } from './savedSelectionManagementCopy';
@@ -116,7 +117,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
           {problem ? <p className="text-danger">{managementRefusal(problem)}</p> : <p className="sr-only">{COPY.renamePreservation}</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2">
-          <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto hover:text-danger'} disabled={!view.ready || view.composing || !selected} type="button"
+          <button className={`${BUTTON_DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`} disabled={!view.ready || view.composing || !selected} type="button"
             onClick={(event) => { requestFocus('delete', event.currentTarget); change({ deleting: true }); }}>{COPY.deleteReview}</button>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!view.ready || view.composing || !selected || !!problem} type="submit">{COPY.rename}</button>
         </div>

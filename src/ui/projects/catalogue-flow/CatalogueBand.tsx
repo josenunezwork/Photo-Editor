@@ -27,7 +27,7 @@ import { useThrottledLiveAnnouncement, type ThrottledLiveAnnouncementOptions } f
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { GHOST, GHOST_TOGGLE, PRIMARY, SECTION_HEADING, TINTED } from '@/ui/projects/projectButtonStyles';
+import { GHOST, GHOST_TOGGLE, PRIMARY, SECTION_HEADING, TEXT_LINK, TINTED } from '@/ui/projects/projectButtonStyles';
 import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
@@ -116,7 +116,7 @@ function ExportFilesButton({ files }: Readonly<{ files: CatalogueExportFiles }>)
   const rows = useMemo(() => open ? catalogueExportFileRows(files) : null, [files, open]);
   const { counts } = files.last;
   return <>
-    <button type="button" className={`${GHOST} shrink-0 px-1.5 underline underline-offset-4`} data-catalogue-band-export-files="true"
+    <button type="button" className={`${TEXT_LINK} shrink-0`} data-catalogue-band-export-files="true"
       aria-haspopup="dialog" onClick={() => setOpen(true)}>{COPY.showFiles}</button>
     {open && rows ? <Suspense fallback={null}>
       <ExportRecordSheet open at={files.last.at} destination={counts.destination} outcome={counts.outcome}
@@ -687,7 +687,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       </p>
       {showChangedShown ? <>
         <span aria-hidden="true" className="-mx-1 text-secondary">·</span>
-        <button type="button" className={`${GHOST} shrink-0 px-1.5 underline underline-offset-4`}
+        <button type="button" className={`${TEXT_LINK} shrink-0`}
           aria-pressed={showChangedShown.active}
           data-catalogue-band-show-changed={showChangedShown.active ? 'active' : 'true'}
           onClick={showChangedShown.onToggle}>{showChangedShown.active ? COPY.showAll : COPY.showChanged}</button>
@@ -700,7 +700,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       {/* Photos needing a check are one click from the line that names them; the strip opens under the band. */}
       {checks ? <>
         {model.headline ? <span aria-hidden="true" className="-mx-1 text-secondary">·</span> : null}
-        <button type="button" aria-label={COPY.openChecks(checks.label)} className={`${GHOST} px-1.5 underline underline-offset-4`}
+        <button type="button" aria-label={COPY.openChecks(checks.label)} className={TEXT_LINK}
           data-catalogue-band-checks="true"
           onClick={event => handlers.onOpenWaiting(checks.destination, event.currentTarget)}>{checks.label}</button>
         <span className="flex-1" />

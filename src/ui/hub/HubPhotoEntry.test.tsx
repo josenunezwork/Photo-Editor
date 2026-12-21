@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
 import { clearHubOpenTransitionFrame, getHubOpenTransitionFrame, registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
+import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubPhotoEntry, type HubPhotoEntryProps } from './HubPhotoEntry';
@@ -63,8 +64,16 @@ describe('Start has one door', () => {
     const choose = within(target).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
     expect([...container.querySelectorAll('[data-start-primary]')]).toEqual([choose]);
+    // The shared recipe: 28 px with a 12 px label, the same size as the folder import beside it.
+    expect(choose.className).toBe(BUTTON_PRIMARY);
+    expect(within(target).getByRole('button', { name: START_SECTION_COPY.importFolderAsProject }).className).toBe(`${BUTTON_GHOST} gap-2`);
     await userEvent.setup().click(choose);
     expect(input.onOpenFilePicker).toHaveBeenCalledOnce();
+  });
+
+  it('draws a not-prominent Choose… in the secondary fill', () => {
+    renderEntry({ prominent: false });
+    expect(screen.getByRole('button', { name: FIRST_RUN_COPY.choose }).className).toBe(BUTTON_SECONDARY);
   });
 
   it('keeps the folder import beside Choose… as a quiet control, and leaves it out with no folder picker', async () => {
