@@ -9,6 +9,8 @@ export const PREFERENCES_COPY = Object.freeze({
   accent: 'Accent',
   accentNamed: (name: string) => `Accent ${name}`,
   customAccent: 'Custom accent color',
+  /** The pill's words beside the custom swatch; the hex it holds is the pill's tooltip. */
+  customAccentChip: 'Custom…',
   accentAdjusted: (hex: string) => `Adjusted to ${hex} for contrast.`,
   askHeading: 'Ask',
   workspaceHeading: 'Editor',

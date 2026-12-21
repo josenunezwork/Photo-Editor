@@ -271,7 +271,9 @@ export function PreferencesDialog({
               </div>
               <div className="inline-flex w-fit max-w-full items-center gap-2 rounded-floating bg-control-fill py-0.5 pl-1.5 pr-2.5">
                 <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={pickerAccent} />
-                <span className="min-w-0 break-all font-mono text-[11px] tabular-nums text-secondary">{pickerAccent}</span>
+                <Tooltip content={<span className="numeric font-mono uppercase">{pickerAccent}</span>} side="top">
+                  <span className="whitespace-nowrap text-[11px] text-secondary">{COPY.customAccentChip}</span>
+                </Tooltip>
               </div>
               {accentAdjusted ? (
                 <p className="text-[11px] leading-4 text-muted">{COPY.accentAdjusted(resolvedAccent)}</p>

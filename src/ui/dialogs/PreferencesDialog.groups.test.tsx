@@ -305,14 +305,17 @@ describe('PreferencesDialog dialogParts language', () => {
     const describedById = swatch.getAttribute('aria-describedby');
     expect(describedById).toBeTruthy();
     expect(document.getElementById(describedById!)?.textContent).toBe(`Current colour ${rawAccent}`);
-    expect(within(appearance).getByText(rawAccent)).toBeTruthy();
+    // The pill says what it is; the hex is its tooltip, not printed text.
+    expect(within(appearance).getByText('Custom…')).toBeTruthy();
+    expect(within(appearance).queryByText(rawAccent)).toBeNull();
     expect(within(appearance).getByText(PREFERENCES_COPY.accentAdjusted(clampedAccent))).toBeTruthy();
 
     // Graphite and unclamped Dark/Light accents hide the adjustment note.
     view.unmount();
     const graphiteView = renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'light', accent: GRAPHITE_ACCENT });
     expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
-    expect(screen.getByText(accentVarsFor(GRAPHITE_ACCENT, 'light').accent)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Custom accent color' }).getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent))
+      .toContain(`Current colour ${accentVarsFor(GRAPHITE_ACCENT, 'light').accent}`);
 
     graphiteView.unmount();
     const darkView = renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'dark', accent: rawAccent });
@@ -321,6 +324,14 @@ describe('PreferencesDialog dialogParts language', () => {
     darkView.unmount();
     renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'light', accent: '#000000' });
     expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
+  });
+
+  it('labels the custom accent pill Custom… and shows its hex as the pill\'s tooltip', async () => {
+    renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'dark', accent: '#6366f1' });
+    const chip = within(screen.getByRole('region', { name: 'Appearance' })).getByText('Custom…');
+    expect(chip.className).toContain('whitespace-nowrap');
+    fireEvent.pointerMove(chip, { pointerType: 'mouse' });
+    expect((await screen.findByRole('tooltip')).textContent).toBe('#6366f1');
   });
 
   it('keeps the custom accent picker thumb from snapping back to darkened contrast values in Light mode', () => {
@@ -388,7 +399,8 @@ describe('PreferencesDialog dialogParts language', () => {
   it('falls back safely to Graphite for an unknown accent and tracks System theme flips for the contrast note', () => {
     const unknownView = renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { theme: 'light', accent: 'unknown-accent' });
     const unknownAppearance = screen.getByRole('region', { name: 'Appearance' });
-    expect(within(unknownAppearance).getByText(accentVarsFor(GRAPHITE_ACCENT, 'light').accent)).toBeTruthy();
+    expect(within(unknownAppearance).getByRole('button', { name: 'Custom accent color' }).getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent))
+      .toContain(`Current colour ${accentVarsFor(GRAPHITE_ACCENT, 'light').accent}`);
     expect(within(unknownAppearance).getByRole('button', { name: 'Accent Graphite' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByText(/Adjusted to .* for contrast\./)).toBeNull();
     unknownView.unmount();

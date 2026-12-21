@@ -65,8 +65,8 @@ switching to before you press it — *Switch to Pro workspace*, then **Pro** and
   follows the operating-system preference and re-resolves live when the OS setting changes.
   **View ▸ Appearance** is the same setting, chosen directly.
 - **Accent** — eight named preset swatches, each with a tooltip: **Graphite** (the default), **Indigo**, **Violet**,
-  **Magenta**, **Rose**, **Amber**, **Emerald**, **Teal**. Beside them is a colour well labelled
-  **Custom accent color** with the current hex printed next to it, so any accent is reachable.
+  **Magenta**, **Rose**, **Amber**, **Emerald**, **Teal**. Below them is a pill reading **Custom…**
+  with a colour well labelled **Custom accent color**; hover the pill to see the current hex. Any accent is reachable.
 
 Theme and accent are saved to this browser's local storage and applied to the page root before the
 app paints, which is why there is no flash of the wrong theme on reload. The theme also drives
