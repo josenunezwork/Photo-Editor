@@ -26,5 +26,7 @@ export const PAID_IMAGE_GENERATION_PREFERENCE_COPY = Object.freeze({
 
 export const ACCOUNTS_PREFERENCE_COPY = Object.freeze({
   heading: 'Accounts',
+  /** What lives behind Accounts…, said beside the button on the same row. */
+  description: 'API keys, AI tool sign-ins and the AI that Ask plans with.',
   open: 'Accounts…',
 });

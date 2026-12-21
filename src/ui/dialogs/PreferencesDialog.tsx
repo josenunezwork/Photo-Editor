@@ -308,10 +308,12 @@ export function PreferencesDialog({
           </div>
         </section>
         {desktopAccounts ? (
-          <section aria-label={ACCOUNTS_PREFERENCE_COPY.heading} className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
-            <div className="flex flex-wrap items-center gap-2">
+          <section aria-labelledby="preferences-accounts-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+            <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-accounts-heading">{ACCOUNTS_PREFERENCE_COPY.heading}</div>
+            <div className="flex items-center justify-between gap-3">
+              <p className="min-w-0 text-[12px] text-secondary">{ACCOUNTS_PREFERENCE_COPY.description}</p>
               <button
-                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}
+                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}
                 onClick={openAccountsFromPreferences}
                 ref={accountsButtonRef}
                 type="button"

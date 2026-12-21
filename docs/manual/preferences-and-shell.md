@@ -120,7 +120,8 @@ touch the document, and it does not delete presets or saved colours.
 
 ### Accounts
 
-In the desktop app, Preferences has one more section, **Accounts**, with an **Accounts…** button. It
+In the desktop app, Preferences has one more section, **Accounts**: one row reading *API keys, AI tool
+sign-ins and the AI that Ask plans with.*, with an **Accounts…** button at its right edge. The button
 closes Preferences and opens the Accounts dialog, the same one **Settings…** opens, where you save,
 test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this device?*
 Choose **Forget** to confirm or **Keep** (or press **Esc**) to leave the key as it is.
