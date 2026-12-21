@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "22923b3a2878ba0565f8d2f9b84625d7007373e2",
-  "editorRevision": "22923b3a2878ba0565f8d2f9b84625d7007373e2",
+  "qualifiedBase": "1651d939b370770fecbaf5bdb767f7138804dab0",
+  "editorRevision": "1651d939b370770fecbaf5bdb767f7138804dab0",
   "files": [
     {
       "path": "index.html",
@@ -3246,8 +3246,8 @@
     },
     {
       "path": "src/engine/gl/rawTextureSnapshot.ts",
-      "sha256": "34d8dbe090b4b86569974c596410dd6aa0e82dde1ab8bf59b803d7cee45e357a",
-      "bytes": 61193
+      "sha256": "1f0b28ce389a30085741044f831ca459ccf124ec82fe9f0cadcfcbc707a2c110",
+      "bytes": 64294
     },
     {
       "path": "src/engine/gl/rawTextureTileSnapshot.ts",
@@ -3301,8 +3301,8 @@
     },
     {
       "path": "src/engine/incrementalResourceCheckpoint.ts",
-      "sha256": "ee9baa8cdb3b48d27618ec2d699c7b4e50d3149661f8beba9650ac773929e459",
-      "bytes": 13515
+      "sha256": "4dd456e32921b5797d1d8d0a20dbd6dc6405e5f447c25d374d854e8dca1aa548",
+      "bytes": 14722
     },
     {
       "path": "src/engine/layerStylePresets.ts",
