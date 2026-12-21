@@ -5046,6 +5046,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setDocument: (document, options) => {
       assertHistoryTransactionIdle();
+      // Checked before the stroke is rolled back too: a refused replacement must leave a stroke in progress alone.
+      assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
       settleRasterEditsBeforeDocumentIsReplaced();
       assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
       const installedDocument = documentWithActiveLayerInvariant(document);
@@ -5455,6 +5457,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     newDocument: (width, height) => {
       assertHistoryTransactionIdle();
+      // Checked before the stroke is rolled back too: a refused replacement must leave a stroke in progress alone.
+      assertDocumentReplacementAllowed();
       settleRasterEditsBeforeDocumentIsReplaced();
       assertDocumentReplacementAllowed();
       documentReplacementEpoch += 1;

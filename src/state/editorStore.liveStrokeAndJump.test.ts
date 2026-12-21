@@ -219,6 +219,20 @@ describe('who ended the stroke decides whether the person is told', () => {
     expect(onItsOwnPhoto).toBe(true);
   });
 
+  it.each(REPLACEMENTS.slice(0, 2))('$name, refused, leaves the stroke in progress alone', ({ run }) => {
+    const before = state().document!;
+    const token = state().acquireDocumentIsolation(before.id);
+    try {
+      const stroke = beginStroke();
+      expect(run).toThrow();
+      expect(stroke.rollBack).not.toHaveBeenCalled();
+      expect(hasLiveRasterGesture()).toBe(true);
+      expect(state().document).toBe(before);
+    } finally {
+      state().releaseDocumentIsolation(token, () => true);
+    }
+  });
+
   it('a background command waits for the pointer to lift instead of ending the stroke', async () => {
     vi.useFakeTimers();
     const stroke = beginStroke();
