@@ -659,7 +659,7 @@ const SetTileCard = memo(function SetTileCard({
         {/* An image engine result is kept only by its own Keep, so it draws no tick that bulk Keep would ignore. */}
         {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone' && !tile.skipped && !tile.engineDraft ? (
           <Checkbox
-            label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
+            label={<><span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span><span aria-hidden="true" className="text-[11px] leading-4 text-secondary">{COPY.keepOne}</span></>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
             disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
@@ -875,7 +875,11 @@ const SetTileCard = memo(function SetTileCard({
               className={ASK_CONTROL_CLASS}
             >
               {COPY.retryOne}
-            </button> : null : !originalOnly && !tile.skipped ? <button
+            </button> : null : !originalOnly && !tile.skipped ? <span
+              // The header Keep keeps ticked photos, so a plain draft's own Keep shows only on hover or focus. It stays
+              // mounted and enabled for K. The span carries the fade: a disabled .btn forces opacity 1.
+              className={tile.engineDraft || reviewLabel || tile.busyAction !== null ? 'inline-flex' : 'inline-flex opacity-0 transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/tile:opacity-100 group-focus-within/tile:opacity-100'}
+            ><button
               type="button"
               data-ask-set-keep={tile.ordinal}
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
@@ -885,7 +889,7 @@ const SetTileCard = memo(function SetTileCard({
               className={tile.engineDraft ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS}
             >
               {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
-            </button> : null}
+            </button></span> : null}
             {sendableToEngine && canSendToEngine && onSendToEngine ? <button
               type="button"
               data-ask-set-send-engine={tile.ordinal}

@@ -1162,3 +1162,26 @@ it('keeps the disabled Keep while a photo still needs the person', () => {
   expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.done })).toBeNull();
   expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(0) }).hasAttribute('disabled')).toBe(true);
 });
+
+it('fades a plain draft\'s own Keep until the tile is hovered or focused, labels its tick "Keep", and keeps K working', () => {
+  const props = surfaceProps(makeView({ tiles: [
+    makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg' }),
+    makeTile({ id: 't-2', ordinal: 2, name: 'busy.jpg', matteConfidence: 'low', checked: false }),
+  ] }));
+  const { container } = render(<AskSetReviewSurface {...props} />);
+  const plain = container.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
+  const plainKeep = plain.querySelector<HTMLButtonElement>('[data-ask-set-keep="1"]')!;
+  expect(plainKeep.disabled).toBe(false);
+  expect(plainKeep.parentElement!.className).toContain('opacity-0');
+  expect(plainKeep.parentElement!.className).toContain('group-hover/tile:opacity-100');
+  expect(plainKeep.parentElement!.className).toContain('group-focus-within/tile:opacity-100');
+  const tick = within(plain).getByRole('checkbox', { name: ASK_SET_REVIEW_COPY.includeCheckboxLabel(1, 'shoe-01.jpg') });
+  const visibleLabel = tick.closest('label')!.querySelector('[aria-hidden="true"]')!;
+  expect(visibleLabel.textContent).toBe(ASK_SET_REVIEW_COPY.keepOne);
+  expect(visibleLabel.className).toContain('text-[11px]');
+  // A photo that needs the person always shows its action.
+  const check = container.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
+  expect(check.querySelector('[data-ask-set-keep="2"]')!.parentElement!.className).not.toContain('opacity-0');
+  fireEvent.keyDown(tick, { key: 'k' });
+  expect(props.onKeepTile).toHaveBeenCalledExactlyOnceWith('t-1');
+});
