@@ -103,6 +103,14 @@ vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodsDialog', async importO
 
 installProjectDetailHarness();
 
+
+/** The header's Looks…; the band offers a second Looks… before any look, so tests of the header name it by its seat. */
+const headerLooks = () => {
+  const header = screen.getAllByRole('button', { name: PROJECT_LOOKS_LAUNCH }).find(button => button.hasAttribute('data-project-methods-open'));
+  if (!header) throw new Error('no header Looks…');
+  return header;
+};
+
 describe('Project Detail export naming snapshot', () => {
   const selectedIds = ['041-7', '042-7', 'unmatched'];
   const expectedNames = ['SKU-041_7.jpg', 'SKU-042_7.jpg', 'unmatched.jpg'];
@@ -159,7 +167,7 @@ describe('Project Detail export naming snapshot', () => {
         if (route !== 'look') selectCataloguePhotos();
         if (route === 'look') {
           exportKeptFixture = { projectId: shown.id, ids: selectedIds };
-          await user.click(screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH }));
+          await user.click(headerLooks());
           await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }, { timeout: 30_000 }));
         } else {
           await user.click(screen.getByRole('button', {
@@ -276,7 +284,7 @@ describe('Project Detail export naming snapshot', () => {
       await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }));
       await screen.findByRole('dialog', { name: copy.lookTitle });
       await user.keyboard('{Escape}');
-      const launch = await screen.findByRole('button', { name: PROJECT_LOOKS_LAUNCH });
+      const launch = await waitFor(() => headerLooks());
       await waitFor(() => expect(document.activeElement).toBe(launch));
       expect(document.getElementById(launch.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(/^Review open: \d+ ready, \d+ kept$/);
       await user.keyboard('{Enter}');
@@ -296,7 +304,7 @@ describe('Project Detail export naming snapshot', () => {
     const user = userEvent.setup();
     try {
       renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
-      await user.click(screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH }));
+      await user.click(headerLooks());
       await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }));
       const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
       await user.click(dialog.getByRole('combobox', { name: copy.namingLabel }));
@@ -399,7 +407,7 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
   await user.keyboard('{Escape}');
 
   // Hovering Make These Consistent opens its tooltip, and clicking immediately closes the tooltip when the modal opens.
-  const methodsButton = screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH });
+  const methodsButton = headerLooks();
   await user.hover(methodsButton);
   expect(await screen.findByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeTruthy();
   await user.click(methodsButton);
@@ -411,7 +419,7 @@ it('does not leave the Make These Consistent hint open over the grid after its d
   const shown = project('methods-hint-close', ['h1', 'h2', 'h3'].map(id => ({ ...versionedDocument(), id, title: id })));
   useLibraryStore.setState({ projects: [shown] });
   renderDetail(shown);
-  const methodsButton = screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH });
+  const methodsButton = headerLooks();
   await user.click(methodsButton);
   await screen.findByRole('dialog');
   await user.keyboard('{Escape}');
@@ -431,13 +439,25 @@ it('titles the dialog by the way in: Looks from the header, Make These Consisten
   const shown = project('methods-title', ['t1', 't2', 't3'].map(id => ({ ...versionedDocument(), id, title: id })));
   useLibraryStore.setState({ projects: [shown] });
   renderDetail(shown);
-  await user.click(screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH }));
+  await user.click(headerLooks());
   expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_COPY.title })).toBeTruthy();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   // Ask's tile and the selection menu's Make These Consistent share this way in.
   act(() => requestProjectMethods(shown.id));
   expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeTruthy();
+});
+
+it('opens the same Looks dialog from the band’s Looks… before any look, through the header’s handler', async () => {
+  const user = userEvent.setup();
+  const shown = project('methods-band-looks', ['b1', 'b2', 'b3'].map(id => ({ ...versionedDocument(), id, title: id })));
+  useLibraryStore.setState({ projects: [shown] });
+  renderDetail(shown);
+  const band = screen.getAllByRole('button', { name: PROJECT_LOOKS_LAUNCH })
+    .find(button => button.getAttribute('data-catalogue-band-primary') === 'open-looks');
+  expect(band).toBeTruthy();
+  await user.click(band!);
+  expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_COPY.title })).toBeTruthy();
 });
 
 it('opens ProjectMethodsDialog scoped to one photo on targetPhotoIds even if a Review return was queued', async () => {

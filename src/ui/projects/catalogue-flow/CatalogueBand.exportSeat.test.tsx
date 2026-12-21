@@ -26,7 +26,7 @@ const quick = { count: 6, summary: 'JPEG, full size, as a ZIP' };
 function handlers(): { [K in keyof CatalogueBandHandlers]-?: ReturnType<typeof vi.fn> } {
   return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
     onExportChanged: vi.fn(), onRetryExport: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn(), onStopKeep: vi.fn(),
-    onShowProposal: vi.fn(), onQuickExport: vi.fn(), onPauseRun: vi.fn(), onStopRun: vi.fn(), onLookThrough: vi.fn() };
+    onShowProposal: vi.fn(), onOpenLooks: vi.fn(), onQuickExport: vi.fn(), onPauseRun: vi.fn(), onStopRun: vi.fn(), onLookThrough: vi.fn() };
 }
 const primary = () => document.querySelector<HTMLButtonElement>('[data-catalogue-band-primary]')!;
 const seats = () => primary().parentElement!.closest<HTMLElement>('span.flex')!;

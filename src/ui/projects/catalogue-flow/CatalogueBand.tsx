@@ -386,6 +386,8 @@ export interface CatalogueBandHandlers {
   readonly onStopRun?: (jobId: string, opener: HTMLButtonElement) => void;
   /** Brings back the suggested look after Not Now. */
   readonly onShowProposal?: () => void;
+  /** Opens the Looks dialog: the page passes the header Looks… button's own click handler. */
+  readonly onOpenLooks?: () => void;
   /** Exports with the remembered settings, no dialog; offered only with `quickExport`. */
   readonly onQuickExport?: () => void;
   /** Opens the ready results not yet looked at, after a spot check was changed. */
@@ -650,6 +652,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
           else handlers.onStopRun?.(primary.jobId, event.currentTarget);
           return;
         case 'show-proposal': handlers.onShowProposal?.(); return;
+        case 'open-looks': handlers.onOpenLooks?.(); return;
         case 'look-through': handlers.onLookThrough?.(primary.jobId, event.currentTarget); return;
       }
     }}>{runView ? PROJECT_CARD_COPY.viewWaiting : primary.label}</button></Tooltip> : null;

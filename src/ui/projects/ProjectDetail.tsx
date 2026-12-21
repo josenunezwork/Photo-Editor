@@ -3054,6 +3054,18 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const bandFillsPrimary = catalogueBandFillsPrimary(stageModel) || (lookProposalShown && methodsOpen === null);
   // Looks… fills only while neither the band nor the suggested look has a step of its own to offer.
   const headerLooksFilled = !bandFillsPrimary && catalogueHeaderLooksFills(stageModel);
+  // The header Looks… and the band's Looks… (before any look) both run this, so they open the same dialog the same way.
+  const openLooksDialog = () => {
+    if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
+      finishFirstRunHint();
+      setMethodsTooltipOpen(false);
+      if (reviewReturn) {
+        takeClosedProjectMethodRun(project.id);
+        setReviewReturn(null);
+        setMethodsOpen({ reviewJobId: reviewReturn.jobId });
+      } else setMethodsOpen({ reviewJobId: null });
+    }
+  };
   const refusedAddFolder: ProjectOptionsAction = {
     key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: PROJECT_DETAIL_COPY.addFolderName,
     detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,
@@ -3813,17 +3825,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 ref={methodsTriggerRef}
                 onBlur={() => { methodsHintAfterClose.current = false; }}
                 onPointerEnter={() => { methodsHintAfterClose.current = false; }}
-                onClick={() => {
-                  if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
-                    finishFirstRunHint();
-                    setMethodsTooltipOpen(false);
-                    if (reviewReturn) {
-                      takeClosedProjectMethodRun(project.id);
-                      setReviewReturn(null);
-                      setMethodsOpen({ reviewJobId: reviewReturn.jobId });
-                    } else setMethodsOpen({ reviewJobId: null });
-                  }
-                }}
+                onClick={openLooksDialog}
                 type="button"
               >{PROJECT_LOOKS_LAUNCH}</button>
             </Tooltip> : null}
@@ -3999,6 +4001,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           },
           onQuickExport: runQuickExport,
           onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
+          onOpenLooks: openLooksDialog,
         }} />}
       {!(askSet && askResults) && !catalogueBandShown(stageModel) && selection.markNotice ? (
         <CatalogueInlineNotice notice={selection.markNotice} noticeKey={selection.markNoticeId}
