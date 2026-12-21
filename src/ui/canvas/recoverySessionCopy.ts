@@ -157,9 +157,9 @@ export const RECOVERY_REVIEW_COPY = {
  * or restores a single recovery copy directly. Dismiss hides the notice for this session.
  */
 export const RECOVERY_STARTUP_NOTICE_COPY = {
-  waiting: (count: number) => 'Recovery copies from an earlier session are available for ' + countNoun(count, 'document') + '.',
-  single: (name: string, age: string, newerThanSave = false) => `Recovery copy of “${name.trim() || 'Untitled'}” from an earlier session (${age}).`
-    + (newerThanSave ? ' It has edits newer than the saved photo.' : ''),
+  waiting: (count: number) => 'Unsaved work on ' + countNoun(count, 'document') + ' from an earlier session.',
+  single: (name: string, age: string, newerThanSave = false) => `Unsaved work on “${name.trim() || 'Untitled'}” from ${age}.`
+    + (newerThanSave ? ' ' + newerRecoveryRowCopy : ''),
   /** Several copies, some written after their document was saved. */
   newerCopies: 'Some have edits newer than the saved photo.',
   olderCopy: olderRecoveryCopy,
@@ -171,7 +171,8 @@ export const RECOVERY_STARTUP_NOTICE_COPY = {
   restore: 'Restore',
   review: 'Review…',
   reviewCopy: 'Review…',
-  dismiss: 'Dismiss',
+  /** The banner's icon-only close: the same words as the dialog's button. Hides the notice for this session; deletes nothing. */
+  dismiss: 'Not Now',
   region: 'Recovery copies from an earlier session',
 } as const;
 
