@@ -148,6 +148,19 @@ describe('textLayerCss', () => {
     expect(textLayerCss(mixed, '.hero')).toContain('  font-size: 48.25px;');
   });
 
+  it('steps each SVG line by its measured height when runs mix font sizes across lines', () => {
+    const mixed: TextContent = { ...text, align: 'left', content: 'BIG\nsmall', fontSize: 24, lineHeight: 1.25, runs: [{ start: 0, end: 3, style: { fontSize: 96 } }] };
+    const svg = textLayerSvg(mixed, 'Title', 400, 200);
+    const steps = [...svg.matchAll(/<tspan x="[^"]*" dy="([^"]*)"/g)].map((match) => match[1]);
+    // Line 1 is 96 x 1.25 = 120px tall; line 2 starts below it, not 30px down.
+    expect(steps).toEqual(['0', '120px']);
+
+    // A colour-only run keeps every line at the layer height: same steps as no runs.
+    const stepsOf = (value: TextContent) => [...textLayerSvg(value, 'Title', 400, 200).matchAll(/<tspan x="[^"]*" dy="([^"]*)"/g)].map((match) => match[1]);
+    const coloured: TextContent = { ...text, runs: [{ start: 0, end: 3, style: { color: '#ff0000' } }] };
+    expect(stepsOf(coloured)).toEqual(stepsOf(text));
+  });
+
   it('leaves a run that restates the layer default byte-identical to no runs at all', () => {
     const restated: TextContent = { ...text, runs: [{ start: 0, end: text.content.length, style: { fontSize: text.fontSize, color: text.color, letterSpacing: text.letterSpacing } }] };
     expect(textLayerSvg(restated, 'Editable headline text', 1600, 1000)).toBe(textLayerSvg(text, 'Editable headline text', 1600, 1000));

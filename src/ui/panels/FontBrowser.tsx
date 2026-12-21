@@ -31,11 +31,66 @@ interface FontBrowserProps {
   value: string;
 }
 
+const GENERIC_FALLBACK_NAMES: Readonly<Record<string, string>> = {
+  'sans-serif': 'the default sans serif font',
+  serif: 'the default serif font',
+  monospace: 'the default monospace font',
+  cursive: 'the default handwriting font',
+  fantasy: 'the default display font',
+  'system-ui': 'the system font',
+  '-apple-system': 'the system font',
+  'ui-sans-serif': 'the default sans serif font',
+  'ui-serif': 'the default serif font',
+  'ui-monospace': 'the default monospace font',
+  'ui-rounded': 'the system font',
+};
+
+/** Splits a CSS font-family stack on the commas that sit outside quotes. */
+function fontStackFamilies(value: string): string[] {
+  const families: string[] = [];
+  let quote = '';
+  let start = 0;
+
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+
+    if (character === '\\') {
+      index += 1;
+    } else if (quote) {
+      if (character === quote) quote = '';
+    } else if (character === '"' || character === "'") {
+      quote = character;
+    } else if (character === ',') {
+      families.push(primaryFontFamily(value.slice(start, index)));
+      start = index + 1;
+    }
+  }
+
+  families.push(primaryFontFamily(value.slice(start)));
+  return families;
+}
+
+/**
+ * The family the browser actually draws a missing font with: the first later
+ * entry in the stack that is installed or generic. Only meaningful once the
+ * browser has shared its installed families; before that nothing is known.
+ */
+function fallbackInUse(value: string, installedFamilies: ReadonlySet<string>): string {
+  for (const family of fontStackFamilies(value).slice(1)) {
+    const generic = GENERIC_FALLBACK_NAMES[family.toLocaleLowerCase('en-US')];
+    if (generic) return generic;
+    if (installedFamilies.has(family.toLocaleLowerCase('en-US'))) return family;
+  }
+
+  return "the browser's default font";
+}
+
 function fontRowDetail(
   availableLocally: boolean,
   faceCount: number,
   source: 'current' | 'fallback' | 'local',
   styles: readonly string[],
+  missingFallback: string | null,
 ): string {
   if (availableLocally) {
     const faces = faceCount === 1 ? '1 face' : faceCount.toString() + ' faces';
@@ -44,7 +99,7 @@ function fontRowDetail(
   }
 
   if (source === 'current') {
-    return 'Stored with this document';
+    return missingFallback ? 'Not installed · using ' + missingFallback : 'Stored with this document';
   }
 
   return 'Built in';
@@ -83,10 +138,16 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
   const selectedEntry = catalog.find((entry) => entry.value === value);
   const selectedLabel = selectedEntry?.label ?? primaryFontFamily(value);
   const canRequestLocalFonts = canLoadSessionLocalFonts(discovery.status);
-  const localFamilyCount = useMemo(
-    () => new Set(localFaces.map((face) => face.family.toLocaleLowerCase('en-US'))).size,
+  const installedFamilies = useMemo(
+    () => new Set(localFaces.map((face) => face.family.toLocaleLowerCase('en-US'))),
     [localFaces],
   );
+  const localFamilyCount = installedFamilies.size;
+  // A document font is only called missing once the browser has shared a real
+  // installed list; idle, denied or an empty share would make it a false alarm.
+  const missingFallback = discovery.status === 'loaded' && localFamilyCount > 0 && selectedEntry?.source === 'current' && !selectedEntry.availableLocally
+    ? fallbackInUse(value, installedFamilies)
+    : null;
 
   // Restore focus after a local-font request started in this popover settles,
   // only when focus would otherwise be lost (on body, or on the load button).
@@ -209,9 +270,17 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
           )}
           data-font-browser-trigger="true"
           disabled={disabled}
+          title={missingFallback ? selectedLabel + ' is not installed on this device. The text is using ' + missingFallback + ' instead.' : undefined}
           type="button"
         >
-          <span className="min-w-0 truncate" style={{ fontFamily: value }}>{selectedLabel}</span>
+          {missingFallback ? (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 truncate" style={{ fontFamily: value }}>{selectedLabel}</span>
+              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" data-font-missing="true" />
+            </span>
+          ) : (
+            <span className="min-w-0 truncate" style={{ fontFamily: value }}>{selectedLabel}</span>
+          )}
           <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
         </button>
       </Popover.Trigger>
@@ -326,7 +395,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
                   <div className="space-y-0.5">
                     {group.entries.map((entry) => {
                       const selected = entry.value === value;
-                      const detail = fontRowDetail(entry.availableLocally, entry.faceCount, entry.source, entry.styles);
+                      const detail = fontRowDetail(entry.availableLocally, entry.faceCount, entry.source, entry.styles, entry.id === selectedEntry?.id ? missingFallback : null);
 
                       return (
                         <Popover.Close asChild key={entry.id}>

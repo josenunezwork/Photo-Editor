@@ -282,7 +282,9 @@ export function textLayerSvg(text: TextContent, layerName: string, width: number
     // With paragraph spacing the stack no longer advances by a constant, so the
     // vertical step is read off the measured layout instead of assumed — and
     // the x anchor comes from the line, which is where a first-line indent is.
-    const step = paragraphed && line
+    // Runs alone also break the constant: a line holding a larger run is taller,
+    // so any painted line after the first steps by its measured top too.
+    const step = line && (paragraphed || index > 0)
       ? cssNumber(line.top - (index === 0 ? 0 : handoff[index - 1]?.line?.top ?? 0)) + 'px'
       : index === 0 ? '0' : cssNumber(layout.lineHeight) + 'px';
     const anchor = paragraphed && line ? line.anchorX : layout.anchorX;

@@ -164,6 +164,31 @@ describe('TextLayerDialog', () => {
     expect(screen.getByTestId('content').textContent).toBe('Hello');
   });
 
+  it('adds the layer on Cmd/Ctrl+Enter in the Text box, never on plain Enter, mid-composition, or with blank text', () => {
+    const onSubmit = vi.fn();
+    const view = renderDialog(createProps({ onSubmit }));
+    const textBox = screen.getByRole('textbox', { name: 'Text' });
+
+    fireEvent.keyDown(textBox, { key: 'Enter' });
+    fireEvent.keyDown(textBox, { key: 'Enter', metaKey: true, isComposing: true });
+    fireEvent.keyDown(textBox, { key: 'Enter', ctrlKey: true, keyCode: 229 });
+    fireEvent.keyDown(textBox, { key: 'Enter', metaKey: true, altKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    expect(fireEvent.keyDown(textBox, { key: 'Enter', metaKey: true })).toBe(false);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(textBox, { key: 'Enter', ctrlKey: true });
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+
+    view.rerender(
+      <TooltipProvider>
+        <TextLayerDialog {...createProps({ content: '  ', onSubmit })} />
+      </TooltipProvider>,
+    );
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Text' }), { key: 'Enter', metaKey: true });
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses Add while the Text box is empty, with the reason on show', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();

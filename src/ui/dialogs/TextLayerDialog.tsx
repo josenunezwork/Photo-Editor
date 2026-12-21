@@ -286,6 +286,15 @@ export function TextLayerDialog({
             <textarea
               className={TEXT_AREA_CLASS}
               onChange={(event) => onContentChange(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                // Plain Enter is a newline here; Cmd/Ctrl+Enter is the same
+                // commit chord the canvas text editor teaches. An IME confirm
+                // must never submit, and a blank Name or Text still refuses.
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+                event.preventDefault();
+                if (canCreate) onSubmit();
+              }}
               placeholder={defaultContent}
               ref={textBoxRef}
               value={content}
