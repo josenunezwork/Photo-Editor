@@ -35,7 +35,7 @@ function resetStore(document: ReturnType<typeof createDocument> | null): void {
 function renderBar(): HTMLInputElement {
   render(
     <TooltipProvider>
-      <CanvasViewBar guideEditIsActive={() => false} onZoomReadout={() => undefined} />
+      <CanvasViewBar guideEditIsActive={() => false} />
     </TooltipProvider>,
   );
   return screen.getByRole('textbox', { name: 'Canvas zoom percentage' }) as HTMLInputElement;

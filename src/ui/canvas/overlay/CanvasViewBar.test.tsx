@@ -89,7 +89,7 @@ function resetStore(document: ReturnType<typeof createDocument> | null): void {
 function barHtml(): string {
   const { container } = render(
     <TooltipProvider>
-      <CanvasViewBar guideEditIsActive={() => false} onZoomReadout={() => undefined} />
+      <CanvasViewBar guideEditIsActive={() => false} />
     </TooltipProvider>,
   );
   const bar = container.querySelector('[data-canvas-bottom-controls="true"]');
@@ -116,12 +116,12 @@ describe('canvas view bar', () => {
   it('shows Compare and its divider only once the photo has an effect to compare', () => {
     resetStore(DOCUMENT);
     const bar = () => document.querySelector('[data-canvas-bottom-controls]')!;
-    const view = render(<TooltipProvider><CanvasViewBar guideEditIsActive={() => false} onZoomReadout={() => undefined} /></TooltipProvider>);
+    const view = render(<TooltipProvider><CanvasViewBar guideEditIsActive={() => false} /></TooltipProvider>);
     expect(screen.queryByRole('button', { name: /compare/i })).toBeNull();
     expect(bar().querySelectorAll(':scope > div[aria-hidden="true"]')).toHaveLength(1);
 
     resetStore(DOCUMENT_WITH_EFFECT);
-    view.rerender(<TooltipProvider><CanvasViewBar guideEditIsActive={() => false} onZoomReadout={() => undefined} /></TooltipProvider>);
+    view.rerender(<TooltipProvider><CanvasViewBar guideEditIsActive={() => false} /></TooltipProvider>);
     expect(screen.getByRole('button', { name: 'Compare effects' })).toBeTruthy();
     expect(bar().querySelectorAll(':scope > div[aria-hidden="true"]')).toHaveLength(2);
   });
@@ -161,7 +161,7 @@ describe('canvas view bar', () => {
     resetStore(DOCUMENT);
     const bar = render(
       <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} onZoomReadout={() => undefined} />
+        <CanvasViewBar guideEditIsActive={() => false} />
       </TooltipProvider>,
     ).container.querySelector('[data-canvas-bottom-controls="true"]') as HTMLElement;
 
@@ -174,7 +174,7 @@ describe('canvas view bar', () => {
     useEditorStore.setState({ document: DOCUMENT, showRulers: true });
     render(
       <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} onZoomReadout={() => undefined} />
+        <CanvasViewBar guideEditIsActive={() => false} />
       </TooltipProvider>,
     );
 
@@ -190,7 +190,7 @@ describe('canvas view bar', () => {
     });
     const view = render(
       <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} onZoomReadout={() => undefined} />
+        <CanvasViewBar guideEditIsActive={() => false} />
       </TooltipProvider>,
     );
 
@@ -204,7 +204,7 @@ describe('canvas view bar', () => {
     resetStore(DOCUMENT_WITH_EFFECT);
     const { rerender } = render(
       <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} onZoomReadout={() => undefined} />
+        <CanvasViewBar guideEditIsActive={() => false} />
       </TooltipProvider>,
     );
 
@@ -217,7 +217,7 @@ describe('canvas view bar', () => {
     resetStore(null);
     rerender(
       <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} onZoomReadout={() => undefined} />
+        <CanvasViewBar guideEditIsActive={() => false} />
       </TooltipProvider>,
     );
 
@@ -237,7 +237,7 @@ describe('canvas view bar', () => {
     });
     render(
       <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} onZoomReadout={() => undefined} />
+        <CanvasViewBar guideEditIsActive={() => false} />
       </TooltipProvider>,
     );
 

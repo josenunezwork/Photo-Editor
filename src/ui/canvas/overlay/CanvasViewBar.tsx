@@ -27,8 +27,9 @@ import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
  *
  * View values arrive through store selectors. `useViewportZoomDraft` owns
  * edited input lifetimes without capturing pan or replaying an older zoom.
- * CanvasView supplies the transient zoom readout and a live, read-only check
- * of pointer and preview ownership for the optional guide workspace.
+ * CanvasView supplies a live, read-only check of pointer and preview ownership
+ * for the optional guide workspace. The bar's own zoom shows in its field, so it
+ * calls no transient readout; that chip is for zoom made away from the bar.
  *
  * Memoised, with plain-value selectors and memoised buttons: CanvasView
  * re-renders on every layer, tool and document change, and each re-render of
@@ -36,12 +37,6 @@ import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
  * re-renders the bar and its zoom field, and nothing else here.
  */
 export interface CanvasViewBarProps {
-  /**
-   * Shows the transient zoom percentage over the canvas. CanvasView owns that
-   * state and its 700 ms timeout; every caller of it is one of this bar's
-   * actions.
-   */
-  readonly onZoomReadout: (zoom: number) => void;
   readonly guideEditIsActive: () => boolean;
 }
 
@@ -171,7 +166,7 @@ const CANVAS_VIEW_BAR_COPY = {
   peekBeforeEffectsTooltip: `Showing the photo without effects. Release ${SHORTCUTS.peekBeforeEffects} to see them again.`,
 } as const;
 
-export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBarProps) {
+export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: CanvasViewBarProps) {
   const barRef = usePublishedViewBarWidth();
   const hasDocument = useEditorStore((state) => state.document !== null);
   // Only the strings and flag the Compare button shows, so a layer edit that
@@ -188,22 +183,19 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
   const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
   const setCompareEffectsPeek = useEditorStore((state) => state.setCompareEffectsPeek);
   const stepViewportZoom = useCallback((direction: ZoomStepDirection) => {
-    const result = stepViewportZoomAtCenter(useEditorStore.getState, direction);
-    if (result.status === 'confirmed') onZoomReadout(result.zoom);
-  }, [onZoomReadout]);
+    stepViewportZoomAtCenter(useEditorStore.getState, direction);
+  }, []);
   const zoomDraft = useViewportZoomDraft({
     disabled: !hasDocument,
     currentValue: formatZoomPercent(zoom),
     parser: 'whole-percent',
     applyPercent: (percent) => zoomViewportAtCenter(useEditorStore.getState, percent / 100),
-    onConfirmed: onZoomReadout,
     onStep: stepViewportZoom,
   });
 
   const buttons = useStableHandlers({
     actualSize: () => {
       actualSize();
-      onZoomReadout(1);
     },
     compare: () => {
       if (compareEffectsPeek) {
