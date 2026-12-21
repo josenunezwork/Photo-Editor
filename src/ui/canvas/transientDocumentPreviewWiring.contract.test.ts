@@ -167,6 +167,17 @@ describe('CanvasView transient-document preview wiring', () => {
     expect(chip).not.toContain('<button');
   });
 
+  it('draws the Ask preview chip with the Ask spark glyph, keeping Sparkles for Looks', () => {
+    const chip = source.slice(
+      source.indexOf('{transientDocumentPreviewState ? ('),
+      source.indexOf('data-transient-document-preview-chip="true"') + 400,
+    );
+    expect(chip).toContain('<AskGlyph');
+    expect(chip).toContain('name="spark"');
+    expect(chip).toContain('tone="ask"');
+    expect(chip).not.toContain('<Sparkles');
+  });
+
   it('keeps exactly five always-mounted announcement channels', () => {
     const persistentBlock = source.slice(
       source.indexOf('id="canvas-guide-instructions"'),
