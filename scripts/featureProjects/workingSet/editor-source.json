@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ff8bc62d7f02a68b801a8a8a7a25de019ca2de94",
-  "editorRevision": "ff8bc62d7f02a68b801a8a8a7a25de019ca2de94",
+  "qualifiedBase": "c8e396ae5da199d01f193fb2b5ffe8caa10f0359",
+  "editorRevision": "c8e396ae5da199d01f193fb2b5ffe8caa10f0359",
   "files": [
     {
       "path": "index.html",
@@ -3326,8 +3326,8 @@
     },
     {
       "path": "src/engine/ops/executor.ts",
-      "sha256": "2fb443ce3c501a907f62a42af35aa20f7b7cbcbb778ea2ce4d5c51b2b2550bfe",
-      "bytes": 127491
+      "sha256": "88a2226e177bf80be07a14e88f6b8ce5f0f7f8095f543168d05c011534cab2f8",
+      "bytes": 130019
     },
     {
       "path": "src/engine/ops/gaussianPyramid.ts",
@@ -3356,8 +3356,8 @@
     },
     {
       "path": "src/engine/ops/registry.ts",
-      "sha256": "84d1aa0a866f5d68d0cea743bfc491aee973798edc4548523c363a0027c52680",
-      "bytes": 44391
+      "sha256": "4bdd1580c192d75b08e8d2ebae2ee395c4b5ca038d968f3fb0a4b6c3775279dc",
+      "bytes": 45740
     },
     {
       "path": "src/engine/ops/shadowsHighlights.ts",
@@ -3411,8 +3411,8 @@
     },
     {
       "path": "src/engine/shaders/ops/blur.ts",
-      "sha256": "98ba45b836af643677d6819e281e8dc7beb0542b3791059b5e7d834bf2e6d9c8",
-      "bytes": 14352
+      "sha256": "9bbdc72f00e370445dd10046d2b5b9198da641dc485a122e280380e8ddad8aca",
+      "bytes": 15567
     },
     {
       "path": "src/engine/shaders/ops/color.ts",
