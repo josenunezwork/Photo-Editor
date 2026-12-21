@@ -2638,8 +2638,9 @@ describe('Export for Web in Essentials', () => {
     // Scale, Width and Height wait under one size disclosure; the read-out says the pixel size.
     expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(1_200, 800));
     expect(screen.getByRole('button', { name: EXPORT_FLOW_COPY.moreSizes })).toBeTruthy();
-    // One Metadata section with the privacy line; the simple form has no authorship fields.
-    expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toBeTruthy();
+    // One Privacy section with the privacy line and no Select; the simple form has no authorship fields.
+    expect(screen.queryByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toBeNull();
+    expect(screen.getByText(EXPORT_FLOW_COPY.metadata).textContent).toBe('Privacy');
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.privacySimple)).toBeTruthy();
     expect(screen.queryByText(EXPORT_FLOW_COPY.privacy)).toBeNull();
     // The privacy line points at the control on this dialog, More export options, not at a workspace not yet met.
@@ -3389,5 +3390,18 @@ describe('Export Image format cards and the Other format Select', () => {
     await user.click(formatCard('jpeg'));
     expect(chosenFormat()).toBe('jpeg');
     expect(otherValue()).toBe('choose');
+  });
+});
+
+describe('Export Image privacy words', () => {
+  it('says Privacy with the two choices and Clear Fields in the full form', () => {
+    renderExportDialog({ initialFormat: 'jpeg' });
+    const select = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.metadata });
+    expect([...select.options].map((option) => option.textContent)).toEqual(['Include author and copyright', 'Leave them out']);
+    expect(EXPORT_FLOW_COPY.metadata).toBe('Privacy');
+    expect(EXPORT_WORKSPACE_COPY.noMetadata).toBe('No author or copyright');
+    // The authorship panel starts closed, so its button is hidden from the accessibility tree.
+    expect(screen.getByRole('button', { name: 'Clear Fields', hidden: true })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear metadata', hidden: true })).toBeNull();
   });
 });

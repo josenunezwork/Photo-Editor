@@ -2165,7 +2165,8 @@ export function ExportDialog({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_FLOW_COPY.metadata}</span>
-                    <Select
+                    {/* The simple form has no author or copyright field, so it has nothing for this choice to govern; the stored policy is untouched. */}
+                    {simple ? null : <Select
                       label={EXPORT_FLOW_COPY.metadata}
                       onChange={(value) => setMetadataPolicy(value as ExportMetadataPolicy)}
                       options={[
@@ -2175,7 +2176,7 @@ export function ExportDialog({
                         { value: 'strip-all', label: EXPORT_FLOW_COPY.stripAll },
                       ]}
                       value={metadataPolicy}
-                    />
+                    />}
                   </div>
                   <p>{simple ? EXPORT_WORKSPACE_COPY.privacySimple : EXPORT_FLOW_COPY.privacy}</p>
                   {simple ? null : <div className="overflow-hidden rounded-floating bg-control-fill">
@@ -2218,7 +2219,7 @@ export function ExportDialog({
                           onClick={clearExportMetadata}
                           type="button"
                         >
-                          Clear metadata
+                          Clear Fields
                         </button>
                       </div>
                       <span aria-live="polite" className="sr-only">{metadataStatusMessage}</span>

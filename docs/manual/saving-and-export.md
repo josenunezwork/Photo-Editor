@@ -484,7 +484,7 @@ Points worth knowing:
   formats."* Nothing is silently dropped; nothing is silently written either.
 - The header summary reads, for example, "2 fields set · Included in PNG", "1 field retained · Not
   included in BMP", "Available for TIFF", or "Not included in WebP".
-- **Clear metadata** empties all three fields; the status line confirms *"Metadata cleared."*
+- **Clear Fields** empties all three fields; the status line confirms *"Metadata cleared."*
 - Metadata resets when you switch to a different document.
 - Where it is written: PNG gets `iTXt` chunks; JPEG and TIFF get a compact XMP packet (Dublin Core
   `creator` / `rights` / `description`); PDF gets `/Author`, `/Subject`, and `/Copyright` in its

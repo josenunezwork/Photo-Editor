@@ -88,7 +88,7 @@ export const EXPORT_WORKSPACE_COPY = {
   restartHint: 'Restart Selected requests only the currently selected files again. Previously requested files listed above, including unconfirmed requests, may download again.',
   publicationHint: 'A download was requested, but editor notifications could not finish. Review Export details.',
   retainedHint: 'Review the per-file outcomes in Export details before closing.',
-  noMetadata: 'No metadata included',
+  noMetadata: 'No author or copyright',
   planned: 'Size',
   privacySimple: 'Location and camera details are always removed. To add an author or copyright, choose More export options.',
   scale: 'Scale %',
