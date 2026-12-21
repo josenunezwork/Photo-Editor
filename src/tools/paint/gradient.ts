@@ -1,4 +1,4 @@
-import { hexToRgba, srgbToLinearChannel } from '@/lib/color/color';
+import { hexToRgba, linearToSrgbChannel, lumaSrgb, srgbToLinearChannel } from '@/lib/color/color';
 import { prepareSourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import type { Selection } from '@/model/Selection';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop } from '@/model/ToolValueTypes';
@@ -79,6 +79,13 @@ export interface GradientLine {
   };
 }
 
+/**
+ * What `createGradientPixels` writes: `layer` is linear-light RGBA bytes for a colour
+ * layer; `mask` is the coverage a layer mask takes, the luma of the sRGB-encoded colour
+ * in all three channels, as the shader's `gradientFillMaskValue` gives it.
+ */
+export type GradientPixelTarget = 'layer' | 'mask';
+
 export function createGradientPixels(
   width: number,
   height: number,
@@ -89,6 +96,7 @@ export function createGradientPixels(
   options: GradientOptions,
   selection: Selection | null,
   rotationOrGeometry: number | RasterLayerGeometry = 0,
+  target: GradientPixelTarget = 'layer',
 ): Uint8Array {
   const pixels = new Uint8Array(width * height * 4);
   const fg = hexToRgba(foreground);
@@ -119,6 +127,8 @@ export function createGradientPixels(
   const shape = options.shape;
   const reverse = options.reverse;
   const dither = options.dither;
+  const maskOutput = target === 'mask';
+  const encoded = { r: 0, g: 0, b: 0, a: 1 };
   const { offsets, r: stopR, g: stopG, b: stopB, a: stopA, lr, lg, lb } = table;
   const lastIndex = stopCount - 1;
   const firstOffset = offsets[0] ?? 0;
@@ -226,9 +236,20 @@ export function createGradientPixels(
         noise = (hash - Math.floor(hash) - 0.5) / 256;
       }
 
-      pixels[offset] = toByte(cr + noise);
-      pixels[offset + 1] = toByte(cg + noise);
-      pixels[offset + 2] = toByte(cb + noise);
+      if (maskOutput) {
+        // Mask mode reads paint bytes as coverage, so encode before the luma; dither stays a half sRGB step.
+        encoded.r = linearToSrgbChannel(cr);
+        encoded.g = linearToSrgbChannel(cg);
+        encoded.b = linearToSrgbChannel(cb);
+        const coverage = toByte(lumaSrgb(encoded) + noise);
+        pixels[offset] = coverage;
+        pixels[offset + 1] = coverage;
+        pixels[offset + 2] = coverage;
+      } else {
+        pixels[offset] = toByte(cr + noise);
+        pixels[offset + 1] = toByte(cg + noise);
+        pixels[offset + 2] = toByte(cb + noise);
+      }
       pixels[offset + 3] = toByte(ca * selectionValue);
       offset += 4;
     }
