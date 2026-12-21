@@ -4,7 +4,9 @@ type Storage = typeof import('./regionTileSpillStorage');
 let loaded: Storage | null = null;
 let nextSpillSequence = 0;
 let spillSessionStamp = newSessionStamp();
-let spillSessionOwner = undefined as string | null | undefined;
+let spillSessionOwner = null as string | null;
+let ownerRequested = false;
+let ownerReady = Promise.resolve(null) as Promise<string | null>;
 let sweep = null as Promise<number> | null;
 
 /** Held for the life of the page by the session that owns `spill-<owner>-…` records. */
@@ -37,22 +39,29 @@ export function regionTileSpillOwner(spillId: string): string | null {
 }
 
 /**
- * The lock is requested synchronously, before the first id exists, so no other
- * window can ever find this session's records while its lock looks free.
- * Without a lock manager the ids keep the older name that no sweep touches.
+ * Records are named with an owner only once its lock has been granted, so a
+ * window can never hold owned records without a lock behind them. Until then
+ * (and if the lock is refused or there is no lock manager) ids keep the older
+ * name that no sweep touches.
  */
 function sessionOwner(): string | null {
-  if (spillSessionOwner !== undefined) return spillSessionOwner;
-  const owner = `o-${spillSessionStamp}`;
-  const locks = regionTileSpillLockManager();
-  spillSessionOwner = null;
-  if (locks) {
-    try {
-      void Promise.resolve(locks.request(REGION_TILE_SPILL_SESSION_LOCK + owner, { mode: 'exclusive' }, () => new Promise<never>(() => {})))
-        .catch(() => undefined);
-      spillSessionOwner = owner;
-    } catch {
-      // An unowned name is never swept, so a refused lock can only keep data.
+  if (!ownerRequested) {
+    ownerRequested = true;
+    const locks = regionTileSpillLockManager();
+    const stamp = spillSessionStamp;
+    const owner = `o-${stamp}`;
+    if (locks) {
+      ownerReady = new Promise<string | null>((resolve) => {
+        try {
+          void Promise.resolve(locks.request(REGION_TILE_SPILL_SESSION_LOCK + owner, { mode: 'exclusive' }, () => {
+            if (stamp === spillSessionStamp) spillSessionOwner = owner;
+            resolve(owner);
+            return new Promise<never>(() => {});
+          })).catch(() => resolve(null));
+        } catch {
+          resolve(null);
+        }
+      });
     }
   }
   return spillSessionOwner;
@@ -81,9 +90,8 @@ function sweepOnce(loadedStorage: Storage): void {
   if (sweep) return;
   const owner = sessionOwner();
   const locks = regionTileSpillLockManager();
-  sweep = owner && locks
-    ? loadedStorage.sweepOrphanedRegionTileSpills(owner, locks).catch(() => 0)
-    : Promise.resolve(0);
+  // Only a session holding its own lock sweeps; until then a later spill retries.
+  if (owner && locks) sweep = loadedStorage.sweepOrphanedRegionTileSpills(owner, locks).catch(() => 0);
 }
 
 export async function writeRegionTileSpillRecord(spillId: string, payload: Uint8Array): Promise<RegionTileSpillResult> {
@@ -105,6 +113,12 @@ export async function deleteRegionTileSpillRecord(spillId: string): Promise<void
   catch { /* Retirement remains best effort if the storage module is unavailable. */ }
 }
 
+/** Resolves with this session's owner once its lock is granted, or null when it never will be. */
+export function regionTileSpillOwnerReadyForTests(): Promise<string | null> {
+  sessionOwner();
+  return ownerReady;
+}
+
 /** Resolves with the number of records the startup sweep removed (0 before it starts). */
 export function regionTileSpillSweepForTests(): Promise<number> {
   return sweep ?? Promise.resolve(0);
@@ -113,6 +127,8 @@ export function regionTileSpillSweepForTests(): Promise<number> {
 export function resetRegionTileSpillStoreForTests(): void {
   loaded?.resetRegionTileSpillStoreForTests();
   spillSessionStamp = newSessionStamp();
-  spillSessionOwner = undefined;
+  spillSessionOwner = null;
+  ownerRequested = false;
+  ownerReady = Promise.resolve(null);
   sweep = null;
 }

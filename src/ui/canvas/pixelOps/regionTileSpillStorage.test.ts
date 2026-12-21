@@ -5,6 +5,7 @@ import {
   createRegionTileSpillId,
   readRegionTileSpillRecord,
   REGION_TILE_SPILL_SESSION_LOCK,
+  regionTileSpillOwnerReadyForTests,
   regionTileSpillSweepForTests,
   resetRegionTileSpillStoreForTests,
   writeRegionTileSpillRecord,
@@ -108,6 +109,7 @@ it('sweeps only a crashed window\'s records: a live window (restoring a crash) k
   });
   await seed(idb, 'gimpshop-recovery', 'sessions', { [`spill-${DEAD}-1`]: { tabId: 'crashed' } });
 
+  await regionTileSpillOwnerReadyForTests();
   const ownId = createRegionTileSpillId();
   expect(ownId).toMatch(/^spill-o-[0-9a-z]+-[0-9a-z]+-1$/);
   await expect(writeRegionTileSpillRecord(ownId, new Uint8Array([9, 9]))).resolves.toBe('opfs');
@@ -128,8 +130,9 @@ it('reads a record in the shape main writes today and never sweeps it', async ()
   const oldId = `spill-${LEGACY}-a`;
   opfs.files.set(`${oldId}.bin`, new Uint8Array([4, 5, 6]));
 
+  await regionTileSpillOwnerReadyForTests();
   await writeRegionTileSpillRecord(createRegionTileSpillId(), new Uint8Array([1]));
-  await regionTileSpillSweepForTests();
+  await expect(regionTileSpillSweepForTests()).resolves.toBe(0);
   await expect(readRegionTileSpillRecord(oldId)).resolves.toEqual(new Uint8Array([4, 5, 6]));
 });
 
@@ -182,12 +185,57 @@ it('a discarded page removes its IndexedDB records too', async () => {
   await vi.waitFor(async () => expect(await keysOf(idb, 'gimpshop-undo-spill', 'spills')).toEqual([`spill-${LEGACY}-1`]));
 });
 
-it('a freshly loaded page takes its lock and names its first record with its owner', async () => {
+it('a freshly loaded page takes its lock and names records with its owner only once the lock is granted', async () => {
   vi.resetModules();
   vi.stubGlobal('navigator', { storage: memoryOpfs().storage, locks: realLocks });
   const fresh = await import('./regionTileSpillStore');
+  fresh.createRegionTileSpillId();
+  await fresh.regionTileSpillOwnerReadyForTests();
   const owner = fresh.regionTileSpillOwner(fresh.createRegionTileSpillId());
   expect(owner).toMatch(/^o-/);
   const probe = await realLocks.request(REGION_TILE_SPILL_SESSION_LOCK + owner, { ifAvailable: true }, (lock) => lock);
   expect(probe).toBeNull();
+});
+
+// A lock manager whose grants and refusals the test controls (from the review-1 repro).
+function controllableLocks() {
+  const held = new Set<string>();
+  const pending: Array<() => void> = [];
+  let rejectNext = false;
+  const locks = {
+    request(name: string, options: { ifAvailable?: boolean; mode?: 'exclusive' }, callback: (lock: unknown) => unknown): Promise<unknown> {
+      if (options.ifAvailable) {
+        if (held.has(name)) return Promise.resolve(callback(null));
+        held.add(name);
+        return Promise.resolve().then(() => callback({ name })).finally(() => { held.delete(name); });
+      }
+      if (rejectNext) {
+        rejectNext = false;
+        return Promise.reject(new DOMException('Lock request refused.', 'SecurityError'));
+      }
+      return new Promise((resolve, reject) => {
+        pending.push(() => {
+          held.add(name);
+          Promise.resolve().then(() => callback({ name })).then(resolve, reject).finally(() => { held.delete(name); });
+        });
+      });
+    },
+  };
+  return { locks, rejectNext: () => { rejectNext = true; }, grantAll: () => { for (const grant of pending.splice(0)) grant(); } };
+}
+
+it.each(['refused', 'not yet granted'] as const)('a live window whose lock was %s keeps its records through a sibling\'s sweep', async (lockState) => {
+  vi.resetModules();
+  const lm = controllableLocks();
+  if (lockState === 'refused') lm.rejectNext();
+  vi.stubGlobal('navigator', { storage: memoryOpfs().storage, locks: lm.locks });
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  const store = await import('./regionTileSpillStore');
+  const storage = await import('./regionTileSpillStorage');
+
+  const liveId = store.createRegionTileSpillId();
+  await expect(store.writeRegionTileSpillRecord(liveId, new Uint8Array([42, 43]))).resolves.toBe('opfs');
+  await storage.sweepOrphanedRegionTileSpills('o-sibling-win002', lm.locks);
+  lm.grantAll();
+  await expect(store.readRegionTileSpillRecord(liveId)).resolves.toEqual(new Uint8Array([42, 43]));
 });
