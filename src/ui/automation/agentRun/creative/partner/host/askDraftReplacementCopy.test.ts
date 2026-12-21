@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASK_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY } from '../askCopy';
+import { ASK_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as COPY } from './askDraftReplacementCopy';
 
 describe('unsent words are always called words, never a draft', () => {

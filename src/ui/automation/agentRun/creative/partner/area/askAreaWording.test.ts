@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readAskAreaWordingV1 } from './askAreaWording';
 import { ASK_AREA_COPY } from './askAreaCopy';
-import { ASK_COPY, ASK_THREAD_COPY } from '../askCopy';
+import { ASK_COPY, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { markEdgeDistance } from './AskAreaCanvasOverlay';
 
 const source = { documentId: 'd', revision: 0, replacementEpoch: 0, historyEpoch: 0, resourceGeneration: 1, rendererGeneration: 1,
