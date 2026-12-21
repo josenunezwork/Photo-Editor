@@ -54,6 +54,21 @@ afterEach(() => {
 });
 
 describe('canvas view bar zoom notice', () => {
+  it('floats the notice beside the bar, not inside it, so the bar keeps its width', () => {
+    const input = renderBar();
+    const bar = document.querySelector('[data-canvas-bottom-controls="true"]') as HTMLElement;
+    typeAndEnter(input, 'abc');
+
+    const notice = screen.getByRole('status');
+    expect(bar.contains(notice)).toBe(false);
+    expect(notice.parentElement).toBe(bar.parentElement);
+    expect(notice.className).toContain('absolute');
+    expect(notice.className).toContain('max-w-[220px]');
+    expect(notice.style.bottom.replaceAll(' ', '')).toContain('+40px');
+    expect(notice.getAttribute('title')).toBe(notice.textContent);
+    expect(input.getAttribute('aria-describedby')).toBe(notice.id);
+  });
+
   it('clears an invalid-entry notice when Zoom in changes the view', () => {
     const input = renderBar();
     typeAndEnter(input, 'abc');
