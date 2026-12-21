@@ -3591,6 +3591,8 @@ const LayerRow = memo(function LayerRow({
                 className={clsx(
                   'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent',
                   pixelActive && layer.hasMask ? 'ring-accent' : 'ring-border',
+                  // Hidden layers read as off: the eye alone was too quiet a signal.
+                  !layer.visible && 'opacity-50',
                 )}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -3621,7 +3623,7 @@ const LayerRow = memo(function LayerRow({
             depth is encoded here: 0/12/24/36, capped so the deepest name keeps
             the width budget LayersPanel.rowWidth.test.ts pins.
           */}
-          <div className="min-w-0" role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 10 }}>
+          <div className={clsx('min-w-0', !layer.visible && 'opacity-50')} role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 10 }}>
             {renaming ? (
               <LayerRenameField handlers={handlers} layer={layer} />
             ) : (
