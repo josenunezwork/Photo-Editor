@@ -533,6 +533,22 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         rangeIds: new Set<string>(),
       };
     }),
+    /** One product group's Select All / Deselect All: adds or removes only `group`, never the rest of the selection. */
+    setGroupSelected: (group: readonly LibraryDocumentRef[], selected: boolean) => setSelection(value => {
+      if (group.length === 0) return value;
+      const next = new Set(value.ids);
+      for (const ref of group) {
+        if (selected) next.add(ref.id);
+        else next.delete(ref.id);
+      }
+      return {
+        ...value,
+        enabled: selected ? true : value.enabled,
+        ids: next,
+        anchorId: next.has(value.anchorId ?? '') ? value.anchorId : null,
+        rangeIds: new Set<string>(),
+      };
+    }),
     invertShown: (shown: readonly LibraryDocumentRef[]) => setSelection(value => {
       if (shown.length === 0) return value;
       const next = new Set(value.ids);

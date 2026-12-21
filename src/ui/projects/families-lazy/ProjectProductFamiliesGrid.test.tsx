@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Profiler, useRef, type ComponentProps } from 'react';
+import { Profiler, useRef, useState, type ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1209,5 +1209,84 @@ describe('refusal reasons', () => {
     await user.click(group);
     expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
     expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('group Select All', () => {
+  it('sits left of Make These Consistent and on Not grouped, adds that group, and turns to Deselect All that removes only it', async () => {
+    const door = [
+      makePhoto('d1', '01-custom-door-engraving-silver.jpg'),
+      makePhoto('d2', '28-custom-door-engraving-green.jpg'),
+      makePhoto('d3', '31-custom-door-engraving-black.jpg'),
+    ];
+    const scene = makePhoto('s1', '67-band-room-installation.jpg', 1800, 1200);
+    vi.mocked(cachedProductShape).mockReturnValue(undefined);
+    vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map<string, ProductShapeSignature | null>([
+      ['d1', makeShape(0.62)], ['d2', makeShape(0.63)], ['d3', makeShape(0.64)], ['s1', null],
+    ]));
+    const calls: { ids: string[]; selected: boolean }[] = [];
+    function Host({ initial, working = false }: { initial: readonly string[]; working?: boolean }) {
+      const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set(initial));
+      return (
+        <ProjectProductFamiliesGrid
+          methodsRefusal={null}
+          onActivatePhoto={vi.fn()}
+          onMakeFamilyConsistent={vi.fn()}
+          onOpenPhoto={vi.fn()}
+          onQuickLookPhoto={vi.fn()}
+          onRenamePhoto={vi.fn()}
+          onSelectGroup={(group, selected) => {
+            calls.push({ ids: group.map(photo => photo.id), selected });
+            setIds(current => {
+              const next = new Set(current);
+              for (const photo of group) if (selected) next.add(photo.id); else next.delete(photo.id);
+              return next;
+            });
+          }}
+          onToggleCheckPhoto={vi.fn()}
+          photos={[...door, scene]}
+          projectId="proj"
+          selectedIds={ids}
+          selectionMode={false}
+          square={false}
+          tileSize={{ width: 168, height: 140 }}
+          working={working}
+        />
+      );
+    }
+    const user = userEvent.setup();
+    const { unmount } = render(<Host initial={['s1']} />);
+    const doorRow = await screen.findByRole('region', { name: 'Door Engraving' });
+    const looseRow = screen.getByRole('region', { name: COPY.looseTitle });
+
+    const selectDoor = within(doorRow).getByRole('button', { name: COPY.selectGroupLabel('Door Engraving') });
+    expect(selectDoor.textContent).toBe(COPY.selectAll);
+    // Immediately left of Make These Consistent, in the same header group.
+    const make = within(doorRow).getByRole('button', { name: COPY.makeFamilyConsistentLabel('Door Engraving') });
+    expect(selectDoor.parentElement).toBe(make.parentElement);
+    expect(selectDoor.nextElementSibling).toBe(make);
+    // Not grouped already fully selected: it offers Deselect All.
+    expect(within(looseRow).getByRole('button', { name: COPY.deselectGroupLabel(COPY.looseTitle) }).textContent).toBe(COPY.deselectAll);
+
+    await user.click(selectDoor);
+    expect(calls.at(-1)).toEqual({ ids: ['d1', 'd2', 'd3'], selected: true });
+    const deselectDoor = within(doorRow).getByRole('button', { name: COPY.deselectGroupLabel('Door Engraving') });
+    expect(deselectDoor.textContent).toBe(COPY.deselectAll);
+
+    await user.click(within(looseRow).getByRole('button', { name: COPY.deselectGroupLabel(COPY.looseTitle) }));
+    expect(calls.at(-1)).toEqual({ ids: ['s1'], selected: false });
+    // Removing Not grouped left the product selected.
+    expect(within(doorRow).getByRole('button', { name: COPY.deselectGroupLabel('Door Engraving') })).toBeTruthy();
+    expect(within(looseRow).getByRole('button', { name: COPY.selectGroupLabel(COPY.looseTitle) })).toBeTruthy();
+    unmount();
+
+    // Refused while the page is working, like the tick boxes.
+    calls.length = 0;
+    render(<Host initial={[]} working />);
+    const refused = within(await screen.findByRole('region', { name: 'Door Engraving' }))
+      .getByRole('button', { name: name => name.startsWith(COPY.selectGroupLabel('Door Engraving')) });
+    expect(refused.getAttribute('aria-disabled')).toBe('true');
+    await user.click(refused);
+    expect(calls).toEqual([]);
   });
 });
