@@ -103,6 +103,27 @@ describe('layer mask commands on a locked layer', () => {
     expect(bridge.copyMask).not.toHaveBeenCalled();
   });
 
+  it('refuses to paste or copy a mask onto a layer inside a locked group', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 2, height: 1, locked: true });
+    const child = createRasterLayer({ id: 'child', name: 'Child', parentId: 'group', width: 2, height: 1 });
+    const source = { ...createRasterLayer({ id: 'src', name: 'Source', width: 2, height: 1 }), hasMask: true, maskEnabled: true, maskLinked: true };
+    state().setDocument(createDocument({ name: 'Paste', width: 2, height: 1, activeLayerId: 'src', layers: [group, child, source] }));
+    const readMaskPixels = vi.fn(() => ({ width: 2, height: 1, data: new Uint8Array([255, 0, 0, 255, 255, 0, 0, 255]) }));
+    state().setResourceBridge({ ...bridge, readMaskPixels, uploadMaskTopDown: vi.fn() } as unknown as LayerResourceBridge);
+    state().copyLayerMaskToClipboard('src');
+    expect(state().maskClipboard).not.toBeNull();
+    vi.clearAllMocks();
+    const before = state().document;
+    const undoDepth = state().history.undoStack.length;
+
+    state().pasteLayerMask('child');
+    state().copyLayerMask('src', 'child');
+
+    expect(state().document).toBe(before);
+    expect(state().history.undoStack.length).toBe(undoDepth);
+    expect(bridge.createMask).not.toHaveBeenCalled();
+  });
+
   it('greys out the add-mask choices with the plain locked reason', () => {
     const document = lockedMaskDocument(false);
     const bare = document.layers.find((layer) => layer.id === 'bare')!;

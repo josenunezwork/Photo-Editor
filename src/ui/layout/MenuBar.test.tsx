@@ -1954,6 +1954,24 @@ describe('disabled selection and mask commands name their own blocker', () => {
     }
   });
 
+  it('keeps Paste Mask and Copy Mask to Layer off layers inside a locked group', () => {
+    const group = createGroupLayer({ height: 12, id: 'locked-group', locked: true, name: 'Group', width: 16 });
+    const child = createRasterLayer({ height: 12, id: 'child', name: 'Child', parentId: group.id, width: 16 });
+    const source = createRasterLayer({ hasMask: true, height: 12, id: 'source', name: 'Source', width: 16 });
+    const clipboard = { selection: createSelectionFromMask(16, 12, new Float32Array(16 * 12).fill(1)), properties: undefined, enabled: true };
+    useEditorStore.setState({ activeLayerId: child.id, hubOpen: false, maskClipboard: clipboard,
+      document: createDocument({ activeLayerId: child.id, height: 12, layers: [group, child, source], name: 'Locked', width: 16 }) });
+    const first = render(<MenuBar />);
+    expect(menuRow('Layer', ['Masks', 'Paste Mask']).disabled).toBe(true);
+    expect(menuRow('Layer', ['Masks', 'Paste Mask']).disabledReason).toBe('Unlock the group first');
+    first.unmount();
+
+    useEditorStore.setState({ activeLayerId: source.id, maskClipboard: null,
+      document: createDocument({ activeLayerId: source.id, height: 12, layers: [group, child, source], name: 'Locked', width: 16 }) });
+    render(<MenuBar />);
+    expect(menuRow('Layer', ['Masks', 'Copy Mask to Layer…']).disabled).toBe(true);
+  });
+
   it('greys out Ungroup on a locked group with the plain reason', () => {
     const group = createGroupLayer({ height: 12, id: 'locked-group', locked: true, name: 'Group', width: 16 });
     const child = createRasterLayer({ height: 12, id: 'child', name: 'Child', parentId: group.id, width: 16 });

@@ -493,7 +493,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       const before = get().document;
       const target = findLayerById(before?.layers, targetId);
       const bridge = get().resourceBridge;
-      if (!before || !snapshot || !target || target.locked || !bridge?.readMaskPixels) return;
+      if (!before || !snapshot || !target || maskEditLocked(before, targetId) || !bridge?.readMaskPixels) return;
       const mapped = snapshot.raw && sameMaskPose(snapshot.raw, target)
         ? { width: snapshot.raw.width, height: snapshot.raw.height, data: snapshot.raw.data.slice() }
         : documentSelectionToSource(snapshot.selection, target);
