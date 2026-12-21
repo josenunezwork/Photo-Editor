@@ -914,3 +914,18 @@ it('says why Send is greyed, and offers the raise, directly above the Send butto
   fireEvent.click(within(fixes[0] as HTMLElement).getByRole('button', { name: 'Raise limit to $0.15' }));
   expect(onLimit).toHaveBeenCalledWith(150_000);
 });
+
+it('lets the opened What leaves this device text span the card, with More options pinned beside its summary', () => {
+  const { container } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  const details = container.querySelector('details[data-general-image-shared="true"]')!;
+  const row = details.parentElement!;
+  expect(row.className.split(' ')).toEqual(expect.arrayContaining(['relative', 'py-1.5']));
+  expect(row.className.split(' ')).not.toContain('flex');
+  expect(details.className.split(' ')).toContain('w-full');
+  expect(details.className.split(' ')).not.toContain('flex-1');
+  expect(details.querySelector('summary')!.className.split(' ')).toContain('mr-28');
+  const more = within(row as HTMLElement).getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.moreOptions });
+  expect(more.className.split(' ')).toEqual(expect.arrayContaining(['absolute', 'right-0', 'top-1.5']));
+});

@@ -629,10 +629,10 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       </div> : <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} className="py-2 text-[11px] leading-4 text-secondary" />}
       {/* Attached references decide what the image service sees, so they come before marking (which a logo print barely needs). */}
       {references.length > 0 ? <>{referenceSection}{markSection}</> : <>{markSection}{referenceSection}</>}
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 py-1.5">
+      <div className="relative py-1.5">
         {/* Raw tool/model identifiers, planner spending limit, and full setup terms live inside this disclosure. */}
-        <details data-general-image-shared="true" className="group min-w-0 flex-1">
-          <summary className="focus-ring ask-focus-ring inline-flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-[6px] px-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
+        <details data-general-image-shared="true" className="group w-full">
+          <summary className="focus-ring ask-focus-ring mr-28 inline-flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-[6px] px-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
             <ChevronRight aria-hidden="true" strokeWidth={1.5} absoluteStrokeWidth className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
             <AskGlyph name="engine" size={14} className="shrink-0" />
             {COPY.whatLeavesDevice}
@@ -656,7 +656,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             <p>{SETUP_COPY.modelCostMeaning}</p>
           </div>
         </details>
-        <button type="button" className={`${QUIET_CONTROL_CLASS} shrink-0`} disabled={sending} onClick={onMoreOptions}>{COPY.moreOptions}</button>
+        <button type="button" className={`${QUIET_CONTROL_CLASS} absolute right-0 top-1.5`} disabled={sending} onClick={onMoreOptions}>{COPY.moreOptions}</button>
       </div>
     </div>
     <footer ref={footerRef}
