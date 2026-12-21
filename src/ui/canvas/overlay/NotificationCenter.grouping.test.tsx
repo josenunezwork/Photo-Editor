@@ -19,7 +19,7 @@ it('shows a repeat count on the live error and keeps individual history entries'
   render(<NotificationCenter active={[{ ...second, count: 2 }]} history={[first, second]} onClearHistory={vi.fn()} onDismiss={dismiss} />);
   expect(screen.getByText(NOTIFICATION_CENTER_COPY.repeated(2))).toBeTruthy(); expect(screen.getByText('×2')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /Recent notifications, 2 total/ }));
-  expect(screen.getAllByText(first.message)).toHaveLength(3);
+  expect(screen.getAllByText(first.message + '.')).toHaveLength(3);
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification: ' + first.message }));
   expect(dismiss).toHaveBeenCalledWith(2);
 });
@@ -33,10 +33,24 @@ it('keeps live toasts on the Hub and restores the bell with its history closed i
   expect(screen.getByRole('region', { name: 'Recent notifications' })).toBeTruthy();
 
   rerender(<NotificationCenter {...props} historyVisible={false} />);
-  expect(screen.getByText(notice.message)).toBeTruthy();
+  expect(screen.getByText(notice.message + '.')).toBeTruthy();
   expect(screen.queryByRole('button', bell)).toBeNull();
 
   rerender(<NotificationCenter {...props} />);
   expect(screen.getByRole('button', bell)).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'Recent notifications' })).toBeNull();
+});
+
+it('ends a toast with a full stop only when it stops on a letter or digit', () => {
+  const base = operationNotificationPolicy(null, 'info');
+  const cases: ReadonlyArray<readonly [string, string]> = [
+    ['Cleared recent colors', 'Cleared recent colors.'], ['Deleted the custom brush tip.', 'Deleted the custom brush tip.'],
+    ['Layer 2', 'Layer 2.'], ['Really?', 'Really?'], ['Saved…', 'Saved…'],
+  ];
+  for (const [message, shown] of cases) {
+    const notice = { ...base, createdAt: 1, id: 1, message, tone: 'info' as const };
+    const view = render(<NotificationCenter active={[notice]} history={[]} onClearHistory={vi.fn()} onDismiss={vi.fn()} />);
+    expect(screen.getByText(shown)).toBeTruthy();
+    view.unmount();
+  }
 });
