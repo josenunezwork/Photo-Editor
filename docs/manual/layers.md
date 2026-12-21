@@ -708,12 +708,12 @@ on the other side of a stop there.
 
 Blend If changes coverage, never colour, so it composes with layer opacity, masks, and clipping
 exactly as opacity does, and every blend mode honours it. Dragging a stop is one undo step for the
-whole drag. **Reset Blend If** returns both bands to fully open, which is identical to the layer
+whole drag. **Reset** (beside **Edit ranges…**) returns both bands to fully open, which is identical to the layer
 never having carried the property.
 
 ### Editing both Blend If bands together
 
-With one unlocked image layer selected, choose **Edit Ranges…**. Edit the channel
+With one unlocked image layer selected, choose **Edit ranges…**. Edit the channel
 and all eight values; nothing changes until you apply. Blank or crossed values can stay while you type; **Apply Ranges** needs
 whole numbers from 0–255, in order (Black start ≤ Black end ≤ White start ≤ White end). Equal values still make a hard cut.
 The range strips show the ranges, not a preview of the photo.

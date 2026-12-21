@@ -447,7 +447,7 @@ The Automation panel is genuinely Pro-only. In the Essentials workspace **Window
 **Open Automation in Pro** (registered in the command palette as **Open Automation Panel in Pro
 Workspace**; **Focus Automation Panel in Pro Workspace** is also reachable from the command palette).
 Choosing either switches the workspace and announces *Pro workspace on, for the Automation
-panel.* Use the top-bar workspace control, **View ▸ Use Essentials Workspace**, or Preferences to
+panel*. Use the top-bar workspace control, **View ▸ Use Essentials Workspace**, or Preferences to
 switch back.
 
 What Essentials hides is the *panel*, not the machinery. `window.gimpshopAutomation`, the DOM event
