@@ -77,7 +77,7 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   deliveryNotice: 'Stop or leave this view to stop exporting. Files already saved to your folder stay there.',
   failure: (title: string, reason: string) => `“${title}”: ${reason}`,
   sourceChanged: 'This photo’s source changed. Review it before exporting again.',
-  notice: 'Stop to prevent more downloads. Photos already sent stay in Downloads.',
+  notice: 'Stop or leave this view to prevent further downloads. Preparation already in progress may finish. Check Downloads for requests already sent; those cannot be undone here.',
   downloadsNotice: 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.',
 } as const;
 
