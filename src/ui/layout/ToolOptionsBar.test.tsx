@@ -1261,7 +1261,7 @@ describe('paint controls', () => {
     const selection = screen.getByRole('button', { name: 'Start from selection' });
     expect(whole.textContent).toBe('Whole photo');
     expect(selection.textContent).toBe('Selection');
-    expect(whole.parentElement?.parentElement?.textContent).toBe('Start fromWhole photoSelection');
+    expect(whole.parentElement?.textContent).toBe('Start fromWhole photoSelection');
     expect(screen.getByRole('button', { name: 'Flip' }).textContent).toBe('Flip');
     expect(toolOptionsBarCopy.cropStartCanvasHint).toContain('the whole photo');
     expect(toolOptionsBarCopy.cropStartCanvasHint).not.toMatch(/canvas/iu);
