@@ -1061,6 +1061,25 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('in Ask\'s column draws a one-row header: no Results|Compare, and Save as Look… as the last row of Options', () => {
+    const projectLook = {
+      project: { id: 'proj-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject,
+      samples: [],
+      isCurrent: () => true,
+      settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep' as const, size: { width: 32, height: 32 } },
+    };
+    render(<AskSetReviewSurface {...surfaceProps(makeView({ hasSelection: true, projectLook }))} inline />);
+    const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
+    expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
+      .toEqual(['Options', 'Keep 2', ASK_SET_REVIEW_COPY.closeSurface]);
+    expect(toolbar.previousElementSibling!.className).toBe('min-w-0 flex-1');
+    fireEvent.click(within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
+    const popover = document.querySelector('[data-ask-set-options-popover="true"]') as HTMLElement;
+    const rows = [...popover.children];
+    expect(rows[rows.length - 1]!.textContent).toBe(LOOK_COPY.action);
+    expect(within(popover).getByRole('button', { name: LOOK_COPY.action }).className).toContain('w-full');
+  });
+
   it('keeps scope and save format in Options, puts Save as Look… in the header, hides Options when empty, and lets Escape dismiss only the popover', () => {
     const onClose = vi.fn();
     const projectLook = {

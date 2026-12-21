@@ -1657,10 +1657,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const showFidelitySelect = !awaitingEngineDrafts && view.scope !== 'tabs';
   const showProjectLook = Boolean(view.projectLook && !view.preparing && !view.keepingAll);
   const hasReviewOptions = showScopeSelect || showFidelitySelect;
+  // In Ask's column the header is one row: Save as Look… moves to the Options popover's last row, so the popover
+  // exists whenever that button does, even with no select to show.
+  const lookInOptions = inline && showProjectLook;
+  const showOptions = hasReviewOptions || lookInOptions;
 
   useEffect(() => {
-    if (optionsOpen && (!shown || inspectionOpen || confirmClose || !hasReviewOptions)) setOptionsOpen(false);
-  }, [optionsOpen, shown, inspectionOpen, confirmClose, hasReviewOptions]);
+    if (optionsOpen && (!shown || inspectionOpen || confirmClose || !showOptions)) setOptionsOpen(false);
+  }, [optionsOpen, shown, inspectionOpen, confirmClose, showOptions]);
 
   if (!shown || !view.intent || !counts) return null;
 
@@ -1765,7 +1769,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       }
     >
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-panel px-3 py-2">
-        <div className="min-w-[min(220px,100%)] flex-1">
+        <div className={inline ? 'min-w-0 flex-1' : 'min-w-[min(220px,100%)] flex-1'}>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
@@ -1787,7 +1791,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
 
         <div data-ask-set-toolbar="true" className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
-          {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
+          {!inline && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
             {(['results', 'compare'] as const).map(option => (
               <button
                 key={option}
@@ -1807,7 +1811,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           </div> : null}
 
           {/* The next step after reviewing a set sits in the header, left of Options, not as the popover's last row. */}
-          {showProjectLook ? (
+          {showProjectLook && !lookInOptions ? (
             <button
               type="button"
               className={BUTTON_GHOST}
@@ -1820,7 +1824,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </button>
           ) : null}
 
-          {hasReviewOptions ? (
+          {showOptions ? (
             <Popover.Root open={optionsOpen} onOpenChange={setOptionsOpen}>
               <Popover.Trigger asChild>
                 <button type="button" data-ask-set-options="true" className={BUTTON_GHOST}>
@@ -1871,6 +1875,20 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                       />
                       <p id={`${headingId}-fidelity`} className="text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedMeaning}</p>
                     </div>
+                  ) : null}
+
+                  {lookInOptions ? (
+                    <button
+                      type="button"
+                      data-ask-set-options-look="true"
+                      className={`${BUTTON_GHOST} w-full`}
+                      onClick={() => {
+                        setOptionsOpen(false);
+                        if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
+                      }}
+                    >
+                      {LOOK_COPY.action}
+                    </button>
                   ) : null}
                 </Popover.Content>
               </Popover.Portal>
