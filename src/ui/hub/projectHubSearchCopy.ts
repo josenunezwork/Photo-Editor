@@ -18,7 +18,7 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   recentsGroup: KIND_WORDS.recent,
   recentContext: (kind: 'image' | 'project' | 'export') => `recent ${kind}`,
   /** The empty-result row and its announcement, so both render one string. */
-  noMatches: (query: string) => `No matches for “${query}”. Check the spelling, or look in Archived.`,
+  noMatches: (query: string) => `No matches for “${query}”. Check the spelling.`,
   /** A kind chip hid every match while other kinds still have some; row and announcement share it. */
   kindNoMatches: (kind: keyof typeof KIND_WORDS, query: string) =>
     `No ${KIND_WORDS[kind].toLowerCase()} match “${query}”.`,

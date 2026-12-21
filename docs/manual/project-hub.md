@@ -851,7 +851,7 @@ filter already showed leaves the chips where they are.
 For these Library results, focus lands on the project's title field so the destination is announced.
 A recent result follows the same reopening path as its Recents card. A same-named Library document
 and recent file remain distinct results with their context shown. A
-query with no hits reads *No matches for “…”. Check the spelling, or look in Archived.*, and the result count is announced to
+query with no hits reads *No matches for “…”. Check the spelling.*, and the result count is announced to
 assistive technology as you type. Search is entirely in-memory and is not saved between
 sessions.
 

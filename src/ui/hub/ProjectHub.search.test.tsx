@@ -348,7 +348,7 @@ describe('hub search kind filter with no matches', () => {
   it('keeps the plain sentence when nothing in the library matches', async () => {
     renderHub(documentOnly());
     typeQuery('zebra');
-    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe('No matches for “zebra”. Check the spelling, or look in Archived.');
+    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe('No matches for “zebra”. Check the spelling.');
     expect(PROJECT_HUB_SEARCH_COPY.placeholder).toBe('Search projects and photos');
     expect(document.querySelector<HTMLInputElement>('[data-hub-search]')?.placeholder).toBe('Search projects and photos');
     await userEvent.setup().click(screen.getByRole('button', { name: /Projects 0/ }));
