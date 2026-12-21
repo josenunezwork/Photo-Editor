@@ -79,17 +79,17 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
     && (decision?.kind === 'clarification' || decision?.kind === 'constraint') && !(external && external.decisionId === decision.decisionId);
   const frame = quietReceipt || keepElsewhere && !partial ? 'sr-only'
     : question ? `grid shrink-0 gap-2 px-4 pb-3 ${ASK_SHORT_CHROME.stackGap}`
-    : `grid shrink-0 gap-2 border-t border-border px-3 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`;
+    : `grid shrink-0 gap-2 border-t border-border px-4 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`;
   return <section aria-labelledby={`${id}-title`} data-ask-decision={recovery ? 'recovery' : receipt ? 'kept' : decision?.kind ?? 'keep-review'}
     className={`${frame} ${recovery ? 'bg-warn-surface' : 'bg-panel'}`}>
-    <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} data-agent-run-sheet-focus-target="true" className={quietKeep || question || receipt && !keptPartial ? 'sr-only' : 'text-[12px] font-medium text-primary outline-none'}>
+    <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} data-agent-run-sheet-focus-target="true" className={quietKeep || question || receipt && !keptPartial ? 'sr-only' : 'text-[13px] font-medium leading-5 text-primary outline-none'}>
       {recovery ? ASK_DECISION_COPY.recovery : view.publication === 'committing' ? ASK_COPY.keeping
         : receipt ? keptPartial ? ASK_COPY.keptPartial : ASK_COPY.kept
         : decision?.kind === 'keep-review' ? ASK_DECISION_COPY['keep-review'] : decision ? ASK_DECISION_COPY[decision.kind] : partial ? ASK_COPY.partial : ASK_DECISION_COPY['keep-review']}
     </h3>
     {recovery ? <><p className="text-[12px] leading-5 text-primary">{ASK_COPY.recovery}</p>
       {decision?.kind === 'recovery' && external?.decisionId === decision.decisionId ? external.content : null}</>
-      : view.publication === 'committing' ? <p className="text-[12px] leading-5 text-secondary">{view.successor ? ASK_COPY.keepQueued : ASK_COPY.keeping}</p>
+      : view.publication === 'committing' ? (view.successor ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.keepQueued}</p> : null)
       : receipt ? null /* CP1 §8: the disposition stays Partial after Keep (the heading); the unmet clauses keep their one
         home in the partial-result card rather than being restacked here. */
       : external && external.decisionId === decision?.decisionId ? external.content

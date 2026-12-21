@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -12,6 +13,15 @@ afterEach(cleanup);
 function props(view: CreativeAssignmentViewV1, overrides: Partial<AskDecisionSlotProps> = {}): AskDecisionSlotProps {
   return { view, onKeep: vi.fn(), onUseCurrentPhoto: vi.fn(), onReply: vi.fn(), ...overrides };
 }
+
+describe('Ask decision band geometry', () => {
+  it('keeps the Keep band at the 16 px inset of the question band and the visible title at 13 px', () => {
+    const source = readFileSync('src/ui/automation/agentRun/creative/partner/AskDecisionSlot.tsx', 'utf8');
+    expect(source).toContain('border-t border-border px-4 py-3');
+    expect(source).not.toContain('border-t border-border px-3 py-3');
+    expect(source).toContain("'text-[13px] font-medium leading-5 text-primary outline-none'");
+  });
+});
 
 describe('Ask single decision and exact review presentation', () => {
   it('uses the typed revision decision and exact context without granting Keep', async () => {
@@ -106,6 +116,28 @@ describe('Ask single decision and exact review presentation', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.noChangeAction }));
     expect(input.onUseCurrentPhoto).toHaveBeenCalledTimes(1);
     expect(input.onKeep).toHaveBeenCalledTimes(1);
+  });
+
+  it('says "Keeping this draft…" once while saving, and adds the queued-direction line only when a next direction waits', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const successor = { text: 'warmer', context: checked.inputContext!, status: 'queued' as const };
+    const rendered = render(<AskDecisionSlot {...props({ ...checked, publication: 'committing', successor: null })} />);
+    const heading = screen.getByRole('heading', { name: ASK_COPY.keeping });
+    expect(heading).not.toBeNull();
+    expect(screen.getAllByText(ASK_COPY.keeping)).toHaveLength(1);
+    expect(screen.queryByText(ASK_COPY.keepQueued)).toBeNull();
+    rendered.rerender(<AskDecisionSlot {...props({ ...checked, publication: 'committing', successor })} />);
+    expect(screen.getByText(ASK_COPY.keepQueued)).not.toBeNull();
+    expect(screen.getAllByText(ASK_COPY.keeping)).toHaveLength(1);
+  });
+
+  it('answers a no-change request with one plain line under its title', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const decision = { decisionId: 'no-change-1', kind: 'no-change' as const, attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: [], delegatedResolutionAllowed: false };
+    render(<AskDecisionSlot {...props({ ...checked, decision })} />);
+    expect(screen.getByRole('heading', { name: ASK_DECISION_COPY['no-change'] })).not.toBeNull();
+    expect(screen.getByText('Your photo stays as it is.')).not.toBeNull();
+    expect(ASK_COPY.noChange).toBe('Your photo stays as it is.');
   });
 
   it('a displayed progressive draft states why Keep is unavailable and never enables it', async () => {
