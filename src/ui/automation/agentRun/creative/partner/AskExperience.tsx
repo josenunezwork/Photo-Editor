@@ -1833,20 +1833,23 @@ export function AskExperience(props: AskExperienceProps) {
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
     composer={<>
       {draftReplacement && (draftReplacement.hasPrevious || draftReplacement.notice) ? <section
-        className="grid gap-2 border-t border-border px-3 py-2 text-[12px] leading-5" aria-label={REPLACEMENT_COPY.previousWords}>
+        className="grid px-3 text-[12px] leading-5" aria-label={REPLACEMENT_COPY.previousWords}>
         {draftReplacement.notice ? <p className="text-secondary">{draftReplacement.notice}</p> : null}
         {draftReplacement.hasPrevious ? <>
-          <p className="text-secondary">{REPLACEMENT_COPY.retained}</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={ASK_CONTROL_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
+          <div data-ask-earlier-words="true" className="flex h-7 min-w-0 items-center justify-between gap-2">
+            <p className="min-w-0 truncate text-[12px] text-secondary">{REPLACEMENT_COPY.retained}</p>
+            <div className="flex shrink-0 items-center gap-1">
+            <button type="button" className={ASK_QUIET_ACTION_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
               aria-describedby={draftReplacement.restoreDisabledReason ? `${id}-restore-reason` : `${id}-draft-lifetime`}
               onClick={event => { if (!composingRef.current) draftReplacement.onReviewRestore(event.currentTarget); }}>{REPLACEMENT_COPY.reviewRestore}</button>
-            <button type="button" className={ASK_CONTROL_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
+            <button type="button" className={ASK_QUIET_ACTION_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
+              aria-label={REPLACEMENT_COPY.discard} title={REPLACEMENT_COPY.discard}
               aria-describedby={draftReplacement.restoreDisabledReason ? `${id}-restore-reason` : `${id}-draft-lifetime`}
-              onClick={event => discardPreviousDraft(event.currentTarget)}>{REPLACEMENT_COPY.discard}</button>
+              onClick={event => discardPreviousDraft(event.currentTarget)}>{REPLACEMENT_COPY.discardShort}</button>
+            </div>
           </div>
           {draftReplacement.restoreDisabledReason ? <p id={`${id}-restore-reason`} className="text-secondary">{draftReplacement.restoreDisabledReason}</p> : null}
-          <p id={`${id}-draft-lifetime`} className="text-[11px] leading-4 text-secondary">{REPLACEMENT_COPY.lifetime}</p>
+          <p id={`${id}-draft-lifetime`} className="sr-only">{REPLACEMENT_COPY.lifetime}</p>
         </> : null}
       </section> : null}
       {canRebindCurrentDraft ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
