@@ -2576,6 +2576,24 @@ export async function clearRecentAssets(): Promise<boolean> {
   }
 }
 
+/**
+ * Deletes one recent entry's thumbnail and saved file access, for Remove from
+ * List. Returns whether the record is known to be gone (no IndexedDB counts as
+ * gone, as in clearRecentAssets).
+ */
+export async function deleteRecentAsset(id: string): Promise<boolean> {
+  if (!idbAvailable()) {
+    return true;
+  }
+
+  try {
+    await enqueueLibraryMutation(() => runStore(RECENT_ASSETS_STORE, 'readwrite', (store) => store.delete(id)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // --- Provider keys (ADR 0046 BYO-key side table) -----------------------------
 
 /**
