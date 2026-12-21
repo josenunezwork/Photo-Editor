@@ -33,11 +33,11 @@ it('shows the action for each recent file before the user hovers or opens it', (
   // One button per card: the card itself is the pick-again control and its meta line says so.
   expect(choose).toBe(chooseCard);
   expect(container.querySelectorAll('[data-recents-grid="true"] button')).toHaveLength(2);
-  expect(chooseCard.querySelector('[data-recent-card-meta]')?.textContent).toMatch(/ · choose again$/);
-  expect(reopen.querySelector('[data-recent-card-meta]')?.textContent).not.toContain('choose again');
+  expect(chooseCard.querySelector('[data-recent-card-meta]')?.textContent).toMatch(/ · Choose again to open$/);
+  expect(reopen.querySelector('[data-recent-card-meta]')?.textContent).not.toContain('Choose again');
   expect(screen.queryByText('Choose File Again…')).toBeNull();
   expect(within(reopen).queryByText(COPY.reopenAction)).toBeNull();
-  expect(screen.getByText('If a file needs to be chosen again, find it in the file picker.')).toBeTruthy();
+  expect(screen.getByText('Cards marked “Choose again to open” ask you to pick the file once more.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Pick / })).toBeNull();
   expect(screen.queryByText(/Pick |picked again/)).toBeNull();
   fireEvent.click(choose);
@@ -79,7 +79,7 @@ it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-
   expect(image.className).toContain('object-contain');
 
   const meta = container.querySelector<HTMLElement>('[data-recent-card-meta="photo"]')!;
-  expect(meta.textContent).toBe('Image · 6 hours ago · choose again');
+  expect(meta.textContent).toBe('Image · 6 hours ago · Choose again to open');
   expect(meta.className).not.toContain('uppercase');
 });
 
