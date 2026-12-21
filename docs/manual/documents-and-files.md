@@ -53,7 +53,7 @@ The preset buttons set width and height only — DPI and fill stay as you left t
 | Letter Print | 2550 × 3300 |
 | Square | 2048 × 2048 |
 
-The same three presets appear in the Project Hub's Start section. **Letter Print** is
+The same three presets appear in the Project Hub's Start section, after a **Quick Canvas** card. The **Letter** card (named **Letter Print** to screen readers) is
 **8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. The **New Document**
 dialog still keeps the DPI you chose there; the Hub tile is the explicit print-intent shortcut.
 In both workspaces the **Canvas presets** block sits behind the **More starting options**
@@ -65,7 +65,7 @@ disclosure. Each tile's tooltip spells out the full setup, for example
 Two paths skip the dialog and create a **1600 × 1000 px, 72 DPI, transparent** document
 immediately:
 
-- **Quick Canvas** in the Project Hub's Start section, under **More starting options**
+- **Quick Canvas** in the Project Hub's Start section, the first card under **More starting options**
   (accessible name: "Create a quick 1600 by 1000 pixel transparent canvas").
 - The **+** button at the right end of the document tab strip ("Create a new blank document tab",
   tooltip **New blank document tab**).

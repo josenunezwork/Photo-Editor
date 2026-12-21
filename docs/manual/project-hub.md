@@ -134,7 +134,7 @@ scenes, *Citrus still life* and *Evening hills*; choosing one opens that single 
 **Open Sample Document** opens a layered demo document in the editor.
 
 **More starting options** holds **Open Folder in Tabs** (or **Select Multiple Images** without a
-directory picker), **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**,
+directory picker), the **Quick Canvas** card, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**,
 the sample tours and the canvas presets. The disclosure is closed by default in both workspaces and
 remembers whether you left it open on this device. The projects line below is one quiet row.
 

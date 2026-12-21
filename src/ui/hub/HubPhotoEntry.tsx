@@ -219,12 +219,12 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
                 </button>
               </Tooltip>
             </> : null}
-            {moreGroups?.blank}
             {more ? (
               <button aria-label={paste.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onPasteImage} type="button" {...WARM}>
                 <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" /><span>{paste.label}</span>
               </button>
             ) : null}
+            {moreGroups?.blank}
           </MoreGroup>
           {moreGroups?.catalogue ? <MoreGroup title={FIRST_RUN_COPY.groupCatalogueTools}>{moreGroups.catalogue}</MoreGroup> : null}
           {onCreateSample || moreGroups?.samples ? (
