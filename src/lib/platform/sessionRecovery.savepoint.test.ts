@@ -110,7 +110,7 @@ describe('recovery checkpoints after a save', () => {
 
   it('does not say newer when no save is known', () => {
     expect(RECOVERY_STARTUP_NOTICE_COPY.single('Poster', 'just now'))
-      .toBe('Unsaved work on “Poster” from just now.');
+      .toBe('Unsaved work on “Poster” from a moment ago.');
     expect(RECOVERY_STARTUP_NOTICE_COPY.waiting(3)).toBe('Unsaved work on 3 documents from an earlier session.');
   });
 });

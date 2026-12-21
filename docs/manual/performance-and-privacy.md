@@ -328,9 +328,9 @@ plainly:
 > Recovery checkpoints preserve visible 8-bit pixels, masks, and selection. They do not preserve
 > undo history or full float precision.
 
-On load, eligible checkpoints are announced by a one-line Hub notice ("Unsaved work from an earlier
-session: …") with **Restore** and **Dismiss** (and **Review…** on a single-copy notice), never by a dialog over the app; **Restore** opens
-**Review Recovery Copies** (a single checkpoint restores directly) and **Dismiss** keeps every
+On load, eligible checkpoints are announced by a one-line Hub notice ("Unsaved work on …
+from an earlier session.") with **Restore** and **Not Now** (×) (and **Review…** on a single-copy notice), never by a dialog over the app; **Restore** opens
+**Review Recovery Copies** (a single checkpoint restores directly) and **Not Now** keeps every
 checkpoint. You can open the review from **File ▸ Review Recovery Copies…** (in the editor and
 Hub, or in Search Commands), **Open Documents**, or the Hub while documents are open. **Restore**
 attempts the checked rows, or every offered row when none is checked (its label names the scope,

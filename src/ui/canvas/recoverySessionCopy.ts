@@ -154,11 +154,11 @@ export const RECOVERY_REVIEW_COPY = {
 
 /**
  * A browser download request can leave a recovery copy available. Restore opens the review
- * or restores a single recovery copy directly. Dismiss hides the notice for this session.
+ * or restores a single recovery copy directly. Not Now hides the notice for this session.
  */
 export const RECOVERY_STARTUP_NOTICE_COPY = {
   waiting: (count: number) => 'Unsaved work on ' + countNoun(count, 'document') + ' from an earlier session.',
-  single: (name: string, age: string, newerThanSave = false) => `Unsaved work on “${name.trim() || 'Untitled'}” from ${age}.`
+  single: (name: string, age: string, newerThanSave = false) => `Unsaved work on “${name.trim() || 'Untitled'}” from ${age === 'just now' ? 'a moment ago' : age}.`
     + (newerThanSave ? ' ' + newerRecoveryRowCopy : ''),
   /** Several copies, some written after their document was saved. */
   newerCopies: 'Some have edits newer than the saved photo.',

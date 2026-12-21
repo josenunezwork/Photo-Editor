@@ -352,12 +352,12 @@ pixels and starts with empty Undo history. **Copy diagnostic details** puts a re
 clipboard for sharing yourself.
 
 **Recovery copies are available.** On the next boot a notice at the top of the Hub names the
-document and age, or gives the number of documents. The notice offers **Restore** and **Dismiss**
+document and age, or gives the number of documents. The notice offers **Restore** and **Not Now** (×)
 (and **Review…** on a single-copy notice).
 A browser download request can leave a recovery copy available for the same document.
 **Restore** opens **Review Recovery Copies** — or, for a single checkpoint, restores it directly.
-**Dismiss** hides the notice for this session and keeps the checkpoints; the Hub's **Review Recovery
-Checkpoints** button and **File ▸ Review Recovery Copies…** (also in Search Commands) still offer them. A checkpoint list that could not be read is stated in the same
+**Not Now** hides the notice for this session and keeps the checkpoints; the Hub's **Review Recovery
+Copies** button and **File ▸ Review Recovery Copies…** (also in Search Commands) still offer them. A checkpoint list that could not be read is stated in the same
 notice. The review says that visible pixels, masks and selection
 come back; **About recovery** adds that they are 8-bit and that Undo history and full float precision
 do not survive. **Restore** restores the checked checkpoints, or every offered one when none is

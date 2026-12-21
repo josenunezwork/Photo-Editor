@@ -746,12 +746,12 @@ Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 
 While you have unsaved changes, the editor writes a private crash checkpoint to browser storage a
 couple of seconds after you pause editing. On the next load, when eligible checkpoints are waiting,
-a one-line notice at the top of the Hub (above the Start drop area) tells you — "Unsaved work from an
-earlier session: 3 documents." — with **Restore** and **Dismiss**. Nothing opens over the app, and the
+a one-line notice at the top of the Hub (above the Start drop area) tells you — "Unsaved work on 3
+documents from an earlier session." — with **Restore** and **Not Now** (×). Nothing opens over the app, and the
 notice never takes focus. **Restore** opens **Review Recovery Copies**; with exactly one
-checkpoint the notice names it ("…: “Tote bag”, 23 hr ago."), offers **Review…** beside **Restore**
-and **Dismiss**, and **Restore** restores that one
-directly, followed by the usual restore message. **Dismiss** hides the notice for this session and
+checkpoint the notice names it ("Unsaved work on “Tote bag” from 23 hr ago."), offers **Review…** beside **Restore**
+and **Not Now**, and **Restore** restores that one
+directly, followed by the usual restore message. **Not Now** hides the notice for this session and
 keeps every checkpoint. If the checkpoint list could not be read, the notice says so and offers
 **Review…**, where **Retry Reading** lives. If the editor is on screen when the list is
 read, the same line arrives as a notification. Open the review at any time from **File ▸ Review
