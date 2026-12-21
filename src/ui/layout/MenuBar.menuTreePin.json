@@ -189,9 +189,10 @@
       {
         "items": [
           {
-            "label": "Command Palette…",
+            "label": "Search Commands…",
             "shortcut": "Ctrl+K",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -523,6 +524,10 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.step-forward"
+          },
+          {
+            "label": "Command Palette",
+            "commandId": "editor.edit.command-palette"
           },
           {
             "label": "Copy Editor Handoff Pack",
@@ -2068,12 +2073,13 @@
             "commandId": "editor.select.alpha-to-selection"
           },
           {
-            "label": "Toggle Quick Mask",
+            "label": "Quick Mask",
             "shortcut": "Shift+Q",
             "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document before toggling the quick mask",
-            "commandId": "editor.select.toggle-quick-mask"
+            "commandId": "editor.select.toggle-quick-mask",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -2922,9 +2928,10 @@
       {
         "items": [
           {
-            "label": "Command Palette…",
+            "label": "Search Commands…",
             "shortcut": "Ctrl+K",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -3256,6 +3263,10 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.step-forward"
+          },
+          {
+            "label": "Command Palette",
+            "commandId": "editor.edit.command-palette"
           },
           {
             "label": "Copy Editor Handoff Pack",
@@ -4828,12 +4839,13 @@
             "commandId": "editor.select.alpha-to-selection"
           },
           {
-            "label": "Toggle Quick Mask",
+            "label": "Quick Mask",
             "shortcut": "Shift+Q",
             "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document before toggling the quick mask",
-            "commandId": "editor.select.toggle-quick-mask"
+            "commandId": "editor.select.toggle-quick-mask",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -5664,9 +5676,10 @@
       {
         "items": [
           {
-            "label": "Command Palette…",
+            "label": "Search Commands…",
             "shortcut": "Ctrl+K",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -5994,6 +6007,10 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.step-forward"
+          },
+          {
+            "label": "Command Palette",
+            "commandId": "editor.edit.command-palette"
           },
           {
             "label": "Copy Editor Handoff Pack",
@@ -7545,12 +7562,13 @@
             "commandId": "editor.select.alpha-to-selection"
           },
           {
-            "label": "Toggle Quick Mask",
+            "label": "Quick Mask",
             "shortcut": "Shift+Q",
             "checked": false,
             "disabled": false,
             "disabledReason": "Open or create a document before toggling the quick mask",
-            "commandId": "editor.select.toggle-quick-mask"
+            "commandId": "editor.select.toggle-quick-mask",
+            "menuOnly": true
           },
           {
             "label": "-"

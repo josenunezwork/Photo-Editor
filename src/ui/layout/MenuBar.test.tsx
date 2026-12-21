@@ -1605,7 +1605,7 @@ describe('menu information architecture', () => {
 
     // Free Transform and Preferences… used to sit 26 rows further down.
     expect(edit.map(menuRowShape).map(historyLabel)).toEqual([
-      'Command Palette…',
+      'Search Commands…',
       '-',
       'Undo',
       'Redo',
@@ -2345,7 +2345,7 @@ describe('menu clicks populate recent commands', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Denoise…' }));
     fireEvent.click(screen.getByRole('button', { name: 'Local Contrast…' }));
     fireEvent.click(screen.getByRole('button', { name: /^Select Object…/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Command Palette…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search Commands…' }));
 
     expect(loadRecentCommands()).toEqual([
       'editor.select.sam2',

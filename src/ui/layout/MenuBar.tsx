@@ -482,6 +482,9 @@ const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
   'Superpixel Mosaic…': { label: 'Cell Mosaic…' },
   // Keeps the "Try Sample:" prefix, which Essentials reads to move the sample rows to the palette.
   'Try Sample: Handoff': { label: 'Try Sample: Text as Code' },
+  // The bar button reads "Search Commands"; the checked row is a noun like the rest of the checked rows.
+  'Command Palette…': { label: 'Search Commands…' },
+  'Toggle Quick Mask': { label: 'Quick Mask' },
 };
 
 /** Essentials' "Open Scopes Panel in Pro Workspace" rows read "Open Scopes in Pro"; the registered title keeps the long form. */

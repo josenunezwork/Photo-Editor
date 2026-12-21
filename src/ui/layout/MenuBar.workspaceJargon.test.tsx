@@ -92,6 +92,17 @@ describe('MenuBar workspace jargon', () => {
     expect(essentials.commands).toEqual(expect.arrayContaining(['editor.select.sam2', 'editor.view.toggle-performance-hud', 'editor.layer.stamp-visible', 'editor.image.canny-edges']));
   });
 
+  it('names the palette row Search Commands… and the checked mask row Quick Mask, keeping both registered ids', () => {
+    for (const mode of ['essentials', 'pro'] as const) {
+      const { labels, commands } = renderMenus(mode);
+      cleanup();
+      expect(labels, mode).toEqual(expect.arrayContaining(['Search Commands…', 'Quick Mask']));
+      expect(labels, mode).not.toContain('Command Palette…');
+      expect(labels, mode).not.toContain('Toggle Quick Mask');
+      expect(commands, mode).toContain('editor.select.toggle-quick-mask');
+    }
+  });
+
   it('shows no parenthesised algorithm name in any menu label, in either workspace', () => {
     for (const mode of ['essentials', 'pro'] as const) {
       const { labels, commands } = renderMenus(mode);
