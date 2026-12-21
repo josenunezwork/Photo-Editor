@@ -32,7 +32,7 @@ export const ASK_PROJECT_NEXT_STEP_COPY = {
     const photos = remaining === 1 ? '1 more photo in this run needs' : `${remaining} more photos in this run need`;
     return `${photos} you for ${phrase ?? 'the same reason'}.`;
   },
-  /** No other photo in the run is still needs you for this reason. */
+  /** No other photo in the run still needs you for this reason. */
   last(phrase: string | null): string {
     return phrase === null ? 'That was the last photo in this run that needed you for this reason.' : `That was the last photo that needed you for ${phrase} in this run.`;
   },
