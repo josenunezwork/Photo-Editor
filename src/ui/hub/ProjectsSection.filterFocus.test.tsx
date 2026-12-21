@@ -14,6 +14,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
+import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 
 vi.mock('@/ui/projects/SyncControls', () => ({
   BrowserRefreshButton: () => null,
@@ -109,6 +110,8 @@ describe('filter controls that remove themselves hand focus on', () => {
     await user.click(await screen.findByRole('button', { name: chipName('running', 1) }));
 
     const reset = container.querySelector<HTMLButtonElement>('[data-project-status-reset="true"]')!;
+    // Show All inside the chip row is the one in-sentence link, not an accent-coloured hover underline.
+    expect(reset.className).toBe(TEXT_LINK);
     reset.focus();
     await user.keyboard('{Enter}');
 

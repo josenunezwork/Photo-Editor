@@ -129,9 +129,6 @@ const INLINE_NOTE_CLASS =
   'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary';
 const CALLOUT_CLASS =
   'flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary';
-/** A quiet text link: the preset row's "Save as preset…". */
-const LINK_CLASS =
-  'focus-ring rounded px-1 text-[12px] font-medium text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:no-underline';
 
 /**
  * New words for the re-laid Export Photos dialog. They live beside the JSX because batchExportReviewCopy.ts is being
@@ -352,7 +349,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, linkSl
           </button>
         ) : null}
         {showSaveLink && canSave ? (
-          <button className={`${LINK_CLASS} ml-auto`} data-batch-export-save-preset="true" disabled={disabled}
+          <button className={`${GHOST} ml-auto`} data-batch-export-save-preset="true" disabled={disabled}
             onClick={() => { setNaming(true); setProblem(null); setStatus(null); }} type="button">
             {COPY.presets.save}
           </button>
@@ -1254,7 +1251,7 @@ export function ProjectBatchExportReviewDialog({
         ) : null}
         {lookOnlyMode || (resume && !resumedSeveral?.ids.length) ? null : (
           <ExportSeveralPresets
-            downloadsChosen={whereChoice === 'downloads'} linkClassName={LINK_CLASS} linkSlot={presetLinkSlot}
+            downloadsChosen={whereChoice === 'downloads'} linkClassName={GHOST} linkSlot={presetLinkSlot}
             onChange={setSeveralIds} tickedIds={severalIds}
           />
         )}

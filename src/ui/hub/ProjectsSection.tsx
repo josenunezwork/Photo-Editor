@@ -3,7 +3,7 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
-import { PRIMARY } from '@/ui/projects/projectButtonStyles';
+import { PRIMARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
@@ -1626,7 +1626,7 @@ export function ProjectsSection() {
                   })}
                   {statusFilterActive ? (
                     <button
-                      className="focus-ring inline-flex h-7 items-center rounded px-2 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:h-10"
+                      className={TEXT_LINK}
                       data-project-status-reset="true"
                       onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
                       type="button"
