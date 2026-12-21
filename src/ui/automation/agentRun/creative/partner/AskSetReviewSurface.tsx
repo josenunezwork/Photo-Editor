@@ -19,7 +19,7 @@ import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
-import { askSetProgress, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
+import { askSetProgress, askSetTileRuns, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice, type AskSetTileRun } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
@@ -934,10 +934,19 @@ const SetTileCard = memo(function SetTileCard({
 
 // ── 3. Virtualized tile grid ─────────────────────────────────────────────────
 
+/** A run's heading: its own full-width grid row, `ASK_SET_GRID_HEADING_HEIGHT` tall, which windowing counts as a row. */
+function runHeading(run: AskSetTileRun, count: number) {
+  return (
+    <h3 key={`run:${run}`} data-ask-set-run={run} className="col-span-full flex h-6 min-w-0 items-end truncate text-[11px] font-semibold leading-4 text-secondary">
+      {COPY.runHeading[run](count)}
+    </h3>
+  );
+}
+
 function AskSetTileGrid({
   scrollContainerRef,
   stepTileRef,
-  tiles,
+  tiles: photoTiles,
   inline,
   inspectedTileId,
   disabled,
@@ -985,6 +994,23 @@ function AskSetTileGrid({
     measuredHeights.current.clear();
   }
 
+  // Drawn in runs (need you, ready, done) with photo order kept inside each; from here on `tiles` is drawing order,
+  // which windowing, `]`/`[` stepping and aria-posinset read. `#N` and the 100% view keep photo order.
+  const runs = useMemo(
+    () => askSetTileRuns(photoTiles, stoppedWithEngineTileIds, notSentTileIds),
+    [photoTiles, stoppedWithEngineTileIds, notSentTileIds],
+  );
+  const tiles = useMemo(() => runs.flatMap(run => run.tiles), [runs]);
+  const runLengths = useMemo(() => runs.map(run => run.tiles.length), [runs]);
+  const runAt = useMemo(() => {
+    const starts = new Map<number, { readonly run: AskSetTileRun; readonly count: number }>();
+    let start = 0;
+    for (const run of runs) {
+      starts.set(start, { run: run.run, count: run.tiles.length });
+      start += run.tiles.length;
+    }
+    return starts;
+  }, [runs]);
   const windowed = shouldWindowAskSetGrid(tiles.length, viewport);
   const tileIds = useMemo(() => tiles.map(tile => tile.id), [tiles]);
   const tallTileIds = useMemo(() => {
@@ -996,10 +1022,10 @@ function AskSetTileGrid({
   }, [tiles]);
   const layout = useMemo(
     () => (windowed && viewport
-      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds)
+      ? buildAskSetGridLayout(tileIds, viewport.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, ASK_SET_GRID_GAP, measuredHeights.current, tallTileIds, runLengths)
       : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- heightRevision triggers layout recompute when tile heights measure.
-    [windowed, viewport?.columns, tileIds, tallTileIds, heightRevision],
+    [windowed, viewport?.columns, tileIds, tallTileIds, runLengths, heightRevision],
   );
   const range = useMemo(
     () => (layout && viewport ? computeAskSetGridRange(layout, tiles.length, viewport.top, viewport.height) : null),
@@ -1099,14 +1125,14 @@ function AskSetTileGrid({
     let delta = 0;
     let aboveViewport = false;
     if (currentLayout && currentRange && index >= 0) {
-      const row = Math.floor(index / currentLayout.columns);
+      const row = currentLayout.tileRow[index]!;
       if (row < currentRange.firstVisibleRow) {
         aboveViewport = true;
         const oldRowHeight = currentLayout.offsets[row + 1]! - currentLayout.offsets[row]! - currentLayout.gap;
         measuredHeights.current.set(tileId, height);
         // The layout's own row height, so the scroll moves exactly as far as the row will.
         delta = askSetGridRowHeight(
-          currentIds, row, currentLayout.columns, ASK_SET_GRID_ESTIMATED_HEIGHT, measuredHeights.current, currentTall,
+          currentIds, currentLayout.rowStart[row]!, currentLayout.rowStart[row + 1]!, ASK_SET_GRID_ESTIMATED_HEIGHT, measuredHeights.current, currentTall,
         ) - oldRowHeight;
       } else {
         measuredHeights.current.set(tileId, height);
@@ -1176,7 +1202,7 @@ function AskSetTileGrid({
 
   const mountedTiles = range ? tiles.slice(range.startIndex, range.endIndex) : tiles;
   const mountedIds = new Set(mountedTiles.map(tile => tile.id));
-  const firstVisibleId = range && layout ? tiles[Math.min(tiles.length - 1, range.firstVisibleRow * layout.columns)]?.id ?? null : null;
+  const firstVisibleId = range && layout ? tiles[Math.min(tiles.length - 1, layout.rowStart[range.firstVisibleRow]!)]?.id ?? null : null;
   // Focus lands on a tile's own controls: after `]`/`[` scrolls an unmounted photo into the window, after the 100%
   // view closes (on the photo it ended on), or when the focused tile scrolls out of the window and unmounts (on the
   // first visible tile), so the keyboard never drops to <body>.
@@ -1207,7 +1233,9 @@ function AskSetTileGrid({
       pendingFocusTileId.current = null;
       return;
     }
-    const lost = focusedTileId.current !== null && !mountedIds.has(focusedTileId.current) ? firstVisibleId : null;
+    // A tile that changed run (a Keep moves it to "done") is moved in the DOM, which drops its focus: it gets it back.
+    const focused = focusedTileId.current;
+    const lost = focused !== null ? (mountedIds.has(focused) ? focused : firstVisibleId) : null;
     const targetId = pending?.id ?? lost;
     if (!targetId) return;
     const ordinal = tiles.find(tile => tile.id === targetId)?.ordinal;
@@ -1224,6 +1252,10 @@ function AskSetTileGrid({
   const presenters = range && canReportEnginePreview
     ? tiles.filter(tile => !mountedIds.has(tile.id) && tile.status === 'needs-engine' && tile.afterUrl && tile.enginePreviewCandidateId)
     : [];
+  // A heading row mounted as the window's last row, with its run's tiles still below the window.
+  const trailingRun = range && layout && range.endRow > range.startRow && layout.headingRow[range.endRow - 1] === 1
+    ? runAt.get(layout.rowStart[range.endRow - 1]!)
+    : undefined;
   const gridStyle = range && (range.paddingTop > 0 || range.paddingBottom > 0)
     ? { paddingTop: range.paddingTop || undefined, paddingBottom: range.paddingBottom || undefined }
     : undefined;
@@ -1243,7 +1275,15 @@ function AskSetTileGrid({
         queueMicrotask(() => { if (left.isConnected && !gridRef.current?.contains(left.ownerDocument.activeElement)) focusedTileId.current = null; });
       }}
     >
-      {mountedTiles.map((tile, offset) => (
+      {mountedTiles.flatMap((tile, offset) => {
+        const index = (range?.startIndex ?? 0) + offset;
+        // A heading draws when its own row is mounted: always unwindowed, and windowed only when the row above this
+        // run's first tile row is inside the mounted range (the padding above already holds its height otherwise).
+        const run = runAt.get(index);
+        const heading = run && (!range || !layout || layout.tileRow[index]! - 1 >= range.startRow)
+          ? runHeading(run.run, run.count)
+          : null;
+        const card = (
         <SetTileCard
           key={tile.id}
           tile={tile}
@@ -1276,7 +1316,10 @@ function AskSetTileGrid({
           posInSet={range ? range.startIndex + offset + 1 : undefined}
           setSize={range ? tiles.length : undefined}
         />
-      ))}
+        );
+        return heading ? [heading, card] : [card];
+      })}
+      {trailingRun ? runHeading(trailingRun.run, trailingRun.count) : null}
     </div>
     {presenters.length > 0 ? <div hidden aria-hidden="true" data-ask-set-preview-presenters="true">
       {presenters.map(tile => <img key={`${tile.id}:${tile.enginePreviewCandidateId}`} src={tile.afterUrl!} alt="" decoding="async"

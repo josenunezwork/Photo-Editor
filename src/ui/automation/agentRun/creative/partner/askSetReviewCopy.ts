@@ -69,6 +69,12 @@ export const ASK_SET_REVIEW_COPY = {
   projectTarget: (name: string | null) => name ?? ASK_SET_COPY.project,
   selectionTarget: (name: string | null) => name ? `Selected photos in ${name}` : ASK_SET_COPY.selection,
   unchangedBadge: 'Unchanged',
+  /** The review grid's run headings, in drawing order. */
+  runHeading: {
+    need: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
+    ready: (count: number) => `${count} ready`,
+    done: (count: number) => `${count} done`,
+  },
   keepAll: (count: number) => count > 0 ? `Keep ${count}` : 'Keep',
   /** Replaces the spent Keep once everything is kept and nothing waits; it closes the review like the X. */
   done: 'Done',
