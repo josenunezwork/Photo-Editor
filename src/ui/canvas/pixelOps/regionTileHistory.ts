@@ -136,21 +136,28 @@ export function tileRectsArea(rects: readonly TileCaptureRect[]): number {
 }
 
 /**
- * Layer tiles retain two RGBA float32 readbacks (32 B/px) on the CPU while the
- * full-layer fallback pins two RGBA16F textures at 16 B/px total, so a layer
- * tile diff is cheaper below half the drawable area. Mask tiles are 1-channel
- * 8-bit compressed payloads (at most 2 B/px even before compression) against
- * an RGBA8 backup pair of 8 B/px total (billed here at the layer figure), so
- * mask tile diffs are always cheaper.
+ * The full-layer fallback pins two RGBA16F textures (16 B/px total) in GPU
+ * memory that can never move to disk. Layer tiles retain two readbacks on the
+ * CPU (16 B/px half-float, 32 B/px where only float32 readback works); once
+ * on-device tile spilling is available they drop to 0 B resident when they
+ * go cold, so they win at any coverage. Without spilling they are billed at
+ * the float32 rate, so they win below half the drawable area. Mask tiles are
+ * 1-channel 8-bit compressed payloads (at most 2 B/px even before compression)
+ * against an RGBA8 backup pair of 8 B/px total (billed here at the layer
+ * figure), so mask tile diffs are always cheaper.
  */
 export function regionTilesAreCheaper(
   rects: readonly TileCaptureRect[],
   width: number,
   height: number,
   kind: CompatibleRegionTileTarget['kind'] = 'layer',
+  spillAvailable: boolean = isRegionTileSpillAvailable(),
 ): boolean {
   if (rects.length === 0) {
     return false;
+  }
+  if (kind === 'layer' && spillAvailable) {
+    return true;
   }
 
   const bytesPerPixel = kind === 'mask' ? 2 : 32;
