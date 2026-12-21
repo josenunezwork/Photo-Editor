@@ -19,7 +19,11 @@ import type { Rgba8Pixels } from '@/lib/export/pngWriter';
 
 export interface OpenedImage {
   bitmap: TexImageSource;
-  /** Exact straight RGBA when no browser normalization or resampling was needed. */
+  /**
+   * Straight RGBA when the decode produced it: exact source values for a full-size plain PNG or TIFF, and the
+   * browser's colour-converted or resized result for other sources that may carry alpha. Absent when
+   * only `bitmap` is available (JPEG, untagged browser decodes, or a readback too large to allocate).
+   */
   pixels?: { width: number; height: number; data: Uint8Array };
   width: number;
   height: number;

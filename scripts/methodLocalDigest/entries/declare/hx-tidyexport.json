@@ -1,6 +1,9 @@
 {
   "lane": "hx-tidyexport",
-  "files": ["src/lib/image/decodeImageSurface.ts"],
+  "files": [
+    "src/lib/image/decodeImageSurface.ts",
+    "src/lib/image/open.ts"
+  ],
   "kind": "equivalent",
-  "reason": "decodeImageSurface.ts: the new bitmap fallback runs only when getImageData throws (allocation refused); that path used to throw and open nothing, so no saved Look produced output through it. Every decode that succeeded before returns the same payload (decodeImageSurface.straightAlpha/deep/tiff/rawCrop tests unchanged and green)."
+  "reason": "decodeImageSurface.ts: the new bitmap fallback runs only when getImageData throws (allocation refused); that path used to throw and open nothing, so no saved Look produced output through it. Every decode that succeeded before returns the same payload (decodeImageSurface.straightAlpha/deep/tiff/rawCrop tests unchanged and green). open.ts: doc comment on OpenedImage.pixels only; no code change."
 }
