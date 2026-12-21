@@ -49,7 +49,7 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   cancelPendingRequest: 'Cancel Pending Request',
   pendingRequestMeaning: 'Cancel withdraws the pending request. The photo check may still finish.',
   pendingRequestCancelledChecking: 'Pending request cancelled. The photo check is finishing; nothing will be submitted automatically.',
-  pendingRequestCancelled: 'Pending request cancelled. Choose Send when you are ready to submit again.',
+  pendingRequestCancelled: 'Pending request cancelled. Choose Show Me when you are ready to submit again.',
   currentPhoto: 'This Photo',
   draftPreview: 'Ask Draft Preview',
   draftShown: 'Showing the Ask draft preview',

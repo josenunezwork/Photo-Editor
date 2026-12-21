@@ -124,7 +124,7 @@ detail that was clipped out of the source.
 
 [![Ask with a warmer draft and its review bar on the photo](../screenshots/ask-checked-draft.jpg)](../screenshots/ask-checked-draft.jpg)
 
-1. **Write your request and send it.** Press **Enter** or choose **Send**. Use **Shift+Enter**
+1. **Write your request and send it.** Press **Enter** or choose **Show Me**. Use **Shift+Enter**
    for a new line; `Cmd/Ctrl+Enter` also sends. Requests can contain up to 2,000 characters.
    While entering text with an input method, finishing that composition does not send it.
 2. **Look at the photo.** The draft appears directly on it. **Checking…** means the preview is

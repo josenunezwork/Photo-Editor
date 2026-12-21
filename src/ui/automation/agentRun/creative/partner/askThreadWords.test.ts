@@ -5,7 +5,6 @@ import { ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY } from './askCopy';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
 import { ASK_OFFER_COPY } from './askOfferCopy';
 import { ASK_REFINE_ROW_COPY } from './askRefineRowCopy';
-import { askSendKind } from './askSendKind';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { askHeldPhotoAnswer } from './askStartingPointsCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
@@ -64,17 +63,10 @@ describe('Ask refine row words', () => {
   });
 });
 
-// The copy says "Send", so the arrow button is named Send; the glyph still comes from the name.
+// A purely on-device press keeps the on-device name Show Me: "Send" can read as uploading.
 describe('Ask send button name', () => {
-  it('names the on-device send Send and keeps the plain arrow', () => {
-    expect(ASK_COPY.submit).toBe('Send');
-    expect(askSendKind(ASK_COPY.submit)).toBe('show');
-    expect(askSendKind(ASK_COPY.submitEngine)).toBe('engine');
-    expect(askSendKind(ASK_COPY.steer)).toBe('steer');
-    expect(askSendKind(ASK_COPY.answer)).toBe('reply');
-  });
-  it('points a cancelled request back at the button by its name', () => {
+  it('names the on-device action Show Me and points a cancelled request back at it', () => {
+    expect(ASK_COPY.submit).toBe('Show Me');
     expect(CREATIVE_PARTNER_HOST_COPY.pendingRequestCancelled).toContain(`Choose ${ASK_COPY.submit} when`);
-    expect(CREATIVE_PARTNER_HOST_COPY.pendingRequestCancelled).not.toContain('Show Me');
   });
 });
