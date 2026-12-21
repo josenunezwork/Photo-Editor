@@ -1,5 +1,7 @@
 import { colorManagementGLSL, premultipliedMixGLSL } from '@/engine/shaders/common';
 
+// Unsharp Mask and per-channel Sharpen: never darker than zero (or than an already-negative input) and alpha-0
+// pixels keep their hidden RGB; every other pixel is the older arithmetic unchanged (unsharpAlpha.test.ts).
 export const unsharpFragmentShader = [
   '#version 300 es',
   'precision highp float;',
@@ -12,10 +14,11 @@ export const unsharpFragmentShader = [
   'out vec4 outColor;',
   'void main() {',
   '  vec4 base = texture(uBase, vUv);',
+  '  if (base.a <= 0.0) { outColor = base; return; }',
   '  vec4 blurred = texture(uBlurred, vUv);',
   '  vec3 diff = base.rgb - blurred.rgb;',
   '  vec3 gate = (uThreshold <= 0.0) ? vec3(1.0) : step(vec3(uThreshold), abs(diff));',
-  '  outColor = vec4(base.rgb + uScale * diff * gate, base.a);',
+  '  outColor = vec4(max(base.rgb + uScale * diff * gate, min(base.rgb, 0.0)), base.a);',
   '}',
 ].join('\n');
 
