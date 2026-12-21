@@ -18,15 +18,17 @@ export type { AskRefineChip, AskRefineDoubt, AskRefineNotDoneChip, AskRefineReas
 /** Quiet floating chip on the photo side, matching the result bar's surface and touch floor. */
 const QUIET_CHIP_CLASS = `focus-ring floating-material inline-flex h-6 max-w-full items-center justify-center gap-1.5 rounded-full border border-border px-2.5 text-[12px] font-medium leading-4 text-secondary shadow-sm transition-colors duration-150 mo-press ease-pro hover:bg-hover hover:text-primary ${BUSY_REFUSED_CLASS} [@media(pointer:coarse)]:min-h-11`;
 
-/** Engine doubt chip filled in Ask's action hue; truncates long findings to one line. */
-const ASK_FILLED_CHIP_CLASS = `focus-ring ask-focus-ring inline-flex h-6 max-w-64 items-center justify-center gap-1.5 rounded-full border border-ask-action bg-ask-action px-2.5 text-[12px] font-medium leading-4 text-on-ask-action shadow-sm transition-colors duration-150 mo-press ease-pro hover:bg-ask-action-hover ${BUSY_REFUSED_CLASS} [@media(pointer:coarse)]:min-h-11`;
+/**
+ * Engine doubt chip: the quiet chip with a 1 px Ask edge and no fill, so the result bar's Keep stays the only filled
+ * control beneath it; truncates long findings to one line.
+ */
+const ASK_EDGE_CHIP_CLASS = `focus-ring ask-focus-ring floating-material inline-flex h-6 max-w-64 items-center justify-center gap-1.5 rounded-full border border-ask px-2.5 text-[12px] font-medium leading-4 text-primary shadow-sm transition-colors duration-150 mo-press ease-pro hover:bg-hover ${BUSY_REFUSED_CLASS} [@media(pointer:coarse)]:min-h-11`;
 
 /** The "More…" list: one quiet row per chip it holds, opening above the row toward the photo. */
 const MORE_MENU_CLASS = 'floating-material z-50 flex min-w-40 flex-col gap-0.5 rounded-lg border border-border p-1 shadow-md';
 const MORE_ITEM_CLASS = 'flex h-7 cursor-default select-none items-center justify-between gap-2 rounded px-2 text-[12px] font-medium leading-4 text-secondary outline-none data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11';
 
 const QUIET_PAID_TAG_CLASS = 'shrink-0 rounded-full bg-button-fill px-1.5 text-[11px] leading-4 text-primary';
-const ASK_PAID_TAG_CLASS = 'shrink-0 rounded-full border border-current px-1.5 text-[11px] leading-4';
 
 export interface AskRefineRowProps {
   /** Plain data describing the unkept result currently on the photo. */
@@ -185,7 +187,7 @@ export function AskRefineRow({
               data-ask-refine-emphasis={chip.emphasis}
               aria-label={chip.ariaLabel}
               aria-describedby={chipDescribedBy}
-              className={isAskFilled ? ASK_FILLED_CHIP_CLASS : QUIET_CHIP_CLASS}
+              className={isAskFilled ? ASK_EDGE_CHIP_CLASS : QUIET_CHIP_CLASS}
               {...refusal}
             >
               <span className={isAskFilled ? 'min-w-0 truncate' : 'whitespace-nowrap'}>{chip.label}</span>
@@ -193,7 +195,7 @@ export function AskRefineRow({
                 <span
                   aria-hidden="true"
                   data-ask-refine-paid="true"
-                  className={isAskFilled ? ASK_PAID_TAG_CLASS : QUIET_PAID_TAG_CLASS}
+                  className={QUIET_PAID_TAG_CLASS}
                 >
                   {COPY.paidBadge}
                 </span>
