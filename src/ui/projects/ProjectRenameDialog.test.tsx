@@ -202,11 +202,64 @@ describe('ProjectRenameDialog', () => {
     expect(summary?.textContent).toContain(COPY.details);
     expect(summary?.className).toContain('list-none');
 
-    const checkBtn = within(dialog).getByRole('button', { name: COPY.checkStoredName });
-    expect(checkBtn.className).toContain('bg-button-fill');
-    expect(checkBtn.className).not.toContain('bg-input');
-    expect(within(dialog).getByRole('button', { name: COPY.renameAgain })).toBeTruthy();
+    const againBtn = within(dialog).getByRole('button', { name: COPY.renameAgain });
+    expect(againBtn.className).toContain('bg-button-fill');
+    expect(againBtn.className).not.toContain('bg-input');
     expect(within(dialog).getByRole('button', { name: COPY.useStoredName })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: COPY.close })).toBeTruthy();
+  });
+
+  it.each([
+    ['unconfirmed', null, [COPY.checkStoredName, COPY.close]],
+    ['checking', null, [COPY.checkStoredName, COPY.close]],
+    ['missing', null, [COPY.checkStoredName, COPY.close]],
+    ['unreadable', null, [COPY.checkStoredName, COPY.close]],
+    ['different', 'Stored Name', [COPY.renameAgain, COPY.useStoredName, COPY.close]],
+    ['matched', 'Requested Name', [COPY.close]],
+  ] as const)('shows only the recovery actions that still apply in %s', (phase, storedName, expected) => {
+    useLibraryStore.setState({ projects: [makeProject('proj-1', 'Campaign', 2)] });
+    const workflow = makeWorkflow({
+      projectId: 'proj-1',
+      name: 'Requested Name',
+      edited: true,
+      phase,
+      requestedName: 'Requested Name',
+      storedName,
+    });
+    render(
+      <TooltipProvider>
+        <ProjectRenameDialog workflow={workflow} />
+      </TooltipProvider>,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: COPY.title });
+    const labels = within(dialog).getAllByRole('button')
+      .map(button => button.textContent?.trim() ?? '')
+      .filter(label => label !== COPY.details && label !== '');
+    expect(labels).toEqual(expected);
+  });
+
+  it('runs the existing handlers from the two buttons left in different', async () => {
+    const user = userEvent.setup();
+    const workflow = makeWorkflow({
+      projectId: 'proj-1',
+      name: 'Requested Name',
+      edited: true,
+      phase: 'different',
+      requestedName: 'Requested Name',
+      storedName: 'Stored Name',
+    });
+    render(
+      <TooltipProvider>
+        <ProjectRenameDialog workflow={workflow} />
+      </TooltipProvider>,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: COPY.title });
+    await user.click(within(dialog).getByRole('button', { name: COPY.renameAgain }));
+    expect(workflow.renameAgain).toHaveBeenCalledTimes(1);
+    await user.click(within(dialog).getByRole('button', { name: COPY.useStoredName }));
+    expect(workflow.useStoredName).toHaveBeenCalledTimes(1);
+    expect(workflow.checkStoredName).not.toHaveBeenCalled();
   });
 });
