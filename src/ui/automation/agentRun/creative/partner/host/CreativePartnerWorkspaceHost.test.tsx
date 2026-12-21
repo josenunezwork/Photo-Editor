@@ -2569,7 +2569,35 @@ it.each(['offered', 'connected'] as const)('offers the engine for a subject limi
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('engine-task')).toBeNull();
     if (connection === 'offered') expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
-    else expect(screen.getByRole('button', { name: ASK_COPY.openInEngine })).toBeTruthy();
+    // With a remembered setup this press is an express send, so the button is named for that route (askEngineOpenRoute).
+    else expect(screen.getByRole('button', { name: ASK_OFFER_COPY.sendToEngine })).toBeTruthy();
+  } finally { generalImageSessionSetup.clear(); }
+});
+
+// r21 engine-open-label: the engine button's name comes from the same hand-off decision its press makes, so each route
+// is pressed here and the engine panel it opened is read: started at once (express, no Send card) or the Send card.
+it.each([
+  ['blur the background', ASK_OFFER_COPY.sendToEngine, { express: 'true', reviewBeforeSend: 'false' }],
+  ['use the image engine to blur the background', ASK_OFFER_COPY.reviewInEngine, { express: 'false', reviewBeforeSend: 'true' }],
+] as const)('a remembered setup and "%s": the engine button reads %s and its press goes there', async (words, label, landed) => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  const { session } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'unsupported' }));
+  Object.defineProperty(session, 'subjectBackground', { value: { getFailure: () => SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject'] } });
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') });
+  try {
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000,
+      pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+    fireEvent.change(composer, { target: { value: words } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    expect(screen.queryByTestId('engine-task')).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    const task = await screen.findByTestId('engine-task');
+    expect(task.textContent).toContain(words);
+    expect(task.dataset.express).toBe(landed.express);
+    expect(task.dataset.reviewBeforeSend).toBe(landed.reviewBeforeSend);
   } finally { generalImageSessionSetup.clear(); }
 });
 

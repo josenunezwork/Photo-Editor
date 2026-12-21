@@ -11,6 +11,7 @@ import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_OFFER_COPY } from './askOfferCopy';
 import { askMessageMark } from './askSessionMessages';
 import type { AskDraft, AskInputMeta, AskMessage } from './askPresentationTypes';
+import type { AskEngineOpenRoute } from './askEngineOpenRoute';
 import { resetAskAreaState } from './area/askAreaState';
 
 afterEach(() => { cleanup(); resetAskAreaState(); });
@@ -26,10 +27,11 @@ const hintFor = (words: string, revision: number): CreativeAssignmentViewV1 => (
 
 type Sent = { input: CreativeAssignmentInputV1; meta: AskInputMeta | null };
 type HarnessProps = Readonly<{ words: string; sent: Sent[]; answer: (text: string, revision: number) => Promise<CreativeAssignmentViewV1> | CreativeAssignmentViewV1;
-  connected?: boolean; onOpenEngineDoor?: () => void; onSendToEngine?: (text: string) => void; onOpenEngine?: (text: string) => void; onReply?: (text: string, drafted: boolean) => void }>;
+  connected?: boolean; onOpenEngineDoor?: () => void; onSendToEngine?: (text: string) => void; onOpenEngine?: (text: string) => void;
+  engineOpenRoute?: (text: string) => AskEngineOpenRoute; onReply?: (text: string, drafted: boolean) => void }>;
 
 /** Stands in for the host: records each submit or steer as a message with the mark Ask gave it; a `then` step adds none. */
-function Harness({ words, sent, answer, connected = false, onOpenEngineDoor, onSendToEngine, onOpenEngine, onReply: heard }: HarnessProps) {
+function Harness({ words, sent, answer, connected = false, onOpenEngineDoor, onSendToEngine, onOpenEngine, engineOpenRoute, onReply: heard }: HarnessProps) {
   const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
   const [draft, setDraft] = useState<AskDraft>({ text: words, context: base.inputContext });
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
@@ -43,7 +45,7 @@ function Harness({ words, sent, answer, connected = false, onOpenEngineDoor, onS
     });
   }, [heard]);
   return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onReply, onOpenEngineDoor,
-    ...(connected ? { onSendToEngine, onOpenEngine, engineConnected: true } : {}),
+    ...(connected ? { onSendToEngine, onOpenEngine, engineConnected: true } : {}), ...(engineOpenRoute ? { engineOpenRoute } : {}),
     onInputMeta: value => { meta.current = value; },
     onInput: input => {
       if (input.type !== 'submit' && input.type !== 'steer') return;
@@ -136,6 +138,27 @@ describe('an engine-only request with no engine', () => {
     expect(onOpenEngine).toHaveBeenCalledTimes(1);
     expect(onOpenEngine).toHaveBeenCalledWith(words);
     expect(onOpenEngineDoor).not.toHaveBeenCalled();
+  });
+
+  // r21 engine-open-label: the same button and handler, named from the host's route for these words.
+  it.each([
+    ['express', ASK_OFFER_COPY.sendToEngine, ASK_OFFER_COPY.reviewInEngine],
+    ['review', ASK_OFFER_COPY.reviewInEngine, ASK_OFFER_COPY.sendToEngine],
+  ] as const)('names the review slot by the host route %s and presses the same onOpenEngine', async (route, label, other) => {
+    const sent: Sent[] = [], onOpenEngine = vi.fn(), engineOpenRoute = vi.fn(() => route);
+    const answer = (_text: string, revision: number) => hintFor(words, revision);
+    const mounted = render(<Harness words={words} sent={sent} answer={answer} />);
+    await send(mounted.container);
+    mounted.rerender(<Harness words={words} sent={sent} answer={answer} connected onOpenEngine={onOpenEngine} engineOpenRoute={engineOpenRoute} />);
+    await settle();
+    const primary = screen.getByRole('button', { name: label });
+    expect(primary.getAttribute('data-ask-engine-primary')).toBe('review');
+    expect(screen.queryByRole('button', { name: other })).toBeNull();
+    expect(engineOpenRoute).toHaveBeenCalledWith(words);
+    fireEvent.click(primary);
+    expect(onOpenEngine).toHaveBeenCalledTimes(1);
+    expect(onOpenEngine).toHaveBeenCalledWith(words);
+    expect(sent).toHaveLength(1);
   });
 
   it('rides a light offer’s side on the same pick as a steer that adds no row', async () => {

@@ -2,6 +2,7 @@ import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creat
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackAlternative, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { AskEngineNeededReply } from './AskEngineNeededReply';
 import { ASK_OFFER_COPY } from './askOfferCopy';
+import { askEngineOpenLabel } from './askEngineOpenRoute';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -478,6 +479,8 @@ export function AskExperience(props: AskExperienceProps) {
     : pointRequest ? ASK_THREAD_COPY.pointCannot : removalTarget ? ASK_THREAD_COPY.removeCannot(removalTarget, engine) : ASK_THREAD_COPY.cannot;
   const markRemovalWorking = markRemovalRequest !== null && (view.execution !== 'idle' || view.successor !== null);
   const engineWords = !retouchTarget && draft.text.trim().length > 0 ? draft.text : latestWords;
+  // Every button that calls `onOpenEngine` is named by where that press goes (askEngineOpenRoute), never by its own test.
+  const engineOpenLabel = (words: string) => askEngineOpenLabel(props.engineOpenRoute?.(words));
   const needsAreaClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-target') ?? [];
   const needsAreaHint = view.reply?.kind === 'hint' && view.reply.reason === 'needs-area'
     || view.decision?.kind === 'partial' && needsAreaClauses.some(clause => view.decision?.clauseIds.includes(clause.clauseId));
@@ -1140,7 +1143,7 @@ export function AskExperience(props: AskExperienceProps) {
   const retouchEngineAction = !retouchReply || props.engineSetupOpen ? null : enginePrompt.kind === 'full'
     ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button>
     : engineOneLineLink ?? (engineReplyShown ? <button type="button" className={ASK_CONTROL_CLASS}
-      onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button> : null);
+      onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button> : null);
   const extensionPlan = !setReviewOpen && !taskWorkspaceActive && replySettled && fallbackPlan?.kind === 'extension' && fallbackPlan.canvas
     && !currentRequestDrafted && !kept && !undone && view.source !== null && extendedFor !== latestMessage?.id ? fallbackPlan : null;
   const [extending, setExtending] = useState(false);
@@ -1177,6 +1180,7 @@ export function AskExperience(props: AskExperienceProps) {
     onTurnOnEngine={turnOnEngine}
     onSendToEngine={onSendToEngine ? () => onSendToEngine(engineNeededWords) : undefined}
     onReviewInEngine={!onSendToEngine && props.engineConnected && onOpenEngine ? () => onOpenEngine(engineNeededWords) : undefined}
+    reviewLabel={props.engineOpenRoute ? engineOpenLabel(engineNeededWords) : undefined}
     onPick={pickOffer} pickDisabled={!offerSendable} describedBy={`${id}-stage`} /> : null;
   // Kept: Export and the set action are in the one Next row. The just-kept turn is still the turn in progress, not a step
   // row with its own Undo, and the photo's Kept pill leaves on its own clock, so Undo stays a quiet word on the kept line.
@@ -1203,7 +1207,7 @@ export function AskExperience(props: AskExperienceProps) {
       if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
       setAskAreaToolMode('point');
     } : null} heal={removalTarget && !pointRequest ? (props.editorCommands ?? []).find(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled) ?? null : null}
-    getCommands={props.getEditorCommands} engine={enginePrompt.kind === 'full' || engineReply ? null : onOpenEngine ? { label: ASK_COPY.openInEngine, open: () => onOpenEngine(latestWords) }
+    getCommands={props.getEditorCommands} engine={enginePrompt.kind === 'full' || engineReply ? null : onOpenEngine ? { label: engineOpenLabel(latestWords), open: () => onOpenEngine(latestWords) }
       : onConnectEngine ? { label: ASK_COPY.connectEngine, open: () => onConnectEngine(latestWords) } : null}
     starters={removalTarget !== null && !pointRequest ? [] : filterAskSuggestions(askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })
       .leadingTiles.filter(starter => normalizeStarterWords(starter.text) !== normalizeStarterWords(latestWords)), suggestionStack, ASK_REFUSAL_STARTER_COUNT).map(starterButton)} />;
@@ -1730,7 +1734,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!explicitQuestion && !questionInConversation ? answerButtons : null}
         {/* The engine reply's one button, directly under its sentence. It opens the engine's panel; it sends nothing. */}
         {engineReplyShown && !hasTools && !retouchReply ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
-          aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
+          aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}
         {props.enginePaused ? <AskEnginePausedLine paused={props.enginePaused} onOpenEngineDoor={onOpenEngineDoor ?? (engineDoorAvailable ? openEngineOptions : undefined)} /> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {/* A set's photos and starting points load as their own small chunk; selecting photos in a project warms it. */}
@@ -1755,7 +1759,7 @@ export function AskExperience(props: AskExperienceProps) {
         <div className={hasRequests ? 'mt-auto min-w-0 shrink-0' : 'contents'}>
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded object-contain" /> : null}
-        {hasTools && engineReplyShown && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
+        {hasTools && engineReplyShown && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}
         <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined} requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
@@ -1788,7 +1792,7 @@ export function AskExperience(props: AskExperienceProps) {
           }}>{needsLetteringProtection ? ASK_COPY.brushOverLettering : needsLightingPoint ? ASK_COPY.pointAtLightingArea : needsSubjectPointConfirm && !liveDraftActive ? ASK_COPY.pointSubjectOnPhoto : ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} introduced={retouchReply !== null} /> : null}{retouchEngineAction ? <div className="px-1">{retouchEngineAction}</div> : null}</>} />
         {/* Where the photo is kept (or that it is not): said with the Keep receipt, never as a line above the thread. */}
         {!taskWorkspaceActive ? slots?.conversationNote : null}
-        {hasTools && engineReplyShown && !onSendToEngine && !retouchReply ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
+        {hasTools && engineReplyShown && !onSendToEngine && !retouchReply ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}
         {!taskWorkspaceActive ? slots?.engineSetup : null}
         <div ref={engineEntryAnchor} data-ask-engine-entry="true" hidden={!engineEntryShown || taskWorkspaceActive} className={engineEntryShown && !taskWorkspaceActive ? 'contents' : 'hidden'}>{createPortal(<div data-automation-workspace-host="true" className="contents">{slots?.workspaceSwitch ?? null}</div>, engineNode)}</div>
         {!setReviewOpen && view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}

@@ -4,7 +4,7 @@ import { createBlankDocument } from '@/model/Document';
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
-import { openAskEntry, openAskOnEngineLinkArrival, openHubAskEntry, openHubAskPhotoForEngine, registerHubAskPhotoOpener, type HubAskPhotoOpenResult } from './askEntryRouting';
+import { openAskEntry, openAskOnEngineLinkArrival, openHubAskEntry, hubAskPhotoTakesEngine, openHubAskPhotoForEngine, registerHubAskPhotoOpener, type HubAskPhotoOpenResult } from './askEntryRouting';
 import { ASK_ENTRY_COPY } from './askEntryCopy';
 import { useAskWorkspaceDraftStore } from './askWorkspaceDraft';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -133,6 +133,18 @@ describe('Ask entry routing', () => {
     it('changes nothing when no project page can open a photo', () => {
       seat(['first', 'held'], ['held']);
       expect(openHubAskPhotoForEngine('hub-engine', 'replace the background')).toBe(false);
+      stayed();
+    });
+
+    it('says, without opening or saying anything, whether the page takes the words (Ask\'s engine button reads it)', () => {
+      seat(['first', 'held'], ['held']);
+      expect(hubAskPhotoTakesEngine('hub-engine', 'replace the background')).toBe(false);
+      const { opened, said } = page();
+      expect(hubAskPhotoTakesEngine('hub-engine', 'replace the background')).toBe(true);
+      expect(hubAskPhotoTakesEngine('hub-engine', '   ')).toBe(false);
+      expect(hubAskPhotoTakesEngine('other-project', 'replace the background')).toBe(false);
+      expect(opened).toEqual([]);
+      expect(said).toEqual([]);
       stayed();
     });
 
