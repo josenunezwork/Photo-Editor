@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { SlidersHorizontal } from 'lucide-react';
 
@@ -28,6 +28,7 @@ import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties
 import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
+import { rememberPhotoActionValues, rememberedPhotoActionValues } from './photoActionSessionMemory';
 import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
 /**
@@ -326,6 +327,16 @@ export function PhotoActionDialog({
   const table = WHOLE_LAYER_FILTER_PARAMS[method];
   const layout = useMemo(() => (table ? planLayout(method, table) : []), [method, table]);
   const gestures = useValueGestures(table, values, onValuesChange);
+  // Once per open: the caller seeds the defaults, and the dialog puts back what was last applied for this filter in
+  // this session. Reset still returns to the defaults; Cancel never changes what is remembered.
+  const restoredFor = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!open) { restoredFor.current = null; return; }
+    if (restoredFor.current === method) return;
+    restoredFor.current = method;
+    const remembered = rememberedPhotoActionValues(method);
+    if (remembered && Object.keys(remembered).some((name) => remembered[name] !== values[name])) onValuesChange(remembered);
+  }, [method, onValuesChange, open, values]);
   // The registry controls read one node; this one only carries the dialog's values and a seed-lock key.
   const node = useMemo(
     () => ({ enabled: true, id: `photo-action:${method}`, params: values as Record<string, AdjustmentParamValue>, type: method }) as unknown as AdjustmentNode,
@@ -412,6 +423,7 @@ export function PhotoActionDialog({
         onSubmit={(event) => {
           event.preventDefault();
           if (selectionMissesLayer) return;
+          rememberPhotoActionValues(method, values);
           onSubmit();
         }}
       >
