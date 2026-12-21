@@ -34,7 +34,7 @@ import { AskProjectNextStep, type AskProjectNextStepSources } from '@/ui/automat
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import { askSetEngineConsentKey } from '@/ui/automation/agentRun/creative/partner/askSetEngineConsent';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
-import { ASK_PRIMARY_CLASS } from '../askCopy';
+import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GROUP_ENGINE_COPY } from './groupEngineCopy';
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
