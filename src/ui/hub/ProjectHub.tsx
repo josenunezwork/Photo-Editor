@@ -1004,13 +1004,17 @@ export function ProjectHub(props: ProjectHubProps) {
                  `data-hub-search-results` stays on the listbox — two e2e specs
                  scope assertions to it. */
               <div className="absolute right-0 top-full z-40 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-floating bg-elevated text-primary [box-shadow:var(--shadow-dialog)]">
-                <div aria-label={PROJECT_HUB_SEARCH_COPY.kindLabel} className="flex flex-wrap gap-1 border-b border-border px-2 py-1.5" role="group">
+                {/* The chips earn their row only when they can reach something hidden:
+                    more matches than shown, or a narrowed kind to step back from.
+                    Empty kinds drop out (the active one stays) so one line holds them. */}
+                {allMatchTotal > orderedResultCount || searchKind !== 'all' ? (
+                <div aria-label={PROJECT_HUB_SEARCH_COPY.kindLabel} className="flex flex-nowrap gap-1 border-b border-border px-2 py-1.5" role="group">
                   {([
                     ['all', PROJECT_HUB_SEARCH_COPY.kindAll, allMatchTotal],
                     ['project', PROJECT_HUB_SEARCH_COPY.kindProject, kindTotals.project],
                     ['document', PROJECT_HUB_SEARCH_COPY.kindDocument, kindTotals.document],
                     ['recent', PROJECT_HUB_SEARCH_COPY.kindRecent, kindTotals.recent],
-                  ] as const).map(([kind, label, total]) => (
+                  ] as const).filter(([kind, , total]) => total > 0 || searchKind === kind).map(([kind, label, total]) => (
                     <button
                       aria-pressed={searchKind === kind}
                       className={clsx(
@@ -1034,6 +1038,7 @@ export function ProjectHub(props: ProjectHubProps) {
                     </button>
                   ))}
                 </div>
+                ) : null}
                 <div
                   aria-label="Search results"
                   className="max-h-[60vh] overflow-y-auto py-1"

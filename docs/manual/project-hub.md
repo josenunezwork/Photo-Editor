@@ -835,7 +835,9 @@ notes match shows a short excerpt around the first hit, and a document row shows
 
 All matching kinds are available before the twenty-row presentation cap. Use the **All**,
 **Projects**, **Photos**, or **Recent** filter to reach a matching kind that would otherwise be
-below the initial rows. When more results remain in the selected filter, the list says so — for
+below the initial rows. The filter row appears only when more results exist than are shown, or while
+a filter other than **All** is selected, and it lists only kinds with at least one match (plus the
+selected one). When more results remain in the selected filter, the list says so — for
 example, *"Showing 20 of 37 for “sunset”."* with a **Show 17 more** button — and screen
 readers hear the same sentence. Arrowing through the results keeps the highlighted row in view.
 

@@ -256,8 +256,9 @@ describe('hub search result total', () => {
   });
 
   it('resets the roving result before Enter after switching to a shorter kind', async () => {
+    // More matches than the first page, so the kind chips are offered.
     const projects = [
-      ...sunsets(4),
+      ...sunsets(24),
       {
         ...sunsets(1)[0]!,
         id: 'document-project',
@@ -293,7 +294,7 @@ describe('hub search result total', () => {
 
   it('keeps the All count equal to the full pre-filter kind total', () => {
     const projects = [
-      ...sunsets(2),
+      ...sunsets(20),
       {
         ...sunsets(1)[0]!,
         id: 'document-project',
@@ -303,7 +304,7 @@ describe('hub search result total', () => {
     renderHub(projects);
     typeQuery('sunset');
 
-    expect(screen.getByRole('button', { name: /All 4/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /All 22/ })).toBeTruthy();
   });
 });
 
@@ -317,15 +318,30 @@ describe('hub search kind filter with no matches', () => {
     }];
   }
 
-  it('names the empty kind and offers every result instead of a false dead end', async () => {
-    renderHub(documentOnly());
-    typeQuery('harbor');
-    await userEvent.setup().click(screen.getByRole('button', { name: /Projects 0/ }));
+  /** The poster plus 21 "Harbor n" projects: "harbor" overflows the first page, so the kind chips show. */
+  function harborLibrary(): LibraryProject[] {
+    return [
+      ...documentOnly(),
+      ...Array.from({ length: 21 }, (_, index) => ({ ...sunsets(1)[0]!, id: `harbor-${index.toString()}`, name: `Harbor ${index.toString()}` })),
+    ];
+  }
 
-    const sentence = PROJECT_HUB_SEARCH_COPY.kindNoMatches('project', 'harbor');
-    expect(sentence).toBe('No projects match “harbor”.');
+  /** Picks the Projects chip while it is offered, then narrows the query to one that holds no project. */
+  async function projectsChipThen(query: string, user = userEvent.setup()): Promise<HTMLElement> {
+    renderHub(harborLibrary());
+    typeQuery('harbor');
+    await user.click(screen.getByRole('button', { name: /Projects 21/ }));
+    return typeQuery(query);
+  }
+
+  it('names the empty kind and offers every result instead of a false dead end', async () => {
+    await projectsChipThen('harbor poster');
+
+    const sentence = PROJECT_HUB_SEARCH_COPY.kindNoMatches('project', 'harbor poster');
+    expect(sentence).toBe('No projects match “harbor poster”.');
     expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe(sentence);
-    expect(screen.queryByText(PROJECT_HUB_SEARCH_COPY.noMatches('harbor'))).toBeNull();
+    expect(screen.queryByText(PROJECT_HUB_SEARCH_COPY.noMatches('harbor poster'))).toBeNull();
+    expect(screen.getByRole('button', { name: /Projects 0/ }).getAttribute('aria-pressed')).toBe('true');
     const showAll = screen.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showAll(1) });
     expect(within(screen.getByRole('listbox')).queryByRole('button')).toBeNull();
     expect(showAll.closest('[role="listbox"]')).toBeNull();
@@ -333,14 +349,13 @@ describe('hub search kind filter with no matches', () => {
 
   it('shows the hidden result and returns focus to the field from Show All', async () => {
     const user = userEvent.setup();
-    renderHub(documentOnly());
-    const search = typeQuery('harbor');
-    await user.click(screen.getByRole('button', { name: /Projects 0/ }));
+    const search = await projectsChipThen('harbor poster', user);
 
     await user.click(screen.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showAll(1) }));
 
     expect(screen.getByRole('option').textContent).toContain('Harbor poster');
-    expect(screen.getByRole('button', { name: /All 1/ }).getAttribute('aria-pressed')).toBe('true');
+    // Back on All with every match shown, so the chip row (kept while a kind is narrowed) is gone.
+    expect(document.querySelector('[data-hub-search-kind]')).toBeNull();
     expect(document.activeElement).toBe(search);
     expect(document.querySelector('[data-hub-search-show-all]')).toBeNull();
   });
@@ -351,21 +366,21 @@ describe('hub search kind filter with no matches', () => {
     expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe('No matches for “zebra”. Check the spelling.');
     expect(PROJECT_HUB_SEARCH_COPY.placeholder).toBe('Search projects and photos');
     expect(document.querySelector<HTMLInputElement>('[data-hub-search]')?.placeholder).toBe('Search projects and photos');
-    await userEvent.setup().click(screen.getByRole('button', { name: /Projects 0/ }));
+    expect(document.querySelector('[data-hub-search-kind]')).toBeNull();
+    cleanup();
+    await projectsChipThen('zebra');
 
     expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe(PROJECT_HUB_SEARCH_COPY.noMatches('zebra'));
     expect(document.querySelector('[data-hub-search-show-all]')).toBeNull();
   });
 
   it('announces the same sentence the list shows', async () => {
-    renderHub(documentOnly());
-    typeQuery('harbor');
-    await userEvent.setup().click(screen.getByRole('button', { name: /Projects 0/ }));
+    await projectsChipThen('harbor poster');
 
     expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe(
       document.querySelector('[data-hub-search-empty]')?.textContent,
     );
-    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe('No projects match “harbor”.');
+    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe('No projects match “harbor poster”.');
   });
 
   it('labels the result groups with the kind chip words', () => {
@@ -374,6 +389,21 @@ describe('hub search kind filter with no matches', () => {
     expect(screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.kindDocument })).toBeTruthy();
     expect(PROJECT_HUB_SEARCH_COPY.documentsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindDocument);
     expect(PROJECT_HUB_SEARCH_COPY.projectsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindProject);
+  });
+
+  it('offers the kind chips only when matches are hidden, on one line, without empty kinds', () => {
+    renderHub(documentOnly());
+    typeQuery('harbor');
+    expect(document.querySelector('[data-hub-search-kind]')).toBeNull();
+    cleanup();
+
+    renderHub(harborLibrary());
+    typeQuery('harbor');
+    const row = screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.kindLabel });
+    expect(row.className).toContain('flex-nowrap');
+    expect(row.className).not.toContain('flex-wrap ');
+    expect([...row.querySelectorAll('[data-hub-search-kind]')].map((chip) => chip.getAttribute('data-hub-search-kind')))
+      .toEqual(['all', 'project', 'document']);
   });
 
   it('names the kinds with the field’s nouns: Projects, Photos, Recent', () => {
@@ -540,11 +570,29 @@ describe('hub search popover closes on navigation', () => {
           addedAt: 0,
         }],
       },
+      // Twenty "Alley" photos push "al" past the first page, so the kind chips are offered.
+      {
+        id: 'proj-zed',
+        name: 'Zed',
+        createdAt: 1_000,
+        updatedAt: 1_000,
+        documents: Array.from({ length: 20 }, (_, index) => ({
+          id: `doc-alley-${index.toString()}`,
+          title: `Alley ${index.toString()}`,
+          width: 1,
+          height: 1,
+          layerCount: 1,
+          thumbnail: null,
+          source: { kind: 'snapshot' as const, tileDocumentId: `tile-alley-${index.toString()}` },
+          addedAt: 0,
+        })),
+      },
     ];
     renderHub(projects);
     const search = screen.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel }) as HTMLInputElement;
     await user.type(search, 'al');
-    expect(screen.getAllByRole('option')).toHaveLength(4);
+    expect(screen.getAllByRole('option')).toHaveLength(20);
+    expect(screen.getByRole('button', { name: /All 24/ })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: /Projects 2/ }));
     expect(document.activeElement).toBe(search);
