@@ -328,8 +328,8 @@ const TILE_WORKING_ENERGY = energyView('working');
  * otherwise: its caption already says Ready, and one card carries one state.
  */
 export const TILE_DRAFT_COPY = {
-  original: 'Original',
-  holdHint: 'Hold to see the original',
+  original: 'Before',
+  holdHint: 'Hold to see Before',
 } as const;
 
 /** A press held this long shows the original under a draft; a shorter one is an ordinary click. */

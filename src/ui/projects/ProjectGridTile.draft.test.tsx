@@ -49,7 +49,8 @@ it('shows the original while held, and the click that ends the hold does not sel
   const { container, target, badge, activate } = renderTile();
   fireEvent.pointerDown(target, { button: 0 });
   act(() => { vi.advanceTimersByTime(250); });
-  expect(badge()?.textContent).toBe(TILE_DRAFT_COPY.original);
+  expect(TILE_DRAFT_COPY).toEqual({ original: 'Before', holdHint: 'Hold to see Before' });
+  expect(badge()?.textContent).toBe('Before');
   expect(container.querySelector('[data-project-doc-draft="b"]')?.className).toContain('opacity-0');
   fireEvent.pointerUp(target);
   fireEvent.click(target, { detail: 1 });
