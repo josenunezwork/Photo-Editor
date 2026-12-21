@@ -45,7 +45,7 @@ describe('ColorPanel while painting a mask', () => {
     const user = userEvent.setup();
     renderPanel();
     expect(screen.getByText(COLOR_PANEL_MASK_NOTE)).toBeTruthy();
-    expect(screen.getAllByLabelText(/^Foreground color #000000/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText(/^Select foreground color target #000000/i).length).toBeGreaterThan(0);
     const input = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
     for (const typed of ['#eeeeee', '#dddddd']) {
       await user.clear(input);
@@ -54,7 +54,7 @@ describe('ColorPanel while painting a mask', () => {
       expect(screen.queryByText(COLOR_ENTRY_COPY.unconfirmed)).toBeNull();
       expect(useEditorStore.getState().maskForegroundWhite).toBe(true);
       expect(input.value).toBe('#ffffff');
-      expect(screen.getAllByLabelText(/^Foreground color #ffffff/i).length).toBeGreaterThan(0);
+      expect(screen.getAllByLabelText(/^Select foreground color target #ffffff/i).length).toBeGreaterThan(0);
     }
     expect(useEditorStore.getState().foregroundColor).toBe('#336699');
     expect(useEditorStore.getState().backgroundColor).toBe('#abcdef');
@@ -74,7 +74,7 @@ describe('ColorPanel while painting a mask', () => {
     fireEvent.blur(value);
     expect(screen.queryByText(COLOR_ENTRY_COPY.unconfirmed)).toBeNull();
     expect(useEditorStore.getState().maskForegroundWhite).toBe(true);
-    expect(screen.getAllByLabelText(/^Foreground color #ffffff/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText(/^Select foreground color target #ffffff/i).length).toBeGreaterThan(0);
     expect(useEditorStore.getState().foregroundColor).toBe('#336699');
     expect(useEditorStore.getState().recentColors).toEqual([]);
   });
@@ -82,6 +82,6 @@ describe('ColorPanel while painting a mask', () => {
   it('shows the normal pair and no note off the mask', () => {
     renderPanel();
     expect(screen.queryByText(COLOR_PANEL_MASK_NOTE)).toBeNull();
-    expect(screen.getAllByLabelText(/^Foreground color #336699/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText(/^Select foreground color target #336699/i).length).toBeGreaterThan(0);
   });
 });

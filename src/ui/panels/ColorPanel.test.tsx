@@ -263,7 +263,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const swatchTip = () => [...document.querySelectorAll('[data-gimpshop-tooltip]')].find((el) => el.getAttribute('data-state') !== 'closed' && /^Foreground color/.test(el.textContent ?? '')) ?? null;
 
 describe('picker sample copy lifetime', () => {
   it('does not publish a copied result after the displayed sample changes', async () => {
