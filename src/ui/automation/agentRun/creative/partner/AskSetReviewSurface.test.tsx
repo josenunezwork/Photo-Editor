@@ -156,7 +156,7 @@ describe('AskSetReviewSurface', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
 
     // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.
-    const keepAllButton = screen.getByRole('button', { name: 'Keep 2' });
+    const keepAllButton = screen.getByRole('button', { name: 'Keep 2 Ticked' });
     expect(keepAllButton).toBeTruthy();
 
     const tile2 = workspace.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
@@ -832,7 +832,7 @@ it('renders inside the active sheet instead of portalling into an inert canvas b
         onClose={() => undefined}
       />,
     );
-    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep 2' });
+    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep 2 Ticked' });
     expect(keepAll.closest('[inert]')).toBeNull();
     fireEvent.click(keepAll);
     expect(onKeepAll).toHaveBeenCalledOnce();
@@ -1071,7 +1071,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     render(<AskSetReviewSurface {...surfaceProps(makeView({ hasSelection: true, projectLook }))} inline />);
     const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
     expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-      .toEqual(['Options', 'Keep 2', ASK_SET_REVIEW_COPY.closeSurface]);
+      .toEqual(['Options', 'Keep 2 Ticked', ASK_SET_REVIEW_COPY.closeSurface]);
     expect(toolbar.previousElementSibling!.className).toBe('min-w-0 flex-1');
     fireEvent.click(within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
     const popover = document.querySelector('[data-ask-set-options-popover="true"]') as HTMLElement;
@@ -1094,13 +1094,13 @@ describe('Close Review and Escape guard for live image engine work', () => {
     // Header toolbar at rest: Results/Compare, Save as Look…, Options, Keep All, and icon Close Review.
     const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
     expect(within(toolbar).getByRole('button', { name: ASK_SET_COMPARE_COPY.results })).toBeTruthy();
-    expect(within(toolbar).getByRole('button', { name: 'Keep 2' })).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: 'Keep 2 Ticked' })).toBeTruthy();
     const optionsTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions });
     const closeTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface });
     expect(closeTrigger.textContent).toBe('');
     // Direction order: Results|Compare, Save as Look… and Options (ghost text buttons), Keep All (the only coral control), Close Review.
     expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Save as Look…', 'Options', 'Keep 2', ASK_SET_REVIEW_COPY.closeSurface]);
+      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Save as Look…', 'Options', 'Keep 2 Ticked', ASK_SET_REVIEW_COPY.closeSurface]);
     expect(optionsTrigger.textContent).toBe('Options');
     expect(within(toolbar).getByRole('button', { name: 'Save as Look…' }).className).toBe(optionsTrigger.className);
     expect(toolbar.querySelectorAll('.bg-ask-action')).toHaveLength(1);
@@ -1213,7 +1213,7 @@ it('keeps the disabled Keep while a photo still needs the person', () => {
   expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(0) }).hasAttribute('disabled')).toBe(true);
 });
 
-it('fades a plain draft\'s own Keep until the tile is hovered or focused, labels its tick "Keep", and keeps K working', () => {
+it('fades a plain draft\'s own Keep until the tile is hovered or focused, labels its tick "Include", and keeps K working', () => {
   const props = surfaceProps(makeView({ tiles: [
     makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg' }),
     makeTile({ id: 't-2', ordinal: 2, name: 'busy.jpg', matteConfidence: 'low', checked: false }),
@@ -1227,7 +1227,7 @@ it('fades a plain draft\'s own Keep until the tile is hovered or focused, labels
   expect(plainKeep.parentElement!.className).toContain('group-focus-within/tile:opacity-100');
   const tick = within(plain).getByRole('checkbox', { name: ASK_SET_REVIEW_COPY.includeCheckboxLabel(1, 'shoe-01.jpg') });
   const visibleLabel = tick.closest('label')!.querySelector('[aria-hidden="true"]')!;
-  expect(visibleLabel.textContent).toBe(ASK_SET_REVIEW_COPY.keepOne);
+  expect(visibleLabel.textContent).toBe('Include');
   expect(visibleLabel.className).toContain('text-[11px]');
   // A photo that needs the person always shows its action.
   const check = container.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;

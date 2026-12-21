@@ -62,8 +62,8 @@ describe('ASK_SET_REVIEW_COPY header status', () => {
   });
 });
 
-it('labels the bulk Keep "Keep N", with plain "Keep" at zero, and never calls the ticked count "Keep All"', () => {
-  expect(COPY.keepAll(12)).toBe('Keep 12');
+it('labels the bulk Keep "Keep N Ticked", with plain "Keep" at zero, and never calls the ticked count "Keep All"', () => {
+  expect(COPY.keepAll(12)).toBe('Keep 12 Ticked');
   expect(COPY.keepAll(0)).toBe('Keep');
   expect(COPY.includeCheckboxLabel(3, 'Mug')).toBe('Include #3 Mug');
   expect(COPY.replyIncludedTiles([1, 2])).toBe('Ticked #1, #2 to keep.');

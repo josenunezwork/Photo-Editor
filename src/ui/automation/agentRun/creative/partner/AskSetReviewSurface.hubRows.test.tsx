@@ -133,6 +133,9 @@ describe('the hub one-column review (inline) draws plain photos as 56 px rows', 
     const checkbox = screen.getByRole('checkbox', { name: COPY.includeCheckboxLabel(1, 'Photo 1.jpg') });
     const visibleControls = Array.from(row.querySelectorAll<HTMLElement>('button, input')).filter(el => !el.hidden);
     expect(visibleControls.at(-1)).toBe(checkbox);
+    // The tick has no visible word (ticking keeps nothing); its name stays for screen readers.
+    expect(checkbox.closest('label')!.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(checkbox.closest('label')!.textContent).toBe(COPY.includeCheckboxLabel(1, 'Photo 1.jpg'));
     // No visible per-row Keep; the note rides in the name's tip.
     const keep = row.querySelector<HTMLButtonElement>('[data-ask-set-keep="1"]')!;
     expect(keep.hidden).toBe(true);

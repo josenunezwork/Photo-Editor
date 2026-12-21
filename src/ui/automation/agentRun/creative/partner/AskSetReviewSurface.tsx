@@ -738,7 +738,7 @@ const SetTileCard = memo(function SetTileCard({
         ) : null}
         {ready ? (
           <Checkbox
-            label={<><span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span><span aria-hidden="true" className="text-[11px] leading-4 text-secondary">{COPY.keepOne}</span></>}
+            label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
             disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
@@ -792,7 +792,7 @@ const SetTileCard = memo(function SetTileCard({
         {/* An image engine result is kept only by its own Keep, so it draws no tick that bulk Keep would ignore. */}
         {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone' && !tile.skipped && !tile.engineDraft ? (
           <Checkbox
-            label={<><span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span><span aria-hidden="true" className="text-[11px] leading-4 text-secondary">{COPY.keepOne}</span></>}
+            label={<><span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span><span aria-hidden="true" className="text-[11px] leading-4 text-secondary">{COPY.includeOne}</span></>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
             disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}

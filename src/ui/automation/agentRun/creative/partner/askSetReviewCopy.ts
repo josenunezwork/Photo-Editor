@@ -75,7 +75,8 @@ export const ASK_SET_REVIEW_COPY = {
     ready: (count: number) => `${count} ready`,
     done: (count: number) => `${count} done`,
   },
-  keepAll: (count: number) => count > 0 ? `Keep ${count}` : 'Keep',
+  /** Keep takes the ticked drafts, so the label says so, as the grid's bar does. */
+  keepAll: (count: number) => count > 0 ? `Keep ${count} Ticked` : 'Keep',
   /** Replaces the spent Keep once everything is kept and nothing waits; it closes the review like the X. */
   done: 'Done',
   keepingAll: (done: number, total: number) => `Keeping ${done} of ${total}…`,
