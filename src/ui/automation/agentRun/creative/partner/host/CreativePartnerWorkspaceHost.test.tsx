@@ -654,12 +654,13 @@ describe('Ask production workspace host', () => {
         'Clean up', 'White background', 'Remove something…Needs the image engine', 'Blur background', 'Add a shadowNeeds the image engine', 'Looks',
         ASK_COMPOSER_COPY.ideas, ASK_COMPOSER_COPY.addImage, ASK_AREA_COPY.brushToolLabel, ASK_COPY.submit]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-      expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
+      // Setup's button shares More Options' "Image Engine…" row name; none shows outside that menu.
+      expect(screen.queryAllByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }).filter(button => !options.contains(button))).toEqual([]);
       expect(options.querySelector('[data-general-image-candidate-options]')).toBeNull();
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
-      expect(screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeNull();
+      expect(screen.queryAllByRole('button', { name: GENERAL_IMAGE_COPY.launch }).filter(button => !options.contains(button))).toEqual([]);
       expect(screen.queryByRole('button', { name: 'Enter Address' })).toBeNull();
 
       // The request names its layer limit; optional engine setup keeps its place in More Options.

@@ -342,7 +342,7 @@ function fakeDesktopEngine(status: DesktopEngineState, start: DesktopEngineState
 }
 
 describe('GeneralImageSetup on desktop', () => {
-  it('hides npm/Terminal text, shows Start Engine, and tucks Engine address behind a closed Advanced disclosure even when addressOpen is requested', async () => {
+  it('hides npm/Terminal text, shows Turn On Image Engine, and tucks Engine address behind a closed Advanced disclosure even when addressOpen is requested', async () => {
     const fake = fakeDesktopEngine('stopped');
     installPlatformHost({ ...webPlatformHost, engine: fake.engine });
     const discover = vi.spyOn(generalImageConnection, 'discover').mockResolvedValue();
@@ -381,7 +381,7 @@ describe('GeneralImageSetup on desktop', () => {
     expect(rendered.container.querySelector('[data-general-image-reconnect]')).toBeNull();
   });
 
-  it('shows the desktop missing-engine message and Start Engine without npm when engine is not-configured', async () => {
+  it('shows the desktop missing-engine message and Turn On Image Engine without npm when engine is not-configured', async () => {
     const fake = fakeDesktopEngine('not-configured');
     installPlatformHost({ ...webPlatformHost, engine: fake.engine });
     vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });

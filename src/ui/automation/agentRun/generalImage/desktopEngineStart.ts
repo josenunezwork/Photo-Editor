@@ -39,7 +39,7 @@ export const DESKTOP_ENGINE_COPY = Object.freeze({
   'port-busy': 'Another image engine is already running on this computer, outside this app. Use that one, or quit it before starting the engine here.',
   failed: 'The image engine couldn’t start.',
   pairingFailed: 'The image engine started but couldn’t connect to this window.',
-  start: 'Start Engine',
+  start: 'Turn On Image Engine',
   connect: 'Connect',
   tryAgain: 'Try Again',
   restartReason: 'Restart the image engine to connect it to this window again.',

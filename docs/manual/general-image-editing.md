@@ -7,10 +7,10 @@ This guide describes the isolated General Image Task implementation in GIMPshop 
 ### Set up a request
 
 Open a photo and **Ask**, then describe the change. A request that needs the engine can be
-carried into the engine view, with **Open in the Engine** available to reopen it. A layered-source
-notice can also offer **Send to the Engine**. Connecting does not share images: open **Engine…** to
-check status, use **Start Engine** on desktop (or **Copy Start Command** in a browser to start
-`npm run engine` locally), and choose **Connect Engine** when a running engine is found. While
+carried into the engine view, with **Open in Image Engine** available to reopen it. A layered-source
+notice can also offer **Send to the Engine**. Connecting does not share images: open **Image Engine…** to
+check status, use **Turn On Image Engine** on desktop (or **Copy Start Command** in a browser to start
+`npm run engine` locally), and choose **Turn On Image Engine** when a running engine is found. While
 disconnected, the **Engine Address** disclosure in Engine setup lets you enter a custom address.
 
 For a connected engine's first request, the **Send to the engine** card shows your words, a
@@ -49,7 +49,7 @@ larger than about 2.8 megapixels, keep the on-device placement at no cost.
 After the first request, **Show Me** or a starting point can reuse the kept choices. Requests
 with paid image editing show the named image service and the allowance before you send.
 A changed image service requires a fresh choice.
-**Open Engine** opens setup again; **Disconnect** forgets the connection. The connection is
+**Image Engine…** opens setup again; **Disconnect** forgets the connection. The connection is
 kept for the browser tab. A reload keeps it and closing the tab forgets it. If the engine stops,
 restart it and choose **Reconnect**. Ask keeps your words and opens fresh Send review so you can
 choose what to share.
@@ -94,7 +94,7 @@ to your document, and Undo reverses it. Inspect kept layers in the editor's Laye
 history in History.
 After **Keep** or **Discard** the panel returns to Ask with the composer ready and says **Kept.** (with **Undo**
 while that Keep remains the newest History command) or **Discarded.** Earlier requests stay reachable through
-**Open Engine**. **Do the Same to Other
+**Image Engine…**. **Do the Same to Other
 Photos** opens the request as a collection; **Continue Request** follows up on the current photo
 within the remaining limits.
 

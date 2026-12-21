@@ -35,7 +35,7 @@ describe('engineDoorView', () => {
     }
   }
 
-  it('off on the desktop app says the engine is off and offers Start Engine', () => {
+  it('off on the desktop app says the engine is off and offers Turn On Image Engine', () => {
     const view = engineDoorView({ ...base, state: 'absent', surface: 'desktop', desktop: { state: 'stopped', pending: false, stopping: false, pairingFailed: false, stopFailed: false } });
     expect(view.sentence).toBe(COPY.sentence.offDesktop);
     expect(view.action).toMatchObject({ kind: 'start-engine', label: COPY.action.start, busy: false });

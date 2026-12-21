@@ -8,7 +8,7 @@ export const GENERAL_IMAGE_STATUS_COPY: Readonly<Record<GeneralImageTaskPhase, s
 export const GENERAL_IMAGE_REQUEST_COPY: Readonly<Record<GeneralImageActiveRequest['kind'], string>> = Object.freeze({ 'worker-status': 'Checking the connection', retire: 'Closing the earlier request', planner: 'Planning next step', critic: 'Checking the result', experiment: 'Trying an edit', 'image-edit': 'Requesting image edit', 'image-variants-select': 'Checking image variant choices', 'image-variants-finish': 'Finishing image variants', region: 'Finding the object', compose: 'Staging editable composition', capture: 'Capturing current photo', publish: 'Saving to your document' });
 
 export const GENERAL_IMAGE_COPY = Object.freeze({
-  launch: 'Set Up the Engine',
+  launch: 'Image Engine…',
   backToAsk: 'Back to Ask',
   reviewNeedsUpdate: 'Needs new review',
   cancel: 'Cancel',
@@ -100,7 +100,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   expressStarting: 'Starting…',
   expressImageServiceChanged: 'The engine’s image service has changed since your last request. Check What Is Shared, then start.',
   engineBounds: (minutes: number, allowance: string, imageAllowance: string | null = null) => `Each request can run for up to ${String(minutes)} minutes and spend up to ${allowance} on the model${imageAllowance === null ? '' : `; ${imageAllowance} is the image reservation limit, and the provider’s final charge could exceed it`}. You can stop it at any time.`,
-  engineOptions: 'Open Engine',
+  engineOptions: 'Image Engine…',
   engineDisconnect: 'Disconnect',
   currentRequirements: (count: number) => `${countNoun(count, 'requirement')} currently met in this result.`,
   historicalKeeps: (count: number) => `${countNoun(count, 'historical kept step')}.`,

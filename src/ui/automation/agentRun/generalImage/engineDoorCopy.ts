@@ -6,23 +6,23 @@ export const ENGINE_CHECK_MIN_MS = 400;
 
 /**
  * The words of the engine door (EngineDoor.tsx): one headline, one sentence and one button for each engine state. Every
- * sentence names "the image engine"; the short "Engine …" is only the door's title and headline.
+ * sentence names "the image engine"; the title and buttons say "Image Engine".
  */
 export const ENGINE_DOOR_COPY = Object.freeze({
-  title: 'Engine',
+  title: 'Image Engine',
   /** The one row a menu or a refusal shows to open the door. */
-  entry: 'Engine…',
+  entry: 'Image Engine…',
   headline: Object.freeze({
     checking: 'Checking the engine…',
     /** Also the headline for an engine never connected, so it names what to do rather than a state the person never saw. */
     off: 'Turn on the image engine',
-    found: 'Engine found',
-    fix: 'Engine needs a fix',
+    found: 'Image Engine found',
+    fix: 'Image Engine needs a fix',
     signIn: 'Engine needs a sign-in',
-    paused: 'Engine paused',
-    full: 'Engine full',
+    paused: 'Image Engine paused',
+    full: 'Image Engine full',
     lost: 'Engine connection lost',
-    working: 'Engine working',
+    working: 'Image Engine working',
     onImagesOn: 'Engine on · image service ready',
     onImagesOff: 'Engine on · no image service',
     replay: 'Stand-in engine · replay',
@@ -48,14 +48,14 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     ready: 'The image engine is ready.',
   }),
   action: Object.freeze({
-    start: 'Start Engine',
+    start: 'Turn On Image Engine',
     copyStart: 'Copy Start Command',
     copyRestart: 'Copy Restart Command',
     copyCheck: 'Copy Check Command',
     /** Shows the Terminal command beside a copy button; the door shows it unasked only when copying fails. */
     showCommand: 'Show Command',
     /** The pairing button's existing words. */
-    connect: 'Connect Engine',
+    connect: 'Turn On Image Engine',
     reconnect: 'Reconnect',
     restart: 'Restart Engine',
     accounts: 'Open Accounts…',

@@ -138,7 +138,7 @@ describe('the mark of the kind of stop sits beside the headline', () => {
     const unknown = renderStopped(makeView({ terminalReason: 'provider-unavailable', engineProblem: { kind: 'usage-limit' } }));
     expect(unknown.textContent).toContain(ENGINE_FAILURE_COPY.limitUnknown);
     expect(within(unknown).queryByRole('button', { name: 'Try Again' })).toBeNull();
-    expect(unknown.querySelector('[data-engine-failure-primary]')!.textContent).toBe('Engine…');
+    expect(unknown.querySelector('[data-engine-failure-primary]')!.textContent).toBe('Image Engine…');
   });
 
   it('keeps the tone attribute, takes the warning colour only on the warning surface, and is never red', () => {

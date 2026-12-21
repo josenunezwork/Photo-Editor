@@ -142,11 +142,11 @@ it('keeps the replay label visible while working', () => {
   expect(screen.getByText(DOOR.headline.replay)).toBeTruthy();
 });
 
-it('labels the replay engine\u2019s door headline as a stand-in, and a real engine\u2019s headlines as before', () => {
+it('labels the replay engine\u2019s door headline as a stand-in, and a real engine\u2019s headlines by name', () => {
   expect(DOOR.headline.replay).toBe('Stand-in engine · replay');
   expect(DOOR.headline.onImagesOn).toBe('Engine on · image service ready');
   expect(DOOR.headline.onImagesOff).toBe('Engine on · no image service');
-  expect(DOOR.headline.working).toBe('Engine working');
+  expect(DOOR.headline.working).toBe('Image Engine working');
   expect(DOOR.connected).toBe('Engine on');
 });
 
