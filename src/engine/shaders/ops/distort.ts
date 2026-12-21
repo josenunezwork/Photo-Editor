@@ -140,6 +140,9 @@ void main() {
 // movable, `brighten` corrects/applies radial fall-off, and the GIMPshop CA extension
 // (§7.2) evaluates the same polynomial once per channel with a per-channel r² term.
 // The creative op above is untouched and shares nothing with this one but the file.
+// Red/Blue Fringe: as in Chromatic Aberration, a shifted channel moves only as far as its own
+// tap's coverage, so a tap off the frame or on a cut-out's transparent field keeps green's value
+// instead of painting a cyan/yellow rim with 0 or hidden RGB.
 export const lensCorrectionFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -191,9 +194,14 @@ void main() {
   vec4 red = lensCorrectionSample(dest, centre, norm, (uMain + uCaRed) / 200.0, multQd, rescale, brightenFactor);
   vec4 blue = lensCorrectionSample(dest, centre, norm, (uMain + uCaBlue) / 200.0, multQd, rescale, brightenFactor);
   // Alpha follows the unshifted green evaluation (§7.2) so CA cannot move the matte.
-  outColor = vec4(red.r, green.g, blue.b, green.a);
+  if (green.a <= 0.000001) { outColor = green; return; }
+  float r = red.a >= 1.0 ? red.r : mix(green.r, red.r, red.a);
+  float b = blue.a >= 1.0 ? blue.b : mix(green.b, blue.b, blue.a);
+  outColor = vec4(r, green.g, b, green.a);
 }`;
 
+// Rectangular -> Polar leaves r unclamped: outside the inscribed circle r > 1 falls to the
+// transparent edge policy instead of smearing the top row across the sides and corners.
 export const polarFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -211,7 +219,7 @@ void main() {
   if (uMode == 0) {
     vec2 c = vUv - 0.5;
     c.x *= aspect;
-    float r = clamp(length(c) * 2.0, 0.0, 1.0);
+    float r = length(c) * 2.0;
     float a = atan(c.y, c.x) / (2.0 * PI) + 0.5;
     uv = vec2(a, r);
   } else {
