@@ -1044,9 +1044,6 @@ export function healToolGuideText(options: PaintToolOptions): string {
     options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : cloneSourceRoutesBrief(),
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
-    roundedInteger(healEffectiveDiameter(options.brushSize, options.healAutomatic === true)) + ' px',
-    'Hardness ' + roundedPercent(healEffectiveHardness(options.healHardness, options.healAutomatic === true)),
-    'Opacity ' + roundedPercent(options.brushOpacity),
   ].join(' · ');
 }
 

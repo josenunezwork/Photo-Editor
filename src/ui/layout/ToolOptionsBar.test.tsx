@@ -1256,17 +1256,18 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
   });
 
-  // The pill printed the stored enum while the ToggleGroup two controls to its
-  // left rendered the product word for the same value.
-  it('reads the Liquify pill in the words its own mode toggle renders', () => {
+  // The guide pills that repeated the controls beside them are gone: Liquify, Text and Color Picker.
+  it('shows no repeated-value guide pill on Liquify, Text or Color Picker', () => {
     renderReadyBar('liquify');
+    expect(screen.queryByText(/^Liquify · /)).toBeNull();
+    cleanup();
 
-    expect(screen.getByText(/^Liquify · Push · size /)).not.toBeNull();
-    expect(screen.queryByText(/Liquify · push/)).toBeNull();
+    renderReadyBar('text');
+    expect(screen.queryByText(/ · Line | · Track /u)).toBeNull();
+    cleanup();
 
-    setOptions({ liquifyMode: 'twirl' });
-    expect(screen.getByText(/^Liquify · Twirl · size /)).not.toBeNull();
-    expect(screen.queryByText(/Liquify · twirl/)).toBeNull();
+    renderReadyBar('picker');
+    expect(screen.queryByText(/samples foreground/u)).toBeNull();
   });
 });
 

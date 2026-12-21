@@ -50,7 +50,6 @@ import {
   gradientDitherToggleItems,
   gradientReverseToggleItems,
   lassoModeToggleItems,
-  LIQUIFY_MODE_LABELS,
   marqueeShapeToggleItems,
   marqueeStyleToggleItems,
   paintToolFixedBehavior,
@@ -58,7 +57,6 @@ import {
   pickerLayerSampleWarningMeta,
   pickerSampleSizeToggleItems,
   pickerSourceToggleItems,
-  pickerToolGuideText,
   pickerTargetToggleItems,
   selectionModeToggleItems,
   magneticSampleSourceToggleItems,
@@ -66,7 +64,6 @@ import {
   shapeKindUsesSides,
   textAlignToggleItems,
   textStyleToggleMeta,
-  textToolGuideText,
   toolSliderMeta,
   vectorFillToggleItems,
   vectorStrokeToggleItems,
@@ -862,12 +859,6 @@ export function ToolOptionsBar() {
             tooltip={toolOptionsBarCopy.liquifyStrengthTooltip}
             value={options.liquifyStrength}
           />
-          {!quickMaskPausesTool ? (
-            <ToolGuidePill
-              content="Liquify warps the active raster layer; the whole stroke is one undo step. Push follows the drag; Grow, Shrink, and Twirl warp around the brush."
-              text={'Liquify · ' + LIQUIFY_MODE_LABELS[options.liquifyMode] + ' · size ' + Math.round(options.liquifySize) + ' · force ' + Math.round(options.liquifyStrength) + '%'}
-            />
-          ) : null}
         </>
       ) : null}
 
@@ -1023,7 +1014,6 @@ export function ToolOptionsBar() {
           fontFamily: displayedTextOptions.textFontFamily,
           fontSize: displayedTextOptions.textFontSize,
           group,
-          guideText: textToolGuideText(displayedTextOptions),
           italic: displayedTextOptions.textItalic,
           letterSpacing: displayedTextOptions.textLetterSpacing,
           lineHeight: displayedTextOptions.textLineHeight,
@@ -1107,10 +1097,6 @@ export function ToolOptionsBar() {
             label="Color picker sample size"
             onValueChange={(sampleSize) => updateToolOptions({ pickerSampleSize: Number(sampleSize) as PickerSampleSize })}
             value={options.pickerSampleSize.toString()}
-          />)}
-          {group('picker-guide', <ToolGuidePill
-            content={toolOptionsBarCopy.pickerGuide}
-            text={pickerToolGuideText(options)}
           />)}
         </>
       ) : null}
@@ -1693,7 +1679,6 @@ function textToolControls({
   fontFamily,
   fontSize,
   group,
-  guideText,
   italic,
   letterSpacing,
   lineHeight,
@@ -1718,7 +1703,6 @@ function textToolControls({
   fontFamily: string;
   fontSize: number;
   group: (id: ToolOptionsGroupId, node: ReactNode) => ReactNode;
-  guideText: string;
   italic: boolean;
   letterSpacing: number;
   lineHeight: number;
@@ -1846,10 +1830,6 @@ function textToolControls({
         label="Text alignment"
         onValueChange={(textAlign) => onAlignChange(textAlign as TextContent['align'])}
         value={align}
-      />)}
-      {group('text-guide', <ToolGuidePill
-        content="Current font, size, style, alignment, and line height."
-        text={guideText}
       />)}
     </div>
   );
