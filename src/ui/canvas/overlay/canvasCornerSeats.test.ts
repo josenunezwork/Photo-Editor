@@ -174,8 +174,8 @@ describe('canvas bottom-right corner seats', () => {
     expect(placement).not.toContain('bg-panel');
     expect(placement).toContain("${showRulers ? 'left-10' : 'left-3'}");
     expect(placement).toContain("${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}");
-    expect(placement).toContain("[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]");
-    expect(placement).toContain("[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]");
+    expect(placement).toContain('[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]');
+    expect(placement).toContain('[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]');
   });
 
   it('UX10 F1: the strip keeps its own seat; Ask\'s manual card takes its place instead of pushing it', () => {
