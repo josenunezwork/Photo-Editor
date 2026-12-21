@@ -368,6 +368,18 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
       expect(offsetOf('loose')).toEqual({ x: 20, y: 10 });
     });
 
+    it.each([['plain', {}], ['text', { text: createTextContent(40, 20) }]] as const)(
+      'does not keep an open mask-properties preview when flipping a %s layer', (id, extra) => {
+        install(masked(id, true, extra));
+        const begun = useEditorStore.getState().beginMaskPropertiesDraft(id);
+        if (begun.status !== 'started') throw new Error('draft did not start');
+        useEditorStore.getState().previewMaskPropertiesDraft(begun.token, { feather: 12, density: 0.4, inverted: true });
+
+        useEditorStore.getState().flipLayer(id, 'horizontal');
+        const after = useEditorStore.getState().document!.layers[0]!.maskProperties;
+        expect(after).toEqual({ inverted: false, feather: 0, density: 1, offset: { x: -20, y: 10 } });
+      });
+
     it('turns the mask offset with Rotate Layer and leaves an unlinked mask where it was', () => {
       install(masked('turn', true), masked('loose', false));
 

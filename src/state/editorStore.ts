@@ -6048,11 +6048,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const label = horizontal ? 'Flip Layer Horizontal' : 'Flip Layer Vertical';
       // A linked mask's offset is a document-space shift from the layer's centre; the flip
       // mirrors the layer about that centre, so the shift mirrors too and the mask stays on
-      // the same part of the layer. An unlinked mask keeps its offset.
-      const maskOffset = layer.hasMask && layer.maskLinked !== false ? layer.maskProperties?.offset : undefined;
-      const nextMaskProperties = maskOffset && ((horizontal && maskOffset.x !== 0) || (vertical && maskOffset.y !== 0))
-        ? { ...layer.maskProperties, offset: { x: horizontal ? -maskOffset.x : maskOffset.x, y: vertical ? -maskOffset.y : maskOffset.y } }
-        : layer.maskProperties;
+      // the same part of the layer. An unlinked mask keeps its offset. Read from the layer the
+      // command updates, never from `layer`: an open mask-properties preview is retired first.
+      const flippedMask = (current: Layer): Partial<Layer> => {
+        const offset = current.hasMask && current.maskLinked !== false ? current.maskProperties?.offset : undefined;
+        if (!offset || !((horizontal && offset.x !== 0) || (vertical && offset.y !== 0))) return {};
+        return { maskProperties: { ...current.maskProperties, offset: { x: horizontal ? -offset.x : offset.x, y: vertical ? -offset.y : offset.y } } };
+      };
+      const flipMovesMask = Object.keys(flippedMask(layer)).length > 0;
 
       if (layer.text || layer.vector) {
         // Text and vector layers re-rasterize from their sidecars on every edit;
@@ -6072,7 +6075,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
         runDocumentCommand(label, (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
           current.type === 'raster' && !current.locked && (current.text || current.vector)
-            ? { ...current, quad, ...(nextMaskProperties !== layer.maskProperties ? { maskProperties: nextMaskProperties } : {}) }
+            ? { ...current, quad, ...flippedMask(current) }
             : current
         )));
         return;
@@ -6107,7 +6110,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         nextQuad = quad;
       }
 
-      if (nextRotation !== layer.rotation || nextQuad !== layer.quad || nextMaskProperties !== layer.maskProperties) {
+      if (nextRotation !== layer.rotation || nextQuad !== layer.quad || flipMovesMask) {
         runDocumentCommand(
           label,
           (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
@@ -6116,7 +6119,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
                 ...current,
                 rotation: nextRotation,
                 ...(nextQuad ? { quad: nextQuad } : {}),
-                ...(nextMaskProperties !== layer.maskProperties ? { maskProperties: nextMaskProperties } : {}),
+                ...flippedMask(current),
               }
               : current
           )),
