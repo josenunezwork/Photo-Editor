@@ -87,6 +87,17 @@ it('a ready image-engine result is named as kept one by one; a set with none say
   expect(screen.queryByText(KEEP_JOIN_COPY.engineOpenEach)).toBeNull();
 });
 
+it('an image engine result draws no tick and its own Keep is the filled one; an ordinary draft keeps its tick', () => {
+  const ready = { status: 'ready' as const, afterUrl: 'blob:after', checked: true };
+  const { container } = draw(view({ tiles: [tile(1, { ...ready, engineDraft: true }), tile(2, ready)] }));
+  const engine = container.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
+  const plain = container.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
+  expect(engine.querySelector('input[type="checkbox"]')).toBeNull();
+  expect(plain.querySelector('input[type="checkbox"]')).not.toBeNull();
+  expect(engine.querySelector('[data-ask-set-keep="1"]')!.className).toBe(ASK_PRIMARY_CLASS);
+  expect(plain.querySelector('[data-ask-set-keep="2"]')!.className).not.toBe(ASK_PRIMARY_CLASS);
+});
+
 it('the group card is not wrapped in the cost strip, so its own border and padding are not doubled', () => {
   const { container } = draw(view(), <div data-testid="group-card" />);
   expect(screen.getByTestId('group-card').closest('[data-ask-set-engine-cost]')).toBeNull();
@@ -250,7 +261,7 @@ it('replaces the stopped-task note on a came-back engine result with ready copy,
   }), <div data-testid="group-card" />);
   const stoppedNote = container.querySelector('[data-ask-set-note="1"]') as HTMLElement;
   expect(stoppedNote.textContent).not.toMatch(/task stopped/i);
-  expect(stoppedNote.textContent).toBe('Result ready. Open to keep it.');
+  expect(stoppedNote.textContent).toBe('Made by the image engine. Look at it, then Keep.');
   expect(stoppedNote.classList.contains('truncate')).toBe(false);
   expect(stoppedNote.classList.contains('whitespace-normal')).toBe(true);
   const summaryNote = container.querySelector('[data-ask-set-note="2"]') as HTMLElement;

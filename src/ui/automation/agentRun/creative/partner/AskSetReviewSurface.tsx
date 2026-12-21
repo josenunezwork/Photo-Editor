@@ -655,7 +655,8 @@ const SetTileCard = memo(function SetTileCard({
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {/* One in/out control per tile: the checkbox while included, the Include button once skipped; an undone tile has none. */}
-        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone' && !tile.skipped ? (
+        {/* An image engine result is kept only by its own Keep, so it draws no tick that bulk Keep would ignore. */}
+        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone' && !tile.skipped && !tile.engineDraft ? (
           <Checkbox
             label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
@@ -880,7 +881,7 @@ const SetTileCard = memo(function SetTileCard({
               aria-label={`${keepLabel} #${tile.ordinal} ${tile.name}`}
               disabled={disabled || keepLocked || !canKeepSetTile(tile)}
               onClick={() => onKeep(tile.id)}
-              className={ASK_CONTROL_CLASS}
+              className={tile.engineDraft ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS}
             >
               {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
             </button> : null}

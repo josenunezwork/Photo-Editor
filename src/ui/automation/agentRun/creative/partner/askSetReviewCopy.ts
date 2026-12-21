@@ -198,7 +198,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the image engine didn’t start on it.',
   noteEngineStartFailed: 'The image engine couldn’t start on this photo.',
   noteWaitingForEngine: 'Waiting for the image engine. Run it above to send this photo.',
-  noteEngineDraftReady: 'Result ready. Open to keep it.',
+  noteEngineDraftReady: 'Made by the image engine. Look at it, then Keep.',
   noteStoppedWithEngine: 'Stopped while with the image engine.',
   noteNotSentYet: 'Not sent to the image engine yet.',
   waitingTurnBadge: 'Waiting',

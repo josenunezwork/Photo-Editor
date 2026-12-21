@@ -193,7 +193,7 @@ it('shows honest result, stopped and not-sent notes and header counts after Stop
   // Both came-back tiles read as ready results (not stopped) and wrap instead of truncating.
   for (const ordinal of cameBackOrdinals) {
     const note = container.querySelector(`[data-ask-set-note="${ordinal}"]`)!;
-    expect(note.textContent).toBe('Result ready. Open to keep it.');
+    expect(note.textContent).toBe('Made by the image engine. Look at it, then Keep.');
     expect(note.textContent).not.toMatch(/task stopped/i);
     expect(note.classList.contains('truncate')).toBe(false);
     expect(note.classList.contains('whitespace-normal')).toBe(true);
