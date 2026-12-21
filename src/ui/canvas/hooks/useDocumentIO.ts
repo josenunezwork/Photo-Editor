@@ -213,6 +213,13 @@ function isStalledDecode(error: unknown): error is Error & { readonly fileName: 
   return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
 }
 
+/** A multi-file Place stops when its document is closed or replaced; name what was left out. */
+function placeBatchStoppedMessage(names: readonly string[]): string {
+  const shown = names.slice(0, 3).join(', ');
+  const more = names.length > 3 ? ` and ${(names.length - 3).toString()} more` : '';
+  return `${names.length.toString()} ${names.length === 1 ? 'file was' : 'files were'} not placed because the document changed: ${shown}${more}.`;
+}
+
 function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
   if (isStalledDecode(error)) return 'stalled';
@@ -4705,7 +4712,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
   const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode) => {
     const openable = files.filter(isOpenableFile);
-    const [first, ...rest] = openable;
+    const [first] = openable;
     if (!first) {
       if (files.length > 0) showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
       return;
@@ -4734,11 +4741,31 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       }
       return;
     }
+    if (mode === 'place') {
+      // Place as Layer with several files places each into the document that
+      // was active when they were picked, as its own History step, and never
+      // opens a tab. Refused and failed files share one notice at the end.
+      const targetId = useEditorStore.getState().document?.id;
+      const failures = refused;
+      let index = 0;
+      for (; index < openable.length; index += 1) {
+        if (useEditorStore.getState().document?.id !== targetId) break;
+        const file = openable[index]!;
+        await openFileByMode(file, 'place', {
+          onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
+        });
+      }
+      const unplaced = openable.slice(index).map((file) => file.name);
+      const notice = [
+        ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
+        ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced)] : []),
+      ].join(' ');
+      if (notice) showToast(notice, 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+      return;
+    }
     // A multi-file pick reports every refused or failed file in one notice
-    // after the last tab opens. A placed first file keeps its own notice: it
-    // lands on the document that stays active.
-    if (mode === 'place') await openFileByMode(first, mode);
-    await openFileList(mode === 'place' ? rest : openable, {}, [], refused);
+    // after the last tab opens.
+    await openFileList(openable, {}, [], refused);
   }, [isOpenableFile, openFileByMode, openFileList, replaceLayerContents, showToast]);
 
   return {

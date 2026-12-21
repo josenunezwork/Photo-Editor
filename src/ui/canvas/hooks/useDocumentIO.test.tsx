@@ -479,8 +479,11 @@ describe('useDocumentIO', () => {
     expect(showToast.mock.lastCall?.[0]).toMatch(/\bJPEG\b.*\bPNG\b.*\bWebP\b/u);
   });
 
-  it('opens the first supported file in the requested mode and fans remaining files into tabs', async () => {
+  it('places every supported picked file as a layer and reports the refused one, without opening tabs', async () => {
     const openImage = vi.fn().mockResolvedValue(undefined);
+    const showToast = vi.fn();
+    const runAsNewDocumentTab = vi.fn().mockResolvedValue(true);
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Composite'));
     const accepted = new File(['x'], 'accepted.png', { type: 'image/png' });
     const rejected = new File(['x'], 'notes.txt', { type: 'text/plain' });
     const second = new File(['x'], 'second.png', { type: 'image/png' });
@@ -508,17 +511,54 @@ describe('useDocumentIO', () => {
       recentCapturePredecessorsRef: { current: new WeakMap() },
       recentCaptureStatesRef: { current: new Map() },
       remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }),
-      runAsNewDocumentTab: vi.fn().mockResolvedValue(true),
+      runAsNewDocumentTab,
       setLoadedDocument: vi.fn(),
-      showToast: vi.fn(),
+      showToast,
       snapshotRgbaToMask: () => new Float32Array(),
       withTransientDocumentLease: vi.fn(),
     }));
 
     await result.current.openPickedFiles([rejected, accepted, second], 'place');
 
+    expect(openImage).toHaveBeenCalledTimes(2);
     expect(openImage).toHaveBeenNthCalledWith(1, accepted, 'place', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
-    expect(openImage).toHaveBeenNthCalledWith(2, second, 'open', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
+    expect(openImage).toHaveBeenNthCalledWith(2, second, 'place', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
+    expect(runAsNewDocumentTab).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(openBatchFailureMessage([{ name: 'notes.txt', reason: 'unsupported' }]), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+
+    // Several photos picked with File > Open still open into tabs.
+    openImage.mockClear();
+    await result.current.openPickedFiles([accepted, second], 'open');
+    expect(openImage.mock.calls.map(([file, mode]) => [file.name, mode])).toEqual([['accepted.png', 'open'], ['second.png', 'open']]);
+    useEditorStore.getState().setDocument(null);
+  });
+
+  it('stops placing picked files once the document they were placed into is gone, naming the unplaced ones', async () => {
+    const showToast = vi.fn();
+    const files = ['a.png', 'b.png', 'c.png'].map((name) => new File(['x'], name, { type: 'image/png' }));
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Composite'));
+    const openImage = vi.fn(async (file: File) => {
+      if (file.name === 'a.png') useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Other'));
+      return true;
+    });
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'place' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: (file) => file.type === 'image/png', isOpenableName: (name) => name.endsWith('.png'), isPhotoshop: () => false, isProjectArchive: () => false,
+      librarySnapshotIdentityMatches: () => true, openImage, openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+      snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+
+    await result.current.openPickedFiles(files, 'place');
+
+    expect(openImage).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.lastCall?.[0]).toContain('b.png');
+    expect(showToast.mock.lastCall?.[0]).toContain('c.png');
+    useEditorStore.getState().setDocument(null);
   });
 
   it('opens several photos chosen in the native picker into tabs in picked order, each with its own handle', async () => {
