@@ -8,7 +8,7 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { MASK_COMMAND_COPY as COPY } from './maskCommandCopy';
-import { closeMaskCommand, type MaskCommandRequest } from './maskCommandStore';
+import { closeMaskCommand, maskCopyDestinations, type MaskCommandRequest } from './maskCommandStore';
 
 const FEATHER_MAX = 1000;
 const DENSITY_MAX = 100;
@@ -128,9 +128,11 @@ function MaskCopyPreview({
   destination,
   destinationOrdinal,
   destinationThumb,
+  emptyReason,
   maskThumb,
 }: {
   destination: Layer | undefined;
+  emptyReason: string;
   destinationOrdinal: number;
   destinationThumb?: string;
   maskThumb?: string;
@@ -180,7 +182,7 @@ function MaskCopyPreview({
             <p className="break-words text-[12px] leading-4 text-secondary">Adds a copy of this mask</p>
           )
         ) : (
-          <p className="break-words text-[12px] leading-4 text-secondary">No unlocked layer available</p>
+          <p className="break-words text-[12px] leading-4 text-secondary">{emptyReason}</p>
         )}
       </div>
     </section>
@@ -193,7 +195,9 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
   const document = useEditorStore(state => state.document);
   const layerThumbnails = useEditorStore(state => state.layerThumbnails);
   const layer = request.document.layers.find(candidate => candidate.id === request.layerId)!;
-  const destinations = request.document.layers.filter(candidate => candidate.id !== layer.id && !candidate.locked);
+  const destinations = maskCopyDestinations(request.document, layer.id);
+  // Other layers exist but every one is locked or in a locked group: say so, not "add a layer".
+  const noDestination = request.document.layers.length > 1 ? COPY.allDestinationsLocked : COPY.noDestination;
   const density = request.kind === 'density';
   const max = density ? DENSITY_MAX : FEATHER_MAX;
   const unit = density ? '%' : 'px';
@@ -208,7 +212,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
   const inRange = Number.isFinite(value) && value >= 0 && value <= max;
   // One line saying why the action is unavailable, so a disabled button is never silent.
   const reason = !current ? COPY.unavailable
-    : request.kind === 'copyTo' ? (destinations.some(candidate => candidate.id === target) ? null : COPY.noDestination)
+    : request.kind === 'copyTo' ? (destinations.some(candidate => candidate.id === target) ? null : noDestination)
       : inRange ? null : density ? COPY.densityRange : COPY.featherRange;
   const title = dialogTitleFromCommand(request.kind === 'copyTo' ? COPY.copyTo : density ? COPY.density : COPY.feather);
   const layerName = layer.name.trim() || 'Untitled layer';
@@ -284,6 +288,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
               destination={destination}
               destinationOrdinal={destinationOrdinal}
               destinationThumb={destination ? layerThumbnails[destination.id]?.layer : undefined}
+              emptyReason={noDestination}
               maskThumb={layerThumbnails[layer.id]?.mask}
             />
             <div className="space-y-1.5">
