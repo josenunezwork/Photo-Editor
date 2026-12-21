@@ -1,4 +1,5 @@
-import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight } from 'lucide-react';
+import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import * as Popover from '@radix-ui/react-popover';
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
@@ -19,8 +20,8 @@ import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
-import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
+import { BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
@@ -112,17 +113,41 @@ export interface AskSetReviewSurfaceProps {
  * state this delegates unchanged to `askSetProgress`.
  */
 export function askSetStoppedGroupStatus(
-  view: Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress' | 'engineRunning' | 'engineStarted' | 'tiles'>,
+  view: StatusView,
   modelDownload: ObjectModelDownload | null = null,
   stoppedWithEngineTileIds?: ReadonlySet<string>,
   notSentTileIds?: ReadonlySet<string>,
 ): string {
+  return stoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds).line;
+}
+
+type StatusView = Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress' | 'engineRunning' | 'engineStarted' | 'tiles'>;
+
+/**
+ * The review header's line: the counts form shortened to its three most urgent parts, with the full line kept as
+ * `full` for the tip and for screen readers. Any other line (preparing, keeping, waiting) shows whole.
+ */
+export function askSetHeaderStatus(view: StatusView, modelDownload: ObjectModelDownload | null,
+  stoppedWithEngineTileIds?: ReadonlySet<string>, notSentTileIds?: ReadonlySet<string>): { readonly line: string; readonly full: string } {
+  const { line, withEngine } = stoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
+  const counts = countAskSetOutcomes(view.tiles);
+  return COPY.isOutcomeCounts(line, counts) ? { line: COPY.headerCounts(counts, withEngine), full: line } : { line, full: line };
+}
+
+/** The status line, and how many photos it counts as still with the image engine (stopped and not-sent ones excluded). */
+function stoppedGroupStatus(
+  view: StatusView,
+  modelDownload: ObjectModelDownload | null,
+  stoppedWithEngineTileIds?: ReadonlySet<string>,
+  notSentTileIds?: ReadonlySet<string>,
+): { readonly line: string; readonly withEngine: number } {
+  const counts = countAskSetOutcomes(view.tiles);
+  const delegated = () => ({ line: askSetProgress(view, modelDownload), withEngine: counts.withEngine });
   const hasStoppedOrNotSent = Boolean(stoppedWithEngineTileIds?.size || notSentTileIds?.size);
   if (!hasStoppedOrNotSent || view.preparing || view.keepingAll || view.engineRunning) {
-    return askSetProgress(view, modelDownload);
+    return delegated();
   }
-  const counts = countAskSetOutcomes(view.tiles);
-  if (counts.drafts === 0) return askSetProgress(view, modelDownload);
+  if (counts.drafts === 0) return delegated();
   let stoppedWithEngine = 0;
   let notSent = 0;
   for (const tile of view.tiles) {
@@ -130,11 +155,11 @@ export function askSetStoppedGroupStatus(
     if (stoppedWithEngineTileIds?.has(tile.id)) stoppedWithEngine += 1;
     else if (notSentTileIds?.has(tile.id)) notSent += 1;
   }
-  if (stoppedWithEngine === 0 && notSent === 0) return askSetProgress(view, modelDownload);
+  if (stoppedWithEngine === 0 && notSent === 0) return delegated();
   const remainingEngine = Math.max(0, counts.withEngine - stoppedWithEngine - notSent);
   const engineBusy = Boolean(view.engineStarted)
     && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen);
-  return COPY.stoppedEngineCounts(counts, stoppedWithEngine, notSent, remainingEngine, engineBusy);
+  return { line: COPY.stoppedEngineCounts(counts, stoppedWithEngine, notSent, remainingEngine, engineBusy), withEngine: remainingEngine };
 }
 
 /**
@@ -625,7 +650,8 @@ const SetTileCard = memo(function SetTileCard({
       className={`flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-3 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' ? (
+        {/* One in/out control per tile: the checkbox while included, the Include button once skipped. */}
+        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' && !tile.skipped ? (
           <Checkbox
             label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
@@ -824,19 +850,19 @@ const SetTileCard = memo(function SetTileCard({
             >
               {COPY.sendToEngine}
             </button> : null}
-            <button
+            {tile.skipped ? <button
               type="button"
               data-ask-set-skip={tile.ordinal}
-              aria-label={`${tile.skipped ? COPY.includeOne : COPY.skipOne} #${tile.ordinal} ${tile.name}`}
+              aria-label={`${COPY.includeOne} #${tile.ordinal} ${tile.name}`}
               aria-describedby={groupSkipReason ? skipLockReasonId : undefined}
               // aria-disabled, not disabled: native disabled drops focus when the group locks mid-run.
               aria-disabled={skipUnavailable || undefined}
               onClick={() => { if (!skipUnavailable) onToggleSkip(tile.id); }}
               className={BUTTON_GHOST_WRAPPING}
             >
-              {tile.skipped ? COPY.includeOne : COPY.skipOne}
-            </button>
-            {groupSkipReason ? <span id={skipLockReasonId} className="whitespace-normal text-[11px] leading-4 text-secondary">{groupSkipReason}</span> : null}
+              {COPY.includeOne}
+            </button> : null}
+            {tile.skipped && groupSkipReason ? <span id={skipLockReasonId} className="whitespace-normal text-[11px] leading-4 text-secondary">{groupSkipReason}</span> : null}
           </>
         ) : null}
       </div> : queuedSkippable ? <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -1247,6 +1273,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [setupOpen, setSetupOpen] = useState(false);
   const [confirmEngine, setConfirmEngine] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
   const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
@@ -1386,9 +1413,24 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     }
   }, [mode]);
 
-  if (!shown || !view.intent) return null;
+  const counts = shown && view.intent ? countAskSetOutcomes(view.tiles) : null;
+  // The scope menu appears only when there is a real choice. The current scope always counts as one,
+  // whatever its flag says, so a person on a scope that has gone away can still leave it.
+  const scopeChoices = [view.hasProject || view.scope === 'project', view.hasSelection || view.scope === 'selection',
+    view.hasMultipleTabs || view.scope === 'tabs'].filter(Boolean).length;
+  const awaitingEngineDrafts = Boolean(counts && counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped));
+  const showScopeSelect = scopeChoices >= 2;
+  const showFidelitySelect = !awaitingEngineDrafts && view.scope !== 'tabs';
+  const showProjectLook = Boolean(view.projectLook && !view.preparing && !view.keepingAll);
+  const hasReviewOptions = showScopeSelect || showFidelitySelect || showProjectLook;
 
-  const counts = countAskSetOutcomes(view.tiles);
+  useEffect(() => {
+    if (optionsOpen && (!shown || inspectionOpen || confirmClose || !hasReviewOptions)) setOptionsOpen(false);
+  }, [optionsOpen, shown, inspectionOpen, confirmClose, hasReviewOptions]);
+
+  if (!shown || !view.intent || !counts) return null;
+
+  const headerStatus = askSetHeaderStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
   const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
   const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
@@ -1398,11 +1440,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     : view.scope === 'tabs' ? ASK_SET_HEADER_COPY.openTabs(counts.total)
       : view.scope === 'selection' ? ASK_SET_HEADER_COPY.selection(view.projectName ?? '', counts.total)
         : ASK_SET_HEADER_COPY.project(view.projectName ?? '', counts.total);
-  // The scope menu appears only when there is a real choice. The current scope always counts as one,
-  // whatever its flag says, so a person on a scope that has gone away can still leave it.
-  const scopeChoices = [view.hasProject || view.scope === 'project', view.hasSelection || view.scope === 'selection',
-    view.hasMultipleTabs || view.scope === 'tabs'].filter(Boolean).length;
-  const awaitingEngineDrafts = counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped);
 
   // Photos queued for the engine one by one (Retry, Send to Engine) are the ones the estimate covers.
   // A photo whose task an earlier run left open (asking a question) is not started again, so it is not counted.
@@ -1455,7 +1492,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       data-ask-set-first-ms={view.firstPreviewMs !== null ? String(view.firstPreviewMs) : ''}
       data-ask-set-ready-ms={view.allPreviewsMs !== null ? String(view.allPreviewsMs) : ''}
       onKeyDown={event => {
-        if (event.defaultPrevented || view.inspection || confirmClose) return;
+        if (event.defaultPrevented || view.inspection || confirmClose || optionsOpen) return;
         const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey,
           target: event.target, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
         if ((action === 'next' || action === 'previous') && event.target instanceof Element) {
@@ -1488,46 +1525,27 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border bg-app text-primary'
       }
     >
-      <header className="grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3">
-        <div className="min-w-0">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-panel px-3 py-2">
+        <div className="min-w-[min(220px,100%)] flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
               data-ask-set-photo-count={waitingForTiles ? undefined : 'true'}>{scopeLine}</p>
           </div>
-          <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{askSetStoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds)}</p>
+          {headerStatus.line === headerStatus.full
+            ? <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{headerStatus.full}</p>
+            : (
+              <AskTip content={headerStatus.full} side="bottom">
+                <p role="status" data-ask-set-status-short="true" className="mt-0.5 text-[11px] leading-4 text-secondary">
+                  <span aria-hidden="true">{headerStatus.line}</span><span className="sr-only">{headerStatus.full}</span>
+                </p>
+              </AskTip>
+            )}
           {view.toneReviewLine ? <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p> : null}
         </div>
 
-        <div data-ask-set-toolbar="true" className="flex min-w-0 flex-wrap items-center gap-2">
-          {scopeChoices >= 2 ? (
-            <Select
-              className="[@media(pointer:coarse)]:min-h-11"
-              label={ASK_SET_COPY.targets}
-              value={view.scope}
-              disabled={view.preparing || view.keepingAll}
-              onChange={value => onChangeScope(value as AskSetResolvedScope)}
-              options={[
-                { value: 'project', label: ASK_SET_COPY.project, disabled: !view.hasProject },
-                { value: 'selection', label: ASK_SET_COPY.selection, disabled: !view.hasSelection },
-                { value: 'tabs', label: ASK_SET_COPY.tabs, disabled: !view.hasMultipleTabs && view.scope !== 'tabs' },
-              ]}
-            />
-          ) : null}
-
-          {!awaitingEngineDrafts && view.scope !== 'tabs' ? (
-            <Select
-              className="[@media(pointer:coarse)]:min-h-11"
-              label={ASK_SET_COPY.fidelity}
-              describedBy={`${headingId}-fidelity`}
-              value={view.fidelity}
-              disabled={view.keepingAll}
-              onChange={value => onChangeFidelity(value as SnapshotFidelity)}
-              options={[{ value: 'editable', label: ASK_SET_COPY.editable }, { value: 'flattened', label: ASK_SET_COPY.rendered }]}
-            />
-          ) : null}
-
-          {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex items-center gap-0.5 rounded bg-control-fill p-0.5">
+        <div data-ask-set-toolbar="true" className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
+          {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
             {(['results', 'compare'] as const).map(option => (
               <button
                 key={option}
@@ -1546,6 +1564,77 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             ))}
           </div> : null}
 
+          {hasReviewOptions ? (
+            <Popover.Root open={optionsOpen} onOpenChange={setOptionsOpen}>
+              <Popover.Trigger asChild>
+                <button type="button" data-ask-set-options="true" className={BUTTON_GHOST}>
+                  {COPY.reviewOptions}
+                </button>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content
+                  align="end"
+                  sideOffset={6}
+                  collisionPadding={12}
+                  aria-label={COPY.reviewOptions}
+                  data-automation-workspace-host="true"
+                  data-ask-set-options-popover="true"
+                  className="z-50 grid w-64 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-border bg-elevated p-3 text-[12px] text-primary [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+                >
+                  {showScopeSelect ? (
+                    <div className="grid gap-1">
+                      <span className="text-[11px] font-medium text-secondary">{ASK_SET_COPY.targets}</span>
+                      <Select
+                        className="w-full [@media(pointer:coarse)]:min-h-11"
+                        contentClassName="!z-[60]"
+                        label={ASK_SET_COPY.targets}
+                        value={view.scope}
+                        disabled={view.preparing || view.keepingAll}
+                        onChange={value => onChangeScope(value as AskSetResolvedScope)}
+                        options={[
+                          { value: 'project', label: ASK_SET_COPY.project, disabled: !view.hasProject },
+                          { value: 'selection', label: ASK_SET_COPY.selection, disabled: !view.hasSelection },
+                          { value: 'tabs', label: ASK_SET_COPY.tabs, disabled: !view.hasMultipleTabs && view.scope !== 'tabs' },
+                        ]}
+                      />
+                    </div>
+                  ) : null}
+
+                  {showFidelitySelect ? (
+                    <div className="grid gap-1">
+                      <span className="text-[11px] font-medium text-secondary">{ASK_SET_COPY.fidelity}</span>
+                      <Select
+                        className="w-full [@media(pointer:coarse)]:min-h-11"
+                        contentClassName="!z-[60]"
+                        label={ASK_SET_COPY.fidelity}
+                        describedBy={`${headingId}-fidelity`}
+                        value={view.fidelity}
+                        disabled={view.keepingAll}
+                        onChange={value => onChangeFidelity(value as SnapshotFidelity)}
+                        options={[{ value: 'editable', label: ASK_SET_COPY.editable }, { value: 'flattened', label: ASK_SET_COPY.rendered }]}
+                      />
+                    </div>
+                  ) : null}
+
+                  {showProjectLook ? (
+                    <div className={showScopeSelect || showFidelitySelect ? 'border-t border-border pt-2' : undefined}>
+                      <button
+                        type="button"
+                        className={ASK_MENU_ROW_CLASS}
+                        onClick={() => {
+                          setOptionsOpen(false);
+                          if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
+                        }}
+                      >
+                        {LOOK_COPY.action}
+                      </button>
+                    </div>
+                  ) : null}
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+          ) : null}
+
           {view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen) ? (
             <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
               {COPY.stopPreparing}
@@ -1563,24 +1652,22 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </button>
           )}
 
-          {view.projectLook && !view.preparing && !view.keepingAll ? (
-            <button type="button" className={BUTTON_GHOST_WRAPPING} onClick={() => {
-              if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
-            }}>{LOOK_COPY.action}</button>
-          ) : null}
-          <button
-            type="button"
-            data-ask-set-close="true"
-            disabled={view.keepingAll}
-            onClick={requestClose}
-            className={BUTTON_GHOST_WRAPPING}
-          >
-            {COPY.closeSurface}
-          </button>
+          <AskTip content={COPY.closeSurface}>
+            <button
+              type="button"
+              data-ask-set-close="true"
+              aria-label={COPY.closeSurface}
+              disabled={view.keepingAll}
+              onClick={requestClose}
+              className={ASK_HEADER_ICON_CLASS}
+            >
+              <X size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
+            </button>
+          </AskTip>
         </div>
       </header>
 
-      {!awaitingEngineDrafts && view.scope !== 'tabs' ? <p id={`${headingId}-fidelity`} className={view.fidelity === 'flattened' ? 'shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'}>{ASK_SET_COPY.renderedMeaning}</p> : null}
+      {showFidelitySelect ? <p id={`${headingId}-fidelity`} className={view.fidelity === 'flattened' ? 'shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'}>{ASK_SET_COPY.renderedMeaning}</p> : null}
 
       {view.tiles.some(tile => tile.engineDraft && tile.status === 'ready') ? <p data-ask-set-engine-keep="true" className="shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">{KEEP_JOIN_COPY.engineOpenEach}</p> : null}
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}

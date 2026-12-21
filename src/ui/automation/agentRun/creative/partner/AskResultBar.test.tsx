@@ -224,14 +224,14 @@ describe('status, slots and refusals', () => {
     expect(seat.className).toContain('absolute');
   });
 
-  it('caps Keep with ↵ while Enter keeps, and names several unkept changes on the one line', () => {
+  it('names Enter in Keep\'s keys (no ↵ cap) while Enter keeps, and names several unkept changes on the one line', () => {
     const rendered = render(<AskResultBar {...engineProps()} />);
     const keep = () => rendered.container.querySelector<HTMLElement>('[data-ask-keep="bar"]')!;
     expect(keep().querySelector('[data-ask-result-enter-cap]')).toBeNull();
     expect(keep().getAttribute('aria-keyshortcuts')).toBe('K');
     rendered.rerender(<AskResultBar {...engineProps({ enterKeeps: true, parts: [{ key: 'a', name: 'Warmer' }, { key: 'b', name: 'Blurred background' }] })} />);
-    expect(keep().querySelector('[data-ask-result-enter-cap]')!.textContent).toBe(ASK_RESULT_BAR_COPY.enterCap);
-    expect(keep().querySelector('[data-ask-result-enter-cap]')!.getAttribute('aria-hidden')).toBe('true');
+    expect(keep().querySelector('[data-ask-result-enter-cap]')).toBeNull();
+    expect(keep().textContent).not.toContain('↵');
     expect(keep().getAttribute('aria-keyshortcuts')).toBe('K Enter');
     expect(rendered.container.querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer · Blurred background');
     rendered.rerender(<AskResultBar {...engineProps({ parts: [{ key: 'a', name: 'Warmer' }] })} />);

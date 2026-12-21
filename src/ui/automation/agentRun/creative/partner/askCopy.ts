@@ -31,14 +31,14 @@ function withArticle(noun: string): string {
 
 export const ASK_COPY = Object.freeze({
   /** Chip title for engine starters while the image route is open: the engine may finish them without an image call. */
-  starterMayUsePaid: 'May use paid image generation',
+  starterMayUsePaid: 'May use paid images',
   /** Chip title for starters that always use the image service. */
-  starterUsesPaid: 'Uses paid image generation',
+  starterUsesPaid: 'Uses paid images',
   photoEditsOnly: 'I only edit photos. Try “brighter” or “white background”.',
   requestNotApplied: (reason: string) => `Not applied: ${reason} Your draft is unchanged.`,
   previousDraftStillReady: 'Couldn’t show that change. Your earlier draft is still on the photo.',
   discarded: 'Discarded',
-  engineDisconnected: 'Connect the optional image engine to try this change.',
+  engineDisconnected: 'Turn on the image engine to try this change.',
   enginePromptForRequest: (request: string) => {
     // One whole sentence about what Ask cannot do here, then the engine's offer; the request is never quoted back.
     const fallback = describeImageEngineFallback(request);
@@ -93,14 +93,12 @@ export const ASK_COPY = Object.freeze({
   moreOptions: 'More Options',
   optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'How Ask runs' },
   starters: 'Starting points', moreMoods: 'More Starting Points',
-  firstScreen: 'Describe a change, or pick one below. Nothing changes until you Keep.',
-  areaStarters: 'What should change here? Nothing changes until you Keep.',
   subjectBackground: 'Subject and background', withEngine: 'With the image engine',
   followUpHint: 'Try: more · less · undo that · with grain',
   quickEditsCan: 'Try a starting point, or describe another change.',
   // UX14 A: the photo, not the request, is what the quick edits refused, and the answer is what to do to the photo.
   quickEditsNeedOpaque: 'This photo has transparent areas. Add a filled background, choose Flatten Image, then ask again.',
-  sendToEngine: 'Send to the Engine', engineCanMeaning: 'The engine edits the photo as you see it.',
+  sendToEngine: 'Send to Image Engine', engineCanMeaning: 'The image engine edits the photo as you see it.',
   engineReply: 'The image engine can try this change from your words.',
   openInEngine: 'Open in the Engine',
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
@@ -112,10 +110,10 @@ export const ASK_COPY = Object.freeze({
   pointAtLightingArea: 'Point to Area',
   pointAtLightingAreaHint: 'Click a neutral surface under the light you want to correct.',
   retouchTools: (target: string, engine: boolean) => engine
-    ? `To remove the ${target}, use Healing Brush or Clone, or try the optional image engine.`
+    ? `To remove the ${target}, use Healing Brush or Clone, or try the image engine.`
     : `To remove the ${target}, use Healing Brush or Clone.`,
   areaRetouchTools: (engine: boolean) => engine
-    ? 'Try Healing Brush or Clone, or the optional image engine.'
+    ? 'Try Healing Brush or Clone, or the image engine.'
     : 'Try Healing Brush or Clone.',
   markRemovalDeclined: (target: string) => `I couldn’t isolate the ${target} on a plain background.`,
   markedAreaRemovalDeclined: 'Couldn’t separate this area from what’s around it, so nothing changed.',
@@ -131,7 +129,7 @@ export const ASK_COPY = Object.freeze({
   matchDraft: (axes: readonly string[], peers: string) =>
     `Adjusted ${axes.length > 2 ? `${axes.slice(0, -1).join(', ')} and ${axes.at(-1)}` : axes.join(' and ')} to match ${peers}.`,
   initialLabel: 'Describe a change…', correctionLabel: 'What would you change next?',
-  submit: 'Show Me', submitEngine: 'Send to Engine', submitUndecided: 'Send', steer: 'Change Direction', answer: 'Reply',
+  submit: 'Show Me', submitEngine: 'Send to Image Engine', submitUndecided: 'Send', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
   /** Under a failed request: send the same words again, or put them back in the box to reword. */
   tryAgain: 'Try Again', editWords: 'Edit Words',
@@ -144,7 +142,7 @@ export const ASK_COPY = Object.freeze({
   shortcut: 'Shift+Enter for a new line',
   writeRequest: 'Describe a change before sending',
   /** Shown on Ask's bottom box while the engine panel is open without a live run to queue into. */
-  engineIdleComposer: 'Use the box above to continue, or the Send card to start.',
+  engineIdleComposer: 'Start this request in the card above.',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',
@@ -508,23 +506,6 @@ export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([
   { id: 'matte-fade', label: 'Matte Fade', text: 'matte fade', look: 'matte fade' },
 ]);
 
-/**
- * MAGIC1 A2: the likely next words after a draft. A chip sends its words through the box's own path, so what it does is
- * exactly what typing them does (the language lane's follow-up reader decides).
- */
-export const ASK_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'more', label: 'A bit more', text: 'A bit more' }),
-  Object.freeze({ id: 'less', label: 'A bit less', text: 'A bit less' }),
-  Object.freeze({ id: 'undo', label: 'Undo that', text: 'Undo that' }),
-]);
-
-export const ASK_CROP_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'tighter', label: 'A bit tighter', text: 'A bit tighter' }),
-  Object.freeze({ id: 'wider', label: 'Wider', text: 'Wider' }),
-  Object.freeze({ id: 'landscape', label: 'Make it landscape', text: 'Make it landscape' }),
-  Object.freeze({ id: 'undo', label: 'Undo that', text: 'Undo that' }),
-]);
-
 /** Requests for the image engine; offered only while it is connected, because the on-device edits cannot serve them. */
 export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'white-background', label: 'Centered on White', text: 'Put the product on a pure white background, centered, filling most of the frame.' }),
@@ -557,7 +538,7 @@ export const ASK_IMAGE_ROUTE_BLOCKED_COPY = Object.freeze({
   'consent-declined': 'Remove uses paid image generation, which your last request turned off. Type a request to allow it again.',
   'service-unavailable': 'This engine has no image service, so Remove is not offered.',
   'provider-error': 'The image service is refusing requests, so Remove is not offered.',
-  'no-headroom': 'The image allowance is too small for Remove. Raise it when you send a request.',
+  'no-headroom': 'The spending limit is too small for Remove. Raise it when you send a request.',
   'scope-refused': null,
   unknown: null,
 } as const);

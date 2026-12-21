@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_GLYPH_NAMES } from '@/ui/primitives/askGlyphs';
-import { ASK_CLEAN_UP_TEXT_STARTER, ASK_CROP_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
+import { ASK_CLEAN_UP_TEXT_STARTER, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { askChangeKindGlyph, askStarterGlyph } from './askStarterGlyphs';
 
 const names = new Set<string>(ASK_GLYPH_NAMES);
 
 describe('askStarterGlyph', () => {
   const all = [...ASK_STARTERS, ...ASK_SET_STARTERS, ...ASK_SHOP_SET_STARTERS, ...ASK_SUBJECT_STARTERS, ...ASK_MORE_MOODS,
-    ...ASK_CROP_FOLLOW_UPS, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS, ASK_CLEAN_UP_TEXT_STARTER, ...ASK_FOLLOW_UPS];
+    ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS, ASK_CLEAN_UP_TEXT_STARTER];
   it('gives every starter that is an edit a glyph that exists', () => {
     for (const starter of all) {
       const glyph = askStarterGlyph(starter);

@@ -13,10 +13,11 @@ function keepAllOutcome(count: number): string {
   return count ? `${countNoun(count, 'photo')} ticked for Keep All.` : 'None are ticked for Keep All.';
 }
 
+const outcomeLead = (counts: AskSetReviewCounts): readonly string[] => [countNoun(counts.drafts, 'draft'), `${counts.eligible} in Keep All`];
+
 function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly string[]): string {
   return [
-    countNoun(counts.drafts, 'draft'),
-    `${counts.eligible} in Keep All`,
+    ...outcomeLead(counts),
     ...(counts.waitingOnAnswer ? [`${counts.waitingOnAnswer} waiting on your answer`] : []),
     ...engineParts,
     ...(counts.edgeChecks ? [countNoun(counts.edgeChecks, 'edge check')] : []),
@@ -37,6 +38,18 @@ export const ASK_SET_REVIEW_COPY = {
   preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
   outcomeCounts: (counts: AskSetReviewCounts, engineBusy = false) =>
     outcomeCountParts(counts, counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
+  /** True when a status line is the counts form above, the one the review header shortens. */
+  isOutcomeCounts: (line: string, counts: AskSetReviewCounts) => line.startsWith(outcomeLead(counts).join(' · ')),
+  /** The review header's short status: at most three parts, most urgent first; the full line is its tip. */
+  headerCounts: (counts: AskSetReviewCounts, withEngine: number) => {
+    const checks = counts.edgeChecks + counts.subjectChoices;
+    const parts = [
+      ...(counts.waitingOnAnswer ? [`${counts.waitingOnAnswer} waiting on your answer`] : []),
+      ...(withEngine ? [`${withEngine} with the image engine`] : []),
+      ...(checks ? [`${checks} need${checks === 1 ? 's' : ''} a check`] : []),
+    ];
+    return (parts.length < 3 ? [...parts, `${counts.eligible} in Keep All`] : parts).join(' · ');
+  },
   waitingOnAnswerStatus: (waitingOnAnswer: number, extra: { readonly stillRunning?: number; readonly kept?: number } = {}) => [
     `${waitingOnAnswer} waiting on your answer`,
     ...(extra.stillRunning ? [`${extra.stillRunning} still with the image engine`] : []),
@@ -72,6 +85,7 @@ export const ASK_SET_REVIEW_COPY = {
   beforeAfterLabel: arrowText('Before', 'After'),
   beforeTag: 'Before',
   afterTag: 'After',
+  reviewOptions: 'Options',
   closeSurface: 'Close Review',
   closeGuardTitle: 'Close Review?',
   closeGuardCancel: 'Keep Open',
@@ -152,15 +166,15 @@ export const ASK_SET_REVIEW_COPY = {
   noteSaveFailed: 'This version could not be saved. Check the photo in the project, then try again.',
   storageUnavailable: 'Could not check storage on this device. Nothing was kept. Try again.',
   storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep All again. Existing versions stay available.`,
-  engineNotice: (words: string) => `“${words}” needs the optional image engine.`,
+  engineNotice: (words: string) => `“${words}” needs the image engine.`,
   engineSharing: 'Nothing leaves this device unless you send it.',
   engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, crop, white background…)',
   engineCost: (totalPhotos: number, totalFormattedCost: string) =>
     `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: about ${totalFormattedCost} before sending.`,
   engineEstimateUnavailable: 'A cost estimate is unavailable. Review your spending limit before sending.',
   engineOverBudget: 'The estimated cost for the set is higher than your engine spending limit for one photo. Review Engine Options before sending.',
-  openEngineButton: 'Review in Image Engine…',
-  runEngine: 'Run with Image Engine…',
+  openEngineButton: 'Review and Send…',
+  runEngine: 'Review and Send…',
   engineSetOverBudget: 'The estimate exceeds this set’s spending limit. The engine stops starting photos when the next one no longer fits.',
   confirmEngine: 'Send These Photos',
   cancelEngine: 'Cancel',
@@ -178,8 +192,8 @@ export const ASK_SET_REVIEW_COPY = {
   engineAnswerLabel: 'Answer for this photo',
   engineSendAnswer: 'Send Answer',
   engineAllowanceExhausted: 'The remaining allowance cannot cover the next photo.',
-  noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the engine didn’t start on it.',
-  noteEngineStartFailed: 'The engine couldn’t start on this photo.',
+  noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the image engine didn’t start on it.',
+  noteEngineStartFailed: 'The image engine couldn’t start on this photo.',
   noteWaitingForEngine: 'Waiting for the image engine. Run it above to send this photo.',
   noteEngineDraftReady: 'Result ready. Open to keep it.',
   noteStoppedWithEngine: 'Stopped while with the image engine.',

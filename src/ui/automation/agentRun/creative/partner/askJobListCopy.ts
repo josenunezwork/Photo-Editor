@@ -89,7 +89,7 @@ export const ASK_JOB_LIST_COPY = Object.freeze({
   looksLabel: 'Looks',
   needsEngine: 'Needs the image engine',
   paid: 'Paid',
-  usesPaid: 'Uses paid image generation',
+  usesPaid: 'Uses paid images',
   before: 'Before',
   after: 'After',
   closeLooks: 'Back to ideas',

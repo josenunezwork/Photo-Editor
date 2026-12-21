@@ -5,7 +5,7 @@
 export const ASK_STATUS_COPY = {
   draftReady: 'Draft ready, not saved',
   draftOnTheWay: 'Draft on the way, not saved',
-  waitingForChoice: 'Waiting for your choice',
+  waitingForChoice: 'Needs you',
   mayNotHaveFinished: 'May not have finished',
   saved: 'Saved as a new version',
   putBack: 'Earlier version put back',

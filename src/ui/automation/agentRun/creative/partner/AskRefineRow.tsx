@@ -1,7 +1,9 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { busyRefusal, BUSY_REFUSED_CLASS } from '@/ui/primitives/busyRefusal';
 import {
   askRefineRow,
+  askRefineRowSplit,
   type AskRefineChip,
   type AskRefineDoubt,
   type AskRefineNotDoneChip,
@@ -18,6 +20,10 @@ const QUIET_CHIP_CLASS = `focus-ring floating-material inline-flex h-6 max-w-ful
 
 /** Engine doubt chip filled in Ask's action hue; truncates long findings to one line. */
 const ASK_FILLED_CHIP_CLASS = `focus-ring ask-focus-ring inline-flex h-6 max-w-64 items-center justify-center gap-1.5 rounded-full border border-ask-action bg-ask-action px-2.5 text-[12px] font-medium leading-4 text-on-ask-action shadow-sm transition-colors duration-150 mo-press ease-pro hover:bg-ask-action-hover ${BUSY_REFUSED_CLASS} [@media(pointer:coarse)]:min-h-11`;
+
+/** The "More…" list: one quiet row per chip it holds, opening above the row toward the photo. */
+const MORE_MENU_CLASS = 'floating-material z-50 flex min-w-40 flex-col gap-0.5 rounded-lg border border-border p-1 shadow-md';
+const MORE_ITEM_CLASS = 'flex h-7 cursor-default select-none items-center justify-between gap-2 rounded px-2 text-[12px] font-medium leading-4 text-secondary outline-none data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11';
 
 const QUIET_PAID_TAG_CLASS = 'shrink-0 rounded-full bg-button-fill px-1.5 text-[11px] leading-4 text-primary';
 const ASK_PAID_TAG_CLASS = 'shrink-0 rounded-full border border-current px-1.5 text-[11px] leading-4';
@@ -61,7 +67,7 @@ function chipTitle(chip: AskRefineChip, blockedReason: string | null): string | 
 
 /**
  * One row of quiet correction chips sitting directly above the photo result bar.
- * Every chip means "change this draft": up to two result-specific chips first, then Less · More · Only here · Try again.
+ * Every chip means "change this draft": the first Fix/Try chip, Only here and Try again; the rest sit behind "More…".
  */
 export function AskRefineRow({
   view,
@@ -80,6 +86,7 @@ export function AskRefineRow({
   className,
 }: AskRefineRowProps) {
   const chips = askRefineRow(view);
+  const { shown, more } = askRefineRowSplit(chips);
   const [scopeHint, setScopeHint] = useState(false);
   const hintId = useId();
   const blockedId = useId();
@@ -90,6 +97,8 @@ export function AskRefineRow({
 
   const hintVisible = scopeHint && !view.hasMark;
   const rowRefused = busy || blockedReason !== null;
+  // With the amount on the bar and nothing else to offer, no empty row floats over the photo.
+  if (chips.length === 0 && !hintVisible && !blockedReason && !paidHoldNotice) return null;
 
   const activate = (chip: AskRefineChip) => {
     if (chip.action === 'repair') {
@@ -157,7 +166,7 @@ export function AskRefineRow({
         data-ask-refine-row="true"
         className="flex w-full flex-wrap items-center justify-center gap-1.5"
       >
-        {chips.map(chip => {
+        {shown.map(chip => {
           const refused = rowRefused || Boolean(chip.disabled);
           const chipDescribedBy = [
             describedBy,
@@ -192,6 +201,61 @@ export function AskRefineRow({
             </button>
           );
         })}
+        {more.length > 0 ? (
+          <DropdownMenu.Root modal={false}>
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                data-ask-refine-chip="more-menu"
+                data-ask-refine-kind="more-menu"
+                data-ask-refine-emphasis="quiet"
+                aria-label={COPY.moreMenuName}
+                aria-disabled={rowRefused ? 'true' : undefined}
+                aria-describedby={[describedBy, blockedReason ? blockedId : null].filter(Boolean).join(' ') || undefined}
+                title={blockedReason ?? undefined}
+                className={QUIET_CHIP_CLASS}
+                // Refused like every chip: focusable, but it does not open while the row is busy or blocked.
+                onPointerDown={event => { if (rowRefused) event.preventDefault(); }}
+                onKeyDown={event => { if (rowRefused && event.key !== 'Tab') event.preventDefault(); }}
+              >
+                <span className="whitespace-nowrap">{COPY.moreMenu}</span>
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content side="top" align="center" sideOffset={4} collisionPadding={8}
+                aria-label={COPY.moreMenuName} data-ask-refine-more-menu="true" className={`${MORE_MENU_CLASS} max-w-80`}
+                // The list is portaled outside Ask's surface, whose keys would read Escape as Discard and K as Keep. Its
+                // keys are its own: Radix still handles arrows, typeahead and Escape (which closes the list only).
+                onKeyDown={event => { event.stopPropagation(); }}>
+                {more.map(chip => {
+                  const refused = rowRefused || Boolean(chip.disabled);
+                  return (
+                    <DropdownMenu.Item
+                      key={chip.id}
+                      data-ask-refine-chip={chip.id}
+                      data-ask-refine-kind={chip.kind}
+                      data-ask-refine-emphasis={chip.emphasis}
+                      aria-label={chip.ariaLabel}
+                      aria-disabled={refused ? 'true' : undefined}
+                      aria-describedby={[describedBy, blockedReason ? blockedId : null].filter(Boolean).join(' ') || undefined}
+                      title={chipTitle(chip, blockedReason) ?? chip.label}
+                      className={MORE_ITEM_CLASS}
+                      onSelect={event => {
+                        if (refused) { event.preventDefault(); return; }
+                        activate(chip);
+                      }}
+                    >
+                      <span className="min-w-0 truncate">{chip.label}</span>
+                      {chip.paid ? (
+                        <span aria-hidden="true" data-ask-refine-paid="true" className={QUIET_PAID_TAG_CLASS}>{COPY.paidBadge}</span>
+                      ) : null}
+                    </DropdownMenu.Item>
+                  );
+                })}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        ) : null}
       </div>
     </div>
   );
