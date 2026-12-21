@@ -2620,7 +2620,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   /**
    * Whether `askInput`'s last step hands a first request to the engine. Send calls this itself, and the send button and
    * route line read it through `engineSendFor`, so neither can name a route Send would not take. It reads the remembered
-   * pairing, never the loopback status check: gating the label on that check left it saying Show Me until the check
+   * pairing, never the loopback status check: gating the label on that check left it saying Send until the check
    * returned, while a press already went to the engine.
    */
   const usualRequestGoesToEngine = (text: string): boolean => generalImageTasksAvailable
@@ -2699,7 +2699,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       && (connection.phase === 'connected' || connection.phase === 'checking');
   // A press bound for the engine (the panel open, or one of Send's engine steps) never reaches this device: without an
   // engine route to promise (not paired yet, the check settled on no engine, no live run) the line names none and the
-  // button takes the neutral name. Every other press reaches Ask here, so the button says Show Me even without a line.
+  // button takes the neutral name. Every other press reaches Ask here, so the button says Send even without a line.
   const sendRoute = routeLineEngine ? 'engine' : generalImageOpen || engineSendPending ? null
     : generalImageTasksAvailable ? (engineWordsPending ? null : 'device') : servedOnDeviceNoEngine ? 'device' : null;
   const submitRoute = generalImageOpen || engineSendPending ? sendRoute : sendRoute ?? 'device';
