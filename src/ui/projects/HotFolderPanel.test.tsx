@@ -17,6 +17,8 @@ import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
 import type { ProjectMenuOpener } from './projectMenuOpener';
+import { DANGER_GHOST } from './projectButtonStyles';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 const LOOK_DIGEST = 'a'.repeat(64);
 const fake = vi.hoisted(() => ({
@@ -205,6 +207,12 @@ describe('HotFolderPanel', () => {
     runAs({ kind: 'paused', reason: 'too-many', ...counts });
     await openRunningPanel(COPY.launch);
     expect(screen.getByRole('dialog').textContent).toContain(COPY.paused('too-many', 'Old', runningConfig.outputSubfolder));
+  });
+
+  it('draws Stop Watching as the footer danger ghost at the left', async () => {
+    runAs({ kind: 'watching', ...counts });
+    await openRunningPanel(COPY.launchWatching);
+    expect(screen.getByRole('button', { name: COPY.stop }).className).toBe(`${DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`);
   });
 
   it('puts the unattended tick after the Look field while setting up', async () => {
