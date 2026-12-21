@@ -482,3 +482,25 @@ it('offers Invert Selection, Select Sample, and Select from List with unmatched 
   await user.click(screen.getByRole('button', { name: 'Select 2 Photos' }));
   expect(selectedIds()).toBe('p1,p2');
 });
+
+it('selects one product group with Select All, turning Select on, and Deselect All removes only that group', () => {
+  const documents = Array.from({ length: 6 }, (_, index) => photo(`p${index + 1}`));
+  showProject('group-select', documents);
+  const { result } = renderHook(() => useProjectDocumentSelection('group-select', documents,
+    { claim: () => true, release: () => {}, busy: () => false }));
+  const productA = documents.slice(0, 3);
+  const productB = documents.slice(3, 5);
+
+  expect(result.current.enabled).toBe(false);
+  act(() => result.current.setGroupSelected(productA, true));
+  expect([...result.current.ids]).toEqual(['p1', 'p2', 'p3']);
+  expect(result.current.enabled).toBe(true);
+
+  act(() => result.current.setGroupSelected(productB, true));
+  act(() => result.current.toggle('p6'));
+  expect([...result.current.ids].sort()).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6']);
+
+  act(() => result.current.setGroupSelected(productA, false));
+  expect([...result.current.ids].sort()).toEqual(['p4', 'p5', 'p6']);
+  expect(result.current.enabled).toBe(true);
+});

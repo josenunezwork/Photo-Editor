@@ -35,6 +35,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import { TooltipProvider } from '@/ui/primitives';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 
 beforeEach(() => {
   useEditorStore.setState({
@@ -406,6 +407,34 @@ describe('PanelDock automation focus routing', () => {
         .getByRole('button', { name: /^Collapse Automation panel\./ })
         .getAttribute('aria-expanded'),
     ).toBe('true');
+  });
+});
+
+describe('Essentials dock beside Ask', () => {
+  afterEach(() => { useAgentWorkspaceStore.setState({ sharedRowAvailable: false, askDockExpanded: false }); });
+
+  it('folds back to the rail from its own tab row and hands focus to the rail seat for the open panel', async () => {
+    useEditorStore.setState({ experienceMode: 'essentials' });
+    useAgentWorkspaceStore.setState({ sharedRowAvailable: true, askDockExpanded: true });
+    act(() => { useEditorStore.getState().focusPanel('history'); });
+    render(<TooltipProvider><button type="button" data-ask-panel-rail-button="history">rail history</button><PanelDock /></TooltipProvider>);
+    const fold = screen.getByRole('button', { name: 'Hide Panels' });
+    // Beside the tablist, never inside it, and the four tabs keep their order.
+    expect(fold.closest('[role="tablist"]')).toBeNull();
+    expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-essential-panel-tab'))).toEqual(['layers', 'properties', 'history', 'color']);
+    fireEvent.click(fold);
+    expect(useAgentWorkspaceStore.getState().askDockExpanded).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'rail history' })));
+  });
+
+  it('has no fold button when the dock is not an unfolded rail', () => {
+    useEditorStore.setState({ experienceMode: 'essentials' });
+    for (const state of [{ sharedRowAvailable: false, askDockExpanded: true }, { sharedRowAvailable: true, askDockExpanded: false }]) {
+      useAgentWorkspaceStore.setState(state);
+      render(<TooltipProvider><PanelDock /></TooltipProvider>);
+      expect(screen.queryByRole('button', { name: 'Hide Panels' })).toBeNull();
+      cleanup();
+    }
   });
 });
 

@@ -20,6 +20,14 @@ describe('AskPanelRail Ask launch', () => {
     expect(screen.getByRole('button', { name: 'Layers' }).querySelector('svg')?.getAttribute('class')).toMatch(/lucide-layers\b(?!-)/);
   });
 
+  it('breaks the Ask seat from the four panel seats with a rule', () => {
+    render(<AskPanelRail />);
+    const rule = document.querySelector('[data-ask-panel-rail-break="true"]');
+    expect(rule?.getAttribute('aria-hidden')).toBe('true');
+    expect(rule?.previousElementSibling?.contains(screen.getByRole('button', { name: 'Back to Ask' }))).toBe(true);
+    expect(rule?.nextElementSibling?.contains(screen.getByRole('button', { name: 'Layers' }))).toBe(true);
+  });
+
   it('engages on hover and focus, and lets go on leave and blur', () => {
     render(<AskPanelRail />);
     const button = screen.getByRole('button', { name: 'Back to Ask' });

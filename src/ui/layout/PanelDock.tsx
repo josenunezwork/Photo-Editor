@@ -9,6 +9,7 @@ import {
   History as HistoryIcon,
   Layers,
   Palette,
+  PanelRightClose,
   SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
@@ -33,6 +34,8 @@ import {
 } from 'react';
 
 import { activeLayerOf } from '@/model/Layer';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { historyMemoryUsageMeta } from '@/lib/history/historySummary';
@@ -1133,6 +1136,8 @@ function EssentialsFocusDock({
   panelTabRef,
 }: EssentialsFocusDockProps) {
   const panelHintId = useId();
+  // Beside Ask the dock is a temporary unfold of the 48px rail; this is its way back without crossing into Ask.
+  const besideAsk = useAgentWorkspaceStore(state => state.sharedRowAvailable && state.askDockExpanded);
 
   return (
     <aside
@@ -1166,6 +1171,8 @@ function EssentialsFocusDock({
             badge, go back to the panel body — a full extra Layers row.
           */}
           <span className="sr-only" id={panelHintId}>Arrow keys switch panels</span>
+          {/* The fold button sits beside, not inside, the tablist: a tablist may only own tabs. */}
+          <div className={besideAsk ? 'grid grid-cols-[minmax(0,1fr)_28px] items-center gap-1' : undefined}>
           <Tabs.List
             aria-describedby={panelHintId}
             aria-label="Essentials panels"
@@ -1186,6 +1193,18 @@ function EssentialsFocusDock({
               />
             ))}
           </Tabs.List>
+          {besideAsk ? <Tooltip content={ASK_ENTRY_COPY.hidePanels} side="left">
+            <button type="button" aria-label={ASK_ENTRY_COPY.hidePanels} data-essential-dock-fold="true"
+              className="focus-ring grid h-7 w-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary motion-reduce:transition-none"
+              onClick={() => {
+                useAgentWorkspaceStore.setState({ askDockExpanded: false });
+                // The dock unmounts under the focus; hand it to the rail seat that reopens this same panel.
+                requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ask-panel-rail-button="${activePanel}"]`)?.focus());
+              }}>
+              <PanelRightClose aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </Tooltip> : null}
+          </div>
         </div>
 
         <div className="min-h-0 flex-1">

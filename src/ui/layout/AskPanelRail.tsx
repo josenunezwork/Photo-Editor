@@ -80,6 +80,8 @@ export function AskPanelRail() {
   return <aside id="editor-panel-dock" data-ask-panel-rail="true" tabIndex={-1}
     className="col-span-2 flex min-h-0 flex-col items-center gap-1 border-l border-strong bg-panel py-2">
     <AskLaunch />
+    {/* Ask's seat moves the focus; the seats below change the layout. */}
+    <div aria-hidden="true" data-ask-panel-rail-break="true" className="h-px w-6 shrink-0 bg-border" />
     {ESSENTIAL_PANEL_DOCK_PANEL_IDS.map(panel => {
       const Icon = ICONS[panel];
       const label = essentialPanelDockPanelLabel(panel);

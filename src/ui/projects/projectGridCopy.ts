@@ -54,7 +54,7 @@ export const PROJECT_GRID_COPY = {
     removeOne: 'Remove from Project…', removeMany: 'Remove Photos from Project…',
   },
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
-  keyboard: 'Arrows/Home/End navigate · Shift-click range · ⌘A select shown · Space previews · Enter opens · F2 renames · 1–5/0 rate · P/X/U flag',
+  keyboard: 'Arrows/Home/End navigate · Shift-click range · ⌘A select shown · Space previews (ticks while selecting) · Enter opens · F2 renames · 1–5/0 rate · P/X/U flag',
 };
 
 /**
