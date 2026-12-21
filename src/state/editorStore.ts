@@ -10,7 +10,7 @@ import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
 import { createTextSourceHistory } from './textSourceHistory';
-import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
+import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
@@ -6046,6 +6046,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const horizontal = axis === 'horizontal';
       const vertical = axis === 'vertical';
       const label = horizontal ? 'Flip Layer Horizontal' : 'Flip Layer Vertical';
+      // A linked mask's offset is a document-space shift from the layer's centre; the flip
+      // mirrors the layer about that centre, so the shift mirrors too and the mask stays on
+      // the same part of the layer. An unlinked mask keeps its offset. Read from the layer the
+      // command updates, never from `layer`: an open mask-properties preview is retired first.
+      const flippedMask = (current: Layer): Partial<Layer> => {
+        const offset = current.hasMask && current.maskLinked !== false ? current.maskProperties?.offset : undefined;
+        if (!offset || !((horizontal && offset.x !== 0) || (vertical && offset.y !== 0))) return {};
+        return { maskProperties: { ...current.maskProperties, offset: { x: horizontal ? -offset.x : offset.x, y: vertical ? -offset.y : offset.y } } };
+      };
+      const flipMovesMask = Object.keys(flippedMask(layer)).length > 0;
 
       if (layer.text || layer.vector) {
         // Text and vector layers re-rasterize from their sidecars on every edit;
@@ -6065,7 +6075,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
         runDocumentCommand(label, (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
           current.type === 'raster' && !current.locked && (current.text || current.vector)
-            ? { ...current, quad }
+            ? { ...current, quad, ...flippedMask(current) }
             : current
         )));
         return;
@@ -6100,7 +6110,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         nextQuad = quad;
       }
 
-      if (nextRotation !== layer.rotation || nextQuad !== layer.quad) {
+      if (nextRotation !== layer.rotation || nextQuad !== layer.quad || flipMovesMask) {
         runDocumentCommand(
           label,
           (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
@@ -6109,6 +6119,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
                 ...current,
                 rotation: nextRotation,
                 ...(nextQuad ? { quad: nextQuad } : {}),
+                ...flippedMask(current),
               }
               : current
           )),
@@ -8001,7 +8012,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     ungroupLayer: (layerId) => {
       const before = get().document;
       const group = before ? findLayerById(before.layers, layerId) : null;
-      if (!before || !group || group.type !== 'group') return;
+      if (!before || !group || group.type !== 'group' || layerUngroupLockedReason(before, group)) return;
       const maskBackup = group.hasMask ? createId('ungroup-mask-backup') : null;
       let maskCaptured = false;
       const resourceBridge = () => {
@@ -8042,9 +8053,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         maskBackup ? [maskBackup] : undefined,
         maskBackup ? layerSourceSize(group).w * layerSourceSize(group).h * 8 : undefined,
         undefined,
-        (_before, after, selectedLayerIds) => selectedLayerIds.filter((selectedId) => (
-          after.layers.some((layer) => layer.id === selectedId)
-        )),
+        (beforeDocument, after, selectedLayerIds) => ungroupSelectionIds(beforeDocument, after, layerId, selectedLayerIds),
       );
     },
   };

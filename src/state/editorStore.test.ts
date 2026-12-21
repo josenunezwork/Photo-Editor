@@ -6623,8 +6623,9 @@ describe('editorStore layer multi-selection', () => {
     expect(after.layers.some((layer) => layer.id === group.id)).toBe(false);
     expect(after.layers.filter((layer) => [first.id, second.id].includes(layer.id)).every((layer) => layer.parentId === null)).toBe(true);
     expect(after.activeLayerId).toBe(second.id);
-    expect(useEditorStore.getState().selectedLayerIds).toEqual([sibling.id, second.id]);
-    expectOneCommandRoundTrip(before, beforeSelection, after, [sibling.id, second.id]);
+    // The selected top-level group hands its selection to the layers it released.
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([sibling.id, first.id, second.id]);
+    expectOneCommandRoundTrip(before, beforeSelection, after, [sibling.id, first.id, second.id]);
   });
 
   it('reorders the normalized drag set in one undoable round trip', () => {

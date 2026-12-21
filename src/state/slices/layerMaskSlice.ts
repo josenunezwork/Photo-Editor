@@ -1,5 +1,5 @@
 import type { DrawableKind } from '@/engine/Compositor';
-import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
+import { layerMaskApplyDisabledReason, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { documentSelectionToSource, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import { maskGeometry, type MaskProperties } from '@/lib/layer/maskProperties';
 import { updateLayer, type Document } from '@/model/Document';
@@ -229,6 +229,10 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
     };
   };
 
+  /** True when a lock on the layer or a group it sits in refuses mask edits. */
+  const maskEditLocked = (document: Document | null, layerId: string): boolean =>
+    Boolean(document && layerMaskEditLockedReason(document, findLayerById(document.layers, layerId)));
+
   return {
     maskClipboard: null,
     addLayerMask: (fill) => {
@@ -237,7 +241,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       const layer = activeLayerOf(before);
       const beforeTarget = get().activeEditTarget;
 
-      if (!before || !layer || layer.hasMask || !get().resourceBridge) {
+      if (!before || !layer || layer.hasMask || maskEditLocked(before, layer.id) || !get().resourceBridge) {
         return;
       }
 
@@ -320,7 +324,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       const document = get().document;
       const layer = findLayerById(document?.layers, layerId) ?? null;
 
-      if (!layer?.hasMask || !get().resourceBridge) {
+      if (!layer?.hasMask || maskEditLocked(document, layerId) || !get().resourceBridge) {
         return;
       }
 
@@ -379,7 +383,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       const document = get().document;
       const layer = findLayerById(document?.layers, layerId) ?? null;
 
-      if (!layer?.hasMask) {
+      if (!layer?.hasMask || maskEditLocked(document, layerId)) {
         return;
       }
 
@@ -391,7 +395,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       const { document, documentReplacementEpoch, resourceBridge } = get();
       const layer = findLayerById(document?.layers, layerId);
 
-      if (!layer || layerMaskApplyDisabledReason(layer) || !resourceBridge) {
+      if (!layer || layerMaskApplyDisabledReason(layer) || maskEditLocked(document, layerId) || !resourceBridge) {
         return;
       }
 
@@ -447,10 +451,11 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       );
     },
     setLayerMaskProperties: (layerId, properties) => {
+      if (maskEditLocked(get().document, layerId)) return;
       commitDocumentChange(layerMaskPropertiesLabel(properties), document => updateLayer(document, layerId, layer =>
         applyMaskPropertiesToLayer(layer, properties)));
     },
-    beginMaskPropertiesDraft: (layerId) => maskPropertiesDraft.begin(layerId),
+    beginMaskPropertiesDraft: (layerId) => maskEditLocked(get().document, layerId) ? { status: 'refused' } : maskPropertiesDraft.begin(layerId),
     previewMaskPropertiesDraft: (token, properties) => {
       if ((properties.feather !== undefined && !Number.isFinite(properties.feather))
         || (properties.density !== undefined && !Number.isFinite(properties.density))) {
@@ -468,6 +473,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
     }),
     cancelMaskPropertiesDraft: (token) => maskPropertiesDraft.cancel(token),
     toggleLayerMaskLinked: (layerId) => {
+      if (maskEditLocked(get().document, layerId)) return;
       const linked = findLayerById(get().document?.layers, layerId)?.maskLinked;
       commitDocumentChange(linked ? 'Unlink layer mask' : 'Link layer mask', document => updateLayer(document, layerId, layer =>
         layer.hasMask ? { ...layer, maskLinked: !layer.maskLinked } : layer));
@@ -487,7 +493,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       const before = get().document;
       const target = findLayerById(before?.layers, targetId);
       const bridge = get().resourceBridge;
-      if (!before || !snapshot || !target || target.locked || !bridge?.readMaskPixels) return;
+      if (!before || !snapshot || !target || maskEditLocked(before, targetId) || !bridge?.readMaskPixels) return;
       const mapped = snapshot.raw && sameMaskPose(snapshot.raw, target)
         ? { width: snapshot.raw.width, height: snapshot.raw.height, data: snapshot.raw.data.slice() }
         : documentSelectionToSource(snapshot.selection, target);

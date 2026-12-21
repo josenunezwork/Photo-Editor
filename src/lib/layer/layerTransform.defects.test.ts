@@ -333,4 +333,64 @@ describe('layer transform, align, flip, crop, reset, and Undo behaviour', () => 
       expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.offset).toEqual({ x: 15, y: 0 });
     },
   );
+
+  describe('a linked displaced mask turns with Flip Layer and Rotate Layer', () => {
+    const masked = (id: string, linked: boolean, extra: Partial<Layer> = {}): Layer => ({
+      ...createRasterLayer({ id, name: id, width: 40, height: 20, offset: { x: 30, y: 30 } }),
+      hasMask: true, maskEnabled: true, maskLinked: linked,
+      maskProperties: { inverted: false, feather: 0, density: 1, offset: { x: 20, y: 10 } },
+      ...extra,
+    });
+    const offsetOf = (id: string) => useEditorStore.getState().document!.layers.find((layer) => layer.id === id)!.maskProperties?.offset;
+    const install = (...layers: Layer[]) => {
+      useEditorStore.getState().setDocument(createDocument({ id: 'mask-flip', name: 'MaskFlip', width: 200, height: 200, layers, activeLayerId: layers[0]!.id }));
+      useEditorStore.getState().setResourceBridge(makeBridge());
+    };
+
+    it('mirrors the mask offset across the flip axis in one History step, and Undo restores it', () => {
+      install(masked('plain', true), masked('text', true, { text: createTextContent(40, 20) }), masked('loose', false));
+
+      useEditorStore.getState().flipLayer('plain', 'horizontal');
+      expect(offsetOf('plain')).toEqual({ x: -20, y: 10 });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      useEditorStore.getState().flipLayer('plain', 'vertical');
+      expect(offsetOf('plain')).toEqual({ x: -20, y: -10 });
+      useEditorStore.getState().undo();
+      useEditorStore.getState().undo();
+      expect(offsetOf('plain')).toEqual({ x: 20, y: 10 });
+
+      useEditorStore.getState().flipLayer('text', 'horizontal');
+      expect(offsetOf('text')).toEqual({ x: -20, y: 10 });
+      useEditorStore.getState().undo();
+      expect(offsetOf('text')).toEqual({ x: 20, y: 10 });
+
+      useEditorStore.getState().flipLayer('loose', 'horizontal');
+      expect(offsetOf('loose')).toEqual({ x: 20, y: 10 });
+    });
+
+    it.each([['plain', {}], ['text', { text: createTextContent(40, 20) }]] as const)(
+      'does not keep an open mask-properties preview when flipping a %s layer', (id, extra) => {
+        install(masked(id, true, extra));
+        const begun = useEditorStore.getState().beginMaskPropertiesDraft(id);
+        if (begun.status !== 'started') throw new Error('draft did not start');
+        useEditorStore.getState().previewMaskPropertiesDraft(begun.token, { feather: 12, density: 0.4, inverted: true });
+
+        useEditorStore.getState().flipLayer(id, 'horizontal');
+        const after = useEditorStore.getState().document!.layers[0]!.maskProperties;
+        expect(after).toEqual({ inverted: false, feather: 0, density: 1, offset: { x: -20, y: 10 } });
+      });
+
+    it('turns the mask offset with Rotate Layer and leaves an unlinked mask where it was', () => {
+      install(masked('turn', true), masked('loose', false));
+
+      useEditorStore.getState().rotateLayerByDegrees('turn', 90);
+      expect(offsetOf('turn')!.x).toBeCloseTo(-10, 9);
+      expect(offsetOf('turn')!.y).toBeCloseTo(20, 9);
+      useEditorStore.getState().undo();
+      expect(offsetOf('turn')).toEqual({ x: 20, y: 10 });
+
+      useEditorStore.getState().rotateLayerByDegrees('loose', 90);
+      expect(offsetOf('loose')).toEqual({ x: 20, y: 10 });
+    });
+  });
 });

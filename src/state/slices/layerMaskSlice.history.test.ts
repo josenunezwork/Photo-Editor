@@ -4,6 +4,7 @@ import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { historyIconForCommand } from '@/state/history';
+import { layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 
 const bridge = {
   createLayer: vi.fn(),
@@ -70,5 +71,67 @@ describe('layer mask History labels', () => {
     expect(labels()).toEqual(['Collapse group', 'Expand group']);
     expect(icon('Toggle group')).toBe('layer');
     expect(labels().map(icon)).toEqual(['layer', 'layer']);
+  });
+});
+
+describe('layer mask commands on a locked layer', () => {
+  const lockedMaskDocument = (lockGroup: boolean) => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 2, height: 1, locked: lockGroup });
+    const masked = { ...createRasterLayer({ id: 'masked', name: 'Masked', parentId: 'group', width: 2, height: 1, locked: !lockGroup }),
+      hasMask: true, maskEnabled: true, maskLinked: true };
+    const bare = createRasterLayer({ id: 'bare', name: 'Bare', parentId: 'group', width: 2, height: 1, locked: !lockGroup });
+    return createDocument({ name: 'Locked', width: 2, height: 1, activeLayerId: 'bare', layers: [group, masked, bare] });
+  };
+
+  it.each([false, true])('refuses every mask edit and pushes no History (locked group: %s)', (lockGroup) => {
+    state().setDocument(lockedMaskDocument(lockGroup));
+    vi.clearAllMocks();
+    const before = state().document;
+    const undoDepth = state().history.undoStack.length;
+
+    state().addLayerMask('white');
+    state().deleteLayerMask('masked');
+    state().toggleLayerMaskEnabled('masked');
+    state().setLayerMaskProperties('masked', { inverted: true, feather: 3, density: 0.5 });
+    state().toggleLayerMaskLinked('masked');
+    expect(state().beginMaskPropertiesDraft('masked')).toEqual({ status: 'refused' });
+
+    expect(state().document).toBe(before);
+    expect(state().history.undoStack.length).toBe(undoDepth);
+    expect(bridge.createMask).not.toHaveBeenCalled();
+    expect(bridge.deleteMask).not.toHaveBeenCalled();
+    expect(bridge.copyMask).not.toHaveBeenCalled();
+  });
+
+  it('refuses to paste or copy a mask onto a layer inside a locked group', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 2, height: 1, locked: true });
+    const child = createRasterLayer({ id: 'child', name: 'Child', parentId: 'group', width: 2, height: 1 });
+    const source = { ...createRasterLayer({ id: 'src', name: 'Source', width: 2, height: 1 }), hasMask: true, maskEnabled: true, maskLinked: true };
+    state().setDocument(createDocument({ name: 'Paste', width: 2, height: 1, activeLayerId: 'src', layers: [group, child, source] }));
+    const readMaskPixels = vi.fn(() => ({ width: 2, height: 1, data: new Uint8Array([255, 0, 0, 255, 255, 0, 0, 255]) }));
+    state().setResourceBridge({ ...bridge, readMaskPixels, uploadMaskTopDown: vi.fn() } as unknown as LayerResourceBridge);
+    state().copyLayerMaskToClipboard('src');
+    expect(state().maskClipboard).not.toBeNull();
+    vi.clearAllMocks();
+    const before = state().document;
+    const undoDepth = state().history.undoStack.length;
+
+    state().pasteLayerMask('child');
+    state().copyLayerMask('src', 'child');
+
+    expect(state().document).toBe(before);
+    expect(state().history.undoStack.length).toBe(undoDepth);
+    expect(bridge.createMask).not.toHaveBeenCalled();
+  });
+
+  it('greys out the add-mask choices with the plain locked reason', () => {
+    const document = lockedMaskDocument(false);
+    const bare = document.layers.find((layer) => layer.id === 'bare')!;
+    expect(layerMaskCreateOptions(bare, true, document).map((option) => option.disabledReason)).toEqual(Array(4).fill('Unlock the layer first'));
+    const inGroup = lockedMaskDocument(true);
+    const child = inGroup.layers.find((layer) => layer.id === 'bare')!;
+    expect(layerMaskCreateOptions(child, true, inGroup).map((option) => option.disabledReason)).toEqual(Array(4).fill('Unlock the group first'));
+    expect(layerMaskEditLockedReason(inGroup, child)).toBe('Unlock the group first');
+    expect(layerMaskEditLockedReason(inGroup, inGroup.layers[0]!)).toBe('Unlock the layer first');
   });
 });

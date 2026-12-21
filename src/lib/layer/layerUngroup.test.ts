@@ -5,7 +5,7 @@ import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/mo
 import { createLutAsset } from '@/model/LutAsset';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { projectLayerUngroup } from './layerUngroup';
+import { layerUngroupLockedReason, projectLayerUngroup } from './layerUngroup';
 
 function bridge(overrides: Partial<LayerResourceBridge>): LayerResourceBridge {
   return {
@@ -140,5 +140,51 @@ describe('native masked-group Ungroup resource lifecycle', () => {
     useEditorStore.getState().disposeDocumentSession(retiredSession);
     expect(disposeBackup).toHaveBeenCalledWith(backup);
     expect(masks.has(backup!)).toBe(false);
+  });
+});
+
+describe('Ungroup keeps the person on the layers that came out', () => {
+  const stack = (locked = false) => createDocument({ name: 'Stack', width: 4, height: 4, activeLayerId: 'g', layers: [
+    createRasterLayer({ id: 'bg', name: 'Background', width: 4, height: 4 }),
+    createGroupLayer({ id: 'g', name: 'Group', width: 4, height: 4, locked }),
+    createRasterLayer({ id: 'child1', name: 'Child 1', width: 4, height: 4, parentId: 'g' }),
+    createRasterLayer({ id: 'child2', name: 'Child 2', width: 4, height: 4, parentId: 'g' }),
+    createRasterLayer({ id: 'top', name: 'Top', width: 4, height: 4 }),
+  ] });
+
+  it('selects the promoted children of a top-level group, topmost active, and Undo restores the group in one step', () => {
+    const store = useEditorStore.getState();
+    store.setDocument(stack());
+    useEditorStore.setState({ activeLayerId: 'g', selectedLayerIds: ['g'] });
+    const depth = useEditorStore.getState().history.undoStack.length;
+
+    useEditorStore.getState().ungroupLayer('g');
+    expect(useEditorStore.getState().activeLayerId).toBe('child2');
+    expect(useEditorStore.getState().document?.activeLayerId).toBe('child2');
+    expect([...useEditorStore.getState().selectedLayerIds].sort()).toEqual(['child1', 'child2']);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(depth + 1);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().activeLayerId).toBe('g');
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(['g']);
+  });
+
+  it('refuses to ungroup a locked group, or a group inside a locked group', () => {
+    const locked = stack(true);
+    expect(projectLayerUngroup(locked, 'g')).toBe(locked);
+    useEditorStore.getState().setDocument(locked);
+    const depth = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().ungroupLayer('g');
+    expect(useEditorStore.getState().document).toBe(locked);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(depth);
+
+    const outer = createGroupLayer({ id: 'outer', name: 'Outer', width: 4, height: 4, locked: true });
+    const inner = createGroupLayer({ id: 'inner', name: 'Inner', width: 4, height: 4, parentId: 'outer' });
+    const pixels = createRasterLayer({ id: 'px', name: 'Pixels', width: 4, height: 4, parentId: 'inner' });
+    const nested = createDocument({ name: 'Nested lock', width: 4, height: 4, layers: [outer, inner, pixels] });
+    expect(projectLayerUngroup(nested, 'inner')).toBe(nested);
+    expect(layerUngroupLockedReason(nested, inner)).toBe('Unlock the group first');
+    expect(layerUngroupLockedReason(locked, locked.layers[1]!)).toBe('Unlock the group first');
+    expect(layerUngroupLockedReason(stack(), stack().layers[1]!)).toBeUndefined();
   });
 });
