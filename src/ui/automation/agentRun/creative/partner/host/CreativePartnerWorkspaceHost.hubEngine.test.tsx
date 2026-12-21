@@ -164,7 +164,7 @@ async function send(text: string) {
   fireEvent.change(composer, { target: { value: text } });
   // Its label says where Send goes: these words start a set review beside the page, which is neither this device's
   // edit nor the engine, so it is the neutral name; the older names stay accepted for a route a later change may name.
-  fireEvent.click(screen.getByRole('button', { name: name => name === ASK_COPY.submitUndecided || name === ASK_COPY.submit || name === ASK_COPY.submitEngine }));
+  fireEvent.click(screen.getByRole('button', { name: name => name === ASK_COPY.submit || name === ASK_COPY.submitEngine }));
 }
 
 async function askForTheEngine() {

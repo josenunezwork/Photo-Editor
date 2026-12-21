@@ -129,7 +129,8 @@ export const ASK_COPY = Object.freeze({
   matchDraft: (axes: readonly string[], peers: string) =>
     `Adjusted ${axes.length > 2 ? `${axes.slice(0, -1).join(', ')} and ${axes.at(-1)}` : axes.join(' and ')} to match ${peers}.`,
   initialLabel: 'Describe a change…', correctionLabel: 'What would you change next?',
-  submit: 'Show Me', submitEngine: 'Send to Image Engine', submitUndecided: 'Send', steer: 'Change Direction', answer: 'Reply',
+  /** Send's one name, whatever the words do (a new edit, a steer, a reply); the glyph says which. The engine press keeps its own name. */
+  submit: 'Send', submitEngine: 'Send to Image Engine',
   writeReply: 'Write a Reply',
   /** Under a failed request: send the same words again, or put them back in the box to reword. */
   tryAgain: 'Try Again', editWords: 'Edit Words',

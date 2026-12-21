@@ -20,12 +20,11 @@ export interface AskSubmitLabelInput {
 }
 
 /**
- * The send button's name: a reply or a steer first, then the engine press's own name (`engineOpen`) for the image
- * engine and "Show Me" for this device. With no route named it is the neutral "Send", so the button never promises this device for engine-bound words.
+ * The send button's name: "Send" for a reply or a steer, then the engine press's own name (`engineOpen`) for the image
+ * engine, and "Send" for this device or when no route is named, so the button never promises this device for engine-bound words.
  */
 export function askSubmitLabel(input: AskSubmitLabelInput): string {
-  if (input.needsAnswer) return ASK_COPY.answer;
-  if (input.steer) return ASK_COPY.steer;
+  if (input.needsAnswer || input.steer) return ASK_COPY.submit;
   if (input.route === 'engine') return input.engineOpen ? askEngineOpenLabel(input.engineOpen) : ASK_COPY.submitEngine;
-  return input.route === 'device' ? ASK_COPY.submit : ASK_COPY.submitUndecided;
+  return ASK_COPY.submit;
 }

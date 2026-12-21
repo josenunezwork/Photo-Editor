@@ -23,7 +23,7 @@ function reducedMotion(on: boolean) {
 
 function props(overrides: Partial<AskSendButtonProps> = {}): AskSendButtonProps {
   return { label: ASK_COPY.submit, sendable: false, composing: false, primary: true, empty: true, held: null, nudge: 0, glyphRef: { current: null },
-    tooltip: 'Show Me', reason: null, describedBy: null, ...overrides };
+    tooltip: 'Send', reason: null, describedBy: null, ...overrides };
 }
 
 function tree(input: AskSendButtonProps): ReactElement {
@@ -52,11 +52,12 @@ afterEach(() => {
 
 describe('AskSendButton glyphs', () => {
   it('draws one glyph per kind of send, decorative and on the family grid', () => {
-    const kinds = [[ASK_COPY.submit, 'show'], [ASK_COPY.submitEngine, 'engine'], [ASK_COPY.steer, 'steer'], [ASK_COPY.answer, 'reply'], ['Unknown', 'show']] as const;
+    const kinds = [[ASK_COPY.submit, 'show', 'show'], [ASK_COPY.submitEngine, 'engine', 'show'], [ASK_COPY.submit, 'steer', 'steer'],
+      [ASK_COPY.submit, 'reply', 'reply'], ['Unknown', 'show', 'show']] as const;
     const drawings = new Set<string>();
-    for (const [label, kind] of kinds) {
+    for (const [label, kind, wordsKind] of kinds) {
       cleanup();
-      render(props({ label }));
+      render(props({ label, wordsKind }));
       const glyph = document.querySelector('[data-ask-send-glyph]')!;
       expect(glyph.getAttribute('data-ask-glyph')).toBe(`send-${kind}`);
       expect(send().getAttribute('data-ask-send-kind')).toBe(kind);
@@ -73,9 +74,9 @@ describe('AskSendButton glyphs', () => {
   });
 
   it('shows the engine pill text left of the glyph only for the image engine send, leaving the other kinds as discs', () => {
-    for (const label of [ASK_COPY.submit, ASK_COPY.steer, ASK_COPY.answer, 'Unknown']) {
+    for (const [label, wordsKind] of [[ASK_COPY.submit, 'show'], [ASK_COPY.submit, 'steer'], [ASK_COPY.submit, 'reply'], ['Unknown', 'show']] as const) {
       cleanup();
-      render(props({ label }));
+      render(props({ label, wordsKind }));
       const button = send();
       expect(button.className.split(' ')).toEqual(expect.arrayContaining(['h-7', 'w-7', 'rounded-full']));
       expect(button.parentElement!.className.split(' ')).toContain('w-7');
@@ -94,6 +95,16 @@ describe('AskSendButton glyphs', () => {
     const glyph = button.querySelector('[data-ask-send-glyph]')!;
     expect(labelSpan.textContent).toBe(ASK_COPY.submitEngine);
     expect(labelSpan.compareDocumentPosition(glyph) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('keeps the engine pill and its words whatever kind of on-device send is passed beside it', () => {
+    for (const wordsKind of ['show', 'steer', 'reply'] as const) {
+      cleanup();
+      render(props({ label: ASK_COPY.submitEngine, wordsKind, empty: false, sendable: true }));
+      expect(send().getAttribute('data-ask-send-kind')).toBe('engine');
+      expect(send().textContent).toBe(ASK_COPY.submitEngine);
+      expect(send().getAttribute('aria-label')).toBe(ASK_COPY.submitEngine);
+    }
   });
 
   it('shows the engine press\'s own name in the pill when the press opens the Send card or setup', () => {
@@ -246,12 +257,12 @@ describe('AskSendButton under reduced motion', () => {
     view.rerender(tree(props({ empty: false, sendable: true })));
     expect(send().className).toContain('before:bg-ask-action');
     expect(send().hasAttribute('data-mo-ready')).toBe(false);
-    view.rerender(tree(props({ empty: false, sendable: true, label: ASK_COPY.steer })));
+    view.rerender(tree(props({ empty: false, sendable: true, wordsKind: 'steer' })));
     expect(document.querySelector('[data-ask-send-glyph]')!.getAttribute('data-ask-glyph')).toBe('send-steer');
     expect(document.querySelector('[data-ask-send-glyph-leaving]')).toBeNull();
-    view.rerender(tree(props({ empty: false, label: ASK_COPY.steer, nudge: 1 })));
+    view.rerender(tree(props({ empty: false, wordsKind: 'steer', nudge: 1 })));
     expect(send().getAttribute('data-mo-nudge')).toBe('still');
-    view.rerender(tree(props({ empty: false, label: ASK_COPY.steer, nudge: 1, held: { sinceMs: Date.now(), forMs: 5000 } })));
+    view.rerender(tree(props({ empty: false, wordsKind: 'steer', nudge: 1, held: { sinceMs: Date.now(), forMs: 5000 } })));
     expect(ring()!.getAttribute('data-ask-send-held-ring')).toBe('still');
     expect(ring()!.querySelectorAll('circle')[1]!.getAttribute('stroke-dashoffset')).toBe('0');
     expect(document.querySelector('animate, animateTransform, animateMotion')).toBeNull();

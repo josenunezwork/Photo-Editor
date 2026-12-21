@@ -503,7 +503,9 @@ describe('Ask controlled continuity and admission', () => {
     rendered.rerender(<AskExperience {...input} view={view} />);
     expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
     rendered.rerender(<AskExperience {...input} view={{ ...view, sourceStatus: 'changed', actions: { ...view.actions, 'reconcile-source': { enabled: true } } }} />);
-    expect((screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement).disabled).toBe(true);
+    // A steer is named Send like every on-device send; only its glyph says it changes direction.
+    expect(screen.getByRole('button', { name: ASK_COPY.submit }).getAttribute('data-ask-send-kind')).toBe('steer');
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.reconcile }));
     expect(onReconcileSource).toHaveBeenCalledTimes(1);
     expect(input.onInput).not.toHaveBeenCalled();

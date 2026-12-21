@@ -7,6 +7,7 @@ import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
 import { AskTip } from './AskTip';
 import { AskSendButton, launchAskSendGlyph, type AskSendHeld } from './AskSendButton';
+import type { AskWordsSendKind } from './askSendKind';
 import { useEditorStore } from '@/state/editorStore';
 import { canvasDraftPresent, useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { EnergyEdge, useEnergyLive } from '@/ui/primitives/energyEdge';
@@ -38,6 +39,8 @@ export interface AskComposerProps {
   readonly requestHistory: readonly string[];
   readonly requestSessionId: string;
   readonly submitLabel: string;
+  /** What the words do when they stay on this device; Send's glyph (its name is "Send" for all three). */
+  readonly submitKind?: AskWordsSendKind;
   readonly canSubmit: boolean;
   readonly disabledReason: string | null;
   /** Id of an element that already states the reason, so the composer never repeats it. */
@@ -140,7 +143,7 @@ export { launchAskSendGlyph };
 export const ASK_HELD_SEND_MS = 5000;
 
 /** This component never becomes read-only merely because work is pending. */
-export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
+export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
   onStop = null, stopsEngine = false, sendRoute }: AskComposerProps) {
@@ -583,7 +586,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       {clearPresence.mounted ? <AskTip content={ASK_COPY.clearUnsentWords}><button className={ghostClass} style={askComposerFadeStyle(text.length > 0)} tabIndex={text.length > 0 ? undefined : -1}
         type="button" aria-label={ASK_COPY.clearUnsentWords} aria-hidden={text.length > 0 ? undefined : true} disabled={compositionActive || text.length === 0}
         onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
-      <AskSendButton label={submitLabel} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
+      <AskSendButton label={submitLabel} wordsKind={submitKind} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
         tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} stopsEngine={stopsEngine} />
     </div>
     </div>

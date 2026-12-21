@@ -67,6 +67,13 @@ import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, 
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
 
+/** Send, found by its one name; its glyph kind proves which send it is now that a steer and a reply are also "Send". */
+function sendAs(kind: 'show' | 'steer' | 'reply'): HTMLButtonElement {
+  const button = screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement;
+  expect(button.getAttribute('data-ask-send-kind')).toBe(kind);
+  return button;
+}
+
 // The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
 beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
@@ -306,7 +313,7 @@ describe('Follow This Edit host rebinding', () => {
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel }) as HTMLTextAreaElement;
     const pendingWords = 'Make it a little warmer';
     fireEvent.change(composer, { target: { value: pendingWords } });
-    const submit = screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement;
+    const submit = sendAs('steer') as HTMLButtonElement;
     expect(submit.disabled).toBe(false);
     act(() => { demonstration.open(); });
     // The header's view switcher is also a radio group; the range choice is the first radio outside the view switcher.
@@ -317,7 +324,7 @@ describe('Follow This Edit host rebinding', () => {
     expect(composer.value).toBe(pendingWords);
     expect(live.dispatch).not.toHaveBeenCalled();
     expect(live.current().source?.sourceDigest).toBe('f'.repeat(64));
-    expect((screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement).disabled).toBe(false);
+    expect((sendAs('steer') as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByText(ASK_COPY.staleDraft)).toBeNull();
   });
 
@@ -327,7 +334,7 @@ describe('Follow This Edit host rebinding', () => {
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel }) as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'Make it a little warmer' } });
     act(() => { live.adoptAnchor(); });
-    expect((screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement).disabled).toBe(true);
+    expect((sendAs('steer') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(ASK_COPY.staleDraft)).toBeTruthy();
   });
 });
@@ -763,7 +770,7 @@ describe('Ask production workspace host', () => {
       vi.mocked(session.pausePreparation).mockClear();
       fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
       // The press goes to the engine, which this fixture has found but not connected: the neutral name, not this device's.
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitUndecided }));
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       const task = await screen.findByTestId('engine-task');
       expect(task.dataset.express).toBe('true');
       expect(task.textContent).toBe('Put it on a beach');
@@ -786,7 +793,7 @@ describe('Ask production workspace host', () => {
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       fireEvent.change(composer, { target: { value: request } });
       // With an offer the press goes to the engine, which this fixture has found but not connected: the neutral name, not this device's.
-      fireEvent.click(screen.getByRole('button', { name: offered ? ASK_COPY.submitUndecided : ASK_COPY.submit }));
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       if (offered) {
         const task = await screen.findByTestId('engine-task');
         expect(task.textContent).toBe(request);
@@ -1106,7 +1113,7 @@ describe('Ask production workspace host', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth + 1);
     const composer = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
     fireEvent.change(composer, { target: { value: 'undo' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    fireEvent.click(sendAs('steer'));
     // Exactly the Keep is undone: History is back to where it stood, with that one command to redo.
     const history = useEditorStore.getState().history;
     expect(history.undoStack).toHaveLength(undoDepth);
@@ -1120,7 +1127,7 @@ describe('Ask production workspace host', () => {
     // The restored draft writes nothing to History, and the next words build on it through Ask.
     expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth);
     fireEvent.change(screen.getByRole('textbox', { name: ASK_COPY.correctionLabel }), { target: { value: 'warmer' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    fireEvent.click(sendAs('steer'));
     expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'steer', text: 'warmer', context: view.inputContext });
   });
 
@@ -1281,7 +1288,7 @@ describe('Ask production workspace host', () => {
     try {
       const composer = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
       fireEvent.change(composer, { target: { value: 'undo' } });
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+      fireEvent.click(sendAs('steer'));
     } finally {
       unregister();
     }
@@ -1453,7 +1460,7 @@ describe('Ask production workspace host', () => {
     // Compound post-Keep undo reverts History (1 -> 0) and drafts Cooler instead of saying "already kept".
     const nextComposer = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
     fireEvent.change(nextComposer, { target: { value: 'undo that and try cooler' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    fireEvent.click(sendAs('steer'));
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     await waitFor(() => {
       const reply = document.querySelector('[data-ask-reply]')?.textContent ?? '';
@@ -1477,7 +1484,7 @@ describe('Ask production workspace host', () => {
     try {
       const postKeepComposer = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
       fireEvent.change(postKeepComposer, { target: { value: 'undo that and try warmer' } });
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+      fireEvent.click(sendAs('steer'));
     } finally {
       unregister();
     }
@@ -1689,7 +1696,7 @@ describe('Ask production workspace host', () => {
       expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
       const steerBox = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
       fireEvent.change(steerBox, { target: { value: 'warmer' } });
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+      fireEvent.click(sendAs('steer'));
       expect((await screen.findAllByText('Warmer, +74 %.')).length).toBeGreaterThan(0);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth);
     } finally {
@@ -1792,7 +1799,7 @@ describe('Ask production workspace host', () => {
     const sayUndo = async () => {
       const calls = restoreUndoneKeep.mock.calls.length;
       fireEvent.change(screen.getByRole('textbox', { name: ASK_COPY.correctionLabel }), { target: { value: 'undo' } });
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+      fireEvent.click(sendAs('steer'));
       await waitFor(() => expect(restoreUndoneKeep.mock.calls.length).toBe(calls + 1));
       return restoreUndoneKeep.mock.calls.at(-1)![0];
     };
@@ -1895,7 +1902,7 @@ describe('Ask production workspace host', () => {
     act(() => useEditorStore.setState({ undoExpectedCommand }));
     try {
       fireEvent.change(screen.getByRole('textbox', { name: ASK_COPY.correctionLabel }), { target: { value: 'undo' } });
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+      fireEvent.click(sendAs('steer'));
       expect(undoExpectedCommand).toHaveBeenCalledOnce();
       expect((await screen.findAllByText(HOST_COPY.actionFailed)).length).toBeGreaterThan(0);
       await new Promise(resolve => setTimeout(resolve, 320));
@@ -2007,7 +2014,7 @@ describe('Ask production workspace host', () => {
       // Typing opens nothing; only a send does.
       fireEvent.change(composer, { target: { value: request } });
       expect(screen.queryByTestId('engine-task')).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+      fireEvent.click(sendAs('steer'));
       expect(dispatch).toHaveBeenCalledTimes(1);
       const task = await screen.findByTestId('engine-task');
       expect(task.dataset.express).toBe(engine === 'kept' ? 'true' : 'false');
@@ -2032,7 +2039,7 @@ describe('Ask production workspace host', () => {
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
       fireEvent.change(composer, { target: { value: request } });
       expect(screen.queryByTestId('engine-task')).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.answer }));
+      fireEvent.click(sendAs('reply'));
       const task = await screen.findByTestId('engine-task');
       expect(task.textContent).toBe(request);
       expect(task.dataset.express).toBe('false');
@@ -2052,7 +2059,7 @@ describe('Ask production workspace host', () => {
       render(<CreativePartnerWorkspaceHost active presentation="column" />);
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
       fireEvent.change(composer, { target: { value: request } });
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.answer }));
+      fireEvent.click(sendAs('reply'));
       const task = await screen.findByTestId('engine-task');
       expect(task.textContent).toBe(request);
       expect(task.dataset.express).toBe('false');
@@ -2067,7 +2074,7 @@ describe('Ask production workspace host', () => {
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
     fireEvent.change(composer, { target: { value: 'Make the glass card navy' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    fireEvent.click(sendAs('steer'));
     expect(dispatch).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('Make the glass card navy')).length).toBeGreaterThan(0));
     expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
@@ -2391,7 +2398,7 @@ describe('Ask production workspace host', () => {
 
     // 3. Moving on to a clean on-device request produces Keep (not Keep Supported Changes), closes the old setup card, and has no Still to Address.
     fireEvent.change(composer, { target: { value: 'brighten it' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    fireEvent.click(sendAs('steer'));
     await waitFor(() => expect(screen.getAllByRole('button', { name: ASK_COPY.keep }).length).toBeGreaterThan(0));
     expect(screen.queryByRole('button', { name: ASK_COPY.keepPartial })).toBeNull();
     expect(screen.queryByLabelText(ASK_STEP_COPY.notDone)).toBeNull();
@@ -2399,7 +2406,7 @@ describe('Ask production workspace host', () => {
 
     // 4. A mixed turn ("brighten it and remove the logo") still renders Still to Address.
     fireEvent.change(composer, { target: { value: 'warmer and remove the logo' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    fireEvent.click(sendAs('steer'));
     await waitFor(() => expect(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).toBeTruthy());
     expect(within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).getByText(/remove the logo/i)).toBeTruthy();
   });
@@ -2567,7 +2574,7 @@ it.each(['offered', 'connected'] as const)('offers the engine for a subject limi
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
     fireEvent.change(composer, { target: { value: 'blur the background' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    fireEvent.click(sendAs('steer'));
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('engine-task')).toBeNull();
     if (connection === 'offered') expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
@@ -2592,7 +2599,7 @@ it.each([
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
     fireEvent.change(composer, { target: { value: words } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    fireEvent.click(sendAs('steer'));
     expect(screen.queryByTestId('engine-task')).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: label }));
@@ -3364,7 +3371,7 @@ it('retains the submitted request through connection setup when the composer cha
   const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
   fireEvent.change(composer, { target: { value: words } });
-  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+  fireEvent.click(sendAs('steer'));
   fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.connectEngine }));
   fireEvent.change(composer, { target: { value: 'A separate unsent request' } });
   engineConnection.state = { phase: 'found', worker: null };
@@ -3387,8 +3394,8 @@ it('opens explicit engine setup for a compound perspective request without captu
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: words } });
-  // The press opens the engine's setup, not this device, so the button takes the neutral name, never Show Me.
-  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitUndecided }));
+  // The press opens the engine's setup, not this device, so the button takes the neutral name Send.
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
   expect(actions.generalImage.capture).not.toHaveBeenCalled();
   const connect = await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.connect });
   expect(dispatch).not.toHaveBeenCalled();
@@ -3590,7 +3597,7 @@ it.each([false, true])('typed undo removes a non-upscale Engine Keep (later manu
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
     // A remembered setup sends these words to the engine; this fixture's engine is found but not connected, so the name is neutral.
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitUndecided }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     fireEvent.click(await screen.findByRole('button', { name: 'Keep engine test result' }));
     expect(useEditorStore.getState().document!.layers).toHaveLength(2);
     // One Kept row with one Undo: the engine's own receipt, not a second copy from Ask.
