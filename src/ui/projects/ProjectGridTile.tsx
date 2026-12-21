@@ -3,7 +3,6 @@ import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { Checkbox, Tooltip } from '@/ui/primitives';
 import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
@@ -469,7 +468,7 @@ function ProjectGridTileView({
                 data-project-edited={edited ? ref.id : undefined}
                 data-project-doc-edits-badge={edits !== null && edits > 0 ? ref.id : undefined}
               >
-                {[edited ? PROJECT_LINKED_COPY.edited : null, edits !== null && edits > 0 ? countNoun(edits, 'edit') : null].filter(Boolean).join(' · ')}
+                {PROJECT_LINKED_COPY.edited}
               </span>
             ) : null}
           </div>
@@ -500,7 +499,7 @@ function ProjectGridTileView({
             className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full border border-warn-border shadow-sm bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
             data-project-doc-rating-badge={rating.toString()}
           >
-            <span aria-hidden="true">{'★'.repeat(rating)}</span>
+            <span aria-hidden="true">{rating}★</span>
             <span className="sr-only">{ratingLabel(ref)}</span>
           </span>
         ) : null}

@@ -97,3 +97,12 @@ it('centres the unavailable-source badge so it never shares a corner', () => {
   expect(badge?.className).toContain('truncate');
   expect(badge?.className).not.toContain('left-1.5');
 });
+
+it('keeps the bottom badges short: a number and one star, and "Edited" with no count', () => {
+  const rated: LibraryDocumentRef = { ...photo, rating: 5 } as LibraryDocumentRef;
+  const { container } = renderTile('none', { edited: true, edits: 3 }, rated);
+  const rating = container.querySelector('[data-project-doc-rating-badge]');
+  expect(rating?.querySelector('[aria-hidden="true"]')?.textContent).toBe('5★');
+  const edited = container.querySelector('[data-project-doc-edits-badge]');
+  expect(edited?.textContent).toBe('Edited');
+});

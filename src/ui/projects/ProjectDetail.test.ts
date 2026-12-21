@@ -109,7 +109,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // sentence moves to an sr-only sibling, where text content is always exposed.
     expect(PROJECT_GRID_TILE_SOURCE.match(ROLELESS)).toBeNull();
     expect(PROJECT_GRID_TILE_SOURCE).toContain('<span className="sr-only">{ratingLabel(ref)}</span>');
-    expect(PROJECT_GRID_TILE_SOURCE).toContain('<span aria-hidden="true">{\'★\'.repeat(rating)}</span>');
+    expect(PROJECT_GRID_TILE_SOURCE).toContain('<span aria-hidden="true">{rating}★</span>');
     // The storage meter is a tab stop, so it needs a role that may hold a name.
     expect(PROJECT_DETAIL_SOURCE).toMatch(/data-project-storage-meter="true"\s*\n\s*role="group"/u);
   });
