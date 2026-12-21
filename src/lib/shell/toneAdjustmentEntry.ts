@@ -34,6 +34,11 @@ export function openToneAdjustmentOfType(type: AdjustmentOpType, add: () => unkn
   if (reveal) revealSelectedEffect(state.document, reusable);
 }
 
+/** Layer ▸ New Adjustment Layer: always a new layer, then the Inspector opens on its adjustment. */
+export function openNewAdjustmentLayer(add: () => unknown): void {
+  openToneAdjustment(add);
+}
+
 function revealSelectedEffect(document: Document | null, selectedEffectId: string): void {
   const state = useEditorStore.getState();
   const layer = activeLayerOf(document);

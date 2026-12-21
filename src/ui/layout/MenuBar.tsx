@@ -113,7 +113,7 @@ import {
 } from '@/lib/shell/experienceMode';
 import { hubMenuRows, hubPaletteCommandAvailability, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
-import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
+import { openNewAdjustmentLayer, openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
@@ -2607,7 +2607,8 @@ export function MenuBar() {
     const addAdjustmentLayerItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
       label,
       disabled: !hasDocument,
-      onSelect: () => addAdjustmentLayer(type),
+      managesFocusOnClose: true,
+      onSelect: () => openNewAdjustmentLayer(() => addAdjustmentLayer(type)),
     });
 
     const opItemsForCategories = (

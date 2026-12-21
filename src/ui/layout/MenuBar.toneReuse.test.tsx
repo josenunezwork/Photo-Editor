@@ -68,3 +68,21 @@ describe('Image > Tone and Color menu items reuse an untouched effect like their
     expect(store().selectedEffectId).toBe(effects()[1]?.id);
   });
 });
+
+describe('Layer > New Adjustment Layer reveals the new adjustment', () => {
+  it('shows the Inspector on the new Curves adjustment even when panels are hidden', () => {
+    useEditorStore.setState({ showPanels: false, zenMode: true, panelDockFocusRequest: null, collapsedPanels: { ...store().collapsedPanels, properties: true } });
+    render(<MenuBar />);
+    const item = find(menus.get('Layer'), ['New Adjustment Layer', 'Curves']) as Item & { managesFocusOnClose?: boolean };
+    expect(item.managesFocusOnClose).toBe(true);
+
+    act(() => item.onSelect!());
+
+    const layer = store().document!.layers.find((entry) => entry.id === store().document!.activeLayerId)!;
+    expect(layer.effects.map((node) => node.type)).toEqual(['curves']);
+    expect(store().showPanels).toBe(true);
+    expect(store().zenMode).toBe(false);
+    expect(store().collapsedPanels.properties).toBe(false);
+    expect(store().panelDockFocusRequest).toMatchObject({ panel: 'properties', target: { kind: 'effect', layerId: layer.id, nodeId: layer.effects[0]!.id } });
+  });
+});
