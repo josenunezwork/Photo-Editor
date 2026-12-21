@@ -53,7 +53,9 @@ function syntheticPair(
       destination[o] = (x < width / 2 ? 20 : 210) + next() * 35;
       destination[o + 1] = 190 - (y * 150) / Math.max(1, height - 1) + next() * 30;
       destination[o + 2] = 30 + next() * 180;
-      destination[o + 3] = alpha === 'opaque' ? 255 : alpha === 'holes' ? (next() < 0.2 ? 0 : 200) : Math.floor(next() * 256);
+      // Destination alpha stays above 0: a fully transparent ring pixel sends the dab to the JS
+      // transparency path (heal.test.ts), so it is not a WASM parity input.
+      destination[o + 3] = alpha === 'opaque' ? 255 : alpha === 'holes' ? (next() < 0.2 ? 1 : 200) : 1 + Math.floor(next() * 255);
 
       if (maskKind === 'empty') {
         mask[p] = 0;
