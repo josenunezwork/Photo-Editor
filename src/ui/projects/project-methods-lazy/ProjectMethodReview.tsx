@@ -2551,6 +2551,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     : activity.kind === 'undo-all' ? activity.stoppable ? REVIEW_COPY.busyReason.undoAll : REVIEW_COPY.busyReason.undo
       : activity.kind === 'undo' ? REVIEW_COPY.busyReason.undo : activity.kind === 'group-resolve' ? REVIEW_COPY.busyReason.groupResolve : REVIEW_COPY.busyReason.saveLook;
   const moreItems: ProjectMethodReviewMoreItem[] = [
+    // Proof Sheet leads More so the footer holds only More, Done or Close Review, and Keep All Ready.
+    ...(terminal && (kept > 0 || changed.length > 0) ? [{ key: 'proof-sheet', label: PROOF_SHEET_COPY.launch, disabled: busy, disabledReason,
+      hook: { 'data-project-method-proof-sheet': 'true' }, onSelect: () => setProofSheetOpen(true) }] : []),
     ...(terminal && unusualOrdinals.size > 0 && !showingUnusual ? [{ key: 'unusual', label: REVIEW_COPY.showUnusual(unusualOrdinals.size), disabled: busy, disabledReason,
       hook: { 'data-project-method-show-unusual': 'true' }, onSelect: () => setShowOnly({ kind: 'unusual' }) }] : []),
     ...(showKeepAllReady && unseenPassing.length > 0 && !showingUnseen ? [{ key: 'unseen', label: REVIEW_COPY.showUnseen, help: REVIEW_COPY.notYetSeen(unseenPassing.length), disabled: busy, disabledReason,
@@ -2837,8 +2840,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </div>
       <div className="flex shrink-0 items-center gap-2" onPointerEnter={exportKeptHeld.enter} onPointerLeave={exportKeptHeld.leave}>
         <ProjectMethodReviewMoreMenu items={moreItems} />
-        {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}
-          onClick={() => setProofSheetOpen(true)} type="button">{PROOF_SHEET_COPY.launch}</button> : null}
         {/* Pause sits beside the forward action; Stop Run is at the far left of the row, never next to it. */}
         {job && live && runControlMode ? <button className={BUTTON} disabled={runControl.pending !== null}
           onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">

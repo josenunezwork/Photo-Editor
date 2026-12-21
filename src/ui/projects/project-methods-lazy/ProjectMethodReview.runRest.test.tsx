@@ -8,6 +8,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
   useAutomationJobCoordinator: () => ({ requestJobControl: vi.fn() }),
@@ -59,9 +60,11 @@ it('does not repeat the action in the More menu', async () => {
   setJob({});
   renderReview(vi.fn());
   await screen.findByRole('button', { name: REVIEW_COPY.runRest(3) });
-  // Run the N Left was the only thing this state put in More, so the menu itself is gone.
+  // More now leads with Proof Sheet…; Apply to the N Left is never one of its items.
   expect(screen.getAllByRole('button', { name: REVIEW_COPY.runRest(3) })).toHaveLength(1);
-  expect(screen.queryByRole('button', { name: REVIEW_COPY.moreLabel })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.moreLabel }), { key: 'Enter' });
+  const items = await screen.findAllByRole('menuitem');
+  expect(items.map(item => item.textContent)).toEqual([PROOF_SHEET_COPY.launch]);
 });
 
 it('leaves out photos removed from the project and hides the action at zero', async () => {
