@@ -814,7 +814,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
       refine: { hasMark: false, scalable: true, scopable: true, retryable: true, onSend: vi.fn(), onNudge: vi.fn(), onScope: vi.fn(), onTryAgain: vi.fn() },
     })} />);
     const refineRow = workspace.querySelector<HTMLElement>('[data-ask-refine-row="true"]')!;
-    expect([...refineRow.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Only here', 'Try again']);
+    expect([...refineRow.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Only Here', 'Try Again']);
   });
 
   it('gives the bar seat to AskKeptPill for Kept and Discarded without replaying the old ghost exit', () => {

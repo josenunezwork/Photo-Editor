@@ -21,7 +21,7 @@ export type AskHeldPhotoAnswer = Readonly<{ reason: string; starterId?: string; 
 /** Matches `ASK_CLEAN_UP_TEXT_STARTER.id` in askCopy (a test pins it). */
 export const CLEAN_UP_TEXT_ID = 'clean-up-text';
 
-const POINT_AND_SAY = 'Use Point on the product, then say what to keep.';
+const POINT_AND_SAY = 'Click the product on the photo, then say what to keep.';
 
 /**
  * Ask opened from "Fix with Ask" on one held photo: the reason in the strip's own words and the starting point that
@@ -33,7 +33,7 @@ export function askHeldPhotoAnswer(kind: ProjectMethodNeedCheckGroupKind): AskHe
     case 'busy-background': return { reason: 'background is too busy', starterId: 'set-white-background' };
     case 'outline-uncertain': return { reason: 'product outline wasn’t clear', line: POINT_AND_SAY };
     case 'no-product-found': return { reason: 'no single product found', line: POINT_AND_SAY };
-    case 'multiple-products': return { reason: 'more than one product in the photo', line: 'Use Point on the one product to keep.' };
+    case 'multiple-products': return { reason: 'more than one product in the photo', line: 'Click the one product to keep on the photo.' };
     // Text and marks are answered by Clean up text, which uses the removal route (paid, with its own consent).
     case 'overlay-text': return { reason: 'text over the product', starterId: CLEAN_UP_TEXT_ID };
     case 'possible-overlay-text': return { reason: 'possible text over the product', starterId: CLEAN_UP_TEXT_ID };

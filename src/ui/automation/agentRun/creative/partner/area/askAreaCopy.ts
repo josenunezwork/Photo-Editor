@@ -12,7 +12,7 @@ export const ASK_AREA_COPY = Object.freeze({
   brushToolShort: 'Brush',
   brushToolTooltip: 'Drag across the photo to change just that part',
   /** Why Point and Brush are unavailable, said in their tooltip and accessible name. */
-  toolsWaitForFinder: 'Finding the object you clicked; Point and Brush are back in a moment',
+  toolsWaitForFinder: 'Finding the object you clicked; Brush is back in a moment',
   toolsWaitForTyping: 'Finish typing, then mark an area',
   areaControlsGroup: 'Area marking',
   canvasOverlayRegion: 'Marked area on photo',
@@ -35,7 +35,7 @@ export const ASK_AREA_COPY = Object.freeze({
   /** Said on the composer, before Send, when a Point pick took the table or wall instead of the object. */
   pickBackground: 'That picked up the background. Click the object again or use Brush.',
   /** Said before Send when the marked area (any Ask mark) covers more than half of the photo. */
-  markCoversMostOfPhoto: 'This area covers most of the photo. Point again or use Brush to mark less.',
+  markCoversMostOfPhoto: 'This area covers most of the photo. Click the object again, or use Brush to mark less.',
   /** Said when the object finder's answer was itself background; nothing is marked. */
   pickUnclear: 'I couldn’t find a clear subject. Click it again or use Brush.',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */

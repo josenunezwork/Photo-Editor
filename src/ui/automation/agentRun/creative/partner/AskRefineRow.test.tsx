@@ -77,7 +77,7 @@ describe('AskRefineRow', () => {
     expect(onNudge).not.toHaveBeenCalled();
   });
 
-  it('puts the engine doubt first in Ask’s hue and clicking it calls onRepair once', () => {
+  it('puts the engine doubt first with an Ask edge and no fill, so Keep stays the only filled control, and clicking it calls onRepair once', () => {
     const onRepair = vi.fn();
     const onSend = vi.fn();
     render(
@@ -92,7 +92,10 @@ describe('AskRefineRow', () => {
     const buttons = screen.getAllByRole('button');
     expect(buttons[0]?.textContent).toBe('Fix: rough edge on the left');
     expect(buttons[0]?.getAttribute('data-ask-refine-emphasis')).toBe('ask');
-    expect(buttons[0]?.className).toContain('bg-ask-action');
+    expect(buttons[0]?.className).toContain('border-ask ');
+    expect(buttons[0]?.className).toContain('floating-material');
+    expect(buttons[0]?.className).not.toMatch(/\bbg-ask-action\b/u);
+    expect(buttons[0]?.className).toContain('max-w-64');
 
     fireEvent.click(buttons[0]!);
     expect(onRepair).toHaveBeenCalledTimes(1);
@@ -189,6 +192,7 @@ describe('AskRefineRow', () => {
 
     const repairChip = screen.getByRole('button', { name: 'Fix: rough edge on the left' });
     expect(repairChip.querySelector('[data-ask-refine-paid="true"]')?.textContent).toBe(COPY.paidBadge);
+    expect(repairChip.querySelector('[data-ask-refine-paid="true"]')?.className).toContain('bg-button-fill');
     expect(repairChip.getAttribute('title')).toContain(COPY.paidTitle);
 
     const edgesChip = within(openMore()).getByRole('menuitem', { name: COPY.reasons.edges.label });

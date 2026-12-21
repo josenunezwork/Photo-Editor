@@ -35,7 +35,12 @@ describe('AskJobList', () => {
     const hero = document.querySelector('button[data-ask-job-hero="true"]')!;
     expect(hero.getAttribute('data-ask-job-row')).toBe('clean-up');
     expect(hero.className).toContain('h-[104px]');
+    // Below 820 px of height (1280×720) the first row is an ordinary 52 px row, so the thread keeps Ask's last reply in view.
+    expect(hero.className).toContain('[@media(max-height:820px)]:h-[52px]');
+    expect(hero.querySelector('span.truncate')!.className).toContain('text-[15px] font-medium leading-5 [@media(max-height:820px)]:text-[13px]');
     const split = hero.querySelector('[data-ask-job-split="ready"]')!;
+    expect(split.className).toContain('h-24 w-36');
+    expect(split.className).toContain('[@media(max-height:820px)]:size-11');
     expect(split.querySelector('[data-ask-job-before]')!.getAttribute('src')).toBe('blob:plain');
     const after = split.querySelector('[data-ask-job-after]')!;
     expect(after.getAttribute('src')).toBe('blob:enhance');

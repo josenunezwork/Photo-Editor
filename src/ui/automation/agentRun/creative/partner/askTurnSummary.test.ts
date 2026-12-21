@@ -22,7 +22,7 @@ describe('askTurnSummary', () => {
   });
 
   it('reads a discarded turn as the person\'s words, not kept', () => {
-    expect(askTurnSummary(drafted('x', { discarded: true }), NONE)).toMatchObject({ tone: 'not-kept', primary: 'words x', meta: 'Not kept', muted: true, glyph: 'discarded' });
+    expect(askTurnSummary(drafted('x', { discarded: true }), NONE)).toMatchObject({ tone: 'not-kept', primary: 'words x', meta: 'Discarded', muted: true, glyph: 'discarded' });
   });
 
   it('reads a draft the next request replaced as the person\'s words, replaced', () => {

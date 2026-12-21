@@ -288,7 +288,7 @@ export function AskWorking({ line, action, leaving = null }: Readonly<{ line: st
     <p className="flex min-w-0 items-center gap-1.5 break-words text-[13px] leading-5 text-primary">
       <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={ASK_WORKING_ENERGY} /></span>
       <span className="relative min-w-0"><span ref={sentence}>{line}</span></span>
-      {seconds === null ? null : <span data-ask-working-clock="true" aria-hidden="true" className="numeric shrink-0 text-secondary">{askWorkingElapsed(seconds)}</span>}
+      {seconds === null ? null : <span data-ask-working-clock="true" aria-hidden="true" className="numeric shrink-0 text-secondary">{`·\u00a0${askWorkingElapsed(seconds)}`}</span>}
     </p>
     {action}
   </div>;
