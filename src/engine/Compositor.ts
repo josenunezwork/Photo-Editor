@@ -1,6 +1,6 @@
 import { maskPropertiesFragmentShader } from './shaders/maskProperties';
 import { documentForMaskOverlay, maskCompositeGeometry, maskGeometry } from '@/lib/layer/maskProperties';
-import { documentToSourcePoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { documentToSourcePoint, prepareSourceToDocumentPoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
 import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV1 } from './gl/creativePartnerGpuProof';
@@ -10,6 +10,7 @@ import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
 import { recordFrameTiming } from './gl/programDiagnostics';
 import type { IdleProgramWarmup } from './gl/idleProgramWarmup';
 import type { HistogramData } from '@/model/Histogram';
+import type { Selection } from '@/model/Selection';
 import {
   blendIfChannelIndex,
   blendIfRangeStops,
@@ -59,7 +60,7 @@ import { PlacedLayerCopies } from './placedLayerCopies';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
 import { IncrementalResourceCheckpoint, type IncrementalCheckpointStats } from './incrementalResourceCheckpoint';
-import { histogramFromPixels } from './histogram';
+import { histogramFromPixels, selectionSampleWeights } from './histogram';
 import {
   ResourceManager,
   type LayerResourceSnapshot,
@@ -6464,9 +6465,15 @@ export class Compositor {
    * intentionally return null: their pixels depend on a document/group/
    * clipping backdrop that this layer-only API cannot identify truthfully.
    */
-  captureLayerHistogram(layer: Layer, bins = 256, maxSampleEdge = 192): HistogramData | null {
+  captureLayerHistogram(layer: Layer, bins = 256, maxSampleEdge = 192, selection: Selection | null = null): HistogramData | null {
     const sample = this.captureLayerEffectSample(layer, maxSampleEdge);
-    return sample ? histogramFromPixels(sample.data, bins) : null;
+    return sample ? histogramFromPixels(sample.data, bins, this.histogramSelectionWeights(layer, sample.width, sample.height, selection, false)) : null;
+  }
+
+  /** Coverage of the active selection over a layer sample grid; null keeps every pixel. */
+  private histogramSelectionWeights(layer: Layer, width: number, height: number, selection: Selection | null, bottomUp: boolean): Uint8Array | null {
+    if (!selection || layer.type !== 'raster') return null;
+    return selectionSampleWeights(selection, width, height, prepareSourceToDocumentPoint({ ...layer, sourceSize: { w: width, h: height } }), bottomUp);
   }
 
   /** Sample the colors feeding the next layer effect, including existing LUTs. */
@@ -6743,6 +6750,7 @@ export class Compositor {
     bins = 256,
     maxSampleEdge = 192,
     signal?: AbortSignal,
+    selection: Selection | null = null,
   ): Promise<HistogramData | null> {
     if (signal?.aborted || this.disposed || this.isContextLost() || layer.type !== 'raster') {
       return null;
@@ -6802,11 +6810,12 @@ export class Compositor {
       }
 
       if (!pending) {
-        return this.captureLayerHistogram(layer, bins, maxSampleEdge);
+        return this.captureLayerHistogram(layer, bins, maxSampleEdge, selection);
       }
 
       const pixels = await this.readback.finishPboReadRgba8Async(pending, signal);
-      return pixels ? histogramFromPixels(pixels, bins) : null;
+      // PBO rows are bottom-up (not flipped like the sync sample), so weights read rows in that order.
+      return pixels ? histogramFromPixels(pixels, bins, this.histogramSelectionWeights(layer, width, height, selection, true)) : null;
     });
   }
 

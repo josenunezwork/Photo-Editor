@@ -3942,7 +3942,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
 
-    const histogram = get().resourceBridge?.captureHistogram(layer);
+    const bridge = get().resourceBridge;
+    const histogram = (bridge?.captureSelectionHistogram ?? bridge?.captureHistogram)?.(layer);
 
     if (!histogram || histogram.sampleCount === 0) {
       // CanvasView already projects this one-shot refused-mutation channel as

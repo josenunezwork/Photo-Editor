@@ -3520,6 +3520,7 @@ export function CanvasView() {
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
         invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
+        captureSelectionHistogram: (layer) => compositor.captureLayerHistogram(layer, 256, 192, useEditorStore.getState().document?.selection ?? null),
         captureCurveInput: (layerId, nodeId) => {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument ? compositor.captureCurveInput(currentDocument, layerId, nodeId) : null;
@@ -3537,7 +3538,7 @@ export function CanvasView() {
           while (!signal?.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
             await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
           }
-          return signal?.aborted ? null : compositor.captureLayerHistogramAsync(layer, 256, 192, signal);
+          return signal?.aborted ? null : compositor.captureLayerHistogramAsync(layer, 256, 192, signal, useEditorStore.getState().document?.selection ?? null);
         },
         captureCompositeSample: (maxEdge) => {
           const currentDocument = useEditorStore.getState().document;

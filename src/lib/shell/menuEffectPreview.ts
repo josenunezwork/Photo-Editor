@@ -71,7 +71,7 @@ export function menuEffectPreviewBinding(
     const layer = activeLayerOf(state.document);
     if (!layer || layer.type === 'group' || !previewAvailable(state)) return false;
     if (!current()) {
-      const preset = menuEffectPreviewPreset(source, label, () => captureHistogram ? captureHistogram(state) : state.resourceBridge?.captureHistogram(layer));
+      const preset = menuEffectPreviewPreset(source, label, () => captureHistogram ? captureHistogram(state) : (state.resourceBridge?.captureSelectionHistogram ?? state.resourceBridge?.captureHistogram)?.(layer));
       if (!preset) return false;
       prepared = { state, preset, layerId: layer.id };
       auditionRequested = false;
@@ -130,7 +130,7 @@ function retainedMenuEffectPreviewBinding(
   return menuEffectPreviewBinding(source, label, request => transport.current(request), () => fallbacks.get(key)?.(), current => {
     if (!histogram.current?.value?.sampleCount || !samePreviewSource(current, histogram.current.state)) {
       const layer = activeLayerOf(current.document);
-      histogram.current = { state: current, value: layer ? current.resourceBridge?.captureHistogram(layer) : null };
+      histogram.current = { state: current, value: layer ? (current.resourceBridge?.captureSelectionHistogram ?? current.resourceBridge?.captureHistogram)?.(layer) : null };
     }
     return histogram.current.value;
   });
