@@ -117,13 +117,13 @@ review itself is open and returns when you dismiss the notice or close the revie
 still waiting.
 
 **Start.** On browsers with a directory picker, Start leads with *Bring in a folder of photos* and
-two buttons: **Import Folder as Project…** and **Try Sample Photos**. Import Folder as Project adds
+two buttons: **Import Folder as Project…** and **Try a Sample Project**. Import Folder as Project adds
 up to 5,000 supported files from six folder levels to one project, without opening each photo in a
-tab. Try Sample Photos draws six product photos on this device and makes them into a project, so
+tab. Try a Sample Project draws six product photos on this device and makes them into a project, so
 you can try the project flow without your own photos. Below them is one row: **Open File**,
 **Import from Photos…** (desktop app only), **New Project**, **Paste Image** and **New Canvas**.
 Without a directory picker, Start leads with *Start with a photo*, **Open File** is the main button,
-and **Try Sample Photos** joins that row after **New Project**.
+and **Try a Sample Project** joins that row after **New Project**.
 
 Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to open it; drop several
 photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a

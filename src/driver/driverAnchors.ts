@@ -43,7 +43,7 @@ export const DRIVER_ANCHORS = {
 
   // Hub and projects
   'hub-nav': { selector: '[data-hub-nav]', note: 'A hub rail section button (absent in the compact rail); the first one in the document.' },
-  'hub-try-samples': { selector: 'button[aria-label="Try Sample Photos"]', note: 'The hub button that opens the sample project.', fragile: true },
+  'hub-try-samples': { selector: 'button[aria-label="Try a Sample Project"]', note: 'The hub button that opens the sample project.', fragile: true },
   'project-grid': { selector: '[data-project-grid]', note: 'The grid of project cards on the projects screen.' },
   'project-card': { selector: '[data-project-card-wrap]', note: 'A project card; the first one in the document.' },
   'project-detail': { selector: '[data-project-detail]', note: 'The open project screen.' },
