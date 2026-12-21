@@ -62,6 +62,7 @@ import {
 } from './hubModel';
 import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: readonly (typeof FolderKanban)[] = [
@@ -901,7 +902,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
         {/* Every top-level hub section shows its h1 here; inside an open project (`inProjectDetail`)
             ProjectDetail shows the project's own title, so this heading stays sr-only there. */}
-        <h1 className={clsx('min-w-[2.5rem] sm:shrink-0 truncate text-[14px] font-semibold text-primary', !projectsCountLabel && 'sm:w-20', inProjectDetail && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
+        <h1 className={clsx('min-w-[2.5rem] sm:shrink-0 truncate text-[15px] font-semibold text-primary', !projectsCountLabel && 'sm:w-20', inProjectDetail && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
           {activeMeta.label}
         </h1>
         {projectsCountLabel ? (
@@ -1057,7 +1058,7 @@ export function ProjectHub(props: ProjectHubProps) {
                     <>
                       {projectResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.projectsGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className={`px-3 pb-1 pt-1.5 ${DIALOG_SECTION_LABEL_CLASS}`}>
                             {PROJECT_HUB_SEARCH_COPY.projectsGroup}
                           </div>
                           {projectResults.map(renderSearchRow)}
@@ -1065,7 +1066,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {documentResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.documentsGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className={`px-3 pb-1 pt-1.5 ${DIALOG_SECTION_LABEL_CLASS}`}>
                             {PROJECT_HUB_SEARCH_COPY.documentsGroup}
                           </div>
                           {documentResults.map(renderSearchRow)}
@@ -1073,7 +1074,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {recentResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.recentsGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className={`px-3 pb-1 pt-1.5 ${DIALOG_SECTION_LABEL_CLASS}`}>
                             {PROJECT_HUB_SEARCH_COPY.recentsGroup}
                           </div>
                           {recentResults.map(renderSearchRow)}
@@ -1169,7 +1170,7 @@ export function ProjectHub(props: ProjectHubProps) {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
           {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
-            <button className={clsx(GHOST, 'mx-3 my-1 self-start')}
+            <button className={clsx(GHOST, 'mx-4 my-1 self-start')}
               onClick={props.onReviewRecovery} type="button">
               <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
               {RECOVERY_REVIEW_LABEL + '…'}
