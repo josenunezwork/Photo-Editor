@@ -31,7 +31,7 @@ const rowNames = () => [...document.querySelectorAll('button[data-ask-job-row]')
 describe('AskJobList', () => {
   it('shows six rows on the photo, the first a before/after split of it, and no intro paragraph', () => {
     render(<AskJobList text="" open engine="on" thumbnails={thumbnails} onPick={() => {}} onClose={() => {}} />);
-    expect(rowNames()).toEqual(['Clean up', 'White background', 'Remove something…', 'Blur background', 'Add a shadow', 'Looks']);
+    expect(rowNames()).toEqual(['Clean up', 'White background', 'Remove something…', 'Blur background', 'Add a shadow', 'Styles']);
     const hero = document.querySelector('button[data-ask-job-hero="true"]')!;
     expect(hero.getAttribute('data-ask-job-row')).toBe('clean-up');
     expect(hero.className).toContain('h-[104px]');
@@ -118,7 +118,7 @@ describe('AskJobList', () => {
     const handle = createRef<AskJobListHandle>();
     render(<AskJobList text="" open engine="on" handleRef={handle} thumbnails={thumbnails} onPick={onPick} onLooksOpenChange={onLooksOpenChange} onClose={() => {}} />);
     expect(document.querySelector('[data-ask-looks-strip]')).toBeNull();
-    const looks = rowButton('Looks');
+    const looks = rowButton('Styles');
     expect(looks.getAttribute('aria-expanded')).toBe('false');
     act(() => { looks.focus(); });
     fireEvent.keyDown(looks, { key: 'Enter' });
@@ -139,7 +139,7 @@ describe('AskJobList', () => {
     expect(document.querySelector('[data-ask-look-tile="noir"] img')!.getAttribute('src')).toBe('blob:noir');
     fireEvent.keyDown(tiles[1]!, { key: 'Escape' });
     expect(document.querySelector('[data-ask-looks-strip]')).toBeNull();
-    expect(document.activeElement).toBe(rowButton('Looks'));
+    expect(document.activeElement).toBe(rowButton('Styles'));
     expect(onLooksOpenChange).toHaveBeenLastCalledWith(false);
   });
 

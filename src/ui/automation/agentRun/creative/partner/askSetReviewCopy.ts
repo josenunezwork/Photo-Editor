@@ -224,7 +224,7 @@ export const ASK_SET_REVIEW_COPY = {
   replySetTooLarge: (total: number, limit: number, canUseProjectLook: boolean) => canUseProjectLook
     ? `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and this set has ${total}. Select up to ${limit}, or use a project look for all ${total}.`
     : `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and ${total} are open. Close photos until ${limit} or fewer are open.`,
-  openProjectLookAction: 'Open Looks…',
+  openProjectLookAction: 'Looks…',
   replyPreparationStopped: 'Draft preparation stopped.',
   replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}.`,
   replyPreparedSet: (counts: AskSetReviewCounts, tone: string) => {

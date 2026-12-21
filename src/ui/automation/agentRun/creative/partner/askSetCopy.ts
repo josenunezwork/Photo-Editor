@@ -2,12 +2,12 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_SET_COPY = {
   action: 'Apply to other photos…', title: 'Apply to Other Photos',
-  description: 'Preview this look on each photo. Keep applies it to the selected photos, with one Undo each. Everything stays on this device.',
+  description: 'Preview this edit on each photo. Keep changes only the ticked photos, one Undo each. Everything stays on this device.',
   same: 'Same settings', sameMeaning: 'Every photo gets the same edits.',
   match: 'Match this photo', matchMeaning: 'Adjust each photo’s tone and color balance toward this one; creative effects stay.',
   add: 'Add photos…', stop: 'Stop', close: 'Done',
-  empty: 'Open or add another photo to try this look.', unavailable: 'Keep an on-device, whole-photo look first.',
-  unsupported: 'This look uses a selected area. Apply a whole-photo look to use it on a set.',
+  empty: 'Open or add another photo to try this edit.', unavailable: 'Keep an on-device, whole-photo edit first.',
+  unsupported: 'This edit uses a selected area. Keep a whole-photo edit to use it on a set.',
   changed: 'The photo changed after its preview. Open this sheet again to review it.',
   missing: 'This photo is no longer open.', locked: 'Unlock the photo and clear its selection first.',
   previewFailed: 'This device could not preview the photo. The original is unchanged. Try again.', loadFailed: 'This device could not load the photo.', publicationFailed: 'The photo could not be changed safely.',
@@ -16,7 +16,7 @@ export const ASK_SET_COPY = {
   recipeMeaning: 'A recipe saves these settings so you can run them on other photos later.',
   recipeId: 'Recipe ID',
   recipe: 'Save as recipe', recipeName: 'Recipe name', recipeSaved: 'Recipe saved on this device.', recipeFailed: 'The recipe could not be saved on this device.',
-  lookLabel: 'Look',
+  lookLabel: 'Edit',
   targets: 'Photos to preview', tabs: 'Open photos', project: 'This project', selection: 'Selected photos',
   projectMeaning: 'Keep saves each changed photo as a version of its project item. Original files and existing versions stay available.',
   fidelity: 'Save project results as', editable: 'With layers', rendered: 'One layer',
@@ -124,7 +124,7 @@ export const ASK_PROJECT_REST_COPY = {
   heldGroupScope: (count: number, reason: string) =>
     `1 of ${count} need you: ${reason.trim().toLowerCase()}. Fix this one, then Ask offers the rest.`,
   noLookStatus: (count: number) => `${countNoun(count, 'photo')} · no look yet`,
-  noLookSuggested: (count: number) => `Suggested look for ${countNoun(count, 'photo')}`,
+  noLookSuggested: (count: number) => `Suggested look for ${countNoun(count, 'photo')}. Nothing changes until you Keep.`,
   running: (done: number, total: number, held: number) => held > 0
     ? `${done} of ${total} done, ${held} ${held === 1 ? 'needs' : 'need'} you so far`
     : `${done} of ${total} done`,
@@ -142,9 +142,11 @@ export const ASK_PROJECT_REST_COPY = {
   exportSplit: (count: number, split: string) => `Export ${count.toString()} is ${split}.`,
   exportChanged: (count: number) => `Export ${count} changed`,
   applyLookToNew: (count: number) => `Use the look on ${count} new`,
-  changeLook: 'Change the look…',
-  lookRowLabel: 'Look on the page',
+  changeLook: 'Looks…',
+  lookRowLabel: 'Suggested look',
   lookChangesLabel: 'Changes to this look',
+  /** Before the change chips, in their wrapping row: the primary above uses the look as it is. */
+  lookChangesCaption: 'Change it first:',
   nextStepsLabel: 'Next steps',
   lookChangeLightGrey: 'Light grey instead',
   lookChangeWhite: 'White instead',
@@ -153,4 +155,12 @@ export const ASK_PROJECT_REST_COPY = {
   lookChangeSoftShadow: 'Add a soft shadow',
   lookChangeNoShadow: 'No soft shadow',
   lookChangeSquare2000: 'Square 2000',
+  /**
+   * What the chips show: the project page's own chip words. The lookChange* sentences above stay what a chip sends,
+   * because the look-request route reads those words.
+   */
+  lookChangeChip: {
+    lightGrey: 'Light Grey', white: 'White', moreRoom: 'More Room', lessRoom: 'Less Room',
+    softShadow: 'Soft Shadow', noShadow: 'No Shadow', square2000: 'Square 2000',
+  },
 } as const;

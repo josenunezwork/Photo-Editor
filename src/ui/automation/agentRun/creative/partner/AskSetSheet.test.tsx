@@ -67,6 +67,15 @@ it('previews the selected grid photos by default, counts only checked previews, 
   expect(useEditorStore.getState().history).toBe(before.history);
 });
 
+it('calls the kept change an edit, so "look" stays the word for a saved project look', async () => {
+  render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={vi.fn()} /></TooltipProvider>);
+  await screen.findByRole('button', { name: COPY.keepCount(2) });
+  expect(screen.getByText('Edit: Warm look')).toBeTruthy();
+  expect(COPY.description).toBe('Preview this edit on each photo. Keep changes only the ticked photos, one Undo each. Everything stays on this device.');
+  expect([COPY.empty, COPY.unavailable, COPY.unsupported]).toEqual(['Open or add another photo to try this edit.',
+    'Keep an on-device, whole-photo edit first.', 'This edit uses a selected area. Keep a whole-photo edit to use it on a set.']);
+});
+
 it('does not offer a Keep for photos whose previews could not load', async () => {
   vi.mocked(openAskSetProjectPhoto).mockRejectedValue(new Error(COPY.loadFailed));
   render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={vi.fn()} /></TooltipProvider>);

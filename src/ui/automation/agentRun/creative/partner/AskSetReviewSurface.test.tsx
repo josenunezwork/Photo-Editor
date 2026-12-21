@@ -500,8 +500,6 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
       settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } } } });
     render(<TooltipProvider><AskSetReviewSurface {...surfaceProps(view)} /></TooltipProvider>);
     expect(read).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: LOOK_COPY.action })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
     fireEvent.click(screen.getByRole('button', { name: LOOK_COPY.action }));
     const accept = await screen.findByRole<HTMLButtonElement>('button', { name: LOOK_COPY.acceptAndSave });
     await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'));
@@ -1050,7 +1048,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('keeps scope, save format, and Save as Project Look in Options, hides the button when empty, and lets Escape dismiss only the popover', () => {
+  it('keeps scope and save format in Options, puts Save as Look… in the header, hides Options when empty, and lets Escape dismiss only the popover', () => {
     const onClose = vi.fn();
     const projectLook = {
       project: { id: 'proj-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject,
@@ -1061,23 +1059,23 @@ describe('Close Review and Escape guard for live image engine work', () => {
     const richView = makeView({ hasSelection: true, hasMultipleTabs: true, projectLook });
     const mounted = render(<AskSetReviewSurface {...surfaceProps(richView)} onClose={onClose} />);
 
-    // Header toolbar stays lean at rest: Results/Compare, Options, Keep All, and icon Close Review.
+    // Header toolbar at rest: Results/Compare, Save as Look…, Options, Keep All, and icon Close Review.
     const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
     expect(within(toolbar).getByRole('button', { name: ASK_SET_COMPARE_COPY.results })).toBeTruthy();
     expect(within(toolbar).getByRole('button', { name: 'Keep 2' })).toBeTruthy();
     const optionsTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions });
     const closeTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface });
     expect(closeTrigger.textContent).toBe('');
-    // Direction order: Results|Compare, Options (a ghost text button), Keep All (the only coral control), Close Review.
+    // Direction order: Results|Compare, Save as Look… and Options (ghost text buttons), Keep All (the only coral control), Close Review.
     expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Options', 'Keep 2', ASK_SET_REVIEW_COPY.closeSurface]);
+      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Save as Look…', 'Options', 'Keep 2', ASK_SET_REVIEW_COPY.closeSurface]);
     expect(optionsTrigger.textContent).toBe('Options');
+    expect(within(toolbar).getByRole('button', { name: 'Save as Look…' }).className).toBe(optionsTrigger.className);
     expect(toolbar.querySelectorAll('.bg-ask-action')).toHaveLength(1);
     expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.targets })).toBeNull();
     expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
-    expect(screen.queryByRole('button', { name: LOOK_COPY.action })).toBeNull();
 
-    // Opening Options reveals all three secondary controls with visible labels inside a keymap-guarded popover.
+    // Opening Options reveals both secondary controls with visible labels inside a keymap-guarded popover.
     fireEvent.click(optionsTrigger);
     const popover = document.querySelector('[data-ask-set-options-popover="true"]') as HTMLElement;
     expect(popover).not.toBeNull();
@@ -1086,7 +1084,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     expect(within(popover).getByRole('combobox', { name: ASK_SET_COPY.targets })).toBeTruthy();
     expect(within(popover).getByText(ASK_SET_COPY.fidelity)).toBeTruthy();
     expect(within(popover).getByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeTruthy();
-    expect(within(popover).getByRole('button', { name: LOOK_COPY.action })).toBeTruthy();
+    expect(within(popover).queryByRole('button', { name: LOOK_COPY.action })).toBeNull();
 
     // Pressing Escape while Options is open dismisses only the popover, never closing the review.
     fireEvent.keyDown(popover, { key: 'Escape' });

@@ -42,7 +42,7 @@ describe('askProjectRestState', () => {
     expect(state.bandStage).toEqual(catalogueStage(band));
     expect(state.group).toBe('no-look');
     expect(state.showThumbnailStrip).toBe(false);
-    expect(state.sentence).toBe('Suggested look for 200 photos');
+    expect(state.sentence).toBe('Suggested look for 200 photos. Nothing changes until you Keep.');
     expect(state.lookRow).toEqual({
       summary: 'White · Square · Roomy framing',
       primaryLabel: 'Use This Look on All 200',
@@ -53,6 +53,13 @@ describe('askProjectRestState', () => {
       { kind: 'apply-look', label: 'Use This Look on All 200', count: 200, primary: true },
     ]);
     expect(state.lookChanges.map(change => change.label)).toEqual([
+      'Light Grey',
+      'More Room',
+      'Soft Shadow',
+      'Square 2000',
+    ]);
+    // The chips read the page's words; what each sends stays the sentence the look-request route reads.
+    expect(state.lookChanges.map(change => change.words)).toEqual([
       'Light grey instead',
       'More room',
       'Add a soft shadow',
@@ -93,6 +100,11 @@ describe('askProjectRestState', () => {
       lookOnPage: { summary: 'Light grey · Square · Roomy framing · soft shadow', settings: tweaked },
     });
     expect(state.lookChanges.map(change => change.label)).toEqual([
+      'White',
+      'Less Room',
+      'No Shadow',
+    ]);
+    expect(state.lookChanges.map(change => change.words)).toEqual([
       'White instead',
       'Less room',
       'No soft shadow',
@@ -150,7 +162,7 @@ describe('askProjectRestState', () => {
     expect(state.steps).toEqual([
       { kind: 'keep-ready', label: 'Keep 192', count: 192, jobId: 'run-2', primary: true },
       { kind: 'show-held', label: 'Show the 8', count: 8, jobId: 'run-2', primary: false },
-      { kind: 'change-look', label: 'Change the look…', primary: false },
+      { kind: 'change-look', label: 'Looks…', primary: false },
     ]);
   });
 
@@ -170,7 +182,7 @@ describe('askProjectRestState', () => {
     expect(some.ask.sentence).toBe(some.band.headline);
   });
 
-  it('checking stage (only held photos waiting) offers Show the N and Change the look…', () => {
+  it('checking stage (only held photos waiting) offers Show the N and Looks…', () => {
     const heldWaiting: ProjectWaiting = {
       label: '8 need a check',
       destination: { kind: 'review', jobId: 'run-3', section: 'checks' },
@@ -180,7 +192,7 @@ describe('askProjectRestState', () => {
     expect(state.bandStage.stage).toBe('checking');
     expect(state.group).toBe('results-waiting');
     expect(state.sentence).toBe('8 need you');
-    expect(state.steps.map(step => step.label)).toEqual(['Show the 8', 'Change the look…']);
+    expect(state.steps.map(step => step.label)).toEqual(['Show the 8', 'Looks…']);
   });
 
   it('does not misread a stopped resumable run as ready-to-keep', () => {
@@ -193,7 +205,7 @@ describe('askProjectRestState', () => {
     const band: CatalogueStageInputs = { ...baseBand, photoCount: 11, waiting: stoppedWaiting };
     const state = askProjectRestState({ band });
     expect(state.steps.some(step => step.kind === 'keep-ready')).toBe(false);
-    expect(state.steps.map(step => step.label)).toEqual(['Resume or Review', 'Change the look…']);
+    expect(state.steps.map(step => step.label)).toEqual(['Resume or Review', 'Looks…']);
   });
 
   it('kept stage reports how many photos have the look, with Export, Change, and Use the look on N new for arrivals', () => {
@@ -205,7 +217,7 @@ describe('askProjectRestState', () => {
     expect(settled.sentence).toBe('200 photos have this look');
     expect(settled.steps).toEqual([
       { kind: 'export', label: 'Export 200', count: 200, primary: true },
-      { kind: 'change-look', label: 'Change the look…', primary: false },
+      { kind: 'change-look', label: 'Looks…', primary: false },
     ]);
 
     const newPhotos: ProjectWaiting = {
@@ -230,7 +242,7 @@ describe('askProjectRestState', () => {
     expect(withArrivals.sentence).toBe('200 photos have this look');
     expect(withArrivals.steps).toEqual([
       { kind: 'export', label: 'Export 200', count: 200, primary: true },
-      { kind: 'change-look', label: 'Change the look…', primary: false },
+      { kind: 'change-look', label: 'Looks…', primary: false },
       { kind: 'use-look-on-new', label: 'Use the look on 14 new', count: 14, waiting: newPhotos, primary: false },
     ]);
     expect(withArrivals.steps.length).toBeLessThanOrEqual(3);

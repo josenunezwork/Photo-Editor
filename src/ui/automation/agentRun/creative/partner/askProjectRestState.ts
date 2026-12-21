@@ -121,17 +121,17 @@ function lookChangeOptions(settings?: HandBuiltMethodSettings): readonly AskProj
   const size = settings?.size;
   const options: AskProjectLookChangeOption[] = [
     bg === '#ffffff'
-      ? { id: 'background', label: COPY.lookChangeLightGrey, words: COPY.lookChangeLightGrey }
-      : { id: 'background', label: COPY.lookChangeWhite, words: COPY.lookChangeWhite },
+      ? { id: 'background', label: COPY.lookChangeChip.lightGrey, words: COPY.lookChangeLightGrey }
+      : { id: 'background', label: COPY.lookChangeChip.white, words: COPY.lookChangeWhite },
     margin + ROOM_STEP <= HAND_BUILT_MAX_MARGIN + 1e-9
-      ? { id: 'room', label: COPY.lookChangeMoreRoom, words: COPY.lookChangeMoreRoom }
-      : { id: 'room', label: COPY.lookChangeLessRoom, words: COPY.lookChangeLessRoom },
+      ? { id: 'room', label: COPY.lookChangeChip.moreRoom, words: COPY.lookChangeMoreRoom }
+      : { id: 'room', label: COPY.lookChangeChip.lessRoom, words: COPY.lookChangeLessRoom },
     shadow === 'add'
-      ? { id: 'shadow', label: COPY.lookChangeNoShadow, words: COPY.lookChangeNoShadow }
-      : { id: 'shadow', label: COPY.lookChangeSoftShadow, words: COPY.lookChangeSoftShadow },
+      ? { id: 'shadow', label: COPY.lookChangeChip.noShadow, words: COPY.lookChangeNoShadow }
+      : { id: 'shadow', label: COPY.lookChangeChip.softShadow, words: COPY.lookChangeSoftShadow },
   ];
   if (!size || size.width !== 2000 || size.height !== 2000) {
-    options.push({ id: 'size', label: COPY.lookChangeSquare2000, words: COPY.lookChangeSquare2000 });
+    options.push({ id: 'size', label: COPY.lookChangeChip.square2000, words: COPY.lookChangeSquare2000 });
   }
   return options;
 }

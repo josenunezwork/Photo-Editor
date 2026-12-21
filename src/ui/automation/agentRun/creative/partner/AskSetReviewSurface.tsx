@@ -20,7 +20,7 @@ import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
-import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
@@ -1471,7 +1471,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const showScopeSelect = scopeChoices >= 2;
   const showFidelitySelect = !awaitingEngineDrafts && view.scope !== 'tabs';
   const showProjectLook = Boolean(view.projectLook && !view.preparing && !view.keepingAll);
-  const hasReviewOptions = showScopeSelect || showFidelitySelect || showProjectLook;
+  const hasReviewOptions = showScopeSelect || showFidelitySelect;
 
   useEffect(() => {
     if (optionsOpen && (!shown || inspectionOpen || confirmClose || !hasReviewOptions)) setOptionsOpen(false);
@@ -1618,6 +1618,20 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             ))}
           </div> : null}
 
+          {/* The next step after reviewing a set sits in the header, left of Options, not as the popover's last row. */}
+          {showProjectLook ? (
+            <button
+              type="button"
+              className={BUTTON_GHOST}
+              onClick={() => {
+                setOptionsOpen(false);
+                if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
+              }}
+            >
+              {LOOK_COPY.action}
+            </button>
+          ) : null}
+
           {hasReviewOptions ? (
             <Popover.Root open={optionsOpen} onOpenChange={setOptionsOpen}>
               <Popover.Trigger asChild>
@@ -1668,21 +1682,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                         options={[{ value: 'editable', label: ASK_SET_COPY.editable }, { value: 'flattened', label: ASK_SET_COPY.rendered }]}
                       />
                       <p id={`${headingId}-fidelity`} className="text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedMeaning}</p>
-                    </div>
-                  ) : null}
-
-                  {showProjectLook ? (
-                    <div className={showScopeSelect || showFidelitySelect ? 'border-t border-border pt-2' : undefined}>
-                      <button
-                        type="button"
-                        className={ASK_MENU_ROW_CLASS}
-                        onClick={() => {
-                          setOptionsOpen(false);
-                          if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
-                        }}
-                      >
-                        {LOOK_COPY.action}
-                      </button>
                     </div>
                   ) : null}
                 </Popover.Content>

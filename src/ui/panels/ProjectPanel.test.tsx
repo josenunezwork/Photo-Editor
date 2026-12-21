@@ -796,7 +796,7 @@ describe('ProjectPanel deletion disposition', () => {
 });
 
 describe('ProjectPanel apply project look action', () => {
-  it('offers Apply project look… for a clean linked photo when the project has a non-stale Look and disables it while unsaved', async () => {
+  it('offers Apply a Look to This Photo… for a clean linked photo when the project has a non-stale Look and disables it while unsaved', async () => {
     const user = userEvent.setup();
     const ref = snapshotRef();
     const campaign = project({ documents: [ref] });
@@ -835,7 +835,7 @@ describe('ProjectPanel apply project look action', () => {
     });
   });
 
-  it('hides Apply project look… when the project only has stale or no saved Looks', async () => {
+  it('hides Apply a Look to This Photo… when the project only has stale or no saved Looks', async () => {
     const user = userEvent.setup();
     const ref = snapshotRef();
     const campaign = project({ documents: [ref] });
