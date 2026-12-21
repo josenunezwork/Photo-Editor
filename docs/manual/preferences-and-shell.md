@@ -75,6 +75,15 @@ white labels, and destructive buttons use a separate red fill, so changing the a
 an action label harder to read. Fields and segmented controls use a stronger boundary than panel
 dividers, making editable controls easier to pick out in either theme.
 
+### Ask
+
+Sits between the top row and **Editor**:
+
+| Control | What it does | Equivalent elsewhere |
+| --- | --- | --- |
+| **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
+| **Allow paid images** | Shown in builds with AI providers enabled. Sub-description: *Lets Ask use a paid image service, within your spending limit. Ask names the service before you send. When off, Ask never uses one.* | Also adjustable in Ask |
+
 ### Editor
 
 **Window ▸ Go to Panel** moves keyboard focus to a panel header or Essentials tab while preserving
@@ -83,13 +92,11 @@ are available in Search Commands. A hidden destination is revealed; on a narrow 
 opens. Destinations available only in Pro read **in Pro** in the Essentials menu (and **in Pro Workspace** in Search Commands) before switching workspaces.
 The existing **Focus … Panel** actions stay in Search Commands to isolate one panel when that is useful.
 
-Up to three checkboxes and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **View ▸ All Panels** rather than Preferences):
+One checkbox and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **View ▸ All Panels** rather than Preferences):
 
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
 | **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Pixel Grid**, **Cmd+'** |
-| **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
-| **Allow paid image generation in Ask** | Shown in builds with AI providers enabled. Sub-description: *Ask shows which service may receive a photo or crop before you send a request.* | Also adjustable in Ask |
 | **Reset Workspace** | Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
 
 **Reset Workspace** is disabled whenever nothing has drifted, and *Already the default layout.*
@@ -126,7 +133,7 @@ Choose **Forget** to confirm or **Keep** (or press **Esc**) to leave the key as 
 | The hidden state of the Essentials contextual action bar | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |
 | Show Ask when a photo opens | Yes — saved locally |
-| Allow paid image generation in Ask | Yes — saved locally |
+| Allow paid images | Yes — saved locally |
 
 Saved-locally means this browser profile on this device. Nothing here travels in a `.gimpshop`
 project file, and nothing here is uploaded. See

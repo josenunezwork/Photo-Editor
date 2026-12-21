@@ -279,15 +279,9 @@ export function PreferencesDialog({
             </div>
           </div>
         </section>
-        <section aria-labelledby="preferences-workspace-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
+        <section aria-labelledby="preferences-ask-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-ask-heading">{COPY.askHeading}</div>
           <div className="divide-y divide-hairline rounded-floating bg-control-fill">
-            <PreferenceCheck
-              checked={showPixelGrid}
-              description={COPY.pixelGridDescription}
-              label={COPY.pixelGrid}
-              onChange={onTogglePixelGrid}
-            />
             <PreferenceCheck
               checked={showAskOnPhotoOpen}
               description={ASK_PHOTO_OPEN_COPY.description}
@@ -300,6 +294,17 @@ export function PreferencesDialog({
               label={PAID_IMAGE_GENERATION_PREFERENCE_COPY.label}
               onChange={() => usePaidImageGenerationPreference.getState().setChoice(!paidImageGeneration)}
             /> : null}
+          </div>
+        </section>
+        <section aria-labelledby="preferences-workspace-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
+          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
+            <PreferenceCheck
+              checked={showPixelGrid}
+              description={COPY.pixelGridDescription}
+              label={COPY.pixelGrid}
+              onChange={onTogglePixelGrid}
+            />
           </div>
         </section>
         {desktopAccounts ? (

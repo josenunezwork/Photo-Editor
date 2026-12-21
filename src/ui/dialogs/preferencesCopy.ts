@@ -10,6 +10,7 @@ export const PREFERENCES_COPY = Object.freeze({
   accentNamed: (name: string) => `Accent ${name}`,
   customAccent: 'Custom accent color',
   accentAdjusted: (hex: string) => `Adjusted to ${hex} for contrast.`,
+  askHeading: 'Ask',
   workspaceHeading: 'Editor',
   pixelGrid: 'Show pixel grid',
   pixelGridDescription: 'Visible at 800% zoom and higher.',
@@ -19,8 +20,8 @@ export const PREFERENCES_COPY = Object.freeze({
 });
 
 export const PAID_IMAGE_GENERATION_PREFERENCE_COPY = Object.freeze({
-  label: 'Allow paid image generation in Ask',
-  description: 'Ask shows which service may receive a photo or crop before you send a request.',
+  label: 'Allow paid images',
+  description: 'Lets Ask use a paid image service, within your spending limit. Ask names the service before you send. When off, Ask never uses one.',
 });
 
 export const ACCOUNTS_PREFERENCE_COPY = Object.freeze({
