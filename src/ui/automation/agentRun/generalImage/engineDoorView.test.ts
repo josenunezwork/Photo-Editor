@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
+import { ENGINE_FAILURE_COPY } from './engineProblemFixCopy';
 import { ENGINE_DOOR_STATES, engineDoorDisplayedCommand, engineDoorView, type EngineDoorInput, type EngineDoorSurface } from './engineDoorView';
 import { engineSetupCommand } from './generalImageConnectionCopy';
 
@@ -81,6 +82,19 @@ describe('engineDoorView', () => {
     for (const state of ['connected', 'interrupted', 'found'] as const) {
       expect(engineDoorView({ ...base, state, surface: 'browser', needsReconnect: true }).action.kind).toBe('reconnect');
     }
+  });
+
+  it('says a lost connection one way, that the photo is unchanged, and names its own button in both branches', () => {
+    const reconnect = engineDoorView({ ...base, state: 'connected', surface: 'browser', needsReconnect: true });
+    expect(reconnect.headline).toBe('Image Engine connection lost');
+    expect(reconnect.action.label).toBe('Reconnect');
+    expect(reconnect.sentence).toBe('The connection to the image engine was lost. Your photo is unchanged. Reconnect to carry on.');
+    // The desktop app's lost connection offers its own restart; the browser's says Check Again.
+    const lost = engineDoorView({ ...base, state: 'interrupted', surface: 'browser' });
+    expect(lost.headline).toBe('Image Engine connection lost');
+    expect(lost.action.label).toBe('Check Again');
+    expect(lost.sentence).toBe('The connection to the image engine was lost. Your photo is unchanged. Check Again to carry on.');
+    expect(ENGINE_FAILURE_COPY.interrupted).toBe('The connection to the image engine was lost before it finished.');
   });
 
   it('on lists the planner, the usual time and today’s spend, with no fix', () => {
