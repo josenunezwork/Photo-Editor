@@ -545,7 +545,7 @@ the criteria while keeping sort order. **Sort documents** orders by:
 | **Added** | Most recently added first (the default) |
 | **Captured** | EXIF capture time, **oldest first** — walk the shoot in order. Documents with no capture time sort last |
 | **Rating** | Highest first; unrated documents last |
-| **Title** | Case-insensitive A→Z |
+| **Name** | Case-insensitive A→Z |
 
 An empty result says that no documents match the filters. Unrated and unflagged describe stored
 metadata; they do not establish whether a photo has been reviewed.
