@@ -843,7 +843,7 @@ or omitted, and their capture is separate from the job read. They are not assign
 no such identity was stored. **Refresh** rereads the job and only reloads events if you already
 requested them; a failed part keeps its prior capture with failure feedback.
 
-Inspection performs no Resume, retry, cancellation or export. **Return to Jobs** returns to the
+Inspection performs no Resume, retry, cancellation or export. **Return to Activity** returns to the
 existing controls. The record does not certify that Resume is safe or that downloads reached disk.
 
 ### Health badges

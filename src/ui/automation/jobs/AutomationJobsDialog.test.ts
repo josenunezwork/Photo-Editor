@@ -602,7 +602,7 @@ describe('Jobs degraded-health presentation', () => {
     ).toEqual({
       id: 2,
       kind: 'failure',
-      text: 'Jobs could not refresh. The last saved local snapshot remains shown.',
+      text: 'Activity could not refresh. The last saved local snapshot remains shown.',
     });
     expect(
       automationJobsRefreshFeedback(3, true, {
@@ -612,7 +612,7 @@ describe('Jobs degraded-health presentation', () => {
     ).toEqual({
       id: 3,
       kind: 'failure',
-      text: 'Jobs could not refresh. The last saved local snapshot remains shown.',
+      text: 'Activity could not refresh. The last saved local snapshot remains shown.',
     });
     expect(
       automationJobsRefreshFeedback(4, false, {
@@ -632,7 +632,7 @@ describe('Jobs degraded-health presentation', () => {
     ).toEqual({
       id: 5,
       kind: 'failure',
-      text: 'Jobs could not refresh. The last saved local snapshot remains shown.',
+      text: 'Activity could not refresh. The last saved local snapshot remains shown.',
     });
   });
 

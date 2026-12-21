@@ -90,9 +90,9 @@ export function automationJobControlReturnedText(
 }
 
 export function automationJobControlRefusalText(status: 'missing' | 'corrupt' | 'fenced' | 'invalid-transition'): string {
-  if (status === 'missing') return 'This job no longer exists. Refresh the Jobs list.';
+  if (status === 'missing') return 'This job no longer exists. Refresh Activity.';
   if (status === 'corrupt') return 'This job cannot be safely changed because its local record is unreadable.';
-  if (status === 'fenced') return 'Another runner now owns this job. Refresh the Jobs list before trying again.';
+  if (status === 'fenced') return 'Another runner now owns this job. Refresh Activity before trying again.';
   return 'That action is no longer safe for this job. Review its current state.';
 }
 
