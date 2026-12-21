@@ -1,9 +1,7 @@
 /** Copy for a first visit: the one door on Start, its sample row, the sample project and the window drop overlay. */
 export const FIRST_RUN_COPY = Object.freeze({
-  summary: 'Give a folder of product photos one look, or edit a single photo.',
   dropHere: 'Drop product photos here',
-  dropOr: 'or',
-  choose: 'Choose…',
+  choose: 'Choose Photos…',
   sampleRow: 'Try it on a sample',
   samplePhoto: 'One photo',
   samplePhotoOpening: 'Opening…',

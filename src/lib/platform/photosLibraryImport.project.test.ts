@@ -3,7 +3,7 @@
 // header) hand the picks to the project's own add-files ingest; the hub's photo entry opens them in the editor.
 // The picker answers a person's event only, so these tests dispatch genuinely trusted events (see `personDispatch`).
 import { createElement } from 'react';
-import { act, createEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -234,12 +234,26 @@ describe('Import from Photos on the hub photo entry', () => {
         onOpenFilePicker: () => undefined, onPasteImage: () => undefined, onOpenNewDocumentSetup: () => undefined,
       }))));
   }
+  // Import from Photos is the first button of the More drawer, so the drawer is opened before looking for it.
+  function renderEntryOpen(actions?: CanvasActions) {
+    const view = renderEntry(actions);
+    fireEvent.click(document.querySelector('button[data-start-more]') as HTMLButtonElement);
+    return view;
+  }
   const buttonNames = () => screen.getAllByRole('button').map(button => button.textContent);
 
   it('on the web nothing new renders', () => {
-    renderEntry();
+    renderEntryOpen();
     expect(document.querySelector('[data-start-import-photos]')).toBeNull();
     expect(buttonNames()).not.toContain(PHOTOS_IMPORT_COPY.label);
+  });
+
+  it('sits first in the More drawer, not in the drop target', () => {
+    installPlatformHost(photosHost(TWO_PNGS).host);
+    renderEntryOpen();
+    const button = document.querySelector('button[data-start-import-photos]') as HTMLButtonElement;
+    expect(document.querySelector('[data-hub-drop-hint="true"]')!.contains(button)).toBe(false);
+    expect(document.querySelector('[data-start-more-actions="true"] button')).toBe(button);
   });
 
   it('a trusted click sends the picks to the editor as one drop; not taken gives one notice', async () => {
@@ -247,10 +261,10 @@ describe('Import from Photos on the hub photo entry', () => {
     vi.stubGlobal('DragEvent', FakeDragEvent);
     const f = photosHost(TWO_PNGS);
     installPlatformHost(f.host);
-    const webNames = (() => { installPlatformHost(webPlatformHost); const v = renderEntry(); const names = buttonNames(); v.unmount(); return names; })();
+    const webNames = (() => { installPlatformHost(webPlatformHost); const v = renderEntryOpen(); const names = buttonNames(); v.unmount(); return names; })();
     installPlatformHost(f.host);
     const { actions, showToast } = toastActions();
-    renderEntry(actions);
+    renderEntryOpen(actions);
     expect(buttonNames().filter(name => name !== PHOTOS_IMPORT_COPY.label)).toEqual(webNames);
     const drops: File[][] = [];
     const onDrop = (event: Event) => { drops.push([...(event as FakeDragEvent).dataTransfer?.files ?? []]); event.preventDefault(); };

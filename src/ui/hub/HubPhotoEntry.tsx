@@ -126,13 +126,9 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
     <div className="py-8 [@media(max-height:760px)]:py-5" data-hub-photo-entry="welcome">
       {/* The door, the samples and More share one centred 480 px column; the wider More content opens under it,
           centred too. Left-aligned, the column sat against one edge of a 960 px block and the page read as lopsided. */}
-      <p className="mx-auto mb-4 max-w-[480px] text-center text-[13px] text-secondary" data-start-summary="true">
-        {FIRST_RUN_COPY.summary}
-      </p>
       <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border-2 border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
         <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-          <span className="text-[13px] text-secondary">{FIRST_RUN_COPY.dropOr}</span>
           <Tooltip content={emptyCanvasActionMeta('open').tooltip} side="bottom">
             <button className={`focus-ring inline-flex h-7 items-center rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent ? 'bg-action text-on-action hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
               {FIRST_RUN_COPY.choose}
@@ -142,13 +138,6 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
             <button className={QUIET_BUTTON} data-start-import-folder="true" onClick={onImportFolderAsProject} type="button">
               <FolderInput aria-hidden="true" className="h-3.5 w-3.5" /><span>{START_SECTION_COPY.importFolderAsProject}</span>
             </button>
-          ) : null}
-          {canImportFromPhotos() ? (
-            <Tooltip content={PHOTOS_IMPORT_COPY.tooltip} side="bottom">
-              <button className={QUIET_BUTTON} data-start-import-photos="true" onClick={(event) => importPhotos(event.nativeEvent)} type="button" {...WARM}>
-                <Images aria-hidden="true" className="h-3.5 w-3.5" /><span>{PHOTOS_IMPORT_COPY.label}</span>
-              </button>
-            </Tooltip>
           ) : null}
         </div>
         <p className="mt-3 text-[12px] leading-5 text-muted">{FIRST_RUN_COPY.dropDetail}</p>
@@ -181,6 +170,13 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       <div className={more ? 'mt-1' : 'hidden'} id={HUB_ENTRY_MORE_ID}>
         {more ? (
           <div className="mb-3 flex flex-wrap items-center gap-2" data-start-more-actions="true">
+            {canImportFromPhotos() ? (
+              <Tooltip content={PHOTOS_IMPORT_COPY.tooltip} side="bottom">
+                <button className={QUIET_BUTTON} data-start-import-photos="true" onClick={(event) => importPhotos(event.nativeEvent)} type="button" {...WARM}>
+                  <Images aria-hidden="true" className="h-3.5 w-3.5" /><span>{PHOTOS_IMPORT_COPY.label}</span>
+                </button>
+              </Tooltip>
+            ) : null}
             {onNewProject ? (
               <Tooltip content={START_SECTION_COPY.projectsDescription} side="bottom">
                 <button className={QUIET_BUTTON} data-start-new-project="true" onClick={onNewProject} type="button">

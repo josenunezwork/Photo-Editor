@@ -39,21 +39,21 @@ const pendingFetch = () => {
 };
 
 describe('Start has one door', () => {
-  it('explains Start above the drop target without altering the drop-hint box', () => {
+  it('has no summary line above the drop target and no "or" inside it, and holds exactly two door buttons', () => {
     const { container } = renderEntry();
-    const summary = container.querySelector<HTMLElement>('[data-start-summary="true"]')!;
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
-    expect(summary).not.toBeNull();
-    expect(summary.textContent).toBe(FIRST_RUN_COPY.summary);
-    expect(target.contains(summary)).toBe(false);
-    expect(summary.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector('[data-start-summary]')).toBeNull();
+    expect(target.textContent).toBe(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.choose}${START_SECTION_COPY.importFolderAsProject}${FIRST_RUN_COPY.dropDetail}`);
+    expect(FIRST_RUN_COPY.choose).toBe('Choose Photos…');
+    expect(START_SECTION_COPY.importFolderAsProject).toBe('Import Folder…');
+    expect(within(target).getAllByRole('button')).toHaveLength(2);
   });
 
   it('shows one drop target with exactly one primary action, Choose…, on the existing open action', async () => {
     const { input, container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     expect(within(target).getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
-    expect(target.textContent).toContain(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.dropOr}${FIRST_RUN_COPY.choose}`);
+    expect(target.textContent).toContain(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.choose}`);
     const choose = within(target).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
     expect([...container.querySelectorAll('[data-start-primary]')]).toEqual([choose]);
