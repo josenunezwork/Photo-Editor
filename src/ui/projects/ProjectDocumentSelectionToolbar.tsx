@@ -160,7 +160,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               {selectionRefusal ? <DropdownMenu.Label className="px-2 py-1.5 text-[12px] text-secondary" data-project-selection-menu-reason="true">
                 {selectionRefusal}
               </DropdownMenu.Label> : null}
-              <DropdownMenu.Label className={MENU_GROUP_LABEL} data-project-selection-menu-group="selection">{COPY.groupSelection}</DropdownMenu.Label>
+              <DropdownMenu.Label className={MENU_GROUP_LABEL}>{COPY.groupSelection}</DropdownMenu.Label>
               <DropdownMenu.Item className={MENU_ITEM} data-project-selection-select-shown="true" disabled={busy || shown === 0} onSelect={() => runInlineAction(onSelectShown)}>
                 {COPY.selectShown}
               </DropdownMenu.Item>
@@ -178,7 +178,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 {COPY.reveal}
               </DropdownMenu.Item> : null}
               <DropdownMenu.Separator className={MENU_SEPARATOR} />
-              <DropdownMenu.Label className={MENU_GROUP_LABEL} data-project-selection-menu-group="photos">{COPY.groupPhotos}</DropdownMenu.Label>
+              <DropdownMenu.Label className={MENU_GROUP_LABEL}>{COPY.groupPhotos}</DropdownMenu.Label>
               {onMakeConsistent ? <DropdownMenu.Item aria-label={PROJECT_METHODS_LAUNCH} aria-describedby={needsMorePhotos ? methodsReasonId : undefined} aria-disabled={needsMorePhotos || undefined}
                 className={MENU_ITEM + ' aria-disabled:cursor-not-allowed'} data-project-selection-methods="true"
                 disabled={unavailable} onSelect={event => {
@@ -239,7 +239,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 </DropdownMenu.Item>
               ) : null}
               <DropdownMenu.Separator className={MENU_SEPARATOR} />
-              <DropdownMenu.Label className={MENU_GROUP_LABEL} data-project-selection-menu-group="project">{COPY.groupProject}</DropdownMenu.Label>
+              <DropdownMenu.Label className={MENU_GROUP_LABEL}>{COPY.groupProject}</DropdownMenu.Label>
               <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(onCreateProject)}>
                 {PROJECT_SUBSET_COPY.launch}
               </DropdownMenu.Item>

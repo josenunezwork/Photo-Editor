@@ -139,9 +139,9 @@ it('lays the selection bar out as one floating tool: close, count button, hairli
   const items = within(menu).getAllByRole('menuitem').map(item => item.textContent);
   expect(items.slice(0, 3)).toEqual([SELECTION_COPY.selectShown, SELECTION_COPY.reveal, PROJECT_METHODS_LAUNCH + SELECTION_COPY.consistencySelectionMinimum]);
   // Three group labels, in order, and the separator sits between the selecting rows and the first photo action.
-  const labels = [...menu.querySelectorAll('[data-project-selection-menu-group]')];
-  expect(labels.map(label => label.textContent)).toEqual(['Selection', 'Photos', 'Project']);
+  const labels = ['Selection', 'Photos', 'Project'].map(word => within(menu).getByText(word));
   const kids = [...menu.children];
+  expect(labels.map(label => kids.indexOf(label))).toEqual([...labels.map(label => kids.indexOf(label))].sort((a, b) => a - b));
   expect(kids.indexOf(labels[0]!)).toBeLessThan(kids.indexOf(menu.querySelector('[data-project-selection-select-shown]')!));
   const photosLabel = kids.indexOf(labels[1]!);
   expect(kids[photosLabel - 1]!.getAttribute('role')).toBe('separator');
