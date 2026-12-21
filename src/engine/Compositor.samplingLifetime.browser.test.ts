@@ -55,7 +55,8 @@ describe('composite sampling lifetime on WebGL', () => {
       expect(result.error).toBe(0);
       for (const check of result.checks) { expect(check.finite).toBe(true); expect(check.native).toBe(true); expect(check.rgba).toBe(true); expect(check.presentFilter).toEqual([result.nearest, result.nearest]); }
       expect(result.fullExact).toBe(true); expect(result.afterSampleNative).toBe(true); expect(result.afterSampleRgba).toBe(true);
-      expect(result.observed).toEqual([[result.nearest, result.nearest], [result.linear, result.linear], [result.nearest, result.nearest]]);
+      // The reduced sample takes its linear tap into a float target first (CoverageTap), then reads that 1:1.
+      expect(result.observed).toEqual([[result.nearest, result.nearest], [result.nearest, result.nearest], [result.nearest, result.nearest]]);
       expect(result.afterSampleFilter).toEqual([result.nearest, result.nearest]);
       expect(result.reducedSize).toEqual([7, 8]);
     } finally { await page.close(); }

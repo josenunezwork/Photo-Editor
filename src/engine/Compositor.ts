@@ -17,7 +17,7 @@ import {
   layerSourceSize,
   type Layer,
 } from '@/model/Layer';
-import { buildLayerSequence, type LayerSequenceEntry } from '@/model/LayerClipping';
+import { buildLayerSequence, clippingBaseForLayer, type LayerSequenceEntry } from '@/model/LayerClipping';
 import type { BlendMode } from '@/model/types';
 import {
   ALL_CHANNELS_TARGETED,
@@ -68,7 +68,7 @@ import {
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
-import { DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
+import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
   DISPLAY_PYRAMID_MIN_EDGE,
@@ -326,6 +326,7 @@ export class Compositor {
   private readonly replaceImageProgram: Program;
   private readonly resampleProgram: Program;
   private draftDownsampler: DraftDownsampler | null = null;
+  private coverageTap: CoverageTap | null = null;
   private displayPyramid: DisplayPyramid | null = null;
   private readonly ops: OpExecutor;
   private static readonly PREFIX_COMPOSITE_MAX_PIXELS = 24_000_000;
@@ -3255,6 +3256,8 @@ export class Compositor {
     this.resampleProgram.destroy();
     this.draftDownsampler?.destroy();
     this.draftDownsampler = null;
+    this.coverageTap?.destroy();
+    this.coverageTap = null;
     this.displayPyramid?.dispose();
     this.displayPyramid = null;
     this.ops.dispose();
@@ -5699,15 +5702,40 @@ export class Compositor {
         sourceHeight,
       };
     }
+    return { pixels: this.readShrunkTextureSrgb(texture, width, height), sourceWidth, sourceHeight };
+  }
+
+  /**
+   * One bilinear sample per pixel, read back in sRGB, as filter previews and scopes always took it, except that a
+   * clear neighbour is weighted out (`CoverageTap`) so a cut-out shows no dark rim. The tap lands in a float target
+   * and is read 1:1, so an opaque image reads exactly the old bytes. Without float targets the old read stays.
+   */
+  private readShrunkTextureSrgb(texture: Texture, width: number, height: number): ReadbackPixels {
+    if (!this.caps?.colorBufferFloat) {
+      try {
+        texture.setFilter(this.gl.LINEAR);
+        return this.readTextureSrgb(texture, width, height, false);
+      } finally {
+        texture.setFilter(this.gl.NEAREST);
+      }
+    }
+    const tapped = Framebuffer.create(this.gl, {
+      width, height, internalFormat: this.gl.RGBA32F, format: this.gl.RGBA, type: this.gl.FLOAT, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+    });
     try {
-      texture.setFilter(this.gl.LINEAR);
-      return {
-        pixels: this.readTextureSrgb(texture, width, height, false),
-        sourceWidth,
-        sourceHeight,
-      };
+      this.withGlState(() => this.withScissorDisabled(() => {
+        texture.setFilter(this.gl.LINEAR);
+        try {
+          (this.coverageTap ??= new CoverageTap(this.gl, this.quad)).draw(texture, tapped.texture, null);
+        } finally {
+          texture.setFilter(this.gl.NEAREST);
+        }
+      }));
+      // The tap sampled each row exactly as the old read did, so undo the 1:1 read's own row flip.
+      const read = this.readTextureSrgb(tapped.texture, width, height, false);
+      return { ...read, data: this.flipRgbaRows(read.data, width, height) };
     } finally {
-      texture.setFilter(this.gl.NEAREST);
+      tapped.destroy();
     }
   }
 
@@ -6213,23 +6241,13 @@ export class Compositor {
       if (width === direct.width && height === direct.height) {
         return this.readTextureSrgb(direct, width, height, false);
       }
-      try {
-        direct.setFilter(this.gl.LINEAR);
-        return this.readTextureSrgb(direct, width, height, false);
-      } finally {
-        direct.setFilter(this.gl.NEAREST);
-      }
+      return this.readShrunkTextureSrgb(direct, width, height);
     }
     const composite = this.composite(document);
     if (width === document.width && height === document.height) {
       return this.readTextureSrgb(composite.texture, width, height, false);
     }
-    try {
-      composite.texture.setFilter(this.gl.LINEAR);
-      return this.readTextureSrgb(composite.texture, width, height, false);
-    } finally {
-      composite.texture.setFilter(this.gl.NEAREST);
-    }
+    return this.readShrunkTextureSrgb(composite.texture, width, height);
   }
 
   /**
@@ -6397,20 +6415,30 @@ export class Compositor {
       filter: this.gl.LINEAR,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    rendered.bind();
-    this.resampleProgram.use();
-    source.setFilter(this.gl.LINEAR);
-    source.bind(0);
-    this.resampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.resampleProgram.setUniform('uSourceSize', [source.width, source.height]);
-    this.resampleProgram.setUniform('uSourceRect', [sourceRect.x, sourceRect.y, sourceRect.w, sourceRect.h]);
-    this.quad.drawFullscreen(this.resampleProgram);
-    source.setFilter(this.gl.NEAREST);
-    const destination = kind === 'mask'
-      ? this.resources.createMaskTexture(layerId, nextWidth, nextHeight)
-      : this.resources.createLayerTexture(layerId, nextWidth, nextHeight);
-    this.copyTexture(rendered.texture, destination);
-    rendered.destroy();
+    try {
+      // A real shrink averages the area under each pixel; a layer off the texel grid takes the coverage-weighted
+      // tap so a clear neighbour adds no dark rim. A whole-pixel copy, and a mask kept or enlarged, are unchanged.
+      const rect = { x: sourceRect.x, y: sourceRect.y, width: sourceRect.w, height: sourceRect.h };
+      const onGrid = Number.isInteger(rect.x) && Number.isInteger(rect.y) && rect.width === nextWidth && rect.height === nextHeight;
+      if (Math.max(rect.width / nextWidth, rect.height / nextHeight) > 1.5) {
+        (this.draftDownsampler ??= new DraftDownsampler(this.gl, this.quad)).draw(source, rendered.texture, kind !== 'mask', rect, false);
+      } else if (kind === 'layer' && !onGrid) {
+        source.setFilter(this.gl.LINEAR);
+        try {
+          (this.coverageTap ??= new CoverageTap(this.gl, this.quad)).draw(source, rendered.texture, rect);
+        } finally {
+          source.setFilter(this.gl.NEAREST);
+        }
+      } else {
+        this.resampleDraftTexture(source, rendered.texture, rect);
+      }
+      const destination = kind === 'mask'
+        ? this.resources.createMaskTexture(layerId, nextWidth, nextHeight)
+        : this.resources.createLayerTexture(layerId, nextWidth, nextHeight);
+      this.copyTexture(rendered.texture, destination);
+    } finally {
+      rendered.destroy();
+    }
     this.maskMoved(layerId);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -6507,6 +6535,8 @@ export class Compositor {
     const inputLayer = { ...layer, effects: layer.effects.slice(0, index) };
     if (layer.type === 'raster') return { kind: 'raster', layer: inputLayer };
     if (layer.type !== 'adjustment') return null;
+    const scoped = this.scopedCurveInputLayers(document, layer, inputLayer);
+    if (scoped) return { kind: 'adjustment', document: { ...document, layers: scoped } };
     const ordered = flattenLayerTreeTopDown({ ...document, layers: document.layers.map(entry => entry.type === 'group' ? { ...entry, collapsed: false } : entry) });
     const startIndex = ordered.findIndex(entry => entry.id === layer.id);
     const below = new Set(startIndex >= 0 ? ordered.slice(startIndex).map(entry => entry.id) : [layer.id]);
@@ -6522,6 +6552,43 @@ export class Compositor {
         .map(entry => entry.id === layer.id ? inputLayer : entry),
     };
     return { kind: 'adjustment', document: inputDocument };
+  }
+
+  /**
+   * A clipped or group-scoped adjustment reads only what `drawClippingRun` / `drawGroup` feed it: the isolated
+   * clipping base and earlier clipped siblings, or the layers below it inside its group. A base or group at opacity 0
+   * stays clear, since the composite skips it. Null for backdrop scope.
+   */
+  private scopedCurveInputLayers(document: Document, layer: Layer, inputLayer: Layer): Layer[] | null {
+    const parentById = new Map(document.layers.map(entry => [entry.id, entry.parentId ?? null] as const));
+    const inside = (entry: Layer, roots: ReadonlySet<string>): boolean => {
+      const seen = new Set<string>();
+      for (let id = entry.parentId ?? null; id !== null && !seen.has(id); id = parentById.get(id) ?? null) {
+        if (roots.has(id)) return true;
+        seen.add(id);
+      }
+      return false;
+    };
+    const base = clippingBaseForLayer(document.layers, layer.id);
+    if (base) {
+      const baseIndex = document.layers.indexOf(base);
+      const layerIndex = document.layers.findIndex(entry => entry.id === layer.id);
+      const run = new Set(document.layers.slice(baseIndex, layerIndex + 1).filter(entry => entry.parentId === layer.parentId).map(entry => entry.id));
+      return document.layers.filter(entry => run.has(entry.id) || inside(entry, run)).map((entry): Layer => {
+        if (entry.id === base.id) return { ...base, parentId: null, clipToBelow: false, adjustmentScope: 'backdrop', blendMode: 'normal', opacity: base.opacity > 0 ? 1 : 0, blendIf: undefined };
+        if (!run.has(entry.id)) return entry;
+        return { ...(entry.id === layer.id ? inputLayer : entry), parentId: null };
+      });
+    }
+    const group = layer.adjustmentScope === 'group' && layer.parentId ? document.layers.find(entry => entry.id === layer.parentId) : undefined;
+    if (!group || group.type !== 'group') return null;
+    const ordered = flattenLayerTreeTopDown({ ...document, layers: document.layers.map(entry => entry.type === 'group' ? { ...entry, collapsed: false } : entry) });
+    const below = new Set(ordered.slice(ordered.findIndex(entry => entry.id === layer.id)).map(entry => entry.id));
+    const roots = new Set([group.id]);
+    return document.layers.filter(entry => entry.id === group.id || (below.has(entry.id) && inside(entry, roots))).map((entry): Layer => {
+      if (entry.id === group.id) return { ...group, parentId: null, clipToBelow: false, blendMode: 'normal', opacity: group.opacity > 0 ? 1 : 0, blendIf: undefined, hasMask: false, effects: [], styles: [] };
+      return entry.id === layer.id ? inputLayer : entry;
+    });
   }
 
   private flipRgbaRows(pixels: Uint8Array, width: number, height: number): Uint8Array {
