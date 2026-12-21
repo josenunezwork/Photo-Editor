@@ -1093,7 +1093,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <div className="flex shrink-0 items-center gap-0.5">
             <TooltipIconButton
               active={effectStackToggle.active}
-              className="h-6 w-6 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="h-7 w-6 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               disabled={effectCount === 0 || allEffectsUnavailable}
               label={effectStackToggle.ariaLabel}
               onClick={() => { if (effectBrowser.admit()) setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled); }}
@@ -1141,21 +1141,12 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   setActiveOpType(null);
                 }
               }}
-              triggerClassName="focus-ring inline-flex min-h-8 items-center gap-0.5 rounded bg-control-fill pl-1.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+              triggerClassName="focus-ring inline-flex h-7 items-center gap-0.5 rounded bg-control-fill pl-1.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
               triggerRef={effectAddButtonRef}
             >
-                  <TooltipButton
-                    className="focus-ring mb-2 min-h-8 w-full rounded bg-control-fill px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-                    disabled={!canAddToLayer}
-                    label={LUT_IMPORT_ACTION_LABEL}
-                    onClick={() => lutImportInputRef.current?.click()}
-                    tooltip={canAddToLayer ? LUT_IMPORT_AVAILABLE_TOOLTIP : LUT_IMPORT_UNAVAILABLE_TOOLTIP}
-                  >
-                    {LUT_IMPORT_ACTION_LABEL}
-                  </TooltipButton>
                   <div className="mb-2 flex h-7 items-center gap-2 rounded bg-control-fill px-2">
                     <input
-                      aria-label="Search filters and adjustments"
+                      aria-label="Search adjustments"
                       aria-describedby={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID}
                       className="focus-ring h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
                       onChange={(event) => setOpSearch(event.currentTarget.value)}
@@ -1179,7 +1170,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                           submitActiveOp(event.shiftKey);
                         }
                       }}
-                      placeholder="Search filters & adjustments…"
+                      placeholder="Search adjustments…"
                       ref={opSearchInputRef}
                       value={opSearch}
                     />
@@ -1187,9 +1178,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                       {visibleOpCount}/{totalOpCount}
                     </span>
                     {opSearchActive ? (
-                      <Tooltip content="Clear filter search" side="bottom">
+                      <Tooltip content="Clear search" side="bottom">
                         <button
-                          aria-label="Clear filter search"
+                          aria-label="Clear search"
                           className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                           onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
                           type="button"
@@ -1275,6 +1266,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                     ))}
                   </div>
                   </div>
+                  <TooltipButton
+                    className="focus-ring mt-2 min-h-8 w-full rounded bg-control-fill px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                    disabled={!canAddToLayer}
+                    label={LUT_IMPORT_ACTION_LABEL}
+                    onClick={() => lutImportInputRef.current?.click()}
+                    tooltip={canAddToLayer ? LUT_IMPORT_AVAILABLE_TOOLTIP : LUT_IMPORT_UNAVAILABLE_TOOLTIP}
+                  >
+                    {LUT_IMPORT_ACTION_LABEL}
+                  </TooltipButton>
             </AddPopover>
           </div>
         </div>
