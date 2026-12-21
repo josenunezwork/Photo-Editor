@@ -4504,7 +4504,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button
           aria-controls="project-brief-editor"
           aria-expanded={briefOpen}
-          className="focus-ring flex min-h-9 w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className="focus-ring flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           data-project-brief-toggle="true"
           onClick={() => setBriefOpen((open) => !open)}
           type="button"
@@ -4541,7 +4541,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button
           aria-controls="project-notes-input"
           aria-expanded={notesOpen}
-          className="focus-ring flex min-h-9 w-full items-center gap-2 bg-control-fill px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className="focus-ring flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           data-project-notes-toggle="true"
           onClick={() => setNotesOpen((open) => !open)}
           type="button"
@@ -4577,7 +4577,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {notesSession ? (
               <div
                 aria-live="polite"
-                className={`mt-2 flex flex-wrap items-center gap-2 rounded px-2.5 py-2 text-[11px] text-secondary ${notesSession.status === 'failed' ? 'bg-danger-surface' : 'bg-panel'}`}
+                className={`mt-2 flex flex-wrap items-center gap-2 text-[11px] text-secondary ${notesSession.status === 'failed' ? 'rounded bg-danger-surface px-2.5 py-2' : ''}`}
                 data-project-notes-status={notesSession.status}
                 id="project-notes-status"
                 role="status"
