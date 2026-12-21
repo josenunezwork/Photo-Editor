@@ -3,8 +3,10 @@
  *
  * Old raster and mask tile diffs spill out of JS heap memory into the Origin
  * Private File System (OPFS) when available, falling back to IndexedDB when
- * OPFS synchronous/writable handles are unavailable. Nothing leaves the device,
- * and every spilled record is removed when its history command is disposed.
+ * OPFS synchronous/writable handles are unavailable. Nothing leaves the device.
+ * A record is removed when its history command is disposed, when its page is
+ * discarded (pagehide), or by a later session's sweep once its owner's lock is
+ * free (a crash or an interrupted pagehide).
  */
 
 const SPILL_NAMESPACE = 'gimpshop-undo-spill';
@@ -12,7 +14,12 @@ const SPILL_IDB_STORE = 'spills';
 const SPILL_OPEN_TIMEOUT_MS = 4_000;
 
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
-import type { RegionTileSpillResult } from './regionTileSpillStore';
+import {
+  REGION_TILE_SPILL_SESSION_LOCK,
+  regionTileSpillOwner,
+  type RegionTileSpillLockManager,
+  type RegionTileSpillResult,
+} from './regionTileSpillStore';
 
 interface OpfsWritableLike {
   write: (data: Uint8Array) => Promise<void>;
@@ -29,6 +36,7 @@ interface OpfsDirectoryHandleLike {
   getDirectoryHandle: (name: string, options?: { create?: boolean }) => Promise<OpfsDirectoryHandleLike>;
   getFileHandle: (name: string, options?: { create?: boolean }) => Promise<OpfsFileHandleLike>;
   removeEntry: (name: string) => Promise<void>;
+  keys?: () => AsyncIterable<string>;
 }
 
 let cachedOpfsDirPromise: Promise<OpfsDirectoryHandleLike | null> | null = null;
@@ -223,6 +231,81 @@ async function deleteIdbSpill(spillId: string): Promise<void> {
 }
 
 const backendBySpillId = new Map<string, 'opfs' | 'idb'>();
+let pagehideCleanupAttached = false;
+
+/** A discarded page can never Undo again; a page kept for back/forward (persisted) still can. */
+function attachPagehideCleanup(): void {
+  if (pagehideCleanupAttached) return;
+  pagehideCleanupAttached = true;
+  globalThis.window?.addEventListener('pagehide', (event: PageTransitionEvent) => {
+    if (event.persisted) return;
+    for (const spillId of [...backendBySpillId.keys()]) void deleteRegionTileSpillRecord(spillId);
+  });
+}
+
+async function spillIdbExists(): Promise<boolean> {
+  const factory = globalThis.indexedDB as IDBFactory & { databases?: () => Promise<Array<{ name?: string }>> };
+  if (typeof factory.databases !== 'function') return false;
+  return (await factory.databases()).some(database => database.name === SPILL_NAMESPACE);
+}
+
+async function listIdbSpillKeys(): Promise<string[]> {
+  const db = await openSpillIdb();
+  return new Promise<string[]>((resolve, reject) => {
+    try {
+      const request = db.transaction(SPILL_IDB_STORE, 'readonly').objectStore(SPILL_IDB_STORE).getAllKeys();
+      request.onsuccess = () => { db.close(); resolve(request.result.filter((key): key is string => typeof key === 'string')); };
+      request.onerror = () => { db.close(); reject(request.error ?? new Error('Undo spill listing failed.')); };
+    } catch (error) {
+      db.close();
+      reject(error);
+    }
+  });
+}
+
+/**
+ * Removes records left by windows that are gone. A record goes only when its
+ * name carries an owner, that owner is not this session, and that owner's lock
+ * can be taken right now; every other record (a live window's, an older build's,
+ * anything unreadable) stays. Returns the number of records removed.
+ */
+export async function sweepOrphanedRegionTileSpills(ownOwner: string, locks: RegionTileSpillLockManager): Promise<number> {
+  const removalsByOwner = new Map<string, Array<() => Promise<void>>>();
+  const collect = (spillId: string, remove: () => Promise<void>) => {
+    const owner = regionTileSpillOwner(spillId);
+    if (owner === null || owner === ownOwner) return;
+    removalsByOwner.set(owner, [...(removalsByOwner.get(owner) ?? []), remove]);
+  };
+
+  const opfsDir = hasOpfsCandidate() ? await resolveOpfsDirectory().catch(() => null) : null;
+  if (opfsDir && typeof opfsDir.keys === 'function') {
+    try {
+      for await (const name of opfsDir.keys()) {
+        if (name.endsWith('.bin')) collect(name.slice(0, -4), () => opfsDir.removeEntry(name));
+      }
+    } catch { /* A partial listing only means fewer leftovers go this time. */ }
+  }
+  if (hasIndexedDbCandidate()) {
+    try {
+      if (await spillIdbExists()) {
+        for (const key of await listIdbSpillKeys()) collect(key, () => deleteIdbSpill(key));
+      }
+    } catch { /* As above. */ }
+  }
+
+  let removed = 0;
+  for (const [owner, removals] of removalsByOwner) {
+    try {
+      await locks.request(REGION_TILE_SPILL_SESSION_LOCK + owner, { ifAvailable: true, mode: 'exclusive' }, async (lock) => {
+        if (lock === null || lock === undefined) return;
+        for (const remove of removals) {
+          try { await remove(); removed += 1; } catch { /* Left for a later sweep. */ }
+        }
+      });
+    } catch { /* No answer from the lock manager: keep that owner's records. */ }
+  }
+  return removed;
+}
 
 export async function writeRegionTileSpillRecord(
   spillId: string,
@@ -243,6 +326,7 @@ export async function writeRegionTileSpillRecord(
       await writable.write(payload);
       await writable.close();
       backendBySpillId.set(spillId, 'opfs');
+      attachPagehideCleanup();
       return 'opfs';
     } catch (error) {
       try { await writable?.abort?.(); } catch { /* The browser may already have aborted the writer. */ }
@@ -259,6 +343,7 @@ export async function writeRegionTileSpillRecord(
     try {
       await writeIdbSpill(spillId, payload);
       backendBySpillId.set(spillId, 'idb');
+      attachPagehideCleanup();
       return 'idb';
     } catch (error) {
       quota ||= isQuotaExceededError(error);
@@ -330,4 +415,5 @@ export function resetRegionTileSpillStoreForTests(): void {
   cachedOpfsDirPromise = null;
   opfsDisabledForSession = false;
   backendBySpillId.clear();
+  pagehideCleanupAttached = false;
 }
