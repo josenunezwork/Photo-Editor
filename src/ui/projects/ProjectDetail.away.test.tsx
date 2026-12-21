@@ -325,7 +325,7 @@ describe('ProjectDetail: the model question beside the suggested look', () => {
   it('asks before any download and tells the suggestion it may not fetch the model', async () => {
     mocks.model = 'ask';
     await mount(projectOf(ids(6)));
-    await waitFor(() => expect(document.body.textContent).toContain('This look needs a 176 MB download, once.'));
+    await waitFor(() => expect(document.body.textContent).toContain('To find the product in each photo, this look needs a one-time 176 MB download.'));
     expect(mocks.modelReadyProps.at(-1)).toBe(false);
   });
 
