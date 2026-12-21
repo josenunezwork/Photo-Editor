@@ -4,7 +4,7 @@ import type { UniformValue } from '@/engine/gl/program';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { OpExecutor } from './executor';
 import { OP_PRESETS, instantiateOpPresetNodes } from './presets';
-import { createAdjustmentNode, createNewAdjustmentNode, LENS_CORRECTION_TOP_Y_PARAM, LENS_FLARE_TOP_Y_PARAM } from './registry';
+import { createAdjustmentNode, createNewAdjustmentNode, LENS_CORRECTION_TOP_Y_PARAM, LENS_FLARE_TOP_Y_PARAM, SMOOTH_BLUR_TAPS_PARAM } from './registry';
 
 const windowFrame = { glOriginX: 20, glOriginY: 10, fullWidth: 160, fullHeight: 120 };
 
@@ -119,5 +119,52 @@ describe('Lens Correction Y Shift', () => {
   it('keeps stored corrections without the setting where they were drawn', () => {
     expect(renderUniforms('lens-correction', { yShift: 40 })).toHaveBeenCalledWith('uYShift', 40);
     expect(renderUniforms('lens-correction', { yShift: 40, [LENS_CORRECTION_TOP_Y_PARAM]: 2 })).toHaveBeenCalledWith('uYShift', 40);
+  });
+});
+
+describe('Radial Blur smooth taps', () => {
+  /** Runs one Radial Blur node on a mocked executor and returns the per-pass uniforms and the filter calls. */
+  function radialPasses(params: AdjustmentNode['params'], width: number, height: number) {
+    const filters: string[] = [];
+    const released = vi.fn();
+    const framebuffer = () => {
+      const texture = { bind: vi.fn(), width, height, setFilter: (f: number) => filters.push(f === 0x2601 ? 'LINEAR' : 'NEAREST') };
+      return { bind: vi.fn(), texture };
+    };
+    const passes: Array<Record<string, UniformValue>> = [];
+    let current: Record<string, UniformValue> = {};
+    const program = { use: () => { current = {}; passes.push(current); }, setUniform: (name: string, value: UniformValue) => { current[name] = value; } };
+    const executor = Object.assign(Object.create(OpExecutor.prototype) as object, {
+      gl: { LINEAR: 0x2601, NEAREST: 0x2600 },
+      pool: { acquire: framebuffer, release: released },
+      program: () => program,
+      quad: { drawFullscreen: vi.fn() },
+    }) as unknown as OpExecutor;
+    const node = createAdjustmentNode('radial-blur');
+    const source = framebuffer().texture as unknown as Parameters<OpExecutor['applyEffects']>[0];
+    executor.applyEffects(source, [{ ...node, params: { ...node.params, ...params } }], width, height);
+    return { passes, filters, released };
+  }
+
+  it('makes new nodes carry the setting, and keeps the older single 24-tap pass for nodes without it', () => {
+    expect(createNewAdjustmentNode('radial-blur').params[SMOOTH_BLUR_TAPS_PARAM]).toBe(1);
+    const { passes, filters } = radialPasses({ amount: 100 }, 4000, 3000);
+    expect(passes).toHaveLength(1);
+    expect(passes[0]!.uAmount).toBeCloseTo(0.6);
+    expect(filters).toEqual([]);
+  });
+
+  it('runs one pass on small layers and three multiplying passes on a 4000 x 3000 photo, restoring NEAREST', () => {
+    expect(radialPasses({ amount: 20, [SMOOTH_BLUR_TAPS_PARAM]: 1 }, 80, 60).passes).toHaveLength(1);
+    const { passes, filters, released } = radialPasses({ amount: 100, mode: 'zoom', [SMOOTH_BLUR_TAPS_PARAM]: 1 }, 4000, 3000);
+    expect(passes.map(pass => pass.uSmooth)).toEqual([{ kind: 'int', value: 1 }, { kind: 'int', value: 2 }, { kind: 'int', value: 2 }]);
+    expect(passes.map(pass => pass.uLast)).toEqual([{ kind: 'int', value: 0 }, { kind: 'int', value: 0 }, { kind: 'int', value: 1 }]);
+    // Spacings multiply by 12, so 12^3 evenly spaced taps cover the 0.6 sweep.
+    const amounts = passes.map(pass => pass.uAmount as number);
+    expect(amounts[0]! / 11 * 1728).toBeCloseTo(0.6);
+    expect(amounts[1]! / amounts[0]!).toBeCloseTo(12);
+    expect(amounts[2]! / amounts[1]!).toBeCloseTo(12);
+    expect(filters).toEqual(['LINEAR', 'NEAREST', 'LINEAR', 'NEAREST']);
+    expect(released).toHaveBeenCalledTimes(2);
   });
 });

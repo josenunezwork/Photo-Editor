@@ -317,12 +317,31 @@ uniform vec2 uCenter;
 uniform float uAmount;
 uniform int uMode;
 uniform float uAspect;
+uniform int uSmooth;
+uniform int uTaps;
+uniform int uLast;
+uniform vec2 uTexel;
 out vec4 outColor;
+${bilinearGLSL}
 void main() {
   vec4 acc = vec4(0.0);
   float n = 0.0;
   vec2 rel = vUv - uCenter;
   rel.x *= uAspect;
+  if (uSmooth != 0) {
+    for (int i = 0; i < uTaps; i++) {
+      float a = uAmount * (float(i) / float(uTaps - 1) - 0.5);
+      vec2 sr = uMode == 0 ? mat2(cos(a), sin(a), -sin(a), cos(a)) * rel : rel * exp(a);
+      sr.x /= uAspect;
+      vec4 s = texture(uSource, uCenter + sr);
+      if (uSmooth == 1) { s = sampleBilinear(uSource, uCenter + sr, uTexel); s.rgb *= s.a; }
+      acc += s;
+    }
+    acc /= float(uTaps);
+    if (uLast == 1 && acc.a > 1e-6) acc.rgb /= acc.a;
+    outColor = acc;
+    return;
+  }
   for (int i = 0; i < ${RADIAL_BLUR_TAPS}; i++) {
     float t = float(i) / float(${RADIAL_BLUR_TAPS} - 1) - 0.5;
     vec2 sr;

@@ -438,6 +438,7 @@ describe('Chromatic Aberration ignores hidden RGB under alpha = 0', () => {
 const LEGACY_SHADER_SHA256: Record<string, string> = {
   'motion-blur': '481c9a622e7cccb228cd1a1a383cff2171028a720d21bac48ce9e45273d09f93',
   'motion-blur-strided': 'a170bb527962bb4690342ced4cf107eeb3ab328e3855508357b9f0620b62f5ea',
+  'radial-blur': '16c0f5c38813b66df091033610439fd9e03ef129f88a7dd28d5115bbef7f8da5',
 };
 
 async function legacyBlurShaders(): Promise<Record<string, string>> {
@@ -447,6 +448,9 @@ async function legacyBlurShaders(): Promise<Record<string, string>> {
   const legacy: Record<string, string> = {
     'motion-blur': derive(blur.motionBlurFragmentShader, 'uSource'),
     'motion-blur-strided': derive(blur.motionBlurStridedFragmentShader, 'uOriginal'),
+    'radial-blur': blur.radialBlurFragmentShader.replace(`${bilinearGLSL}\n`, '')
+      .replace('uniform int uSmooth;\nuniform int uTaps;\nuniform int uLast;\nuniform vec2 uTexel;\n', '')
+      .replace(/ {2}if \(uSmooth != 0\) \{[\s\S]*?\n {2}\}\n/, ''),
   };
   for (const [key, source] of Object.entries(legacy)) {
     expect(createHash('sha256').update(source).digest('hex'), `${key}: rebuilt pre-fix text`).toBe(LEGACY_SHADER_SHA256[key]);
@@ -463,7 +467,10 @@ function blurSourcePixel(x: number, y: number): number[] {
   return x >= 30 && x < 66 && y >= 56 && y < 88 ? [1, 0, 0, 1] : [0, 0, 1, 0];
 }
 
-async function renderBlurs(page: Page, cases: BlurCase[], legacy: Record<string, string>): Promise<number[][]> {
+async function renderBlurs(
+  page: Page, cases: BlurCase[], legacy: Record<string, string>,
+  size = BLUR_SIZE, pixel: (x: number, y: number) => number[] = blurSourcePixel,
+): Promise<number[][]> {
   return page.evaluate(async input => {
     const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }, { createAdjustmentNode }] = await Promise.all([
       (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('@/engine/ops/executor')>,
@@ -496,7 +503,7 @@ async function renderBlurs(page: Page, cases: BlurCase[], legacy: Record<string,
         return Array.from(pixels);
       } finally { executor.release(output); }
     });
-  }, { cases, legacy, size: BLUR_SIZE, pixels: Array.from({ length: BLUR_SIZE * BLUR_SIZE }, (_, p) => blurSourcePixel(p % BLUR_SIZE, Math.floor(p / BLUR_SIZE))).flat() });
+  }, { cases, legacy, size, pixels: Array.from({ length: size * size }, (_, p) => pixel(p % size, Math.floor(p / size))).flat() });
 }
 
 /** Largest channel difference over pixels whose alpha is above 0.01 in `a`. */
@@ -553,5 +560,56 @@ describe('Motion Blur and Radial Blur smooth taps (real WebGL2, RGBA16F)', () =>
       expect(cut![i]!, `pixel ${i / 4} red`).toBeGreaterThan(0.99);
     }
     expect(visible).toBeGreaterThan(36 * 28);
+  }, 120_000);
+  it('Radial Blur nodes without the setting render byte for byte as before (spin and zoom)', async () => {
+    const cases: BlurCase[] = [];
+    for (const mode of ['spin', 'zoom']) for (const amount of [20, 100]) cases.push({ type: 'radial-blur', params: { mode, amount, centerX: 0.4, centerY: 0.3 } });
+    const shipped = await renderBlurs(page, cases, legacy);
+    const older = await renderBlurs(page, cases.map(entry => ({ ...entry, legacy: true })), legacy);
+    shipped.forEach((pixels, i) => expect(pixels.every((v, k) => Object.is(v, older[i]![k])), JSON.stringify(cases[i])).toBe(true));
+  }, 120_000);
+
+  it('Radial Blur with the setting sweeps a continuous arc and streak instead of separate copies', async () => {
+    // 512 px: a white spoke from radius 200 to 250 (3 px thick) and a white tangential bar 200 px above the centre, on black.
+    const size = 512, c = 256;
+    const spoke = (x: number, y: number) => {
+      const white = (Math.abs(y - c) <= 1 && x - c >= 200 && x - c <= 250) || (Math.abs(y - c + 200) <= 1 && Math.abs(x - c) <= 30);
+      return white ? [1, 1, 1, 1] : [0, 0, 0, 1];
+    };
+    const spin = { mode: 'spin', amount: 100 }, zoom = { mode: 'zoom', amount: 100 };
+    const [smoothSpin, oldSpin, smoothZoom, oldZoom] = await renderBlurs(page, [
+      { type: 'radial-blur', params: { ...spin, smoothTaps: 1 } },
+      { type: 'radial-blur', params: spin },
+      { type: 'radial-blur', params: { ...zoom, smoothTaps: 1 } },
+      { type: 'radial-blur', params: zoom },
+    ], legacy, size, spoke);
+    const at = (pixels: number[], x: number, y: number) => pixels[(Math.round(y) * size + Math.round(x)) * 4]!;
+    // Along the arc at radius 225 within +-0.2 rad of the spoke (the sweep is +-0.3 rad).
+    const arc = (pixels: number[]) => Array.from({ length: 81 }, (_, k) => { const a = -0.2 + k * 0.005; return at(pixels, c + 225 * Math.cos(a), c + 225 * Math.sin(a)); });
+    // Along the zoom streak of the bar, radius 160 to 240 on the vertical through the centre.
+    const streak = (pixels: number[]) => Array.from({ length: 81 }, (_, k) => at(pixels, c, c - 160 - k));
+    const spread = (values: number[]) => ({ min: Math.min(...values), mean: values.reduce((t, v) => t + v, 0) / values.length });
+    const [s, o, sz, oz] = [spread(arc(smoothSpin!)), spread(arc(oldSpin!)), spread(streak(smoothZoom!)), spread(streak(oldZoom!))];
+    console.info(`radial arc min/mean smooth ${s.min.toFixed(4)}/${s.mean.toFixed(4)} older ${o.min.toFixed(4)}/${o.mean.toFixed(4)}; `
+      + `zoom streak smooth ${sz.min.toFixed(4)}/${sz.mean.toFixed(4)} older ${oz.min.toFixed(4)}/${oz.mean.toFixed(4)}`);
+    expect(s.min).toBeGreaterThan(s.mean * 0.5);
+    expect(o.min).toBeLessThan(o.mean * 0.1);
+    expect(sz.min).toBeGreaterThan(sz.mean * 0.5);
+    expect(oz.min).toBeLessThan(oz.mean * 0.1);
+  }, 120_000);
+
+  it('Radial Blur with the setting keeps hidden RGB out of a cut-out', async () => {
+    const cutout = (x: number, y: number) => (x >= 30 && x < 66 && y >= 30 && y < 66 ? [1, 0, 0, 1] : [0, 0, 1, 0]);
+    for (const mode of ['spin', 'zoom']) {
+      const [out] = await renderBlurs(page, [{ type: 'radial-blur', params: { mode, amount: 100, centerX: 0.3, centerY: 0.6, smoothTaps: 1 } }], legacy, BLUR_SIZE, cutout);
+      let visible = 0;
+      for (let i = 0; i < out!.length; i += 4) {
+        if (out![i + 3]! <= 0.01) continue;
+        visible++;
+        expect(out![i + 2]!, `${mode} pixel ${i / 4} blue`).toBeLessThan(1e-3);
+        expect(out![i]!, `${mode} pixel ${i / 4} red`).toBeGreaterThan(0.99);
+      }
+      expect(visible).toBeGreaterThan(36 * 36);
+    }
   }, 120_000);
 });

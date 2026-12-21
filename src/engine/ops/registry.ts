@@ -481,6 +481,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'centerX', label: 'Center X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
     ],
+    versionedParams: { [SMOOTH_BLUR_TAPS_PARAM]: 1 },
   },
   'vignette': {
     label: 'Vignette',
