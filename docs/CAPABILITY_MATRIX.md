@@ -58,8 +58,8 @@ also accept resize, preset and metadata-policy options. See [ADR 0138](adr/0138-
 
 **Boundary:** TIFF, PDF and 16-bit TIFF use labelled source previews; 16-bit TIFF does not claim an encoded size.
 Above 64 MP the preview remains bounded while export remains available. Output is sRGB; source profiles and
-location/camera metadata are never copied. Keep and Strip location retain only explicitly authored copyright
-fields. Strip all omits those fields. A browser download request does not prove where a file was saved.
+location/camera metadata are never copied. Keep and Include author and copyright retain only explicitly authored
+copyright fields. Leave them out omits those fields. A browser download request does not prove where a file was saved.
 
 ### Smart Objects
 
