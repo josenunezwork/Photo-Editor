@@ -4771,7 +4771,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       }
       return;
     }
-    if (mode === 'place') {
+    // With no document to place into, several files open as tabs, as File > Open would.
+    if (mode === 'place' && useEditorStore.getState().document) {
       // Place as Layer with several files places each into the document that
       // was active when they were picked, as its own History step, and never
       // opens a tab. Refused and failed files share one notice at the end.
