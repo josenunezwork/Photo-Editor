@@ -1,13 +1,13 @@
 export const HISTORY_BOOKMARK_RETURN_REVIEW_COPY = {
-  title: 'Compare before returning',
-  launch: 'Compare before returning',
+  title: 'Preview the return',
+  launch: 'Preview the return',
   loading: 'Loading comparison…',
-  failed: 'The comparison could not load. Close it and choose Compare before returning to try again.',
-  close: 'Close comparison',
+  failed: 'The preview could not load. Close it and choose Preview the return again.',
+  close: 'Close',
 } as const;
 
 export function historyBookmarkReturnReviewLabel(name: string): string {
-  return `Compare before returning to “${name}”`;
+  return `Preview the return to “${name}”`;
 }
 
 /** Detached native settlement; missing outcomes deliberately omit the native History object. */

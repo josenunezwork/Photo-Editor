@@ -1565,7 +1565,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
             clearFilters={clearTimelineReturnFilters}
             filtering={filtering}
           /> : null}
-          <button className="focus-ring min-h-8 rounded bg-control-fill-hover px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+          <button className="btn btn-ghost focus-ring min-h-8 rounded px-2.5 py-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
             onClick={event => bookmarkReturnReview.close(event.currentTarget)} type="button">{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.close}</button>
         </section>
       ) : null}
