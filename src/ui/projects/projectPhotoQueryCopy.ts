@@ -27,6 +27,8 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   removeRejectsScope: 'Remove all rejects in this project, including those hidden by filters',
   removeRejectsHelp: 'For removal limited to the shown set, enter selection mode, Clear Selection, Select Shown, then Remove Selected.',
   exportShown: 'Export shown', exportPicks: 'Export picks',
+  /** The filtered-grid buttons open the export dialog, so they carry the ellipsis; the plain forms stay as that dialog's scope line. */
+  exportShownButton: 'Export Shown…', exportPicksButton: 'Export Picks…',
 } as const;
 
 /** A title search alone names what found nothing; any other filter keeps the general sentence. */

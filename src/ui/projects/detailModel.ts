@@ -282,6 +282,10 @@ export function photoQueryCullTooltip(query: ProjectPhotoQuery, shownCount: numb
   return projectPhotoCullTooltip(projectPhotoQueryActive(query), shownCount);
 }
 
+export function photoQueryBatchExportButtonLabel(query: ProjectPhotoQuery): string {
+  return query.flag === 'pick' ? PROJECT_PHOTO_QUERY_COPY.exportPicksButton : PROJECT_PHOTO_QUERY_COPY.exportShownButton;
+}
+
 export function photoQueryBatchExportLabel(query: ProjectPhotoQuery): string {
   return query.flag === 'pick' ? PROJECT_PHOTO_QUERY_COPY.exportPicks : PROJECT_PHOTO_QUERY_COPY.exportShown;
 }
