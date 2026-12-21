@@ -807,19 +807,23 @@ it('says logo only for the word logo or logos, not inside another word', () => {
   }
 });
 
-it('keeps keyboard focus on Add a reference when opening the picker moves it out of the collapsed Mark row', () => {
+it('keeps Mark the area to Point | Brush, and Add a reference in its own Reference photos row, with focus kept on it', () => {
   const { container } = render(<GeneralImageSendCard goal="Make the glass look real" worker={codexGeminiWorker()} photoUrl="data:image/png;base64,AA=="
     maxModelCostMicros={1_500_000} onAdjustArea={vi.fn()} onAddReferenceFile={vi.fn()} sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
   const markRow = container.querySelector('[data-general-image-send-mark-area="true"]')!;
-  const collapsed = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
-  expect(markRow.contains(collapsed)).toBe(true);
-  collapsed.focus();
-  fireEvent.click(collapsed);
-  const moved = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
-  expect(container.querySelector('[data-general-image-send-references="true"]')?.contains(moved)).toBe(true);
+  const add = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
+  // Nothing marked and nothing attached: Add a reference still sits under Reference photos, not beside Point | Brush.
+  expect(markRow.contains(add)).toBe(false);
+  expect(container.querySelector('[data-general-image-send-references="true"]')?.contains(add)).toBe(true);
+  // The hint is said once, as text; the Point | Brush group carries no hover copy of it.
+  expect(within(markRow as HTMLElement).getByRole('group', { name: GENERAL_IMAGE_SEND_CARD_COPY.markArea }).hasAttribute('title')).toBe(false);
+  add.focus();
+  fireEvent.click(add);
+  const open = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
+  expect(container.querySelector('[data-general-image-send-references="true"]')?.contains(open)).toBe(true);
   expect(container.querySelector('[data-general-image-send-reference-picker="true"]')).not.toBeNull();
-  expect(document.activeElement).toBe(moved);
-  fireEvent.click(moved);
+  expect(document.activeElement).toBe(open);
+  fireEvent.click(open);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto }));
 });
 

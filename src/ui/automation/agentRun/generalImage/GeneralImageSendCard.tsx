@@ -372,16 +372,14 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
   // Only references the image service will receive sit beside the request; an unticked one stays in its own row.
   const headerReferences = references.filter(ref => imageServiceActive && serviceSupportsReferences && ref.sendToImageService).slice(0, 2);
   const markEmpty = !resolvedRegionSummary;
-  // Empty marking and no references read as one row: the segmented Point/Brush and Add a reference side by side.
-  const collapsedOptional = markEmpty && references.length === 0 && !referencePickerOpen && Boolean(onAdjustArea) && showReferenceSection;
-  // Opening the picker un-collapses the row, which remounts Add a reference under Reference photos; keep keyboard focus on it.
+  // Toggling the picker re-renders the Reference photos row under Add a reference; keep keyboard focus on it.
   const addReferenceRef = useRef<HTMLButtonElement>(null);
   const refocusAddReferenceRef = useRef(false);
   useLayoutEffect(() => {
     if (!refocusAddReferenceRef.current) return;
     refocusAddReferenceRef.current = false;
     addReferenceRef.current?.focus();
-  }, [collapsedOptional]);
+  }, [referencePickerOpen]);
   const areaPreview = regionOverlayUrl
     ? <img data-general-image-send-region-overlay="true" src={regionOverlayUrl} alt={resolvedRegionSummary ?? COPY.markArea} className="max-h-36 w-full rounded-[8px] object-contain" />
     : (thumbnailMarked || cropFirst) && photoUrl && areaOverlayUrl
@@ -390,7 +388,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <img src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />
       </div>
       : null;
-  const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} title={markEmpty ? COPY.markAreaHint : undefined} className="inline-flex shrink-0 gap-0.5 rounded bg-control-fill p-0.5">
+  const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} className="inline-flex shrink-0 gap-0.5 rounded bg-control-fill p-0.5">
     {(['point', 'brush'] as const).map(mode => <button key={mode} type="button" data-general-image-send-area-tool={mode} aria-pressed={areaToolMode === mode}
       className={`${SEGMENT_CLASS} ${areaToolMode === mode ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
       disabled={sending || areaFinding} onClick={() => onAdjustArea(mode)}>{mode === 'point' ? ASK_AREA_COPY.pointToolShort : ASK_AREA_COPY.brushToolShort}</button>)}
@@ -426,7 +424,6 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             {areaTools}
-            {collapsedOptional ? addReferenceButton : null}
           </div>
         </div>
         {markEmpty && !areaToolHint ? <p className="text-[11px] leading-4 text-secondary">{COPY.markAreaHint}</p> : null}
@@ -434,7 +431,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         {hasMarkedArea && onClearArea ? <button type="button" data-general-image-send-area-clear="true" className={`${QUIET_CONTROL_CLASS} w-fit`} disabled={sending} onClick={onClearArea}>{COPY.removeArea}</button> : null}
         {areaToolHint ? <p role="status" data-general-image-send-area-hint="true" className="text-[11px] leading-4 text-secondary">{areaToolHint}</p> : null}
       </div> : null;
-  const referenceSection = showReferenceSection && !collapsedOptional ? <div data-general-image-send-references="true" className="grid min-w-0 grid-cols-1 gap-2 py-2.5">
+  const referenceSection = showReferenceSection ? <div data-general-image-send-references="true" className="grid min-w-0 grid-cols-1 gap-2 py-2.5">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <p className="text-[12px] font-medium text-primary">{COPY.referencePhotos}</p>
           {addReferenceButton}
