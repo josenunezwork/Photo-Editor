@@ -1102,8 +1102,9 @@ export function CommandPalette({
                       aria-label={(favorite ? 'Unpin ' : 'Pin ') + match.command.title}
                       aria-pressed={favorite}
                       className={clsx(
-                        'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
-                        favorite ? 'text-accent-hover' : 'text-muted opacity-55',
+                        'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary hover:opacity-100',
+                        // One visible star per unpinned row at most: the active row's (the footer Pin acts on it too).
+                        favorite ? 'text-accent-hover' : index === activeIndex ? 'text-muted opacity-55' : 'text-muted opacity-0',
                       )}
                       data-command-palette-favorite-toggle={match.command.id}
                       key={match.command.id + ':' + (favorite ? 'pinned' : 'unpinned')}

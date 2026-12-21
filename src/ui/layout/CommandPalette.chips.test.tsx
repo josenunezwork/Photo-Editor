@@ -259,6 +259,26 @@ describe('CommandPalette words with a query', () => {
   const exportCmd: PaletteCommand = { enabled: true, group: 'File', id: 'file.export', run: vi.fn(), title: 'Export As' };
   const hiddenCmd: PaletteCommand = { disabledReason: 'No photo', enabled: false, group: 'File', id: 'file.exportHidden', run: vi.fn(), title: 'Export Hidden' };
 
+  it('shows a rail star only on a pinned, active or hovered row, keeping its name and handlers', () => {
+    const third: PaletteCommand = { enabled: true, group: 'File', id: 'file.exportThird', run: vi.fn(), title: 'Export Third' };
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([hiddenCmd.id]));
+    renderPalette([exportCmd, third, hiddenCmd]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'export' } });
+    const star = (id: string) => document.querySelector<HTMLElement>(`[data-command-palette-favorite-toggle="${id}"]`)!;
+    const active = screen.getAllByRole('option').find((row) => row.getAttribute('data-active') === 'true')!;
+    expect(active.textContent).toContain('Export As');
+    expect(star(exportCmd.id).className).toContain('opacity-55');
+    expect(star(exportCmd.id).className).not.toContain(' opacity-0');
+    expect(star(third.id).className).toContain(' opacity-0');
+    expect(star(third.id).className).toContain('hover:opacity-100');
+    expect(star(third.id).getAttribute('aria-label')).toBe('Pin Export Third');
+    expect(star(hiddenCmd.id).className).not.toContain(' opacity-0');
+    expect(star(hiddenCmd.id).className).toContain('text-accent-hover');
+    fireEvent.click(star(third.id));
+    expect(star(third.id).getAttribute('aria-label')).toBe('Unpin Export Third');
+    expect(star(third.id).className).not.toContain(' opacity-0');
+  });
+
   it('names the star "Pin <title>" / "Unpin <title>", prints no "Best …" line, and joins counts with a dot', () => {
     localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([exportCmd.id]));
     renderPalette([exportCmd, hiddenCmd]);

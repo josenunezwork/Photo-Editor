@@ -230,7 +230,7 @@ return to the editor.
 
 Pinning is the palette's persistent shortlist.
 
-- **Pointer:** click the star at the right edge of any result row.
+- **Pointer:** click the star at the right edge of a result row. It shows on pinned rows, on the highlighted row, and when you point at it.
 - **Keyboard:** press **Option+S** (macOS) / **Alt+S** (Windows, Linux) with a row highlighted. The
   footer's Pin button shows the same key.
 - **Footer control:** the button at the right of the footer toggles the active row and reads **Pin**
