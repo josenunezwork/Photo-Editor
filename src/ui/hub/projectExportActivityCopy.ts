@@ -25,7 +25,7 @@ const DESKTOP_DONE: Record<ProjectExportActivityDelivery, string> = {
 
 /** Recents' list of export attempts. A receipt records a request and its outcome, never that files are still in place. */
 export const PROJECT_EXPORT_ACTIVITY_COPY = {
-  heading: 'Project exports',
+  heading: 'Project Exports',
   /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
   get description(): string {
     return savesGoStraightToDownloads()

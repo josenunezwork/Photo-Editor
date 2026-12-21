@@ -129,7 +129,7 @@ Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to op
 photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
 visible document tab, even if other documents are already open.
 
-Start offers two more samples, and neither makes a project. **Or try a sample** shows two illustrated
+Start offers two more samples, and neither makes a project. **Or Try a Sample** shows two illustrated
 scenes, *Citrus still life* and *Evening hills*; choosing one opens that single photo in the editor.
 **Open Sample Document** opens a layered demo document in the editor.
 
