@@ -82,7 +82,7 @@ describe('the cannot-do reply', () => {
     expect(reply).not.toContain('remove the leaf');
     expect(reply).not.toMatch(/[“”"]/u);
     expect(reply.startsWith('I can’t make this change on this device.')).toBe(true);
-    expect(ASK_COPY.connectEngine).toBe('Turn On Image Engine…');
+    expect(ASK_COPY.connectEngine).toBe('Turn On Engine…');
     expect(ASK_COPY.connectEngine).not.toMatch(/\(/u);
   });
 });

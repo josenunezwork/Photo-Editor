@@ -13,7 +13,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   /** The one row a menu or a refusal shows to open the door. */
   entry: 'Engine…',
   headline: Object.freeze({
-    checking: 'Checking the engine…',
+    checking: 'Checking the image engine…',
     /** Also the headline for an engine never connected, so it names what to do rather than a state the person never saw. */
     off: 'Turn on the image engine',
     found: 'Engine found',

@@ -40,7 +40,7 @@ export const DESKTOP_ENGINE_COPY = Object.freeze({
   failed: 'The image engine couldn’t start.',
   pairingFailed: 'The image engine started but couldn’t connect to this window.',
   start: 'Start Engine',
-  connect: 'Connect',
+  connect: 'Connect Engine',
   tryAgain: 'Try Again',
   restartReason: 'Restart the image engine to connect it to this window again.',
   restart: 'Restart Engine',
@@ -49,7 +49,7 @@ export const DESKTOP_ENGINE_COPY = Object.freeze({
   stopping: 'Stopping the image engine…',
   stopFailed: 'The image engine didn’t stop. Try again, or quit and reopen the app.',
   needsAccount: 'The image engine needs an AI tool or an API key to plan with.',
-  setUpAccounts: 'Set up accounts…',
+  setUpAccounts: 'Open Accounts…',
 });
 
 /** How long a restart waits for the engine to report stopped: above the shell's own 135-second drain wait. */

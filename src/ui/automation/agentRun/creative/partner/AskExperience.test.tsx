@@ -1845,7 +1845,7 @@ describe('starting point honesty', () => {
 });
 
 it('says what the engine does next before setup, as a secondary button', () => {
-  expect(ASK_COPY.connectEngine).toBe('Turn On Image Engine…');
+  expect(ASK_COPY.connectEngine).toBe('Turn On Engine…');
   expect(ASK_COPY.enginePromptForRequest('Add a red balloon')).toMatch(/^I can’t make this change on this device\..*few minutes/u);
   render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'x' } }),
     messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: vi.fn() })} />);

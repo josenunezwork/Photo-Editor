@@ -52,7 +52,7 @@ export const ASK_COPY = Object.freeze({
       : 'Try this with the image engine…';
   },
   /** The one way to turn the engine on from a reply; the engine door says what it needs (Docker). */
-  connectEngine: 'Turn On Image Engine…',
+  connectEngine: 'Turn On Engine…',
   onDeviceVersion: (draft: string | null) => draft ? `On-device version: ${draft.charAt(0).toLowerCase()}${draft.slice(1)}` : 'This is the on-device version.',
   onDeviceVersionUnavailable: 'Couldn’t do that on this photo. Nothing changed.',
   onDeviceVersionUnavailableNoEngine: 'Couldn’t do that on this photo. Nothing changed.',
