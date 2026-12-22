@@ -10,6 +10,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { cropRgba, downscaleRgba, RgbaView, type RgbaCrop, type RgbaPixels } from './RgbaView';
 import { detailOutputWindow, sampleBeforeWindow } from './projectMethodInspectorPixels';
+import { PHOTO_EDGE } from './projectMethodsStyles';
 import { PROJECT_METHOD_INSPECTOR_COPY } from './projectMethodInspectorCopy';
 
 interface PhotoPair {
@@ -62,11 +63,11 @@ export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge
 }
 
 // A square frame that fills its column; the photo sits on the panel tone with no letterbox fill.
-const IMAGE_FRAME = 'relative flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded';
-// The canvas is sized to the picture, so `bg-inset` shows only behind transparent pixels.
-const FITTED_IMAGE = 'max-h-full max-w-full bg-inset';
+const IMAGE_FRAME = `relative flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded ${PHOTO_EDGE}`;
+// The canvas is sized to the picture, so the checkerboard shows only behind transparent pixels.
+const FITTED_IMAGE = 'max-h-full max-w-full checkerboard';
 const THUMBNAIL_IMAGE = 'absolute inset-0 m-auto h-full w-full object-contain';
-const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2 bg-inset';
+const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2 checkerboard';
 const OVERLAY = 'bg-[var(--bg-floating)] backdrop-blur-sm';
 const CAPTION = `pointer-events-none absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] leading-4 text-secondary ${OVERLAY}`;
 // Long enough for a half-width Review card; names differ at their end, so the middle goes.
