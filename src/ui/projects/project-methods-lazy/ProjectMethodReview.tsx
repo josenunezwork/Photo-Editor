@@ -132,6 +132,8 @@ const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.ge
 interface ProjectMethodReviewProps {
   readonly jobId: string;
   readonly initialSection?: ProjectMethodReviewSection;
+  /** Open the ready results in Storefront Grid, Most Different First. */
+  readonly together?: boolean;
   readonly focusAfterRefId?: string;
   /** Need a check opens on this photo's own card (its click-the-product control when offered); `focusAfterRefId` wins. */
   readonly focusRefId?: string;
@@ -807,7 +809,7 @@ function stepReadyCard(
 }
 
 // ── 3. ReviewJob State and Subscriptions ─────────────────────────────────────
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryGroupSameLook, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, together = false, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryGroupSameLook, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   // A Keep All Ready the band started: a second one is refused, so Review shows that one's progress instead.
   const bandKeeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
@@ -837,7 +839,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const [sectionComparisonViews, setSectionComparisonViews] = useState<Partial<Record<ProjectMethodResultRow['state'], ProjectMethodSectionComparisonView>>>({});
   // A section in storefront mode shows After-only tiles; guides draw the Look's margin over each one.
   // Most Different First is view state: it orders tiles and never changes History, row state or Keep All Ready.
-  const [storefrontSections, setStorefrontSections] = useState<Partial<Record<ProjectMethodResultRow['state'], { readonly guides: boolean; readonly mostDifferent?: boolean }>>>({});
+  const [storefrontSections, setStorefrontSections] = useState<Partial<Record<ProjectMethodResultRow['state'], { readonly guides: boolean; readonly mostDifferent?: boolean }>>>(() => together ? { changed: { guides: false, mostDifferent: true } } : {});
   // Pin as Reference is view state too: one per review, gone when Review closes or the pinned result changes.
   const [referencePin, setReferencePin] = useState<{ readonly ordinal: number; readonly digest: string } | null>(null);
   const [referenceCleared, setReferenceCleared] = useState(false);

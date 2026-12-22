@@ -75,6 +75,8 @@ export interface OpenProjectMethodsFlow {
   readonly reviewSection?: ProjectMethodReviewSection;
   /** With `reviewSection: 'checks'`: Review opens on this photo's card (the one the check strip showed). */
   readonly reviewPhotoId?: string;
+  /** Review opens its results in Storefront Grid, Most Different First. */
+  readonly reviewTogether?: true;
   readonly newPhotos?: ProjectMethodNewPhotoScope;
   readonly staleLookId?: string;
   readonly targetPhotoIds?: readonly string[];
