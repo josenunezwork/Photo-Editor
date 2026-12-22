@@ -1,4 +1,4 @@
-# ADR 0330 — Check Consistency measures a project on this device and fixes through set drafts
+# ADR 0350 — Check Consistency measures a project on this device and fixes through set drafts
 
 Status: accepted (lane mb-pm-consistency, 2026-12-22).
 
