@@ -24,7 +24,7 @@ export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 
   readonly sizes: readonly RenderedSizePayload[];
 }
 
-import { PersistentPhotoWorker } from './batchSupervisor';
+import { PersistentPhotoWorker, type WorkerLosses } from './batchSupervisor';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
 
@@ -50,6 +50,10 @@ export interface CatalogueEditorSession {
     readonly approvedCropAnchor?: RenderCandidateRequest['approvedCropAnchor'];
     readonly markSize?: RenderCandidateRequest['markSize'];
   }): Promise<RenderedCandidatePayload>;
+  /** Names the photo the next calls are for, in worker-loss messages. */
+  beginPhoto?(name: string): void;
+  /** How many times this session sent a photo again after losing its worker. */
+  workerRetries?(): number;
   close(): Promise<void>;
 }
 
@@ -58,23 +62,27 @@ export type EditorWork =
   | { kind: 'analyze'; input: Parameters<CatalogueEditorSession['analyzeSource']>[0] }
   | { kind: 'render'; input: Parameters<CatalogueEditorSession['renderCandidate']>[0] };
 
-export async function startSupervisedCatalogueEditorSession(): Promise<CatalogueEditorSession> {
-  const worker = new PersistentPhotoWorker<EditorWork, { startupMs: number } | AnalyzeSourceResponse | RenderedCandidatePayload>('editor');
+export async function startSupervisedCatalogueEditorSession(losses?: WorkerLosses): Promise<CatalogueEditorSession> {
+  const worker = new PersistentPhotoWorker<EditorWork, { startupMs: number } | AnalyzeSourceResponse | RenderedCandidatePayload>(
+    'editor', undefined, undefined, losses);
+  let photo = 'Editor start-up';
   try {
-    const startup = await worker.request({ kind: 'start' });
+    const startup = await worker.request({ kind: 'start' }, photo);
     if (!('startupMs' in startup)) throw new Error('Editor worker did not start');
     return {
       startupMs: startup.startupMs,
       async analyzeSource(input) {
-        const response = await worker.request({ kind: 'analyze', input });
+        const response = await worker.request({ kind: 'analyze', input }, photo);
         if (!('toneSample' in response)) throw new Error('Invalid editor analysis response');
         return response;
       },
       async renderCandidate(input) {
-        const response = await worker.request({ kind: 'render', input });
+        const response = await worker.request({ kind: 'render', input }, photo);
         if (!('sizes' in response)) throw new Error('Invalid editor render response');
         return response;
       },
+      beginPhoto: name => { photo = name; },
+      workerRetries: () => worker.retryCount,
       close: () => worker.close(),
     };
   } catch (error) {
