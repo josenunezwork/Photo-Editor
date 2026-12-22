@@ -20,6 +20,7 @@ import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
+import { askEngineOpenLabel } from './askEngineOpenRoute';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnKey } from './askTurnFate';
@@ -1223,6 +1224,42 @@ it.each([false, true])('makes opposing directions answerable over the current ph
   expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: ASK_COPY.coolerAnswer.words, context: base.inputContext }));
   expect(screen.queryByRole('button', { name: ASK_COPY.keep }) !== null).toBe(retained);
   expect(onOpenEngine).not.toHaveBeenCalled();
+});
+
+it('offers the engine beside the question when the object is not known, and sends nothing before the click', () => {
+  const base = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification', reply: { kind: 'hint', reason: 'unclear', text: 'Unclear' } });
+  const ask = (text: string, extra: Partial<Parameters<typeof props>[0]>) => {
+    const calls = { onOpenEngine: vi.fn(), onAutoOpenEngine: vi.fn(), onSendToEngine: vi.fn(), onConnectEngine: vi.fn() };
+    const given = Object.fromEntries(Object.entries(calls).filter(([name]) => name in extra));
+    render(<AskExperience {...props({ view: base, messages: [{ id: 'object', role: 'user', text }], ...extra, ...given })} />);
+    return calls;
+  };
+  const offer = () => document.querySelector<HTMLButtonElement>('[data-ask-question-engine="true"]');
+  const text = 'make the spatula blue';
+
+  const offered = ask(text, { onOpenEngine: vi.fn(), onAutoOpenEngine: vi.fn(), onSendToEngine: vi.fn(), engineOpenRoute: () => 'review' });
+  expect(document.querySelector('[data-ask-question="true"]')!.textContent).toContain(ASK_COPY.clarification(text));
+  expect(offer()!.textContent).toBe(askEngineOpenLabel('review'));
+  for (const call of Object.values(offered)) expect(call).not.toHaveBeenCalled();
+  fireEvent.click(offer()!);
+  expect(offered.onOpenEngine).toHaveBeenCalledExactlyOnceWith(text);
+  expect(offered.onAutoOpenEngine).not.toHaveBeenCalled();
+  expect(offered.onSendToEngine).not.toHaveBeenCalled();
+  cleanup();
+
+  const unpaired = ask(text, { onConnectEngine: vi.fn() });
+  expect(offer()!.textContent).toBe(ASK_COPY.connectEngine);
+  expect(unpaired.onConnectEngine).not.toHaveBeenCalled();
+  fireEvent.click(offer()!);
+  expect(unpaired.onConnectEngine).toHaveBeenCalledExactlyOnceWith(text);
+  cleanup();
+
+  // The change itself is unclear, or no engine is available: only the question.
+  ask('make it amazing', { onOpenEngine: vi.fn() });
+  expect(offer()).toBeNull();
+  cleanup();
+  ask(text, {});
+  expect(offer()).toBeNull();
 });
 
 it('names each change of a several-part request and offers no unrelated preset (showcase item 6)', async () => {

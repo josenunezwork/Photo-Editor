@@ -5,7 +5,7 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import { deltaE2000Srgb8, encodeLinear, linearLuma709, linearRgbToOklab, oklabToLinearRgb, SRGB8_TO_LINEAR, srgbLuma709 } from '@/lib/marketplace/color';
 import { bracketDiamond } from '@/lib/automation/generalImage/perceptualBracket';
-import { SUBJECT_NOUN_RE, SUBJECT_POSITION_RE } from './subjectNouns';
+import { SUBJECT_KIND_RE, SUBJECT_NOUN_RE, SUBJECT_POSITION_RE, SUBJECT_PRODUCT_NOUN_SOURCE } from './subjectNouns';
 
 type Hsl = readonly [hue: number, saturation: number, lightness: number];
 type Rgb = readonly [red: number, green: number, blue: number];
@@ -67,6 +67,7 @@ const EXCLUSION = '(?:,? (?:but )?keep(?:ing)? (?:the )?(?<exclusion>.+))?';
 const RECOLOR = new RegExp(`^(?:recolou?r|repaint) (?:(?<pointer>this |that )|the |my )?(?<surface>.+?)${EXCLUSION}$`, 'u');
 /** Everyday verbs ("make", "turn", "change") also set a tone or a scene, so their surface must name the subject or a part of it. */
 const EVERYDAY_RECOLOR = new RegExp(`^(?:make|turn|change|switch|paint|colou?r) (?:(?<pointer>this |that )|the |my |our |its |their )?(?<surface>.+?)${EXCLUSION}$`, 'u');
+const QUALIFIED_PRODUCT = new RegExp(`\\b(the|this|that|my|our) ((?:[\\p{L}-]+ ){1,3}?)(?=(?:${SUBJECT_PRODUCT_NOUN_SOURCE})(?: |$))`, 'u');
 const NON_SURFACE_WORDS = /\b(?:background|backdrop|sky|except|without|preserve|unchanged|only|and|then|with|into|on|in|of|keep|keeping)\b/u;
 
 /** "change the colour of the mailbox to navy" names the mailbox; "change the colour to navy" names the subject itself. */
@@ -133,6 +134,14 @@ export function readSubjectRecolorFollowUp(words: string): Pick<SubjectRecolorRe
     destinationText: changes.length > 0 ? wanted : rest };
 }
 
+/** "the red coffee mug" as "the mug": what a product is made of, its kind and its colour name it no further than its noun does. */
+export function plainSubjectWordsV1(text: string): string {
+  return text.replace(QUALIFIED_PRODUCT, (whole, article: string, qualifiers: string) => {
+    const words = qualifiers.trim().split(' ').filter(word => !SUBJECT_KIND_RE.test(word));
+    return words.length === 0 || colorRgb(words.join(' ')) ? `${article} ` : whole;
+  });
+}
+
 /** A recolour verb, or an everyday verb whose surface names the subject or one of its parts. */
 export function readSubjectRecolor(words: string): SubjectRecolorRequest | null {
   const text = stripConversationalEdgesV1(words);
@@ -149,9 +158,9 @@ export function readSubjectRecolor(words: string): SubjectRecolorRequest | null 
   // "the portrait" is the photo itself; a colour for it is a tone, not a recolour.
   if (everyday && !partHead && (!SUBJECT_NOUN_RE.test(head) || head === 'portrait')) return null;
   const source = (surface.length > 2 ? colorRgb(surface.slice(0, 2).join(' ')) : null)
-    ?? (surface.length > 1 ? colorRgb(surface[0]!) : null);
+    ?? (surface.length > 1 && !SUBJECT_KIND_RE.test(surface[0]!) ? colorRgb(surface[0]!) : null);
   // "the left locker" is one of several; the subject matte would recolour all of them.
-  const qualifiers = surface.slice(0, -1).join(' ');
+  const qualifiers = surface.slice(0, -1).filter(word => !SUBJECT_KIND_RE.test(word)).join(' ');
   const namesPart = partHead || surface.some(word => SUBJECT_POSITION_RE.test(word))
     || Boolean(everyday && qualifiers && !source && !/^(?:whole|entire)$/u.test(qualifiers));
   return { source: source && colorHsl(source), destination: colorHsl(edit.rgb), destinationRgb: edit.rgb,

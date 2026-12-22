@@ -3,6 +3,7 @@ import { describeImageEngineFallback, describeImageEngineFallbackPlan, type Imag
 import { AskEngineNeededReply } from './AskEngineNeededReply';
 import { ASK_OFFER_COPY } from './askOfferCopy';
 import { askEngineOpenLabel } from './askEngineOpenRoute';
+import { askNamesUnreadObjectV1 } from './askOnDevice';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -1270,6 +1271,9 @@ export function AskExperience(props: AskExperienceProps) {
   const answersWaitShown = answersWaitForWords && !composing && (unboundAdmission || wordsSendable);
   // An answer that admits the photo meets the box's own condition for admitting it: only an uncertain Keep refuses there.
   const answersUnsafe = unboundAdmission ? !setReviewOpen && view.publication === 'uncertain' : wordsUnsafe;
+  // The change is clear and only its object is unknown: the engine can be the answer. The button is the person's own hand-off.
+  const openQuestionEngine = question && !explicitQuestion && !options && !protectionQuestion && !props.engineSetupOpen && !offTopic
+    && askNamesUnreadObjectV1(latestWords) ? onOpenEngine ?? onConnectEngine : undefined;
   const answerButtons = question ? <><div className="flex flex-wrap gap-2" data-ask-clarification-actions="true">
     {options?.answers.map(answer => <button key={answer.label} type="button" className={ASK_CHIP_CLASS}
       disabled={composing || answersUnsafe || !unboundAdmission && !wordsSendable || answersWaitForWords}
@@ -1285,6 +1289,8 @@ export function AskExperience(props: AskExperienceProps) {
         } else sendWords(answer.words, answer.label);
       }}>{answer.label}</button>)}
     <button type="button" className={ASK_CHIP_CLASS} onClick={focusAnswer}>{ASK_COPY.writeReply}</button>
+    {openQuestionEngine ? <button type="button" className={ASK_CHIP_CLASS} data-ask-question-engine="true"
+      onClick={() => openQuestionEngine(latestWords)}>{onOpenEngine ? engineOpenLabel(latestWords) : ASK_COPY.connectEngine}</button> : null}
     {!options ? <button type="button" className={ASK_CHIP_CLASS}
       disabled={composing || explicitQuestion && !view.actions['dismiss-preview'].enabled}
       onClick={() => {

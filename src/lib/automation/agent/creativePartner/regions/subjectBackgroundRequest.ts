@@ -10,7 +10,7 @@ import {
   readProductFramingRequestV1,
 } from './backgroundReplacement';
 import { subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
-import { readSubjectRecolor, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from './subjectRecolor';
+import { plainSubjectWordsV1, readSubjectRecolor, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from './subjectRecolor';
 import { SUBJECT_PERSON_NOUN_SOURCE, SUBJECT_PRODUCT_NOUN_SOURCE, SUBJECT_SCENE_NOUN_SOURCE } from './subjectNouns';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -152,38 +152,48 @@ export function readSubjectBackgroundRequest(
       { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -400 },
     ])]);
   }
+  const named = plainSubjectWordsV1(text);
   // Darker is the same subject-only exposure as brighter; the whole-photo fallback would grey a white backdrop.
   const toneTarget = `(?:(?:the |this |that |my |our )?(?:(?:whole|entire) )?${bareSubjectNoun}|them)`;
-  const subjectTone = new RegExp(`^(?:(?<verb>brighten|lighten|darken|dim) ${toneTarget}|make ${toneTarget} (?:(?<before>a little|a bit|slightly) )?(?<comparative>brighter|lighter|darker|dimmer)|(?<bare>brighter|lighter|darker|dimmer) (?:the )?${bareSubjectNoun})(?: (?<after>a little|a bit|slightly))?$`, 'u').exec(text)?.groups;
+  const subjectTone = new RegExp(`^(?:(?<verb>brighten|lighten|darken|dim) ${toneTarget}|make ${toneTarget} (?:(?<before>a little|a bit|slightly) )?(?<comparative>brighter|lighter|darker|dimmer)|(?<bare>brighter|lighter|darker|dimmer) (?:the )?${bareSubjectNoun})(?: (?<after>a little|a bit|slightly))?$`, 'u').exec(named)?.groups;
   if (subjectTone) {
     const darker = /^(?:darken|dim|darker|dimmer)$/u.test(subjectTone.verb ?? subjectTone.comparative ?? subjectTone.bare ?? '');
     const exposureMilliEv = (darker ? -1 : 1) * (subjectTone.before || subjectTone.after ? 120 : 350);
     return Object.freeze([at('subject', [{ kind: 'exposure', exposureMilliEv }])]);
   }
-  if (/^(?:(?:warm up|warm) (?:the )?skin(?: tones)?|make (?:the )?skin(?: tones)? warmer|warmer skin(?: tones)?)$/u.test(text)) {
+  if (/^(?:(?:warm up|warm) (?:the )?skin(?: tones)?|make (?:the )?skin(?: tones)? warmer|warmer skin(?: tones)?)$/u.test(named)) {
     return Object.freeze([at('subject', [{ kind: 'temperature', temperaturePermille: 280, tintPermille: 0 }])]);
   }
-  if (new RegExp(`^(?:(?:warm up|warm) ${subject}|make ${subject} warmer)$`, 'u').test(text)) {
+  if (new RegExp(`^(?:(?:warm up|warm) ${subject}|make ${subject} warmer)$`, 'u').test(named)) {
     return Object.freeze([at('subject', [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }])]);
   }
-  if (new RegExp(`^(?:(?:more|increase|add) contrast (?:on|to|in) ${subject}|make ${subject} more contrasty)$`, 'u').test(text)) {
+  // "The portrait" is the photo itself: its cooling and sharpening stay whole-photo edits.
+  const thing = `(?:the |this |that |my |our )?(?:subject|person|people|${productNoun}|${SUBJECT_SCENE_NOUN_SOURCE})`;
+  const look = new RegExp(`^(?:(?<verb>warm up|warm|cool down|cool|sharpen) ${thing}|make ${thing} (?:(?<before>a little|a bit|slightly) )?(?<comparative>warmer|cooler|sharper))(?: (?<after>a little|a bit|slightly))?$`, 'u').exec(named)?.groups;
+  if (look) {
+    const small = Boolean(look.before || look.after);
+    const word = look.verb ?? look.comparative!;
+    if (word.startsWith('sharp')) return Object.freeze([at('subject', [{ kind: 'sharpen', stdDevMilliPixels: 800, scalePermille: small ? 300 : 900, thresholdPermille: 10 }])]);
+    return Object.freeze([at('subject', [{ kind: 'temperature', temperaturePermille: (word.startsWith('cool') ? -1 : 1) * (small ? 160 : 480), tintPermille: 0 }])]);
+  }
+  if (new RegExp(`^(?:(?:more|increase|add) contrast (?:on|to|in) ${subject}|make ${subject} more contrasty)$`, 'u').test(named)) {
     return Object.freeze([at('subject', [
       { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 180 },
       { kind: 'shadows-highlights', shadowsPermille: 120, highlightsPermille: 0 },
     ])]);
   }
-  if (new RegExp(`^(?:make ${background} black and white|desaturate ${background}|colou?r pop|keep only ${subject} in colou?r)$`, 'u').test(text)) {
+  if (new RegExp(`^(?:make ${background} black and white|desaturate ${background}|colou?r pop|keep only ${subject} in colou?r)$`, 'u').test(named)) {
     return Object.freeze([at('background', [{ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }])]);
   }
-  if (new RegExp(`^make ${productSubject} (?:pop|stand out)$`, 'u').test(text)
-    || (options?.studioLightBackground === true && new RegExp(`^make ${subject} (?:pop|stand out)$`, 'u').test(text))) {
+  if (new RegExp(`^make ${productSubject} (?:pop|stand out)$`, 'u').test(named)
+    || (options?.studioLightBackground === true && new RegExp(`^make ${subject} (?:pop|stand out)$`, 'u').test(named))) {
     return Object.freeze([at('subject', [
       { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 160 },
       { kind: 'vibrance', vibrancePermille: 200, saturationPermille: 0 },
       { kind: 'shadows-highlights', shadowsPermille: 240, highlightsPermille: 0 },
     ])]);
   }
-  if (new RegExp(`^make ${subject} (?:pop|stand out)$`, 'u').test(text)) {
+  if (new RegExp(`^make ${subject} (?:pop|stand out)$`, 'u').test(named)) {
     return Object.freeze([
       at('subject', [{ kind: 'exposure', exposureMilliEv: 150 }, { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 100 },
         { kind: 'vibrance', vibrancePermille: 180, saturationPermille: 0 }]),
