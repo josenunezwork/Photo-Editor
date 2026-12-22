@@ -129,6 +129,47 @@ describe('general image Keep Again', () => {
     await expect(keeping.last()!.publish()).resolves.toMatchObject({ status: 'published' });
   });
 
+  it('holds a result made from a crop to the photo it was kept on, whose other edits the crop cannot show', async () => {
+    const width = 64, height = 48;
+    const host = createLargeDocumentHost(width, height, makeLargeRgba(width, height));
+    const keeping = createGeneralImageKeepAgainCanvas(host.port);
+    const areaMask = new Float32Array(width * height);
+    for (let y = 8; y < 24; y += 1) areaMask.fill(1, y * width + 8, y * width + 24);
+    const capture = (await keeping.canvas.capture(signal, { selection: 'editable', areaMask, areaEdit: true }))!;
+    expect(capture.areaEdit).toBeDefined();
+    const bytes = decodeGeneralImagePixels(capture.asset)!.slice();
+    for (let i = 0; i < bytes.length; i += 4) bytes.set([200, 40, 40, 255], i);
+    const request = { binding: capture.binding, pixels: encodeGeneralImagePixels(capture.asset.width, capture.asset.height, bytes)!,
+      name: 'Repaint', form: 'replacement' as const, areaEdit: true, canonicalRegionKey: capture.canonicalRegionKey!, signal };
+    landed(await keeping.canvas.publish(request));
+    const again = keeping.last()!;
+    useEditorStore.getState().undo();
+    const before = photo();
+    // The fixture's pixels never change, so only the document can say the photo was edited outside the crop.
+    useEditorStore.getState().commitDocumentChange('Paint elsewhere', before, { ...before, layers: [...before.layers] });
+    await expect(again.publish()).resolves.toEqual({ status: 'stale' });
+    expect(history().undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(photo()).toBe(before);
+    landed(await again.publish());
+    expect(history().undoStack).toHaveLength(1);
+    expect(photo().layers).toHaveLength(2);
+  });
+
+  it('does not call the photo changed when it could not be read, and can be tried again', async () => {
+    const small = { width: 1, height: 1, rgbaBase64: 'CgAA/w==' };
+    const capture = { binding: { documentId: 'photo', revision: 1, generation: 1 }, sourceKey: null, asset: { id: 'source', name: 'photo', role: 'source' as const, ...small } };
+    const host: GeneralImageCanvasPort = { capture: vi.fn(async () => capture),
+      publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'h', layerId: 'l', form: 'replacement' as const, binding: capture.binding, sourceKey: null })) };
+    const keeping = createGeneralImageKeepAgainCanvas(host);
+    keeping.adopt(capture, { selection: 'ignore' });
+    await keeping.canvas.publish({ binding: capture.binding, pixels: small, name: 'Edit', form: 'replacement', signal });
+    useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'photo' } });
+    vi.mocked(host.capture).mockResolvedValueOnce(null);
+    await expect(keeping.last()!.publish()).resolves.toEqual({ status: 'unavailable' });
+    await expect(keeping.last()!.publish()).resolves.toMatchObject({ status: 'published' });
+  });
+
   it('is not offered again once a Keep could not be confirmed', async () => {
     const { port, again } = await keptArea();
     useEditorStore.getState().undo();

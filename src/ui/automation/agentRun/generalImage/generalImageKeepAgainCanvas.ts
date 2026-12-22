@@ -1,5 +1,6 @@
 import { rebindGeneralImageKeep, sameGeneralImageCapture, type GeneralImageKeepRequest } from '@/lib/automation/generalImage/keepAgain';
 import type { GeneralImageCanvasPort, GeneralImageCapture, GeneralImageCaptureOptions, GeneralImageDeferredResource, GeneralImagePublication } from '@/lib/automation/generalImage/types';
+import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -12,7 +13,8 @@ export interface GeneralImageKeepAgain {
   readonly available: () => boolean;
   /**
    * Publishes the received pixels as one new History command. Refused as `stale` unless the open photo is byte for byte
-   * the one the result was made from and the last Keep of it is off the photo. No worker is reached.
+   * the one the result was made from and the last Keep of it is off the photo. A result made from a crop or a reduced copy
+   * is held to the very document it was kept on. No worker is reached.
    */
   readonly publish: () => Promise<GeneralImagePublication>;
 }
@@ -35,19 +37,23 @@ export function createGeneralImageKeepAgainCanvas(host: GeneralImageCanvasPort):
   let last: GeneralImageKeepAgain | null = null;
 
   const holdKeep = (request: GeneralImageKeepRequest, made: GeneralImageCapture, options: GeneralImageCaptureOptions | undefined,
-    region: GeneralImageDeferredResource | null, first: Extract<GeneralImagePublication, { status: 'published' }>): GeneralImageKeepAgain => {
+    region: GeneralImageDeferredResource | null, photo: WeakRef<Document> | null, first: Extract<GeneralImagePublication, { status: 'published' }>): GeneralImageKeepAgain => {
     let layerId = first.layerId, publishing = false, unconfirmed = false;
     const documentId = made.binding.documentId;
+    // A crop or a reduced copy cannot show every edit of the full photo, so equal capture pixels prove nothing there.
+    const partial = made.areaEdit !== undefined || made.scaledPhoto?.downscaled === true;
     const publish = async (): Promise<GeneralImagePublication> => {
       const signal = new AbortController().signal;
       const open = useEditorStore.getState().document;
       if (open?.id !== documentId || findLayerById(open.layers, layerId)) return { status: 'stale' };
+      if (partial && photo?.deref() !== open) return { status: 'stale' };
       const current = await host.capture(signal, options);
-      if (!current || current.binding.documentId !== documentId || !sameGeneralImageCapture(current, made)) return { status: 'stale' };
+      if (!current) return { status: 'unavailable' };
+      if (current.binding.documentId !== documentId || !sameGeneralImageCapture(current, made)) return { status: 'stale' };
       const canonicalRegionKey = !request.canonicalRegionKey ? null
         : request.canonicalRegionKey === made.canonicalRegionKey ? current.canonicalRegionKey ?? null
           : await region?.(current.binding, signal) ?? null;
-      if (request.canonicalRegionKey && !canonicalRegionKey) return { status: 'stale' };
+      if (request.canonicalRegionKey && !canonicalRegionKey) return { status: 'unavailable' };
       const live = rebindGeneralImageKeep({ ...request, signal }, made, current, canonicalRegionKey);
       return live ? host.publish(live) : { status: 'invalid' };
     };
@@ -86,11 +92,12 @@ export function createGeneralImageKeepAgainCanvas(host: GeneralImageCanvasPort):
       },
       publish: async (request, mutation) => {
         const made = captures.get(request.binding);
+        const photo = useEditorStore.getState().document;
         // The host resolves a region key only while its capture is live, so it is held before the Keep changes the photo.
         const region = made && request.canonicalRegionKey && request.canonicalRegionKey !== made.capture.canonicalRegionKey
           ? await host.deferCanonicalRegion?.(request.binding, request.canonicalRegionKey) ?? null : null;
         const result = await host.publish(request, mutation);
-        if (result.status === 'published') last = made ? holdKeep(request, made.capture, made.options, region, result) : null;
+        if (result.status === 'published') last = made ? holdKeep(request, made.capture, made.options, region, photo && new WeakRef(photo), result) : null;
         return result;
       },
     },
