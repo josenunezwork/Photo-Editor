@@ -12,11 +12,11 @@ import type { NewDocumentFill } from '@/model/EditorValueTypes';
 export const LAYER_FILL_DIALOG_WIDTH_CLASS = 'w-[min(480px,calc(100vw-24px))]';
 
 /** A small grey-and-white check, so "Transparent" reads as transparency even at 12 px. */
-const TRANSPARENT_SWATCH: CSSProperties = {
+export const TRANSPARENT_SWATCH: CSSProperties = {
   background: 'repeating-conic-gradient(#b8b8b8 0 25%, #ffffff 0 50%) 0 0 / 6px 6px',
 };
 
-function FillSwatch({ style }: { style: CSSProperties }) {
+export function FillSwatch({ style }: { style: CSSProperties }) {
   return (
     <span
       aria-hidden="true"

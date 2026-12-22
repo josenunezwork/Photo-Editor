@@ -537,6 +537,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.surface-blur': { tier: 'agent-run', rationale: 'Provider-safe photo action surface-blur, reachable through apply_recipe.' },
   'editor.image.threshold': { tier: 'agent-run', rationale: 'Scalar effect op threshold, reachable through manage_effect.' },
   'editor.image.total-variation-denoise': { tier: 'agent-run', rationale: 'Provider-safe photo action total-variation-denoise, reachable through apply_recipe.' },
+  'editor.image.trim': { tier: 'reviewed-local', rationale: 'The person judges the border and tolerance in a live preview; an agent can crop with its own checked tools.' },
   'editor.image.tritone': { tier: 'agent-run', rationale: 'Scalar effect op tritone, reachable through manage_effect.' },
   'editor.image.vibrance': { tier: 'agent-run', rationale: 'Scalar effect op vibrance, reachable through manage_effect.' },
   'editor.layer.add-black-layer-mask': { tier: 'agent-run', rationale: 'manage_layer_mask add-black-mask creates an undoable uniform mask.' },

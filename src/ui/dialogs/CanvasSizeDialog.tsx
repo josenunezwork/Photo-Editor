@@ -1,0 +1,375 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { Crop, Link2, TriangleAlert, Unlink2 } from 'lucide-react';
+
+import { hexToRgba } from '@/lib/color/color';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
+import {
+  CANVAS_ANCHOR_FACTORS, edgeBand, edgeColor, extendToAspect, FRAME_SIDES, frameSideChanges, frameSideLines, layersReachInto, openSides, sizeWithMargins,
+  type FrameSide, type FrameSize, type Rgb,
+} from '@/lib/document/canvasFrame';
+import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
+import type { Document } from '@/model/Document';
+import type { CanvasAnchor } from '@/model/EditorValueTypes';
+import { useEditorStore } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { Dialog, DraftNumberInput, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+
+import { FrameDialogFooter } from './FrameDialogFooter';
+import { FrameMiniature, usePhotoThumbnail } from './FrameMiniature';
+import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
+import { useDialogVisit } from './useDialogVisit';
+
+const ANCHORS: ReadonlyArray<{ label: string; value: CanvasAnchor }> = [
+  { label: 'Top left', value: 'top-left' }, { label: 'Top', value: 'top' }, { label: 'Top right', value: 'top-right' },
+  { label: 'Left', value: 'left' }, { label: 'Center', value: 'center' }, { label: 'Right', value: 'right' },
+  { label: 'Bottom left', value: 'bottom-left' }, { label: 'Bottom', value: 'bottom' }, { label: 'Bottom right', value: 'bottom-right' },
+];
+const ANCHOR_STEP: Record<string, readonly [column: number, row: number]> = {
+  ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1],
+};
+
+type Mode = 'margin' | 'size';
+type Unit = '%' | 'px';
+type Shape = '16:9' | '1:1' | '4:5' | 'free';
+type Fill = 'background' | 'edge' | 'transparent' | 'white';
+
+const SHAPES: Record<Exclude<Shape, 'free'>, readonly [number, number]> = { '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5] };
+const MODE_ITEMS = [{ label: 'Canvas size', value: 'size' }, { label: 'Add margin', value: 'margin' }];
+const UNIT_ITEMS = [{ ariaLabel: 'Pixels', label: 'px', value: 'px' }, { ariaLabel: 'Percent', label: '%', value: '%' }];
+const SHAPE_ITEMS = [
+  { label: 'Free', value: 'free' },
+  { ariaLabel: 'Make square', label: 'Square', tooltip: 'Extends the shorter side; never crops', value: '1:1' },
+  { ariaLabel: 'Make 4:5', label: '4:5', tooltip: 'Extends the shorter side; never crops', value: '4:5' },
+  { ariaLabel: 'Make 16:9', label: '16:9', tooltip: 'Extends the shorter side; never crops', value: '16:9' },
+];
+
+export const CANVAS_SIZE_COPY = {
+  adjustments: 'Adjustment layers change it too.',
+  edgeReading: 'Reading the edge color…',
+  edgeSeeThrough: 'The photo’s edges are see-through, so they have no color.',
+  fillLayer: 'Goes on its own layer under the photo, so see-through areas show it too.',
+  hidden: 'Layers that reach past the canvas show in the new space.',
+  unchanged: 'Change the size first.',
+} as const;
+
+interface Draft {
+  anchor: CanvasAnchor;
+  fill: Fill;
+  /** Margins stay equal, or the canvas keeps the photo's proportions. */
+  linked: Record<Mode, boolean>;
+  margin: { across: number; down: number };
+  mode: Mode;
+  shape: Shape;
+  typed: FrameSize;
+  unit: Unit;
+}
+
+function startingDraft(photo: FrameSize): Draft {
+  return {
+    anchor: 'center', fill: 'transparent', linked: { margin: true, size: false }, margin: { across: 0, down: 0 }, mode: 'size',
+    shape: 'free', typed: { height: photo.height, width: photo.width }, unit: 'px',
+  };
+}
+
+/** The size before a shape extends it, so trying one shape after another never piles up canvas. */
+function draftBase(photo: FrameSize, draft: Draft): FrameSize {
+  return draft.mode === 'margin' ? sizeWithMargins(photo, draft.margin, draft.anchor) : draft.typed;
+}
+
+function draftTarget(photo: FrameSize, draft: Draft): FrameSize {
+  const size = draftBase(photo, draft);
+  if (draft.shape === 'free') return size;
+  // From the larger of the two, so a shape never cuts the photo even after a smaller size was typed.
+  return extendToAspect({ height: Math.max(size.height, photo.height), width: Math.max(size.width, photo.width) }, ...SHAPES[draft.shape]);
+}
+
+function rgbCss(color: Rgb): string {
+  return `rgb(${color.join(' ')})`;
+}
+
+/** The four edge strips, read once the canvas first grows. Null while reading; an empty list where they cannot be read. */
+function useEdgeBands(document: Document | null, wanted: boolean): Partial<Record<FrameSide, Uint8Array>> | null {
+  const read = useCanvasActions()?.readExportPreviewPixels;
+  const [bands, setBands] = useState<Partial<Record<FrameSide, Uint8Array>> | null>(null);
+  const layers = document?.layers;
+  useEffect(() => {
+    const live = useEditorStore.getState().document;
+    if (!wanted || !live || !layers) return;
+    if (!read) { setBands({}); return; }
+    const controller = new AbortController();
+    setBands(null);
+    void Promise.all(FRAME_SIDES.map(async (side) => [side, (await read({
+      document: live, hideAdjustmentLayers: true, rect: edgeBand(live, side), revision: live.revision, scope: 'document', signal: controller.signal,
+    }))?.data ?? new Uint8Array()] as const))
+      .then((entries) => { if (!controller.signal.aborted) setBands(Object.fromEntries(entries)); })
+      .catch(() => { if (!controller.signal.aborted) setBands({}); });
+    return () => controller.abort();
+  }, [layers, read, wanted]);
+  return bands;
+}
+
+export function CanvasSizeDialog({ onOpenChange, open }: { onOpenChange: (open: boolean) => void; open: boolean }) {
+  const document = useEditorStore((state) => state.document);
+  const visit = useDialogVisit(open);
+  if (!document) return null;
+  return (
+    <CanvasSizeBody document={document} key={[visit, document.id, document.width, document.height].join(':')} onOpenChange={onOpenChange} open={open} />
+  );
+}
+
+function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; onOpenChange: (open: boolean) => void; open: boolean }) {
+  const formId = useId();
+  const firstField = useRef<HTMLInputElement>(null);
+  const actions = useCanvasActions();
+  const thumbnail = usePhotoThumbnail(open);
+  const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const deviceMax = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
+  const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
+  const [draft, setDraft] = useState(() => startingDraft(document));
+  const [resets, setResets] = useState(0);
+  const change = (next: Partial<Draft>) => setDraft((current) => ({ ...current, ...next }));
+
+  const target = draftTarget(document, draft);
+  const changes = frameSideChanges(document, target, draft.anchor);
+  const lines = frameSideLines(changes);
+  const cuts = lines.some((line) => line.cuts);
+  const growing = FRAME_SIDES.filter((side) => changes[side] > 0);
+  const tooLarge = target.width > maxPx || target.height > maxPx;
+
+  const bands = useEdgeBands(document, open && growing.length > 0);
+  const edge = bands ? edgeColor(growing.flatMap((side) => bands[side] ?? [])) : null;
+  const background = hexToRgba(backgroundColor);
+  const color: Rgb | null = draft.fill === 'white' ? [255, 255, 255]
+    : draft.fill === 'background' ? [Math.round(background.r * 255), Math.round(background.g * 255), Math.round(background.b * 255)]
+      : draft.fill === 'edge' ? edge : null;
+  const fills = growing.length > 0 && draft.fill !== 'transparent';
+
+  const disabledReason = lines.length === 0 ? CANVAS_SIZE_COPY.unchanged
+    : tooLarge ? `This device allows up to ${maxPx.toLocaleString('en-US')} px a side.`
+      : fills && !color ? (bands ? CANVAS_SIZE_COPY.edgeSeeThrough : CANVAS_SIZE_COPY.edgeReading) : null;
+  const notes = growing.length === 0 ? [] : [
+    ...(fills ? [CANVAS_SIZE_COPY.fillLayer] : []),
+    ...(fills && document.layers.some((layer) => layer.type === 'adjustment' && layer.visible) ? [CANVAS_SIZE_COPY.adjustments] : []),
+    ...(layersReachInto(document, changes) ? [CANVAS_SIZE_COPY.hidden] : []),
+  ];
+
+  const submit = () => {
+    if (disabledReason) return;
+    const request = { anchor: draft.anchor, height: target.height, width: target.width };
+    if (fills && color) actions?.resizeCanvasWithFill?.({ ...request, color });
+    else actions?.resizeCanvas(request);
+    onOpenChange(false);
+  };
+
+  return (
+    <Dialog
+      footer={(
+        <FrameDialogFooter
+          actionLabel="Resize Canvas"
+          atStart={JSON.stringify(draft) === JSON.stringify(startingDraft(document))}
+          disabledReason={disabledReason}
+          formId={formId}
+          onCancel={() => onOpenChange(false)}
+          onReset={() => { setDraft(startingDraft(document)); setResets((count) => count + 1); }}
+        />
+      )}
+      icon={Crop}
+      initialFocusRef={firstField}
+      onOpenChange={onOpenChange}
+      open={open}
+      subtitle={`${document.name.trim() || 'Untitled'} · ${dimensionText(document.width, document.height)}`}
+      surfaceWidthClass="w-[min(520px,calc(100vw-24px))]"
+      title="Canvas Size"
+      tone="tool"
+    >
+      <form className="space-y-4" id={formId} onSubmit={(event) => { event.preventDefault(); submit(); }}>
+        {/* Lets Enter in a number field submit while the visible action sits in the pinned footer. */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <ToggleGroup
+              items={MODE_ITEMS}
+              label="Set by"
+              onValueChange={(mode) => change(mode === 'margin' ? { mode } : { mode: 'size', typed: draftBase(document, draft) })}
+              value={draft.mode}
+            />
+            <ToggleGroup items={UNIT_ITEMS} label="Unit" onValueChange={(unit) => change({ unit: unit as Unit })} value={draft.unit} />
+          </div>
+          <CanvasFields change={change} draft={draft} firstField={firstField} key={`${draft.mode}:${resets}`} maxPx={maxPx} photo={document} target={target} />
+        </div>
+        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <span className="text-[12px] text-secondary">Shape</span>
+          <ToggleGroup items={SHAPE_ITEMS} label="Shape" onValueChange={(shape) => change({ shape: shape as Shape })} value={draft.shape} />
+        </div>
+        <div className="space-y-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS}>Anchor</div>
+          <div className="flex items-center gap-4">
+            <AnchorPad anchor={draft.anchor} onChange={(anchor) => change({ anchor })} />
+            <FrameMiniature
+              cuts={cuts}
+              fill={fills && color ? rgbCss(color) : undefined}
+              frame={{ height: target.height, width: target.width, x: -changes.left, y: -changes.top }}
+              height={112}
+              photo={document}
+              thumbnail={thumbnail}
+              width={150}
+            />
+            <div aria-live="polite" className="min-w-0 flex-1 space-y-1 text-[12px] leading-4 text-secondary">
+              <div className="numeric font-medium text-primary">
+                {lines.length === 0 ? dimensionText(document.width, document.height)
+                  : arrowText(dimensionText(document.width, document.height, ''), dimensionText(target.width, target.height))}
+              </div>
+              {lines.map((line) => (
+                <div className="flex items-start gap-1" key={line.text}>
+                  {line.cuts ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-warn" /> : null}
+                  <span className="min-w-0">{line.text}</span>
+                </div>
+              ))}
+              {tooLarge ? <div className="text-warn">{disabledReason}</div> : null}
+            </div>
+          </div>
+        </div>
+        {growing.length > 0 ? (
+          <div className="space-y-2">
+            <div className={DIALOG_SECTION_LABEL_CLASS}>New space</div>
+            <ToggleGroup
+              items={[
+                { icon: <FillSwatch style={TRANSPARENT_SWATCH} />, label: 'Transparent', value: 'transparent' },
+                { icon: <FillSwatch style={{ background: '#ffffff' }} />, label: 'White', value: 'white' },
+                { icon: <FillSwatch style={{ background: backgroundColor }} />, label: 'Background', tooltip: 'Background color ' + backgroundColor.toUpperCase(), value: 'background' },
+                {
+                  disabled: bands !== null && edge === null,
+                  disabledReason: CANVAS_SIZE_COPY.edgeSeeThrough,
+                  icon: <FillSwatch style={edge ? { background: rgbCss(edge) } : TRANSPARENT_SWATCH} />,
+                  label: 'Edge color',
+                  value: 'edge',
+                },
+              ]}
+              label="New space"
+              onValueChange={(fill) => change({ fill: fill as Fill })}
+              value={draft.fill}
+            />
+            {notes.length > 0 ? <p className="text-[11px] leading-4 text-muted">{notes.join(' ')}</p> : null}
+          </div>
+        ) : null}
+      </form>
+    </Dialog>
+  );
+}
+
+function AnchorPad({ anchor, onChange }: { anchor: CanvasAnchor; onChange: (anchor: CanvasAnchor) => void }) {
+  const cells = useRef<(HTMLButtonElement | null)[]>([]);
+  const move = (from: number, event: KeyboardEvent<HTMLButtonElement>) => {
+    const step = ANCHOR_STEP[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const column = Math.min(2, Math.max(0, (from % 3) + step[0]));
+    const row = Math.min(2, Math.max(0, Math.floor(from / 3) + step[1]));
+    const next = row * 3 + column;
+    cells.current[next]?.focus();
+    onChange(ANCHORS[next]!.value);
+  };
+  return (
+    <div aria-label="Anchor" className="grid h-[88px] w-[88px] shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded-floating bg-control-fill p-1" role="group">
+      {ANCHORS.map(({ label, value }, index) => {
+        const selected = value === anchor;
+        return (
+          <Tooltip content={label} key={value} side="bottom">
+            <button
+              aria-label={'Anchor ' + label}
+              aria-pressed={selected}
+              className={`focus-ring grid h-6 w-6 place-items-center rounded transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.95] ${
+                selected ? 'bg-action text-on-action' : 'bg-transparent text-muted hover:bg-control-fill-hover hover:text-primary'}`}
+              onClick={() => onChange(value)}
+              onKeyDown={(event) => move(index, event)}
+              ref={(node) => { cells.current[index] = node; }}
+              tabIndex={selected ? 0 : -1}
+              type="button"
+            >
+              <span className={selected ? 'h-2 w-2 rounded-[2px] bg-current' : 'h-1.5 w-1.5 rounded-full bg-current opacity-70'} />
+            </button>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Width and height of the canvas, or the margin on each open side, in pixels or percent. */
+function CanvasFields({ change, draft, firstField, maxPx, photo, target }: {
+  change: (next: Partial<Draft>) => void;
+  draft: Draft;
+  firstField: Ref<HTMLInputElement>;
+  maxPx: number;
+  photo: FrameSize;
+  target: FrameSize;
+}) {
+  const [notice, setNotice] = useState<string | null>(null);
+  const { mode, unit } = draft;
+  const margin = mode === 'margin';
+  const linked = draft.linked[mode];
+  const factor = CANVAS_ANCHOR_FACTORS[draft.anchor];
+  // A percent margin is of the longer side for both, so equal percents are equal pixels.
+  const longSide = Math.max(photo.width, photo.height);
+  const whole = { height: margin ? longSide : photo.height, width: margin ? longSide : photo.width };
+  const perUnit = (axis: keyof FrameSize) => unit === '%' ? whole[axis] / 100 : 1;
+  const shown = (px: number, axis: keyof FrameSize) => unit === '%' ? Math.round(px / perUnit(axis) * 10) / 10 : px;
+
+  const room = {
+    height: Math.max(0, Math.floor((maxPx - photo.height) / openSides(factor.y))),
+    width: Math.max(0, Math.floor((maxPx - photo.width) / openSides(factor.x))),
+  };
+  const linkedScale = Math.min(maxPx / photo.width, maxPx / photo.height);
+  const limit = (axis: keyof FrameSize): number => margin
+    ? (linked ? Math.min(room.width, room.height) : room[axis])
+    : (linked ? Math.max(1, Math.floor(photo[axis] * linkedScale)) : maxPx);
+  const limitShown = (axis: keyof FrameSize) => unit === '%' ? Math.floor(limit(axis) / perUnit(axis) * 10) / 10 : limit(axis);
+
+  const commit = (axis: keyof FrameSize, value: number) => {
+    setNotice(null);
+    const px = Math.min(limit(axis), Math.max(margin ? 0 : 1, Math.round(value * perUnit(axis))));
+    if (margin) {
+      change({ margin: linked ? { across: px, down: px } : { ...draft.margin, [axis === 'width' ? 'across' : 'down']: px } });
+      return;
+    }
+    const other = axis === 'width' ? 'height' : 'width';
+    const otherPx = linked ? Math.min(maxPx, Math.max(1, Math.round(px * photo[other] / photo[axis]))) : target[other];
+    change({ shape: 'free', typed: axis === 'width' ? { height: otherPx, width: px } : { height: px, width: otherPx } });
+  };
+  const toggleLink = () => {
+    const next = !linked;
+    change({
+      linked: { ...draft.linked, [mode]: next },
+      ...(margin && next ? { margin: { across: Math.min(draft.margin.across, room.height), down: Math.min(draft.margin.across, room.height) } } : {}),
+    });
+  };
+  const linkLabel = margin ? 'Same margin on every side' : 'Keep proportions';
+  const field = (axis: keyof FrameSize, label: string, value: number) => (
+    <DraftNumberInput
+      aria-label={`${label} in ${unit === '%' ? 'percent' : 'pixels'}`}
+      inputRef={axis === 'width' ? firstField : undefined}
+      label={label}
+      math
+      max={limitShown(axis)}
+      min={margin ? 0 : unit === '%' ? 0.1 : 1}
+      onClamp={(typed, kept) => setNotice(clampNoticeText(label, typed, kept, unit))}
+      onCommit={(next) => commit(axis, next)}
+      unit={unit}
+      value={shown(value, axis)}
+    />
+  );
+  return (
+    <>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+        {margin ? field('width', 'Left and right', draft.margin.across) : field('width', 'Width', target.width)}
+        <TooltipIconButton active={linked} label={linkLabel} onClick={toggleLink} side="bottom" size="sm" tooltip={linkLabel}>
+          {linked ? <Link2 aria-hidden size={14} /> : <Unlink2 aria-hidden size={14} />}
+        </TooltipIconButton>
+        {margin ? field('height', 'Top and bottom', draft.margin.down) : field('height', 'Height', target.height)}
+      </div>
+      <ClampNotice text={notice} />
+    </>
+  );
+}

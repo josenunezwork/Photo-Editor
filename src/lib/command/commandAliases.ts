@@ -80,6 +80,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'rotate 90° ccw': 'turn orientation counterclockwise left ccw',
   'rotate 180°': 'turn upside down half turn 180 degrees',
   'content-aware scale': 'seam carving smart stretch liquid rescale protect subject',
+  trim: 'autocrop auto crop remove empty border whitespace blank edges',
   'crop to selection': 'trim cut frame crop photo framing selected area',
   'flatten image': 'merge combine collapse single',
 

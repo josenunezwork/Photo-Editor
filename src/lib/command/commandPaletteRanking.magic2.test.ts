@@ -78,6 +78,7 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
           "Image > Crop to Selection",
           "Layer > Crop Layer to Canvas",
           "Layer > Crop Layer to Selection",
+          "Image > Trim",
           "Layer > Fill Layer to Canvas",
           "Layer > Fill Layer to Selection",
         ],

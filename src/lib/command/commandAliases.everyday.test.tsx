@@ -69,6 +69,7 @@ const EVERYDAY: ReadonlyArray<readonly [title: string, queries: string]> = [
   ['Straighten', 'straighten | level horizon | crooked | straighten picture'],
   ['Image Size', 'resize | resize image | resize photo | make smaller | make bigger | scale down | change size | reduce size | resolution | dpi | enlarge'],
   ['Canvas Size', 'canvas size | add border | add white border | add frame | padding | change canvas size'],
+  ['Trim', 'trim | autocrop | auto crop | remove empty border'],
   ['Free Transform', 'transform | skew | perspective | fix perspective'],
   ['Rotate 90° CW', 'rotate | rotate right | rotate photo | rotate image | turn right'],
   ['Rotate 90° CCW', 'rotate left | turn left'],
@@ -184,7 +185,8 @@ describe('Search Commands finds the command behind an everyday word', () => {
 /** Recorded from Ask before the everyday aliases were added. A changed row means an alias took a request Ask already answered. */
 const ASK_KEPT: ReadonlyArray<readonly [phrase: string, offers: readonly string[]]> = [
   ['crop', ['Crop']], ['crop photo', ['Crop to Selection', 'Crop']], ['crop image', ['Crop Layer to Canvas']],
-  ['trim', ['Crop to Selection', 'Crop Layer to Canvas', 'Crop Layer to Selection']],
+  // Trim is a command of its own now, so its own name asks for it.
+  ['trim', ['Trim']],
   ['resize', ['Image Size', 'Canvas Size', 'Free Transform']], ['make it smaller', ['Image Size']],
   ['enlarge', ['Image Size', 'Grow', 'Zoom In']], ['scale', ['Content-Aware Scale']],
   ['dimensions', ['Copy Document Status', 'Image Size', 'Canvas Size']], ['resolution', ['Image Size']],

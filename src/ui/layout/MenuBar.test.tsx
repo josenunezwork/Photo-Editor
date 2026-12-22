@@ -1599,6 +1599,7 @@ describe('menu information architecture', () => {
       'Rotate 180°',
       '-',
       'Crop to Selection',
+      'Trim…',
       '-',
       'Flatten Image',
       '-',

@@ -24,7 +24,7 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
-import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
+import { imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/encode';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
@@ -186,7 +186,7 @@ import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import type { DocumentTabSummary, SmartObjectContentsEdit } from '@/lib/document/documentTabs';
-import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
+import type { LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -266,6 +266,8 @@ const NewGroupDialog = retryableSurface(async () => ({ default: (await importMen
 const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DuplicateLayerDialog }), 'Duplicate Layer', 'inline');
 const RenameLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }), 'Rename Layer', 'dialog', { rows: 1 });
 const TextLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }), 'Text Layer', 'dialog', { widthClass: 'w-[min(460px,calc(100vw-24px))]', rows: 5, title: 'Add Text Layer' });
+const CanvasSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).CanvasSizeDialog }), 'Canvas Size', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
+const TrimDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TrimDialog }), 'Trim', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
 const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
 const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
 const PhotoActionDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoActionDialog')).PhotoActionDialog }), 'Photo Action', 'dialog', { title: null });
@@ -959,6 +961,7 @@ export function MenuBar() {
   const [rareDialogsMounted, setRareDialogsMounted] = useState(false);
   const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
+  const [trimDialogOpen, setTrimDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
   const [smartObjectCommitReview, setSmartObjectCommitReview] = useState<{
@@ -1015,9 +1018,6 @@ export function MenuBar() {
   const [newWidth, setNewWidth] = useState(1600);
   const [newHeight, setNewHeight] = useState(1000);
   const [newDpi, setNewDpi] = useState(72);
-  const [canvasWidth, setCanvasWidth] = useState(1600);
-  const [canvasHeight, setCanvasHeight] = useState(1000);
-  const [canvasAnchor, setCanvasAnchor] = useState<CanvasAnchor>('center');
   const [scaleWidth, setScaleWidth] = useState(1600);
   const [scaleHeight, setScaleHeight] = useState(1000);
   const [scaleAspectLocked, setScaleAspectLocked] = useState(true);
@@ -1120,7 +1120,7 @@ export function MenuBar() {
   // close animations and focus return stay intact (the ExportDialog contract).
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
     || renameLayerDialogOpen || textLayerDialogOpen
-    || canvasDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
+    || canvasDialogOpen || trimDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || recentDialogOpen || photoAction !== null
     || savedSelectionDialogMode !== null || saveAsDialogOpen
     || shortcutsDialogOpen || layerUngroupReviewOpen;
@@ -1374,15 +1374,6 @@ export function MenuBar() {
     && showPanels
     && !automationPanelCollapsed
     && visiblePanelIds.every((panel) => collapsedPanels[panel]);
-  const canvasSizeHint = document
-    ? canvasResizeSummary({
-        anchor: canvasAnchor,
-        height: canvasHeight,
-        sourceHeight: document.height,
-        sourceWidth: document.width,
-        width: canvasWidth,
-      })
-    : undefined;
   const scaleSizeHint = document
     ? imageScaleSummary({
         aspectLocked: scaleAspectLocked,
@@ -1408,16 +1399,6 @@ export function MenuBar() {
   const documentId = document?.id ?? null;
   const documentWidth = document?.width ?? null;
   const documentHeight = document?.height ?? null;
-
-  const seedCanvasSize = useCallback(() => {
-    if (documentWidth === null || documentHeight === null) return;
-    setCanvasWidth(documentWidth);
-    setCanvasHeight(documentHeight);
-    setCanvasAnchor('center');
-  }, [documentHeight, documentWidth]);
-  useLayoutEffect(() => {
-    if (canvasDialogOpen) seedCanvasSize();
-  }, [canvasDialogOpen, documentId, seedCanvasSize]);
 
   const seedScaleSize = useCallback(() => {
     if (documentWidth === null || documentHeight === null) return;
@@ -3343,6 +3324,7 @@ export function MenuBar() {
           { label: geometryEditRotate180Label, commandId: 'editor.image.rotate-180', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
           { label: '-' },
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
+          { label: 'Trim…', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setTrimDialogOpen(true) },
           { label: '-' },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },
@@ -4337,7 +4319,7 @@ export function MenuBar() {
     rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setActiveTool, setAdjustmentScope,
-    setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
+    setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setTrimDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     openClearHistoryReview, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, setPreferencesDialogOpen, setReadableBackground,
     setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
@@ -4757,11 +4739,6 @@ export function MenuBar() {
     setExportFileName((current) => exportFileNameDraft(current, format));
   };
 
-  const submitCanvasSize = () => {
-    actions?.resizeCanvas({ width: canvasWidth, height: canvasHeight, anchor: canvasAnchor });
-    setCanvasDialogOpen(false);
-  };
-
   const submitScaleImage = () => {
     actions?.scaleImage({ width: scaleWidth, height: scaleHeight });
     setScaleDialogOpen(false);
@@ -5037,22 +5014,8 @@ export function MenuBar() {
             }}
             open={textLayerDialogOpen}
           />
-          <SizeOnlyDialog
-            actionLabel="Resize Canvas"
-            anchor={canvasAnchor}
-            height={canvasHeight}
-            onAnchorChange={setCanvasAnchor}
-            onHeightChange={setCanvasHeight}
-            onOpenChange={setCanvasDialogOpen}
-            onReset={seedCanvasSize}
-            onSubmit={submitCanvasSize}
-            onWidthChange={setCanvasWidth}
-            open={canvasDialogOpen}
-            sizeHint={canvasSizeHint}
-            summaryLabel="New size"
-            title="Canvas Size"
-            width={canvasWidth}
-          />
+          <CanvasSizeDialog onOpenChange={setCanvasDialogOpen} open={canvasDialogOpen} />
+          <TrimDialog onOpenChange={setTrimDialogOpen} open={trimDialogOpen} />
           <SizeOnlyDialog
             actionLabel="Resize"
             aspectLocked={scaleAspectLocked}
