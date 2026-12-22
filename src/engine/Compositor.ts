@@ -7,6 +7,7 @@ import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV
 import type { SubjectCutoutGpuRefiner } from './gl/subjectCutoutGpuRefine';
 import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
+import { crispPan } from './crispPan';
 import { recordFrameTiming } from './gl/programDiagnostics';
 import type { IdleProgramWarmup } from './gl/idleProgramWarmup';
 import type { HistogramData } from '@/model/Histogram';
@@ -2907,7 +2908,7 @@ export class Compositor {
       this.presentProgram.setUniform('uAccumulatorPremul', { kind: 'int', value: sampledPremul ? 1 : 0 });
       this.presentProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
       this.presentProgram.setUniform('uDocumentSize', [document.width, document.height]);
-      this.presentProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
+      this.presentProgram.setUniform('uPan', crispPan(viewport, canvasSize.dpr));
       this.presentProgram.setUniform('uZoom', viewport.zoom);
       this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
       this.presentProgram.setUniform('uFootprint', [sampledTexture.width / (document.width * screenPixels), sampledTexture.height / (document.height * screenPixels)]);
@@ -2962,7 +2963,7 @@ export class Compositor {
     this.comparisonOverlayProgram.setUniform('uBeforeScreen', { kind: 'sampler2D', value: 0 });
     this.comparisonOverlayProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
     this.comparisonOverlayProgram.setUniform('uDocumentSize', [document.width, document.height]);
-    this.comparisonOverlayProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
+    this.comparisonOverlayProgram.setUniform('uPan', crispPan(viewport, canvasSize.dpr));
     this.comparisonOverlayProgram.setUniform('uZoom', viewport.zoom);
     this.comparisonOverlayProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
     this.comparisonOverlayProgram.setUniform('uSplit', split);
