@@ -271,7 +271,7 @@ describe('StartSection', () => {
     expect(screen.getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
     const entry = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     expect([...container.querySelectorAll('h2 ~ *')][0].contains(entry)).toBe(true);
-    expect(entry.textContent).toContain(FIRST_RUN_COPY.dropDetail);
+    expect(entry.textContent).toContain(FIRST_RUN_COPY.doorDetail);
     const choose = within(entry).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect(choose.className).toContain('bg-action');
     expect(container.querySelectorAll('.bg-action')).toHaveLength(1);

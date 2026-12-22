@@ -2,6 +2,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 /** Copy for a first visit: the one door on Start, its sample row, the sample project and the window drop overlay. */
 export const FIRST_RUN_COPY = Object.freeze({
+  /** Above the door until this device has a project or a recent file: what the app is for, in one line. */
+  promise: 'Edit one photo, or give a whole set the same look.',
   dropHere: 'Drop photos here',
   choose: 'Choose Photos…',
   sampleRow: 'Try a sample',
@@ -23,5 +25,7 @@ export const FIRST_RUN_COPY = Object.freeze({
   dropTitle: 'Drop photos anywhere',
   /** The held files are known photos, so the drag says its one outcome instead of `dropTitle` and `dropDetail`. */
   dropCounted: (count: number) => count === 1 ? 'Drop to open this photo' : `Drop to start a project with ${countNoun(count, 'photo')}`,
-  dropDetail: 'One photo opens in the editor. Several, or a folder, become a project.',
+  /** What a drop does. Only a drop: Choose Photos… opens each photo in a tab, which `doorDetail` adds beside that button. */
+  dropDetail: 'Drop one photo to open it in the editor. Drop several, or a folder of them, to start a project.',
+  doorDetail: 'Drop one photo to open it in the editor. Drop several, or a folder of them, to start a project. Chosen photos each open in a tab.',
 });

@@ -32,6 +32,10 @@ export function anchorPositionText(point: { x: number; y: number }): string {
   return 'x ' + (Math.round(point.x) + 0).toString() + ' · y ' + (Math.round(point.y) + 0).toString() + ' px';
 }
 
+export function cornerRadiusText(radius: number): string {
+  return 'Radius ' + Math.round(radius).toString() + ' px';
+}
+
 /** "x 412 px" for a vertical guide, "y 120 px" for a horizontal one. Rulers count pixels. */
 export function guidePositionText(orientation: GuideOrientation, position: number): string {
   const axis = orientation === 'vertical' ? 'x' : 'y';

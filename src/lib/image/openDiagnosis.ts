@@ -1,0 +1,134 @@
+/**
+ * What an opened image left out, and why one did not open, read from the file's own bytes. Loaded on
+ * demand by the editor's open path; it never decodes pixels.
+ */
+import { probeImageDimensionsFast } from './fastHeaderProbe';
+import { imageImportNoteCopy, imageOpenProblemCopy } from './imageOpenCopy';
+import { isTiffSignature, readFtypBrands } from './openableImageFile';
+
+const HEAD_BYTES = 512 * 1024;
+/** A GIF's second frame can sit anywhere after its first: read no further than this to look for it. */
+const GIF_SCAN_BYTES = 16 * 1024 * 1024;
+/** The largest area Chromium will draw. Only consulted once a decode has failed. */
+const BROWSER_MAX_PIXELS = 268_435_456;
+
+export type ImageOpenProblem = 'empty' | 'too-large' | 'unsupported' | 'not-image' | 'damaged';
+
+const ascii = (bytes: Uint8Array, at: number, length: number): string => String.fromCharCode(...bytes.subarray(at, at + length));
+
+async function readHead(file: File, bytes: number): Promise<Uint8Array> {
+  return new Uint8Array(await file.slice(0, bytes).arrayBuffer());
+}
+
+function isPng(bytes: Uint8Array): boolean {
+  return bytes[0] === 0x89 && ascii(bytes, 1, 3) === 'PNG';
+}
+
+function isJpeg(bytes: Uint8Array): boolean {
+  return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+}
+
+function isWebp(bytes: Uint8Array): boolean {
+  return ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP';
+}
+
+/** Two image descriptors before the trailer. Stops at the end of `bytes`. */
+function gifHasSecondFrame(bytes: Uint8Array): boolean {
+  if (bytes.length < 13) return false;
+  const colorTableBytes = (packed: number): number => (packed & 0x80) !== 0 ? 3 * 2 ** ((packed & 7) + 1) : 0;
+  let at = 13 + colorTableBytes(bytes[10]!);
+  let frames = 0;
+  while (at < bytes.length) {
+    const block = bytes[at]!;
+    if (block === 0x2c) {
+      frames += 1;
+      if (frames > 1) return true;
+      if (at + 10 > bytes.length) return false;
+      at += 11 + colorTableBytes(bytes[at + 9]!);
+    } else if (block === 0x21) at += 2;
+    else return false;
+    while (at < bytes.length && bytes[at] !== 0) at += bytes[at]! + 1;
+    at += 1;
+  }
+  return false;
+}
+
+/** An `acTL` chunk that declares more than one frame, before the image data as APNG requires. */
+function pngIsAnimated(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 8; at + 12 <= bytes.length;) {
+    const type = ascii(bytes, at + 4, 4);
+    if (type === 'acTL') return view.getUint32(at + 8) > 1;
+    if (type === 'IDAT') return false;
+    at += 12 + view.getUint32(at);
+  }
+  return false;
+}
+
+/** A four-channel JPEG with no ICC profile: the browser guesses its colors. */
+function jpegIsUntaggedCmyk(bytes: Uint8Array): boolean {
+  let fourChannels = false;
+  for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff;) {
+    const marker = bytes[at + 1]!;
+    if (marker === 0xff) { at += 1; continue; }
+    if (marker === 0xda) return fourChannels;
+    if (marker === 0xe2 && ascii(bytes, at + 4, 11) === 'ICC_PROFILE') return false;
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) fourChannels = bytes[at + 9] === 4;
+    at += 2 + ((bytes[at + 2]! << 8) | bytes[at + 3]!);
+  }
+  // The headers run past `bytes`, so a profile may still follow: say nothing.
+  return false;
+}
+
+/** One sentence each for what a browser-decoded image lost on opening. Never throws; unsure reads as nothing. */
+export async function openedImageNotes(file: File): Promise<string[]> {
+  try {
+    const head = await readHead(file, HEAD_BYTES);
+    const animated = ascii(head, 0, 4) === 'GIF8'
+      ? gifHasSecondFrame(file.size > head.length ? await readHead(file, GIF_SCAN_BYTES) : head)
+      : isPng(head) ? pngIsAnimated(head)
+        : isWebp(head) ? ascii(head, 12, 4) === 'VP8X' && (head[20]! & 0x02) !== 0
+          : readFtypBrands(head)?.major === 'avis';
+    if (animated) return [imageImportNoteCopy.firstFrameOnly(file.name)];
+    return isJpeg(head) && jpegIsUntaggedCmyk(head) ? [imageImportNoteCopy.cmykApproximated] : [];
+  } catch {
+    return [];
+  }
+}
+
+function errorSaysTooLarge(error: unknown): boolean {
+  for (let at = error, depth = 0; at instanceof Error && depth < 4; at = at.cause, depth += 1) {
+    if (at.name === 'TiffDecodeError' && (at as { code?: unknown }).code === 'too-large') return true;
+    // `foreignImageDecode.checkSize`: libheif read the size and the photo is over the pixel limit.
+    if (/^This HEIC image is \d+×\d+, which cannot be opened\.$/u.test(at.message)) return true;
+  }
+  return false;
+}
+
+/** Why `file` did not open, as a reason for a batch notice and a full message for a single file. */
+export async function diagnoseImageFailure(file: File, error: unknown): Promise<{ reason: ImageOpenProblem; message: string }> {
+  const { name } = file;
+  if (file.size === 0) return { reason: 'empty', message: imageOpenProblemCopy.empty(name) };
+  const damaged = { reason: 'damaged', message: imageOpenProblemCopy.damaged(name) } as const;
+  try {
+    const size = await probeImageDimensionsFast(file);
+    if (errorSaysTooLarge(error) || (size && size.width * size.height > BROWSER_MAX_PIXELS)) {
+      return { reason: 'too-large', message: imageOpenProblemCopy.tooLarge(name, size) };
+    }
+    const head = await readHead(file, 1024);
+    if (/^(?:II\x2b\0|MM\0\x2b)$/u.test(ascii(head, 0, 4))) return { reason: 'unsupported', message: imageOpenProblemCopy.bigTiff(name) };
+    if (/^\s*(?:<!doctype html|<html)/iu.test(new TextDecoder().decode(head))) {
+      return { reason: 'not-image', message: imageOpenProblemCopy.webPage(name) };
+    }
+    const brands = readFtypBrands(head);
+    if (brands) {
+      const picture = [brands.major, ...brands.compatible].some(brand => /^(?:mif1|msf1|avi[fs]|he[iv].)$/u.test(brand));
+      return picture ? damaged : { reason: 'not-image', message: imageOpenProblemCopy.video(name) };
+    }
+    const known = isPng(head) || isJpeg(head) || isWebp(head) || isTiffSignature(head)
+      || ascii(head, 0, 4) === 'GIF8' || ascii(head, 0, 2) === 'BM' || (head[0] === 0 && head[1] === 0 && head[2] === 1 && head[3] === 0);
+    return known ? damaged : { reason: 'not-image', message: imageOpenProblemCopy.noImage(name) };
+  } catch {
+    return damaged;
+  }
+}
