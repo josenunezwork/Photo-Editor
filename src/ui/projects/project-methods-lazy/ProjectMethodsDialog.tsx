@@ -242,6 +242,15 @@ function SavedLookPreview({ src }: { readonly src: string | undefined }) {
     : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded bg-input" />;
 }
 
+/** The slim bar beside a step's own count. The count next to it is the live text, so the bar adds no second announcement. */
+function StepProgressBar({ done, total, label }: { readonly done: number; readonly total: number; readonly label: string }) {
+  return <div aria-label={label} aria-valuemax={total} aria-valuemin={0} aria-valuenow={done}
+    className="h-1.5 w-32 overflow-hidden rounded-full bg-inset" data-project-method-step-progress="true" role="progressbar">
+    <div className="h-full rounded-full bg-accent transition-[width] duration-150 motion-reduce:transition-none"
+      style={{ width: `${Math.min(100, Math.round((done / Math.max(1, total)) * 100))}%` }} />
+  </div>;
+}
+
 /** One row of the notes list on Choose Samples and Apply: a small dot, then the note. */
 function SampleNote({ children, warn = false }: { readonly children: ReactNode; readonly warn?: boolean }) {
   return <li className="flex min-w-0 items-center gap-2 text-[12px] text-secondary">
@@ -2018,6 +2027,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" role="status">{sampleCheckStatus}</p> : null}
         {trialProgress !== null ? <div className="flex flex-wrap items-center gap-2">
           <p className="text-[12px] text-primary" data-project-method-sample-progress="true" role="status">{COPY.trying(trialProgress, samples.length)}</p>
+          <StepProgressBar done={trialProgress} label={COPY.trying(trialProgress, samples.length)} total={samples.length} />
           <button className={BUTTON} data-project-method-stop-trial="true" onClick={() => {
             stopTrial();
             const heading = Array.from(stepContent.current?.querySelectorAll<HTMLElement>('[data-project-method-step-heading]') ?? [])
@@ -2152,6 +2162,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               {runProgress.controller.signal.aborted ? COPY.runStopping
                 : runProgress.done === runProgress.total ? COPY.starting : COPY.reading(runProgress.done, runProgress.total)}
             </p>
+            {!runProgress.controller.signal.aborted && runProgress.done < runProgress.total
+              ? <StepProgressBar done={runProgress.done} label={COPY.reading(runProgress.done, runProgress.total)} total={runProgress.total} /> : null}
             {runProgress.done < runProgress.total ? <button className={BUTTON} disabled={runProgress.controller.signal.aborted}
               onClick={() => stopProjectMethodRunIntake(project.id)} type="button">{COPY.stopRun}</button> : null}
           </div> : null}
