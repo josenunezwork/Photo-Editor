@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Images } from 'lucide-react';
 
 import { FIRST_RUN_COPY } from './firstRunCopy';
+import { Spot } from '@/ui/primitives/Spot';
 
 /**
  * Whole-window drop target for the Hub. It only shows what a drop will do: the window's own drop handler
@@ -55,8 +55,8 @@ export function HubDropOverlay({ enabled }: { enabled: boolean }) {
       data-hub-drop-overlay="true" role="status">
       <div className="pointer-events-none absolute inset-3 rounded-panel border-2 border-dashed border-accent" aria-hidden="true" />
       <div className="flex max-w-[420px] flex-col items-center rounded-panel bg-panel-raised px-8 py-6 text-center shadow-lg">
-        <Images aria-hidden="true" className="h-6 w-6 text-accent" />
-        <p className="mt-3 text-[15px] font-semibold text-primary">{FIRST_RUN_COPY.dropTitle}</p>
+        <Spot className="text-accent" name="photoSet" size={120} />
+        <p className="mt-4 text-[15px] font-semibold text-primary">{FIRST_RUN_COPY.dropTitle}</p>
         <p className="mt-1 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>
       </div>
     </div>
