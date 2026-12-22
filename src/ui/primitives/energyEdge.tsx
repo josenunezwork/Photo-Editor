@@ -233,7 +233,7 @@ export function EnergyMark({ view, ask = true }: Readonly<{ view: EnergyView; as
         {moving && <g data-energy-mark-comet="true">
           <circle {...stroke} strokeDasharray="14 86" strokeDashoffset="9" style={{ stroke: 'var(--ask)', opacity: 0.35 }} />
           <circle {...stroke} strokeDasharray="7 93" style={{ stroke: 'var(--ask)' }} />
-          <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={`${String(MOTION_MS.tempo / 2000)}s`} repeatCount="indefinite" />
+          <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={`${String(MOTION_MS.tempo / 1000)}s`} repeatCount="indefinite" />
         </g>}
         <g transform="translate(8 8)">
           <g data-energy-mark-spark={moving ? 'breathing' : 'still'}>

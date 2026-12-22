@@ -135,7 +135,8 @@ describe('EnergyMark spark and comet', () => {
     expect(found.animations).toBe(2);
     expect(container.querySelector('animateTransform[type="scale"]')?.getAttribute('values')).toBe('1;0.88;1');
     expect(container.querySelector('animateTransform[type="scale"]')?.getAttribute('dur')).toBe('2.4s');
-    expect(container.querySelector('animateTransform[type="rotate"]')?.getAttribute('dur')).toBe('1.2s');
+    // The comet keeps the spark's and the photo light's tempo: the smallest thing on screen is not the most hurried.
+    expect(container.querySelector('animateTransform[type="rotate"]')?.getAttribute('dur')).toBe('2.4s');
   });
 
   it('keeps a still spark in the grey ring when drained, and fills the ring around a still spark for known progress', () => {
