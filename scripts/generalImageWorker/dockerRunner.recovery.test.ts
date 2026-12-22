@@ -13,8 +13,8 @@ const candidate = JSON.stringify({ kind: 'candidate', pixels: { width: 1, height
 /** A daemon with real container state. A create whose CLI is killed lands later, when the test says so. */
 function daemon() {
   const calls: string[][] = [];
-  const containers = new Map<string, { name: string; memory: number; command: string[] }>();
-  const state = { stallCreates: 0, removalWorks: true, down: false, memTotal: 0, holdStart: false, landLate: [] as Array<() => void>, held: [] as Array<() => void> };
+  const containers = new Map<string, { name: string; memory: number; command: string[]; labels: string[] }>();
+  const state = { stallCreates: 0, removalWorks: true, down: false, memTotal: 0, imagePresent: true, holdStart: false, holdCall: 0, landLate: [] as Array<() => void>, held: [] as Array<() => void>, heldCall: null as (() => void) | null };
   let made = 0;
   const spawn: GeneralImageSpawn = (_command, args) => {
     const child = new EventEmitter() as ReturnType<GeneralImageSpawn>;
@@ -23,13 +23,14 @@ function daemon() {
     calls.push([...args]);
     const verb = args[2]!, id = args.at(-1)!;
     const finish = (output = '', code = 0) => { child.stdout.emit('data', Buffer.from(output)); child.emit('close', code); };
-    queueMicrotask(() => {
+    const answer = () => {
       if (state.down) { finish('', 1); return; }
       if (verb === 'info') finish(JSON.stringify({ OSType: 'linux', MemoryLimit: true, PidsLimit: true, CpuCfsQuota: true, MemTotal: state.memTotal }));
-      else if (verb === 'image') finish(image);
+      else if (verb === 'image') finish(state.imagePresent ? image : '', state.imagePresent ? 0 : 1);
       else if (verb === 'create') {
         const created = (++made).toString(16).padStart(64, '0');
-        const land = () => { containers.set(created, { name: args[args.indexOf('--name') + 1]!, memory: Number(args[args.indexOf('--memory') + 1]), command: args.slice(args.indexOf(image) + 1) }); };
+        const land = () => { containers.set(created, { name: args[args.indexOf('--name') + 1]!, memory: Number(args[args.indexOf('--memory') + 1]), command: args.slice(args.indexOf(image) + 1),
+          labels: args.filter((_, index) => args[index - 1] === '--label') }); };
         if (state.stallCreates > 0) { state.stallCreates--; state.landLate.push(land); return; }
         land(); finish(created);
       } else if (verb === 'container') {
@@ -45,13 +46,15 @@ function daemon() {
       } else if (verb === 'start') {
         if (state.holdStart) state.held.push(() => finish(candidate)); else finish(candidate);
       } else if (verb === 'rm') { if (state.removalWorks) containers.delete(id); finish('', state.removalWorks ? 0 : 1); }
-      else if (id.startsWith('label=')) finish([...containers.keys()].join('\n'));
+      else if (id.startsWith('label=')) finish([...containers].filter(([, entry]) => entry.labels.includes(id.slice(6))).map(([key]) => key).join('\n'));
       else if (id.startsWith('id=')) finish(containers.has(id.slice(3)) ? id.slice(3) : '');
       else finish([...containers].filter(([, entry]) => id === `name=^/${entry.name}$`).map(([key]) => key).join('\n'));
-    });
+    };
+    const held = calls.length === state.holdCall;
+    queueMicrotask(() => { if (held) state.heldCall = answer; else answer(); });
     return child;
   };
-  return { spawn, state, containers, count: (verb: string) => calls.filter(call => call[2] === verb).length };
+  return { spawn, state, containers, total: () => calls.length, count: (verb: string) => calls.filter(call => call[2] === verb).length };
 }
 const run = (runner: GeneralImageDockerRunner, taskId = 'task') => runner.experiment(input(taskId), new AbortController().signal);
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -67,8 +70,8 @@ describe('sandbox recovery after an uncertain cleanup', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it('works again a minute after one slow create, without a restart', async () => {
-    const fake = daemon(); const onReconciled = vi.fn();
-    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, onReconciled });
+    const fake = daemon(); const onReconciled = vi.fn(); const onRecovered = vi.fn();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, onReconciled, onRecovered });
     await stallOneCreate(fake, runner);
     await expect(runner.available()).resolves.toBe(false);
     expect(runner.quarantineState()).toBe('recovering');
@@ -81,7 +84,8 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     await pass(12_000);
     await expect(runner.available()).resolves.toBe(true);
     expect(runner.quarantineState()).toBeNull();
-    expect(onReconciled).toHaveBeenCalledTimes(2);
+    expect(onReconciled).toHaveBeenCalledTimes(1);
+    expect(onRecovered).toHaveBeenCalledTimes(1);
     await expect(runner.cancel('task')).resolves.toBeUndefined();
     await expect(run(runner)).resolves.toMatchObject({ kind: 'candidate' });
     await expect(runner.drain()).resolves.toBeUndefined();
@@ -104,8 +108,8 @@ describe('sandbox recovery after an uncertain cleanup', () => {
   });
 
   it('never opens while a container cannot be removed, and opens once it can', async () => {
-    const fake = daemon(); fake.state.removalWorks = false; const onReconciled = vi.fn();
-    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, onReconciled });
+    const fake = daemon(); fake.state.removalWorks = false; const onRecovered = vi.fn();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, onRecovered });
     await expect(run(runner)).rejects.toThrow('remained');
     for (let minutes = 0; minutes < 60; minutes++) {
       await pass(60_000);
@@ -114,7 +118,7 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     }
     expect(runner.quarantineState()).toBe('blocked');
     expect(fake.count('create')).toBe(1);
-    expect(onReconciled).toHaveBeenCalledTimes(1);
+    expect(onRecovered).not.toHaveBeenCalled();
     await expect(runner.cancel('task')).rejects.toThrow('uncertain');
     fake.state.removalWorks = true;
     await pass(320_000);
@@ -135,7 +139,7 @@ describe('sandbox recovery after an uncertain cleanup', () => {
 
   it('keeps the refusal when returning the compute slots fails', async () => {
     const fake = daemon(); let fail = false;
-    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, onReconciled: () => { if (fail) throw new Error('locked'); } });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, onRecovered: () => { if (fail) throw new Error('locked'); } });
     await stallOneCreate(fake, runner);
     fail = true;
     await pass(80_000);
@@ -188,6 +192,87 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     expect(fake.count('create')).toBe(creates);
     await expect(runner.available()).resolves.toBe(false);
   });
+
+  it('never wakes again after shutdown: no command, no container, no returned slot', async () => {
+    const fake = daemon(); const onRecovered = vi.fn();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true, onRecovered });
+    await stallOneCreate(fake, runner, 2);
+    await expect(runner.drain()).rejects.toThrow('reconciliation');
+    const commands = fake.total();
+    await pass(900_000);
+    expect(fake.total()).toBe(commands);
+    expect(fake.containers.size).toBe(0);
+    expect(onRecovered).not.toHaveBeenCalled();
+    await expect(runner.available()).resolves.toBe(false);
+  });
+
+  it('removes only its own containers when it recovers beside another engine of the same namespace', async () => {
+    const fake = daemon(); fake.state.holdStart = true;
+    const slow = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const other = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await slow.available(); await other.available();
+    await stallOneCreate(fake, slow);
+    // The other engine's program (30 s at most) is running while the check looks for what the slow create left.
+    await pass(55_000);
+    const live = run(other, 'live');
+    await pass(1);
+    fake.state.landLate[0]!();
+    expect(fake.containers.size).toBe(2);
+    await pass(28_000);
+    await expect(slow.available()).resolves.toBe(true);
+    expect(fake.containers.size).toBe(1);
+    fake.state.held[0]!();
+    await expect(live).resolves.toMatchObject({ kind: 'candidate' });
+  });
+
+  // One late container makes the check run every kind of command: list, remove, prove, list again, daemon, image.
+  it.each([1, 2, 3, 4, 5, 6])('stops at once when shutdown begins during command %i of a check', async step => {
+    const fake = daemon(); const onRecovered = vi.fn();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, onRecovered });
+    await stallOneCreate(fake, runner);
+    fake.state.landLate[0]!();
+    fake.state.holdCall = fake.total() + step;
+    for (let second = 0; second < 200 && !fake.state.heldCall; second++) await pass(1_000);
+    expect(fake.state.heldCall).not.toBeNull();
+    const commands = fake.total();
+    const drained = expect(runner.drain()).rejects.toThrow('reconciliation');
+    fake.state.heldCall!();
+    await pass(1);
+    await drained;
+    await pass(400_000);
+    expect(fake.total()).toBe(commands);
+    expect(onRecovered).not.toHaveBeenCalled();
+    await expect(runner.available()).resolves.toBe(false);
+  });
+
+  it('stays off when Docker comes back without the image, and opens once the image is there', async () => {
+    const fake = daemon();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await stallOneCreate(fake, runner);
+    fake.state.imagePresent = false;
+    await pass(100_000);
+    await expect(runner.available()).resolves.toBe(false);
+    expect(runner.quarantineState()).toBe('blocked');
+    fake.state.imagePresent = true;
+    await pass(150_000);
+    await expect(runner.available()).resolves.toBe(true);
+  });
+
+  it('keeps every pause short when slow steps repeat but each check succeeds', async () => {
+    const fake = daemon();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const waits: number[] = [];
+    for (let round = 0; round < 4; round++) {
+      await stallOneCreate(fake, runner);
+      let seconds = 0;
+      while (runner.quarantineState() !== null) {
+        expect(runner.quarantineState()).toBe('recovering');
+        await pass(1_000); seconds++;
+      }
+      waits.push(seconds);
+    }
+    expect(Math.max(...waits)).toBeLessThanOrEqual(120);
+  });
 });
 
 describe('memory for a program on a large frame', () => {
@@ -235,5 +320,23 @@ describe('memory for a program on a large frame', () => {
       small.state.held[0]!();
       await only;
     }
+  });
+
+  it.each([['20 slots', 20, 4_095_197_184], ['one slot, where 1 GiB was always allowed', 1, 8 * GiB]])('reads the memory again when Docker comes back smaller: %s', async (_name, slots, before) => {
+    vi.useFakeTimers();
+    try {
+      const fake = daemon();
+      const runner = start(fake, before, slots);
+      await stallOneCreate(fake, runner);
+      fake.state.memTotal = GiB;
+      await pass(80_000);
+      await expect(runner.available()).resolves.toBe(true);
+      fake.state.holdStart = true;
+      const only = experiment(runner, large('only'));
+      await pass(1);
+      expect(limits(fake)).toEqual([0.5]);
+      fake.state.held[0]!();
+      await only;
+    } finally { vi.useRealTimers(); }
   });
 });

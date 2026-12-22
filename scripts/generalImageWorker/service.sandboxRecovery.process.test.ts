@@ -9,6 +9,7 @@ import { afterEach, expect, it } from 'vitest';
 import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { GENERAL_IMAGE_TEST_POLICY as policy } from '@/test/generalImageModelFixture';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
@@ -67,4 +68,63 @@ it('keeps answering while the sandbox recovers, refuses sandbox work, and never 
   // Shutdown still reports what was never proved.
   await expect(service.close()).rejects.toThrow('reconciliation');
   service = null;
+});
+
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>(resolve => probe.listen(0, '127.0.0.1', resolve));
+  const { port } = probe.address() as { port: number };
+  await new Promise(resolve => probe.close(resolve));
+  return port;
+}
+
+it.each([['recovering', 'sandbox-recovering;checked'], ['blocked', 'sandbox-down;checked']] as const)(
+  'refuses a new task before any model call while the sandbox is %s, and serves it afterwards', async (paused, header) => {
+    const port = await freePort(); const origin = 'http://127.0.0.1:38481';
+    let state: 'recovering' | 'blocked' | null = paused; let calls = 0;
+    service = createGeneralImageWorkerService({ origin, port, token: 'a'.repeat(64),
+      runner: { available: async () => state === null, quarantineState: () => state, cancel: async () => {}, experiment: async () => { throw new Error('No sandbox run'); } },
+      backend: {
+        status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: policy.plannerProvider, model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null }),
+        propose: async () => { calls++; throw new Error('The fake model has no answer'); },
+        imageEdit: async () => { throw new Error('No image calls'); },
+      } });
+    await service.listen();
+    const turn = (taskId: string) => fetch(`http://127.0.0.1:${port}/v1/turn`, { method: 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${'a'.repeat(64)}`, 'Content-Type': 'application/json' }, body: JSON.stringify({
+        version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' },
+        maxModelCostMicros: 500_000, planAllowed: true, goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }],
+        journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [],
+        imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Restore color', status: 'open' }], step: 1 }) });
+    state = null;
+    await turn('running');
+    expect(calls).toBe(1);
+    state = paused;
+    const refused = await turn('new');
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toEqual({ code: 'model-provider-unavailable' });
+    expect(refused.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER)).toBe(header);
+    expect(calls).toBe(1);
+    // The refusal left nothing behind: the same request is admitted once the sandbox works again.
+    state = null;
+    await turn('new');
+    expect(calls).toBe(2);
+  });
+
+it('holds its port until its last run has drained, so a replacement cannot sweep containers from under it', async () => {
+  const port = await freePort(); const origin = 'http://127.0.0.1:38481';
+  let draining = false; let drained!: () => void;
+  const engine = (drain: () => Promise<void>) => createGeneralImageWorkerService({ origin, port, token: 'a'.repeat(64),
+    runner: { available: async () => true, cancel: async () => {}, experiment: async () => { throw new Error('No sandbox run'); }, drain },
+    backend: { status: async () => ({ ...candidateFixtureStatus, imageService: null }), propose: async () => { throw new Error('No model calls'); }, imageEdit: async () => { throw new Error('No image calls'); } } });
+  const old = engine(() => { draining = true; return new Promise(resolve => { drained = resolve; }); });
+  await old.listen();
+  const closing = old.close();
+  await expect.poll(() => draining).toBe(true);
+  // The launcher sweeps only after `listen` succeeds (general-image-worker.ts).
+  await expect(engine(async () => {}).listen()).rejects.toMatchObject({ code: 'EADDRINUSE' });
+  drained();
+  await closing;
+  service = engine(async () => {});
+  await service.listen();
 });

@@ -41,6 +41,11 @@ describe('the engine’s problem reaches the page as a closed value', () => {
     expect(error).toMatchObject({ reason: 'provider-refused', refusalCause: 'provider-auth', problem: { kind: 'cli-signed-out', tool: 'claude-cli' } });
   });
 
+  it('with a new task the worker did not admit: why, and nothing charged', async () => {
+    expect(await refuse('sandbox-recovering;checked', { code: 'model-provider-unavailable' })).toMatchObject({ reason: 'model-provider-unavailable', receipt: null, problem: { kind: 'sandbox-recovering', checked: true } });
+    expect(await refuse(null, { code: 'model-provider-unavailable' })).toMatchObject({ reason: 'model-provider-unavailable', problem: null });
+  });
+
   it('a refusal without it, or with anything but the closed form, reads exactly as before', async () => {
     expect(await refuse(null)).toMatchObject({ refusalCause: 'provider-auth', problem: null });
     expect(await refuse('key-refused;key=sk-0000')).toMatchObject({ refusalCause: 'provider-auth', problem: null });

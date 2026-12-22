@@ -82,8 +82,8 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
         : 'The engine’s sandbox isn’t running. Start Docker, then send again.';
     case 'sandbox-recovering':
       return desktop
-        ? 'The cut-out helper is recovering after a slow step. Wait a minute or two, then check the connection.'
-        : 'The engine’s sandbox is recovering after a slow step. Wait a minute or two, then check the connection.';
+        ? 'The cut-out helper is recovering after a slow step, so no request can start. Wait a minute or two, then check the connection.'
+        : 'The engine’s sandbox is recovering after a slow step, so no request can start. Wait a minute or two, then check the connection.';
     case 'offline':
       return `The engine couldn’t reach ${name ?? 'the model service'}. Check this computer’s internet connection, then try again.`;
     case 'provider-refused':

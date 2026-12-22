@@ -177,14 +177,18 @@ export class WorkerComputePool {
     this.db.prepare("UPDATE tickets SET external_pid = ? WHERE owner = ? AND kind = 'sam' AND state = 'active'").run(pid, this.owner);
   }
 
-  /**
-   * Called only once Docker has verified that this worker's listening-port namespace contains no old jobs: at start, and
-   * again when the runner recovers in place, which returns this worker's own uncertain slots.
-   */
+  /** Called only once Docker has verified that this worker's listening-port namespace contains no old jobs. */
   reconcileDocker(): void {
     this.transaction(() => {
       this.sweepDeadWorkers();
-      this.db.prepare("DELETE FROM tickets WHERE namespace = ? AND kind = 'docker' AND (owner NOT IN (SELECT id FROM workers) OR (owner = ? AND state = 'uncertain'))").run(this.namespace, this.owner);
+      this.db.prepare("DELETE FROM tickets WHERE namespace = ? AND kind = 'docker' AND owner NOT IN (SELECT id FROM workers)").run(this.namespace);
+    });
+  }
+
+  /** Called only once this worker's own runner has proved its own containers gone; it says nothing about any other worker's. */
+  reclaimRecoveredDocker(): void {
+    this.transaction(() => {
+      this.db.prepare("DELETE FROM tickets WHERE owner = ? AND kind = 'docker' AND state = 'uncertain'").run(this.owner);
     });
   }
 

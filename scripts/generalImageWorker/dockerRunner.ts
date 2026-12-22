@@ -23,6 +23,8 @@ const HEAVY_MEMORY_BYTES = 1024 * 1024 * 1024;
 /** Memory of the Docker machine left to its own system when one large program is admitted. */
 const DAEMON_RESERVE_BYTES = 512 * 1024 * 1024;
 const LABEL_KEY = 'gimpshop.general-image-worker';
+/** Names the one runner that created a container; the namespace label is shared with an earlier or later engine. */
+const OWNER_LABEL_KEY = 'gimpshop.general-image-runner';
 const CLI_TIMEOUT = 10_000;
 const LAYER_SOURCE_FRAME_TIMEOUT = 90_000;
 const MAX_LAYER_SOURCE_FRAMES = 32;
@@ -175,7 +177,10 @@ export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: stri
   readonly namespace?: string;
   /** Standalone runners default to three jobs. The worker sets this to its share of the host pool. */
   readonly maxConcurrentJobs?: number;
+  /** The start-up sweep has proved that no container of this namespace is left. */
   readonly onReconciled?: () => void;
+  /** A recovery has proved that no container this runner created is left; it says nothing about another engine's. */
+  readonly onRecovered?: () => void;
   /** CPUs for trusted layer-source containers; by default the daemon's CPUs shared across the warm pool (1 to 4). */
   readonly layerSourceCpus?: number;
   /**
@@ -259,9 +264,11 @@ export class GeneralImageDockerRunner {
   private largeProgramRunning = false;
   private readonly pythonToolQualification: GeneralImagePythonToolQualification | null;
   private readonly label: string;
+  private readonly ownLabel = `${OWNER_LABEL_KEY}=${randomBytes(16).toString('hex')}`;
   private readonly maxIdleContainers: number;
   readonly maxConcurrentJobs: number;
   private readonly onReconciled: (() => void) | undefined;
+  private readonly onRecovered: (() => void) | undefined;
   private readonly requestedLayerSourceCpus: number | undefined;
   private layerSourceCpus = 1;
   private readonly standbyEnabled: boolean;
@@ -273,6 +280,8 @@ export class GeneralImageDockerRunner {
    * starts or parks one only if it is unchanged, so nothing that overlapped a drain leaves a standby behind.
    */
   private standbyGeneration = 0;
+  /** Set for good when a drain begins: a replacement engine may own the namespace next, so this runner never recovers. */
+  private drained = false;
   /** Drains in progress; no standby starts or parks while one runs. */
   private draining = 0;
   private readonly standbyCounts = { started: 0, leased: 0, expired: 0, mismatched: 0, heavySkipped: 0 };
@@ -287,6 +296,7 @@ export class GeneralImageDockerRunner {
     this.maxConcurrentJobs = maxConcurrentJobs;
     this.maxIdleContainers = Math.min(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY, maxConcurrentJobs);
     this.onReconciled = options.onReconciled;
+    this.onRecovered = options.onRecovered;
     const cpus = options.layerSourceCpus;
     if (cpus !== undefined && (!Number.isSafeInteger(cpus) || cpus < 1 || cpus > MAX_LAYER_SOURCE_CPUS)) throw new RangeError('Invalid layer-source CPU limit.');
     this.requestedLayerSourceCpus = cpus;
@@ -330,7 +340,7 @@ export class GeneralImageDockerRunner {
   }
 
   private scheduleRecovery(): void {
-    if (!this.quarantined || this.recoveryTimer || this.recovery || this.draining > 0) return;
+    if (!this.quarantined || this.recoveryTimer || this.recovery || this.drained) return;
     const wait = Math.min(MAX_SANDBOX_RECOVERY_COOLDOWN_MS, SANDBOX_RECOVERY_COOLDOWN_MS * 2 ** Math.min(this.recoveryAttempts++, 8));
     this.recoveryTimer = setTimeout(() => {
       this.recoveryTimer = null;
@@ -344,29 +354,38 @@ export class GeneralImageDockerRunner {
   }
 
   /**
-   * The reconciliation a restart does, in place: every live job ends, every container with this runner's label is removed
-   * and proved absent, and a second listing after the late-create window must be empty. Anything else keeps the refusal.
-   * A create that lands even later was never started and its id was never read, so nothing can run in it.
+   * Proves, in place, that nothing of this runner is left: every live job ends, every container this runner created is
+   * removed and proved absent, and a second listing after the late-create window must be empty. Anything else keeps the
+   * refusal. A create that lands even later was never started and its id was never read, so nothing can run in it.
+   * It works only on containers with this runner's own id, and `proceed` stops it at every await once a drain begins.
    */
   private async recover(): Promise<void> {
+    const proceed = () => { if (this.drained) throw new Error('The runner is shutting down.'); };
     await this.standbyStart;
+    proceed();
     this.retireStandby();
     for (const name of [...this.idle.keys()]) this.recycleIdle(this.takeIdle(name)!);
     await Promise.allSettled([...this.recycling.values()]);
+    proceed();
     // New work is refused while quarantined, so this set only shrinks. Its jobs end at their own deadlines.
     await Promise.all([...this.jobs.values()].map(job => job.settled));
-    if (this.draining > 0) return;
-    await this.checkDaemon();
-    await this.removeLabelled();
+    proceed();
+    await this.removeLabelled(this.ownLabel, proceed);
     for (let sweep = 0; sweep < MAX_SANDBOX_RECOVERY_SWEEPS; sweep++) {
       await this.lateCreateWindow();
-      if (this.draining > 0) return;
-      if (await this.removeLabelled() > 0) continue;
-      if (this.draining > 0) return;
+      proceed();
+      if (await this.removeLabelled(this.ownLabel, proceed) > 0) continue;
+      proceed();
+      // Docker may have come back as a different machine: without the image, or with less memory.
+      const machine = await this.readMachine(proceed);
+      proceed();
       // Returns this worker's own compute slots; a failure here keeps the quarantine.
-      this.onReconciled?.();
+      this.onRecovered?.();
+      this.adoptMachine(machine);
       for (const job of [...this.jobs.values()]) if (job.created) this.jobs.delete(job.name);
       this.uncertainTasks.clear();
+      // The pause was proved needless, so a later slow step waits the short time again.
+      this.recoveryAttempts = 0;
       this.recoveryFailed = false;
       this.quarantined = false;
       this.replenishStandby(this.standbyGeneration);
@@ -377,7 +396,7 @@ export class GeneralImageDockerRunner {
 
   /** Waits out the late-create window; a drain ends it early. */
   private async lateCreateWindow(): Promise<void> {
-    if (this.draining > 0) return;
+    if (this.drained) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     await new Promise<void>(resolve => {
       this.endRecoveryWait = resolve;
@@ -388,37 +407,46 @@ export class GeneralImageDockerRunner {
     this.endRecoveryWait = null;
   }
 
-  private async checkDaemon(): Promise<Record<string, unknown>> {
+  /** What this runner depends on: a Linux daemon with every limit it enforces, and the pinned image. */
+  private async readMachine(proceed: () => void = () => undefined): Promise<{ image: string; cpus: unknown; memoryBytes: number }> {
     if (!(await stat(this.dockerSocket)).isSocket()) throw new GeneralImageRuntimeUnavailableError();
+    proceed();
     const info = await this.command(['info', '--format', '{{json .}}']);
+    proceed();
     const daemon: unknown = JSON.parse(info.stdout);
     if (!isRecord(daemon) || daemon.OSType !== 'linux' || daemon.MemoryLimit !== true || daemon.PidsLimit !== true || daemon.CpuCfsQuota !== true) throw new GeneralImageRuntimeUnavailableError();
-    return daemon;
+    const image = (await this.command(['image', 'inspect', '--format', '{{.Id}}', this.image])).stdout.trim();
+    if (!/^sha256:[a-f0-9]{64}$/.test(image)) throw new GeneralImageRuntimeUnavailableError();
+    return { image, cpus: daemon.NCPU, memoryBytes: typeof daemon.MemTotal === 'number' ? daemon.MemTotal : 0 };
   }
 
-  /** Removes every container in this runner's namespace, proving each gone, and returns how many there were. */
-  private async removeLabelled(): Promise<number> {
-    const listed = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', `label=${this.label}`]);
+  private adoptMachine(machine: { image: string; cpus: unknown; memoryBytes: number }): void {
+    this.resolvedImage = machine.image;
+    this.layerSourceCpus = this.requestedLayerSourceCpus ?? layerSourceCpuShare(machine.cpus, this.maxIdleContainers);
+    this.daemonMemoryBytes = machine.memoryBytes;
+    this.heavyMemoryBytes = machine.memoryBytes >= (this.maxConcurrentJobs + 1) * HEAVY_MEMORY_BYTES ? HEAVY_MEMORY_BYTES : GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+  }
+
+  /** Removes every container with this label, proving each gone, and returns how many there were. */
+  private async removeLabelled(label: string, proceed: () => void = () => undefined): Promise<number> {
+    const listed = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', `label=${label}`]);
     const ids = listed.stdout.trim().split(/\s+/).filter(Boolean);
     for (const id of ids) {
+      proceed();
       if (!/^[a-f0-9]{64}$/.test(id)) throw new GeneralImageRuntimeUnavailableError();
-      await this.remove(id);
+      await this.remove(id, undefined, proceed);
     }
     return ids.length;
   }
 
   private async initialize(): Promise<void> {
     const since = this.standbyGeneration;
-    const daemon = await this.checkDaemon();
-    const image = (await this.command(['image', 'inspect', '--format', '{{.Id}}', this.image])).stdout.trim();
-    if (!/^sha256:[a-f0-9]{64}$/.test(image)) throw new GeneralImageRuntimeUnavailableError();
-    // The CLI claims its fixed listening port before initialization; only this worker namespace is reconciled.
-    await this.removeLabelled();
+    const machine = await this.readMachine();
+    // The one sweep that removes containers this runner did not create: a crashed engine's leftovers. It is safe only
+    // here, because the CLI holds its fixed listening port before initialization and this runner has started nothing.
+    await this.removeLabelled(this.label);
     this.onReconciled?.();
-    this.resolvedImage = image;
-    this.layerSourceCpus = this.requestedLayerSourceCpus ?? layerSourceCpuShare(daemon.NCPU, this.maxIdleContainers);
-    this.daemonMemoryBytes = typeof daemon.MemTotal === 'number' ? daemon.MemTotal : 0;
-    if (this.daemonMemoryBytes >= (this.maxConcurrentJobs + 1) * HEAVY_MEMORY_BYTES) this.heavyMemoryBytes = HEAVY_MEMORY_BYTES;
+    this.adoptMachine(machine);
     // The first standby starts now, in the background, so the process's first task finds it (ADR 0264).
     this.replenishStandby(since);
   }
@@ -996,6 +1024,7 @@ export class GeneralImageDockerRunner {
     }
   }
   async drain(): Promise<void> {
+    this.drained = true;
     this.standbyGeneration++;
     this.draining++;
     if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
@@ -1015,7 +1044,6 @@ export class GeneralImageDockerRunner {
     } finally {
       this.draining--;
       this.standbyGeneration++;
-      this.scheduleRecovery();
     }
   }
   private cleanup(job: RunningJob): Promise<void> {
@@ -1029,21 +1057,20 @@ export class GeneralImageDockerRunner {
     });
     return job.cleanup;
   }
-  private async remove(identity: string, job?: RunningJob): Promise<void> {
+  private async remove(identity: string, job?: RunningJob, proceed: () => void = () => undefined): Promise<void> {
     const filter = /^[a-f0-9]{64}$/.test(identity) ? `id=${identity}` : `name=^/${identity}$`;
     for (let attempt = 0; attempt < 2; attempt++) {
+      proceed();
       if (job) job.cleanupProcesses++;
       await this.command(['rm', '--force', identity], { allowFailure: true }).catch(() => {
         // The daemon can finish removal after its CLI times out. Only the independent
         // absence check has authority to return the compute permit.
       });
+      proceed();
       if (job) job.cleanupProcesses++;
       try {
         const remaining = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', filter]);
-        if (!remaining.stdout.trim()) {
-          if (job && !this.quarantined) this.recoveryAttempts = 0;
-          return;
-        }
+        if (!remaining.stdout.trim()) return;
       } catch (error) {
         if (attempt === 1) throw error;
       }
@@ -1052,7 +1079,7 @@ export class GeneralImageDockerRunner {
   }
   private createArguments(name: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP], cpus: number = GENERAL_IMAGE_DOCKER_LIMITS.cpuCount, requestId: string | null | undefined = currentWorkerRequestId()): readonly string[] {
     const threads = String(cpus);
-    return ['create', '--name', name, '--pull', 'never', '--label', this.label, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(memoryBytes), '--memory-swap', String(memoryBytes), '--cpus', String(cpus), '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', `OPENBLAS_NUM_THREADS=${threads}`, '--env', `OMP_NUM_THREADS=${threads}`, '--env', `MKL_NUM_THREADS=${threads}`, '--env', `NUMEXPR_NUM_THREADS=${threads}`, ...(requestId ? ['--env', `GIMPSHOP_REQUEST_ID=${requestId}`] : []), '--entrypoint', 'python', '--interactive', image, ...entrypoint];
+    return ['create', '--name', name, '--pull', 'never', '--label', this.label, '--label', this.ownLabel, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(memoryBytes), '--memory-swap', String(memoryBytes), '--cpus', String(cpus), '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', `OPENBLAS_NUM_THREADS=${threads}`, '--env', `OMP_NUM_THREADS=${threads}`, '--env', `MKL_NUM_THREADS=${threads}`, '--env', `NUMEXPR_NUM_THREADS=${threads}`, ...(requestId ? ['--env', `GIMPSHOP_REQUEST_ID=${requestId}`] : []), '--entrypoint', 'python', '--interactive', image, ...entrypoint];
   }
   private async containerExit(id: string): Promise<{ oom: boolean; code: number } | null> {
     try {

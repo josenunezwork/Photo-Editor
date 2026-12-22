@@ -2426,6 +2426,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               && parsed.assets.length === 1 && parsed.assets[0]?.role === 'source'
               && parsed.previews.some(preview => preview.role === 'source' && !preview.crop)
               && parsed.previews.some(preview => preview.role === 'candidate' && !preview.crop)));
+        // Refused before anything is reserved or any model is called: the plan could not be tried until the sandbox is back.
+        const sandboxPause = grant ? null : options.runner.quarantineState?.() ?? null;
+        if (sandboxPause !== null) {
+          response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader({ kind: sandboxPause === 'recovering' ? 'sandbox-recovering' : 'sandbox-down', checked: true }));
+          send(response, 503, { code: 'model-provider-unavailable' }, origin); return;
+        }
         if (!grant && (opensTaskForPlanning || opensTaskForLocalReview) && !revokedUnknown.has(parsed.taskId) && !ordinaryTaskIds.has(parsed.taskId) && !collection?.hasTask(parsed.taskId)) {
           releaseAdmission = reserveTaskAdmission();
           if (!releaseAdmission) { send(response, 409, { code: 'task-unavailable' }, origin); return; }

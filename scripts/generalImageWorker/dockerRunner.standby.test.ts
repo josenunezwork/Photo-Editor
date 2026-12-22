@@ -81,7 +81,7 @@ const frame = (runner: GeneralImageDockerRunner, taskId: string, program?: strin
   return runner.withLayerSourceSession(taskId, signal, run => run(input(taskId, program), signal));
 };
 const settle = async (fake?: boolean) => { for (let at = 0; at < 50; at++) await (fake ? vi.advanceTimersByTimeAsync(0) : new Promise(resolve => setTimeout(resolve, 0))); };
-const withoutIdentity = (args: string[]) => args.filter((arg, at) => !(args[at - 1] === '--name' || arg.startsWith('GIMPSHOP_REQUEST_ID=') || (arg === '--env' && args[at + 1]?.startsWith('GIMPSHOP_REQUEST_ID=')))).filter(arg => !arg.startsWith('gimpshop-general-image-'));
+const withoutIdentity = (args: string[]) => args.filter((arg, at) => !(args[at - 1] === '--name' || arg.startsWith('GIMPSHOP_REQUEST_ID=') || (arg === '--env' && args[at + 1]?.startsWith('GIMPSHOP_REQUEST_ID=')))).filter(arg => !arg.startsWith('gimpshop-general-image-') && !arg.startsWith('gimpshop.general-image-runner='));
 
 describe('standby layer-source container', () => {
   it('is off unless the runner asks for it', async () => {

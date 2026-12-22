@@ -79,7 +79,7 @@ describe('worker compute admission', () => {
     const held = gate();
     const running = pool.run('docker', live, () => held.wait);
     expect(pool.status()).toMatchObject({ inUse: 3, unreconciled: 2 });
-    pool.reconcileDocker();
+    pool.reclaimRecoveredDocker();
     expect(pool.status()).toMatchObject({ inUse: 2, unreconciled: 1 });
     held.release();
     await running;

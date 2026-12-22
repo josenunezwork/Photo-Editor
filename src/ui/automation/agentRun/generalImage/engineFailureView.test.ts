@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_ENGINE_PROBLEM_KINDS } from '@/lib/automation/generalImage/engineProblem';
 import { ENGINE_FAILURE_COPY } from './engineProblemFixCopy';
 import { ENGINE_FAILURE_KINDS, engineFailureForTask, engineFailureFromProblem, engineFailureView, type EngineFailure } from './engineFailureView';
+import { engineProblemSentence } from './engineProblemCopy';
 
 const NOW = Date.UTC(2026, 11, 17, 12, 0);
 const FAILURES: readonly EngineFailure[] = [
@@ -56,6 +57,17 @@ describe('engineFailureView', () => {
     expect(engineFailureView({ kind: 'timed-out' }, { now: NOW })).toMatchObject({ sentence: ENGINE_FAILURE_COPY.timedOut, primary: { kind: 'try-again' } });
     expect(engineFailureView({ kind: 'paused' }, { now: NOW })).toMatchObject({ sentence: ENGINE_FAILURE_COPY.paused, primary: { kind: 'engine' } });
     expect(engineFailureView({ kind: 'paused', available: true }, { now: NOW })).toMatchObject({ sentence: ENGINE_FAILURE_COPY.back, primary: { kind: 'send-again', enabled: true } });
+  });
+
+  it('says a request refused while the sandbox recovers did not start, and when to try again', () => {
+    const failure = engineFailureForTask({ phase: 'failed', terminalReason: 'provider-unavailable', engineProblem: { kind: 'sandbox-recovering', checked: true } }, true)!;
+    const card = engineFailureView(failure, { now: NOW });
+    expect(card.sentence).not.toBe(ENGINE_FAILURE_COPY.timedOut);
+    expect(card.sentence).toMatch(/didn’t start.*minute or two/u);
+    expect(card.primary).toMatchObject({ kind: 'try-again', enabled: true });
+    expect(engineFailureForTask({ phase: 'failed', terminalReason: 'provider-unavailable', engineProblem: { kind: 'sandbox-recovering' } }, false)).toBeNull();
+    // Without a retry the request panel says the engine's own sentence, which must hold before and after Send.
+    for (const desktop of [false, true]) expect(engineProblemSentence({ kind: 'sandbox-recovering' }, { desktop })).toMatch(/so no request can start.*minute or two/u);
   });
 
   it('maps every engine problem kind and keeps only a usage limit’s reset', () => {
