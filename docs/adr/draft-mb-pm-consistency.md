@@ -18,7 +18,9 @@ request, so it cannot bring a few photos to the level of the hundreds that were 
 - The score is the share of photos with no open finding, rounded down. Photos the person left alone count as matching.
 - A fix is an ordinary on-device Ask set draft on exactly those photos. The set intent may carry `photoOperations`,
   exposure and temperature values measured for each photo, clamped by the same highlight and shadow limits as other set
-  adjustments. The request refuses any intent that names engine work. Keep and Undo are unchanged.
+  adjustments. Each names the photo version it was measured from; a photo that changed since is left as it is. The
+  request refuses any intent that names engine work, and such a set has no words an engine run could start on. The
+  project's Instructions for Ask refuse a fix as they refuse typed changes. Keep and Undo are unchanged.
 - Where no safe on-device change exists (a cropped product, a soft photo, a small file, a busy room) the check says what
   to do instead.
 
@@ -30,7 +32,7 @@ IndexedDB `gimpshop-project-consistency`, version 1, on this device only:
   and a backdrop color). At most 40,000 rows; the oldest go first.
 - `settings`: `v`, `projectId`, `projectCreatedAt`, `target`, `leftAlone` (finding kind and photo ids) and `updatedAt`.
 
-Rows are read one by one, and a row that does not decode is ignored. They are deleted when the project is deleted for
+A row or a choice written by a later version is never written over. Rows are read one by one, and a row that does not decode is ignored. They are deleted when the project is deleted for
 good, and the whole database goes with a local workspace erase. Older builds never open it.
 
 ## Consequences

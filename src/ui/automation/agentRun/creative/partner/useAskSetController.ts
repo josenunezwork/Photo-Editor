@@ -23,6 +23,7 @@ import {
   type AskSetProjectLookOffer,
   type AskSetProjectLookSample,
 } from './askSetToProjectLook';
+import { askMeasuredFixBlocked } from './askMeasuredFixBlocked';
 import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetResolvedScope, AskSetSampleView, AskSetSessionView, AskSetReplanTileData, AskSetTileView } from './askSetTypes';
 import { sameWords, abortEngineRuns, compileTileOperations, engineTaskWorking } from './askSetTilePure';
@@ -725,15 +726,23 @@ export function useAskSetController(options: {
    */
   const repeatKeptFix = useCallback(
     async (plan: AskProjectRepeatPlan, requestReply?: AskSetReplyHandler): Promise<{ readonly count: number; readonly needsConsent: boolean } | null> => {
-      if (refuseWhileBusy()) return null;
+      const busy = setBusy();
+      if (busy) {
+        (requestReply ?? captureReply())?.(busy === 'new-set' ? COPY.replyNewSetPreparing : COPY.replyChangeInProgress, false);
+        return null;
+      }
       const project = useLibraryStore.getState().projects.find(item => item.id === plan.projectId);
       const refIds = plan.refIds.filter(id => project?.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'));
-      const read = plan.kind === 'set' && plan.intent?.engineStepWords === null ? plan.intent : readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
+      // A measured change runs as it was measured or not at all: its words alone would read as another request.
+      const measured = plan.kind === 'set' ? plan.intent : undefined;
+      const read = measured ? measured.engineStepWords === null ? measured : null : readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
       if (!project || refIds.length === 0 || !read) {
         // Said in words: the offer the person pressed would otherwise just go quiet.
         (requestReply ?? captureReply())?.(!project || refIds.length === 0 ? COPY.replyRepeatNoPhotos : COPY.replyRepeatUnreadable, false);
         return null;
       }
+      const instructed = measured ? askMeasuredFixBlocked(project.brief, measured) : null;
+      if (instructed) { (requestReply ?? captureReply())?.(instructed, false); return null; }
       // The kept fix was the engine's: the repeat is the engine's too, never a different on-device guess at it.
       const compiled: AskSetCompiledIntent = plan.needsConsent ? Object.freeze({
         ...read, engineStepWords: read.engineStepWords ?? plan.words, backgroundFill: null, toneMatch: 'none' as const,
@@ -769,7 +778,7 @@ export function useAskSetController(options: {
       if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
       return { count: drafted.length, needsConsent: plan.needsConsent };
     },
-    [captureReply, endNewSetWindow, markPreparing, mounted, refuseWhileBusy, runPreparation, newSetPendingRef, prepAbortRef, reviewRevisionRef, tilesRef],
+    [captureReply, endNewSetWindow, markPreparing, mounted, runPreparation, setBusy, newSetPendingRef, prepAbortRef, reviewRevisionRef, tilesRef],
   );
 
   /**
