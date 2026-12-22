@@ -38,7 +38,7 @@ type LayerStatusMeta = Pick<
 >;
 type LayerTypeMeta = Pick<Layer, 'smartObject' | 'text' | 'type' | 'vector'>;
 type LayerNewParentMeta = Pick<Layer, 'name' | 'type'>;
-type LayerTargetMeta = Pick<Layer, 'name' | 'type'>;
+type LayerTargetMeta = Pick<Layer, 'name' | 'type'> & Partial<Pick<Layer, 'text'>>;
 type LayerVisibilityMeta = Pick<Layer, 'name' | 'visible'>;
 type LayerMaskTargetMeta = Pick<Layer, 'maskEnabled' | 'name'>;
 type LayerFooterTargetMeta = Pick<Layer, 'hasMask' | 'name'>;
@@ -647,7 +647,8 @@ export function layerTargetActionMeta(layer: LayerTargetMeta, active: boolean): 
 
   return {
     ariaLabel: active ? 'Layer pixels selected: ' + layer.name : 'Select pixels for layer ' + layer.name,
-    tooltip: active ? 'Layer pixels selected: ' + layer.name : 'Select pixels for layer ' + layer.name,
+    tooltip: (active ? 'Layer pixels selected: ' + layer.name : 'Select pixels for layer ' + layer.name)
+      + (layer.text ? ' (double-click: edit the text)' : ''),
   };
 }
 

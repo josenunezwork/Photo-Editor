@@ -134,7 +134,8 @@ previous color is kept.
 
 Double-click a text layer with either the **Move** tool or the **Text** tool to open the
 inline editor over the canvas. A single click with the Text tool on an existing unlocked
-text layer does the same thing.
+text layer does the same thing. Double-clicking the layer's **T** in the Layers panel also opens it, with
+any tool active.
 
 The editor is a floating text area, positioned and rotated to match the layer, and styled
 with that layer's font, size, weight, width, style, tracking, line height, alignment, and
@@ -216,7 +217,7 @@ locked text layer refuses instead of editing, and names the layer: *“Poster ti
 the text layer first.* The click is consumed, so it will not drop a new text layer on top of the
 locked one; unlock the layer to edit its text in place. A click outside the locked layer's text box
 still creates a new text layer as usual, and where a locked text layer overlaps an unlocked one the
-unlocked layer's editor still opens.
+unlocked layer's editor still opens. Text inside a locked group is locked in the same way: unlock the group.
 
 ---
 
