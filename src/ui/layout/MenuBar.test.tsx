@@ -1841,7 +1841,8 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
     for (const on of [true, false]) {
       cleanup();
       render_({ [key]: on });
-      expect(row('View', id)).toMatchObject({ label, checked: on, standaloneToggle: true });
+      // All Panels sits in Window with the other panel rows; its command stays View's.
+      expect(row(id === 'editor.view.toggle-panels' ? 'Window' : 'View', id)).toMatchObject({ label, checked: on, standaloneToggle: true });
       expect(title(id)).toBe(on ? onTitle : offTitle);
     }
   });
@@ -2540,7 +2541,7 @@ describe('File and View task regrouping', () => {
     ]);
 
     const viewSections = splitSections(capturedMenu('View'));
-    expect(viewSections).toHaveLength(3);
+    expect(viewSections).toHaveLength(4);
     expect(viewSections[0]).toEqual([
       'Zoom In',
       'Zoom Out',
@@ -2558,13 +2559,15 @@ describe('File and View task regrouping', () => {
       'Before and After',
     ]);
     expect(viewSections[2]).toEqual([
-      'All Panels',
       'Zen Mode',
       'Performance HUD',
       'Inspect Pixel Provenance',
       'Copy Navigator View Summary',
-      'Appearance',
     ]);
+    expect(viewSections[3]).toEqual(['Appearance']);
+    const windowLabels = capturedMenu('Window').map((item) => item.label);
+    expect(windowLabels.indexOf('All Panels')).toBe(windowLabels.indexOf('Collapse All Panels') - 1);
+    expect(registeredCommands.current.filter((command) => command.id === 'editor.view.toggle-panels')).toMatchObject([{ group: 'View', title: 'Hide Panels' }]);
     // The bar toggle and Preferences switch workspaces; the commands stay registered for the palette and recipes.
     expect(capturedMenu('View').some((item) => item.label.startsWith('Use '))).toBe(false);
     for (const id of ['editor.view.use-essentials-workspace', 'editor.view.use-pro-workspace']) {

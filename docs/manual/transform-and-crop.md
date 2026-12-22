@@ -104,7 +104,7 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
   you can pick one directly.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
 
-**Guide snapping.** When **View ▸ Guides ▸ Show Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Guides ▸ Snap to
+**Guide snapping.** When **View ▸ Guides ▸ Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Guides ▸ Snap to
 Guides** is on, a raster layer's displayed edges and centre snap to guides within 6 screen pixels.
 Snapping honours the
 rotated shape of a rotated layer. Hold **Alt** to bypass it for one drag. If Shift has locked an

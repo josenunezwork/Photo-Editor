@@ -94,7 +94,7 @@ are available in Search Commands. A hidden destination is revealed; on a narrow 
 opens. Destinations available only in Pro read **in Pro** in the Essentials menu (and **in Pro Workspace** in Search Commands) before switching workspaces.
 The existing **Focus … Panel** actions stay in Search Commands to isolate one panel when that is useful.
 
-One checkbox and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **View ▸ All Panels** rather than Preferences):
+One checkbox and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **Window ▸ All Panels** rather than Preferences):
 
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |

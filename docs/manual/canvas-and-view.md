@@ -329,7 +329,7 @@ available if the optional guide workspace cannot load.
 
 ### Visibility and persistence
 
-**View ▸ Guides ▸ Show Guides** (**Cmd/Ctrl+;**) hides the overlay without deleting
+**View ▸ Guides ▸ Guides** (**Cmd/Ctrl+;**) hides the overlay without deleting
 anything, and also disables snapping and ruler-drag creation while hidden.
 
 Guides are stored in `.gimpshop` projects and are re-mapped by document geometry changes: image
@@ -506,7 +506,7 @@ operator-only command.
 strip, panels, and status bar, leaving a full-bleed canvas. A hint appears briefly — *Zen mode · F or
 Esc to exit* — and an **Exit zen mode** button sits at the top-right. **F** or **Escape** leaves.
 
-**Panels and the performance HUD.** **View ▸ All Panels** collapses or restores the dock; **View ▸
+**Panels and the performance HUD.** **Window ▸ All Panels** collapses or restores the dock; **View ▸
 Performance HUD** (Pro menu; Command Palette in Essentials) adds a frame-timing readout. Both are checkable view toggles.
 
 **The renderer error card.** If the rendering engine hits a fatal error, a centred alert explains it
@@ -548,7 +548,7 @@ line with the current percentage.
 higher. The button tooltip says so: *…- appears at 800%+*.
 
 **"I can't drag a guide out of the ruler."** Ruler-drag creation needs **both** rulers and guides
-visible. If **View ▸ Guides ▸ Show Guides** is off, the ruler drag does nothing.
+visible. If **View ▸ Guides ▸ Guides** is off, the ruler drag does nothing.
 
 **"I can't grab an existing guide."** Guides accept the pointer only while the **Move** tool is
 active. With any other tool the click goes to the canvas.

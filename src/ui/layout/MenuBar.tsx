@@ -2900,6 +2900,8 @@ export function MenuBar() {
       onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'denoiseImage', DENOISE_PHOTO_ACTION_COPY.title),
     };
 
+    const allPanelsItem: DropdownItem = { commandId: 'editor.view.toggle-panels', label: 'All Panels', checked: showPanels, standaloneToggle: true, onSelect: togglePanels };
+
     const toggleClippingMaskItem: DropdownItem = {
       commandId: 'editor.layer.create-clipping-mask',
       disabled: !activeLayer || (!activeLayer.clipToBelow && !activeLayerCanClip),
@@ -4083,7 +4085,7 @@ export function MenuBar() {
           {
             label: 'Guides',
             children: [
-              { commandId: 'editor.view.toggle-guides', label: 'Show Guides', checked: showGuides, standaloneToggle: true, shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
+              { commandId: 'editor.view.toggle-guides', label: 'Guides', checked: showGuides, standaloneToggle: true, shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
               { commandId: 'editor.view.toggle-snap-to-guides', label: 'Snap to Guides', checked: snapToGuides, standaloneToggle: true, disabled: !hasDocument, onSelect: toggleGuideSnapping },
               { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGuideDialog },
               {
@@ -4125,7 +4127,6 @@ export function MenuBar() {
             onSelect: toggleCompareEffects,
           },
           { label: '-' },
-          { commandId: 'editor.view.toggle-panels', label: 'All Panels', checked: showPanels, standaloneToggle: true, onSelect: togglePanels },
           { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
           { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
           {
@@ -4137,6 +4138,7 @@ export function MenuBar() {
             onSelect: () => actions?.beginPixelProvenanceInspection(),
           },
           { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
+          { label: '-' },
           {
             label: APPEARANCE_COPY.menu,
             children: APPEARANCE_CHOICES.map(({ value, label }) => ({
@@ -4148,6 +4150,8 @@ export function MenuBar() {
           },
         ],
         paletteOnly: [
+          // Window shows this row; it registers here so its id, group and title stay the ones recipes store.
+          allPanelsItem,
           // The bar's Essentials | Pro toggle and Preferences ▸ Workspace are the workspace controls.
           {
             checked: experienceMode === 'essentials',
@@ -4210,6 +4214,7 @@ export function MenuBar() {
             children: panelIds.map(goToPanelItem),
           },
           { label: '-' },
+          { ...allPanelsItem, menuOnly: true },
           {
             label: 'Collapse All Panels',
             disabled: essentialsFocusDock || allPanelsCollapsed,

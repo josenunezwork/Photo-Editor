@@ -2445,7 +2445,7 @@
             "label": "Guides",
             "children": [
               {
-                "label": "Show Guides",
+                "label": "Guides",
                 "shortcut": "Ctrl+;",
                 "checked": true,
                 "disabled": true,
@@ -2507,15 +2507,13 @@
             "label": "-"
           },
           {
-            "label": "All Panels",
-            "checked": true,
-            "commandId": "editor.view.toggle-panels"
-          },
-          {
             "label": "Zen Mode",
             "shortcut": "F",
             "checked": false,
             "commandId": "editor.view.toggle-zen-mode"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Appearance",
@@ -2540,6 +2538,10 @@
         ],
         "label": "View",
         "paletteOnly": [
+          {
+            "label": "Hide Panels",
+            "commandId": "editor.view.toggle-panels"
+          },
           {
             "label": "Use Essentials Workspace",
             "disabled": true,
@@ -2691,6 +2693,12 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "All Panels",
+            "checked": true,
+            "commandId": "editor.view.toggle-panels",
+            "menuOnly": true
           },
           {
             "label": "Collapse All Panels",
@@ -5340,7 +5348,7 @@
             "label": "Guides",
             "children": [
               {
-                "label": "Show Guides",
+                "label": "Guides",
                 "shortcut": "Ctrl+;",
                 "checked": true,
                 "disabled": true,
@@ -5402,11 +5410,6 @@
             "label": "-"
           },
           {
-            "label": "All Panels",
-            "checked": true,
-            "commandId": "editor.view.toggle-panels"
-          },
-          {
             "label": "Zen Mode",
             "shortcut": "F",
             "checked": false,
@@ -5431,6 +5434,9 @@
             "sideEffect": "external"
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Appearance",
             "children": [
               {
@@ -5453,6 +5459,10 @@
         ],
         "label": "View",
         "paletteOnly": [
+          {
+            "label": "Hide Panels",
+            "commandId": "editor.view.toggle-panels"
+          },
           {
             "label": "Use Essentials Workspace",
             "commandId": "editor.view.use-essentials-workspace"
@@ -5594,6 +5604,12 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "All Panels",
+            "checked": true,
+            "commandId": "editor.view.toggle-panels",
+            "menuOnly": true
           },
           {
             "label": "Collapse All Panels",
@@ -8179,7 +8195,7 @@
             "label": "Guides",
             "children": [
               {
-                "label": "Show Guides",
+                "label": "Guides",
                 "shortcut": "Ctrl+;",
                 "checked": true,
                 "disabled": false,
@@ -8237,11 +8253,6 @@
             "label": "-"
           },
           {
-            "label": "All Panels",
-            "checked": true,
-            "commandId": "editor.view.toggle-panels"
-          },
-          {
             "label": "Zen Mode",
             "shortcut": "F",
             "checked": false,
@@ -8266,6 +8277,9 @@
             "sideEffect": "external"
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Appearance",
             "children": [
               {
@@ -8288,6 +8302,10 @@
         ],
         "label": "View",
         "paletteOnly": [
+          {
+            "label": "Hide Panels",
+            "commandId": "editor.view.toggle-panels"
+          },
           {
             "label": "Use Essentials Workspace",
             "commandId": "editor.view.use-essentials-workspace"
@@ -8428,6 +8446,12 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "All Panels",
+            "checked": true,
+            "commandId": "editor.view.toggle-panels",
+            "menuOnly": true
           },
           {
             "label": "Collapse All Panels",
