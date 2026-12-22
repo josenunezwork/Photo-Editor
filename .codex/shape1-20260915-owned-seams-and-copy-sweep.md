@@ -74,7 +74,7 @@ The benefit is stated as lane parallelism and one-owner truth, never as size:
   Eight files read `MenuBar.tsx` as text (grep; the lane finds the real set): `MenuBar.memoDeps.test.ts`
   (menu-tree and palette memo deps — must pass unedited), `MenuBar.commandPaletteBoundary.test.ts`,
   `MenuBar.experienceToggle.test.tsx`, `MenuBar.commandCatalogPin.test.tsx`, `MenuBar.menuTreePin.test.tsx`,
-  `src/ui/dialogs/MenuBar.dialogMargins.test.ts`, `src/lib/shell/toolStatus.test.ts`,
+  `MenuBar.dialogMargins.test.ts`, `src/lib/shell/toolStatus.test.ts`,
   `src/ui/automation/agentRun/look/agentLookBoundary.contract.test.ts`.
 - **G8** The sweep census (`/private/tmp/photo-ux7-evidence-20260915/shape1/sweep-recon.md`): five
   private dimension helpers (3 ASCII, 2 Unicode); both spellings inside `toolStatus.ts` (`:890` vs
@@ -90,8 +90,8 @@ The benefit is stated as lane parallelism and one-owner truth, never as size:
 #### Lane S-A — the view bar and the corner seats out of CanvasView (M)
 
 Owns: `src/ui/canvas/CanvasView.tsx` (single writer this wave), `src/ui/canvas/overlay/CanvasViewBar.tsx`
-(new), `src/ui/canvas/overlay/canvasCornerSeats.ts` (new) and their tests, `src/ui/canvas/CanvasView.viewChrome.contract.test.ts`,
-`src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts`, one-line constant adoptions in
+(new), `src/ui/canvas/overlay/canvasCornerSeats.ts` (new) and their tests, `CanvasView.viewChrome.contract.test.ts`,
+`transientDocumentPreviewWiring.contract.test.ts`, one-line constant adoptions in
 `src/ui/canvas/overlay/NotificationCenter.tsx:25`, `src/ui/canvas/overlay/ContextualActionBar.tsx:45`
 and `src/ui/layout/AppShell.tsx:1329`, and the ADR 0068 §2 CanvasView addendum.
 

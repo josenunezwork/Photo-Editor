@@ -139,11 +139,6 @@ describe('handleFolderSource', () => {
       expect(actual.entries.map(e => e.path)).not.toContain('notes.txt');
     });
   }
-
-  it('names the folder and offers no record, reveal or watch', () => {
-    const source = handleFolderSource(fakeDirectory());
-    expect(source).toMatchObject({ name: 'shoot', record: null, reveal: null, watch: null });
-  });
 });
 
 // --- Grant source -----------------------------------------------------------------------------

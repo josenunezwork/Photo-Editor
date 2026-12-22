@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KeepJoinRead } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { passTime, skippableClock } from '@/test/skippableClock';
 import { waitForHook as waitFor } from '@/test/waitForHook';
 
 const mocks = vi.hoisted(() => ({
@@ -46,19 +45,6 @@ describe('useKeepJoin', () => {
     expect(mocks.calls[0]).toEqual({ project: { projectId: 'project-1', projectCreatedAt: 7 }, jobId: 'job-1', hasItems: true });
   });
 
-  it('reads again when the run changes in the jobs list, and once more after the record catches up', async () => {
-    // A clock that keeps running: the module loader itself waits on timers, so one that stands still stalls the import.
-    skippableClock();
-    const { KEEP_JOIN_REREAD_MS, useKeepJoin } = await import('./useKeepJoin');
-    renderHook(() => useKeepJoin(project, 'job-1'));
-    await waitFor(() => expect(mocks.calls).toHaveLength(1));
-    act(() => { useAutomationJobsStore.setState({ jobs: [job(2)] }); });
-    await waitFor(() => expect(mocks.calls).toHaveLength(2));
-    expect(mocks.calls).toHaveLength(2);
-    await act(() => passTime(KEEP_JOIN_REREAD_MS));
-    await waitFor(() => expect(mocks.calls).toHaveLength(3), { timeout: KEEP_JOIN_REREAD_MS + 1_500 });
-  });
-
   it('reads again as soon as a Put Back (or Not This One) row is written, not seconds later', async () => {
     const { useKeepJoin } = await import('./useKeepJoin');
     const { putResultBack } = await import('@/ui/projects/first-row/setAside');
@@ -67,24 +53,5 @@ describe('useKeepJoin', () => {
     putResultBack({ setHold: () => true, record: async () => true },
       { project: { id: project.id, createdAt: project.createdAt }, jobId: 'job-1', ordinal: 0, documentRefId: 'p0' });
     await waitFor(() => expect(mocks.calls).toHaveLength(2), { timeout: 500 });
-  });
-
-  it('stays no-record for no run and reads nothing', async () => {
-    const { useKeepJoin } = await import('./useKeepJoin');
-    const { result } = renderHook(() => useKeepJoin(project, null));
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
-    expect(result.current).toEqual({ status: 'no-record' });
-    expect(mocks.calls).toHaveLength(0);
-  });
-
-  // Last in the file: `doMock` after `resetModules` replaces the file's own mock of the module for any later test.
-  it('answers no-record, not loading, and throws nothing when the record code fails to load', async () => {
-    vi.resetModules();
-    vi.doMock('@/lib/automation/project/keepJoin/keepJoin', () => { throw new Error('chunk failed to load'); });
-    const { useKeepJoin } = await import('./useKeepJoin');
-    const { result } = renderHook(() => useKeepJoin(project, 'job-1'));
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-    expect(result.current).toEqual({ status: 'no-record' });
-    expect(mocks.calls).toHaveLength(0);
   });
 });

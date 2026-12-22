@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test';
 import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 
-/** The bucket in src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts; models.test.ts keeps the two equal. */
+/** The bucket in src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts. */
 export const MODEL_CACHE = 'gimpshop-local-models-v1';
 
 export interface LocalModelFile { readonly url: string; readonly file: string; readonly bytes: number }

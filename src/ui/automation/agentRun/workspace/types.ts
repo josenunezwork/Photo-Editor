@@ -20,7 +20,7 @@ import type { AgentPresetPlanDisplayValueV1 } from '@/ui/automation/agentRun/pla
 import type { AgentPlanEditV1 } from '@/lib/automation/agent/plan/agentPlanEdit';
 import type { AgentPlanReviewCandidateV1, AgentPlanReviewResultV1 } from '@/ui/automation/agentRun/plan/agentPlanReviewCandidate';
 import type { Document as EditorDocument } from '@/model/Document';
-import type { AgentDiffViewerParameterDelta } from '@/ui/automation/agentRun/AgentDiffViewer';
+import type { AgentProposalParameterDelta } from '@/ui/automation/agentRun/agentProposalHumanization';
 
 export type AgentRunStage =
   | 'idle'
@@ -114,7 +114,7 @@ export interface ResultDiffPresentation {
   readonly heatmapDataUrl: string | null;
   readonly width: number | null;
   readonly height: number | null;
-  readonly parameterDeltas: readonly AgentDiffViewerParameterDelta[];
+  readonly parameterDeltas: readonly AgentProposalParameterDelta[];
 }
 
 export const EMPTY_RESULT_DIFF: ResultDiffPresentation = Object.freeze({

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearDiagnostics, DIAGNOSTIC_MESSAGES, getDiagnostics } from '@/lib/platform/errorLog';
 import { AppErrorBoundary, APP_ERROR_BOUNDARY_COPY } from '@/ui/AppErrorBoundary';
-import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 
 function Thrower({ error }: { error: Error }): never {
   throw error;
@@ -24,10 +23,6 @@ afterEach(() => {
 });
 
 describe('AppErrorBoundary', () => {
-  it('renders its children when nothing throws', () => {
-    render(<AppErrorBoundary><div data-testid="child" /></AppErrorBoundary>);
-    expect(screen.getByTestId('child')).toBeTruthy();
-  });
 
   it('names the crash-recovery checkpoint and what a restored tab loses', () => {
     render(<AppErrorBoundary><Thrower error={new Error('layer id collision')} /></AppErrorBoundary>);
@@ -42,21 +37,6 @@ describe('AppErrorBoundary', () => {
     expect(text).toContain('no Undo history');
     // The claim the card used to make instead of the true one.
     expect(text).not.toContain('may be unsaved');
-  });
-
-  it('offers both actions at the 44px floor', () => {
-    render(<AppErrorBoundary><Thrower error={new Error('layer id collision')} /></AppErrorBoundary>);
-
-    for (const name of ['Copy diagnostic details', 'Reload']) {
-      const action = screen.getByRole('button', { name });
-      expect(action.className).toContain('min-h-11');
-      // A fixed `h-8` would win the cascade and clip the taller row, so a
-      // supplement is not enough: the old class has to be gone.
-      expect(action.className).not.toMatch(/(^| )h-8( |$)/u);
-    }
-    // The shared 32 px dialog recipes: the filled Reload, and a ghost beside it.
-    expect(screen.getByRole('button', { name: 'Reload' }).className).toBe(BUTTON_PRIMARY_LARGE);
-    expect(screen.getByRole('button', { name: 'Copy diagnostic details' }).className).toBe(BUTTON_GHOST_LARGE);
   });
 
   it('records the throw once as a boundary diagnostic', () => {

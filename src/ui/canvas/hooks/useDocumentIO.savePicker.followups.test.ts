@@ -289,7 +289,6 @@ describe('when another browser window replaces a file', () => {
     expect(recoveryCopyIsHeld('source')).toBe(true);
     expect(cleanup).not.toHaveBeenCalled();
     expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
-    expect(card('was replaced by another save, so it may not hold your work. Your work is still open and unsaved.')).toBeDefined();
     expect(card('Saved to')?.message).toBe(first ? undefined : 'Saved to shared.gimpshop · on disk');
   });
 

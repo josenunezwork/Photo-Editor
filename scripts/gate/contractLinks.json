@@ -1,65 +1,9 @@
 {
   "links": [
     {
-      "test": "src/ui/primitives/Spot.test.tsx",
-      "reason": "Scans UI sources so an empty state names a spot illustration and the drawings stay in one lazy module.",
-      "include": ["^src/ui/.*\\.tsx$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/primitives/buttonSystem.contract.test.ts",
-      "reason": "Scans every <button> under src/ui so one that looks like a button takes its states from the shared recipes.",
-      "include": ["^src/ui/.*\\.tsx$"],
-      "exclude": ["\\.test\\.tsx$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/primitives/formControls.contract.test.ts",
-      "reason": "Scans UI sources for text fields that spell out their own look instead of the shared field recipe.",
-      "include": ["^src/ui/.*\\.tsx$", "^src/ui/primitives/textFieldClass\\.ts$", "^src/index\\.css$", "^tailwind\\.config\\.js$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/icons/iconFamily.contract.test.ts",
-      "reason": "Scans icon imports under src/ so every surface uses the one drawing per meaning.",
-      "include": ["^src/.*\\.tsx?$", "^src/index\\.css$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/surfaces.contract.test.ts",
-      "reason": "Scans component sources and shared CSS for one-off shadows, radii, backdrops, type sizes and dividers.",
-      "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$", "^src/index\\.css$", "^tailwind\\.config\\.js$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/layers.contract.test.ts",
-      "reason": "Scans component sources and CSS for app-wide stacking numbers outside the layer tokens.",
-      "include": ["^src/.*\\.tsx?$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/askLiving.contract.test.ts",
-      "reason": "Scans Ask and image engine sources for hand-copied marks, a second step track, and a second Ask outline inside the box.",
-      "include": ["^src/ui/automation/.*\\.tsx?$", "^src/ui/primitives/(?:ask|Ask).*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/motionLanguage.contract.test.ts",
-      "reason": "Scans UI sources for animated layout properties, one-off animation times, bounces and disclosures that skip the shared fold.",
-      "include": ["^src/ui/.*\\.tsx?$", "^src/main\\.tsx$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/canvas/overlay/markPainters.contract.test.ts",
-      "reason": "Reads the canvas mark painters and the stylesheet so handles, readout plates and cursors keep one drawing.",
-      "include": ["^src/ui/canvas/overlay/.*\\.tsx?$", "^src/ui/canvas/CanvasView\\.tsx$", "^src/index\\.css$"],
+      "test": "scripts/drive/page/storedRuns.test.ts",
+      "reason": "Scans src/ so the app never imports the drive's stored-run seed.",
+      "include": ["^src/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]
     },
@@ -67,27 +11,6 @@
       "test": "src/ui/automation/jobs/storedRunReason.contract.test.ts",
       "reason": "Reads the files that write a run's failure, pause and skip reasons so a new one cannot ship without plain words.",
       "include": ["^src/lib/automation/(?:project/jobs|recipe)/[^/]+\\.ts$", "^src/lib/automation/project/projectBatchActionPolicy\\.ts$", "^src/automationRuntime/agentProjectLookRolloutController\\.ts$", "^src/ui/projects/retainProjectBatchResult\\.ts$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/hardCodedColors.contract.test.ts",
-      "reason": "Scans component sources under src/ so a colour outside the theme tokens is listed with its reason.",
-      "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/motionFocusScan.contract.test.ts",
-      "reason": "Scans UI sources and stylesheets for one-off motion, motion with no reduced form, and hidden focus outlines with no ring.",
-      "include": ["^src/ui/.*\\.tsx?$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/segmentScan.contract.test.ts",
-      "reason": "Scans UI sources for a chosen segment drawn by hand instead of with ToggleGroup or BUTTON_SEGMENT.",
-      "include": ["^src/ui/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]
     },
@@ -141,15 +64,7 @@
     {
       "test": "src/lib/automation/generalImage/methodLocalCatalogClosure.test.ts",
       "reason": "Reads pinned digest entries and walks Method and catalogue runtime import closures from disk.",
-      "include": [
-        "^scripts/methodLocalDigest/entries/pinned/",
-        "^src/lib/(?:automation/generalImage|marketplace|selection|segmentation|pixelOps)/.*\\.tsx?$",
-        "^src/model/Selection.*\\.ts$",
-        "^src/tools/(?:select/.*|autoStraighten)\\.ts$",
-        "^src/engine/ops/(?:curveMath|studioLightField)\\.ts$",
-        "^src/ui/automation/agentRun/creative/partner/regions/.*\\.ts$",
-        "^scripts/catalogue/.*\\.ts$"
-      ],
+      "include": ["^scripts/methodLocalDigest/entries/pinned/", "^src/lib/(?:automation/generalImage|marketplace|selection|segmentation|pixelOps)/.*\\.tsx?$", "^src/model/Selection.*\\.ts$", "^src/tools/(?:select/.*|autoStraighten)\\.ts$", "^src/engine/ops/(?:curveMath|studioLightField)\\.ts$", "^src/ui/automation/agentRun/creative/partner/regions/.*\\.ts$", "^scripts/catalogue/.*\\.ts$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]
     },
@@ -162,10 +77,7 @@
     {
       "test": "scripts/source-closure.test.ts",
       "reason": "Walks runtime import graphs and script directories for hand-kept source-closure manifests.",
-      "include": [
-        "^scripts/(?:campaignEditions|featureAnnotate|productFeatures|catalogCards|catalogue|retailTickets)/.*\\.(?:ts|mjs)$",
-        "^src/lib/automation/generalImage/.*\\.ts$"
-      ],
+      "include": ["^scripts/(?:campaignEditions|featureAnnotate|productFeatures|catalogCards|catalogue|retailTickets)/.*\\.(?:ts|mjs)$", "^src/lib/automation/generalImage/.*\\.ts$"],
       "exclude": ["\\.(?:test|test-support)\\."],
       "scopes": ["fast", "gate"]
     },
@@ -184,13 +96,6 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/ui/moreIcon.contract.test.ts",
-      "reason": "Walks every non-test .tsx under src/ui to keep one 'more' icon at one size.",
-      "include": ["^src/ui/.*\\.tsx$"],
-      "exclude": ["\\.test\\.tsx$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "scripts/boundaryClaims.contract.test.ts",
       "reason": "Walks src/ and GitHub workflows to enforce UI-neutral automation, parity-decision and Cloudflare boundaries.",
       "include": ["^src/.*\\.tsx?$", "^\\.github/workflows/.*\\.ya?ml$"],
@@ -205,49 +110,10 @@
       "scopes": ["gate"]
     },
     {
-      "test": "scripts/check-bundle-budget.jobHistoryPins.test.ts",
-      "reason": "Scans job-history-lazy modules so their value imports stay out of the Jobs dialog chunk.",
-      "include": ["^src/ui/automation/jobs/job-history-lazy/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "scripts/check-bundle-budget.recordedPins.test.ts",
       "reason": "Scans src/lib/automation/recorded modules so every production module is pinned to a lazy chunk.",
-      "include": ["^src/lib/automation/recorded/.*\\.tsx?$"],
+      "include": ["^src/lib/automation/recorded/.*\\.tsx?$", "^src/ui/automation/jobs/(?:job-history|target-review)-lazy/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "scripts/check-bundle-budget.targetReviewPins.test.ts",
-      "reason": "Scans target-review-lazy modules so their value imports stay out of the Jobs dialog chunk.",
-      "include": ["^src/ui/automation/jobs/target-review-lazy/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "scripts/drive/lib/scenario.test.ts",
-      "reason": "Scans scripts/drive/scenarios/*.json to validate every shipped drive scenario.",
-      "include": ["^scripts/drive/scenarios/.*\\.json$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "scripts/drive/page/storedRuns.test.ts",
-      "reason": "Scans src/ so the app never imports the drive's stored-run seed.",
-      "include": ["^src/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "scripts/generalImageWorker/modelContract.repairScope.test.ts",
-      "reason": "Reads every saved modelContractReplay JSON fixture to check repair-scope invariants.",
-      "include": ["^scripts/generalImageWorker/__fixtures__/modelContractReplay/.*\\.json$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "scripts/generalImageWorker/modelContract.vagueTarget.test.ts",
-      "reason": "Reads every saved modelContractReplay JSON fixture to check vague-target contract hints.",
-      "include": ["^scripts/generalImageWorker/__fixtures__/modelContractReplay/.*\\.json$"],
       "scopes": ["fast", "gate"]
     },
     {
@@ -279,13 +145,6 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/driver/driverAnchors.test.ts",
-      "reason": "Scans non-driver src/ sources to verify every registered driver anchor exists in UI markup.",
-      "include": ["^src/.*\\.tsx?$"],
-      "exclude": ["^src/driver/", "\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/driver/driverBoundary.test.ts",
       "reason": "Scans src/driver/ sources to enforce static driver import boundaries.",
       "include": ["^src/driver/.*\\.[cm]?[jt]sx?$"],
@@ -293,22 +152,10 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/driver/drivingDoc.test.ts",
-      "reason": "Scans scripts/drive/scenarios/*.json so docs/DRIVING.md names every shipped scenario.",
-      "include": ["^scripts/drive/scenarios/.*\\.json$", "^docs/DRIVING\\.md$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/engine/shaders/allShaders.browser.test.ts",
       "reason": "Discovers every shader module under src/engine/shaders/ to compile it in WebGL2.",
       "include": ["^src/engine/shaders/.*\\.ts$"],
       "exclude": ["\\.test\\.ts$", "\\.d\\.ts$"],
-      "scopes": ["gate"]
-    },
-    {
-      "test": "src/lib/automation/agent/agentEditCritic.test.ts",
-      "reason": "Scans src/ sources (including tests) for critic boundary assertions.",
-      "include": ["^src/.*\\.tsx?$"],
       "scopes": ["gate"]
     },
     {
@@ -325,13 +172,6 @@
       "scopes": ["gate"]
     },
     {
-      "test": "src/lib/automation/agent/trust/agentAutopilotTaskGrant.authority.test.ts",
-      "reason": "Scans src/ production sources to enforce Autopilot task grant authority boundaries.",
-      "include": ["^src/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/lib/automation/generalImage/capability/capabilityCompiler.policy.test.ts",
       "reason": "Scans src/ and scripts/ production files to forbid test-only sandbox bypass symbols.",
       "include": ["^(?:src|scripts)/.*\\.[cm]?[jt]sx?$"],
@@ -339,23 +179,11 @@
       "scopes": ["gate"]
     },
     {
-      "test": "src/lib/automation/generalImage/vagueTargetRequest.test.ts",
-      "reason": "Reads every saved modelContractReplay JSON fixture to check vague-target request detection.",
-      "include": ["^scripts/generalImageWorker/__fixtures__/modelContractReplay/.*\\.json$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/lib/automation/project/hotFolder/hotFolder.test.ts",
       "reason": "Scans src/ production sources so only the project panel and watch runtime import hotFolder.",
       "include": ["^src/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["gate"]
-    },
-    {
-      "test": "src/lib/automation/project/jobs/projectMethodRunPath.guard.test.ts",
-      "reason": "Scans src/ (including tests) so the retired stand-in project method worker fixture stays absent.",
-      "include": ["^src/.*\\.tsx?$"],
-      "scopes": ["fast", "gate"]
     },
     {
       "test": "src/lib/automation/project/schedule/runSchedule.test.ts",
@@ -372,42 +200,9 @@
       "scopes": ["gate"]
     },
     {
-      "test": "src/lib/automation/spatial/localSegmentationAcceptedStore.test.ts",
-      "reason": "Scans src/ production sources so only localSegmentation registers accepted segmentation handles.",
-      "include": ["^src/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/lib/automation/studio/brand/brandAuthorityBoundary.test.ts",
-      "reason": "Scans provider and council directories to keep human-only brand asset writers unreachable.",
-      "include": ["^src/lib/automation/(?:provider|studio/council)/.*\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/model/toolRegistry.contract.test.ts",
-      "reason": "Scans src/ production sources to prevent duplicate per-tool maps outside toolRegistry.",
-      "include": ["^src/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/test/devPhotos.test.ts",
       "reason": "Runs git grep across .ts and .tsx files so no new checkout home-path fallbacks appear.",
       "include": ["^.*\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/test/moduleBrowser.contract.test.ts",
-      "reason": "Scans src/ for .browser.test files to require the shared module-browser helper.",
-      "include": ["^src/.*\\.browser\\.test\\.ts"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/test/nodeRunnerGlProbe.contract.test.ts",
-      "reason": "Scans non-browser src/ tests so none probes WebGL inside the Node runner.",
-      "include": ["^src/.*\\.test\\.tsx?$"],
-      "exclude": ["\\.browser\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]
     },
     {
@@ -425,12 +220,6 @@
       "scopes": ["gate"]
     },
     {
-      "test": "src/ui/automation/agentRun/generalImage/collection/collectionCopy.test.ts",
-      "reason": "Globs automation copy modules for irregular singular countNoun calls.",
-      "include": ["^src/ui/automation/.*[Cc]opy\\.ts$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/ui/automation/agentRun/generalImage/generalImagePaidDisclosure.policy.test.tsx",
       "reason": "Scans generalImage UI sources for paid-disclosure call-site coverage.",
       "include": ["^src/ui/automation/agentRun/generalImage/.*\\.tsx?$"],
@@ -438,24 +227,10 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/ui/automation/agentRun/hooks/useRegionPause.reviewedRun.test.ts",
-      "reason": "Scans src/ui/ production sources for reviewed-run region pause producers.",
-      "include": ["^src/ui/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/ui/automation/agentRun/provider/providerRecipientCopy.test.ts",
       "reason": "Scans src/ production sources for provider recipient disclosure copy rules.",
       "include": ["^src/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/automation/agentShift/AgentShiftPanel.test.tsx",
-      "reason": "Scans src/ui/automation/agentShift/ sources for shift panel boundary checks.",
-      "include": ["^src/ui/automation/agentShift/.*\\.tsx?$"],
-      "exclude": ["\\.test\\."],
       "scopes": ["fast", "gate"]
     },
     {
@@ -487,26 +262,6 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/ui/primitives/askGlyphs.test.tsx",
-      "reason": "Scans src/ui/layout and src/ui/hub sources to keep askGlyphs out of boot bundles.",
-      "include": ["^src/ui/(?:layout|hub)/.*\\.(?:tsx?|css)$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/primitives/dialogLayout.test.ts",
-      "reason": "Scans src/ production sources for dialog layout spacing and surface token compliance.",
-      "include": ["^src/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/projects/group-engine/groupEngineBoard.test.ts",
-      "reason": "Scans src/ui/projects/group-engine/ production sources so they import nothing from Ask.",
-      "include": ["^src/ui/projects/group-engine/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "scripts/campaignEditions/core/installation.contract.test.ts",
       "reason": "Reads campaignEditions source directories to verify the closed producer manifest covers every runtime import.",
       "include": ["^scripts/campaignEditions/.*\\.(?:ts|mjs)$"],
@@ -518,37 +273,6 @@
       "reason": "Verifies scripts/engine-eval/fixtures/paidCarrierCassettes contains only its synthetic manifest.",
       "include": ["^scripts/engine-eval/fixtures/paidCarrierCassettes/"],
       "scopes": ["gate"]
-    },
-    {
-      "test": "scripts/engine-eval/runtimeGate.cassetteBank.test.ts",
-      "reason": "Verifies scripts/engine-eval/fixtures/paidCarrierCassettes contains only its synthetic manifest.",
-      "include": ["^scripts/engine-eval/fixtures/paidCarrierCassettes/"],
-      "scopes": ["gate"]
-    },
-    {
-      "test": "scripts/gemini-model-literal.test.ts",
-      "reason": "Walks shipping src/ and scripts/ files so the Gemini agent-run model literal stays inside providerDefaults.",
-      "include": ["^(?:src|scripts)/.*\\.tsx?$"],
-      "exclude": ["\\.(?:test|testFixtures)\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "scripts/provider-cassette-corpus-honesty.test.ts",
-      "reason": "Walks tests/cassettes and compares coverage claims against docs/AUTOMATION.md and .github/workflows/static-checks.yml.",
-      "include": ["^tests/cassettes/", "^docs/AUTOMATION\\.md$", "^\\.github/workflows/static-checks\\.yml$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/lib/automation/benchmark/benchmarkScoreboard.test.ts",
-      "reason": "Pins the committed files and schema under docs/benchmarks/agent-task-success/.",
-      "include": ["^docs/benchmarks/agent-task-success/"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "tests/unit/manualDocsParity.test.ts",
-      "reason": "Reads every chapter in docs/manual/ to verify menu paths, shortcuts and CLI help parity.",
-      "include": ["^docs/manual/.*\\.md$"],
-      "scopes": ["fast", "gate"]
     },
     {
       "test": "scripts/ci-workflow.test.ts",
@@ -575,10 +299,6 @@
       "reason": "Reads the output of small temporary builds it creates inside each test."
     },
     {
-      "test": "scripts/catalogue/cataloguePackage.test.ts",
-      "reason": "Reads temporary catalogue package output directories created inside each test."
-    },
-    {
       "test": "scripts/ai-treatment-run.test.ts",
       "reason": "Reads temporary CLI output directories created inside each test."
     },
@@ -587,20 +307,12 @@
       "reason": "Reads temporary output directories created inside each test."
     },
     {
-      "test": "scripts/bench/sweep/measure.test.ts",
-      "reason": "Reads temporary benchmark output files written under .tmp/ during the test."
-    },
-    {
       "test": "scripts/cameraIntake/appearanceMain.test.ts",
       "reason": "Reads temporary camera-intake output directories created inside each test."
     },
     {
       "test": "scripts/cameraIntake/main.test.ts",
       "reason": "Reads temporary camera-intake output directories created inside each test."
-    },
-    {
-      "test": "scripts/campaignEditions/changes/integration.test.ts",
-      "reason": "Reads temporary campaign-edition directories created inside each test."
     },
     {
       "test": "scripts/campaignEditions/changes/workflow.test.ts",
@@ -631,36 +343,8 @@
       "reason": "Reads temporary batch-journal directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/batchTriage.test.ts",
-      "reason": "Reads temporary batch-triage output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/catalogue.process.survey.test.ts",
-      "reason": "Reads temporary survey output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/catalogueReleaseDrift.test.ts",
-      "reason": "Reads temporary release-drift output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/catalogueReleaseReview.test.ts",
-      "reason": "Reads temporary release-review output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/consistency.process.artifacts.test.ts",
-      "reason": "Reads temporary consistency CLI output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/consistency.process.sidecar.test.ts",
-      "reason": "Reads temporary consistency sidecar output directories created inside each test."
-    },
-    {
       "test": "scripts/catalogue/consistency.process.workers.test.ts",
       "reason": "Reads temporary consistency worker output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/decodedSourceCache.test.ts",
-      "reason": "Reads temporary cache directories created inside each test."
     },
     {
       "test": "scripts/catalogue/editorDirectMark.test.ts",
@@ -695,20 +379,8 @@
       "reason": "Reads temporary tone role-method fixture directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/release.recursive.test.ts",
-      "reason": "Reads temporary recursive release output directories created inside each test."
-    },
-    {
       "test": "scripts/catalogue/release.test.ts",
       "reason": "Reads temporary release output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/release.workers.test.ts",
-      "reason": "Reads temporary worker release output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/releaseEncodePool.test.ts",
-      "reason": "Reads temporary encode-pool output directories created inside each test."
     },
     {
       "test": "scripts/catalogue/run.cleanup.process.test.ts",
@@ -719,24 +391,8 @@
       "reason": "Reads temporary catalogue checkpoint directories created inside each test."
     },
     {
-      "test": "scripts/engine-eval/labelExport.test.ts",
-      "reason": "Reads temporary label-export output directories created inside each test."
-    },
-    {
-      "test": "scripts/engine-eval/paidCarrierCassette.test.ts",
-      "reason": "Reads temporary paid-carrier cassette directories created inside each test."
-    },
-    {
       "test": "scripts/engine-eval/resume.test.ts",
       "reason": "Reads temporary resume fixture directories created inside each test."
-    },
-    {
-      "test": "scripts/engine-eval/runInterleavedAb.test.ts",
-      "reason": "Reads temporary interleaved A/B output directories created inside each test."
-    },
-    {
-      "test": "scripts/engine-eval/samTextDiskCache.test.ts",
-      "reason": "Reads temporary SAM text cache directories created inside each test."
     },
     {
       "test": "scripts/featureAnnotate/workflow.process.test.ts",
@@ -747,10 +403,6 @@
       "reason": "Lists only the npx cache in the home folder to find an installed copy of the pinned Node."
     },
     {
-      "test": "scripts/featureProjects/workingSet/lifecycle.process.test.ts",
-      "reason": "Reads temporary working-set lifecycle directories created inside each test."
-    },
-    {
       "test": "scripts/generalImageWorker/engineSettings.test.ts",
       "reason": "Reads temporary engine-settings directories created inside each test."
     },
@@ -759,16 +411,8 @@
       "reason": "Reads temporary reservation-ledger directories created inside each test."
     },
     {
-      "test": "scripts/generalImageWorker/liveTask.pngTiming.test.ts",
-      "reason": "Reads temporary live-task PNG timing directories created inside each test."
-    },
-    {
       "test": "scripts/generalImageWorker/liveTask.test.ts",
       "reason": "Reads temporary live-task output directories created inside each test."
-    },
-    {
-      "test": "scripts/generalImageWorker/paidResponseArchive.test.ts",
-      "reason": "Reads temporary paid-response archive directories created inside each test."
     },
     {
       "test": "scripts/generalImageWorker/service.stopSettlement.process.test.ts",
@@ -779,36 +423,16 @@
       "reason": "Reads temporary graphics-intake output directories created inside each test."
     },
     {
-      "test": "scripts/graphicsPack/files.test.ts",
-      "reason": "Reads temporary graphics-pack fixture directories created inside each test."
-    },
-    {
       "test": "scripts/graphicsPack/pipeline.test.ts",
       "reason": "Reads temporary graphics-pack pipeline directories created inside each test."
-    },
-    {
-      "test": "scripts/list-source-pins.test.ts",
-      "reason": "Contains readdirSync only inside a string-literal fixture fed to parseSourceReaderTest."
-    },
-    {
-      "test": "scripts/marketplaceBatch/localObjectModel.test.ts",
-      "reason": "Reads temporary marketplace-batch model directories created inside each test."
     },
     {
       "test": "scripts/productFeatures/workflow.process.test.ts",
       "reason": "Reads temporary product-features workflow directories created inside each test."
     },
     {
-      "test": "scripts/provider-cassette-corpus-claims.test.ts",
-      "reason": "Reads temporary empty cassette root directories created inside each test."
-    },
-    {
       "test": "scripts/studioAssets/main.test.ts",
       "reason": "Reads temporary studio-assets output directories created inside each test."
-    },
-    {
-      "test": "scripts/studioAssets/visibility.test.ts",
-      "reason": "Reads temporary studio-assets visibility directories created inside each test."
     },
     {
       "test": "scripts/studioProof/pipeline.test.ts",
@@ -823,8 +447,28 @@
       "reason": "Cleans temporary crash-test output files written under .tmp/bench/methodOutputs."
     },
     {
-      "test": "tests/unit/live-gemini-evidence-publication.test.ts",
-      "reason": "Reads temporary publication output directories created inside each test."
+      "test": "scripts/campaignEditions/changes/pdf.test.ts",
+      "reason": "Reads temporary campaign-edition directories created inside each test."
+    },
+    {
+      "test": "scripts/catalogue/catalogue.process.test.ts",
+      "reason": "Reads temporary survey output directories created inside each test."
+    },
+    {
+      "test": "scripts/catalogue/consistency.process.test.ts",
+      "reason": "Reads temporary consistency sidecar output directories created inside each test."
+    },
+    {
+      "test": "scripts/catalogue/catalogueFolderInput.test.ts",
+      "reason": "Reads temporary cache directories created inside each test."
+    },
+    {
+      "test": "scripts/graphicsPack/images.test.ts",
+      "reason": "Reads temporary graphics-pack fixture directories created inside each test."
+    },
+    {
+      "test": "scripts/marketplaceBatch/units.test.ts",
+      "reason": "Reads temporary marketplace-batch model directories created inside each test."
     }
   ]
 }

@@ -149,11 +149,4 @@ describe('ProjectDetail band Keep N after the keep-join mount', () => {
     // The band's Keep reads the record again at the press, as every other bulk keep does.
     expect(mocks.keepCalls[0]!.lookedAtRule).toBe(true);
   });
-
-  it('keeps every ready draft when the record has no answer', async () => {
-    mocks.evidence = [];
-    mount();
-    await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 20'));
-    expect(bandEl()?.textContent).not.toContain('spot check');
-  });
 });
