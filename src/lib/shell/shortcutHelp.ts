@@ -135,7 +135,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Switch to the previous or next document tab (wraps)', shortcut: '← / →' },
       { action: 'Switch to the first or last document tab', shortcut: 'Home / End' },
+      { action: 'Move the focused document tab left or right', shortcut: 'Shift+← / Shift+→' },
       { action: 'Close the focused document tab', shortcut: 'Delete / Backspace' },
+      { action: 'Open the focused document tab’s menu', shortcut: 'Shift+F10' },
     ],
   },
   {
@@ -223,6 +225,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: MASK_TO_SELECTION_SHORTCUT },
       { action: 'Layer alpha to selection (replace / add / subtract / intersect)', shortcut: LAYER_ALPHA_TO_SELECTION_SHORTCUT },
       { action: 'Copy mask to another layer', shortcut: 'Alt+drag mask' },
+      { action: 'Duplicate a layer where you drop it', shortcut: 'Alt+drag layer' },
     ],
   },
   {

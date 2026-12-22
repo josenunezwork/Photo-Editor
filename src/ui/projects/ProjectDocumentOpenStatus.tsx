@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 
+import { CircleAlert } from 'lucide-react';
+
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 import type { ProjectDocumentOpenStatusValue } from './useProjectDocumentOpenWorkflow';
 
@@ -26,11 +28,13 @@ export function ProjectDocumentOpenStatus({ status, busy, onRetry, onDismiss }: 
   const retryBlocked = pending || busy;
   return (
     <div
-      aria-live="polite"
+      // A refusal is also a notice, which says its reason; reading it here too would say it twice.
+      aria-live={phase === 'refused' ? 'off' : 'polite'}
       className={`mt-2 flex flex-wrap items-center gap-2 rounded-floating px-3 py-2 text-[12px] text-primary ${phase === 'refused' ? 'border border-danger bg-danger-surface' : 'bg-panel'}`}
       data-project-document-open-status={phase ?? undefined}
       role="status"
     >
+      {phase === 'refused' ? <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" /> : null}
       <div className="min-w-0 flex-1 break-words">
         <p>{pending
           ? PROJECT_DETAIL_COPY.openPending(target.title, target.projectName, target.versionDescription)

@@ -105,7 +105,7 @@ import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LAYER_PROGRAM_RUN_FAILURE, LOC
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
 //   2. Report and Input Helpers       — Report projections, editor text, verification labels, and document creation share panel inputs.
 //   3. Automation Panel Closure       — Recipe, batch, brief, mock-edit, command, and export UI share one operator state boundary.
-// Search for "── N." to jump. Readers that parse this file as text: AutomationPanel.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Agent and Companion Boundaries ─────────────────────────────────────────
@@ -2116,7 +2116,7 @@ export function AutomationPanel() {
       {agentRunAvailable ? (
         <div>
           <button
-            className="focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-floating bg-control-fill p-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-floating bg-control-fill p-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-dim"
             data-agent-run-panel-opener="true"
             onClick={() => { openAskEntry(__AGENT_RUNS__); }}
             disabled={legacyRunActive}

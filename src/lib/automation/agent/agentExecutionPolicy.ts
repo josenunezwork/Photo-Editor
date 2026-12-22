@@ -99,7 +99,7 @@ import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from './trust/
 //   8. Execution Classification API            — The closed dispatch table and public classifier expose the policy decision.
 //   9. Operator Feedback Policy                — Bounded feedback turns use a separate disposition and message vocabulary.
 //  10. Receipt Validation                      — Execution receipts are checked against normalized call and observed effect state.
-// Search for "── N." to jump. Readers that parse this file as text: brief/agentBriefProjectCompilerGrammarPin.test.ts; the critic isolation reader also scans this file but forbids its own basename here.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Authority Profiles and Policy Contracts ────────────────────────────────
@@ -1917,7 +1917,7 @@ function classifyApplyRecipeCall(_tool: AgentToolNameV1, call: AutomationToolCal
 }
 
 /**
- * Exported for `agentExecutionPolicy.dispatchParity.test.ts` only. Nothing on
+ * Nothing on
  * an execution path may index this table other than `classifyAgentExecutionCall`.
  */
 // ── 8. Execution Classification API ───────────────────────────────────────────

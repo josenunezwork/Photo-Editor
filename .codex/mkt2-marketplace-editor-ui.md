@@ -158,7 +158,7 @@ Owns (create or edit):
 |---|---|
 | `src/lib/marketplace/render.ts` (new) + `src/lib/marketplace/render.test.ts` (new) | Shared render-and-check (§ Design 1) and an exported `flattenOverWhite`. New files only; no existing file in this directory changes |
 | `src/ui/projects/marketplace-batch-lazy/**` (new directory) | run module, model, copy, dialog, project-source helper, their tests |
-| `src/ui/hub/StartSection.tsx`, `src/ui/hub/startSectionCopy.ts`, `src/ui/hub/StartSection.test.ts` | one new button + lazy, conditionally rendered dialog |
+| `src/ui/hub/StartSection.tsx`, `src/ui/hub/startSectionCopy.ts`, `StartSection.test.ts` | one new button + lazy, conditionally rendered dialog |
 | `scripts/chunk-policy.ts`, `vite.config.ts`, `scripts/sw-build.ts`, `scripts/check-bundle-budget.ts` and their four tests `scripts/chunk-policy.test.ts`, `scripts/sw-build.test.ts`, `scripts/check-bundle-budget.test.ts`, `scripts/vite.config.chunk-policy.test.ts` | reserve the `marketplace-batch-lazy` root (§ Design 6). This spec grants the lane these registration files for this one root only |
 | `tests/e2e/marketplace-batch.home-library.spec.ts` (new) | the one Playwright spec |
 | `scripts/ui-census.mjs`, `scripts/ui-census-coverage.mjs`, `scripts/ui-census.baseline.darwin.json` | the `hub.marketplace` surface (§ Design 8) |
@@ -365,7 +365,7 @@ All user-visible strings live here (UI contract rules 14–16: use `×` not `x`,
 `countNoun` from `@/lib/shell/copyFormat` for counted nouns). Include:
 
 - Title "Make Marketplace-Ready Images"; Start button label the same (Title Case — the Start
-  section test pins Title Case labels, `src/ui/hub/StartSection.test.ts:111-120`).
+  section test pins Title Case labels, `StartSection.test.ts:111-120`).
 - One label per `RuleId` (`checker.ts:96-98`, 19 ids): background "Pure white background", fill
   "Product fill", size "Image size", aspect "Aspect ratio", centre "Centred", halo "Edge halo",
   fringe "Edge colour fringe", holes "Filled holes", components "Extra objects", shadow "Shadow",
@@ -540,7 +540,7 @@ logic in `marketplaceRun.ts` and `marketplaceBatchModel.ts` so it is unit-testab
   on override; only non-pass rules), export plan with and without warnings, name de-collision,
   copy map exhaustive over `RuleId`.
 - `MarketplaceBatchDialog.test.tsx` (jsdom, `@testing-library/react`, like
-  `src/ui/hub/StartSection.test.ts`): non-agentic shows the worker notice and no pairing field; Run
+  `StartSection.test.ts`): non-agentic shows the worker notice and no pairing field; Run
   disabled with a visible reason for 0 images and for Walmart without a minimum; after a run with a
   stubbed run function, the list's DOM order is fail before pass and each card shows its reasons;
   skipped items show their reason text.
@@ -698,7 +698,7 @@ new error, and zero errors in files you created or changed. Record the before/af
 **A — Phase 1**
 
 1. `npm run verify:quick` — counts unchanged except your files at zero errors.
-2. `npx vitest run src/lib/marketplace src/ui/projects/marketplace-batch-lazy src/ui/hub/StartSection.test.ts`
+2. `npx vitest run src/lib/marketplace src/ui/projects/marketplace-batch-lazy StartSection.test.ts`
    — all pass.
 3. `scripts/marketplaceBatch/` untouched: `git diff --stat db40beebd -- scripts/marketplaceBatch scripts/generalImageWorker src/lib/marketplace/index.ts`
    prints nothing, and `git diff --name-only db40beebd -- src/lib/marketplace` lists only `render.ts`

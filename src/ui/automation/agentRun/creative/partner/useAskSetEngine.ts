@@ -325,7 +325,10 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
             ) => Promise<T>): Promise<T | null> => withEngineSourceGate(async () => {
               if (!live() || !await sourceCurrent()) return null;
               const origin = useDocumentTabsStore.getState().activeTabId;
-              const releaseHub = useEditorStore.getState().hubOpen ? acquireHubAskTransientLease() : null;
+              const onHub = useEditorStore.getState().hubOpen;
+              const releaseHub = onHub ? acquireHubAskTransientLease() : null;
+              // From a project page the photo opens behind it: the same document is read, and the page stays in view.
+              const stayOnHub = onHub ? { preserveHubOnOpen: true } as const : {};
               transientLeaseDepthRef.current += 1;
               const read = async (lease?: { documentId: string; assertActive: () => void }) => {
                 const liveCanvas = actionsRef.current?.generalImage;
@@ -340,8 +343,8 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
                 return work(liveCanvas, { documentId: target.id, revision: target.revision }, isActive);
               };
               try {
-                if (source.kind === 'snapshot') return await actions.withTransientLibrarySnapshotDocument({ tileDocumentId: source.tileDocumentId, title: source.ref.title }, read);
-                if (source.kind === 'handle') return await actions.withTransientImageDocument(source.file, read);
+                if (source.kind === 'snapshot') return await actions.withTransientLibrarySnapshotDocument({ tileDocumentId: source.tileDocumentId, title: source.ref.title }, read, stayOnHub);
+                if (source.kind === 'handle') return await actions.withTransientImageDocument(source.file, read, stayOnHub);
                 const tabs = useDocumentTabsStore.getState();
                 const tab = useEditorStore.getState().document === source.doc
                   ? tabs.tabs.find(item => item.id === tabs.activeTabId)

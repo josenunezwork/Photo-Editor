@@ -1,0 +1,73 @@
+name: Set up the project
+description: Qualified Node, locked dependencies and, when asked, the engine Python and Chromium that unit tests need.
+
+inputs:
+  engine-python:
+    description: "'true' installs the isolated Python the engine guards and catalogue stages start."
+    default: 'false'
+  chromium:
+    description: "'true' installs the Chromium that *.browser.test.* files launch."
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # One place holds the Node version: the working-set runtime contract that the Mac gate and the pins also read
+    # (`qualifiedNodeVersion` in scripts/gate/nodeRuntime.mjs). A number typed here would drift: Nightly ran 24.24.0
+    # while the tests it runs refuse anything but the qualified version.
+    - name: Read the qualified Node version
+      id: node
+      shell: bash
+      run: |
+        version="$(jq -er '.node | capture("^v(?<exact>[0-9]+[.][0-9]+[.][0-9]+)$").exact' scripts/featureProjects/workingSet/entry-runtime.json)"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    # `cache: npm` keeps the download cache, keyed by package-lock.json. node_modules itself is not cached: with that
+    # cache `npm ci` takes 3-7 s, less than restoring the folder would.
+    - name: Use the qualified Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ steps.node.outputs.version }}
+        cache: npm
+
+    - name: Install locked dependencies
+      shell: bash
+      run: npm ci
+
+    # The Python engine guards and catalogue CPU stages need one isolated Python 3 with NumPy and SciPy
+    # (`scripts/gate/pythonRuntime.mjs` probes `-I -c "import numpy, scipy"`); worker scripts also import PIL and cv2.
+    # Versions match the interpreter the Mac gates resolve; ENGINE_GUARD_PYTHON points every resolver at it. No torch:
+    # native-model paths need local weights and stay off here, as they do on a Mac without them.
+    - name: Use Python 3.12
+      if: inputs.engine-python == 'true'
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install the engine guard Python packages
+      if: inputs.engine-python == 'true'
+      shell: bash
+      run: |
+        python -m pip install --disable-pip-version-check \
+          numpy==1.26.4 scipy==1.13.1 pillow==11.0.0 opencv-python-headless==4.10.0.84
+        echo "ENGINE_GUARD_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+
+    # Module-browser Vitest files need the full Chromium build (channel: 'chromium') that `playwright install chromium`
+    # provides alongside the headless shell.
+    - name: Cache Playwright browsers
+      if: inputs.chromium == 'true'
+      id: playwright-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+    - name: Install Chromium's system packages (browser cached)
+      if: inputs.chromium == 'true' && steps.playwright-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: npx playwright install-deps chromium
+
+    - name: Install Chromium
+      if: inputs.chromium == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npx playwright install --with-deps chromium

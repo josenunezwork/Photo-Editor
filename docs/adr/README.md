@@ -327,3 +327,17 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0318 | [Flow builds up within one stroke](0318-flow-builds-up-within-one-stroke.md) |
 | 0319 | [The look model downloads only on the person's yes, and its worker holds that rule](0319-the-look-model-downloads-only-on-the-person-s-yes.md) |
 | 0320 | [Draft ADR: sharpening previews are drawn at the photo's size](0320-draft-adr-sharpening-previews-are-drawn-at-the-photo-s-size.md) |
+| 0321 | [Content-Aware Fill runs its long loops natively and searches thin selections sparsely](0321-content-aware-fill-runs-its-long-loops-natively-and-searches.md) |
+| 0322 | [Draft ADR (fin-pasteback): a followed shadow gets its light back, and stays off until nothing in it is lost](0322-draft-adr-fin-pasteback-a-followed-shadow-gets-its-light.md) |
+| 0323 | [camera RAW opens in the editor (DNG, NEF, ARW)](0323-camera-raw-opens-in-the-editor-dng-nef-arw.md) |
+| 0324 | [A deleted look goes to Recently deleted](0324-a-deleted-look-goes-to-recently-deleted.md) |
+| 0325 | [An unfinished path takes Undo, and folding a group is not a History step](0325-an-unfinished-path-takes-undo-and-folding-a-group-is-not-a.md) |
+| 0326 | [Draft ADR: pushes run the related tests, releases rest on the full run](0326-draft-adr-pushes-run-the-related-tests-releases-rest-on-the.md) |
+| 0327 | [a catalogue batch finishes by itself](0327-a-catalogue-batch-finishes-by-itself.md) |
+| 0328 | [the other batch commands continue by themselves too](0328-the-other-batch-commands-continue-by-themselves-too.md) |
+| 0329 | [A brand kit holds a logo and two fonts](0329-a-brand-kit-holds-a-logo-and-two-fonts.md) |
+| 0330 | [Draft ADR: project templates keep references, and the Projects list keeps its view](0330-draft-adr-project-templates-keep-references-and-the-projects.md) |
+| 0343 | [A project knows its destinations, and what each one has](0343-a-project-knows-its-destinations-and-what-each-one-has.md) |
+| 0344 | [Draft ADR: a project backup carries the project's own decisions, and nothing about the device](0344-draft-adr-a-project-backup-carries-the-project-s-own.md) |
+| 0345 | [Draft ADR: photo crops take ordinary shop photos and supplied marks](0345-draft-adr-photo-crops-take-ordinary-shop-photos-and-supplied.md) |
+| 0346 | [Show stored data this version cannot read, and let a person remove a look or collection of it](0346-show-stored-data-this-version-cannot-read-and-let-a-person.md) |

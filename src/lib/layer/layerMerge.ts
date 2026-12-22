@@ -5,6 +5,11 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { joinCopyList } from './layerCopyList';
 import { layerHasLockedAncestry } from './layerTransform';
 
+/** Merging into a layer that is already a merge keeps its name, instead of "Sky merged merged". */
+export function mergedNameFor(lowerName: string): string {
+  return lowerName.endsWith(' merged') ? lowerName : lowerName + ' merged';
+}
+
 export interface LayerMergeDownSummary {
   activeLayerId: string;
   activeLayerName: string;
@@ -206,7 +211,7 @@ export function layerMergeDownSummary(document: Document | null, layerId: string
     effectCount > 0 ? countNoun(effectCount, 'live effect') : null,
     styleCount > 0 ? countNoun(styleCount, 'layer style') : null,
   ].filter((part): part is string => part !== null);
-  const mergedLayerName = lowerLayer.name + ' merged';
+  const mergedLayerName = mergedNameFor(lowerLayer.name);
   const bakeSentence = bakedParts.length > 0
     ? ' This bakes ' + joinCopyList(bakedParts) + ' into pixels.'
     : '';

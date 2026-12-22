@@ -119,7 +119,7 @@ export function viewportZoomActionLabel(action: ViewportZoomAction, hasDocument:
   const meta = ZOOM_ACTIONS[action];
 
   if (!hasDocument) {
-    return 'Open a document to ' + meta.disabledVerb;
+    return 'Open or create a document to ' + meta.disabledVerb;
   }
 
   return meta.label;
@@ -129,7 +129,7 @@ export function viewportZoomActionTooltip(action: ViewportZoomAction, hasDocumen
   const meta = ZOOM_ACTIONS[action];
 
   if (!hasDocument) {
-    return 'Open a document to ' + meta.disabledVerb;
+    return 'Open or create a document to ' + meta.disabledVerb;
   }
 
   return meta.label + shortcutSuffix(shortcut);
@@ -149,8 +149,8 @@ export function viewportActualSizeButtonLabel(hasDocument: boolean): string {
 export function viewportZoomInputMeta(hasDocument: boolean): ViewportZoomInputMeta {
   if (!hasDocument) {
     return {
-      ariaLabel: 'Open a document to edit canvas zoom',
-      tooltip: 'Open a document to edit zoom',
+      ariaLabel: 'Open or create a document to edit canvas zoom',
+      tooltip: 'Open or create a document to edit zoom',
     };
   }
 

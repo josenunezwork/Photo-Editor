@@ -28,6 +28,6 @@ export const TOOLBAR_COPY = {
   previous: 'Show previous tools',
   moreToolsSelected: (label: string) => label + ' is selected. Open to choose another tool.',
   moreToolsSummary: (count: number) => (
-    countNoun(count, 'more tool') + ', including Lasso, Magic Wand, Pencil, Clone, and Liquify.'
+    countNoun(count, 'more tool') + ', including Lasso, Quick Selection, Pencil, Clone, and Liquify.'
   ),
 } as const;

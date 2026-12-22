@@ -6,7 +6,7 @@
 
 interface Visit {
   readonly notNow: boolean;
-  /** Runs started on that Not Now, so their results can offer the download. */
+  /** Runs started without the model, on that Not Now or on a check that no photo needs it, so their results can offer the download. */
   readonly runs: readonly string[];
   /** The person asked for the download from such a run's line and has not applied a look since. */
   readonly applyAgain: boolean;
@@ -40,10 +40,15 @@ export function noteLookApplied(projectId: string): void {
   if (visit(projectId).applyAgain) change(projectId, { ...visit(projectId), applyAgain: false });
 }
 
-/** Ignored once the Not Now is gone: a run whose photos were still being read when the person left the page. */
-export function noteRunWithoutObjectModel(projectId: string, jobId: string): void {
+/**
+ * Ignored once the Not Now is gone: a run whose photos were still being read when the person left the page.
+ * `checkedPlain`: nobody was asked, because every photo read as plain. Should one be held for the model after all, the
+ * run's line asks then, and after the download says to apply the look again.
+ */
+export function noteRunWithoutObjectModel(projectId: string, jobId: string, checkedPlain = false): void {
   const now = visit(projectId);
-  if (now.notNow && !now.runs.includes(jobId)) change(projectId, { ...now, runs: [...now.runs, jobId] });
+  if (!now.notNow && !checkedPlain) return;
+  change(projectId, { ...now, runs: now.runs.includes(jobId) ? now.runs : [...now.runs, jobId], applyAgain: now.applyAgain || checkedPlain });
 }
 
 export const ranWithoutObjectModel = (projectId: string, jobId: string): boolean => visit(projectId).runs.includes(jobId);

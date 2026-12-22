@@ -5,6 +5,7 @@ import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCop
 import { IMPORT_RESULTS_REVIEW_LABEL } from './bulkIngestSummary';
 
 import type { LibraryDocumentRef } from './types';
+import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 
 // The decode/parse/persist collaborators are mocked so the ingest logic — dispatch,
@@ -106,7 +107,7 @@ describe('ingestFilesToProject dispatch', () => {
     expect(deps.addDocumentToProject).not.toHaveBeenCalled();
   });
 
-  it('gives camera RAW files a plain conversion step and keeps raw parser errors out of skip reasons', async () => {
+  it('gives a camera RAW kind it does not open a plain conversion step and keeps raw parser errors out of skip reasons', async () => {
     openImageFileMock.mockImplementation((file) => {
       if ((file as File).name === 'denied.png') return Promise.reject(new DOMException('denied', 'NotAllowedError'));
       return Promise.reject(new Error('TypeError: bad offset 0x42'));
@@ -126,7 +127,7 @@ describe('ingestFilesToProject dispatch', () => {
 
     expect(summary.skipped).toEqual([
       { name: 'IMG_0001.CR2', reason: INGEST_SKIP_REASONS.rawConvert },
-      { name: 'shot.dng', reason: INGEST_SKIP_REASONS.rawConvert },
+      { name: 'shot.dng', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
       { name: 'offline.psd', reason: INGEST_SKIP_REASONS.photoshopOffline },
       { name: 'denied.png', reason: INGEST_SKIP_REASONS.permissionDenied },
       { name: 'corrupt.png', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
@@ -450,7 +451,7 @@ describe('sequencing and summary', () => {
       layerAssets: {},
       maskAssets: {},
     } as never);
-    saveSnapshotMock.mockRejectedValueOnce(new Error('Project document snapshot exceeds the per-record storage budget.'))
+    saveSnapshotMock.mockRejectedValueOnce(new Error(PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE))
       .mockResolvedValueOnce({ tileDocumentId: 'tile-ok', estimatedBytes: 10, fidelity: 'editable' });
 
     const { deps } = captureRefs();

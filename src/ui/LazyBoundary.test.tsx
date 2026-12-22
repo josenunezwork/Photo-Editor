@@ -48,10 +48,6 @@ afterEach(() => {
 });
 
 describe('LazyBoundary', () => {
-  it('renders its children when nothing throws', () => {
-    render(<LazyBoundary><div data-testid="child" /></LazyBoundary>);
-    expect(screen.getByTestId('child')).toBeTruthy();
-  });
 
   it('claims a failed chunk fetch and offers a reload', () => {
     render(

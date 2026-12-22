@@ -69,7 +69,7 @@ type FieldRanges = Readonly<Record<string, readonly (readonly [string, number, n
  * amount fields Ask names take the native effect's own slider range (`src/engine/ops/registry.ts`:
  * exposure −8…8 stops, brightness/contrast, temperature, vibrance, saturation and clarity −1…1);
  * every other field keeps its CP2 value. Each widened range was qualified on the native pipeline at its
- * extremes (`nativeRanges.parity.browser.test.ts`); `treatmentMapping.ts` still checks every mapped
+ * extremes; `treatmentMapping.ts` still checks every mapped
  * value against the live registry, so this table can never exceed what the effect accepts.
  */
 const pm = (field: string) => [field, -1000, 1000] as const;

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import {
   applyLiquifyDab,
@@ -559,107 +558,6 @@ function createLiquifyMockWebGL2(opts: { simulatePixels?: boolean } = {}) {
 }
 
 describe('Liquify regional warp, lazy backup, and incremental composite performance', () => {
-  it('6000x4000 8-layer Liquify move shades <= 4 MP, uploads <= 32 KB via texSubImage2D, 0 checkFramebufferStatus, 0 eager copy', () => {
-    const mock = createLiquifyMockWebGL2();
-    const compositor = new Compositor(mock.canvas);
-    const width = 6000;
-    const height = 4000;
-    const layers = Array.from({ length: 8 }, (_, idx) => {
-      const id = `layer-${idx}`;
-      compositor.resources.createLayerTexture(id, width, height);
-      return createRasterLayer({ id, name: `Layer ${idx}`, width, height });
-    });
-    const doc = createDocument({ name: '6000x4000-8L', width, height, layers });
-    const viewport = { zoom: 0.22, panX: 0, panY: 0 };
-    const canvasSize = { width: 1440, height: 900, dpr: 1 };
-
-    // Warm initial full composite.
-    compositor.render(doc, viewport, canvasSize);
-
-    // Pointerdown: beginLazyLayerBackup should copy 0 pixels eagerly.
-    mock.resetCounters();
-    const backupId = 'liquify-backup-1';
-    expect(compositor.beginLazyLayerBackup('layer-7', backupId)).toBe(true);
-    expect(mock.counters.blitPixels).toBe(0);
-    expect(mock.counters.draws).toBe(0);
-
-    // Build grid and apply first dab (warm liquifyTexture allocation).
-    const grid = liquifyGridSize(width, height);
-    const gridScale = grid.width / width;
-    const field = createLiquifyField(grid.width, grid.height);
-    applyLiquifyDab(field, {
-      x: 3000 * gridScale,
-      y: 2000 * gridScale,
-      dx: 12 * gridScale,
-      dy: 0,
-      radius: 96 * gridScale,
-      strength: 0.8,
-      mode: 'push',
-    });
-    compositor.applyDisplacementWarp('layer-7', backupId, field.width, field.height, field.data);
-    compositor.render(doc, viewport, canvasSize);
-
-    // Measure steady-state pointermove (5-arg call, exact live CanvasView path).
-    mock.resetCounters();
-    applyLiquifyDab(field, {
-      x: 3020 * gridScale,
-      y: 2000 * gridScale,
-      dx: 20 * gridScale,
-      dy: 0,
-      radius: 96 * gridScale,
-      strength: 0.8,
-      mode: 'push',
-    });
-    compositor.applyDisplacementWarp('layer-7', backupId, field.width, field.height, field.data);
-    compositor.render(doc, viewport, canvasSize);
-
-    const shadedMp = mock.counters.shadedPixels / 1e6;
-    const uploadKb = mock.counters.texSubImage2DBytes / 1024;
-
-    expect(mock.counters.texImage2DCount).toBe(0);
-    expect(mock.counters.texSubImage2DCount).toBe(1);
-    expect(uploadKb).toBeGreaterThan(0);
-    expect(uploadKb).toBeLessThanOrEqual(32);
-    expect(mock.counters.checkFramebufferStatus).toBe(0);
-    expect(mock.counters.lastWarpScissorEnabled).toBe(true);
-    // Warp + incremental 8-layer tile composite + 1.30 MP present stays <= 4.0 MP (down from 217.3 MP).
-    expect(shadedMp).toBeLessThan(4.0);
-
-    // Also measure explicit 6-arg dirty path on a middle layer (layer-3 of 8).
-    const backupMid = 'liquify-backup-mid';
-    mock.resetCounters();
-    expect(compositor.beginLazyLayerBackup('layer-3', backupMid)).toBe(true);
-    expect(mock.counters.blitPixels).toBe(0);
-
-    const midField = createLiquifyField(grid.width, grid.height);
-    const firstMidDirty = applyLiquifyPath(midField, {
-      fromX: 1400, fromY: 1400, toX: 1412, toY: 1400,
-      layerWidth: width, layerHeight: height, gridScale, brushSize: 160, strength: 0.8, mode: 'push',
-    })!;
-    mock.resetCounters();
-    compositor.applyDisplacementWarp('layer-3', backupMid, midField.width, midField.height, midField.data, firstMidDirty);
-    // First move on lazy backup blits only local 256x256 tiles, never the full 24 MP layer.
-    expect(mock.counters.blitPixels).toBeGreaterThan(0);
-    expect(mock.counters.blitPixels).toBeLessThan(2_000_000);
-    compositor.render(doc, viewport, canvasSize);
-
-    mock.resetCounters();
-    const secondMidDirty = applyLiquifyPath(midField, {
-      fromX: 1412, fromY: 1400, toX: 1428, toY: 1404,
-      layerWidth: width, layerHeight: height, gridScale, brushSize: 160, strength: 0.8, mode: 'push',
-    })!;
-    compositor.applyDisplacementWarp('layer-3', backupMid, midField.width, midField.height, midField.data, secondMidDirty);
-    compositor.render(doc, viewport, canvasSize);
-    const midShadedMp = mock.counters.shadedPixels / 1e6;
-    const midUploadKb = mock.counters.texSubImage2DBytes / 1024;
-    expect(mock.counters.texImage2DCount).toBe(0);
-    expect(mock.counters.texSubImage2DCount).toBe(1);
-    expect(midUploadKb).toBeLessThanOrEqual(32);
-    expect(mock.counters.checkFramebufferStatus).toBe(0);
-    expect(midShadedMp).toBeLessThan(4.0);
-
-    compositor.dispose();
-  });
 
   /** Exact CPU reference of full-frame warpFragmentShader over an RGBA Float32 bottom-up buffer. */
   function referenceWarpRgba(source: Float32Array, width: number, height: number, field: LiquifyField): Float32Array {

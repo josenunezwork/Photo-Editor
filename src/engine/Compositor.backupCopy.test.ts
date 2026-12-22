@@ -12,8 +12,11 @@ import {
 } from './gl/rawTextureTileSnapshot';
 import type { Texture } from './gl/texture';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createRasterLayer, createAdjustmentLayer } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
+import { blitLazyBackupTileRuns, createLazyBackupEntry, forEachLazyBackupTile } from './Compositor.lazyBackupTiles';
+import type { Framebuffer } from './gl/framebuffer';
+import { createAdjustmentNode } from './ops/registry';
 
 describe('Compositor 48 MP stroke backup & revision guards', () => {
   it('keeps cachedComposite valid when staging and disposing non-rendered backup resources', () => {
@@ -738,4 +741,331 @@ describe('Compositor demand-paged backups and whole-drawable writers', () => {
 
     expect(tileStore.get('before-mask')).toEqual([30, 40]);
   });
+});
+
+describe('Compositor.lazyBackupTiles', () => {
+  function touched(entry: ReturnType<typeof createLazyBackupEntry>, x: number, y: number, width: number, height: number): number[] {
+    const tiles: number[] = [];
+    forEachLazyBackupTile(entry, x, y, width, height, index => tiles.push(index));
+    return tiles;
+  }
+
+  describe('lazy backup tile grid', () => {
+    it('sizes the grid to cover a partial last tile and starts with nothing copied or dirty', () => {
+      const entry = createLazyBackupEntry('photo', 'layer', 600, 257);
+      expect([entry.tilesX, entry.tilesY]).toEqual([3, 2]);
+      expect([...entry.copiedTiles, ...entry.dirtyTiles]).toEqual(new Array(12).fill(0));
+      expect(createLazyBackupEntry('tiny', 'mask', 1, 1).copiedTiles).toHaveLength(1);
+    });
+
+    it('visits exactly the tiles a rect touches, treating the far edge as exclusive', () => {
+      const entry = createLazyBackupEntry('photo', 'layer', 600, 512);
+      expect(touched(entry, 10, 10, 64, 64)).toEqual([0]);
+      expect(touched(entry, 0, 0, 256, 256)).toEqual([0]);
+      expect(touched(entry, 255.5, 255.5, 1, 1)).toEqual([0, 1, 3, 4]);
+      expect(touched(entry, 500, 300, 5000, 5000)).toEqual([4, 5]);
+    });
+
+    it('clips to the drawable and visits nothing for an empty or outside rect', () => {
+      const entry = createLazyBackupEntry('photo', 'layer', 600, 512);
+      expect(touched(entry, -50, -50, 60, 60)).toEqual([0]);
+      expect(touched(entry, 600, 0, 10, 10)).toEqual([]);
+      expect(touched(entry, 10, 10, 0, 5)).toEqual([]);
+      expect(touched(entry, -20, -20, 10, 10)).toEqual([]);
+    });
+  });
+
+  describe('lazy backup tile blit', () => {
+    function fakeGl(createFramebuffer = () => ({}) as WebGLFramebuffer) {
+      return {
+        READ_FRAMEBUFFER: 1, DRAW_FRAMEBUFFER: 2, COLOR_ATTACHMENT0: 3, TEXTURE_2D: 4, COLOR_BUFFER_BIT: 5, NEAREST: 6,
+        createFramebuffer: vi.fn(createFramebuffer),
+        deleteFramebuffer: vi.fn(),
+        bindFramebuffer: vi.fn(),
+        framebufferTexture2D: vi.fn(),
+        blitFramebuffer: vi.fn(),
+      };
+    }
+    const texture = { handle: {} } as unknown as Texture;
+
+    it('copies each horizontal run of matching tiles in one bottom-up blit clipped to the drawable', () => {
+      const gl = fakeGl();
+      // 600x300 → 3x2 tiles; row 0 is the top 256 rows, row 1 the bottom 44.
+      blitLazyBackupTileRuns(gl as unknown as WebGL2RenderingContext, texture, texture, 600, 300, 3, 2, Uint8Array.from([1, 1, 0, 0, 1, 1]), 1);
+      expect(gl.blitFramebuffer.mock.calls.map(call => call.slice(0, 4))).toEqual([
+        [0, 44, 512, 300],
+        [256, 0, 600, 44],
+      ]);
+      expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(2);
+    });
+
+    it('releases both framebuffers when a blit throws, and the one it got when allocation fails', () => {
+      const gl = fakeGl();
+      gl.blitFramebuffer.mockImplementation(() => { throw new Error('lost'); });
+      expect(() => blitLazyBackupTileRuns(gl as unknown as WebGL2RenderingContext, texture, texture, 256, 256, 1, 1, Uint8Array.of(1), 1)).toThrow('lost');
+      expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(2);
+
+      let calls = 0;
+      const partial = fakeGl(() => (calls++ === 0 ? ({}) as WebGLFramebuffer : null as unknown as WebGLFramebuffer));
+      expect(() => blitLazyBackupTileRuns(partial as unknown as WebGL2RenderingContext, texture, texture, 256, 256, 1, 1, Uint8Array.of(1), 1)).toThrow('Unable to allocate');
+      expect(partial.deleteFramebuffer).toHaveBeenCalledTimes(1);
+      expect(partial.blitFramebuffer).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('Compositor.maskUploadRevision', () => {
+function makeMaskedAdjustmentHarness() {
+  const width = 4;
+  const height = 4;
+  const maskTex = {
+    width,
+    height,
+    storageMutationGeneration: 1,
+    bind: vi.fn(),
+    setFilter: vi.fn(),
+  } as unknown as Texture;
+  const pooledProcessedTex = {
+    width,
+    height,
+    // Pooled FBO texture storageMutationGeneration stays constant across framebuffer redraws.
+    storageMutationGeneration: 1,
+    bind: vi.fn(),
+    setFilter: vi.fn(),
+  } as unknown as Texture;
+  const pooledProcessedFbo = {
+    bind: vi.fn(),
+    texture: pooledProcessedTex,
+  } as unknown as Framebuffer;
+
+  let effectExecutions = 0;
+  const seenKeys: string[] = [];
+  const effectCache = new Map<string, Texture>();
+  const staleLayers = new Set<string>();
+
+  const ops = {
+    markLayerStale: vi.fn((layerId: string) => {
+      staleLayers.add(layerId);
+    }),
+    invalidateLayer: vi.fn(),
+    applyLayerEffects: vi.fn(
+      (layerId: string, _base: Texture, _effects: unknown, key: string, _selection: unknown, mask: Texture | null) => {
+        const fullKey = `${layerId}:${key}:maskGen=${mask?.storageMutationGeneration ?? 'none'}`;
+        seenKeys.push(fullKey);
+        if (!staleLayers.has(layerId) && effectCache.has(fullKey)) {
+          return effectCache.get(fullKey)!;
+        }
+        staleLayers.delete(layerId);
+        effectExecutions += 1;
+        const output = { width, height, id: `out-${effectExecutions}`, bind: vi.fn(), setFilter: vi.fn() } as unknown as Texture;
+        effectCache.set(fullKey, output);
+        return output;
+      },
+    ),
+  };
+
+  const invalidate = vi.fn();
+  const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+    gl: { LINEAR: 0x2601, NEAREST: 0x2600 },
+    ops,
+    sourceRevisions: new Map<string, number>(),
+    processedMasks: new Map(),
+    regionReplayActive: false,
+    creativeSamplingMaskOnlyLayerId: null,
+    pool: {
+      acquire: vi.fn(() => pooledProcessedFbo),
+      release: vi.fn(),
+    },
+    quad: { drawFullscreen: vi.fn() },
+    homographyScratch: new Float32Array(9),
+    maskPropertiesProgram: { use: vi.fn(), setUniform: vi.fn() },
+    adjustmentMixProgram: { use: vi.fn(), setUniform: vi.fn() },
+    resources: {
+      getMask: vi.fn(() => maskTex),
+      getTexture: vi.fn(() => null),
+      uploadMaskData: vi.fn(() => {
+        (maskTex as unknown as { storageMutationGeneration: number }).storageMutationGeneration += 1;
+        return maskTex;
+      }),
+      uploadMaskDataTopDown: vi.fn(() => {
+        (maskTex as unknown as { storageMutationGeneration: number }).storageMutationGeneration += 1;
+        return maskTex;
+      }),
+    },
+    materializeLazyBackupsForSource: vi.fn(),
+    withScissorDisabled: <T>(op: () => T) => op(),
+    selectionClip: vi.fn(() => null),
+    isRenderedLayerId: vi.fn(() => true),
+    invalidate,
+  }) as unknown as Compositor;
+
+  return {
+    compositor,
+    ops,
+    invalidate,
+    seenKeys,
+    getEffectExecutions: () => effectExecutions,
+    width,
+    height,
+  };
+}
+
+describe('Mask upload source revision and cache invalidation (Finding 9)', () => {
+  it('bumps sourceRevision, marks layer effects stale, and invalidates on both uploadMaskData and uploadMaskDataTopDown', () => {
+    const { compositor, ops, invalidate } = makeMaskedAdjustmentHarness();
+    const mask = new Float32Array(16).fill(1);
+
+    expect(compositor.getSourceRevision('adj-1')).toBe(0);
+
+    compositor.uploadMaskData('adj-1', 4, 4, mask);
+    expect(compositor.getSourceRevision('adj-1')).toBe(1);
+    expect(ops.markLayerStale).toHaveBeenCalledWith('adj-1');
+    expect(invalidate).toHaveBeenCalled();
+
+    const invalidationsAfterFirst = invalidate.mock.calls.length;
+    compositor.uploadMaskDataTopDown('adj-1', 4, 4, mask);
+    expect(compositor.getSourceRevision('adj-1')).toBe(2);
+    expect(ops.markLayerStale).toHaveBeenCalledTimes(2);
+    expect(invalidate.mock.calls.length).toBeGreaterThan(invalidationsAfterFirst);
+  });
+
+  it('refreshes a subject-safe adjustment layer after mask paste even when maskProperties stay identical', () => {
+    const { compositor, seenKeys, getEffectExecutions, width, height } = makeMaskedAdjustmentHarness();
+    const effect = {
+      ...createAdjustmentNode('color-fill'),
+      params: {
+        ...createAdjustmentNode('color-fill').params,
+        color: '#ffffff',
+        subjectSafeMask: true,
+        transparent: false,
+      },
+    };
+    const layer = {
+      ...createAdjustmentLayer({ id: 'adj-mask', name: 'Subject Fill', width, height, effects: [effect] }),
+      hasMask: true,
+      maskEnabled: true,
+      maskProperties: { inverted: true },
+    };
+    const doc = createDocument({ name: 'Mask Upload Test', width, height, layers: [layer] });
+    const baseFbo = { texture: { width, height, bind: vi.fn() } } as unknown as Framebuffer;
+    const targetFbo = { bind: vi.fn(), texture: { width, height } } as unknown as Framebuffer;
+    const drawAdjustmentLayer = (
+      compositor as unknown as {
+        drawAdjustmentLayer: (
+          base: Framebuffer,
+          target: Framebuffer,
+          layer: typeof doc.layers[number],
+          document: typeof doc,
+          variant: 'full',
+          clipBase: Texture | null,
+          backdropKey: string | null,
+        ) => boolean;
+      }
+    ).drawAdjustmentLayer.bind(compositor);
+
+    // First composite computes and caches the subject-safe adjustment with inverted mask.
+    expect(drawAdjustmentLayer(baseFbo, targetFbo, layer, doc, 'full', null, 'backdrop:v1')).toBe(true);
+    expect(getEffectExecutions()).toBe(1);
+
+    // Re-rendering with no mask upload hits the cache.
+    expect(drawAdjustmentLayer(baseFbo, targetFbo, layer, doc, 'full', null, 'backdrop:v1')).toBe(true);
+    expect(getEffectExecutions()).toBe(1);
+
+    // Pasting a new mask with identical maskProperties must invalidate the selfMask effect cache.
+    compositor.uploadMaskDataTopDown(layer.id, width, height, new Float32Array(width * height).fill(0.5));
+    expect(drawAdjustmentLayer(baseFbo, targetFbo, layer, doc, 'full', null, 'backdrop:v1')).toBe(true);
+    expect(getEffectExecutions()).toBe(2);
+    expect(seenKeys[0]).not.toBe(seenKeys[2]);
+    expect(seenKeys[0]).toContain('selfMask:0:{"inverted":true}');
+    expect(seenKeys[2]).toContain('selfMask:1:{"inverted":true}');
+
+    // Same for bottom-up uploadMaskData.
+    compositor.uploadMaskData(layer.id, width, height, new Float32Array(width * height).fill(0.25));
+    expect(drawAdjustmentLayer(baseFbo, targetFbo, layer, doc, 'full', null, 'backdrop:v1')).toBe(true);
+    expect(getEffectExecutions()).toBe(3);
+    expect(seenKeys[3]).toContain('selfMask:2:{"inverted":true}');
+  });
+});
+});
+
+describe('Compositor.missingMask', () => {
+const layer = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 2, height: 1 }), hasMask: true };
+function engine(state: { mask?: object; lost?: boolean; paged?: boolean; disposed?: boolean }) {
+  return Object.assign(Object.create(Compositor.prototype) as object, {
+    disposed: state.disposed === true,
+    isContextLost: () => state.lost === true,
+    resources: { getMask: () => state.mask ?? null, isLayerResourcePaged: () => state.paged === true },
+  }) as unknown as Compositor;
+}
+
+describe('a layer whose mask is gone', () => {
+  it('is one that names a mask the renderer does not hold', () => {
+    expect(engine({}).maskIsGone(layer)).toBe(true);
+    expect(engine({ mask: {} }).maskIsGone(layer)).toBe(false);
+    expect(engine({}).maskIsGone({ ...layer, hasMask: false })).toBe(false);
+  });
+
+  it.each([{ lost: true }, { paged: true }, { disposed: true }])('is never one whose mask can still return (%j)', state => {
+    expect(engine(state).maskIsGone(layer)).toBe(false);
+  });
+
+  it('gets a recovered mask back, on a carrier texture when it has no pixels of its own', () => {
+    const calls: string[] = [];
+    const compositor = Object.assign(engine({}) as object, {
+      gl: { NO_ERROR: 0, getError: () => 0, isContextLost: () => false },
+      materializeLazyBackupsForSource: vi.fn(), invalidate: () => calls.push('draw'), bumpLayerSourceRevision: (id: string) => calls.push(`changed ${id}`),
+      resources: { ensureLayerSourceTexture: ({ id }: { id: string }) => calls.push(`carrier ${id}`), uploadMaskDataTopDown: (id: string) => calls.push(`mask ${id}`) },
+    }) as unknown as Compositor;
+    compositor.reinstallMask(layer, 2, 1, new Float32Array(2));
+    compositor.reinstallMask(createAdjustmentLayer({ id: 'tone', name: 'Tone', width: 2, height: 1, effects: [] }), 2, 1, new Float32Array(2));
+    expect(calls).toEqual(['mask photo', 'changed photo', 'draw', 'carrier tone', 'mask tone', 'changed tone', 'draw']);
+  });
+
+  it('tells a mask that was moved from one that was only painted, through Undo', () => {
+    const compositor = Object.assign(engine({ mask: {} }) as object, {
+      materializeLazyBackupsForSource: vi.fn(), materializeLazyBackup: vi.fn(), invalidate: vi.fn(), bumpLayerSourceRevision: vi.fn(), copyTexture: vi.fn(),
+      resources: { getMask: () => ({ width: 2, height: 1 }), getTexture: () => ({ width: 2, height: 1 }), createMaskBackupTexture: vi.fn(), createMaskTexture: vi.fn() },
+    }) as unknown as Compositor;
+    const before = compositor.maskGeometryToken('photo');
+    compositor.copyMaskTexture('photo', 'backup');
+    compositor.finishBoundedDocumentGeometry([{ layerId: 'photo' }] as unknown as Parameters<Compositor['finishBoundedDocumentGeometry']>[0]);
+    const moved = compositor.maskGeometryToken('photo');
+    expect(moved).not.toBe(before);
+    compositor.copyMaskTexture('photo', 'moved backup');
+    compositor.replaceMaskTexture('backup', 'photo');
+    expect(compositor.maskGeometryToken('photo')).toBe(before);
+    compositor.restoreMaskTexture('moved backup', 'photo');
+    expect(compositor.maskGeometryToken('photo')).toBe(moved);
+  });
+
+  it('does not keep a blank mask when the graphics card refuses the upload', () => {
+    const errors = [7, 0, 1285];
+    const deleteMaskResource = vi.fn(), uploadMaskDataTopDown = vi.fn();
+    const compositor = Object.assign(engine({}) as object, {
+      gl: { NO_ERROR: 0, getError: () => errors.shift() ?? 0, isContextLost: () => false }, uploadMaskDataTopDown, deleteMaskResource,
+    }) as unknown as Compositor;
+    expect(() => { compositor.reinstallMask(layer, 2, 1, new Float32Array(2)); }).toThrow('graphics card');
+    expect(uploadMaskDataTopDown).toHaveBeenCalledOnce();
+    expect(deleteMaskResource).toHaveBeenCalledWith('photo');
+  });
+});
+
+describe('replacing a layer texture', () => {
+  it.each([[2, 'kept'], [3, 'gone']])('from a backup %s pixels wide leaves the mask %s', (width, mask) => {
+    const textures = new Map<string, { width: number; height: number; pixels: string; mask?: string }>([
+      ['backup', { width, height: 1, pixels: 'before' }], ['photo', { width: 2, height: 1, pixels: 'after', mask: 'kept' }],
+    ]);
+    const copy = (from: { pixels: string }, to: { pixels: string }) => { to.pixels = from.pixels; return true; };
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      materializeLazyBackup: vi.fn(), materializeLazyBackupsForSource: vi.fn(), bumpLayerSourceRevision: vi.fn(), copyTexture: copy, copyTextureChecked: copy,
+      resources: {
+        getTexture: (id: string) => textures.get(id) ?? null,
+        createLayerTexture: (id: string, w: number, height: number) => { const made = { width: w, height, pixels: '' }; textures.set(id, made); return made; },
+      },
+    }) as unknown as Compositor;
+    compositor.replaceLayerTexture('backup', 'photo');
+    expect(textures.get('photo')).toMatchObject({ width, pixels: 'before' });
+    expect(textures.get('photo')?.mask ?? 'gone').toBe(mask);
+  });
+});
 });

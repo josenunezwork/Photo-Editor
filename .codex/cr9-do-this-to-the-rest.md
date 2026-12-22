@@ -375,7 +375,7 @@ auto-advance (`src/lib/shell/cullKeys.ts:28-90`). Its current visible strings ar
 | `Flag as reject` / `Reject` | `CullMode.tsx:522-537` | same |
 
 `AgentDiffViewer` already accepts before/after data URLs and owns a keyboard/pointer wipe slider
-(`src/ui/automation/agentRun/AgentDiffViewer.tsx:15-56,114-138,270-333`). CR9 dynamically imports
+(`AgentDiffViewer.tsx:15-56,114-138,270-333`). CR9 dynamically imports
 it only for a review request and does not edit it. The archived/head composites come from the item
 receipt's tile pointers; no raster enters Jobs.
 
@@ -1624,7 +1624,7 @@ lifecycle, or one of its assertions — is an **orchestrator stop**, not a local
 | `src/ui/automation/agentRun/workspace/ApplyRunToProject.tsx` (+ `.test.tsx`) | CR9 Phase B | B | Full ownership, with the §1F string-pinning commit landing **before** the eligible branch |
 - `src/lib/automation/agent/agentEditCritic.ts` and its tests: CR8 owns evaluation; CR9 consumes the
   decoded receipt only.
-- `src/ui/automation/agentRun/AgentDiffViewer.tsx` and tests: reuse by dynamic import; no fork.
+- `AgentDiffViewer.tsx` and tests: reuse by dynamic import; no fork.
 - `src/lib/shell/cullKeys.ts`, `src/lib/shell/cullKeys.test.ts`, and keymap copy: normal Cull remains
   byte-identical; review gets a separate mapper.
 - `src/lib/automation/recipe/recipeTypes.ts`, provider recipe schemas, recipe import/storage codecs,
@@ -1813,7 +1813,7 @@ npx vitest run --no-file-parallelism \
   src/ui/automation/jobs/automationJobsViewModel.test.ts \
   src/ui/automation/jobs/AutomationJobsDialog.test.ts \
   src/lib/shell/cullKeys.test.ts \
-  src/ui/automation/agentRun/AgentDiffViewer.test.tsx
+  AgentDiffViewer.test.tsx
 
 npm run agent:parity:check
 npm run docs:source-pins -- src/lib/automation/project/jobs/

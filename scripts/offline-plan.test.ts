@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { offlineDecision, offlineDecisionErrors, offlineStem, offlineTier } from './offline-plan';
+import { HEAD_SCRIPTS, offlineDecision, offlineDecisionErrors, offlineStem, offlineTier } from './offline-plan';
 import { isInstallPrecachedImageDecodeAssetPath, standalonePrecachePaths } from './sw-build';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -69,6 +69,14 @@ describe('offlineDecisionErrors', () => {
     expect(offlineDecisionErrors(files, ['./', './index.html'])).toEqual([
       expect.stringContaining('decided install (crash recovery: autosave and restore) but the install manifest leaves it out'),
     ]);
+  });
+
+  it('installs every blocking head script, so an offline start has its saved theme', () => {
+    const list = JSON.parse(standalonePrecachePaths(['app.js'], [], [], { headScripts: HEAD_SCRIPTS })) as string[];
+    for (const name of HEAD_SCRIPTS) {
+      expect(list).toContain(`./${name}`);
+      expect(offlineDecisionErrors(new Map([page, [name, bytes('t')]]), ['./', './index.html'])).toEqual([expect.stringContaining('decided install')]);
+    }
   });
 
   it('fails a file that imports a part that arrives later than itself', () => {

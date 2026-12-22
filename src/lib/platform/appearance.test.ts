@@ -65,9 +65,12 @@ describe('persistence', () => {
     localStorage.setItem('gimpshop:appearance', JSON.stringify({ version: 2, theme: 'light', accent: '#6366f1' }));
     const setProperty = vi.fn();
     const root = { dataset: {} as Record<string, string>, style: { colorScheme: '', setProperty } };
-    vi.stubGlobal('document', { documentElement: root, querySelector: () => null });
+    const metas = ['', ''].map(content => ({ content, setAttribute(_name: string, value: string) { this.content = value; } }));
+    vi.stubGlobal('document', { documentElement: root, querySelectorAll: () => metas });
     applyAppearance(loadAppearance());
     expect(root.dataset.theme).toBe('light');
+    // index.html has one theme-color per system scheme; an explicit choice has to win in both.
+    expect(metas.map(meta => meta.content)).toEqual(['#ececec', '#ececec']);
     expect(setProperty).not.toHaveBeenCalled();
   });
 

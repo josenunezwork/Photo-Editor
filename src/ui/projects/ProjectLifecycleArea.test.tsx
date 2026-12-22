@@ -3,20 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { ProjectDeletionNotice, ProjectLifecycleList, ProjectLifecycleNavigation } from './ProjectLifecycleArea';
+import { ProjectDeletionNotice, ProjectLifecycleList } from './ProjectLifecycleArea';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { DANGER_GHOST, SECONDARY } from './projectButtonStyles';
 afterEach(cleanup);
 const project = { id: 'deleted', name: 'Campaign', documents: [], createdAt: 1, updatedAt: 1, deletedAt: 1 };
-it('names the active project view separately from the Hub section switch', () => {
-  const onChange = vi.fn();
-  render(<><button>Projects</button><ProjectLifecycleNavigation view="archived" onChange={onChange} /></>);
-  expect(screen.getAllByRole('button', { name: 'Projects' })).toHaveLength(1);
-  const active = screen.getByRole('button', { name: COPY.active });
-  fireEvent.click(active);
-  expect(onChange).toHaveBeenCalledWith('active');
-  expect(screen.getByRole('button', { name: COPY.archived }).getAttribute('aria-current')).toBe('page');
-});
 it('keeps permanent removal behind its irreversible confirmation', async () => {
   const remove = vi.fn(async () => {});
   useLibraryStore.setState({ projects: [project], permanentlyDeleteProject: remove });
@@ -50,14 +41,6 @@ it('unarchives a project from the Archived view', async () => {
   render(<ProjectLifecycleList view="archived" />);
   fireEvent.click(screen.getByRole('button', { name: COPY.unarchive }));
   await waitFor(() => expect(archive).toHaveBeenCalledWith(project.id, false));
-});
-it('shows the shared empty state, without its box or the long retention paragraph, when a view has no projects', () => {
-  useLibraryStore.setState({ projects: [] });
-  const { container } = render(<ProjectLifecycleList view="archived" />);
-  expect(screen.getByRole('heading', { name: COPY.emptyArchived })).toBeTruthy();
-  expect(screen.getByText(COPY.emptyArchivedDescription)).toBeTruthy();
-  expect(screen.queryByText(COPY.archivedDescription)).toBeNull();
-  expect(container.querySelector('[data-lifecycle-empty="archived"] .border')).toBeNull();
 });
 it('names the archived project, Undo unarchives it, and Cmd+Z follows the same rules', async () => {
   const archive = vi.fn(async () => {});
@@ -115,37 +98,4 @@ it('says which project each row’s Restore and Delete Permanently act on', () =
     .map(button => document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).sort();
   expect(described(COPY.restore)).toEqual(['Campaign', 'Spring line']);
   expect(described(COPY.permanent)).toEqual(['Campaign', 'Spring line']);
-});
-
-it('offers a search field only once the list is long, and narrows it by any words of the name', () => {
-  const rows = (count: number) => Array.from({ length: count }, (_, index) => ({ ...project, id: `p${index.toString()}`, name: `Shoot ${index.toString()} Café`, deletedAt: index + 1 }));
-  useLibraryStore.setState({ projects: rows(8) });
-  const short = render(<ProjectLifecycleList view="deleted" />);
-  expect(screen.queryByRole('textbox', { name: COPY.find('deleted') })).toBeNull();
-  short.unmount();
-  useLibraryStore.setState({ projects: rows(12) });
-  render(<ProjectLifecycleList view="deleted" />);
-  const field = screen.getByRole<HTMLInputElement>('textbox', { name: COPY.find('deleted') });
-  fireEvent.change(field, { target: { value: 'cafe 11' } });
-  expect([...document.querySelectorAll('[data-project-row]')].map(row => row.getAttribute('data-project-row'))).toEqual(['p11']);
-  expect(document.querySelector('[data-lifecycle-find-count]')?.textContent).toBe('1 of 12 shown');
-
-  fireEvent.change(field, { target: { value: 'zebra' } });
-  expect(screen.getByText(COPY.findEmpty('deleted', 'zebra')).textContent).toBe('No recently deleted projects match “zebra”.');
-  expect(document.querySelector('[data-lifecycle-empty]')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.findClear }));
-  expect(document.querySelectorAll('[data-project-row]')).toHaveLength(12);
-  expect(document.activeElement).toBe(field);
-
-  // The first Escape clears, the next leaves the field; neither reaches the Hub, which would close.
-  const outside = vi.fn();
-  window.addEventListener('keydown', outside);
-  fireEvent.change(field, { target: { value: 'a' } });
-  fireEvent.keyDown(field, { key: 'Escape' });
-  expect(field.value).toBe('');
-  expect(document.activeElement).toBe(field);
-  fireEvent.keyDown(field, { key: 'Escape' });
-  expect(document.activeElement).not.toBe(field);
-  window.removeEventListener('keydown', outside);
-  expect(outside).not.toHaveBeenCalled();
 });

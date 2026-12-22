@@ -6,25 +6,25 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, posix, resolve } from 'node:path';
 
 export const BUILD_STAMP = 'node_modules/.cache/gimpshop-gate/build-stamp.json';
-const ROOT_INPUTS = /^(?:index\.html|package(?:-lock)?\.json|tsconfig[\w.-]*\.json|vite\.config\.[cm]?[jt]s|\.env(?:\..*)?)$/;
+const ROOT_INPUTS = /^(?:index\.html|package(?:-lock)?\.json|tsconfig[\w.-]*\.json|(?:vite|tailwind|postcss)\.config\.[cm]?[jt]s|\.env(?:\..*)?)$/;
 const INPUT_FOLDERS = ['src', 'public'];
 
-/** @param {string} root @param {string} folder @returns {string[]} */
-function filesBelow(root, folder) {
+/** @param {string} root @param {string} folder @param {number} [depth] folders to descend into below `folder` @returns {string[]} */
+function filesBelow(root, folder, depth = Infinity) {
   if (!existsSync(resolve(root, folder))) return [];
   return readdirSync(resolve(root, folder), { withFileTypes: true }).flatMap(entry => {
     const path = `${folder}/${entry.name}`;
     if (entry.name === '.DS_Store') return [];
-    return entry.isDirectory() ? filesBelow(root, path) : entry.isFile() ? [path] : [];
+    return entry.isDirectory() ? (depth > 0 ? filesBelow(root, path, depth - 1) : []) : entry.isFile() ? [path] : [];
   }).sort();
 }
 
-/** Environment the Vite config and Vite itself read; an absent output folder means the default `dist`.
+/** Environment that decides what Vite emits; an absent output folder means the default `dist`.
  * @param {Record<string, string | undefined>} env
  */
 export function buildEnvironment(env) {
   const picked = Object.fromEntries(Object.entries(env)
-    .filter(([key, value]) => value !== undefined && /^(?:VITE_|GIMPSHOP_(?!LANDER$))|^NODE_ENV$/.test(key)).sort());
+    .filter(([key, value]) => value !== undefined && /^(?:VITE_|GIMPSHOP_(?!(?:LANDER|BUILD_CACHE)$))|^NODE_ENV$/.test(key)).sort());
   return { ...picked, GIMPSHOP_BUILD_OUT_DIR: env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist' };
 }
 
@@ -54,7 +54,9 @@ export function viteConfigImports(root) {
  * @param {string} root @param {string[]} [extra] further inputs to include
  */
 export function buildInputDigest(root, extra = []) {
-  const files = [...readdirSync(root).filter(name => ROOT_INPUTS.test(name)), ...INPUT_FOLDERS.flatMap(folder => filesBelow(root, folder)), ...viteConfigImports(root), ...extra];
+  // The WASM modules that src imports by relative path.
+  const native = filesBelow(root, 'native', 1).filter(file => file.endsWith('.wasm'));
+  const files = [...native, ...readdirSync(root).filter(name => ROOT_INPUTS.test(name)), ...INPUT_FOLDERS.flatMap(folder => filesBelow(root, folder)), ...viteConfigImports(root), ...extra];
   const hash = createHash('sha256');
   for (const file of [...new Set(files)].sort()) {
     hash.update(`${file}\0`);

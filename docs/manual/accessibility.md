@@ -37,8 +37,8 @@ From Start or the editor, **Edit ▸ Preferences…** (**Cmd/Ctrl+,**) under **A
 **View ▸ Appearance** directly) offers **Dark**, **Light**, and **System** (**System** is the
 default). You can also find Preferences in **Search Commands** before opening
 a document. **System** follows `prefers-color-scheme` live when the OS preference changes. The choice
-is applied to the document root before React renders, so there is no flash of the wrong palette on boot, and it
-also drives `color-scheme` (native form controls, scrollbars) and the installed-app/mobile browser
+is read by a small script (`public/theme.js`) before the page first paints, so there is no flash of the wrong
+palette on boot, online or offline, and it also drives `color-scheme` (native form controls, scrollbars) and the installed-app/mobile browser
 chrome color.
 
 ### Accent and action contrast

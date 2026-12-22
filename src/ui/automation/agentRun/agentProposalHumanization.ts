@@ -113,6 +113,14 @@ const PIXEL_VALUE_KEYS: ReadonlySet<string> = new Set([
 /** Validated scalar parameter values only — no objects, no model prose. */
 export type AgentProposalScalar = string | number | boolean | null;
 
+export interface AgentProposalParameterDelta {
+  /** Machine parameter key from the validated proposal, e.g. `opacityBps`. */
+  readonly parameter: string;
+  /** Value before the edit; omit when the prior value is unknown. */
+  readonly beforeValue?: AgentProposalScalar;
+  readonly afterValue: AgentProposalScalar;
+}
+
 const ADJUSTMENT_PROPOSAL_LABELS = {
   'brightness-contrast': 'Brightness Contrast',
   exposure: 'Exposure',

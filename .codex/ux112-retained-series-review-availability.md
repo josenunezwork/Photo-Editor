@@ -47,7 +47,7 @@ Product diff is three files, 29 insertions and eight deletions.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/creative/partner/activity/ActivityPanel.test.tsx src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.test.tsx src/ui/automation/agentRun/creative/partner/series/seriesReviewController.test.ts
+npm test -- ActivityPanel.test.tsx SeriesWorkspace.test.tsx src/ui/automation/agentRun/creative/partner/series/seriesReviewController.test.ts
 npm run verify:quick
 npm run gate
 ```

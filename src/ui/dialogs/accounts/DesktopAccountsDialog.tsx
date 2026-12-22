@@ -310,7 +310,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
       <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
     {saved && setup !== null ? <div className={clsx('flex items-start gap-2', UNDER_STATUS)}>
       <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} aria-describedby={keyUseSpendId} disabled={busy !== null}
-        className="focus-ring mt-px shrink-0 rounded-full disabled:opacity-40"
+        className="focus-ring mt-px shrink-0 rounded-full disabled:opacity-dim"
         onClick={event => void toggle(event)}>
         <SwitchFace on={allowed} />
       </button>

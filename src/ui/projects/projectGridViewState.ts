@@ -111,8 +111,13 @@ export function gridArrowIndex(index: number, key: string, columns: number, coun
 export const PROJECT_GRID_GAP = 8;
 /** Rows mounted beyond each edge of the viewport, so arrow keys and short scrolls land on mounted tiles. */
 export const PROJECT_GRID_OVERSCAN_ROWS = 2;
-/** Tiles mounted before the grid has a measured width (its first frame, or a DOM without layout). */
+/** Tiles mounted while the grid has no measured size because the page has no layout. */
 export const PROJECT_GRID_UNMEASURED_TILES = 96;
+/**
+ * Tiles in the very first commit, which is measured and replaced before it is painted: enough to measure one tile, and
+ * no more, because each one mounted past the window reads and decodes a thumbnail nobody sees.
+ */
+export const PROJECT_GRID_FIRST_TILES = 6;
 /** A tile is its thumbnail box, a 1px border on each side and the 28px title row. */
 const TILE_CHROME = 30;
 /** The triage reason under a thumbnail is a fixed two-line box (`h-10`), so a reasoned row grows by a known height. */

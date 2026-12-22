@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import type { Browser, BrowserContext, CDPSession, Page } from '@playwright/test';
 import { dirname, relative, resolve, sep } from 'node:path';
 import type { Manifest } from 'vite';
 
@@ -1071,6 +1072,68 @@ export async function evaluateChunkOrders(
   return perOrderFailures.flat();
 }
 
+/** Probes one tab runs before it is replaced: a renderer keeps the memory of the pages it has shown. */
+const PROBES_PER_TAB = 30;
+
+/** Everything a page can leave behind for the next page of its origin; the expression counts it. */
+const LEFTOVERS = `(async () => {
+  let files = 0;
+  for await (const _ of (await navigator.storage.getDirectory()).keys()) files++;
+  return localStorage.length + sessionStorage.length + window.name.length + document.cookie.length + files
+    + (await indexedDB.databases()).length + (await caches.keys()).length;
+})()`;
+
+/**
+ * A tab that shows one new document per probe. A document has its own module map and globals, so every probe still
+ * evaluates its chunks from nothing; what the tab saves is starting a renderer process and compiling the same scripts
+ * again for each of several hundred probes (two thirds of this check's processor time). Local data, the tab's name
+ * included, is the one thing a document could inherit: it is deleted before each probe and then counted, and a tab with any left is replaced.
+ */
+export class ProbeTab {
+  private context: BrowserContext | null = null;
+  private page: Page | null = null;
+  private cdp: CDPSession | null = null;
+  private used = 0;
+  /** Where page errors go; null between probes, when they belong to a probe that has already been judged. */
+  private errors: Set<string> | null = null;
+
+  constructor(private readonly browser: Browser, private readonly origin: string, private readonly limit = PROBES_PER_TAB) {}
+
+  private async open(): Promise<Page> {
+    await this.close();
+    this.context = await this.browser.newContext({ serviceWorkers: 'block' });
+    this.page = await this.context.newPage();
+    this.page.on('pageerror', error => this.errors?.add(error.stack ?? error.message));
+    this.cdp = await this.context.newCDPSession(this.page);
+    this.used = 0;
+    await this.page.goto(this.origin);
+    return this.page;
+  }
+
+  /** A newly loaded empty page whose origin holds no data; its errors are added to `errors`. */
+  async freshPage(errors: Set<string>): Promise<Page> {
+    this.errors = null;
+    let page = this.page;
+    if (page === null || this.used >= this.limit) page = await this.open();
+    else {
+      await page.goto(this.origin);
+      await this.cdp!.send('Storage.clearDataForOrigin', { origin: this.origin, storageTypes: 'all' });
+      await page.evaluate("sessionStorage.clear(); window.name = ''");
+      if (await page.evaluate(LEFTOVERS) !== 0) page = await this.open();
+    }
+    this.used++;
+    this.errors = errors;
+    return page;
+  }
+
+  async close(): Promise<void> {
+    this.errors = null;
+    const context = this.context;
+    this.context = this.page = this.cdp = null;
+    await context?.close();
+  }
+}
+
 /** Uses emitted bytes without the app's preload links, which would hide a first-import failure. */
 export async function checkChunkEvaluation(dist: string): Promise<void> {
   const started = performance.now();
@@ -1081,8 +1144,13 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
   const orders = chunkEvaluationOrders(manifest);
   const concurrency = chunkEvaluationConcurrency();
   const fileCache = new Map<string, Buffer | null>();
+  let origin = '';
+  // The browser's proxy as well as its site: every connection a probe opens arrives here, and one for any other host or
+  // port is dropped, so no evaluation probe may contact a provider or a service on this machine.
   const server = createServer((request, response) => {
-    const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+    const url = new URL(request.url ?? '/', origin);
+    if (url.origin !== origin) { request.socket.destroy(); return; }
+    const pathname = url.pathname;
     if (pathname === '/') {
       response.setHeader('Content-Type', 'text/html');
       response.end('<!doctype html><html><head></head><body><div id="root"></div></body></html>');
@@ -1096,28 +1164,32 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
       fileCache.set(file, body);
     }
     if (body === null) { response.writeHead(404).end(); return; }
+    // Lets the pages of one tab share downloaded and compiled scripts; each page still evaluates them itself.
+    response.setHeader('Cache-Control', 'max-age=3600');
     response.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
     response.end(body);
   });
+  // HTTPS and WebSocket connections ask the proxy for a tunnel.
+  server.on('connect', (_request, socket) => { socket.destroy(); });
   await new Promise<void>((accept, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', accept); });
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Chunk evaluation server has no TCP address.');
-  const origin = `http://127.0.0.1:${String(address.port)}`;
+  origin = `http://127.0.0.1:${String(address.port)}`;
   let failures: string[] = [];
   try {
     const { chromium } = await import('@playwright/test');
     // Keep Playwright's default headless shell without Metal flags: Metal is slower for short import-only contexts.
-    const browser = await chromium.launch({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const browser = await chromium.launch({
+      args: ['--enable-webgl', '--ignore-gpu-blocklist'], proxy: { server: origin, bypass: '<-loopback>' },
+    });
+    const idle: ProbeTab[] = [];
     try {
       failures = await evaluateChunkOrders(orders, async (order) => {
-        const context = await browser.newContext({ serviceWorkers: 'block' });
+        const tab = idle.pop() ?? new ProbeTab(browser, origin);
+        let healthy = false;
         try {
-          // No evaluation probe may contact a provider or inherit another probe's local data.
-          await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-          const page = await context.newPage();
           const errors = new Set<string>();
-          page.on('pageerror', error => errors.add(error.stack ?? error.message));
-          await page.goto(origin);
+          const page = await tab.freshPage(errors);
           try {
             // A string keeps vite-node from rewriting browser imports into its SSR loader.
             if (order.worker) {
@@ -1142,8 +1214,13 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
               } finally { clearTimeout(timer); }
             })()`);
           } catch (error) { errors.add(String(error)); }
+          // A failed probe may have hung or crashed its page.
+          healthy = errors.size === 0;
           return [...errors];
-        } finally { await context.close(); }
+        } finally {
+          if (!healthy) await tab.close();
+          idle.push(tab);
+        }
       }, concurrency);
     } finally { await browser.close(); }
   } finally { await new Promise<void>((accept, reject) => server.close(error => error ? reject(error) : accept())); }
