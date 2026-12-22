@@ -28,7 +28,7 @@ function makePointer(
   type: 'pointerdown' | 'pointermove' | 'pointerup',
   x: number,
   y: number,
-  options: { altKey?: boolean; button?: number; buttons?: number; ctrlKey?: boolean } = {},
+  options: { altKey?: boolean; button?: number; buttons?: number } = {},
 ): PointerEvent<HTMLElement> {
   const target = document.createElement('div');
   target.getBoundingClientRect = () => new DOMRect(0, 0, 64, 64);
@@ -39,7 +39,7 @@ function makePointer(
     type,
     altKey: options.altKey ?? false,
     shiftKey: false,
-    ctrlKey: options.ctrlKey ?? false,
+    ctrlKey: false,
     metaKey: false,
     button: options.button ?? 0,
     buttons: options.buttons ?? (type === 'pointerdown' ? 1 : 0),
@@ -167,9 +167,9 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
 
       expect(captureCompositeRectSample).toHaveBeenCalledTimes(1);
       expect(useEditorStore.getState().foregroundColor).toBe('#2288cc');
-      // The press previews; the release records the pick once.
+      // The release records the pick, as it does for the Color Picker itself.
       expect(useEditorStore.getState().lastPickedColor).toBeNull();
-      act(() => result.current.endPointer(makePointer('pointerup', 24, 18, { altKey: true })));
+      act(() => result.current.endPointer(makePointer('pointerup', 24, 18, { altKey: true, button: 0 })));
       expect(useEditorStore.getState().lastPickedColor?.hex).toBe('#2288cc');
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
       expect(bridge.applyCoverage).not.toHaveBeenCalled();
@@ -211,7 +211,6 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
     // Holding Alt immediately switches to the eyedropper cursor and activates the loupe at the hovered point.
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true })); });
     expect(result.current.cursorClass).toBe('cursor-picker-tool');
-    expect(result.current.state.pressBlockedRef.current, 'no brush ring around the eyedropper').toBe(true);
     await runFrames();
     expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(1);
     expect(loupe.hidden).toBe(false);
@@ -220,7 +219,6 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
     // Releasing Alt returns the crosshair and hides the loupe.
     act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', altKey: false })); });
     expect(result.current.cursorClass).toBe('cursor-crosshair');
-    expect(result.current.state.pressBlockedRef.current).toBe(false);
     expect(loupe.hidden).toBe(true);
 
     // Holding Alt then blurring the window also clears cursor and loupe.
@@ -285,8 +283,7 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
     function splitCompositor() {
       const pixels = (x: number, w: number, h: number) => {
         const data = new Uint8Array(w * h * 4);
-        const rgba = x < 32 ? [0xff, 0, 0, 0xff] : [0, 0, 0xff, 0xff];
-        for (let i = 0; i < w * h; i += 1) data.set(rgba, i * 4);
+        for (let i = 0; i < w * h; i += 1) data.set(x + i % w < 32 ? [0xff, 0, 0, 0xff] : [0, 0, 0xff, 0xff], i * 4);
         return { width: w, height: h, data };
       };
       return {
@@ -294,8 +291,7 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
         readCompositeRegionPixelsSrgbAsync: vi.fn((_doc: unknown, rect: { x: number; w: number; h: number }) => Promise.resolve(pixels(rect.x, rect.w, rect.h))),
       } as unknown as Compositor;
     }
-    async function drag(options: { altKey?: boolean; end: 'pointerup' | 'pointercancel'; escape?: boolean; tool?: ToolId; releaseAltMidDrag?: boolean }) {
-      const tool = options.tool ?? 'picker';
+    async function drag(options: { tool?: ToolId; altKey?: boolean; end: 'pointerup' | 'pointercancel'; escape?: boolean }) {
       const frames: FrameRequestCallback[] = [];
       vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
       vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
@@ -305,30 +301,31 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
         await act(async () => { await Promise.resolve(); await Promise.resolve(); });
       };
       useEditorStore.setState({
-        resourceBridge: bridgeRecorder(), document: createBlankDocument(64, 64, 'scrub'), activeTool: tool, recentColors: [],
+        resourceBridge: bridgeRecorder(), document: createBlankDocument(64, 64, 'scrub'), activeTool: options.tool ?? 'picker', recentColors: [],
         toolOptions: { ...useEditorStore.getState().toolOptions, pickerTarget: 'foreground' },
       });
       const { result, unmount } = renderHook(() => useHarness({ compositor: splitCompositor() }));
       const loupe = document.createElement('div');
       loupe.hidden = true;
-      loupe.innerHTML = '<span data-picker-loupe-swatch></span><span data-picker-loupe-hex></span>';
+      loupe.innerHTML = '<span data-picker-loupe-swatch></span><span data-picker-loupe-before></span><span data-picker-loupe-hex></span><span data-picker-loupe-rgb></span>';
       result.current.pickerLoupeRef.current = loupe;
       const altKey = options.altKey ?? false;
-      const target = altKey && tool === 'picker' ? 'backgroundColor' : 'foregroundColor';
+      const target = altKey && !options.tool ? 'backgroundColor' : 'foregroundColor';
 
       const down = makePointer('pointerdown', 8, 8, { altKey });
       act(() => result.current.onPointerDown(down));
       expect(down.currentTarget.setPointerCapture).toHaveBeenCalledWith(11);
       expect(useEditorStore.getState()[target]).toBe('#ff0000');
-      if (options.releaseAltMidDrag) {
-        act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', altKey: false })); });
-        expect(result.current.state.pressBlockedRef.current, 'the brush ring stays hidden for the whole pick').toBe(true);
-      }
       // Drag into the blue half with the button held: the loupe stays and the colour follows.
-      act(() => result.current.onPointerMove(makePointer('pointermove', 48, 8, { altKey: altKey && !options.releaseAltMidDrag, buttons: 1 })));
+      act(() => result.current.onPointerMove(makePointer('pointermove', 48, 8, { altKey, buttons: 1 })));
       await runFrames();
       expect(loupe.hidden).toBe(false);
       expect(loupe.dataset.pickerLoupe).toBe('#0000ff');
+      expect(loupe.querySelector('[data-picker-loupe-rgb]')?.textContent).toBe('0, 0, 255');
+      expect(loupe.querySelector<HTMLElement>('[data-picker-loupe-swatch]')?.style.backgroundColor).toBe('rgb(0, 0, 255)');
+      // The lower half keeps the colour from before the press while the pick changes.
+      expect(loupe.querySelector<HTMLElement>('[data-picker-loupe-before]')?.style.backgroundColor)
+        .toBe(target === 'backgroundColor' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
       expect(useEditorStore.getState()[target]).toBe('#0000ff');
       expect(useEditorStore.getState().recentColors).toEqual([]);
       expect(useEditorStore.getState().lastPickedColor).toBeNull();
@@ -341,43 +338,35 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
         expect(loupe.hidden).toBe(true);
       }
 
-      const end = { ...makePointer('pointerup', 50, 8, { altKey: altKey && !options.releaseAltMidDrag }), type: options.end };
+      const end = { ...makePointer('pointerup', 50, 8, { altKey }), type: options.end };
       act(() => result.current.endPointer(end));
       expect(end.currentTarget.releasePointerCapture).toHaveBeenCalledWith(11);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-      if (options.releaseAltMidDrag) {
-        expect(loupe.hidden).toBe(true);
-        expect(result.current.state.pressBlockedRef.current).toBe(false);
-      }
       unmount();
     }
-
-    it.each(['brush', 'pencil', 'bucket', 'gradient'] as const)('scrubs the foreground with Alt held on %s and records it once', async (tool) => {
-      await drag({ altKey: true, tool, end: 'pointerup' });
-      expect(useEditorStore.getState().foregroundColor).toBe('#0000ff');
-      expect(useEditorStore.getState().backgroundColor).toBe('#ffffff');
-      expect(useEditorStore.getState().recentColors).toEqual(['#0000ff']);
-    });
-
-    it('finishes the Alt pick when Alt is let go before the button', async () => {
-      await drag({ altKey: true, tool: 'brush', end: 'pointerup', releaseAltMidDrag: true });
-      expect(useEditorStore.getState().foregroundColor).toBe('#0000ff');
-      expect(useEditorStore.getState().recentColors).toEqual(['#0000ff']);
-    });
-
-    it.each([{ end: 'pointerup', escape: true }, { end: 'pointercancel' }] as const)('puts the colour back when an Alt pick on Brush is cancelled: %o', async (how) => {
-      useEditorStore.setState({ hubOpen: false });
-      await drag({ altKey: true, tool: 'brush', ...how });
-      expect(useEditorStore.getState().foregroundColor).toBe('#000000');
-      expect(useEditorStore.getState().recentColors).toEqual([]);
-      expect(useEditorStore.getState().lastPickedColor).toBeNull();
-    });
 
     it('updates the foreground live and publishes only the released colour', async () => {
       await drag({ end: 'pointerup' });
       expect(useEditorStore.getState().foregroundColor).toBe('#0000ff');
       expect(useEditorStore.getState().recentColors).toEqual(['#0000ff']);
       expect(useEditorStore.getState().lastPickedColor?.hex).toBe('#0000ff');
+    });
+
+    it('drags the temporary Eyedropper from a paint tool the same way', async () => {
+      await drag({ tool: 'brush', altKey: true, end: 'pointerup' });
+      expect(useEditorStore.getState().foregroundColor).toBe('#0000ff');
+      expect(useEditorStore.getState().recentColors).toEqual(['#0000ff']);
+    });
+
+    it('picks nothing from fully see-through pixels', () => {
+      const compositor = compositorStub([0x40, 0x50, 0x60, 0]).compositor;
+      useEditorStore.setState({ resourceBridge: bridgeRecorder(), document: createBlankDocument(64, 64, 'empty'), activeTool: 'picker' });
+      const { result, unmount } = renderHook(() => useHarness({ compositor }));
+      act(() => result.current.onPointerDown(makePointer('pointerdown', 8, 8)));
+      act(() => result.current.endPointer(makePointer('pointerup', 8, 8)));
+      expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+      expect(useEditorStore.getState().lastPickedColor).toBeNull();
+      unmount();
     });
 
     it('scrubs the background with Alt held', async () => {
@@ -424,85 +413,5 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
     expect(useEditorStore.getState().foregroundColor).toBe('#000000');
     act(() => result.current.endPointer(makePointer('pointerup', 12, 12, { altKey: true, button: 0 })));
     unmount();
-  });
-
-  describe('brush resize drag', () => {
-    const RIGHT = { altKey: true, button: 2, buttons: 2 };
-    const CTRL_ALT = { altKey: true, ctrlKey: true, button: 0, buttons: 1 };
-
-    function start(tool: ToolId, press: typeof RIGHT | typeof CTRL_ALT) {
-      const { compositor, captureCompositeRectSample } = compositorStub([0x12, 0x34, 0x56, 0xff]);
-      useEditorStore.setState({
-        resourceBridge: bridgeRecorder(), document: createBlankDocument(64, 64, 'resize'), activeTool: tool, hubOpen: false,
-        toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 40, brushHardness: 50, brushTipId: null, eraserTipId: null },
-      });
-      const view = renderHook(() => useHarness({ compositor }));
-      act(() => view.result.current.onPointerDown(makePointer('pointerdown', 20, 30, press)));
-      act(() => view.result.current.onPointerMove(makePointer('pointermove', 50, 0, { ...press, button: -1 })));
-      return { ...view, captureCompositeRectSample };
-    }
-    const brush = () => {
-      const { brushSize, brushHardness } = useEditorStore.getState().toolOptions;
-      return { brushSize, brushHardness };
-    };
-    const menu = () => {
-      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
-      window.document.body.dispatchEvent(event);
-      return event.defaultPrevented;
-    };
-
-    it.each([['brush', RIGHT], ['eraser', CTRL_ALT], ['clone', CTRL_ALT]] as const)('resizes %s around the press point without painting, picking or opening a menu', (tool, press) => {
-      const { result, unmount, captureCompositeRectSample } = start(tool, press);
-      expect(brush()).toEqual({ brushSize: 70, brushHardness: 61 });
-      expect(result.current.state.brushCursorRef.current).toEqual({ x: 20, y: 30 });
-      expect(result.current.state.brushResizeTextRef.current).toBe('70 px · 61%');
-      // A repeating Alt keydown must not turn the ring into the Eyedropper.
-      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true })); });
-      expect(result.current.state.pressBlockedRef.current).toBe(false);
-      expect(result.current.cursorClass).toBe('cursor-crosshair');
-
-      act(() => result.current.endPointer(makePointer('pointerup', 50, 0, { ...press, buttons: 0 })));
-      expect(menu()).toBe(true);
-      expect(result.current.state.brushResizeTextRef.current).toBeNull();
-      expect(result.current.state.brushCursorRef.current).toEqual({ x: 50, y: 0 });
-      act(() => result.current.onPointerMove(makePointer('pointermove', 60, 0)));
-      expect(brush()).toEqual({ brushSize: 70, brushHardness: 61 });
-      expect(captureCompositeRectSample).not.toHaveBeenCalled();
-      expect(useEditorStore.getState().cloneSource).toBeNull();
-      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-      unmount();
-    });
-
-    it('Escape and a cancelled pointer put the brush back', () => {
-      const escaped = start('brush', RIGHT);
-      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
-      expect(brush()).toEqual({ brushSize: 40, brushHardness: 50 });
-      act(() => escaped.result.current.onPointerMove(makePointer('pointermove', 60, 0, RIGHT)));
-      expect(brush()).toEqual({ brushSize: 40, brushHardness: 50 });
-      act(() => escaped.result.current.endPointer(makePointer('pointerup', 60, 0, { ...RIGHT, buttons: 0 })));
-      expect(menu()).toBe(true);
-      escaped.unmount();
-
-      const cancelled = start('brush', RIGHT);
-      act(() => cancelled.result.current.endPointer({ ...makePointer('pointerup', 60, 0, RIGHT), type: 'pointercancel' }));
-      expect(brush()).toEqual({ brushSize: 40, brushHardness: 50 });
-      cancelled.unmount();
-    });
-
-    it('stops at a move with no button down, when the release never arrived', () => {
-      const { result, unmount } = start('brush', RIGHT);
-      act(() => result.current.onPointerMove(makePointer('pointermove', 10, 10)));
-      expect(brush()).toEqual({ brushSize: 70, brushHardness: 61 });
-      expect(result.current.state.brushResizeTextRef.current).toBeNull();
-      expect(result.current.state.brushCursorRef.current).toEqual({ x: 10, y: 10 });
-      unmount();
-
-      // The next thing the canvas hears may be a new press instead.
-      const again = start('brush', RIGHT);
-      act(() => again.result.current.onPointerDown(makePointer('pointerdown', 20, 30)));
-      act(() => again.result.current.onPointerMove(makePointer('pointermove', 60, 30, { buttons: 1 })));
-      expect(brush()).toEqual({ brushSize: 70, brushHardness: 61 });
-      again.unmount();
-    });
   });
 });

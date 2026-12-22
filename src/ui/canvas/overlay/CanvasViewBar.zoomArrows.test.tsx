@@ -109,3 +109,40 @@ describe('canvas view bar zoom field arrow keys', () => {
     expect(input.getAttribute('aria-keyshortcuts')).toBe('ArrowUp ArrowDown');
   });
 });
+
+describe('canvas view bar zoom presets', () => {
+  const openPresets = async () => {
+    renderBar();
+    act(() => useEditorStore.getState().setCanvasSize({ width: 800, height: 600, dpr: 1 }));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Zoom presets' }), { key: 'Enter' });
+    await screen.findByRole('menu');
+  };
+
+  it('lists Fit, Fill and a few round percents', async () => {
+    await openPresets();
+    expect(screen.getAllByRole('menuitem').map((row) => row.getAttribute('aria-label') ?? row.textContent)
+      .map((text) => /^(?:Fit|Fill|\d+%)/u.exec(text ?? '')?.[0])).toEqual(['Fit', 'Fill', '25%', '50%', '100%', '200%', '400%']);
+  });
+
+  it('Fill leaves no empty canvas and keeps the photo centered', async () => {
+    await openPresets();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Fill' }));
+    const { viewport, document: photo } = useEditorStore.getState();
+    const width = photo!.width * viewport.zoom;
+    const height = photo!.height * viewport.zoom;
+    expect(Math.min(width - 800, height - 600)).toBeCloseTo(0, 6);
+    expect(Math.max(width - 800, height - 600)).toBeGreaterThanOrEqual(0);
+    expect(viewport.panX).toBeCloseTo((800 - width) / 2, 6);
+    expect(viewport.panY).toBeCloseTo((600 - height) / 2, 6);
+  });
+
+  it('a percent keeps the canvas center in place', async () => {
+    await openPresets();
+    const before = useEditorStore.getState().viewport;
+    const center = (400 - before.panX) / before.zoom;
+    fireEvent.click(screen.getByRole('menuitem', { name: '200%' }));
+    const { viewport } = useEditorStore.getState();
+    expect(viewport.zoom).toBe(2);
+    expect((400 - viewport.panX) / viewport.zoom).toBeCloseTo(center, 6);
+  });
+});

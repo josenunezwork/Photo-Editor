@@ -1,15 +1,16 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { SquareDashed, Trash2 } from 'lucide-react';
+import { SquareDashed } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { normalizeSavedSelectionName } from '@/model/SavedSelection';
 import type { SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import { Select } from '@/ui/primitives/Select';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { managementNameProblem } from './savedSelectionManagementModel';
 import { SAVED_SELECTION_MANAGEMENT_COPY as COPY, managementDeletePreview, managementRefusal, managementRenamePreview, managementRowSummary } from './savedSelectionManagementCopy';
 
-const FIELD = 'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
 const DANGER_BUTTON = 'btn btn-solid btn-danger focus-ring-danger mo-press min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11 rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white '
   + '[&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.3)] transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro '
   + 'hover:bg-danger-action-hover';
@@ -68,7 +69,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
             <span className="sr-only">{row.label}</span>
           </li>;
         })}
-      </ol> : <DialogEmptyState icon={SquareDashed} message={COPY.empty} />}
+      </ol> : <DialogEmptyState spot="selection" message={COPY.empty} />}
     </section>
     {view.rows.length ? <>
       {view.rows.length > 1 ? <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-2">
@@ -103,7 +104,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
       }}>
         <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-2">
           <label className="text-[12px] text-secondary" htmlFor="saved-selection-management-name">{COPY.name}</label>
-          <input className={FIELD}
+          <input className={TEXT_FIELD_CLASS.dialog}
             id="saved-selection-management-name" value={view.name} maxLength={256} disabled={!view.ready}
             placeholder={COPY.namePlaceholder} aria-describedby="saved-selection-management-name-review"
             onCompositionStart={() => change({ composing: true })}

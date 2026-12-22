@@ -39,11 +39,14 @@ export interface AskProjectStanding {
   readonly band: CatalogueStageInputs | null;
   readonly actions: AskProjectStandingActions;
   readonly look: AskProjectStandingLook | null;
+  /** The photos the page asks the person about, without those they set aside; absent when none. */
+  readonly needYou?: readonly string[];
 }
 
 interface Slot {
   page: { readonly key: string; readonly band: CatalogueStageInputs; readonly actions: AskProjectStandingActions } | null;
   look: { readonly key: string; readonly look: AskProjectStandingLook } | null;
+  needYou: readonly string[];
   /** The merged view, rebuilt only when a key changes, so `useSyncExternalStore` sees a stable snapshot. */
   view: AskProjectStanding | null;
 }
@@ -52,14 +55,15 @@ const slots = new Map<string, Slot>();
 const listeners = new Set<() => void>();
 
 function changed(projectId: string, slot: Slot): void {
-  if (!slot.page && !slot.look) slots.delete(projectId);
-  else slot.view = { band: slot.page?.band ?? null, actions: slot.page?.actions ?? {}, look: slot.look?.look ?? null };
+  if (!slot.page && !slot.look && slot.needYou.length === 0) slots.delete(projectId);
+  else slot.view = { band: slot.page?.band ?? null, actions: slot.page?.actions ?? {}, look: slot.look?.look ?? null,
+    ...(slot.needYou.length > 0 ? { needYou: slot.needYou } : {}) };
   for (const listener of [...listeners]) listener();
 }
 
 function slotFor(projectId: string): Slot {
   let slot = slots.get(projectId);
-  if (!slot) { slot = { page: null, look: null, view: null }; slots.set(projectId, slot); }
+  if (!slot) { slot = { page: null, look: null, needYou: [], view: null }; slots.set(projectId, slot); }
   return slot;
 }
 
@@ -78,6 +82,14 @@ export function publishAskProjectStandingLook(projectId: string, look: AskProjec
   const slot = look ? slotFor(projectId) : slots.get(projectId);
   if (!slot || (slot.look?.key ?? null) === key) return;
   slot.look = look && key !== null ? { key, look } : null;
+  changed(projectId, slot);
+}
+
+/** Publishes which photos the page asks the person about; an empty list withdraws them. */
+export function publishAskProjectStandingNeedYou(projectId: string, ids: readonly string[]): void {
+  const slot = ids.length > 0 ? slotFor(projectId) : slots.get(projectId);
+  if (!slot || slot.needYou.join('\n') === ids.join('\n')) return;
+  slot.needYou = [...ids];
   changed(projectId, slot);
 }
 
@@ -110,7 +122,7 @@ export function askProjectStandingKey(band: CatalogueStageInputs, stage: Catalog
  * page leaves. Actions are read at call time, so a step pressed in Ask always runs the page's newest handler.
  */
 export function useProvideAskProjectStanding(projectId: string, band: CatalogueStageInputs, stage: CatalogueStage,
-  actions: AskProjectStandingActions): void {
+  actions: AskProjectStandingActions, needYou: readonly string[] = []): void {
   const latest = useRef({ band, actions });
   latest.current = { band, actions };
   const key = askProjectStandingKey(band, stage);
@@ -129,7 +141,9 @@ export function useProvideAskProjectStanding(projectId: string, band: CatalogueS
       onStopKeep: () => now().onStopKeep?.(),
     } });
   }, [projectId, key]);
-  useEffect(() => () => publishAskProjectStandingPage(projectId, null), [projectId]);
+  const needYouKey = needYou.join('\n');
+  useEffect(() => { publishAskProjectStandingNeedYou(projectId, needYouKey ? needYouKey.split('\n') : []); }, [projectId, needYouKey]);
+  useEffect(() => () => { publishAskProjectStandingPage(projectId, null); publishAskProjectStandingNeedYou(projectId, []); }, [projectId]);
 }
 
 /** Test seam: forget every page and look. */

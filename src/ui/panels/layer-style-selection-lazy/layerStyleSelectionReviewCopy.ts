@@ -11,7 +11,7 @@ export const LAYER_STYLE_SELECTION_REVIEW_COPY = {
   searchLabel: 'Search existing style presets',
   clear: 'Clear Search',
   noPresets: 'No existing style presets match this search.',
-  unavailablePreset: 'This preset has invalid settings or an ambiguous ID and cannot be applied.',
+  unavailablePreset: 'This preset is damaged or clashes with another one, so it can’t be applied.',
   builtIn: 'Built-in',
   custom: 'Custom',
   current: 'Existing Styles',

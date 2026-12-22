@@ -521,8 +521,15 @@ describe('overlay idle fence — pointer moves', () => {
       quickMaskSession: null,
       quickMaskRevision: -1,
       selectionCarry: null,
+      snapMarks: null,
+      snapFadeStep: -1,
+      hoveredHandle: '',
+      moveMarks: null,
+      moveHover: null,
+      moveSelection: null,
       pressBlocked: false,
-      brushResizeText: null,
+      brushRingHidden: false,
+      brushHud: null,
       liquifyMark: 'none',
       antsCommittedStep: 0,
       antsPreviewStep: 0,
@@ -582,11 +589,15 @@ describe('overlay idle fence — pointer moves', () => {
       "} else if (interaction?.type === 'magneticLasso') {",
       "if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {",
       "if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {",
-      'if (liveSignature.brushResizeText && brushCursorRef.current) drawHudPill(',
+      // The carry readout is fenced by `selectionCarry` in the signature: each pointer move makes a new delta object.
+      'if (carriedBounds && brushCursorRef.current) {',
     ]) {
       expect(effect).toContain(gate);
     }
-    // 1 signature + 1 picker + 3 selection drags + 2 clone preview + 2 ring + 2 resize readout.
-    expect(effect.match(/brushCursorRef\.current/gu)).toHaveLength(11);
+    // The handle hover is no gate's: its key is in the signature, so the pointer repaints only on a change of handle.
+    expect(effect).toContain('hoveredHandle: hoveredHandleKey(hovered),');
+    // 1 signature + 1 handle hover + 1 picker + 3 selection drags + 2 clone preview + 2 ring
+    // + 2 selection carry.
+    expect(effect.match(/brushCursorRef\.current/gu)).toHaveLength(12);
   });
 });

@@ -116,6 +116,8 @@ export const SHORTCUTS = {
   brushSizeUp: ']',
   brushHardnessDown: 'Shift+[',
   brushHardnessUp: 'Shift+]',
+  // Control on a Mac too: Cmd is not part of it.
+  brushAdjustDrag: 'Ctrl+Alt+drag',
   swapColors: 'X',
   defaultColors: 'D',
   zenMode: 'F',
@@ -172,7 +174,7 @@ export function shortcutGlyphLabel(shortcut: string, platform = currentPlatformL
   }).join(' / ');
 }
 
-const GESTURE_WORD = /^(click|drag|double-click|right-drag)\b/i;
+const GESTURE_WORD = /^(click|drag|double-click)\b/i;
 
 /**
  * A mouse-gesture row spelled for the viewer. On a Mac a modifier run followed by a gesture word becomes glyphs in

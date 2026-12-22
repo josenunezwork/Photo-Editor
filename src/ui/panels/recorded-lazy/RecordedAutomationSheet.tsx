@@ -1,4 +1,7 @@
-import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, ListX, Lock, MapPin, Pencil, Save, ScanSearch, Signpost, Sparkles, Trash2, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
+import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, Lock, MapPin, Save, ScanSearch, Signpost, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
+import { ListX } from '@/ui/icons/moreIcons';
+import { Sparkles, Trash2 } from '@/ui/icons/startupIcons';
+import { Pencil } from '@/ui/icons/toolIcons';
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import {
@@ -20,6 +23,8 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { StepRailV1 } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
 
 import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
+import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
 
 import { RecordedAskModelCard } from './RecordedAskModelCard';
 import { RecordedAskSetUpContextV1, RecordedSteerAskCard } from './RecordedSteerAskCard';
@@ -87,8 +92,8 @@ const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-butto
 /** A quiet icon-only button: no frame until hovered or focused. */
 const GHOST_ICON = 'btn btn-ghost focus-ring mo-press inline-grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:bg-button-fill hover:text-primary';
 /** A quiet text-and-icon action, used to open an optional model ask. */
-const QUIET_ACTION = 'focus-ring inline-flex h-6 items-center gap-1 rounded-full bg-control-fill px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary';
-const FIELD = 'control-field focus-ring w-full rounded border-0 bg-control-fill px-2.5 py-1.5 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
+const QUIET_ACTION = BUTTON_CHIP;
+const FIELD = TEXT_AREA_CLASS.panel;
 const CHIP = 'flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px]';
 const SECTION_LABEL = 'text-[11px] font-semibold uppercase tracking-wide text-muted';
 
@@ -460,11 +465,13 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
         </div>
       ) : null}
       {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">{message}</p> : null}
-      {linkedProjectId !== null && appSaved ? (
-        <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} data-recorded-run-on-project="" onClick={runFromSave} title={RECORDED_RUN_FROM_SAVE_COPY.hint} type="button">{RECORDED_RUN_FROM_SAVE_COPY.action}</button>
-      ) : null}
       <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
-      <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>
+      {/* One primary: Save until this draft is saved, then running it. Editing the draft brings Save back. */}
+      {linkedProjectId !== null && appSaved ? (
+        <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} data-recorded-run-on-project="" onClick={runFromSave} title={RECORDED_RUN_FROM_SAVE_COPY.hint} type="button">{RECORDED_RUN_FROM_SAVE_COPY.action}</button>
+      ) : (
+        <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>
+      )}
     </>
   );
 

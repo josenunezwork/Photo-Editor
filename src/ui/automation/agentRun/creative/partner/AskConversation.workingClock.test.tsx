@@ -69,7 +69,7 @@ describe('Ask working clock', () => {
 });
 
 describe('Ask working steps', () => {
-  const steps = () => [...document.querySelectorAll('[data-ask-working-step]')].map(step => step.getAttribute('data-ask-working-step'));
+  const steps = () => [...document.querySelectorAll('[data-ask-step-dot]')].map(step => step.getAttribute('data-ask-step-dot'));
 
   it('names the running stages exactly as the stage line does, in the order they run', () => {
     expect((['interpreting', 'proposing', 'rendering', 'evaluating'] as const).map(execution => askStageCopy(creativeAssignmentViewFixtureV1({ execution }))))
@@ -81,7 +81,7 @@ describe('Ask working steps', () => {
     expect(steps()).toEqual(['live', 'todo', 'todo', 'todo']);
     rerender(view(ASK_WORKING_STEPS[2]!));
     expect(steps()).toEqual(['done', 'done', 'live', 'todo']);
-    expect(document.querySelector('[data-ask-working-steps]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(document.querySelector('[data-ask-step-track]')?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('draws no steps for a sentence that is not one of them', () => {

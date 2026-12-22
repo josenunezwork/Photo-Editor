@@ -104,6 +104,15 @@ function withoutMasks(document: Document, left: readonly Layer[]): Document {
   };
 }
 
+/** Why a finished save is not the whole photo, or undefined when it is. A save that left a mask out never counts as settled. */
+export function savedWithoutMasksReason({ lost, unreadable }: Pick<SettledMasks, 'lost' | 'unreadable'>): string | undefined {
+  const reasons = [
+    ...(lost.length > 0 ? [MISSING_MASK_COPY.saved(lost.map(layer => layer.name))] : []),
+    ...(unreadable.length > 0 ? [MISSING_MASK_COPY.unreadSaved(unreadable.map(layer => layer.name))] : []),
+  ];
+  return reasons.length > 0 ? reasons.join(' ') : undefined;
+}
+
 const told = new Set<string>();
 
 /**

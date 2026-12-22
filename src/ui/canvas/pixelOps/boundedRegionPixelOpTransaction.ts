@@ -1,5 +1,5 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { pruneIdenticalRawTextureTilePairs, rawTextureTilesByteLength, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
+import { pruneIdenticalRawTextureTilePairs, rawTextureTilesByteLength, type RawTextureTileSnapshot } from '@/engine/gl/rasterTileRects';
 import type { DocumentCommitWitness } from '@/state/editorStore';
 import { wholeLayerPixelOpReadbackMatches } from './wholeLayerPixelOpTransaction';
 

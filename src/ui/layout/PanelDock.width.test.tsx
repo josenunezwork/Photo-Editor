@@ -81,7 +81,7 @@ describe('Pro panel dock stack floor', () => {
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
     const track = stackTrack();
-    expect(track).toContain('minmax(290px,');
+    expect(track).toContain('minmax(298px,');
     expect(track).not.toContain('542px');
     // The floor only raises the minimum — the fr split, and therefore the
     // separator's drag/keyboard range, is untouched.
@@ -96,7 +96,7 @@ describe('Pro panel dock stack floor', () => {
     });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
-    expect(stackTrack()).toContain('minmax(158px,');
+    expect(stackTrack()).toContain('minmax(166px,');
     expect(stackTrack()).not.toContain('314px');
     cleanup();
   });

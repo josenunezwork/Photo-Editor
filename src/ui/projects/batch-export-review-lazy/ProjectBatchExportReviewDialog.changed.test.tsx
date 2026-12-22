@@ -197,3 +197,46 @@ it('stops reusing Export Changed names when switching Scope to All photos, and a
   expect(onConfirm.mock.calls[0]![0].names.map((entry: { fileName: string }) => entry.fileName))
     .toEqual(['Summer_003.jpg', 'Summer_002.jpg']);
 });
+
+it('offered last, the changed photos are a choice and not the default, and the summary says why the rest stay behind', async () => {
+  const user = userEvent.setup();
+  const onConfirm = vi.fn();
+  const project = photos.slice(0, 6).map((photo, index) => index === 5 ? { ...photo, flag: 'reject' as const } : photo);
+  const away: LibraryDocumentRef = { ...photos[9]!, source: { kind: 'placeholder', reason: 'remote-pending' } };
+  render(
+    <ProjectBatchExportReviewDialog
+      documents={project}
+      namingUniverse={project}
+      elsewhere={[away]}
+      scope={PROJECT_COPY.photoScopes.all}
+      lookStates={new Map(project.map((photo, index) => [photo.id, index === 4 ? 'needs-check' : 'kept']))}
+      lookStatus="ready"
+      hasLookReview
+      onCancel={vi.fn()}
+      onConfirm={onConfirm}
+      open
+      projectName="Catalogue"
+      scopeOptions={[{ id: 'all', documents: project }, { id: 'edited-kept', documents: project.slice(0, 4) }, { id: 'changed', documents: project.slice(0, 1) }]}
+    />,
+    { wrapper: TooltipPrimitive.Provider },
+  );
+  const scope = screen.getByRole('combobox', { name: COPY.scopeLabel });
+  expect(scope.textContent).toContain(COPY.scopeOption(PROJECT_COPY.photoScopes['edited-kept'], 4));
+  expect(screen.getByText('4 photos · 3 left out: 1 still needs you, 1 rejected, 1 on another device')).toBeTruthy();
+  await user.click(scope);
+  await user.click(await screen.findByRole('option', { name: COPY.scopeOption(PROJECT_COPY.photoScopes.changed, 1) }));
+  const leftOut = '6 left out: 1 still needs you, 1 rejected, 1 on another device, 3 unchanged since the last export';
+  expect(screen.getByText(`1 photo · ${leftOut}`)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: COPY.confirm(1) }));
+  // The receipt repeats the sentence; the photos and names are what they were.
+  expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: project.slice(0, 1), leftOut }));
+});
+
+it('says nothing about what stays behind until the look states are known', () => {
+  render(
+    <ProjectBatchExportReviewDialog documents={photos} scope={PROJECT_COPY.photoScopes.all} lookStates={new Map()} lookStatus="loading"
+      onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue" scopeOptions={[{ id: 'all', documents: photos }]} />,
+    { wrapper: TooltipPrimitive.Provider },
+  );
+  expect(document.querySelector('[data-batch-export-gap]')).toBeNull();
+});

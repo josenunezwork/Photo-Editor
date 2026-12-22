@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_GLYPH_NAMES } from '@/ui/primitives/askGlyphs';
 import { ASK_CLEAN_UP_TEXT_STARTER, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
-import { askChangeKindGlyph, askStarterGlyph } from './askStarterGlyphs';
+import { askStarterGlyph } from './askStarterGlyphs';
 
 const names = new Set<string>(ASK_GLYPH_NAMES);
 
@@ -23,14 +23,5 @@ describe('askStarterGlyph', () => {
     expect(askStarterGlyph({ id: 'tighter' })).toBe('reframe');
     expect(askStarterGlyph({ id: 'noir' })).toBe('tone');
     expect(askStarterGlyph({ id: '' })).toBeNull();
-  });
-});
-
-describe('askChangeKindGlyph', () => {
-  it('maps every named kind to a glyph that exists and falls back to the spark', () => {
-    for (const kind of ['exposure', 'curves', 'temperature', 'color-range', 'crop', 'frame-subject', 'mark-removal', 'color-fill', 'floor-shadow', 'sharpen', 'pixelate', 'other-kind'])
-      expect(names.has(askChangeKindGlyph(kind)), kind).toBe(true);
-    expect(askChangeKindGlyph('other-kind')).toBe('spark');
-    expect(askChangeKindGlyph('mark-removal')).toBe('remove');
   });
 });

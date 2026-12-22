@@ -14,7 +14,7 @@ describe('Pixel Provenance first-use boundary', () => {
 
   it('contains a failed cold offline import without unmounting the editor', () => {
     expect(CANVAS_VIEW).toContain('setPixelProvenanceInspectorUnavailable(true)');
-    expect(CANVAS_VIEW).toContain('Pixel provenance is unavailable offline until it has been opened once. Your document remains open.');
+    expect(CANVAS_VIEW).toContain('Pixel provenance could not load. Your document is still open. Check your connection, then open it again.');
     expect(CANVAS_VIEW).toContain('pixelProvenanceInspectorUnavailable ? (');
     expect(INSPECTOR).toContain('class PixelProvenanceInspectorBoundary');
   });

@@ -99,6 +99,8 @@ describe('Style Selected Layers review', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
 
     fireEvent.pointerMove(screen.getByRole('dialog'));
+    // Focus handed back within a second of Escape stays quiet, so the person walks there with Tab.
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Tab' });
     act(() => closeButton.blur());
     act(() => closeButton.focus());
     await act(async () => {});

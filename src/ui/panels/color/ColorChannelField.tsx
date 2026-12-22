@@ -1,4 +1,5 @@
 import { Tooltip } from '@/ui/primitives';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { COLOR_ENTRY_TEXT_LIMIT, colorEntryMaximum, parseColorEntry, type ColorEntryChannel, type ColorEntryTarget } from './colorEntryModel';
 import type { ColorEntryController, useColorEntryWorkflow } from './useColorEntryWorkflow';
 
@@ -22,8 +23,7 @@ export function ColorChannelField({ ariaLabel, label, tooltip, channel, target, 
           aria-valuemin={0}
           aria-valuenow={parsed ?? undefined}
           aria-valuetext={text}
-          className={'control-field focus-ring numeric h-7 min-w-0 w-full rounded bg-control-fill px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover '
-            + (invalid ? 'border border-danger' : 'border-0')}
+          className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
           inputMode="decimal"
           maxLength={COLOR_ENTRY_TEXT_LIMIT}
           onBlur={(event) => controller.settle(event.currentTarget, true)}
@@ -44,7 +44,7 @@ export function ColorChannelField({ ariaLabel, label, tooltip, channel, target, 
               event.preventDefault(); event.stopPropagation(); controller.cancel(event.currentTarget);
             } else if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
               event.preventDefault();
-              const next = Math.min(colorEntryMaximum(channel), Math.max(0, (parsed ?? value) + (event.key === 'ArrowUp' ? 1 : -1)));
+              const next = Math.min(colorEntryMaximum(channel), Math.max(0, (parsed ?? value) + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1)));
               event.currentTarget.value = String(next);
               controller.change(channel, event.currentTarget, false);
             }

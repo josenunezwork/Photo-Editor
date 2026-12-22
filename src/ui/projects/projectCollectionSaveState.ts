@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { create } from 'zustand';
 
 import type { LibraryProject, SnapshotFidelity } from '@/lib/library/types';
@@ -146,6 +146,53 @@ export function projectCollectionSavepointMatches(document: Document | null, pro
   const project = projects.find(item => item.id === link.projectId);
   const ref = linkedProjectPhoto(project, link);
   return !!project && !!ref && projectDocumentMatchesOpenHead(document, project, ref);
+}
+
+/**
+ * What the tab dot, the finder, the hub's Continue cards and the window title call unsaved. A file copy clears
+ * `dirty` while the project photo still lacks the edits, and closing then still asks, so the mark stays until the
+ * project has them. Limited to tabs with a file copy: selecting a layer publishes a new clean Document, and
+ * documentTabHasUnsavedWork alone would mark a project photo unsaved on a click in Layers.
+ */
+export function documentShowsUnsaved(
+  dirty: boolean,
+  document: Document | null,
+  savedToFile: boolean,
+  projects: readonly LibraryProject[],
+): boolean {
+  if (projectCollectionSavepointMatches(document, projects)) return false;
+  return dirty || (savedToFile && documentTabHasUnsavedWork({ dirty, session: { document } }, projects));
+}
+
+/** Clean tabs whose edits reached a file copy but not their project. */
+export function collectProjectOwedTabIds(
+  tabsState: Pick<DocumentTabsState, 'tabs' | 'activeTabId' | 'savedDocumentByTabId'>,
+  liveDocument: Document | null,
+  projects: readonly LibraryProject[],
+): ReadonlySet<string> {
+  if (tabsState.savedDocumentByTabId.size === 0) return EMPTY_TAB_IDS;
+  const owed = tabsState.tabs.filter(tab => tab.kind === 'document' && tabsState.savedDocumentByTabId.has(tab.id)
+    && documentShowsUnsaved(false, tab.id === tabsState.activeTabId ? liveDocument : tab.session?.document ?? null, true, projects));
+  return owed.length === 0 ? EMPTY_TAB_IDS : new Set(owed.map(tab => tab.id));
+}
+
+/** The one unsaved answer for every list of open documents. */
+export function useDocumentTabUnsaved(): (tab: { readonly id: string; readonly dirty: boolean }) => boolean {
+  const saved = useSavedProjectTabIds();
+  const linkEpoch = useProjectDocumentLinkStore(state => state.epoch);
+  const saveEpoch = useProjectCollectionSaveStore(state => state.epoch);
+  const linked = linkEpoch > 0;
+  const tabs = useDocumentTabsStore(state => linked ? state.tabs : null);
+  const activeTabId = useDocumentTabsStore(state => linked ? state.activeTabId : null);
+  const savedDocumentByTabId = useDocumentTabsStore(state => linked ? state.savedDocumentByTabId : null);
+  const liveDocument = useEditorStore(state => linked ? state.document : null);
+  const projects = useLibraryStore(state => linked ? state.projects : null);
+  const owed = useMemo(() => {
+    // The epochs are the change signal for the module-level link and receipt maps read below.
+    if (linkEpoch + saveEpoch === 0 || !tabs || !savedDocumentByTabId || !projects) return EMPTY_TAB_IDS;
+    return collectProjectOwedTabIds({ tabs, activeTabId, savedDocumentByTabId }, liveDocument, projects);
+  }, [activeTabId, linkEpoch, liveDocument, projects, saveEpoch, savedDocumentByTabId, tabs]);
+  return useCallback(tab => (tab.dirty && !saved.has(tab.id)) || owed.has(tab.id), [owed, saved]);
 }
 
 export function useSavedProjectTabIds(): ReadonlySet<string> {

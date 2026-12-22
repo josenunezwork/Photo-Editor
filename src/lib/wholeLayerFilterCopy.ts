@@ -19,8 +19,8 @@ export const DENOISE_PHOTO_ACTION_COPY = {
  * `wholeLayerFilterParams.test.ts` asserts every declared param has an entry here.
  */
 const PHOTO_ACTION_PARAM_LABELS: Readonly<Record<string, Readonly<Record<string, string>> | undefined>> = {
-  adaptiveEqualize: { tiles: 'Tiles', clipLimit: 'Clip limit' },
-  anisotropicSmooth: { iterations: 'Iterations', kappa: 'Edge threshold', lambda: 'Step size' },
+  adaptiveEqualize: { tiles: 'Tiles', clipLimit: 'Contrast limit' },
+  anisotropicSmooth: { iterations: 'Passes', kappa: 'Edge threshold', lambda: 'Step size' },
   cannyEdges: { sigma: 'Blur', highPercentile: 'Edge threshold', lowRatio: 'Edge linking' },
   crosshatchImage: { spacing: 'Line spacing', lineWidth: 'Line width' },
   dehazeImage: { patchRadius: 'Patch radius', omega: 'Haze removal', smoothRadius: 'Smoothing' },
@@ -36,10 +36,10 @@ const PHOTO_ACTION_PARAM_LABELS: Readonly<Record<string, Readonly<Record<string,
   pixelSortImage: { direction: 'Direction', low: 'Dark limit', high: 'Bright limit', ascending: 'Ascending' },
   quantizeColors: { colors: 'Colors' },
   retinexImage: { alpha: 'Color restoration', beta: 'Color gain', clip: 'Clipping' },
-  stippleImage: { density: 'Density', iterations: 'Iterations', dotRadius: 'Dot size', seed: 'Seed' },
-  superpixelMosaic: { regionSize: 'Cell size', compactness: 'Compactness', iterations: 'Iterations' },
+  stippleImage: { density: 'Density', iterations: 'Passes', dotRadius: 'Dot size', seed: 'Seed' },
+  superpixelMosaic: { regionSize: 'Cell size', compactness: 'Compactness', iterations: 'Passes' },
   surfaceBlur: { radius: 'Radius', rangeSigma: 'Edge threshold' },
-  tvDenoise: { lambda: 'Strength', iterations: 'Iterations' },
+  tvDenoise: { lambda: 'Strength', iterations: 'Passes' },
 };
 
 export function photoActionParamLabel(method: string, name: string): string {

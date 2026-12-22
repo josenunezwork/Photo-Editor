@@ -73,6 +73,26 @@ export function hubAskPhotoTakesEngine(projectId: string, words: string): boolea
   return hubPhotoOpeners.has(projectId) && words.trim().length > 0;
 }
 
+/** The page's photos an engine request can go with, what is selected of them, and the one photo that settles, if any. */
+function hubEnginePhoto(projectId: string) {
+  const photos = useLibraryStore.getState().projects.find(project => project.id === projectId)?.documents
+    .filter(ref => ref.source.kind !== 'placeholder') ?? [];
+  const selected = projectPhotoSelection(projectId);
+  const live = selected.filter(id => photos.some(ref => ref.id === id));
+  return { photos, gone: selected.length > 0 && live.length === 0,
+    refId: live.length === 1 ? live[0] : selected.length === 0 && photos.length === 1 ? photos[0]!.id : undefined };
+}
+
+/**
+ * Whether the page would take an engine request but cannot tell which one photo it is for, so the caller can ask with a
+ * control instead of ending on a message. A live run and a photo that is gone keep their own messages.
+ */
+export function hubAskEnginePhotoUnchosen(projectId: string): boolean {
+  if (!hubPhotoOpeners.has(projectId) || useAgentWorkspaceStore.getState().liveRunGuard) return false;
+  const { photos, gone, refId } = hubEnginePhoto(projectId);
+  return photos.length > 1 && !gone && refId === undefined;
+}
+
 /**
  * An engine request the person sent by a click in Ask beside a project page. The engine sends the photo open in the
  * editor, and beside the page none is open (or another one is, behind the page), so its review there could only
@@ -82,18 +102,17 @@ export function hubAskPhotoTakesEngine(projectId: string, words: string): boolea
  * selected, none, or a photo gone, nothing opens and the page says why. So does a live run (checked before opening,
  * so the photo never opens without Ask following) and any failed open. Returns false, changing nothing, only when no
  * project page is shown to open it, and true whenever the page answered (opening or saying why not).
+ * `chosen` is the photo the person picked for this request by a control of the caller's; it stands before the selection.
  */
-export function openHubAskPhotoForEngine(projectId: string, words: string): boolean {
+export function openHubAskPhotoForEngine(projectId: string, words: string, chosen?: string): boolean {
   const page = hubPhotoOpeners.get(projectId);
   if (!page || !hubAskPhotoTakesEngine(projectId, words)) return false;
-  const photos = useLibraryStore.getState().projects.find(project => project.id === projectId)?.documents
-    .filter(ref => ref.source.kind !== 'placeholder') ?? [];
-  const selected = projectPhotoSelection(projectId);
-  const live = selected.filter(id => photos.some(ref => ref.id === id));
-  const refId = live.length === 1 ? live[0] : selected.length === 0 && photos.length === 1 ? photos[0]!.id : undefined;
+  const settled = hubEnginePhoto(projectId);
+  const gone = chosen === undefined ? settled.gone : !settled.photos.some(ref => ref.id === chosen);
+  const refId = chosen === undefined ? settled.refId : gone ? undefined : chosen;
   if (useAgentWorkspaceStore.getState().liveRunGuard) { page.say(ASK_ENTRY_COPY.engineRunLive); return true; }
   if (!refId) {
-    page.say(selected.length > 0 && live.length === 0 ? ASK_ENTRY_COPY.enginePhotoGone : ASK_ENTRY_COPY.engineChoosePhoto);
+    page.say(gone ? ASK_ENTRY_COPY.enginePhotoGone : ASK_ENTRY_COPY.engineChoosePhoto);
     return true;
   }
   void page.open(refId).then(result => {

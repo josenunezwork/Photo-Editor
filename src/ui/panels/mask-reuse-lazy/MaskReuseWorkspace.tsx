@@ -9,7 +9,7 @@ import { MASK_REUSE_COPY as COPY } from './maskReuseCopy';
 import { maskReuseDestinations } from './maskReuseModel';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogEmptyState, type DialogFact } from '@/ui/primitives/dialogParts';
 
 export interface MaskReuseWorkspaceProps {
   review: MaskReuseReview;
@@ -99,7 +99,7 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
                     label={<span className="block min-w-0 break-words text-[13px] font-medium">{row.path}{row.reason ? <span className="mt-0.5 block text-[12px] font-normal text-secondary" id={radioName + '-' + row.id}>{row.reason}</span> : null}</span>}
                     name={radioName} onChange={() => setDestinationId(row.id)} rowClassName="min-h-8 w-full py-1.5 [@media(pointer:coarse)]:min-h-11" type="radio" value={row.id} />
                 ))}
-                {visible.length === 0 ? <p className="p-6 text-center text-[12px] text-secondary" role="status">{COPY.noResults}</p> : null}
+                {visible.length === 0 ? <div role="status"><DialogEmptyState message={COPY.noResults} spot="searchMiss" spotSize={72} /></div> : null}
               </div>
             </fieldset>
             <DialogDetails summary={COPY.moreDetails}>

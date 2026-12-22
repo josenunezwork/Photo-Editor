@@ -1105,7 +1105,7 @@ export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot
   {
     chunkPathPrefix: 'assets/AutomationRoot-',
     reason:
-      'AppShell.tsx:102 defines it with lazy(); AppShell.tsx:642 renders <AutomationRoot /> inside <Suspense fallback={null}> with no gate, so the first render pass fetches it and its static closure — the automation bridge and job coordinator must exist before any user interaction.',
+      'AppShell.tsx:142 defines it with retryableSurface(); AppShell.tsx:1279 renders <AutomationRoot /> on every visit as soon as the first screen is painted (useAfterFirstScreen), so each cold start fetches it and its static closure — the automation bridge and job coordinator must exist without any user interaction.',
   },
 ];
 
@@ -1774,14 +1774,6 @@ export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Ob
     // compare, encoded image, the Fix-with-Ask note) now ship under this name. Install precache fell 1.95 kB overall.
     stem: 'assets/projectAskFixNote',
     reason: 'The Ask half of the automationJobControlOutcomeCopy leaf (same modules, split by Rollup); same cycle risk.',
-  },
-  {
-    stem: 'assets/groundedContactShadow',
-    reason: 'A main-pass worker chunk (project photo prep) imports it; it needs a worker-safe first-use home first.',
-  },
-  {
-    stem: 'assets/useScrollViewportPan',
-    reason: 'Pan hook shared by the Cull preview and Ask inspection lazy roots, which load no common first-use chunk.',
   },
 ]);
 
