@@ -152,10 +152,8 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
           onReset={() => {
             setPrinted(own);
             setRatio(kind === 'image' ? photoRatio : null);
-            setResamples(true);
+            resample(true);
             setMethod('smooth');
-            setTyping(null);
-            setNotice(null);
             setResets((count) => count + 1);
           }}
         />
