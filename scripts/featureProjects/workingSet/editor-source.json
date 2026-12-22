@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "48da1182158115db8a42bf3b87850d2c18a4e967",
-  "editorRevision": "48da1182158115db8a42bf3b87850d2c18a4e967",
+  "qualifiedBase": "f0a0c336363ae33974a0d878d507c539cba47bd9",
+  "editorRevision": "f0a0c336363ae33974a0d878d507c539cba47bd9",
   "files": [
     {
       "path": "index.html",
@@ -26,8 +26,8 @@
     },
     {
       "path": "public/_headers",
-      "sha256": "c61671169b58a4368fa4fe2bed254cb63f3657908676ff527f4034597a1a1853",
-      "bytes": 7307
+      "sha256": "ff134d92289b6af2d2b26d9dd20537c75264e53ef2ee0cfacc54a687fe016df5",
+      "bytes": 2136
     },
     {
       "path": "public/icon-192.png",
@@ -91,8 +91,8 @@
     },
     {
       "path": "public/sw.js",
-      "sha256": "cf5e2425fb837cd804965f76b91248e9142d9a24f75a8c3aeef44ea8e4d604a5",
-      "bytes": 20081
+      "sha256": "c9ce89acef7ef03978497321af1b46a4409e49164ffe37b4e2254d34b2a2a53b",
+      "bytes": 20001
     },
     {
       "path": "scripts/agent-invariant-gemini-canary.ts",
@@ -726,8 +726,8 @@
     },
     {
       "path": "scripts/check-isolation-headers.ts",
-      "sha256": "63d278e418282fae0d5d8f221674039ed433eac5c77e3dad45d0867293eedf93",
-      "bytes": 3915
+      "sha256": "b0af31e1dbf6d5aaae5d4af89264d8d9e818fae0500e0b820f7f4322c945024a",
+      "bytes": 5481
     },
     {
       "path": "scripts/check-section-maps.ts",
@@ -2051,8 +2051,8 @@
     },
     {
       "path": "scripts/minify-litert-runtime.ts",
-      "sha256": "c75e96403361ed11c153f81994129e4afe6896228d115fdc8f780eab1a31c3cb",
-      "bytes": 4272
+      "sha256": "fd6c77d342972842d8119a908dd013b236384b3fc79aa095b8897400c1aa0091",
+      "bytes": 4847
     },
     {
       "path": "scripts/offline-plan.ts",
@@ -9771,8 +9771,8 @@
     },
     {
       "path": "src/lib/library/libraryDb.ts",
-      "sha256": "2db25a90651178a25f4fc32f6df33761674f5bce5d2860cce8186b245bfbdb6a",
-      "bytes": 124644
+      "sha256": "d400fae63f37165f327114f39746e61fb21b8a945be53c92c7632839c9c3115e",
+      "bytes": 125068
     },
     {
       "path": "src/lib/library/libraryDbLazyReads.ts",
@@ -10631,8 +10631,8 @@
     },
     {
       "path": "src/lib/platform/resourceScope.ts",
-      "sha256": "3305493d83e6e9830a1ba3e523044866f9644a627db276f68b79b23fa026933c",
-      "bytes": 1801
+      "sha256": "fdc28a507b93ac5929bfd3db400f184b28785f7919039ce8eb66ee4a995422c2",
+      "bytes": 1844
     },
     {
       "path": "src/lib/platform/retryableLazy.ts",
@@ -10816,8 +10816,8 @@
     },
     {
       "path": "src/lib/recent/recent.ts",
-      "sha256": "b49b23df2845e6b634a01f668eff13d43a49d5001dccefd1f43dbf1f84de7d29",
-      "bytes": 8594
+      "sha256": "85f1fe96afb7e43074e18999341995228ed02ce6a2670d86acc5ead25d598271",
+      "bytes": 9836
     },
     {
       "path": "src/lib/recent/recentColors.ts",
@@ -11903,6 +11903,11 @@
       "path": "src/state/projectTriageStore.ts",
       "sha256": "5efaa7ec1bfda3805ed05cb2089e79f1a6c70c9f08c38996338c5d524f050184",
       "bytes": 1260
+    },
+    {
+      "path": "src/state/removeRecentFile.ts",
+      "sha256": "23a91d6977076191f36722c49be89f90a1be26da839e30906ca68afd43bb37af",
+      "bytes": 2397
     },
     {
       "path": "src/state/savedSelectionHistory.ts",
@@ -16886,8 +16891,8 @@
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
-      "sha256": "7f46041df54178174df32e2674a79324bd12854332d79eaa196cee16c98b0a6c",
-      "bytes": 20608
+      "sha256": "005a492e91cd90aca2151e7067189f4bab5dab89c5eea0e0899233e0ebe26f88",
+      "bytes": 21800
     },
     {
       "path": "src/ui/dialogs/RenameLayerDialog.copy.ts",
@@ -17246,8 +17251,8 @@
     },
     {
       "path": "src/ui/dialogs/recentFileReopenCopy.ts",
-      "sha256": "d4c5a31f73a85255dd6363ea698e84fc912d17988075597b705020606785212b",
-      "bytes": 1863
+      "sha256": "6b747b065ef0f6b7fee98135a44d6fe73364646d65fd951f5735ad32b4c1b579",
+      "bytes": 2009
     },
     {
       "path": "src/ui/dialogs/saved-selection-management-lazy/SavedSelectionManagementReview.tsx",
@@ -17326,8 +17331,8 @@
     },
     {
       "path": "src/ui/dialogs/useRecentFileReopenWorkflow.ts",
-      "sha256": "2758441580c9942d04f54a1aba7ce6e2c4252b37e131925e59aaca1ab6e6a7c0",
-      "bytes": 5999
+      "sha256": "f3c2aef237a4d0572d1944c6f30736f2e0ba6b8cc1e6e8f20aa618f45f8606ba",
+      "bytes": 6312
     },
     {
       "path": "src/ui/hooks/useHistoryClearWorkflow.ts",
