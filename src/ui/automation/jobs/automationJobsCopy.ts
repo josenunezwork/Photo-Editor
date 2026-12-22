@@ -2,6 +2,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { PROJECT_RUN_STATUS_COPY } from '@/ui/projects/projectRunStatusCopy';
+import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 
 export const ACTIVITY_COPY = {
   title: 'Activity',
@@ -9,6 +10,11 @@ export const ACTIVITY_COPY = {
   close: 'Close activity',
   description: 'Progress and results saved on this device.',
   openProject: 'Open Project',
+  /** Project exports from the last day, after Queued; a finished row reuses the Recents receipt line verbatim. */
+  exportsHeading: 'Exports',
+  exporting: (done: number, total: number) => `Exporting ${done} of ${total}`,
+  stopExport: PROJECT_BATCH_EXPORT_COPY.running,
+  stoppingExport: PROJECT_BATCH_EXPORT_COPY.stopping,
   applyingLook: (look: string, project: string) => `Applying ${look} to ${project}`,
   lookInProject: (look: string, project: string) => `${look} in ${project}`,
   more: 'More',
