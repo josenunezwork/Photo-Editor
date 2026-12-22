@@ -574,3 +574,14 @@ it('shows a run as a bar that starts at nothing done', async () => {
   act(() => report(1, 2, 'two.png'));
   expect(bar.getAttribute('aria-valuenow')).toBe('1');
 });
+it('counts the photos and keeps focus in the list as they are removed', async () => {
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('one.png');
+  expect(screen.queryByText(COPY.imageCount(1))).toBeNull();
+  await addFile('two.png');
+  expect(screen.getByText(COPY.imageCount(2))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.removeImage('one.png') }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.removeImage('two.png') }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.removeImage('two.png') }));
+  expect(document.activeElement).toBe(document.querySelector('input[type=file]'));
+});

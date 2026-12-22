@@ -76,6 +76,14 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     if (result && finishingFocus.current && (document.activeElement === finishingFocus.current || document.activeElement === document.body)) results.current?.focus();
     finishingFocus.current = null;
   }, [result]);
+  const itemList = useRef<HTMLUListElement>(null), addInput = useRef<HTMLInputElement>(null), removedAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (removedAt.current === null) return;
+    // The removed row takes its button with it: focus goes to the row that took its place, then to Add Files.
+    const buttons = itemList.current?.querySelectorAll<HTMLElement>('[data-marketplace-remove]');
+    (buttons?.[Math.min(removedAt.current, buttons.length - 1)] ?? addInput.current)?.focus();
+    removedAt.current = null;
+  }, [items]);
   const abort = useRef(new AbortController());
   const intake = useRef(new AbortController());
   useEffect(() => { mounted.current = true; intake.current = new AbortController(); return () => { mounted.current = false; abort.current.abort(); intake.current.abort(); }; }, []);
@@ -232,24 +240,24 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     </>}
   </>}>
     <div className="space-y-4 text-[13px] text-primary" data-marketplace-run-state={state}>
-      <section className="space-y-2"><h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.images}</h3>
+      <section className="space-y-2"><div className="flex items-baseline gap-2"><h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.images}</h3>{items.length > 1 && <span className="text-[11px] tabular-nums text-muted">{COPY.imageCount(items.length)}</span>}</div>
         <div data-marketplace-drop-zone="" className={'flex flex-wrap items-center gap-2 rounded-floating border border-dashed p-3 transition-colors duration-150 ease-pro ' + (dragging ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill')}
           onDragOver={event => { if (locked || !event.dataTransfer?.types.includes('Files')) return; event.preventDefault(); setDragging(true); }}
           onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
           onDrop={event => { event.preventDefault(); setDragging(false); dropFiles(event.dataTransfer?.files); }}>
           <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><ImagePlus className="h-4 w-4" /></span>
           <span className="mr-auto text-[12px] text-secondary">{COPY.dropHint}</span><span className="basis-full sm:hidden" />
-          <label className={secondary + ' inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent'}>{COPY.addFiles}<input className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
+          <label className={secondary + ' inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent'}>{COPY.addFiles}<input ref={addInput} className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
           {supportsDirectoryPicker() && <button className={secondary} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
           <div className="flex min-w-0 basis-full items-center gap-2 pl-10 text-[12px] text-secondary"><span className="shrink-0">{COPY.addProject}</span> <Select className="w-full min-w-0 max-w-64" disabled={locked} label={COPY.addProject} onChange={value => { const project = projects.find(p => p.id === value); if (project) void add(projectDocumentItems(project)); }} options={[{ value: promptValue, label: COPY.chooseProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]} value={promptValue} /></div>
         </div>
         <p aria-live="polite" className={dropNote ? 'text-[12px] text-secondary' : 'sr-only'}>{dropNote}</p>
-        {items.length > 0 && <ul aria-label={COPY.images} className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill">{items.map((entry, index) => <li className="flex flex-wrap items-center gap-3 px-3 py-2" key={`${entry.item.id}-${index}`}>
+        {items.length > 0 && <ul ref={itemList} aria-label={COPY.images} className="flex max-h-72 flex-col divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill">{items.map((entry, index) => <li className="flex flex-wrap items-center gap-3 px-3 py-2" key={`${entry.item.id}-${index}`}>
           {sourceUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded object-contain" style={checker} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />
             : thumbUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded bg-inset object-cover" src={thumbUrls[entry.item.id]} alt="" />
             : <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-control-fill-hover text-muted"><ImageIcon className="h-4 w-4" /></span>}
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="min-w-0 break-all font-medium">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span className={'text-[11px] ' + (entry.failed || entry.route.route === 'skip' ? 'text-warn' : 'text-muted')}>{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span></div>
-          <button className={quietIcon} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="min-w-0 break-all font-medium">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span className={'text-[11px] ' + (entry.failed || entry.route.route === 'skip' ? 'text-warn' : 'text-muted')}>{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : needsSourceCutout(entry.route) ? SKIP_LABELS[entry.route.reason] : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span></div>
+          <button data-marketplace-remove="" className={quietIcon} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => { removedAt.current = index; setItems(old => old.filter((_, i) => i !== index)); }}><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
           {entry.failed && <div className="basis-full space-y-2 pl-[60px]">
             <div className="flex flex-wrap gap-2"><button className={secondary} disabled={locked} onClick={() => void keepBackground(entry)}>{COPY.keepBackground}</button>
             <button className={secondary} disabled={locked || !canvasActions} onClick={() => void selectManually(entry, false)}>{COPY.manual}</button>
