@@ -7,6 +7,8 @@ import type { TextDraftLayout } from '@/lib/text/textDraft';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
 
+import type { InlineTextPress } from '../hooks/interactionTypes';
+
 import { InlineTextBoxControls } from './InlineTextBoxControls';
 import { inlineTextCaretCasing, inlineTextFrameCasing } from './inlineTextInk';
 import { useInlineTextInput } from './InlineTextInput';
@@ -15,6 +17,8 @@ interface Props {
   readonly controlsHost?: RefObject<HTMLElement | null>;
   /** `drag` marks a handle drag's first update ('start') and the rest ('move'): one Undo step per drag. */
   readonly onLayoutChange?: (patch: TextDraftLayout, drag?: 'start' | 'move') => void;
+  /** The press that opened the edit. The caret starts there instead of selecting everything. */
+  readonly openedAt?: InlineTextPress;
   readonly screenScale?: number;
   readonly maxBoxHeight?: number;
   readonly maxBoxWidth?: number;
@@ -141,7 +145,7 @@ function reducedMotion(): boolean {
   try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
 }
 
-export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToSource, onLayoutChange, controlsHost, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
+export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToSource, onLayoutChange, controlsHost, openedAt, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
   const { composing, inputRef, presentation } = useInlineTextInput();
   const liveText = useMemo(() => ({ ...text, content: value }), [text, value]);
   const layout = useMemo(() => canvasLayout(liveText), [liveText]);
@@ -219,7 +223,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   }, [inputFocused, selection, value]);
   // Typing or composition can start before the projection mounts.
   useLayoutEffect(() => { readSelection(); }, [readSelection, value]);
-  const sourcePointAt = (event: PointerEvent<HTMLElement>) => {
+  const sourcePointAt = (event: Pick<InlineTextPress, 'clientX' | 'clientY'>) => {
     if (pointerToSource) return pointerToSource({ x: event.clientX, y: event.clientY });
     const rect = editorRef.current?.getBoundingClientRect();
     return rect ? { x: (event.clientX - rect.left) / zoom + hitLeft, y: (event.clientY - rect.top) / zoom } : null;
@@ -257,7 +261,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     if (editorRef.current?.hasPointerCapture?.(event.pointerId)) editorRef.current.releasePointerCapture(event.pointerId);
     if (cancelled && move.moved) onLayoutChange?.({ x: move.x, y: move.y }, 'move');
   };
-  const caretStopAt = (event: PointerEvent<HTMLDivElement>) => {
+  const caretStopAt = (event: Pick<InlineTextPress, 'clientX' | 'clientY'>) => {
     const sourcePoint = sourcePointAt(event);
     if (!sourcePoint) return null;
     const { x, y } = sourcePoint;
@@ -277,6 +281,22 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     }
     return { stop, line };
   };
+  const openingPress = useRef(openedAt);
+  useLayoutEffect(() => {
+    const press = openingPress.current;
+    const node = inputRef.current;
+    if (!press || !node) return;
+    openingPress.current = undefined;
+    // Typing can land before this surface loads; the caret is then already where the person is writing.
+    if (node.selectionStart !== 0 || node.selectionEnd !== node.value.length) return;
+    const hit = caretStopAt(press);
+    if (!hit) return;
+    const { offset, affinity } = hit.stop;
+    node.setSelectionRange(offset, offset);
+    setSelection({ anchor: offset, focus: offset, anchorAffinity: affinity, focusAffinity: affinity, preferredX: null });
+    // Its second press, if one follows, lands on this surface and still counts as a double-click.
+    lastClickRef.current = { time: press.timeStamp, x: press.clientX, y: press.clientY, pointerType: press.pointerType, count: 1 };
+  });
   const beginPointerSelection = (event: PointerEvent<HTMLDivElement>) => {
     if (pointerDragRef.current || !event.isPrimary || event.button !== 0 || composing.current) return;
     if (onLayoutChange && movesText(event)) { beginMove(event); return; }

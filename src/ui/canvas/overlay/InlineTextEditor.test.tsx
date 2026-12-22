@@ -1137,4 +1137,31 @@ describe('InlineTextEditor deferred mount', () => {
       getContext.mockRestore();
     }
   });
+
+  it('starts the caret where the Text tool pressed, counts that press toward a double-click, and never moves a caret already typing', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const text = { ...createTextContent(400, 100), align: 'left' as const, content: 'Big sale', fontSize: 10, letterSpacing: 0, x: 0, y: 0 };
+    const open = (typed: boolean) => {
+      const inputRef = createRef<HTMLTextAreaElement>();
+      const view = (ready: boolean) => <InlineTextInput ariaLabel="Edit text" inputRef={inputRef} onCancel={vi.fn()} onCommit={vi.fn()}
+        onInputMutation={() => ({ ok: true })} origin={{ x: 0, y: 0 }} value={text.content}>
+        {ready ? <InlineTextPresentation fallbackHeight={12} openedAt={{ clientX: 31, clientY: 5, pointerType: 'mouse', timeStamp: 1000 }} text={text} value={text.content} zoom={1} /> : null}
+      </InlineTextInput>;
+      const { rerender } = render(view(false));
+      if (typed) inputRef.current!.setSelectionRange(2, 2);
+      rerender(view(true));
+      return inputRef.current!;
+    };
+    try {
+      const input = open(false);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([5, 5]);
+      realPress(document.querySelector<HTMLElement>('[data-inline-text-editor]')!, 31, 1200, 2).up();
+      expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe('sale');
+      cleanup();
+      const typing = open(true);
+      expect([typing.selectionStart, typing.selectionEnd]).toEqual([2, 2]);
+    } finally {
+      getContext.mockRestore();
+    }
+  });
 });

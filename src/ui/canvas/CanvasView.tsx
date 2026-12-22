@@ -328,7 +328,7 @@ import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import { useOpenDocumentCloseLauncher } from './hooks/useOpenDocumentCloseLauncher';
 import { OpenDocumentCloseReviewHost } from './OpenDocumentCloseReviewHost';
-import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
+import type { InlineTextEditState, InlineTextPress, LayerPickerState } from './hooks/interactionTypes';
 import { OPEN_FILE_INPUT_ACCEPT, useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import { useProjectSaveFeedback } from '@/ui/canvas/hooks/useProjectSaveFeedback';
 import {
@@ -5853,7 +5853,19 @@ export function CanvasView() {
     run();
   }, [commandRegistry, showToast]);
 
-  const beginInlineTextEdit = useCallback((layer: Layer, creationCommand?: Command) => {
+  const reopenInlineText = useCallback((edit: InlineTextEditState, session: TextDraftSession) => {
+    setLayerPicker(null);
+    if (!edit.newLayer) inlineTextVisibilityTargetRef.current = { documentId: edit.documentId, layerId: edit.layerId };
+    dirtyRef.current = true;
+    setInlineTextEditVersion((version) => version + 1);
+    setInlineTextEdit(edit);
+    inlineTextDraftSessionRef.current = session;
+  }, [setInlineTextEdit, setLayerPicker]);
+  const { borrowTextTool, leave: leaveInlineText, noticeEmptied, offerBringBack } = useInlineTextExit({
+    containerRef, editRef: inlineTextEditRef, reopen: reopenInlineText, showToast,
+  });
+
+  const beginInlineTextEdit = useCallback((layer: Layer, creationCommand?: Command, press?: InlineTextPress) => {
     const currentDocument = useEditorStore.getState().document;
     // The inline plane and pointer hit mapping share the layer's affine or
     // projective transform; the draft still requires an editable live target.
@@ -5897,6 +5909,7 @@ export function CanvasView() {
       splices: [],
     });
     inlineTextDraftSessionRef.current = createTextDraftSession(editLayer.text, {
+      ...(press ? { openedAt: press } : {}),
       direction: 'forward',
       end: editLayer.text.content.length,
       start: 0,
@@ -11741,6 +11754,7 @@ export function CanvasView() {
               <span className="contents" ref={inlineTextBoxControlsRef} />
               <button
                 className={QUIET_ACTION_CLASS}
+                openedAt={inlineTextEdit.openedAt}
                 onClick={cancelInlineTextEdit}
             onToggleStyle={inlineTextBox.toggleStyle}
                 type="button"

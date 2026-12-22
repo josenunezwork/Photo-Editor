@@ -291,6 +291,7 @@ import type {
   ConvolveSession,
   GuideDragSession,
   InlineTextEditState,
+  InlineTextPress,
   LiquifySession,
   MagneticLassoInteraction,
   PenDraftAnchor,
@@ -2039,7 +2040,8 @@ export interface CanvasInteractionPorts {
   readonly showToast: ShowNotification;
   readonly setCursor: EditorState['setCursor'];
   readonly beginInlineTextPlacement?: (rect: RectShape, bounded: boolean) => void;
-  readonly beginInlineTextEdit: (layer: Layer, creationCommand?: Command) => boolean;
+  /** `press` puts the caret where it landed; without it the whole text starts selected. */
+  readonly beginInlineTextEdit: (layer: Layer, creationCommand?: Command, press?: InlineTextPress) => boolean;
   readonly commitInlineTextEdit: () => InlineTextEditSettlement;
   readonly inlineTextEdit: InlineTextEditState | null;
   readonly showZoomReadout: (zoom: number) => void;
@@ -7297,7 +7299,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (existingTextLayer) {
         // Consume an existing text target even if its edit cannot start, so
         // this press cannot create an accidental second layer beneath it.
-        beginInlineTextEdit(existingTextLayer);
+        const { clientX, clientY, pointerType, timeStamp } = event;
+        beginInlineTextEdit(existingTextLayer, undefined, { clientX, clientY, pointerType, timeStamp });
         event.preventDefault();
         return;
       }
