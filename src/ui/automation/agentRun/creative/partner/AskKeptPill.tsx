@@ -26,7 +26,7 @@ export interface AskKeptPillProps {
   readonly onLeave?: () => void;
   /** The bar's box when it was judged. Without it the settle starts from the seat's own width. */
   readonly from?: AskDraftBarSettleBox | null;
-  /** `seat` places the pill where the bar stood on the photo; `inline` leaves placing to the mount. */
+  /** `seat` places the pill where the bar stood on the photo; `inline` leaves placing to the mount. Both settle from the bar's box. */
   readonly placement?: 'seat' | 'inline';
 }
 
@@ -107,12 +107,13 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
 
   // The settle plays once, as the bar becomes the pill; later answers on the same pill only swap the word.
   useLayoutEffect(() => {
-    if (placement !== 'seat') return undefined;
     // The bar's answer can arrive a render after the bar left (Discard's Bring back is offered by the host a tick later),
     // so the bar's leaving copy may still be drawn in the seat. The pill takes the seat at once: only its settle is seen.
     for (const ghost of document.querySelectorAll('[data-ask-draft-bar-ghost]')) ghost.remove();
     const pill = pillRef.current;
-    const box = from ?? { width: seatRef.current?.getBoundingClientRect().width ?? 0, height: BAR_HEIGHT_PX };
+    // Inline, the mount's own seat (the pill's parent) is the bar's box, so it stands in when the bar left no measured one.
+    const seat = seatRef.current ?? pill?.parentElement ?? null;
+    const box = from ?? { width: seat?.getBoundingClientRect().width ?? 0, height: BAR_HEIGHT_PX };
     const settle = playAskDraftBarSettle(pill, box);
     return () => settle?.cancel();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, from the box the bar had when it was judged.
