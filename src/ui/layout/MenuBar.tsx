@@ -507,6 +507,7 @@ const ESSENTIALS_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = 
 const ESSENTIALS_PALETTE_ONLY_LABELS = new Set([
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
   'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange', 'Try Sample', 'Samples',
+  'Cut Pixels at Scale', 'Copy Composite at Scale', 'Share Details', 'Color Palette',
 ]);
 
 function essentialsPaletteOnlyRow(label: string): boolean {

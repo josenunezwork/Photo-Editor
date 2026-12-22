@@ -363,6 +363,7 @@ describe('image clipboard scale commands', () => {
     canvasActionsMock.current = { copyCompositeToClipboard, cutPixelsToClipboard, previewSelectionOverlay: vi.fn() };
     useEditorStore.setState({
       document: createBlankDocument(64, 48, 'Clipboard scale'),
+      experienceMode: 'pro', // Essentials leaves the At Scale submenus to Search Commands.
       hubOpen: false,
     });
     const user = userEvent.setup();

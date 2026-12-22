@@ -60,6 +60,7 @@ const ESSENTIALS_HIDDEN = [
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
   'Canny Edges…', 'Normal Map…', 'SAM 3.1 Object…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange',
   'Samples', 'Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Text as Code', 'Try Sample: Handoff',
+  'Cut Pixels at Scale', 'Copy Composite at Scale', 'Share Details', 'Color Palette',
 ];
 const ALGORITHM_IN_PARENS = /\([^)]*\b[A-Z]{3,}\b[^)]*\)|\((?:Non-Local Means|Anisotropic Kuwahara)\)/u;
 
@@ -90,6 +91,20 @@ describe('MenuBar workspace jargon', () => {
     // The rows leave the menus, not the catalog: saved recipes, Ask and search still reach every command.
     expect(essentials.commands).toEqual(pro.commands);
     expect(essentials.commands).toEqual(expect.arrayContaining(['editor.select.sam2', 'editor.view.toggle-performance-hud', 'editor.layer.stamp-visible', 'editor.image.canny-edges']));
+  });
+
+  it('keeps Essentials ▸ Edit to the everyday rows, with every row that left still registered', () => {
+    const { rows, commands } = renderMenus('essentials');
+    const edit = captured.filter((menu) => menu.label === 'Edit').at(-1)!.items.map((item) => item.label);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(edit.map((label) => label.replace(/^(Undo|Redo) .+$/u, '$1'))).toEqual([
+      'Search Commands…', '-', 'Undo', 'Redo', 'Clear History', '-', 'Cut Pixels', 'Copy Composite', 'Paste Photo', '-',
+      'Content-Aware Fill', 'Smooth Fill', 'Remove Red-eye', '-', 'Free Transform', '-', 'Preferences…',
+    ]);
+    expect(commands).toEqual(expect.arrayContaining([
+      'editor.edit.cut-pixels-at-50-percent', 'editor.edit.copy-composite-at-50-percent',
+      'editor.edit.copy-editor-handoff-pack', 'editor.edit.clear-recent-colors',
+    ]));
   });
 
   it('names the palette row Search Commands… and the checked mask row Quick Mask, keeping both registered ids', () => {
@@ -131,7 +146,8 @@ describe('MenuBar workspace jargon', () => {
       expect(labels.filter((label) => /\bLayer 90° C?CW\b|Handoff Pack|Recipe Pack|\bLLM\b|Panel in Pro Workspace|Anisotropic|Voronoi|Total Variation|Retinex/u.test(label)), mode).toEqual([]);
       expect(labels, mode).toEqual(expect.arrayContaining([
         'Rotate Layer 90° Left', 'Rotate Layer 90° Right',
-        'Copy Full Editor Report', 'Copy Recipes', 'Copy AI Prompt', 'Download Recipes',
+        // Edit ▸ Share Details is a Pro submenu; Essentials finds these four in Search Commands.
+        ...(mode === 'pro' ? ['Copy Full Editor Report', 'Copy Recipes', 'Copy AI Prompt', 'Download Recipes'] : []),
         'Edge-Preserving Smooth…', 'Flatten Noise…', 'Stipple…', 'Even Out Lighting…',
       ]));
       if (mode === 'essentials') expect(labels).toEqual(expect.arrayContaining(['Open Scopes in Pro', 'Open Automation in Pro', 'Go to Scopes in Pro']));

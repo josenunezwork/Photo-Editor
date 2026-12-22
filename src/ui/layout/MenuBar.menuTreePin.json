@@ -229,34 +229,6 @@
             "sideEffect": "destructive"
           },
           {
-            "label": "Cut Pixels at Scale",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "children": [
-              {
-                "label": "Cut Pixels at 75%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.edit.cut-pixels-at-75-percent",
-                "sideEffect": "destructive"
-              },
-              {
-                "label": "Cut Pixels at 50%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.edit.cut-pixels-at-50-percent",
-                "sideEffect": "destructive"
-              },
-              {
-                "label": "Cut Pixels at 25%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.edit.cut-pixels-at-25-percent",
-                "sideEffect": "destructive"
-              }
-            ]
-          },
-          {
             "label": "Copy Composite",
             "shortcut": "Ctrl+C",
             "disabled": true,
@@ -265,213 +237,10 @@
             "sideEffect": "external"
           },
           {
-            "label": "Copy Composite at Scale",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "children": [
-              {
-                "label": "Copy Composite at 75%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.edit.copy-composite-at-75-percent",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Composite at 50%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.edit.copy-composite-at-50-percent",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Composite at 25%",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.edit.copy-composite-at-25-percent",
-                "sideEffect": "external"
-              }
-            ]
-          },
-          {
             "label": "Paste Photo",
             "shortcut": "Ctrl+V",
             "commandId": "editor.edit.paste-place-image",
             "sideEffect": "external"
-          },
-          {
-            "label": "Share Details",
-            "children": [
-              {
-                "label": "Copy Full Editor Report",
-                "shortcut": "Shift+Ctrl+H",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "Copy Recipes",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "Copy AI Prompt",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "Download Recipes",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Copy Document Status",
-                "disabled": true,
-                "disabledReason": "Open or create a document before copying document status",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy History Summary",
-                "disabled": true,
-                "disabledReason": "Open or create a document before copying history summary",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Active Layer Status",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Selection Status",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
-              }
-            ]
-          },
-          {
-            "label": "Color Palette",
-            "children": [
-              {
-                "label": "Set Readable Foreground"
-              },
-              {
-                "label": "Set Readable Background"
-              },
-              {
-                "label": "Copy Contrast Summary",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Save Contrast Pair",
-                "sideEffect": "external"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Copy Color CSS Tokens",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Foreground CSS Token",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Background CSS Token",
-                "sideEffect": "external"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Paste Saved Palette",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Saved Palette",
-                "disabled": true,
-                "disabledReason": "Save colors before copying the saved palette",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Saved Palette CSS Tokens",
-                "disabled": true,
-                "disabledReason": "Save colors before copying palette CSS tokens",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Sort Saved Palette by Hue",
-                "disabled": true,
-                "disabledReason": "Save at least 2 colors before sorting the palette",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Undo Saved Palette Change",
-                "disabled": true,
-                "disabledReason": "Change the saved palette before undoing it",
-                "sideEffect": "external"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Recent Colors",
-                "children": [
-                  {
-                    "label": "Copy Recent Colors",
-                    "disabled": true,
-                    "disabledReason": "Pick, paste, or edit colors before copying recent colors",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Copy Recent Colors CSS Tokens",
-                    "disabled": true,
-                    "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Save Recent Colors to Palette",
-                    "disabled": true,
-                    "disabledReason": "Pick, paste, or edit colors before saving recent colors",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Clear Recent Colors",
-                    "disabled": true,
-                    "disabledReason": "No recent colors to clear",
-                    "sideEffect": "destructive"
-                  }
-                ]
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Last Picked Color",
-                "children": [
-                  {
-                    "label": "Copy Last Picked Color",
-                    "disabled": true,
-                    "disabledReason": "Sample a color with the Color Picker first",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Save Last Picked Color",
-                    "disabled": true,
-                    "disabledReason": "Sample a color with the Color Picker first",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Send Last Pick to Opposite Swatch",
-                    "disabled": true,
-                    "disabledReason": "Sample a color with the Color Picker first"
-                  }
-                ]
-              }
-            ]
           },
           {
             "label": "-"
@@ -530,6 +299,42 @@
             "commandId": "editor.edit.command-palette"
           },
           {
+            "label": "Cut Pixels at 75%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.cut-pixels-at-75-percent"
+          },
+          {
+            "label": "Cut Pixels at 50%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.cut-pixels-at-50-percent"
+          },
+          {
+            "label": "Cut Pixels at 25%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.cut-pixels-at-25-percent"
+          },
+          {
+            "label": "Copy Composite at 75%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.copy-composite-at-75-percent"
+          },
+          {
+            "label": "Copy Composite at 50%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.copy-composite-at-50-percent"
+          },
+          {
+            "label": "Copy Composite at 25%",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.copy-composite-at-25-percent"
+          },
+          {
             "label": "Copy Editor Handoff Pack",
             "commandId": "editor.edit.copy-editor-handoff-pack"
           },
@@ -544,6 +349,128 @@
           {
             "label": "Download Automation Recipe Pack",
             "commandId": "editor.edit.download-automation-recipe-pack"
+          },
+          {
+            "label": "Copy Document Status",
+            "disabled": true,
+            "disabledReason": "Open or create a document before copying document status",
+            "commandId": "editor.edit.copy-document-status"
+          },
+          {
+            "label": "Copy History Summary",
+            "disabled": true,
+            "disabledReason": "Open or create a document before copying history summary",
+            "commandId": "editor.edit.copy-history-summary"
+          },
+          {
+            "label": "Copy Active Layer Status",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.copy-active-layer-status"
+          },
+          {
+            "label": "Copy Selection Status",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.copy-selection-status"
+          },
+          {
+            "label": "Set Readable Foreground",
+            "commandId": "editor.edit.set-readable-foreground"
+          },
+          {
+            "label": "Set Readable Background",
+            "commandId": "editor.edit.set-readable-background"
+          },
+          {
+            "label": "Copy Contrast Summary",
+            "commandId": "editor.edit.copy-contrast-summary"
+          },
+          {
+            "label": "Save Contrast Pair",
+            "commandId": "editor.edit.save-contrast-pair"
+          },
+          {
+            "label": "Copy Color CSS Tokens",
+            "commandId": "editor.edit.copy-color-css-tokens"
+          },
+          {
+            "label": "Copy Foreground CSS Token",
+            "commandId": "editor.edit.copy-foreground-css-token"
+          },
+          {
+            "label": "Copy Background CSS Token",
+            "commandId": "editor.edit.copy-background-css-token"
+          },
+          {
+            "label": "Paste Saved Palette",
+            "commandId": "editor.edit.paste-saved-palette"
+          },
+          {
+            "label": "Copy Saved Palette",
+            "disabled": true,
+            "disabledReason": "Save colors before copying the saved palette",
+            "commandId": "editor.edit.copy-saved-palette"
+          },
+          {
+            "label": "Copy Saved Palette CSS Tokens",
+            "disabled": true,
+            "disabledReason": "Save colors before copying palette CSS tokens",
+            "commandId": "editor.edit.copy-saved-palette-css-tokens"
+          },
+          {
+            "label": "Sort Saved Palette by Hue",
+            "disabled": true,
+            "disabledReason": "Save at least 2 colors before sorting the palette",
+            "commandId": "editor.edit.sort-saved-palette-by-hue"
+          },
+          {
+            "label": "Undo Saved Palette Change",
+            "disabled": true,
+            "disabledReason": "Change the saved palette before undoing it",
+            "commandId": "editor.edit.undo-saved-palette-change"
+          },
+          {
+            "label": "Copy Recent Colors",
+            "disabled": true,
+            "disabledReason": "Pick, paste, or edit colors before copying recent colors",
+            "commandId": "editor.edit.copy-recent-colors"
+          },
+          {
+            "label": "Copy Recent Colors CSS Tokens",
+            "disabled": true,
+            "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
+            "commandId": "editor.edit.copy-recent-colors-css-tokens"
+          },
+          {
+            "label": "Save Recent Colors to Palette",
+            "disabled": true,
+            "disabledReason": "Pick, paste, or edit colors before saving recent colors",
+            "commandId": "editor.edit.save-recent-colors-to-palette"
+          },
+          {
+            "label": "Clear Recent Colors",
+            "disabled": true,
+            "disabledReason": "No recent colors to clear",
+            "commandId": "editor.edit.clear-recent-colors"
+          },
+          {
+            "label": "Copy Last Picked Color",
+            "disabled": true,
+            "disabledReason": "Sample a color with the Color Picker first",
+            "commandId": "editor.edit.copy-last-picked-color"
+          },
+          {
+            "label": "Save Last Picked Color",
+            "disabled": true,
+            "disabledReason": "Sample a color with the Color Picker first",
+            "commandId": "editor.edit.save-last-picked-color"
+          },
+          {
+            "label": "Send Last Pick to Opposite Swatch",
+            "disabled": true,
+            "disabledReason": "Sample a color with the Color Picker first",
+            "commandId": "editor.edit.send-last-pick-to-opposite-swatch"
           }
         ]
       },

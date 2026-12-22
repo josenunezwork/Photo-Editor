@@ -106,7 +106,7 @@ copy HEX, copy CSS token.
   single custom property for that swatch. **Paste** accepts a HEX value or a CSS
   colour token snippet.
 
-The same actions exist as menu commands:
+The same actions exist as menu commands (Pro menu; Search Commands in Essentials):
 **Edit ▸ Color Palette ▸ Copy Foreground CSS Token**,
 **Edit ▸ Color Palette ▸ Copy Background CSS Token**, and
 **Edit ▸ Color Palette ▸ Copy Color CSS Tokens** (both at once). Palette searches:
@@ -211,7 +211,7 @@ contrast ratio between the current foreground and background.
   class for the pair, review both colours for the Saved palette, and set a readable
   foreground. The readable-foreground action picks whichever of `#000000` or
   `#FFFFFF` has the higher ratio against the current background.
-- Menu equivalents, all under the new **Color Palette** submenu:
+- Menu equivalents, all under the **Color Palette** submenu (Pro menu; Search Commands in Essentials):
   **Edit ▸ Color Palette ▸ Copy Contrast Summary**,
   **Edit ▸ Color Palette ▸ Copy Color CSS Tokens**,
   **Edit ▸ Color Palette ▸ Save Contrast Pair**,
@@ -286,7 +286,7 @@ Recent colours are **session-only**: they start empty every time the app loads
 and are not persisted. Header actions copy them as HEX, copy them as CSS tokens,
 save them all into the palette, or clear them.
 
-Menu equivalents live on the **Edit ▸ Color Palette** submenu: **Paste Saved
+Menu equivalents live on the **Edit ▸ Color Palette** submenu (Pro menu; Search Commands in Essentials): **Paste Saved
 Palette**, **Copy Saved Palette**, **Copy Saved Palette CSS Tokens**, **Sort Saved Palette by Hue**,
 **Copy Recent Colors**, **Copy Recent Colors CSS Tokens**, **Save Recent Colors
 to Palette**, **Clear Recent Colors**. Palette searches: `paste palette css`,

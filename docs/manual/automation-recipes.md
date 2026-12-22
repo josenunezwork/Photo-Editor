@@ -1120,7 +1120,7 @@ API, Runtime.*).
 | **Copy LLM Prompt** | The LLM prompt followed by the full tool manifest |
 | **Copy Agent Playbook** | The Markdown playbook |
 
-Three menu items cover the same ground without opening the panel.
+Three menu items (Pro menu; Search Commands in Essentials) cover the same ground without opening the panel.
 **Edit ▸ Share Details ▸ Copy Recipes** and
 **Edit ▸ Share Details ▸ Download Recipes** (registered in Search Commands as **Copy Automation
 Recipe Pack** and **Download Automation Recipe Pack**) produce one bundle —
