@@ -74,9 +74,9 @@ const FACE_CLASS = {
 const STEP_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown']);
 
 const DISABLED_CLASS = {
-  field: 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
+  field: 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)] opacity-100',
   // Nothing to fill at rest, so a refused figure only goes quiet.
-  inline: 'cursor-default text-[var(--button-disabled-text)]',
+  inline: 'cursor-default text-[var(--button-disabled-text)] opacity-100',
 } as const;
 
 /** The right padding that keeps a figure clear of its unit. `%` is drawn wider than a digit. */

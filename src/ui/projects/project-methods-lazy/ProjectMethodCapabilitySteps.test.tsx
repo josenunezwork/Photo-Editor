@@ -171,7 +171,7 @@ describe('ProjectMethodCapabilitySteps', () => {
     }
   });
 
-  it('draws a glyph per step kind, joins steps with connectors that bridge a switched-off step, and keeps the switch visual 28x16', () => {
+  it('draws a glyph per step kind, joins steps with connectors that bridge a switched-off step, and draws the shared switch', () => {
     const a = makeBinding({ capabilityId: 'a', name: 'First', outputKind: 'exclusion-mask', stage: 'pre-check' });
     const b = makeBinding({ capabilityId: 'b', name: 'Second', outputKind: 'measurement', enabled: false });
     const c = makeBinding({ capabilityId: 'c', name: 'Third', outputKind: 'verdict' });

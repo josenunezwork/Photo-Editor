@@ -71,6 +71,32 @@ export function StepGlyph({ kind }: { readonly kind: StepKind }) {
   );
 }
 
+/**
+ * 1.5px join in the gap above a step, centred on the glyph column and running card edge to card edge, with a
+ * chevron node in the middle. Dashed and muted where it passes a switched-off step.
+ */
+function StepConnector({ bridged }: { readonly bridged: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute -top-4 left-[18px] flex h-4 w-3 -translate-x-1/2 flex-col items-center text-secondary"
+      data-project-method-step-connector={bridged ? 'bridged' : 'direct'}
+      style={{ opacity: bridged ? 0.55 : 1 }}
+    >
+      <span
+        className="block w-0 flex-1"
+        style={{ borderLeft: `1.5px ${bridged ? 'dashed' : 'solid'} currentColor` }}
+      />
+      <svg
+        className="absolute top-1/2 -translate-y-1/2 rounded-full bg-panel"
+        fill="none" height="10" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 10 10" width="10"
+      >
+        <path d="M2.5 3.5L5 6.5l2.5-3" />
+      </svg>
+    </span>
+  );
+}
+
 export interface ProjectMethodCapabilityStepsProps {
   readonly capabilities?: readonly GeneralImageMethodCapabilityBinding[];
   readonly approvedMarginMarks?: readonly GeneralImageMethodApprovedMarginMark[];

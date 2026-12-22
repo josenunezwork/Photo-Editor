@@ -104,7 +104,7 @@ describe('ExportQueuePanel dialogParts redesign', () => {
     expect(rows[0]?.getAttribute('data-export-row-selected')).toBeNull();
 
     const suffix = screen.getByRole('textbox', { name: 'File suffix for export size 1' });
-    expect(suffix.className).toContain('bg-elevated');
+    expect(suffix.className).toContain('bg-control-fill');
     expect(suffix.className).not.toContain('bg-input');
   });
 

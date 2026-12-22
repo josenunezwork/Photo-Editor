@@ -23,6 +23,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+
 const HERE = import.meta.dirname ?? __dirname;
 const SOURCE = readFileSync(join(HERE, 'ColorPanel.tsx'), 'utf8');
 const ICON_BUTTON_SOURCE = readFileSync(join(HERE, '..', 'primitives', 'IconButton.tsx'), 'utf8');
@@ -83,7 +85,8 @@ describe('the HEX row fits the dock it is drawn in', () => {
     // `1fr` here is `minmax(auto,1fr)`: it floors at the input's intrinsic width and pushes the
     // overflow onto the last children in the row, which are the two actions nobody could reach.
     expect(tracks[1]).toBe('minmax(0,1fr)');
-    expect(capture(/'(focus-ring numeric h-7[^']*)'/, "the HEX field's class")).toContain('min-w-0');
+    capture(/(className=\{TEXT_FIELD_CLASS\.panel \+ FIELD_FIGURE_CLASS\})\s+id="color-panel-active-hex"/, "the HEX field's class");
+    expect(TEXT_FIELD_CLASS.panel.split(' ')).toContain('min-w-0');
   });
 
   it('keeps one track per action, so a new action cannot hide behind the old template', () => {
