@@ -65,17 +65,15 @@ const SPOT_LIMITS = { above: 0.3, darker: 0.08, behind: 0.2 } as const;
 const REDRAWN_SPOT_LIMITS = { above: 0.36, darker: 0.11, behind: 0.32 } as const;
 /** Box radius of the light around a spot. */
 const AROUND_SPOT = 10;
-/** Pixels along a followed shadow's edge that are the reply's own (per 1024), before the photo's own pixels fade in. */
-const RIM_PASTED = 4;
+/** Pixels along a followed shadow's edge that have no say in the light further in (per 1024), and where the edge ends. */
+const EDGE = 4;
+const EDGE_ENDS = 16;
 /** The boxes the followed light is averaged over, and how far inside the edge each has taken over. */
 const LIGHT_BOXES = [{ from: 10, radius: 10 }, { from: 28, radius: 24 }] as const;
-/** Box radius of the light at one place, and the shares of the light around it between which the photo's pixels fade in. */
+/** The box at the edge, and the shares of the light around it between which the wide boxes take over there. */
 const HERE = 4;
 const HALF_SHADOW = 0.7;
 const FULL_SHADOW = 0.95;
-/** A shadow this shallow (natural log of the light it took) has no rim a narrow box would leave a line on; from HARD on the reply is pasted there. */
-const SHALLOW = 0.25;
-const HARD = 0.35;
 /** A pixel whose gain is this far from the light around it (natural log) is a thing in the shadow. */
 const LIGHT_OUTLIER = 0.12;
 /** A reply further than this from the photo's levels overall was relit: it has no shadow edge to follow. */
@@ -98,7 +96,10 @@ export interface ShadowFollowing {
    */
   readonly followed: Uint8Array | null;
   readonly pixels: number;
-  /** RGBA of the followed pixels: the photo's own pixels with the shadow's light given back. Null when nothing is followed. */
+  /**
+   * RGBA, null when nothing is followed: the reply without its drift, except that the followed pixels are the photo's own
+   * with the shadow's light given back.
+   */
   readonly relit: Uint8Array | null;
   readonly stopped: FollowStop | null;
 }
@@ -120,19 +121,22 @@ function fineDetail(data: Uint8Array, width: number, height: number): Float32Arr
 export function followLiftedShadow(input: Readonly<{
   source: Uint8Array; generated: Uint8Array; zone: Uint8Array; follow: Uint8Array;
   protectedPixels?: Uint8Array | null; width: number; height: number;
+  /** Nonzero where the caller has already taken the drift out of `generated`: taking it out again would look like light. */
+  corrected?: Uint8Array | null;
 }>): ShadowFollowing {
-  const { source, generated, zone, follow, protectedPixels, width, height } = input;
+  const { source, generated, zone, follow, protectedPixels, width, height, corrected } = input;
   const pixels = width * height;
   if (source.length !== pixels * 4 || generated.length !== pixels * 4 || zone.length !== pixels || follow.length !== pixels
-    || protectedPixels && protectedPixels.length !== pixels) throw new Error('Shadow-follow masks must use the target grid.');
+    || protectedPixels && protectedPixels.length !== pixels || corrected && corrected.length !== pixels) throw new Error('Shadow-follow masks must use the target grid.');
   const open = Uint8Array.from(follow, (value, i) => value && !zone[i] && !protectedPixels?.[i] && source[i * 4 + 3] === 255 ? 1 : 0);
   if (!open.includes(1)) return stop(FOLLOW_STOP.noAllowance);
   const scale = Math.max(width, height) / 1024;
   const means = (data: Uint8Array) => [0, 1, 2].map(c => boxMean(i => data[i * 4 + c]!, width, height, MEAN_RADIUS)) as [Float32Array, Float32Array, Float32Array];
   const before = means(source), after = means(generated);
-  const drift = measureReplyDrift({ source, generated, zone, width, height });
+  const drift = measureReplyDrift({ source, generated, zone: corrected ? zone.map((value, i) => value || corrected[i] ? 255 : 0) : zone, width, height });
+  if (corrected) for (const plane of drift.planes) for (let i = 0; i < pixels; i++) if (corrected[i]) plane[i] = 0;
   if (drift.overall.some(value => Math.abs(value) > MAX_DRIFT)) return stop(FOLLOW_STOP.relit);
-  after.forEach((plane, c) => { for (let i = 0; i < pixels; i++) plane[i]! -= drift.planes[c]![i]!; });
+  after.forEach((plane, c) => { for (let i = 0; i < pixels; i++) plane[i] = Math.max(0, plane[i]! - drift.planes[c]![i]!); });
   const lift = new Float32Array(pixels), change = new Float32Array(pixels);
   for (let i = 0; i < pixels; i++) {
     const r = after[0][i]! - before[0][i]!, g = after[1][i]! - before[1][i]!, b = after[2][i]! - before[2][i]!;
@@ -211,15 +215,16 @@ export function followLiftedShadow(input: Readonly<{
 }
 
 /**
- * Well inside the shadow the followed pixels get the light the reply gave back, not the reply's pixels: the photo times
- * the gain averaged over a wide box. A word, a hair or a stain that lies in the shadow is not part of the light, so it
- * stays, though the reply erased it; pasting the reply there took it. Along a deep shadow's rim and along the zone the
- * reply is pasted, because light changes there faster than a box can follow; a shallow one gets a narrow box there.
+ * The followed pixels get the light the reply gave back, never the reply's pixels: the photo times the gain averaged over
+ * a box. A word, a hair or a crumb in the shadow is not part of the light, so it stays whatever the reply did to it.
+ * Pasting the reply even along the shadow's edge cut printed letters off there. The box is wide inside the shadow, where
+ * the light is smooth, and narrow at its edge, where a wide one would leave a line.
  */
 function relight(source: Uint8Array, generated: Uint8Array, drift: ReplyDrift, followed: Uint8Array, width: number, height: number, reach: number): Uint8Array {
-  const out = source.slice(), from = distanceInside(followed, width, height, LIGHT_BOXES.at(-1)!.from * reach);
-  // The rim has no say in the light: its half shadow would leave the middle too dark.
-  const inner = (i: number) => from[i]! >= RIM_PASTED * reach;
+  const pixels = width * height, out = generated.slice(), from = distanceInside(followed, width, height, LIGHT_BOXES.at(-1)!.from * reach);
+  for (let i = 0; i < pixels; i++) for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.max(0, Math.min(255, Math.round(generated[i * 4 + c]! - drift.planes[c]![i]!)));
+  // The edge has no say in the light further in: its half shadow would leave the middle too dark.
+  const inner = (i: number) => from[i]! >= EDGE * reach;
   const gain = spotGain(source, generated, drift, width, height, reach);
   const average = (use: (i: number) => boolean, r: number) => {
     const share = boxMean(i => use(i) ? 1 : 0, width, height, r);
@@ -239,20 +244,17 @@ function relight(source: Uint8Array, generated: Uint8Array, drift: ReplyDrift, f
     });
   });
   const [near, far] = LIGHT_BOXES;
-  // How much light a place got back, against the shadow around it: less means half shadow, however wide that is.
+  // How much light a place near the edge got back, against the shadow around it: less means half shadow.
   const light = average(inner, near.radius * reach).mean(i => gain[i]!), here = average(i => followed[i] === 1, HERE * reach), lightHere = here.mean(i => gain[i]!);
-  const narrow = [0, 1, 2].map(c => ratio(here, c)), all: number[] = [];
-  followed.forEach((value, i) => { if (value) all.push(lightHere[i]!); });
-  const hard = Math.max(0, Math.min(1, (quantile(all, 0.9) - SHALLOW) / (HARD - SHALLOW)));
-  for (let i = 0; i < followed.length; i++) {
+  const narrow = [0, 1, 2].map(c => ratio(here, c)), ramp = (value: number, low: number, high: number) => Math.max(0, Math.min(1, (value - low) / (high - low)));
+  for (let i = 0; i < pixels; i++) {
     if (!followed[i]) continue;
-    const d = from[i]! / reach, deep = Math.max(0, Math.min(1, (lightHere[i]! / Math.max(light[i]!, 0.02) - HALF_SHADOW) / (FULL_SHADOW - HALF_SHADOW)));
-    const own = deep * Math.max(0, Math.min(1, (d - RIM_PASTED) / (near.from - RIM_PASTED))), wide = Math.max(0, Math.min(1, (d - near.from) / (far.from - near.from)));
+    const d = from[i]! / reach, full = ramp(lightHere[i]! / Math.max(light[i]!, 0.02), HALF_SHADOW, FULL_SHADOW);
+    // Past EDGE_ENDS less light is a pale thing, not half shadow: a narrow box there would take it for light.
+    const inside = Math.max(full * ramp(d, EDGE, near.from), ramp(d, near.from, EDGE_ENDS)), wide = ramp(d, near.from, far.from);
     for (let c = 0; c < 3; c++) {
-      const p = i * 4 + c, back = fields[0]![c]![i]! * (1 - wide) + fields[1]![c]![i]! * wide;
-      const lit = (by: number) => (source[p]! + 2) * by - 2 + drift.planes[c]![i]!;
-      const rim = hard * generated[p]! + (1 - hard) * lit(narrow[c]![i]!);
-      out[p] = Math.max(0, Math.min(255, Math.round(own * lit(back) + (1 - own) * rim)));
+      const by = inside * (fields[0]![c]![i]! * (1 - wide) + fields[1]![c]![i]! * wide) + (1 - inside) * narrow[c]![i]!;
+      out[i * 4 + c] = Math.max(0, Math.min(255, Math.round((source[i * 4 + c]! + 2) * by - 2)));
     }
   }
   return out;

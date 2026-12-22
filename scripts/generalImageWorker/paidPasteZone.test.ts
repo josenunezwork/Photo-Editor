@@ -19,8 +19,6 @@ const MARK: Box = { x: 640, y: 460, w: 90, h: 50 }, SHADOW_FROM = 680, SENT: Box
 const HELD: Box = { x: 640, y: 460, w: 10, h: 50 };
 /** A grey cast shadow below the mark, past every zone, and how far the worker may follow it. */
 const CAST: Box = { x: 655, y: 505, w: 36, h: 30 }, SHADE = 0.42, REACH: Box = { x: 560, y: 380, w: 250, h: 210 };
-/** The cast shadow and the few pixels its faint end may run on. */
-const FAINT: Box = { x: CAST.x - 12, y: CAST.y - 12, w: CAST.w + 24, h: CAST.h + 24 };
 /** The reply: what was sent, with every mark and shadow pixel filled from the nearest clean one on its left, and the cast shadow lit again. */
 async function answer(png: Buffer): Promise<string> {
   const base = await decodePngPixels(png);
@@ -112,11 +110,10 @@ describe.each(['gemini', 'openai'] as const)('a paste-back area wider than the s
         expect(changed(pixels, HELD, () => true), `${name}: kept though it was sent`).toBe(0);
       } else expect(pixels, `${name}: as today`).toEqual(old);
       expect(after.result.measurements.pasteZoneTooComplex, name).toBe(name === 'complex' ? 1 : undefined);
-      expect(changed(pixels, whole, (x, y) => !inside(WIDE, x, y) && !inside(SENT, x, y) && !(name === 'labels' && inside(FAINT, x, y))), `${name}: nothing outside`).toBe(0);
-      // Only the labels say where a lifted shadow may be followed (ADR 0288); without them the cast shadow stays.
-      if (name === 'labels') expect(changed(pixels, CAST, cast), 'the cast shadow is followed').toBeGreaterThan(300);
-      else expect(changed(pixels, CAST, cast), `${name}: no following`).toBe(0);
-      expect(Boolean(after.result.measurements.followedShadowPixels), name).toBe(name === 'labels');
+      expect(changed(pixels, whole, (x, y) => !inside(WIDE, x, y) && !inside(SENT, x, y)), `${name}: nothing outside`).toBe(0);
+      // Following is built but off (ADR 0288): the labels allow it, so the receipt says so and the cast shadow stays.
+      expect(changed(pixels, CAST, cast), `${name}: no following`).toBe(0);
+      expect(after.result.measurements.followedShadowOff, name).toBe(name === 'labels' ? 1 : undefined);
     }
   }, 60_000);
 });

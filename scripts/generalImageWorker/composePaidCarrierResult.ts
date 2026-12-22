@@ -51,7 +51,7 @@ const MAX_MEASUREMENTS = 32;
  * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
  * never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'followedShadowStop', 'followedShadowDropped', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'followedShadowStop', 'followedShadowDropped', 'followedShadowOff', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capPaidCarrierMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
@@ -105,6 +105,8 @@ export interface PaidCarrierComposition {
    * never, 255 = fully, between = fading to the source. Omitted, the zone stays exactly as given.
    */
   readonly follow?: Uint8Array | null;
+  /** Follows lifted shadows although `FOLLOW_LIFTED_SHADOWS` is off; only the tests of following pass it. */
+  readonly followShadows?: boolean;
   /**
    * Development diagnostics only: filled with every regional check's measurement and, on a refusal, the refused check's
    * name, so a rejection can be read without the error text. Never read back by the composition.
@@ -711,12 +713,19 @@ export function composeGenerativeZone(input: GenerativeZoneComposition): { pixel
   return { pixels: output, write, measurements };
 }
 
+/** Off by default; docs/adr/draft-fin-pasteback.md says what blocks it. */
+const FOLLOW_LIFTED_SHADOWS = false;
+
 /**
  * The post-decode pipeline: drift measurement, the mask paste-back, screened-Poisson seam integration,
  * detail and spectral grain restoration, the detail guard, the focus-window paste and the optional gate.
  */
 export function composePaidCarrierResult(input: PaidCarrierComposition): PaidCarrierResult {
   if (!input.follow?.some(share => share > 0)) return composeOnce(input);
+  if (!(input.followShadows ?? FOLLOW_LIFTED_SHADOWS)) {
+    const plain = composeOnce({ ...input, follow: null });
+    return { ...plain, measurements: { ...plain.measurements, followedShadowOff: 1 } };
+  }
   // The later checks judge a followed shadow's pixels too, and may refuse a reply they accept without them. Following is
   // an extra, so it never costs the person a result. Composing wipes the reply, so the second try needs its own copy.
   const frame = input.frame.slice(), shadow = { followed: false };
@@ -868,9 +877,12 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
         lockMeasurements.registrationScaleY = appliedGlobal.scaleY;
       }
     }
+    // The drift was taken out inside the checked area only, so the follower must not take it out there a second time.
+    const corrected = input.follow && drift.pixels.some((value, at) => value !== candidateForDrift[at])
+      ? Uint8Array.from({ length: target.width * target.height }, (_, i) => checkMask![i * 4 + 3]!) : null;
     const following = checkRegion && input.follow ? followLiftedShadow({ source: target.source, generated: registration.pixels,
       zone: Uint8Array.from({ length: target.width * target.height }, (_, i) => target.mask![i * 4 + 3]!),
-      follow: input.follow, protectedPixels: softZone?.protectedPixels, width: target.width, height: target.height }) : null;
+      follow: input.follow, protectedPixels: softZone?.protectedPixels, corrected, width: target.width, height: target.height }) : null;
     const followed = following?.followed ?? null;
     if (following) {
       // Whenever following ran the receipt says what it did, so a shadow left behind names the rule that left it.
@@ -880,7 +892,11 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
     if (followed) {
       const zoneMask = target.mask!.slice();
       for (let i = 0; i < followed.length; i++) {
-        if (!followed[i]) continue;
+        if (!followed[i]) {
+          // The rings read around the wider zone lie past the corrected area: they must see the reply without its drift too.
+          if (!zoneMask[i * 4 + 3]) registration.pixels.set(following!.relit!.subarray(i * 4, i * 4 + 3), i * 4);
+          continue;
+        }
         zoneMask.fill(255, i * 4, i * 4 + 4);
         const share = input.follow![i]! / 255;
         for (let c = i * 4; c < i * 4 + 3; c++) registration.pixels[c] = Math.round(target.source[c]! + share * (following!.relit![c]! - target.source[c]!));

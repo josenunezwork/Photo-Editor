@@ -39,9 +39,9 @@ function run(options: { surface?: (x: number, y: number) => number; source?: Ton
   const followed = followLiftedShadow({ source, generated, zone, follow, protectedPixels, width: W, height: H });
   const mask = new Uint8Array(N * 4);
   for (let i = 0; i < N; i++) if (zone[i]) mask.fill(255, i * 4, i * 4 + 4);
-  const compose = (withFollow: boolean) => composePaidCarrierResult({ source, frame: generated.slice(), mask, width: W, height: H,
+  const compose = (withFollow: boolean, soft = true) => composePaidCarrierResult({ followShadows: true, source, frame: generated.slice(), mask, width: W, height: H,
     target: { source, mask, width: W, height: H }, focus: null, fullFrame: true, gateMode: 'off', targetRects: null, regionalPatch: true,
-    patchKind: 'remove', prompt: 'Remove it.', softZone: { core, protectedPixels }, ...(withFollow ? { follow } : {}) });
+    patchKind: 'remove', prompt: 'Remove it.', ...(soft ? { softZone: { core, protectedPixels } } : {}), ...(withFollow ? { follow } : {}) });
   const count = (test: (x: number, y: number) => boolean) => followed.followed ? followed.followed.reduce((n, v, i) => n + (v && test(i % W, Math.floor(i / W)) ? 1 : 0), 0) : 0;
   const changed = (pixels: Uint8Array, test: (x: number, y: number) => boolean) => {
     let n = 0;
@@ -229,6 +229,48 @@ describe('a small thing in the shadow that the reply erased', () => {
 
   it.each([['dark print', 0.35], ['a pale label', 1.9]] as const)('keeps the whole shadow when it is %s', (_name, ink) => {
     expect(scene(0.6, strokes(225, ink)).followed).toMatchObject({ followed: null, relit: null, stopped: FOLLOW_STOP.changedSpot });
+  }, 30_000);
+});
+
+describe('no small thing is lost to following', () => {
+  const lit = (x: number, y: number) => x >= 170 && x < 290 && Math.abs(y - 110) < 50;
+  const scene = (light: number, thing: (x: number, y: number) => number) => run({ reply: () => 170,
+    source: (x, y) => inside(CORE, x, y) ? 235 : 170 * (lit(x, y) ? light : 1) * thing(x, y) });
+  const at = (p: Uint8Array, x: number, y: number) => Math.log(p[(y * W + x) * 4]!);
+
+  it.each([0.85, 0.7, 0.65, 0.6, 0.5])('faint print at the tip of a shadow of depth %d stays, every stroke', light => {
+    const edge = scene(light, (x, y) => x >= 230 && x < 254 && y >= 58 && y < 70 && (x - 230) % 6 < 2 ? 0.9 : 1), out = edge.followed.relit!;
+    const stroke = (p: Uint8Array, x0: number) => { let a = 0; for (let y = 58; y < 70; y++) for (const x of [x0, x0 + 1]) a += at(p, x, y) - at(p, x + 3, y); return a; };
+    expect(edge.followed.pixels, 'the shadow is followed').toBeGreaterThan(5000);
+    for (const x of [230, 236, 242, 248]) expect(stroke(out, x) / stroke(edge.source, x), `stroke at ${x}`).toBeGreaterThan(0.75);
+  }, 30_000);
+
+  it.each([['pale', 1.18, 0.7], ['dark', 0.87, 0.7], ['pale', 1.18, 0.6]] as const)('a soft %s mark (%d) deep in a shadow of depth %d stays', (_name, ink, light) => {
+    const spot = scene(light, (x, y) => x >= 225 && x < 243 && Math.abs(y - 110) < 9 ? ink : 1), out = spot.followed.relit!;
+    const contrast = (p: Uint8Array) => { let a = 0; for (let y = 104; y < 116; y++) for (let x = 228; x < 240; x++) a += at(p, x, y) - at(p, x, y - 26); return a; };
+    expect(spot.followed.pixels).toBeGreaterThan(5000);
+    expect(contrast(out) / contrast(spot.source)).toBeGreaterThan(0.75);
+  }, 30_000);
+
+  it.each([['two lights', [0.4, 0.5, 0.62], [0.62, 0.5, 0.4]], ['a tint', [0.58, 0.58, 0.35], [0.58, 0.58, 0.35]]] as const)('a black channel under a drift does not switch the light rules off: %s', (_name, left, right) => {
+    const band = (x: number, y: number) => x >= 170 && x < 240 && Math.abs(y - 110) < 18, patch = (x: number, y: number) => x >= 210 && x < 222 && y >= 104 && y < 116;
+    const found = run({ source: (x, y) => inside(CORE, x, y) ? 235 : band(x, y) ? (x < 215 ? left : right).map(v => 170 * v) as unknown as readonly [number, number, number] : 170,
+      reply: (x, y) => patch(x, y) ? [255, 255, 0] : [170, 170, 174] }).followed;
+    expect([FOLLOW_STOP.tinted, FOLLOW_STOP.mixedLight]).toContain(found.stopped);
+  }, 30_000);
+});
+
+describe('a composed reply whose colours drifted', () => {
+  // The composition takes the drift out inside its checked area before the follower runs, and nowhere else.
+  it.each([-7, -5, 5, 7])('follows no clean ground at %d', by => {
+    const clean = run({ source: (x, y) => inside(CORE, x, y) ? 235 : 170, reply: () => 170 + by });
+    expect((clean.compose(true).measurements as Record<string, number>).followedShadowPixels).toBe(0);
+  }, 30_000);
+
+  it.each([-6, -5, 5, 6].flatMap(by => [[by, true], [by, false]] as const))('lights the shadow to the ground around it at %d, soft zone %s', (by, soft) => {
+    const scene = run({ reply: () => 170 + by }), out = scene.compose(true, soft);
+    expect((out.measurements as Record<string, number>).followedShadowPixels).toBeGreaterThan(700);
+    expect(Math.abs(meanTone(out.pixels, 200, 220) - 170)).toBeLessThan(4);
   }, 30_000);
 });
 
