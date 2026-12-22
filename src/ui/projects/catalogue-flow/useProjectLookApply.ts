@@ -8,7 +8,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { objectModelAllowed, subscribeObjectModelChoice } from '@/lib/segmentation/objectModelChoice';
 import { projectMethodRunSubmission, startProjectMethodRun } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { noteRunWithoutObjectModel, objectModelNotNow, setObjectModelNotNow, subscribeObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
+import { noteLookApplied, noteRunWithoutObjectModel, objectModelNotNow, setObjectModelNotNow, subscribeObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { readSource, type ProjectLookSaved, type SizeScopeChoice } from './useProjectLookAuthoring';
 import { bindPersonStartedRun } from '@/ui/projects/useRememberedChoices';
@@ -105,6 +105,7 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
     setMessage(null);
     const offlineOnly = scope.fixedScope || target.offlineOnly ? true : undefined;
     const browserOnly = offlineOnly || scope.applyingUncoveredPhotos || target.version.provenance.model === 'on-device' ? true : target.browserOnly;
+    noteLookApplied(project.id);
     scope.onSubmitting?.();
     return startProjectMethodRun(project.id, ids.length, async (progress, signal) => {
       const { submission, unreadable } = await projectMethodRunSubmission(project, target.version, target.proof, ids, readSource, progress,

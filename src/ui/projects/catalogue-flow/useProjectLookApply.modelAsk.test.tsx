@@ -3,7 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { OBJECT_MODEL_ALLOWED_KEY } from '@/lib/segmentation/objectModelChoice';
-import { endObjectModelVisit, ranWithoutObjectModel, setObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
+import { askAgainFromRun, endObjectModelVisit, objectModelApplyAgain, ranWithoutObjectModel, setObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import { useProjectLookApply, type ProjectLookRunTarget } from './useProjectLookApply';
 
 // A run of a look that needs the on-device object model never starts the 176 MB download itself: until the model is
@@ -87,6 +87,18 @@ describe('useProjectLookApply: the model question before a run', () => {
     await apply(again);
     expect(mocks.starts).toBe(2);
     expect(again.result.current.asksForModel).toBe(false);
+  });
+
+  it('an Apply that starts takes "Apply the look again" away; one that only asks does not', async () => {
+    const hook = mount();
+    act(() => askAgainFromRun('p'));
+    await apply(hook);
+    expect(mocks.starts).toBe(0);
+    expect(objectModelApplyAgain('p')).toBe(true);
+    mocks.ready = true;
+    await apply(hook);
+    expect(mocks.starts).toBe(1);
+    expect(objectModelApplyAgain('p')).toBe(false);
   });
 
   it.each([['Download… is pressed', () => setObjectModelNotNow('p', false)], ['the person leaves the project page', () => endObjectModelVisit('p')]])(

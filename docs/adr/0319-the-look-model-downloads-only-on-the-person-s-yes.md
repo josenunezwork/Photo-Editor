@@ -49,6 +49,9 @@ After such a run, the line that offers the download counts only photos whose sto
 held by the last on-device route is held for a check too but not counted, because the same reason is stored for photos
 the model is never asked about.
 
+When the person presses **Download…** on that line and the download finishes, the line says to apply the look again. It
+starts nothing itself, and the next Apply takes it away.
+
 ## What may go on without a new press
 
 This lane allows two cases. Neither changes a photo or sends anything:

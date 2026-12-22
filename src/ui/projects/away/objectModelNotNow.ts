@@ -8,9 +8,11 @@ interface Visit {
   readonly notNow: boolean;
   /** Runs started on that Not Now, so their results can offer the download. */
   readonly runs: readonly string[];
+  /** The person asked for the download from such a run's line and has not applied a look since. */
+  readonly applyAgain: boolean;
 }
 
-const NONE: Visit = { notNow: false, runs: [] };
+const NONE: Visit = { notNow: false, runs: [], applyAgain: false };
 const visits = new Map<string, Visit>();
 const listeners = new Set<() => void>();
 
@@ -23,7 +25,19 @@ const visit = (projectId: string): Visit => visits.get(projectId) ?? NONE;
 export const objectModelNotNow = (projectId: string): boolean => visit(projectId).notNow;
 
 export function setObjectModelNotNow(projectId: string, notNow: boolean): void {
-  if (visit(projectId).notNow !== notNow) change(projectId, { ...visit(projectId), notNow });
+  if (visit(projectId).notNow !== notNow) change(projectId, { ...visit(projectId), notNow, applyAgain: false });
+}
+
+/** `Download…` under a run's results: forgets the Not Now, and lets that line say what to do once the model is here. */
+export function askAgainFromRun(projectId: string): void {
+  change(projectId, { ...visit(projectId), notNow: false, applyAgain: true });
+}
+
+export const objectModelApplyAgain = (projectId: string): boolean => visit(projectId).applyAgain;
+
+/** A look is being applied: the line that says to apply it again has nothing left to say. */
+export function noteLookApplied(projectId: string): void {
+  if (visit(projectId).applyAgain) change(projectId, { ...visit(projectId), applyAgain: false });
 }
 
 /** Ignored once the Not Now is gone: a run whose photos were still being read when the person left the page. */
