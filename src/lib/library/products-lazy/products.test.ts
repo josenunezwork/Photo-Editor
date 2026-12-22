@@ -26,6 +26,24 @@ describe('stored sheet', () => {
     for (const junk of [null, 3, 'x', [], { version: 1 }]) expect(readProductSheet({ productSheet: junk as never }).products).toEqual([]);
   });
 
+  it('keeps what another build added to the sheet and its rows through edits, imports and undo', () => {
+    const products = [{ id: 'a', name: 'Tray', code: 'T-1', price: 5 }, { id: 'a', name: 'Twin' }];
+    const stored = project([], { productSheet: { version: 1, season: 'fall', products } as never });
+    const edited = saveProduct(stored, { id: 'a', photos: [], code: 'T-1' }, fields('Oak Tray', 'T-1'));
+    expect(edited.productSheet).toEqual({ version: 1, season: 'fall', products: [{ id: 'a', name: 'Oak Tray', code: 'T-1', price: 5 }, products[1]] });
+    expect(undonePatch(edited, 1, productPatch(stored, edited)).project!.productSheet).toEqual(stored.productSheet);
+    // A list of codes alone must not rename the product to its code.
+    const imported = placeProducts(edited, planPlacements(edited, [], [{ key: 'k', line: 2, name: 'T-1', code: 'T-1', files: [] }], new Map()));
+    expect(imported.productSheet).toEqual(edited.productSheet);
+  });
+
+  it('undo of a product change keeps a later rating and new picture', () => {
+    const before = project([photo('1', 'a')]);
+    const after = saveProduct(before, { id: 'x', photos: before.documents, code: null }, fields('Tray', 'T1'));
+    const later = { ...after, documents: after.documents.map(ref => ({ ...ref, rating: 5, thumbnail: 'kept', versions: [] })) };
+    expect(undonePatch(later, 1, productPatch(before, after)).project!.documents).toEqual([{ ...before.documents[0], rating: 5, thumbnail: 'kept', versions: [] }]);
+  });
+
   it('stores the group on every photo with the details, and one undo takes both back', () => {
     const before = project([photo('1', 'tray a'), photo('2', 'tray b', { product: { sku: 'KEEP' } }), photo('3', 'other')]);
     const row = { id: 'stem:tray', photos: before.documents.slice(0, 2), code: null };
@@ -166,6 +184,7 @@ describe('product list', () => {
     const text = csvText([['Name', 'Code'], ['=SUM(A1)', 'a"b,c'], ['Größe', '1']]);
     expect(text).toContain(`"'=SUM(A1)","a""b,c"`);
     expect(parseListTable(text).rows[2]).toEqual(['Größe', '1']);
+    expect(listedProducts(parseListTable(text), guessListColumns(parseListTable(text)).mapping, true).products[0]!.name).toBe('=SUM(A1)');
   });
 });
 

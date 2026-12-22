@@ -159,7 +159,8 @@ export function listedProducts(table: ListTable, mapping: ListMapping, hasHeadin
   let above: (ListedProduct & { files: string[] }) | null = null;
   for (let index = hasHeadings ? 1 : 0; index < table.rows.length; index += 1) {
     const row = table.rows[index]!, line = table.lines[index]!;
-    const cell = (column: ListColumn) => (mapping[column] === null ? '' : row[mapping[column]] ?? '');
+    // Without the mark `csvCell` puts before a formula, so a saved list opened again changes nothing.
+    const cell = (column: ListColumn) => (mapping[column] === null ? '' : row[mapping[column]] ?? '').replace(/^'(?=\s*[=+@-])/u, '');
     const code = cleanProductText(cell('code'), PRODUCT_LIMITS.code);
     const listedName = cleanProductText(cell('name'), PRODUCT_LIMITS.name);
     const variant = cleanProductText(cell('variant'), PRODUCT_LIMITS.variant);

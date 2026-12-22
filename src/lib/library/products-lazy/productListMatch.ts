@@ -159,7 +159,9 @@ export function planPlacements(
     }
     if (id === null || (used.has(id))) { id = newProductId(); earlierCode = null; }
     used.add(id);
-    const { name, code = earlier?.code, variant = earlier?.variant, note = earlier?.note } = product;
+    // A list without names calls a product by its code; that never replaces a name the person has saved.
+    const name = earlier && product.name === product.code ? earlier.name : product.name;
+    const { code = earlier?.code, variant = earlier?.variant, note = earlier?.note } = product;
     return { product: { id, name, ...(code ? { code } : {}), ...(variant ? { variant } : {}), ...(note ? { note } : {}) }, photoIds, earlierCode };
   });
 }

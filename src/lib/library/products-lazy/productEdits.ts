@@ -44,13 +44,26 @@ function withSheet(project: LibraryProject, products: readonly LibraryProductDet
   if (products.length > MAX_PRODUCTS && products.length > rawProducts(project).length) throw new ProductEditRefusal('full');
   const sheet = storedProductSheet(products, shots);
   const next: LibraryProject = { ...project };
-  if (sheet) next.productSheet = sheet; else delete next.productSheet;
+  const stored: unknown = project.productSheet;
+  const { version: _version, shots: _shots, products: _products, ...added } = isRecord(stored) ? stored : {};
+  if (sheet) next.productSheet = { ...added, ...sheet };
+  else if (Object.keys(added).length > 0) next.productSheet = { ...added, version: 1, products: [] };
+  else delete next.productSheet;
   return next;
 }
 
+/** The new details over the stored row: a field another build added to it stays. */
+function overStored(stored: unknown, next: LibraryProductDetails): LibraryProductDetails {
+  if (!isRecord(stored)) return next;
+  const { id: _id, name: _name, code: _code, variant: _variant, note: _note, ...added } = stored;
+  return { ...added, ...next };
+}
+
 function withProduct(products: readonly LibraryProductDetails[], id: string, next: LibraryProductDetails | null, at = products.length): LibraryProductDetails[] {
+  // Only the first row with the id, which is the one a patch records: a second one could not be put back.
   const index = products.findIndex(row => isRecord(row) && row.id === id);
-  const rest = products.filter(row => !isRecord(row) || row.id !== id);
+  const rest = [...products];
+  if (index >= 0) rest.splice(index, 1);
   if (next) rest.splice(index >= 0 ? index : Math.min(at, rest.length), 0, next);
   return rest;
 }
@@ -109,7 +122,9 @@ export function saveProduct(project: LibraryProject, row: Pick<ProductRow, 'id' 
   requirePhotos(project, ids);
   const product = productDetails(freeFamilyId(project, row), fields);
   if (!product) return project;
-  const next = withSheet(project, withProduct(rawProducts(project), product.id, product), rawShots(project));
+  const products = rawProducts(project);
+  const stored = products.find(row => isRecord(row) && row.id === product.id);
+  const next = withSheet(project, withProduct(products, product.id, overStored(stored, product)), rawShots(project));
   return editPhotos(next, ids, photo => onPhoto(photo, product, row.code));
 }
 
@@ -173,10 +188,11 @@ export function placeProducts(project: LibraryProject, placements: readonly Prod
   const ids = new Set(byPhoto.keys());
   requirePhotos(project, ids);
   const products = [...rawProducts(project)];
-  const at = new Map(products.map((row, index) => [isRecord(row) ? row.id : null, index]));
+  const at = new Map<unknown, number>();
+  products.forEach((row, index) => { if (isRecord(row) && !at.has(row.id)) at.set(row.id, index); });
   for (const { product } of placements) {
     const index = at.get(product.id);
-    if (index === undefined) { at.set(product.id, products.length); products.push(product); } else products[index] = product;
+    if (index === undefined) { at.set(product.id, products.length); products.push(product); } else products[index] = overStored(products[index], product);
   }
   return editPhotos(withSheet(project, products, rawShots(project)), ids, photo => {
     const { product, earlierCode } = byPhoto.get(photo.id)!;
