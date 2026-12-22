@@ -280,6 +280,7 @@ const SaveProjectAsDialog = retryableSurface(async () => ({ default: (await impo
 const PreferencesDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PreferencesDialog')).PreferencesDialog }), 'Preferences', 'dialog', { widthClass: 'w-[min(680px,calc(100vw-32px))]', rows: 8 });
 const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts', 'dialog', { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10, title: 'Keyboard Shortcuts' });
 const AboutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/AboutDialog')).AboutDialog }), 'About', 'dialog', { title: null });
+const DocumentInfoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/info/DocumentInfoDialog')).DocumentInfoDialog }), 'Document Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 });
 const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup', 'dialog', { title: null });
 // First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
 const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 2, title: null });
@@ -979,6 +980,7 @@ export function MenuBar() {
   const [newGuideOrientation, setNewGuideOrientation] = useState<GuideOrientation>('vertical');
   const [newGuidePosition, setNewGuidePosition] = useState(0);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
+  const [documentInfoOpen, setDocumentInfoOpen] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
   // Each Settings… (Cmd+,) bumps the request so Accounts opens again even when nothing else changed. A pending
@@ -1127,7 +1129,7 @@ export function MenuBar() {
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
   // The first-use dialogs outside the group (About, Preferences, the handoff fallback) have their own latch, so
   // opening one never loads the group and opening the group never fetches them.
-  const rareDialogOpenRequested = handoffFallbackText !== null || preferencesDialogOpen || accountsRequest > 0 || aboutDialogOpen;
+  const rareDialogOpenRequested = handoffFallbackText !== null || preferencesDialogOpen || accountsRequest > 0 || aboutDialogOpen || documentInfoOpen;
   const rareDialogsVisible = rareDialogsMounted || rareDialogOpenRequested;
 
   useEffect(() => {
@@ -3047,6 +3049,7 @@ export function MenuBar() {
           },
           { label: '-' },
           { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
+          { commandId: 'editor.file.document-info', humanOnly: true, label: 'Document Info…', opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setDocumentInfoOpen(true) },
           // Discards the open document with its layers and undo history. It was
           // gated only as a side effect of living in the File menu, whose group
           // rule classifies everything as external; the loss is the point here.
@@ -4336,7 +4339,7 @@ export function MenuBar() {
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, recoveryCheckpointsWaiting, redo, redoLabel, resetLayerTransform,
     rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
-    sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setActiveTool, setAdjustmentScope,
+    sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setDocumentInfoOpen, setActiveTool, setAdjustmentScope,
     setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     openClearHistoryReview, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, setPreferencesDialogOpen, setReadableBackground,
@@ -5189,6 +5192,7 @@ export function MenuBar() {
             showPixelGrid={showPixelGrid}
           />
           <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
+          <DocumentInfoDialog open={documentInfoOpen} onOpenChange={setDocumentInfoOpen} />
         </SeparateSuspense>
       ) : null}
       {clearHistoryWorkflow.review ? (

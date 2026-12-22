@@ -30,6 +30,15 @@ describe('u-raredialogs pins', () => {
     expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain('menu-rare-');
   });
 
+  it('keeps the info sheets on demand, with the shared sheet apart from the project models', () => {
+    const chunk = (file: string) => manualChunkForPinnedSource(`/repo/src/ui/dialogs/info/${file}`);
+    expect([chunk('InfoSheet.tsx'), chunk('PhotoInfoDialog.tsx'), chunk('DocumentInfoDialog.tsx')])
+      .toEqual(['menu-rare-info-sheet', 'menu-rare-photo-info', 'menu-rare-document-info']);
+    for (const name of ['menu-rare-info-sheet', 'menu-rare-photo-info', 'menu-rare-document-info']) {
+      expect(emittedChunkFileName(name)).toBe('menu-rare-lazy/[name]-[hash].js');
+    }
+  });
+
   for (const path of KEPT) {
     it(`keeps ${path} in the precached dialog group`, () => {
       expect(manualChunkForPinnedSource(`/repo/${path}`)).toBeUndefined();

@@ -1308,13 +1308,16 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/dialogs/preferencesCopy.ts',
     'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-dialogs', match: 'exact', path })),
-  // Photo Info loads on first open.
+  // Photo Info and Document Info load on first open. The shared sheet has its own chunk, so the File menu's Document
+  // Info never pulls the project page's models in with it.
   ...([
     ['menu-rare-info-sheet', 'src/ui/dialogs/info/InfoSheet.tsx'],
     ['menu-rare-info-sheet', 'src/ui/dialogs/info/infoSheetModel.ts'],
     ['menu-rare-info-sheet', 'src/ui/dialogs/info/infoCopy.ts'],
     ['menu-rare-photo-info', 'src/ui/dialogs/info/PhotoInfoDialog.tsx'],
     ['menu-rare-photo-info', 'src/ui/dialogs/info/photoInfoModel.ts'],
+    ['menu-rare-document-info', 'src/ui/dialogs/info/DocumentInfoDialog.tsx'],
+    ['menu-rare-document-info', 'src/ui/dialogs/info/documentInfoModel.ts'],
   ] as const).map(([chunk, path]): ManualChunkSourcePin => ({ chunk, match: 'exact', path })),
   { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/creativeStudioCopy.ts' },
   // Ask's project photo review measures, ranks and flags at first use; the installed grid keeps only its results view.

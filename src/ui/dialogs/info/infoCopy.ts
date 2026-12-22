@@ -16,7 +16,7 @@ export const INFO_COPY = {
   copyFailed: 'Couldn’t copy',
   copyRow: (label: string) => `Copy ${label}`,
   rowCopied: (label: string) => `${label} copied`,
-  sections: { file: 'File', camera: 'Camera', project: 'Project', versions: 'Saved versions', image: 'Image', openedFrom: 'Opened from' },
+  sections: { file: 'File', camera: 'Camera', project: 'Project', versions: 'Saved versions', image: 'Image', openedFrom: 'Opened from', saving: 'Saving' },
   name: 'Name', fileName: 'File name', type: 'Type', size: 'Size', fileSize: 'File size', modified: 'Modified', where: 'Where',
   layers: 'Layers', resolution: 'Resolution', profile: 'Color profile', dateTaken: 'Date taken', camera: 'Camera',
   project: 'Project', status: 'Status', flag: 'Flag', rating: 'Rating', product: 'Product', sku: 'SKU', added: 'Added', opened: 'Last opened', space: 'Space used',
