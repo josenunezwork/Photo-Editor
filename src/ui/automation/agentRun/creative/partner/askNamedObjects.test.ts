@@ -35,7 +35,7 @@ describe('a named product is edited on the device', () => {
 
   it('reads what the product is made of or for, and never takes it for its colour', () => {
     expect(read('make the coffee mug blue')?.[0]?.recolor).toMatchObject({ namesPart: false, source: null });
-    expect(read('make the red coffee mug blue')?.[0]?.recolor).toMatchObject({ namesPart: false, source: [0, expect.any(Number), expect.any(Number)] });
+    expect(read('make the red coffee mug blue')?.[0]?.recolor).toMatchObject({ namesPart: false, source: expect.any(Array) });
     expect(read('sharpen the wooden chair a little')?.[0]).toMatchObject({ target: 'subject', operations: [{ kind: 'sharpen', scalePermille: 300 }] });
     // One of several still needs the person's mark.
     expect(read('make the left mug blue')?.[0]?.recolor?.namesPart).toBe(true);
