@@ -58,6 +58,7 @@ import {
   shapeKindToggleItems,
   shapeKindUsesSides,
   shapeToolGuideText,
+  newVectorPaint,
   penToolGuideText,
   vectorFillSwitchMeta,
   vectorStrokeSwitchMeta,
@@ -1275,6 +1276,18 @@ describe('vectorStyleGuideText', () => {
 
   it('is explicit when neither is enabled', () => {
     expect(vectorStyleGuideText({ ...vectorOptions, vectorFillEnabled: false })).toBe('No fill · No stroke');
+  });
+});
+
+describe('newVectorPaint', () => {
+  it('reports the paint the commit really uses: stroke only for a line, a stroke rescue for the Pen', () => {
+    const off = { ...vectorOptions, vectorFillEnabled: false, vectorStrokeEnabled: false };
+
+    expect(newVectorPaint('shape', vectorOptions)).toEqual({ fill: true, stroke: false });
+    expect(newVectorPaint('shape', { ...off, shapeKind: 'line' })).toEqual({ fill: false, stroke: true });
+    expect(newVectorPaint('shape', off)).toEqual({ fill: false, stroke: false });
+    expect(newVectorPaint('pen', off)).toEqual({ fill: false, stroke: true });
+    expect(newVectorPaint('pen', { ...vectorOptions, shapeKind: 'line' })).toEqual({ fill: true, stroke: false });
   });
 });
 

@@ -48,6 +48,7 @@ import {
   gradientBlendSpaceToggleItems,
   lassoModeToggleItems,
   marqueeShapeToggleItems,
+  newVectorPaint,
   marqueeStyleToggleItems,
   paintToolFixedBehavior,
   pickerIntentMeta,
@@ -178,6 +179,7 @@ export function ToolOptionsBar() {
   const showsPaintBlendMode = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil');
   const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
+  const vectorPaint = newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const askAreaHint = useAskAreaHint();
@@ -1191,11 +1193,11 @@ export function ToolOptionsBar() {
               value={options.vectorStrokeWidth}
             />
           ) : null}
-          {options.vectorFillEnabled || options.vectorStrokeEnabled ? group('vector-colors', <VectorColorPill
+          {vectorPaint.fill || vectorPaint.stroke ? group('vector-colors', <VectorColorPill
             backgroundColor={backgroundColor}
-            fillEnabled={options.vectorFillEnabled}
+            fillEnabled={vectorPaint.fill}
             foregroundColor={foregroundColor}
-            strokeEnabled={options.vectorStrokeEnabled}
+            strokeEnabled={vectorPaint.stroke}
           />) : null}
         </>
       ) : null}
@@ -2405,7 +2407,9 @@ function VectorColorPill({
             style={{ borderColor: backgroundColor }}
           />
         ) : null}
-        <span aria-hidden="true" className="numeric">Foreground / Background</span>
+        <span aria-hidden="true">
+          {fillEnabled && strokeEnabled ? 'Foreground / Background' : fillEnabled ? 'Foreground' : 'Background'}
+        </span>
         <span className="sr-only">{spoken}</span>
       </div>
     </Tooltip>

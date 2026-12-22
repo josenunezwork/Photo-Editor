@@ -2088,6 +2088,9 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
     expectPillSentence(/^New vector layer colors: stroke .* \(background\)$/i);
 
+    expect(screen.getByText('Background')).not.toBeNull();
+    expect(screen.queryByText('Foreground / Background')).toBeNull();
+
     setOptions({ shapeKind: 'star', shapeSides: 7, vectorStrokeWidth: 9 });
     expect(screen.getByRole('slider', { name: 'Star points' }).getAttribute('aria-valuenow')).toBe('7');
     expect(screen.getByRole('slider', { name: 'Vector stroke width' }).getAttribute('aria-valuenow')).toBe('9');

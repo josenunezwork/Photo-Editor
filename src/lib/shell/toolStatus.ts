@@ -1239,6 +1239,25 @@ export function shapeKindUsesSides(kind: VectorToolOptions['shapeKind']): boolea
   return kind === 'polygon' || kind === 'star';
 }
 
+/**
+ * What the next shape or path will really be painted with. A line has no inside, so it
+ * only ever takes a stroke; the Pen adds a stroke when nothing else would show.
+ * The canvas commit makes the same substitutions, so the options bar never lies about them.
+ */
+export function newVectorPaint(
+  tool: 'shape' | 'pen',
+  options: Pick<VectorToolOptions, 'shapeKind' | 'vectorFillEnabled' | 'vectorStrokeEnabled'>,
+): { fill: boolean; stroke: boolean } {
+  if (tool === 'shape' && options.shapeKind === 'line') {
+    return { fill: false, stroke: true };
+  }
+
+  return {
+    fill: options.vectorFillEnabled,
+    stroke: options.vectorStrokeEnabled || (tool === 'pen' && !options.vectorFillEnabled),
+  };
+}
+
 export function vectorFillSwitchMeta(): ToolSwitchOptionMeta {
   return { label: 'Fill', tooltip: 'Fill the new shape or path with the current foreground color' };
 }
