@@ -92,6 +92,7 @@ const EXCEPTIONS: readonly Exception[] = [
       'dialogs/LayerFillChoice.tsx': ['#b8b8b8', '#ffffff', 'rgba(255,255,255,0.18)'],
       'dialogs/MaskCommandDialog.tsx': ['#18181b', '#ffffff', 'bg-white'],
       'dialogs/TextLayerDialog.tsx': ['#232326', '#f3f3f5', 'rgba(255,255,255,0.055)'],
+      'hub/BrandKitLogo.tsx': ['bg-black/90', 'bg-white'],
       'projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx': ['white'],
       'projects/marketplace-batch-lazy/MarketplaceBatchDialog.tsx': ['#000', '#636366', '#8e8e93', '#e5e5ea', 'bg-white'],
       'projects/project-methods-lazy/ProjectMethodLogoControl.tsx': ['bg-black/90', 'bg-white'],
@@ -109,7 +110,7 @@ const EXCEPTIONS: readonly Exception[] = [
     why: 'A colour the person picks, types or edits, and the picker that shows it.',
     files: {
       'creativeStudio/CreativeStudioRoot.tsx': ['#1a2b3c', '#f0f0f2'],
-      'hub/BrandKitsDialog.tsx': ['#808080', '#f4f3ef', '#ffffff'],
+      'hub/BrandKitColors.tsx': ['#808080'],
       'layout/MenuBar.tsx': ['#f2f2f4'],
       'layout/ToolOptionsBar.tsx': ['#000000', 'bg-black', 'bg-white'],
       'panels/ColorPanel.tsx': ['#000', '#000000', '#0000ff', '#00ff00', '#00ffff', '#14b8a6', '#17171a', '#22c55e', '#3a3a44', '#3b82f6', '#404040', '#6366f1', '#808080', '#a855f7', '#ec4899', '#ef4444', '#f2f2f4', '#f97316', '#facc15', '#ff0000', '#ff00ff', '#fff', '#ffff00', '#ffffff', 'border-white', 'rgba(0,0,0,0.85)', 'rgba(255,255,255,0)'],

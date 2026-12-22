@@ -78,7 +78,7 @@ export function createBrandKitLogoStore(indexedDb?: IDBFactory): BrandKitLogoSto
       try {
         const row = await database.transact(STORE, 'readonly', tx =>
           idbRequestResult(tx.objectStore(STORE).get(ref.id) as IDBRequest<LogoRow | undefined>, messages.transactionFailed));
-        const image = row?.bytes instanceof Uint8Array ? inspectPlainPngBytes(row.bytes, LIMITS) : null;
+        const image = row && ArrayBuffer.isView(row.bytes) ? inspectPlainPngBytes(new Uint8Array(row.bytes), LIMITS) : null;
         if (!image || image.width !== ref.width || image.height !== ref.height || image.byteLength !== ref.bytes) return null;
         return new Uint8Array(image.bytes);
       } catch {

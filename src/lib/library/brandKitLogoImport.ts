@@ -17,7 +17,6 @@ export const BRAND_LOGO_FILE_LIMITS = Object.freeze({
   /** Longest edge of a PNG, JPEG or WebP before it is decoded. */
   maxSourceDimension: 8_192,
 });
-export const BRAND_LOGO_ACCEPT = '.png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml';
 
 export type BrandLogoImportError = 'unsupported' | 'animated' | 'too-large' | 'unreadable' | 'blank' | 'too-detailed';
 export type BrandLogoImport =

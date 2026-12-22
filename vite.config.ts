@@ -832,6 +832,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
   ...DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'desktop-host' as const, match: 'exact' as const, path })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitsDialog.tsx' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitLogo.tsx' },
   // Read by Brand Kits and Project Methods, which loads brand-kits; in a shared chunk every install would fetch it unused.
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/projects/SavedLookThumbnail.tsx' },
   // Recorded leaves that project methods (ProjectRoleMethods) import statically: the hold-reason words and the
@@ -1110,6 +1111,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     chunk: 'project-method-batch', match: 'exact', modes: ['standalone', 'hosted'], path,
   })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },

@@ -2733,6 +2733,8 @@ describe('first-use routing of the recorded-automation surface and Brand Kits', 
     ['src/lib/automation/recorded/recordedStepContext.ts', 'recorded-automation', 'history-recorder-lazy/'],
     ['src/lib/automation/recorded/recordedBatch.ts', 'recorded-automation', 'history-recorder-lazy/'],
     ['src/ui/hub/BrandKitsDialog.tsx', 'brand-kits', 'project-methods-lazy/'],
+    ['src/ui/hub/BrandKitLogo.tsx', 'brand-kits', 'project-methods-lazy/'],
+    ['src/lib/library/brandKitLogoStore.ts', 'brand-kits', 'project-methods-lazy/'],
     ['src/ui/projects/SavedLookThumbnail.tsx', 'brand-kits', 'project-methods-lazy/'],
   ])('%s joins %s under %s', (path, chunk, root) => {
     expect(manualChunkForPinnedSource(`/repo/${path}`)).toBe(chunk);
