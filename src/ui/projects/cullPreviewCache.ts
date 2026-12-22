@@ -6,10 +6,11 @@ export type CullPreviewPixels = PixelBuffer & {
 };
 
 /**
- * Cull keeps decoded previews only for the current visit. A 4K RGBA preview is
- * 48 MiB, so a count limit would not bound the actual resident memory.
+ * Cull keeps decoded previews only for the current visit. A 12 MP RGBA preview is
+ * 46 MiB, so a count limit would not bound the actual resident memory; the cap holds
+ * four of them: the photo on screen, the next two and the one before.
  */
-export const MAX_CULL_PREVIEW_CACHE_BYTES = 96 * 1024 * 1024;
+export const MAX_CULL_PREVIEW_CACHE_BYTES = 192 * 1024 * 1024;
 
 type CacheEntry = {
   readonly pixels: CullPreviewPixels;
@@ -33,6 +34,8 @@ export class CullPreviewCache {
   private readonly handleIds = new WeakMap<FileSystemFileHandle, number>();
   private nextHandleId = 0;
   private retainedBytes = 0;
+  /** The keys around the current photo, most wanted first. */
+  private windowKeys: readonly string[] = [];
   private disposed = false;
 
   constructor(private readonly maxBytes = MAX_CULL_PREVIEW_CACHE_BYTES) {}
@@ -114,7 +117,9 @@ export class CullPreviewCache {
     }
   }
 
+  /** `keys` run from most to least wanted; a full cache gives up the least wanted first. */
   cancelOutside(keys: ReadonlySet<string>): void {
+    this.windowKeys = [...keys];
     for (const [key, pending] of this.inFlight) {
       if (!keys.has(key)) {
         pending.controller.abort();
@@ -151,14 +156,29 @@ export class CullPreviewCache {
     }
     this.removeEntry(key);
     while (this.retainedBytes + retainedBytes > this.maxBytes) {
-      const oldest = this.entries.keys().next().value as string | undefined;
-      if (!oldest) {
-        break;
+      const victim = this.leastWanted();
+      // A photo two steps away must not push out the very next one.
+      if (victim === undefined || this.rank(victim) < this.rank(key)) {
+        return;
       }
-      this.removeEntry(oldest);
+      this.removeEntry(victim);
     }
     this.entries.set(key, { pixels, retainedBytes });
     this.retainedBytes += retainedBytes;
+  }
+
+  private rank(key: string): number {
+    const index = this.windowKeys.indexOf(key);
+    return index < 0 ? Number.POSITIVE_INFINITY : index;
+  }
+
+  /** Outside the window the least recently used goes first, since Map iteration starts with it. */
+  private leastWanted(): string | undefined {
+    let victim: string | undefined;
+    for (const key of this.entries.keys()) {
+      if (victim === undefined || this.rank(key) > this.rank(victim)) victim = key;
+    }
+    return victim;
   }
 
   private removeEntry(key: string): void {

@@ -170,9 +170,9 @@ describe('CullMode preview cache wiring', () => {
   });
 
   it('does not retain an over-cap preview after the visible document changes', async () => {
-    // 96 MiB cache cap plus one byte: the rendered preview is allowed, but the
+    // 192 MiB cache cap plus one byte: the rendered preview is allowed, but the
     // cache must decline it so navigating to the same tile reads it again.
-    const oversized = pixels(96 * 1024 * 1024 + 1);
+    const oversized = pixels(192 * 1024 * 1024 + 1);
     loadComposite.mockResolvedValue(oversized);
     open([snapshot('first', 'same-tile'), snapshot('second', 'same-tile')]);
 
@@ -385,6 +385,35 @@ describe('automatic linked-photo previews', () => {
     expect(viewport.scrollTop).toBe(220);
   });
 
+  it('zooms and pans both photos together in Compare, and keeps the place for the next candidate', async () => {
+    const size = { width: 1600, height: 1200 };
+    loadComposite.mockImplementation(async () => ({ ...size, data: new Uint8Array(size.width * size.height * 4) }));
+    open(['a', 'b', 'c'].map((id) => ({ ...snapshot(id, `tile-${id}`), ...size })));
+    fireEvent.keyDown(window, { key: 'c' });
+    await waitFor(() => expect(document.querySelectorAll('[data-cull-preview-zoom="fit"]')).toHaveLength(2));
+    const [left, right] = [...document.querySelectorAll<HTMLDivElement>('[data-cull-preview-viewport]')] as [HTMLDivElement, HTMLDivElement];
+    for (const viewport of [left, right]) {
+      Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+      Object.defineProperty(viewport, 'clientHeight', { value: 400 });
+    }
+    fireEvent.keyDown(window, { key: 'z' });
+    await waitFor(() => expect(document.querySelectorAll('[data-cull-preview-zoom="100"]')).toHaveLength(2));
+
+    fireEvent.scroll(left, { target: { scrollLeft: 820, scrollTop: 220 } });
+    expect([right.scrollLeft, right.scrollTop]).toEqual([820, 220]);
+    // The right photo is not outlined, yet it leads while the pointer is over it.
+    fireEvent.pointerMove(right, { clientX: 10, clientY: 10 });
+    fireEvent.scroll(right, { target: { scrollLeft: 100, scrollTop: 50 } });
+    expect([left.scrollLeft, left.scrollTop]).toEqual([100, 50]);
+    fireEvent.pointerLeave(right);
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.querySelectorAll('[data-cull-preview-zoom="100"]')).toHaveLength(2));
+    expect([right.scrollLeft, right.scrollTop]).toEqual([100, 50]);
+    fireEvent.keyDown(window, { key: 'z' });
+    await waitFor(() => expect(document.querySelectorAll('[data-cull-preview-zoom="fit"]')).toHaveLength(2));
+  });
+
   it('loads current, next two and previous on navigation without a click, with display sizing', async () => {
     const decode = vi.fn(async (_file: Blob, _options: ImageBitmapOptions) => ({ width: 1600, height: 1067, close: vi.fn() }));
     vi.stubGlobal('createImageBitmap', decode);
@@ -398,6 +427,30 @@ describe('automatic linked-photo previews', () => {
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
     await act(async () => undefined);
     expect(decode).toHaveBeenCalledTimes(4);
+  });
+
+  it('reads two photos ahead in the direction of travel, and the next one at full size while 100% is kept', async () => {
+    const decode = vi.fn(async (_file: Blob, options: ImageBitmapOptions) => ({
+      width: options.resizeWidth ?? 60, height: options.resizeHeight ?? 40, close: vi.fn(),
+    }));
+    vi.stubGlobal('createImageBitmap', decode);
+    const documents = Array.from({ length: 8 }, (_, index) => ({ ...handleDocument(`photo-${index}`), width: 60, height: 40 }));
+    const reads = (index: number) => {
+      const source = documents[index]!.source;
+      return source.kind === 'handle' ? vi.mocked(source.handle.getFile).mock.calls.length : 0;
+    };
+    open(documents);
+    fireEvent.keyDown(window, { key: 'End' });
+    await waitFor(() => expect(reads(6)).toBe(1));
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await waitFor(() => expect(reads(4)).toBe(1));
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-canvas]')).toBeTruthy());
+
+    fireEvent.keyDown(window, { key: 'l' });
+    fireEvent.keyDown(window, { key: 'z' });
+    // Its own full-size read, and the next photo's (5) beside the fitted one it already had.
+    await waitFor(() => expect(reads(5)).toBe(2));
+    expect(reads(4)).toBe(1);
   });
 
   it('never requests renewed permission in the background and leaves an explicit retry', async () => {
@@ -427,9 +480,29 @@ describe('automatic linked-photo previews', () => {
     fireEvent.keyDown(window, { key: 'z' });
     await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
     await waitFor(() => expect(decode.mock.calls.some(([, options]) => options.resizeWidth === undefined)).toBe(true));
+    await waitFor(() => expect(document.querySelector<HTMLCanvasElement>('[data-cull-preview-canvas]')?.width).toBe(6000));
     expect(document.querySelector('[data-cull-load-preview]')).toBeNull();
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+  });
+
+  it('shows the fitted preview at the photo’s full size until its own pixels arrive, so the view does not jump', async () => {
+    const full = deferred<{ width: number; height: number; close: () => void }>();
+    vi.stubGlobal('createImageBitmap', vi.fn(async (_file: Blob, options: ImageBitmapOptions) => options.resizeWidth
+      ? { width: options.resizeWidth, height: options.resizeHeight!, close: vi.fn() } : full.promise));
+    open([{ ...handleDocument('first'), width: 6000, height: 4000 }]);
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+    const viewport = document.querySelector<HTMLDivElement>('[data-cull-preview-viewport]')!;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+    Object.defineProperty(viewport, 'clientHeight', { value: 400 });
+    fireEvent.keyDown(window, { key: 'z' });
+    const canvas = () => document.querySelector<HTMLCanvasElement>('[data-cull-preview-zoom="100"]')!;
+    expect(canvas().width).toBe(1600);
+    expect(canvas().closest('button')!.style.width).toBe('6000px');
+    expect([viewport.scrollLeft, viewport.scrollTop]).toEqual([2700, 1800]);
+    await act(async () => full.resolve({ width: 6000, height: 4000, close: vi.fn() }));
+    await waitFor(() => expect(canvas().width).toBe(6000));
+    expect([viewport.scrollLeft, viewport.scrollTop]).toEqual([2700, 1800]);
   });
 
   it('zooms 100% to the viewed centre on Z and anchors around a hovered photo point, with drag-to-pan', async () => {

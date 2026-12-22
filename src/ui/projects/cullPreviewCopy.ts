@@ -5,15 +5,15 @@ export const CULL_PREVIEW_RETRY = 'Retry Preview';
 export const CULL_PREVIEW_RETRY_LABEL = 'Retry saved preview';
 export const CULL_PREVIEW_STORED_THUMBNAIL = 'Stored thumbnail only.';
 export const CULL_PREVIEW_UNAVAILABLE = 'Preview unavailable.';
-/** The line under the photo in single view; Compare keeps the shorter lines below. */
+/** The line under the photo in single view; Compare has its own lines below, one for each side. */
 export const CULL_PREVIEW_KEYS = 'P pick · X reject · 1–5 rate · ← → move · Z 100% · ? all keys';
 export const CULL_PREVIEW_ZOOMED_KEYS = 'Drag to pan · Z fits the photo';
-export const CULL_PREVIEW_RASTER = 'Photo preview. Click or press Z for 100%.';
-export const CULL_PREVIEW_FITTED = 'Fit to view';
+export const CULL_PREVIEW_RASTER = 'P pick · X reject · ↑ ↓ other photo · S swap · Z 100%';
+export const CULL_PREVIEW_FITTED = '↑ ↓ or click to choose this photo';
 export const CULL_PREVIEW_PERMISSION_DENIED = 'Permission to read the linked file was denied. Click Load Full Preview to grant access.';
 export const CULL_PREVIEW_DECODE_FAILED = 'No preview could be read from this file. It may be damaged, too large, or a kind the editor can’t preview.';
 export const CULL_PREVIEW_LOAD_FAILED = 'Could not load the file.';
 export const CULL_PREVIEW_ZOOM_IN = 'View photo at 100%';
 export const CULL_PREVIEW_ZOOM_OUT = 'Fit whole photo';
-export const CULL_PREVIEW_ZOOMED = '100% preview. Drag to pan · Click or press Z to fit.';
-export const CULL_PREVIEW_ZOOMED_INACTIVE = '100% preview. Drag to pan.';
+export const CULL_PREVIEW_ZOOMED = 'Drag to pan both · Z fits both';
+export const CULL_PREVIEW_ZOOMED_INACTIVE = 'Drag to pan both · ↑ ↓ chooses this photo';
