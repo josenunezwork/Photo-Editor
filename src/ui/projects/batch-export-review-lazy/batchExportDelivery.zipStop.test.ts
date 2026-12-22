@@ -583,4 +583,16 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     const zipRows = (await recordRows('exported')).filter(row => row.receiptId === finished[1]!.receiptId);
     expect(zipRows).toEqual([]);
   });
+
+  it.each([['one preset', undefined], ['two presets', runs]] as const)('names the picked folder in the result and stores the name nowhere: %s', async (_name, presetRuns) => {
+    mockConversion();
+    const folder = memoryDirectory();
+    Object.defineProperty(folder.handle, 'name', { value: 'Autumn-Drop-Folder' });
+    const { outcome } = await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => true }, presetRuns);
+    expect(outcome?.folderName).toBe('Autumn-Drop-Folder');
+    await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
+    const stored = JSON.stringify([{ ...localStorage }, readProjectExportActivity(), await recordRows('export-finished'), await recordRows('exported')]);
+    expect(stored).toContain('p0');
+    expect(stored).not.toContain('Autumn-Drop-Folder');
+  });
 });

@@ -9,13 +9,15 @@ const exportTimeLeft = (seconds: number) => seconds > 3600 ? 'more than an hour 
 const exportPreparing = (title: string) => `Preparing “${shortenName(title, 24)}”…`;
 const exportPaceText = ({ secondsLeft }: ExportPace) => exportTimeLeft(secondsLeft);
 
+const quotedFolder = (name: string) => `“${shortenName(name, 40)}”`;
+
 export const PROJECT_BATCH_EXPORT_COPY = {
   tooltip: 'Export all photos',
   label: (projectName: string) => 'Export all photos in ' + projectName,
   status: 'Project Export',
   /** The clean-finish line names where the run delivered: one file each into Downloads (no delivery), the chosen folder, or one ZIP in Downloads. */
-  requestedPhotos: (count: number, delivery?: ProjectExportDeliveryKind) => delivery === 'folder'
-    ? `${countNoun(count, 'photo')} saved to the chosen folder`
+  requestedPhotos: (count: number, delivery?: ProjectExportDeliveryKind, folderName?: string) => delivery === 'folder'
+    ? `${countNoun(count, 'photo')} saved to ${folderName ? quotedFolder(folderName) : 'the chosen folder'}`
     : `${countNoun(count, 'photo')}${delivery === 'zip' ? ' in a ZIP' : ''} ${savesGoStraightToDownloads() ? 'saved' : 'sent'} to Downloads`,
   details: 'Export details',
   departure: {
@@ -80,7 +82,8 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   stoppingLine: (done: number, total: number) => `${done} of ${countNoun(total, 'photo')}`,
   estimating: EXPORT_ESTIMATING,
   requestsSent: (requested: number) => `${countNoun(requested, 'photo')} sent so far.`,
-  deliveryNotice: 'Stop or leave this view to stop exporting. Files already saved to your folder stay there.',
+  deliveryNotice: (folderName?: string) =>
+    `Stop or leave this view to stop exporting. Files already saved to ${folderName ? quotedFolder(folderName) : 'your folder'} stay there.`,
   failure: (title: string, reason: string) => `“${title}”: ${reason}`,
   sourceChanged: 'This photo’s source changed. Review it before exporting again.',
   notice: 'Stop or leave this view to prevent further downloads. Preparation already in progress may finish. Check Downloads for requests already sent; those cannot be undone here.',

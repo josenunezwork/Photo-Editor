@@ -57,6 +57,8 @@ export interface ProjectDocumentBatchResult {
   operation: ProjectDocumentBatchOperation;
   outcomes: ProjectDocumentOutcome[];
   exportDelivery?: ProjectExportDeliveryKind;
+  /** A folder export's folder name, for the result line only. */
+  exportFolderName?: string;
   exportManifestIssue?: ProjectExportManifestIssue;
 }
 

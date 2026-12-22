@@ -38,6 +38,8 @@ export interface ProjectBatchExportView extends Omit<ControlledProjectExportProg
   unrequested: number;
   firstFailure?: string;
   delivery?: ProjectExportDeliveryKind;
+  /** A folder export's folder, kept in memory for the words on screen; the receipt and the record never carry it. */
+  folderName?: string;
   /** Photos a minute and time left while running; null until enough photos are done to say. */
   pace?: ExportPace | ExportFinishing | null;
   /**
@@ -49,6 +51,8 @@ export interface ProjectBatchExportView extends Omit<ControlledProjectExportProg
 export interface ProjectExportSaved { count: number; fileName: string }
 export interface ProjectBatchExportOutcome extends ControlledProjectExportResult {
   current: () => boolean;
+  /** As on the view: for the words on screen only. */
+  folderName?: string;
 }
 export interface HeldPresetExportSettlement {
   readonly receipt: ProjectExportReceipt;
@@ -382,6 +386,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const recordDb = () => import('@/lib/automation/project/record/projectRecordHandle').then(m => m.projectRecord());
     const projectKey = { projectId: targetId, projectCreatedAt: createdAt };
     const tee = teeProjectExport(deps);
+    const folderName = deps.delivery?.folderName;
     const contentAtStart = exportContentKeysFromRecord(recordDb)(projectKey, documents).catch(() => new Map<string, string | null>());
     const projectPhotoIds = liveProject.documents.map(ref => ref.id);
     // Written now, or held for an archive saved later (several presets in one ZIP); built now either way.
@@ -411,7 +416,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const attempt: ExportOwner = {
       pending: true, presentation: true, stopped: false, unsubscribe: () => {}, current: () => false,
       view: { projectId: targetId, projectName: targetName, scope, ...(recordHold ? { presetBatch: true as const } : {}),
-        total: captured.length, processed: 0, requested: 0, failed: 0, current: null, delivery: deps.delivery?.kind, phase: 'running',
+        total: captured.length, processed: 0, requested: 0, failed: 0, current: null, delivery: deps.delivery?.kind, ...(folderName ? { folderName } : {}), phase: 'running',
         unrequested: captured.length, pace: null },
       paceSamples: [{ at: Date.now(), processed: 0 }],
       wakeLock: createRunWakeLock(),
@@ -543,7 +548,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
           : batchExportFirstFailureDetail(failure.title, failure.reason, failure.storageFull, deps.delivery?.kind, failure.authored) } : {}),
         ...(savedName ? { saved: { count: result.summary.succeeded, fileName: savedName } } : {}) };
       setView(attempt.view);
-      return { ...result, current: attempt.current };
+      return { ...result, current: attempt.current, ...(folderName ? { folderName } : {}) };
     } catch {
       // No outcome came back: the receipt says unconfirmed and keeps only the counts the export reported.
       const { requested, failed } = settledCounts;
