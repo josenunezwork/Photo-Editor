@@ -95,6 +95,23 @@ describe('SaveProjectAsDialog', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  it('says the person chooses the file, and shows no error when they cancel that', async () => {
+    Object.assign(window, { showSaveFilePicker: vi.fn() });
+    try {
+      const user = userEvent.setup();
+      const onOpenChange = vi.fn();
+      renderDialog({ onOpenChange, onSubmit: vi.fn(async () => false), replacesOpenedFile: true });
+      expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.copyNote).textContent).toContain('You choose where to keep the file.');
+
+      await user.click(screen.getByRole('button', { name: 'Save Copy' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save Copy' }).getAttribute('aria-disabled')).toBe('false'));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(onOpenChange).not.toHaveBeenCalled();
+    } finally {
+      delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+    }
+  });
+
   it('keeps the dialog open and reports a rejected save', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
