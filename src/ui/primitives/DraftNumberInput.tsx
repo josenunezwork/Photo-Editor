@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 
 import { isInsideOpenModalLayer } from '@/lib/shell/focusLayer';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { scrubMultiplier } from '@/lib/shell/scrub';
 
+import { clampRangeText } from './clampNotice';
 import { resolveNumericDraft } from './draftInput';
 import { NumberInput, type NumberInputProps } from './NumberInput';
 
@@ -71,6 +72,11 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  */
 export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommit, value, inputRef, ...rest }: DraftNumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
+  // The last typed number that was out of range. The caller prints its own reason where its layout has room; this one
+  // is tied to the field, so a screen reader hears it on the field too. Gone once the field moves on.
+  const [clamp, setClamp] = useState<{ typed: number; kept: number } | null>(null);
+  const clampId = useId();
+  const clampShown = clamp !== null && draft === null && clamp.kept === value ? clamp : null;
   const cancelledRef = useRef(false);
   const selectOnPointerUpRef = useRef(false);
   const fieldRef = useRef<HTMLInputElement | null>(null);
@@ -117,6 +123,7 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     if (next === null) {
       return;
     }
+    setClamp(null);
 
     const clamped = clampToFieldBounds(next, rest.min, rest.max);
     // The resolver already skips a no-op edit; clamping can create a second one
@@ -128,11 +135,13 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     // After the commit, so a caller that clears its reason on every commit
     // still ends up showing this one.
     if (clamped !== next) {
+      setClamp({ typed: next, kept: clamped });
       onClamp?.(next, clamped);
     }
   };
 
-  const handleBlur = () => {
+  const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
+    rest.onBlur?.(event);
     if (cancelledRef.current) {
       cancelledRef.current = false;
       setDraft(null);
@@ -142,8 +151,8 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     commitDraft();
   };
 
-  // Shift steps ten times as far and Alt a tenth, the same as a label drag. A native number input already steps
-  // on a plain arrow, so only a modified arrow (or any arrow in a text-typed `math` field) is taken over here.
+  // Shift steps ten times as far and Alt a tenth, the same as a label drag. The plain arrow is taken over too: the
+  // browser's own step snaps to the grid from `min`, so 2.5 went to 3 with an arrow and to 12.5 with Shift.
   const stepWithArrow = (event: KeyboardEvent<HTMLInputElement>): void => {
     const field = event.currentTarget;
     const multiplier = scrubMultiplier({ alt: event.altKey, shift: event.shiftKey });
@@ -154,13 +163,18 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     const amount = (step > 0 && Number.isFinite(step) ? step : 1) * multiplier;
     const next = clampToFieldBounds(Number((from + direction * amount).toFixed(6)), rest.min, rest.max);
     event.preventDefault();
+    // At a bound with nothing typed there is no edit to hold.
+    if (draft === null && next === value) return;
     setDraft(String(next));
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // Only the caller's own claim counts: a dialog has already prevented the Escape it leaves to this draft.
+    const claimedBefore = event.defaultPrevented;
+    rest.onKeyDown?.(event);
+    if (!claimedBefore && event.defaultPrevented) return;
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !rest.disabled && !rest.readOnly
-      && !event.nativeEvent.isComposing && (math || event.shiftKey || event.altKey)
-      && !event.ctrlKey && !event.metaKey) {
+      && !event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey) {
       stepWithArrow(event);
       return;
     }
@@ -202,10 +216,15 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     }
   };
 
+  const described = [rest['aria-describedby'], clampShown ? clampId : undefined].filter(Boolean).join(' ') || undefined;
+
   return (
+    <>
     <NumberInput
       scrub
       {...rest}
+      // Absent rather than undefined: an explicit undefined would erase the open tooltip's own description.
+      {...(described ? { 'aria-describedby': described } : null)}
       expression={math}
       inputRef={setFieldRef}
       data-draft-active={draft === null ? undefined : 'true'}
@@ -227,5 +246,7 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
       onKeyDown={handleKeyDown}
       value={draft ?? value}
     />
+    {clampShown ? <span hidden id={clampId}>{clampRangeText(clampShown.typed, clampShown.kept)}</span> : null}
+    </>
   );
 }

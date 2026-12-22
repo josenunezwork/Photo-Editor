@@ -284,19 +284,6 @@ export function EffectNumberInput({ createGesture, exact = false, inline = false
     handle?.cancel();
   }, []);
   return <span onBlurCapture={() => finish()} onKeyDownCapture={event => {
-    // A plain arrow steps the typed figure as a draft: Enter or leaving the field commits it once. Shift and Alt arrows
-    // belong to DraftNumberInput; taking them here as well moved the figure twice per press.
-    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.target instanceof HTMLInputElement && !event.target.readOnly
-      && !event.nativeEvent.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !drag.current) {
-      event.preventDefault();
-      const field = event.target;
-      const base = Number.isFinite(field.valueAsNumber) ? field.valueAsNumber : value;
-      const delta = (event.key === 'ArrowUp' ? 1 : -1) * step;
-      const next = Math.min(max, Math.max(min, Number((base + delta).toFixed(6))));
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, String(next));
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-      return;
-    }
     if (!drag.current?.handle || event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(true); }
     else if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
