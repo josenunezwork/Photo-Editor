@@ -55,6 +55,15 @@ describe('CropActionStrip number fields', () => {
     expect(status()).not.toBe(cropActionStripCopy.finishFields);
   });
 
+  it('steps by ten with Shift, inside the photo', () => {
+    const { onRectChange } = renderStrip({ x: 12, y: 18, w: 195, h: 60 });
+    fireEvent.keyDown(width(), { key: 'ArrowDown', shiftKey: true });
+    expect(onRectChange).toHaveBeenLastCalledWith({ x: 12, y: 18, w: 185, h: 60 }, 'width');
+    fireEvent.keyDown(width(), { key: 'ArrowUp', shiftKey: true });
+    fireEvent.keyDown(width(), { key: 'ArrowUp', shiftKey: true });
+    expect(onRectChange.mock.calls.every(([rect]) => (rect as RectShape).w <= 200)).toBe(true);
+  });
+
   it('shows the committed width again when a cleared field loses focus', () => {
     renderStrip({ x: 12, y: 18, w: 80, h: 60 });
     width().focus();

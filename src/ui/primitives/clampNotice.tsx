@@ -13,6 +13,11 @@ export function clampNoticeText(field: string, typed: number, committed: number,
   return field + ' set to the ' + bound + (typed > committed ? ' maximum.' : ' minimum.');
 }
 
+/** The same reason said on the field itself, whose name is read just before it. */
+export function clampRangeText(typed: number, kept: number): string {
+  return 'You typed ' + typed.toLocaleString('en-US') + '. The ' + (typed > kept ? 'maximum' : 'minimum') + ' is ' + kept.toLocaleString('en-US') + '.';
+}
+
 /** A clamp's reason with the number it left in the field, so it can be dropped once the field moves on. */
 export interface HeldClampNotice { committed: number; field: string; text: string }
 

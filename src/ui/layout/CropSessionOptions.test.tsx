@@ -206,3 +206,17 @@ describe('Flip', () => {
     expect(restart).not.toHaveBeenCalled();
   });
 });
+
+it('an arrow steps a ratio side by 0.1, and by 1 with Shift, committing once on leaving the field', () => {
+  useCropSession.setState({ custom: true, width: 3, height: 2 });
+  const restart = vi.fn();
+  render(<CropSessionOptions restart={restart} />);
+  const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: COPY.customWidth });
+  fireEvent.keyDown(field, { key: 'ArrowUp' });
+  fireEvent.keyDown(field, { key: 'ArrowUp', shiftKey: true });
+  expect(field.value).toBe('4.1');
+  expect(restart).not.toHaveBeenCalled();
+  fireEvent.blur(field);
+  expect(useCropSession.getState().width).toBe(4.1);
+  expect(restart).toHaveBeenCalledTimes(1);
+});

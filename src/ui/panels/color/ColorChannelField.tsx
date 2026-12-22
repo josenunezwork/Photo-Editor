@@ -44,7 +44,7 @@ export function ColorChannelField({ ariaLabel, label, tooltip, channel, target, 
               event.preventDefault(); event.stopPropagation(); controller.cancel(event.currentTarget);
             } else if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
               event.preventDefault();
-              const next = Math.min(colorEntryMaximum(channel), Math.max(0, (parsed ?? value) + (event.key === 'ArrowUp' ? 1 : -1)));
+              const next = Math.min(colorEntryMaximum(channel), Math.max(0, (parsed ?? value) + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1)));
               event.currentTarget.value = String(next);
               controller.change(channel, event.currentTarget, false);
             }

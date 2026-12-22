@@ -2110,7 +2110,7 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
       </div>
       {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' aria-pressed:bg-accent-surface aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
       {frame ? <div className="mt-1 space-y-0.5" key={frame.id}>
-        <LayoutFrameNumber label="Columns" max={24} min={1} onCommit={(columns) => update({ columns })} resetTo={LAYOUT_FRAME_DEFAULTS.columns} value={frame.columns} />
+        <LayoutFrameNumber label="Columns" max={24} min={1} onCommit={(typed) => { const columns = Math.round(typed); if (columns !== frame.columns) update({ columns }); }} resetTo={LAYOUT_FRAME_DEFAULTS.columns} value={frame.columns} />
         <LayoutFrameNumber label="Gutter" max={maxLayoutGutter(frame.columns, Math.max(1, frame.width - frame.margin.left - frame.margin.right))} min={0} onCommit={(gutter) => update({ gutter })} resetTo={LAYOUT_FRAME_DEFAULTS.gutter} unit="px" value={frame.gutter} />
         <LayoutFrameNumber label="Margin" max={Math.floor(frame.width / 2)} min={0} onCommit={(next) => update({ margin: { top: next, right: next, bottom: next, left: next } })} resetTo={LAYOUT_FRAME_DEFAULTS.margin} unit="px" value={frame.margin.left} />
       </div> : null}
